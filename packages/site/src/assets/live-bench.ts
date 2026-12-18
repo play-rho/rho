@@ -32,6 +32,7 @@
 
 import { compileProgram, compilerUrl, loadCompiler, type CompilerApi } from "@play-rho/playground/core";
 import { BENCH_COPY } from "./bench-copy.js";
+import { attachCardTools } from "./card-tools.js";
 import { onLangChange, registerCopy, registerPageTitle, t, tf } from "./i18n.js";
 import type {
   LiveKernelRequest,
@@ -501,6 +502,13 @@ export function mountBenchLive(live: BenchLiveData): void {
 
   registerCopy(BENCH_COPY);
   registerPageTitle("lab.title");
+
+  // The kernel-source cards (#kernel-sources) get the cards' shared copy
+  // button; their playground anchors are build-time links that need no
+  // engine. Idempotent, like every wiring.
+  for (const card of document.querySelectorAll<HTMLElement>("#kernel-sources figure.code-card")) {
+    attachCardTools(card);
+  }
 
   onLangChange(() => {
     renderCaps();

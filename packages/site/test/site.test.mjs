@@ -198,7 +198,11 @@ describe("built website", () => {
       // 30 -> 31: the value-types lane's guide stop (its 65-value-structs
       // card links the playground like every example card).
       "guide/index.html": 31,
-      "spec/index.html": 5,
+      // 5 -> 6: the spec page's formatter card (rho fmt — before and after)
+      // now links too — its `data-open-after` marker opens the AFTER program,
+      // the deterministic form the tool produces; the card shows both halves,
+      // the link carries the runnable one.
+      "spec/index.html": 6,
       "std/index.html": 4,
       // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
@@ -247,6 +251,20 @@ describe("built website", () => {
 
         const panes = panesOf(figure);
         const root = panes.find((pane) => pane.name === "main.rho") ?? panes[0];
+        // A `data-open-after` card (the spec page's formatter card) shows a
+        // tool's before and after in one block; the link opens the program
+        // that follows the marker line — the same slice rule the build
+        // applied when it computed the href.
+        const afterMarker = /data-open-after="([^"]*)"/.exec(figure)?.[1];
+        const shownSource = afterMarker === undefined
+          ? root.text
+          : (() => {
+              const lines = root.text.split("\n");
+              const marker = decodeEntities(afterMarker);
+              const at = lines.findIndex((line) => line.startsWith(marker));
+              assert.ok(at !== -1, `${path}: a data-open-after marker matches no shown line`);
+              return lines.slice(at + 1).join("\n").replace(/^\n+/, "");
+            })();
         // A multi-file card's other panes ride the file params, in order.
         // The one exception is the interop trio below: single-file figures
         // whose every link opens the whole three-file project (root =
@@ -257,7 +275,7 @@ describe("built website", () => {
         const others = panes.filter((pane) => pane !== root);
         const isTrio = others.length === 0 && files.length > 0;
         if (!isTrio) {
-          assert.equal(code, root.text, `${path}: a link's ?code= is not the card's own source`);
+          assert.equal(code, shownSource, `${path}: a link's ?code= is not the card's own source`);
           assert.equal(files.length, others.length, `${path}: a multi-file link lost a pane`);
           for (const [index, entry] of files.entries()) {
             const separator = entry.indexOf("=");
@@ -318,6 +336,145 @@ describe("built website", () => {
     assert.equal(zhLinks.length, counts["spec/index.html"], "the zh region lost a card link");
     assert.ok(specZh.includes(">在演练场运行</a>"), "the zh region's links do not ship the zh label");
     assert.deepEqual(zhLinks, enLinks, "the zh region's link hrefs drifted from the English page's");
+  });
+
+  it("every rho snippet surface on every page links the playground — the fences, the source panels, the bench kernels", () => {
+    // The SITECODE contract, site-wide: a figure of rho code is either
+    // linked (it carries `btn-card-pg`) or marked static (`data-static`
+    // names the reason — a TypeScript declaration, a tool's output, a
+    // diagram, a manifest, a host-language program; plus the one
+    // extern-bound rho card the interop test pins below). The generated
+    // surfaces join the same contract: the doc-comment fences
+    // (figure.api-doc-code, full programs that open via `?code=`), the std
+    // units' source panels (a `?std=<unit>` link — the playground embeds
+    // every unit's source, so the anchor stays ~20 bytes instead of
+    // doubling each unit chunk) and the bench page's kernel cards (the
+    // exact sources the tables time).
+    const decodeEntities = (text) =>
+      text
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+    const paneText = (paneHtml) => decodeEntities(paneHtml.replace(/<\/?span[^>]*>/g, ""));
+    // The payload a figure's link carries: the root pane's own text — the
+    // pane named main.rho on a multi-pane card, the first pane otherwise
+    // (the same read the build applied when it computed the href).
+    const shownOf = (figure) => {
+      const panes = [...figure.matchAll(/<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g)].map(
+        (m) => ({ name: m[1], text: paneText(m[2]) }),
+      );
+      const root = panes.find((pane) => pane.name === "main.rho") ?? panes[0];
+      return root?.text ?? "";
+    };
+
+    // Walk every built page.
+    const pages = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name === "index.html") pages.push(p);
+      }
+    };
+    walk(DIST);
+
+    for (const file of pages) {
+      const html = readFileSync(file, "utf8");
+      const rel = file.slice(DIST.length + 1);
+      const figures = [
+        ...html.matchAll(/<figure class="(code-card|api-doc-code)[^"]*"[^>]*>[\s\S]*?<\/figure>/g),
+      ].map((m) => m[0]);
+      for (const figure of figures) {
+        const linked = figure.includes("btn-card-pg");
+        const static_ = figure.includes("data-static");
+        assert.ok(
+          linked || static_,
+          `${rel}: a rho figure carries neither a playground link nor a data-static reason:\n${figure.slice(0, 200)}`,
+        );
+        if (!linked) continue;
+        const href = /class="btn btn-small btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+        assert.ok(href !== undefined, `${rel}: an anchor without an href`);
+        assert.ok(!href.startsWith("/") && !href.startsWith("http"), `${rel}: '${href.slice(0, 50)}…' is not relative`);
+        const query = new URLSearchParams(href.slice(href.indexOf("?")));
+        const code = query.get("code");
+        assert.ok(code !== null && code !== "", `${rel}: a link without a code param`);
+        // The interop trio's cards each link the WHOLE three-file project
+        // (the payload is app.rho regardless of which card was clicked, the
+        // other panes riding the file params) — the dedicated SITECODE test
+        // above pins that shape; here the single-file law holds everywhere
+        // else.
+        const isProjectLink = query.getAll("file").length > 0;
+        if (!isProjectLink) {
+          // A `data-open-after` figure opens the program that follows the
+          // marker line (the spec page's formatter card: before and after in
+          // one block, the after half is the program).
+          const afterMarker = /data-open-after="([^"]*)"/.exec(figure)?.[1];
+          const expected = afterMarker === undefined
+            ? shownOf(figure)
+            : (() => {
+                const lines = shownOf(figure).split("\n");
+                const at = lines.findIndex((line) => line.startsWith(decodeEntities(afterMarker)));
+                assert.ok(at !== -1, `${rel}: a data-open-after marker matches no shown line`);
+                return lines.slice(at + 1).join("\n").replace(/^\n+/, "");
+              })();
+          assert.equal(code, expected, `${rel}: a link's ?code= is not the figure's own source`);
+        }
+      }
+
+      // The std unit pages: the source panel's bar links the unit by name.
+      const unitMatch = /^std\/([a-z0-9]+)\/index\.html$/.exec(rel);
+      if (unitMatch !== null) {
+        const bar = /std-src-bar">\s*<a[^>]*href="([^"]+)"/.exec(html);
+        assert.ok(bar !== undefined, `${rel}: the source panel lost its playground bar`);
+        assert.equal(bar[1], `../../playground/?std=${unitMatch[1]}`, `${rel}: the source bar's ?std= href drifted`);
+      }
+    }
+
+    // The api page's nine doc fences round-trip with the depth-1 base (the
+    // loop above checked payloads; here the base and the count).
+    const api = readFileSync(join(DIST, "api/index.html"), "utf8");
+    const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
+    assert.equal(apiFigures.length, 9, "the api page's doc-fence count drifted");
+    for (const figure of apiFigures) {
+      const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+      assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
+    }
+
+    // The bench page's kernel cards: each link's payload is the lab's own
+    // kernel file, byte for byte — the same source the tables time and the
+    // live section compiles.
+    const bench = readFileSync(join(DIST, "bench/index.html"), "utf8");
+    const kernelCards = [...bench.matchAll(/<figure class="code-card">[\s\S]*?<\/figure>/g)].map((m) => m[0]);
+    assert.equal(kernelCards.length, 5, "the bench page's kernel-source card count drifted (4 kernels + fir-simd)");
+    for (const figure of kernelCards) {
+      const name = /class="name">lab\/kernels\/([^<]+)<\/span>/.exec(figure)?.[1];
+      assert.ok(name !== undefined, "a kernel card lost its lab-file caption");
+      const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+      assert.ok(href?.startsWith("../playground/?code="), `bench: '${href?.slice(0, 50)}…' does not open the playground`);
+      const query = new URLSearchParams(href.split("?")[1]);
+      assert.equal(
+        query.get("code"),
+        readFileSync(join(SITE, "..", "..", "lab", "kernels", name), "utf8"),
+        `bench: the ${name} card's link is not the lab's own source`,
+      );
+    }
+
+    // The unit pages' doc fences (fmt, json, math carry doc examples today)
+    // round-trip with the depth-2 base — the same law the api page's run on.
+    for (const unit of ["fmt", "json", "math"]) {
+      const html = readFileSync(join(DIST, `std/${unit}/index.html`), "utf8");
+      const fences = [...html.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
+      assert.ok(fences.length > 0, `std/${unit}: its doc fences disappeared`);
+      for (const figure of fences) {
+        const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+        assert.ok(
+          href?.startsWith("../../playground/?code="),
+          `std/${unit}: '${href?.slice(0, 50)}…' does not open the playground from a unit page's depth`,
+        );
+      }
+    }
   });
 
   it("carries no work-log or status-diary sections", () => {
@@ -1707,12 +1864,13 @@ describe("built website", () => {
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 490: the stddocs lane's module /// docs and # Example blocks
-    // join every unit's embedded source — the docs ARE the payload these
-    // pages render — and std/color joins the count (487.07 measured for the
-    // 41-unit total on the merged tree; recorded, not chased).
+    // 420 -> 490 -> 535: the stddocs docs join every unit's embedded
+    // source (the docs ARE the payload these pages render) and the
+    // clickcode landing's playground links ride every doc fence (531.63
+    // measured for the 41-unit total on the merged tree; recorded, not
+    // chased).
     assert.ok(
-      unitChunkTotal < 490,
+      unitChunkTotal < 535,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1727,11 +1885,14 @@ describe("built website", () => {
       // measured — the header law paragraphs are the page's payload).
       ["text", 26],
       ["inflate", 21],
-      ["json", 21],
+      // 21 -> 23: the clickcode landing's playground links ride json's doc
+      // fences (21.92 measured).
+      ["json", 23],
       // 21 -> 23: the stddocs docs join regex's embedded source (21.41
       // measured).
       ["regex", 23],
-      ["math", 20],
+      // 20 -> 21: the doc-fence links ride math's chunk too (20.05 measured).
+      ["math", 21],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -3735,6 +3896,107 @@ describe("website in a real browser", () => {
       assert.deepEqual(singlePage.problems, []);
     } finally {
       await singlePage.close();
+    }
+  });
+
+  it("playground: every page kind's snippet link lands its code — one click-through per surface", { skip }, async () => {
+    // The SITECODE click-through, one representative snippet per page kind:
+    // the anchor hrefs are prerendered (the markup test above holds their
+    // payloads to the shown sources), so this walk proves the last hop —
+    // that a real navigation to each link makes the playground adopt the
+    // code. The kinds: the landing, the guide, the spec (its formatter
+    // card's after-slice), the examples gallery, the std index, a std
+    // unit's doc fence, a std unit's source panel (?std=), the api
+    // reference's doc fence and the bench page's kernel card.
+    const decodeEntities = (text) =>
+      text
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+    const pageHtml = (path) => readFileSync(join(DIST, path), "utf8");
+    const shownOf = (figure) =>
+      decodeEntities(
+        (figure.match(/<pre class="code[^"]*"><code>([\s\S]*?)<\/code><\/pre>/)?.[1] ?? "").replace(
+          /<\/?span[^>]*>/g,
+          "",
+        ),
+      );
+    const firstLinkedFigure = (html, selector) =>
+      [...html.matchAll(/<figure class="(?:code-card|api-doc-code)[^"]*"[^>]*>[\s\S]*?<\/figure>/g)]
+        .map((m) => m[0])
+        .find((figure) => figure.includes("btn-card-pg") && (selector === undefined || selector(figure)));
+    const firstLink = (html, selector) => {
+      const figure = firstLinkedFigure(html, selector);
+      return figure === undefined ? undefined : /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+    };
+    const afterSliceOf = (shown, marker) => {
+      const lines = shown.split("\n");
+      const at = lines.findIndex((line) => line.startsWith(marker));
+      assert.ok(at !== -1, "the formatter card's marker matches no shown line");
+      return lines.slice(at + 1).join("\n").replace(/^\n+/, "");
+    };
+    // The page kinds: [label, page path, figure filter, ready condition,
+    // expected editor text]. `editorExpected === undefined` reads the
+    // clicked figure's own shown source (the payload the markup test
+    // already proved the href carries); the two generated-surface kinds
+    // pin their text explicitly (the source panel's editor shows the
+    // unit's tab, and its adoption is async — the ready condition waits
+    // for the unit tab before reading).
+    const unitSource = readFileSync(join(SITE, "..", "..", "std", "arrays.rho"), "utf8");
+    const fmtFigure = pageHtml("spec/index.html").match(/<figure class="code-card" data-open-after[\s\S]*?<\/figure>/)[0];
+    const kinds = [
+      ["landing", "index.html", undefined, undefined, undefined],
+      ["guide", "guide/index.html", undefined, undefined, undefined],
+      [
+        "spec formatter card (after-slice)",
+        "spec/index.html",
+        (f) => f.includes("data-open-after"),
+        undefined,
+        afterSliceOf(shownOf(fmtFigure), "// after `rho fmt`"),
+      ],
+      ["examples", "examples/index.html", undefined, undefined, undefined],
+      ["std index", "std/index.html", undefined, undefined, undefined],
+      ["std unit doc fence", "std/fmt/index.html", (f) => f.includes("api-doc-code"), undefined, undefined],
+      [
+        "std unit source panel (?std=)",
+        "std/arrays/index.html",
+        undefined,
+        "window.rhoPlayground.project.files().length === 2",
+        unitSource,
+      ],
+      ["api doc fence", "api/index.html", undefined, undefined, undefined],
+      ["bench kernel", "bench/index.html", undefined, undefined, undefined],
+    ];
+    for (const [label, path, selector, ready, editorExpected] of kinds) {
+      // The source panel's link sits in its bar (not a figure), so the href
+      // comes from there; every other kind reads its figure's anchor.
+      const href =
+        path === "std/arrays/index.html"
+          ? /std-src-bar">\s*<a[^>]*href="([^"]+)"/.exec(pageHtml(path))?.[1]
+          : firstLink(pageHtml(path), selector);
+      assert.ok(href !== undefined, `${label}: no snippet link to click through`);
+      // The href is relative to the page's own directory.
+      const url = new URL(href, `${server.origin}/${path.replace(/index\.html$/, "")}`);
+      const page = await browser.open({ url: url.href });
+      try {
+        await page.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+        if (ready !== undefined) await page.waitFor(ready, 30000);
+        const text = await page.evaluate("window.rhoPlayground.editor.getText()");
+        const expectedText =
+          editorExpected ??
+          shownOf(
+            firstLinkedFigure(pageHtml(path), selector) ??
+              (() => {
+                throw new Error(`${label}: the clicked figure vanished`);
+              })(),
+          );
+        assert.equal(text, expectedText, `${label}: the editor does not hold the linked source`);
+        assert.deepEqual(page.problems, [], `${label}: the click-through threw page errors`);
+      } finally {
+        await page.close();
+      }
     }
   });
 

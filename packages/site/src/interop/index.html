@@ -177,14 +177,14 @@ fn main() -> i32 {
         <pre class="terminal"><span class="prompt">$</span> rho build library.rho --web
 <span class="out"><!-- @build-output --></span></pre>
         <div class="glue-grid">
-          <figure class="code-card">
+          <figure class="code-card" data-static="a generated TypeScript declaration, not rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">library.d.ts</span>
             </figcaption>
             <pre class="code"><code><!-- @glue-dts --></code></pre>
           </figure>
-          <figure class="code-card">
+          <figure class="code-card" data-static="generated JavaScript glue, not rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name" data-i18n="interop.card.glue.excerpt">library.js — excerpt</span>
@@ -192,7 +192,7 @@ fn main() -> i32 {
             <pre class="code"><code><!-- @glue-js:add,shout,checksum --></code></pre>
           </figure>
         </div>
-        <figure class="code-card usage-card">
+        <figure class="code-card usage-card" data-static="the host program that imports the module, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name">app.mjs</span>
@@ -239,7 +239,7 @@ lib.add(2 ** 31, 0);
           the exception: wasmtime refuses it — its host functions ride the import object everywhere
           else.
         </p>
-        <figure class="code-card usage-card">
+        <figure class="code-card usage-card" data-static="the raw WASI host, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.node.raw">app.mjs — no glue, no compiler runtime</span>
@@ -284,7 +284,7 @@ instance.exports.fib(30n);   // 832040n — a bigint, exact</code></pre>
         <pre class="terminal"><span class="prompt">$</span> npm install -D @play-rho/vite-plugin
 <span class="out">added 1 package</span></pre>
         <div class="glue-grid">
-          <figure class="code-card">
+          <figure class="code-card" data-static="bundler config, not rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">vite.config.mjs</span>
@@ -297,7 +297,7 @@ export default defineConfig({
 });</code></pre>
             <figcaption class="usage-caption" data-i18n-html="vite.config.caption">One line of config: the plugin compiles every <code>.rho</code> import, and the externs host module supplies the boundary's other direction.</figcaption>
           </figure>
-          <figure class="code-card" data-inline data-externs="vite-rho-env" data-expect="24" data-name="vite-app.rho">
+          <figure class="code-card" data-inline data-externs="vite-rho-env" data-expect="24" data-name="vite-app.rho" data-static="rho with host externs — the playground binds no env imports, so it cannot run one honestly">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">src/app.rho</span>
@@ -323,7 +323,7 @@ fn main() -> i32 {
           </figure>
         </div>
         <div class="glue-grid">
-          <figure class="code-card" data-name="vite-rho-env">
+          <figure class="code-card" data-name="vite-rho-env" data-static="the host externs module, not rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">src/rho-env.ts</span>
@@ -342,7 +342,7 @@ const env: AppRhoImports = {
 export default env;</code></pre>
             <figcaption class="usage-caption" data-i18n-html="vite.env.caption">The externs module: typed by the generated <code>AppRhoImports</code> interface, named after the module — a wrong host function cannot compile.</figcaption>
           </figure>
-          <figure class="code-card">
+          <figure class="code-card" data-static="the host entry, not rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">src/main.ts</span>
@@ -361,7 +361,7 @@ const status = main(); // prints "rho ready", returns 24</code></pre>
             <figcaption class="usage-caption" data-i18n="vite.app.caption">The app: import, register a writer, call the boundary both ways.</figcaption>
           </figure>
         </div>
-        <figure class="code-card">
+        <figure class="code-card" data-static="a generated TypeScript declaration, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.vite.dts">app.rho.d.ts — generated beside the source</span>
@@ -369,7 +369,7 @@ const status = main(); // prints "rho ready", returns 24</code></pre>
           <pre class="code"><code><!-- @vite-dts --></code></pre>
           <figcaption class="usage-caption" data-i18n-html="vite.dts.caption">Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.</figcaption>
         </figure>
-        <figure class="code-card usage-card">
+        <figure class="code-card usage-card" data-static="the host program that imports the module, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.vite.appjs">app.mjs — no bundler</span>
@@ -408,10 +408,8 @@ console.log(`main() → ${status}`);
             Everything above is one module. This section's project is three files —
             <code>app.rho</code> imports <code>geometry.rho</code>, which imports
             <code>util.rho</code> — and the site's own build ran them through
-            <code>@play-rho/vite-plugin</code> with a real <code>vite build</code>: the wasm size
-            below is the plugin's emitted asset, the declarations are the files the plugin wrote
-            beside the sources, and the run's numbers are the output of the emitted module
-            executing in Node.
+            <code>@play-rho/vite-plugin</code> with a real <code>vite build</code>: every
+            artifact below is what that build emitted, the run's numbers included.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> vite build   <span class="out"># plugins: [rhoPlugin()]</span>
@@ -419,7 +417,7 @@ console.log(`main() → ${status}`);
         <div class="glue-grid">
           <!-- @viteproj-files -->
         </div>
-        <figure class="code-card">
+        <figure class="code-card" data-static="a generated TypeScript declaration, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.viteproj.dts">app.rho.d.ts — written beside the source</span>
@@ -427,7 +425,7 @@ console.log(`main() → ${status}`);
           <pre class="code"><code><!-- @viteproj-dts --></code></pre>
           <figcaption class="usage-caption" data-i18n-html="viteproj.dts.caption">One declarations file per project file, written beside each <code>.rho</code> source — the app's imports type-check with no editor plugin.</figcaption>
         </figure>
-        <figure class="code-card usage-card">
+        <figure class="code-card usage-card" data-static="terminal output, not source">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.viteproj.node">node — the emitted module, running</span>
@@ -454,7 +452,7 @@ console.log(`main() → ${status}`);
             each library's own <code>Point</code> stays its own type.
           </p>
         </div>
-        <figure class="code-card">
+        <figure class="code-card" data-static="the host TypeScript program, not rho">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.twolibs.app">app.mts — two rho libraries, one strict source</span>

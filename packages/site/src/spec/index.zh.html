@@ -1212,7 +1212,7 @@ fn main() -> i32 {
             在项目内——一个带 <code>rho.toml</code> 清单的目录，像 cargo 那样向上查找——
             <code>[dependencies]</code> 表把依赖名映射到项目内的目录：
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-static="清单是项目配置，不是 rho 程序">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho.toml</span>
@@ -1316,7 +1316,7 @@ geom = "vendor/geom"</code></pre>
             <code>--builtins</code> 从语言服务器补全所用的同一张表文档化内建类型的方法。
             网站的标准库参考正是由这条命令的机制对 <code>std/</code> 生成的。
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-static="工具的 markdown 输出，不是 rho 源码">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho doc — 确定性的 markdown</span>
@@ -1340,7 +1340,7 @@ answers -1. The decoder's per-character test.</code></pre>
 
         <section class="spec-stop" id="pipeline">
           <h2>5 · 编译器流水线</h2>
-          <figure class="code-card">
+          <figure class="code-card" data-static="流水线示意图，不是程序">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">从源码到模块</span>
@@ -1392,7 +1392,7 @@ answers -1. The decoder's per-character test.</code></pre>
             <code>rho fmt --check</code> 校验格式化形式而不写入；语言服务器与 playground 的
             Format 按钮共享同一机制。
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-open-after="// after `rho fmt`">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho fmt — 前后对比</span>
