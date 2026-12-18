@@ -96,6 +96,9 @@ export function attachExportsPanel(
         checkbox.type = "checkbox";
         checkbox.checked = false;
         checkbox.setAttribute("aria-label", ariaFor(type));
+        // Toggling washes a previous parse error away, like typing does for
+        // the text inputs (it is re-checked on Run).
+        checkbox.addEventListener("change", hideOutcome);
         args.append(checkbox);
         inputs.push(checkbox);
       } else {
@@ -130,7 +133,12 @@ export function attachExportsPanel(
       for (let i = 0; i < row.params.length; i++) {
         const type = row.params[i]!;
         const input = inputs[i];
-        const parsed = parseScalarArgument(type, input?.value ?? "");
+        // A checkbox carries the HTML default value "on", never the words
+        // the bool branch of parseScalarArgument accepts, so its checked
+        // state rides across as "true"/"false" (the wiring the site's
+        // exports-panel browser test pins with a bool-param call).
+        const text = input?.type === "checkbox" ? String(input.checked) : (input?.value ?? "");
+        const parsed = parseScalarArgument(type, text);
         if (!parsed.ok) return { ok: false, message: `arg${i}: ${parsed.message}` };
         values.push(parsed.value);
       }
