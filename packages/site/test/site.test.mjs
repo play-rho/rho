@@ -4844,6 +4844,10 @@ describe("website in a real browser", () => {
         "  a / b",
         "}",
         "",
+        "pub fn xor(a: bool, b: bool) -> bool {",
+        "  a != b",
+        "}",
+        "",
         "fn main() -> i32 {",
         "  0",
         "}",
@@ -4852,11 +4856,15 @@ describe("website in a real browser", () => {
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       await page.click("#run");
       // One row per pub fn, with the exact signature the rho_abi section records.
-      await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
+      await page.waitFor("document.querySelectorAll('#exports .export-row').length === 3");
       const signatures = await page.evaluate(
         "[...document.querySelectorAll('#exports .export-sig')].map((node) => node.textContent)",
       );
-      assert.deepEqual(signatures, ["add(i32, i32) -> i32", "divide(i32, i32) -> i32"]);
+      assert.deepEqual(signatures, [
+        "add(i32, i32) -> i32",
+        "divide(i32, i32) -> i32",
+        "xor(bool, bool) -> bool",
+      ]);
 
       // A bad integer refuses the call with the argument's own message.
       const rowInput = (row, index) =>
@@ -4876,6 +4884,37 @@ describe("website in a real browser", () => {
       assert.equal(
         await page.evaluate("document.querySelector('#exports .export-value').textContent"),
         "→ 13",
+      );
+
+      // A bool parameter rides the row's checkbox: the call reads the checked
+      // state, not the input's text value (which is HTML's default "on" —
+      // the wiring the exports panel's checkbox fix restored). One checkbox
+      // set: xor(true, false) answers true.
+      await page.evaluate(`${rowInput(2, 0)}.checked = true; true`);
+      await page.evaluate("document.querySelectorAll('#exports .export-row button.export-run')[2].click()");
+      await page.waitFor(
+        "document.querySelectorAll('#exports .export-row')[2].querySelector('.export-value') !== null",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelectorAll('#exports .export-row')[2].querySelector('.export-value').textContent",
+        ),
+        "→ true",
+      );
+
+      // Both checkboxes set: xor(true, true) answers false — both states read.
+      await page.evaluate(
+        `${rowInput(2, 0)}.checked = true; ${rowInput(2, 1)}.checked = true; true`,
+      );
+      await page.evaluate("document.querySelectorAll('#exports .export-row button.export-run')[2].click()");
+      await page.waitFor(
+        "(() => { const node = document.querySelectorAll('#exports .export-row')[2].querySelector('.export-value'); return node !== null && node.textContent === '→ false'; })()",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelectorAll('#exports .export-row')[2].querySelector('.export-value').textContent",
+        ),
+        "→ false",
       );
 
       // A trap in an export reads like a trap in the program: same words, same place.
