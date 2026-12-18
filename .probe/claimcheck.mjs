@@ -4842,6 +4842,97 @@ fn main() -> i32 {
 }
 `, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
 
+  // std/parse's ParseErr.pos law, end to end: a shape error names the
+  // offending character ("12x" stops at 2), and a range error names the
+  // digit that crossed the limit — the first digit whose consumption left
+  // no representable value ("2147483648" stops at the last digit, 9; the
+  // 20-nines run stops at its 19th nine, 18, so the junk after it is never
+  // examined). Float overflow is a value (±inf), not an error, so no pos
+  // exists there. Every position pinned byte-exact, a 3300-call corpus
+  // churn through parseI32/parseI64/parseF64 leak-checked to zero live
+  // objects.
+  ["std-law/parse-error-positions-leakfree", "STDDEP " + `import "std/parse";
+
+fn at(r: Result[i32, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => "ok \${v}",
+    Result::Err(e) => "\${e.msg}@\${e.pos}",
+  }
+}
+
+fn at64(r: Result[i64, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => "ok \${v}",
+    Result::Err(e) => "\${e.msg}@\${e.pos}",
+  }
+}
+
+fn main() -> i32 {
+  // Shape baseline: the offending character's index.
+  println(at(parse::parseI32("12x")));
+  // Range errors name the digit that crossed the limit.
+  println(at(parse::parseI32("2147483648")));
+  println(at(parse::parseI32("-2147483649")));
+  println(at(parse::parseI32In("-80000001", 16)));
+  println(at64(parse::parseI64("9223372036854775808")));
+  println(at64(parse::parseI64("-9223372036854775809")));
+  println(at64(parse::parseI64In("ffffffffffffffff", 16)));
+  // Mid-run overflow: the scan stops at the crossing digit; the digits
+  // after it, and any junk following them, are never examined.
+  println(at64(parse::parseI64("99999999999999999999")));
+  println(at64(parse::parseI64("99999999999999999999x")));
+  // Shape errors keep their positions.
+  println(at(parse::parseI32("")));
+  println(at(parse::parseI32("+")));
+  println(at(parse::parseI32In("ffg", 16)));
+  // Float overflow is a value, not an error: no pos exists.
+  match parse::parseF64("1e999") {
+    Result::Ok(v) => println("ok \${v}"),
+    Result::Err(e) => println("err \${e.msg}@\${e.pos}"),
+  }
+  // The leak-law churn: a corpus through the whole conversion surface.
+  let corpus: Array[string] = Array.new();
+  corpus.push("0");
+  corpus.push("-2147483648");
+  corpus.push("2147483647");
+  corpus.push("2147483648");
+  corpus.push("-2147483649");
+  corpus.push("9223372036854775808");
+  corpus.push("-9223372036854775809");
+  corpus.push("ffffffffffffffff");
+  corpus.push("99999999999999999999x");
+  corpus.push("12x");
+  corpus.push("1e999");
+  let mut hits = 0;
+  let mut i = 0;
+  while i < 300 {
+    let mut k = 0;
+    while k < corpus.len() {
+      if !parse::parseI32(corpus[k]).isOk() {
+        hits += 1;
+      }
+      if !parse::parseI64(corpus[k]).isOk() {
+        hits += 1;
+      }
+      hits += match parse::parseF64(corpus[k]) {
+        Result::Ok(v) => {
+          if v > 1e308 {
+            1
+          } else {
+            0
+          }
+        },
+        Result::Err(_) => 0,
+      };
+      k += 1;
+    }
+    i += 1;
+  }
+  println("overflow hits \${hits}");
+  0
+}
+`, "invalid digit@2\ninteger out of range@9\ninteger out of range@10\ninteger out of range@8\ninteger out of range@18\ninteger out of range@19\ninteger out of range@15\ninteger out of range@18\ninteger out of range@18\nempty string@0\nno digits@1\ninvalid digit@2\nok inf\noverflow hits 4500\n", 0],
+
   // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics landing, end
   // to end through the real multi-file pipeline (PROJECT probes run the
   // drivers under std/tests/ with the on-disk std root). The drivers pin
