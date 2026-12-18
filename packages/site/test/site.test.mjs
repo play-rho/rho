@@ -214,10 +214,11 @@ describe("built website", () => {
       // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
       // lane's showcase (76-loop-consts) joins the basics group beside
       // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
-      // 77-counter (the number ledger stays gap-free). 77 -> 79: the
-      // punning lane's showcase (79-struct-punning) joins the types group
-      // beside 75-slices (78 went to the errgo two-module showcase).
-      "examples/index.html": 79,
+      // 77-counter. 77 -> 78: the punning lane's showcase
+      // (79-struct-punning) joins the types group beside 75-slices — the
+      // count is cards, not the highest number (78-errgo is a directory
+      // showcase and carries no card).
+      "examples/index.html": 78,
       "interop/index.html": 3,
     };
 

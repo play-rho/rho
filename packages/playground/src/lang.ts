@@ -683,6 +683,7 @@ export function createLanguageService(api: CompilerApi): LanguageService {
             modules: checked.modules,
             functions: checked.check.functions,
             overloads: checked.check.overloads,
+            consts: checked.check.consts,
             ctx: checked.check.ctx,
           },
         };
