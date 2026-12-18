@@ -4506,6 +4506,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the wav reader now refuses what its law always refused** — an unknown
+  chunk after the `data` chunk fails as `trailing chunk` and an unknown
+  chunk once the format is known but before `data` as `bad chunk order`,
+  each at the offending chunk id; the strictness was documented twice in
+  the unit header but the chunk loop skipped unknown chunks anywhere, so a
+  file carrying metadata after its samples (ffmpeg's `LIST`) silently
+  read. The `std/hyphen` header and docstring also state the real law now
+  — words hyphenate per maximal letter run at their word offsets (the
+  TeX-validated behavior) — instead of claiming a-z-only words answer an
+  empty list.
 - **A light `=>` closure now reads its parameter types at a multi-candidate
   overload call.** The closure argument of an overload set was checked
   context-free before any candidate was considered, so it always hit the
