@@ -8,6 +8,20 @@
 
 ### 新增
 
+- **工效调查的首批 S/M 修复落地** —— `Option[T]::unwrap()` 成为陷阱式内建
+  （Some 回答载荷，None 结束运行并留下新的 kind-8 陷阱记录、指名操作：固定
+  池消息 "unwrap on None"，报告位置是调用点，不插值载荷；仅方法形式，
+  Result 保留 unwrapOr 词汇）；`?` 现在骑上返回 Option 的函数里的
+  `Option[T]` —— Some(v) 解包为 v，None 返回 None，不经 From；在返回
+  Result 的函数里骑 Option（及反向）依旧拒绝，消息同时点名两种类型；忘写
+  的 std 或依赖导入终于直说 —— 不导入就写 `text::split(...)` 得到
+  `unknown name 'text' — std/text exists but is not imported; add 'import
+  "std/text";'`（修法本身是主消息；拼写错误保持朴素的 unknown 措辞，
+  LSP/playground 的导入 quickfix 两种口音都收）而字符串 `<` 的拒绝消息指
+  出路（`用 'text::compare(a, b)'（import "std/text"）做字符串排序`）；
+  `sort::byCmp(items, cmp)` 按 Cmp 符号法则排序（负 = a 在前，`impl
+  Cmp`/Rust `sort_by` 法则），"b 减 a" 的手顺写出来就是想要的降序 ——
+  std/sort 1.5.0，稳定性在符号形式下钉死。
 - **Result main 失败时的错误载荷按 print 的方式渲染** —— `Err("disk
   full")` 打 `error: disk full at f:2:3`（裸串，与 println 同律），标量
   打裸值，枚举变体 `Name(载荷)`——字符串载荷按 Show 的嵌套引号法则
