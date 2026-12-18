@@ -8,7 +8,7 @@ existed in code — the compiler's `VERSION` as the single source of truth
 (`RHO_ABI_VERSION`, enforced by the reader and the mismatch tests), the
 per-unit `// version:` lines of std (pinned by `tools/std.test.mjs`) and
 the diagnostics code allocation (spec/overview.md §5, "Diagnostics") —
-into one written policy. todo.md §12's semver row points here.
+into one written policy.
 
 ## The pre-publication clause
 
@@ -40,7 +40,7 @@ per release, no per-package version grids to reason about.
 While the major version is `0`, the minor is the breaking slot: `0.x.0`
 may break, `0.x.y` (patch) may not. This is semver's own 0.x rule, and the
 project leans on it deliberately — 0.1.x and 0.2.x are announced as
-development lines (todo.md §6's roadmap). The rules below describe the
+development lines (the roadmap, `spec/roadmap.md`). The rules below describe the
 post-1.0 meaning; under 0.x, read "major" as "minor".
 
 - **`@play-rho/compiler`.**
@@ -153,7 +153,7 @@ stable surface, versioned by the same rules.
 
 ## How long old versions are fixed
 
-An owner decision (todo.md §14), with the proposal the project operates
+An owner decision, still open, with the proposal the project operates
 under until decided: the latest minor of the current major line receives
 fixes; the previous minor receives security fixes only; anything older is
 expected to upgrade. After 1.0 this page, not a changelog aside, is where
@@ -165,7 +165,7 @@ Pinned mechanically now: the version alignment and metadata law
 (`tools/versions.test.mjs`), the pack audit's published-semver and
 no-`workspace:` law (`tools/publish.test.mjs`), the release workflow's
 tag-against-every-manifest check, the ABI reader's version refusal, the
-std version-line pin, and the diagnostics census. Still open (todo §10's
+std version-line pin, and the diagnostics census. Still open (the
 "API stability tooling"): a check that diffs each package's public API
 between releases and classifies every change against this policy — until
 it lands, the changelog plus this document are the classification of

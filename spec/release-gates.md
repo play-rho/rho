@@ -1,10 +1,9 @@
 # Production-ready release gates
 
 This document is the repository's concrete, runnable answer to "what must
-pass before we call a release production-ready?" (todo.md §12's
-"Definition of production-ready"). It replaces the proposed sketch with the
-real list: every gate names the exact command that verifies it, and one
-runner executes them all in order:
+pass before we call a release production-ready?". It replaces the proposed
+sketch with the real list: every gate names the exact command that verifies
+it, and one runner executes them all in order:
 
 ```bash
 node tools/release-gate.mjs          # every gate, in sequence
@@ -27,7 +26,7 @@ Every entry is one of three classes, and the class decides what a red means:
 - **Record** — a readiness *measure* read from committed data. A red record
   is reported loudly but does not fail the run, because the remedy is the
   owner's roadmap call (performance work, adoption, review), not a release
-  mechanics fix. §12's exit criterion — "the gates above are either met or
+  mechanics fix. The exit criterion — "the gates above are either met or
   listed as not met, with their current numbers" — is satisfied by these
   records and the runner's report.
 - **Owner steps** — things only the owner can do (publishing, marketplace,
@@ -48,7 +47,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
-| `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against §12's perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (todo wave-3 #1), not a release-mechanics failure. |
+| `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against the perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (a roadmap item, tracked in `spec/roadmap.md`), not a release-mechanics failure. |
 
 CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
 `master` and every pull request —
@@ -61,8 +60,8 @@ machine that wants it.
 
 ## The readiness record
 
-The §12 measures that are records, not gates, with their state at the time
-this list was written. Numbers are never frozen here — the runner's
+The readiness measures that are records, not gates, with their state at the
+time this list was written. Numbers are never frozen here — the runner's
 `perf-record` report, `lab/results/baseline.json` and the website's `/bench`
 page are the sources of truth.
 
@@ -78,23 +77,23 @@ page are the sources of truth.
   versions as recorded), and the WebAssembly feature surface rho's output
   requires, with the SIMD floor the compiler itself documents and builds
   around (`simd: false` for engines below it). The Firefox, Safari and JSC
-  legs are not measured yet (todo §7 and wave-3 #5); the matrix honestly
-  reports them unmeasured rather than borrowing numbers.
-  A "stated bound on the other engines" (§12) is still an owner decision,
-  registered in todo §14.
+  legs are not measured yet (open roadmap work, tracked in
+  `spec/roadmap.md`); the matrix honestly reports them unmeasured rather
+  than borrowing numbers. A "stated bound on the other engines" is still
+  an owner decision (the last section below).
 - **Interop adoption outside the repository (≥ 3 projects).** Not met: the
   count today is zero. Nothing can be done about it inside the repo except
   publish, which is an owner step.
-- **Security review of the boundary (todo §8).** Not started as a formal
+- **Security review of the boundary.** Not started as a formal
   review. The mechanical contracts it would check are green (the boundary
   fuzz in `tools/boundary-fuzz.test.mjs`, the argument-validation laws in
-  `packages/cli/test/web.test.mjs`, the soak and leak oracles), but §12
-  asks for the review to be *done and its findings closed*, and that has
-  not happened.
+  `packages/cli/test/web.test.mjs`, the soak and leak oracles), but
+  production-ready asks for the review to be *done and its findings
+  closed*, and that has not happened.
 - **The versioning policy.** Published as `spec/versions.md`: the package
   semver policy, the ABI format-version law and the deprecation rules. It
   is enforced mechanically where it can be (`tools/versions.test.mjs`, the
-  pack gate, the ABI-mismatch tests); §10's API-stability tooling (a diff
+  pack gate, the ABI-mismatch tests); the API-stability tooling (a diff
   of a package's public API between releases, classified against semver)
   remains open work.
 
@@ -113,8 +112,8 @@ header is the per-release checklist):
    `npm pack` does not, so release tarballs are always pnpm-built; that is
    the law `tools/publish.test.mjs` pins), packages the VS Code extension
    as a `.vsix`, and attaches the artifacts to the GitHub Release.
-4. The VS Code Marketplace publish of the `.vsix` (todo §10).
-5. The decisions only the owner can make (todo §14): the supported-engine
+4. The VS Code Marketplace publish of the `.vsix`.
+5. The decisions only the owner can make: the supported-engine
    minimums once the matrix legs are measured, the support window for old
    versions (`spec/versions.md` proposes), and the word to actually
    publish.
