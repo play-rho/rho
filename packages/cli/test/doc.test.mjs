@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_METHODS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
+import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_METHODS, RHO_BUILTIN_TRAITS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -553,6 +553,21 @@ describe("rho doc --builtins", () => {
     assert.ok(out.includes("### `Result`"), out.slice(0, 400));
     assert.ok(out.includes("fn isSome() -> bool"), "the Option table's tag reads must render");
     assert.ok(out.includes("fn mapErr(f: fn(E) -> F) -> Result[T, F]"), "the Result table's mapErr must render");
+    // Every predefined trait renders under Traits with its impl surface;
+    // the table mirrors the checker's synthetic declarations, so a trait
+    // added or removed on either side fails here.
+    for (const trait of RHO_BUILTIN_TRAITS) {
+      assert.ok(out.includes(`### \`${trait.name}\``), `missing trait section for ${trait.name}`);
+      assert.ok(out.includes(trait.detail), `missing detail of trait ${trait.name}`);
+      assert.ok(out.includes(trait.documentation), `missing documentation of trait ${trait.name}`);
+      for (const method of trait.methods) {
+        assert.ok(out.includes(`#### \`${method.name}\``), `missing ${trait.name} method ${method.name}`);
+        assert.ok(out.includes(method.signature), `missing signature of ${trait.name}.${method.name}`);
+        assert.ok(out.includes(method.documentation), `missing documentation of ${trait.name}.${method.name}`);
+      }
+    }
+    assert.ok(out.includes("## Traits"), "the traits section must exist");
+    assert.ok(out.includes("fn show(self) -> string"), "the Show trait's method must render");
     // Determinism.
     const again = rho("doc", "--builtins");
     assert.equal(again.stdout, out, "two --builtins runs must be byte-identical");

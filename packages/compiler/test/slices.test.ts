@@ -470,8 +470,8 @@ describe("slices: the placement refusals (E0216)", () => {
       "weak[Slice[i32]] is refused",
     );
     expectE0216(
-      "trait Show { fn show(self) -> i32 }\n" +
-        sliceSrc("  let d = s as dyn Show;\n  return 0;\n"),
+      "trait Wrap { fn wrap(self) -> i32 }\n" +
+        sliceSrc("  let d = s as dyn Wrap;\n  return 0;\n"),
       "cannot box 'Slice[i32]'",
     );
     expectE0216(

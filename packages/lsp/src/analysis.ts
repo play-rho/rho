@@ -2889,7 +2889,9 @@ function hoverFromContext(
  * The hover of a method name at a member access (`r.area`, `hit.unwrapOr`):
  * an impl block's method shows the checker's signature — the same lines the
  * method's own declaration hovers with — plus its doc comment; a builtin
- * method shows the table's signature and documentation. Null when the
+ * method shows the table's signature and documentation; a `show` call on a
+ * type whose Show impl is the compiler-provided default printer shows the
+ * trait's law signature off the checker's materialized set. Null when the
  * receiver type names no such method.
  */
 function methodHoverOf(
@@ -2917,9 +2919,12 @@ function methodHoverOf(
         range,
       };
     }
-    return null;
+    // No source impl answered: the printer the checker materialized for
+    // this type (a print site, a `T: Show` bound, a dyn cast) is the impl
+    // the editor shows — the same truth the `show` completion reads.
+    return showDefaultHover(doc, receiver, range);
   }
-  if (receiver.kind === "tuple" || receiver.kind === "tupleShape") return null;
+  if (receiver.kind === "tupleShape") return null;
   // A builtin receiver: the method tables are the surface (`unwrapOr` on an
   // Option, `push` on an Array, `abs` on an f64).
   const tableName =
@@ -2937,7 +2942,7 @@ function methodHoverOf(
                 ? "Bytes"
                 : receiver.kind;
   const spec = builtinMethodsOfTypeName(tableName)?.find((candidate) => candidate.name === methodName);
-  if (spec === undefined) return null;
+  if (spec === undefined) return showDefaultHover(doc, receiver, range);
   return { contents: rhoMarkdown(spec.signature, spec.documentation), range };
 }
 
@@ -4286,6 +4291,88 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
   return items;
 }
 
+/**
+ * The `showDefaults` key for a receiver whose Show impl is the
+ * compiler-provided default printer: the same `typeName` spelling the
+ * checker keys its method table by. Undefined for the receivers Show
+ * cannot render through a default (`weak`, slices, fixed arrays, the
+ * scalars).
+ */
+function showDefaultKey(receiver: ReceiverInfo): string | undefined {
+  switch (receiver.kind) {
+    case "struct":
+    case "enum":
+      return receiver.name;
+    case "bytes":
+      return "Bytes";
+    case "tuple":
+      return formatRhoType(receiver.type);
+    case "array":
+      return receiver.typeArgs === undefined ? undefined : `Array[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "map":
+      return receiver.typeArgs === undefined ? undefined : `Map[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "set":
+      return receiver.typeArgs === undefined ? undefined : `Set[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "option":
+      return receiver.typeArgs === undefined ? undefined : `Option[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    case "result":
+      return receiver.typeArgs === undefined ? undefined : `Result[${receiver.typeArgs.map(formatRhoType).join(", ")}]`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The `show` completion for a receiver whose Show impl is the
+ * compiler-provided default printer (no source `impl Show` block): the
+ * checker's `showDefaults` set — the types a printer was materialized for
+ * — is the truth, keyed by the same `typeName` spelling the checker keys
+ * its method table by. Undefined when the receiver's type carries no
+ * default (or never printed anywhere, which is the same set).
+ */
+function showDefaultCompletion(doc: AnalysisDoc, receiver: ReceiverInfo): CompletionItem | undefined {
+  const defaults = doc.analysis?.showDefaults;
+  if (defaults === undefined) return undefined;
+  const key = showDefaultKey(receiver);
+  if (key === undefined || !defaults.has(key)) return undefined;
+  const detail = "fn show() -> string";
+  return {
+    label: "show",
+    kind: CompletionItemKind.Method,
+    detail,
+    ...methodCallFields(detail),
+  };
+}
+
+/**
+ * The `show` hover for a receiver whose Show impl is the compiler-provided
+ * default printer: the same `showDefaults` truth the completion reads, so
+ * a call site on a default-printed type (`p.show()`, `[1].show()`) hovers
+ * the trait's law signature even though no source impl block names it. A
+ * source impl always wins — `methodHoverOf` consults this only after its
+ * impl walk missed. Null when the type carries no materialized default.
+ */
+function showDefaultHover(doc: AnalysisDoc, receiver: ReceiverInfo, range: LspRange): Hover | null {
+  const defaults = doc.analysis?.showDefaults;
+  if (defaults === undefined) return null;
+  const key = showDefaultKey(receiver);
+  if (key === undefined || !defaults.has(key)) return null;
+  return {
+    contents: rhoMarkdown(
+      "fn show() -> string",
+      "The compiler-provided Show printer for this type: `println` and `${...}` render through it. A user `impl Show for T { fn show(self) -> string }` replaces it.",
+    ),
+    range,
+  };
+}
+
+/** The `show` completion, unless the source impls already offer one. */
+function showCompletionUnlessListed(doc: AnalysisDoc, receiver: ReceiverInfo, items: CompletionItem[]): CompletionItem[] {
+  if (items.some((item) => item.label === "show")) return items;
+  const item = showDefaultCompletion(doc, receiver);
+  return item === undefined ? items : [...items, item];
+}
+
 /** The type name without its generic arguments (`Pair[i32]` -> `Pair`). */
 export function baseTypeName(name: string): string {
   const open = name.indexOf("[");
@@ -4425,13 +4512,14 @@ function dotCompletions(
     return undefined;
   }
   if (receiver.kind === "struct") {
-    return [
+    const items = [
       ...fieldCompletionsOf(doc, receiver.name),
       ...implMethodCompletions(doc, receiver.name),
     ];
+    return showCompletionUnlessListed(doc, receiver, items);
   }
   if (receiver.kind === "enum") {
-    return implMethodCompletions(doc, receiver.name);
+    return showCompletionUnlessListed(doc, receiver, implMethodCompletions(doc, receiver.name));
   }
   if (receiver.kind === "tuple") {
     // Tuple element access: positional fields `0..n-1` with the checker's
@@ -4456,7 +4544,7 @@ function dotCompletions(
     }
     return items;
   }
-  return builtinMethodCompletions(receiver);
+  return showCompletionUnlessListed(doc, receiver, builtinMethodCompletions(receiver));
 }
 
 /**

@@ -46,6 +46,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "76-loop-consts.rho": { en: "Loops, constants and early exits", zh: "循环、常量与提前退出" },
   "77-counter.rho": { en: "Mutating methods: fn bump(mut self)", zh: "可变方法：fn bump(mut self)" },
   "79-struct-punning.rho": { en: "Field punning", zh: "字段双关" },
+  "80-show-trait.rho": { en: "Show: printing user types", zh: "Show：打印用户类型" },
   "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
   "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },

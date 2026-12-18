@@ -717,3 +717,113 @@ describe("signature help for user methods", () => {
     assert.equal(plain.activeParameter, 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Show completion: the compiler-provided default printer surfaces as `show`
+// ---------------------------------------------------------------------------
+
+describe("show completion on default-printed types", () => {
+  const SOURCE = [
+    "struct P { x: i32, y: i32 }",
+    "struct Never { v: i32 }",
+    "impl Show for Never {",
+    '  fn show(self) -> string { return "user"; }',
+    "}",
+    "fn main() -> i32 {",
+    "  let p = P { x: 1, y: 2 };",
+    "  let n = Never { v: 3 };",
+    "  println(p);",
+    "  println(n);",
+    "  let arr = [1, 2];",
+    "  println(arr);",
+    "  0",
+    "}",
+  ].join("\n");
+  const URI = "file:///workspace/show-dot.rho";
+
+  it("a default-printed struct offers `show` with the trait's signature", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let q = p.\n  0");
+    h.open(URI, source2);
+    const items = completionsAt(h, URI, source2, "let q = p.");
+    assert.ok(labelsOf(items).includes("show"), `show offered: ${labelsOf(items)}`);
+    const show = items.find((item) => item.label === "show")!;
+    assert.equal(show.kind, CompletionItemKind.Method);
+    assert.equal(show.detail, "fn show() -> string");
+  });
+
+  it("a user impl Show lists once — the impl's own item, no duplicate", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let m = n.\n  0");
+    h.open(URI, source2);
+    const items = completionsAt(h, URI, source2, "let m = n.");
+    const shows = items.filter((item) => item.label === "show");
+    assert.equal(shows.length, 1, `exactly one show: ${labelsOf(items)}`);
+    assert.equal(shows[0]!.detail, "fn show() -> string", "the impl's spelling matches the trait's law");
+  });
+
+  it("an array receiver offers `show` beside its builtin methods", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let l = arr.\n  0");
+    h.open(URI, source2);
+    const items = completionsAt(h, URI, source2, "let l = arr.");
+    assert.ok(labelsOf(items).includes("show"), `show offered on an array: ${labelsOf(items)}`);
+    assert.ok(labelsOf(items).includes("len"), "the builtin surface stays");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Show hover: the compiler-provided default printer hovers the trait's law
+// ---------------------------------------------------------------------------
+
+describe("show hover on default-printed types", () => {
+  const SOURCE = [
+    "struct P { x: i32, y: i32 }",
+    "struct Never { v: i32 }",
+    "impl Show for Never {",
+    '  fn show(self) -> string { return "user"; }',
+    "}",
+    "fn main() -> i32 {",
+    "  let p = P { x: 1, y: 2 };",
+    "  let n = Never { v: 3 };",
+    "  println(p);",
+    "  println(n);",
+    "  let arr = [1, 2];",
+    "  println(arr);",
+    "  0",
+    "}",
+  ].join("\n");
+  const URI = "file:///workspace/show-hover.rho";
+
+  it("a default-printed struct's `show` call hovers the trait's law signature", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let s = p.show();\n  0");
+    h.open(URI, source2);
+    const hover = hoverAt(h, URI, source2, ".show()", 3);
+    assert.ok(hover !== null, "the synthesized printer hovers");
+    assert.equal(hover.contents.kind, "markdown");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn show() -> string"), `the trait's signature: ${text}`);
+    assert.ok(text.includes("impl Show for"), `the replacing note: ${text}`);
+  });
+
+  it("an array receiver's `show` call hovers the same law signature", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let s = arr.show();\n  0");
+    h.open(URI, source2);
+    const hover = hoverAt(h, URI, source2, ".show()", 3);
+    assert.ok(hover !== null, "the array's printer hovers");
+    assert.ok(String(hover.contents.value).includes("fn show() -> string"), String(hover.contents.value));
+  });
+
+  it("a user impl's `show` call hovers the impl's own signature — source wins", () => {
+    const h = createHarness();
+    const source2 = SOURCE.replace("  0", "  let s = n.show();\n  0");
+    h.open(URI, source2);
+    const hover = hoverAt(h, URI, source2, ".show()", 3);
+    assert.ok(hover !== null, "the user impl hovers");
+    const text = String(hover.contents.value);
+    assert.ok(text.includes("fn show(self: Never) -> string"), `the impl's signature: ${text}`);
+    assert.ok(!text.includes("compiler-provided"), "no default-printer note rides the user impl");
+  });
+});

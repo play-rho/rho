@@ -218,7 +218,7 @@ describe("built website", () => {
       // (79-struct-punning) joins the types group beside 75-slices — the
       // count is cards, not the highest number (78-errgo is a directory
       // showcase and carries no card).
-      "examples/index.html": 78,
+      "examples/index.html": 79,
       "interop/index.html": 3,
     };
 

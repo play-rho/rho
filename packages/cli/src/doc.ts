@@ -53,6 +53,7 @@ import { renderDocMarkdown } from "@play-rho/compiler/doc-text";
 import {
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_METHODS,
+  RHO_BUILTIN_TRAITS,
   RHO_BUILTIN_TYPES,
 } from "@play-rho/compiler/builtins-doc";
 import { type FnDecl } from "@play-rho/compiler";
@@ -507,6 +508,15 @@ export interface ApiBuiltinTypeDoc {
 export interface ApiBuiltinsDoc {
   functions: ApiBuiltinFunctionDoc[];
   types: ApiBuiltinTypeDoc[];
+  /** The predefined traits (the operator contracts and `Show`). */
+  traits: ApiBuiltinTraitDoc[];
+}
+
+export interface ApiBuiltinTraitDoc {
+  name: string;
+  detail: string;
+  doc: string;
+  methods: { name: string; signature: string; doc: string }[];
 }
 
 /**
@@ -519,6 +529,16 @@ export interface ApiBuiltinsDoc {
  */
 export function generateBuiltinsDoc(): ApiBuiltinsDoc {
   return {
+    traits: RHO_BUILTIN_TRAITS.map((trait) => ({
+      name: trait.name,
+      detail: trait.detail,
+      doc: trait.documentation,
+      methods: trait.methods.map((method) => ({
+        name: method.name,
+        signature: method.signature,
+        doc: method.documentation,
+      })),
+    })),
     functions: RHO_BUILTIN_FUNCTIONS.map((fn) => ({
       name: fn.name,
       signature: fn.detail,
@@ -655,6 +675,13 @@ export function renderBuiltinsMarkdown(builtins: ApiBuiltinsDoc): string {
   for (const type of builtins.types) {
     out.push(`### \`${type.name}\``, "", type.doc, "");
     for (const method of type.methods) {
+      out.push(`#### \`${method.name}\``, "", "```rho", method.signature, "```", "", method.doc, "");
+    }
+  }
+  out.push("## Traits", "");
+  for (const trait of builtins.traits) {
+    out.push(`### \`${trait.name}\``, "", "```rho", trait.detail, "```", "", trait.doc, "");
+    for (const method of trait.methods) {
       out.push(`#### \`${method.name}\``, "", "```rho", method.signature, "```", "", method.doc, "");
     }
   }

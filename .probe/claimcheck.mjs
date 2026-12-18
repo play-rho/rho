@@ -8,6 +8,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
+// The show/loop-no-leak probe's expected stdout: 100 default-printer lines.
+const SHOW_LOOP_OUT = Array.from({ length: 100 }, (_, i) => `P { x: ${i} }`).join("\n") + "\n";
+
 // 2000-arm literal match on a loop-computed scrutinee: the arm chain lowers
 // iteratively, so deep matches compile and run (and stay leak-free).
 const deepMatchSrc = (() => {
@@ -1624,6 +1627,47 @@ fn main() -> i32 {
   ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
   ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
   ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
+  // ---- Show: the one printing contract over user types ----
+  // println over every compiler-provided default printer, each probe
+  // leak-checked (the printers allocate; the program must end at zero).
+  // Struct in source shape, nested string quoted.
+  ["show/struct-source-shape", 'struct P {\n  x: i32,\n  tag: string\n}\nfn main() -> i32 {\n  println(P { x: 1, tag: "two" });\n  return 0;\n}\n', 'P { x: 1, tag: "two" }\n', 0],
+  // Enum variants: payloadless bare, payload ones parenthesized.
+  ["show/enum-source-shape", 'enum Tree {\n  Tip,\n  Fork(Tree, i32, Tree)\n}\nfn main() -> i32 {\n  println(Tree::Fork(Tree::Tip, 20, Tree::Tip));\n  println(Tree::Tip);\n  return 0;\n}\n', "Fork(Tip, 20, Tip)\nTip\n", 0],
+  // Tuples and Option/Result render in their constructor shapes.
+  ["show/tuple-shape", 'fn main() -> i32 {\n  println((3, "wasm"));\n  return 0;\n}\n', '(3, "wasm")\n', 0],
+  ["show/option-result", 'fn main() -> i32 {\n  println(Some(3));\n  println(None);\n  println(Ok(1));\n  println(Err("bad"));\n  return 0;\n}\n', 'Some(3)\nNone\nOk(1)\nErr("bad")\n', 0],
+  // Containers: nested arrays, quoted strings (the unambiguity law).
+  ["show/array-nested-quoted", 'fn main() -> i32 {\n  println([[1, 2], [3]]);\n  println(["a", "b"]);\n  return 0;\n}\n', '[[1, 2], [3]]\n["a", "b"]\n', 0],
+  // Map and Set print in LOOP ORDER (the keys() snapshot order), stated,
+  // not sorted: the pins below are the deterministic slot order for these
+  // exact tables, not a sorted rendering.
+  ["show/map-loop-order", 'fn main() -> i32 {\n  let mut m: Map[string, i32] = Map.new();\n  m.set("rho", 4);\n  m.set("b", 2);\n  println(m);\n  return 0;\n}\n', '{"b": 2, "rho": 4}\n', 0],
+  ["show/set-loop-order", 'fn main() -> i32 {\n  let mut s: Set[string] = Set.new();\n  s.add("x");\n  s.add("a");\n  println(s);\n  return 0;\n}\n', '{"x", "a"}\n', 0],
+  // Bytes as 0x-prefixed lowercase hex; the empty buffer prints 0x.
+  ["show/bytes-hex", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0xde);\n  b.push(0xad);\n  b.push(0xbe);\n  b.push(0xef);\n  println(b);\n  println(Bytes.new());\n  return 0;\n}\n', "0xdeadbeef\n0x\n", 0],
+  // The quoting law escapes with the lexer's spellings; control bytes go
+  // out as \xNN, so the quoted rendering round-trips through the lexer.
+  ["show/quote-escapes", 'fn main() -> i32 {\n  let a = ["a\\u{1}b\\u{7f}c\\nd"];\n  println(a);\n  return 0;\n}\n', '["a\\x01b\\x7fc\\nd"]\n', 0],
+  // Interpolation renders composites inline (raw, unquoted).
+  ["show/interp-composite", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let p = P { x: 7 };\n  let s = "p is ${p}!";\n  println(s);\n  return 0;\n}\n', "p is P { x: 7 }!\n", 0],
+  // A user impl replaces the default at the print site.
+  ["show/user-impl-wins", 'struct P {\n  x: i32\n}\nimpl Show for P {\n  fn show(self) -> string {\n    return "custom";\n  }\n}\nfn main() -> i32 {\n  println(P { x: 1 });\n  return 0;\n}\n', "custom\n", 0],
+  // dyn Show: the vtable dispatch, two concrete types, leak-checked.
+  ["show/dyn-print", 'struct P {\n  x: i32\n}\nimpl Show for P {\n  fn show(self) -> string {\n    return "P";\n  }\n}\nstruct Q {\n  y: i32\n}\nimpl Show for Q {\n  fn show(self) -> string {\n    return "Q";\n  }\n}\nfn main() -> i32 {\n  let a: dyn Show = P { x: 1 };\n  println(a);\n  let b: dyn Show = Q { y: 2 };\n  println(b);\n  return 0;\n}\n', "P\nQ\n", 0],
+  // A T: Show bound materializes the printer at the generic call.
+  ["show/bound-generic", 'struct P {\n  x: i32\n}\nfn dump[T: Show](v: T) -> i32 {\n  println(v);\n  return 0;\n}\nfn main() -> i32 {\n  return dump(P { x: 5 });\n}\n', "P { x: 5 }\n", 0],
+  // Repeated prints in a loop: the printers compose with RC and stay at
+  // zero live objects. The expected stdout is generated (100 lines).
+  ["show/loop-no-leak", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut i = 0;\n  while i < 100 {\n    println(P { x: i });\n    i += 1;\n  }\n  return 0;\n}\n', SHOW_LOOP_OUT, 0],
+  // A self-referential enum prints its spine; a true runtime cycle is the
+  // call-depth trap's business (the leak check stays the cycle detector).
+  ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
+  // The refusals: a shape whose default cannot exist (a weak member has no
+  // object to print) is refused with the Show voice at both sites.
+  ["show/weak-member-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  println(h);\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["show/no-show-interp-reject", 'struct Other {\n  n: i32\n}\nstruct Holder {\n  w: weak[Other]\n}\nfn main() -> i32 {\n  let o = Other { n: 1 };\n  let h = Holder { w: weak_new(o) };\n  let s = "${h}";\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- std library load-bearing laws ----
   // std/hash and std/math's whole bit layer rebuilds logical shifts from

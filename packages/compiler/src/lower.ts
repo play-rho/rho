@@ -5417,6 +5417,29 @@ class Lowerer {
    * string, its text otherwise.
    */
   private evalAsText(expr: Expr, label: string): IrLocal | undefined {
+    // A Show site first: the checker resolved this expression to a `show`
+    // dispatch (a user impl or a compiler-provided default printer), so the
+    // text is the string that call returns — from here it takes the exact
+    // path a printed string already takes. `dyn Show` rides the vtable
+    // thunk: the box is consumed by the call, the returned string by the
+    // consumer of this text.
+    const show = this.check.showCalls.get(expr);
+    if (show !== undefined) {
+      if (show.kind === "fn") {
+        const value = this.evalToTemp(expr, `${label}.self`);
+        if (value === undefined) return undefined;
+        const text = this.newTemp(STRING_TYPE, label);
+        this.emit({ k: "call", dst: text.index, func: show.name, args: [value.index] });
+        return text;
+      }
+      const recv = this.evalToTemp(expr, `${label}.self`);
+      if (recv === undefined) return undefined;
+      const text = this.newTemp(STRING_TYPE, label);
+      // The box rides the env slot only (the thunk's first parameter is the
+      // box itself), exactly like a `.show()` method call on a dyn value.
+      this.emitCallIndirect(recv, [], [], STRING_TYPE, text, show.methodIndex);
+      return text;
+    }
     const type = this.typeOf(expr);
     if (isStringType(type)) return this.evalToTemp(expr, label);
     if (type.kind === "prim" && type.name === "bool") {
@@ -5663,22 +5686,45 @@ class Lowerer {
         const newline = this.emitConstI32(name.endsWith("ln") ? 1 : 0, "newline");
         let text: IrLocal | undefined;
         if (expr.args.length === 1) {
-          // Fast path: an integer, byte or char argument rides a raw word into
-          // the direct print helper, which writes its digits (or its UTF-8
-          // bytes) into the runtime's print scratch and reaches the host
-          // through one fd_write — no heap string, no formatter call, no drop.
-          // Floats and bools keep the text path: the float formatter needs its
-          // bignum scratch, and a bool prints a static immortal word.
           const arg = expr.args[0]!;
-          const direct = printDirectHelper(this.typeOf(arg));
-          if (direct !== undefined) {
-            const value = this.evalToTemp(arg, "print.value");
-            if (value !== undefined) {
-              emitCall(direct, [fd.index, value.index, newline.index]);
-              return;
+          // Show path: the checker resolved a non-scalar argument through the
+          // Show trait (a user impl or a compiler-provided default printer;
+          // `dyn Show` through the vtable). The call's string goes straight
+          // to rho_print, which consumes it — nothing else to drop.
+          const show = this.check.showCalls.get(arg);
+          if (show !== undefined) {
+            if (show.kind === "fn") {
+              const self = this.evalToTemp(arg, "print.self");
+              if (self !== undefined) {
+                text = this.newTemp(STRING_TYPE, "print.show");
+                this.emit({ k: "call", dst: text.index, func: show.name, args: [self.index] });
+              }
+            } else {
+              const self = this.evalToTemp(arg, "print.self");
+              if (self !== undefined) {
+                text = this.newTemp(STRING_TYPE, "print.show");
+                // The box rides the env slot only (the thunk's first
+                // parameter is the box itself), like a `.show()` call.
+                this.emitCallIndirect(self, [], [], STRING_TYPE, text, show.methodIndex);
+              }
             }
+          } else {
+            // Fast path: an integer, byte or char argument rides a raw word into
+            // the direct print helper, which writes its digits (or its UTF-8
+            // bytes) into the runtime's print scratch and reaches the host
+            // through one fd_write — no heap string, no formatter call, no drop.
+            // Floats and bools keep the text path: the float formatter needs its
+            // bignum scratch, and a bool prints a static immortal word.
+            const direct = printDirectHelper(this.typeOf(arg));
+            if (direct !== undefined) {
+              const value = this.evalToTemp(arg, "print.value");
+              if (value !== undefined) {
+                emitCall(direct, [fd.index, value.index, newline.index]);
+                return;
+              }
+            }
+            text = this.evalAsText(arg, "print");
           }
-          text = this.evalAsText(arg, "print");
         }
         if (text === undefined) text = this.emitConstI32(0, "noText");
         emitCall("rho_print", [fd.index, text.index, newline.index]);

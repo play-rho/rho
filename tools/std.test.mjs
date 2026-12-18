@@ -3119,7 +3119,10 @@ describe("std/test", () => {
     assert.deepEqual(out.split("\n"), [
       "fresh failed=false checked=0 exit=0 report=[]",
       "ok-so-far failed=false checked=6",
+      // eqShow: composite operands render through Show on both sides.
+      "show ok-so-far failed=false checked=7",
       // The failure messages, character for character.
+      "show bad: want Point { x: 1, y: 2 }, got Point { x: 3, y: 4 }",
       "i32 bad: want 5, got 4",
       "i64 bad: want -9223372036854775808, got 1",
       "cond bad: want true, got false",
@@ -3128,7 +3131,7 @@ describe("std/test", () => {
       "bytes bad: want 2 bytes, got 3 bytes",
       "f64 bad: want 2.5, got 2.75",
       "inf split: want inf, got -inf",
-      "bad exit=1 checked=8",
+      "bad exit=1 checked=9",
       // ulpDiff64: adjacent, decade, zeros, cross-sign subnormal, +-1,
       // +-max (saturated), cross-sign 1 vs min-subnormal, NaN, equal max.
       "some=1",
@@ -3156,7 +3159,7 @@ describe("std/test", () => {
       // approx's message law: ulp suffix when computable, none with NaN.
       "norm: want 1, got 1.0000001 (off by 450359963 ulp)",
       "nan msg: want 1, got nan",
-      "final failed=true checked=10 exit=1",
+      "final failed=true checked=11 exit=1",
       "",
     ]);
   });

@@ -300,6 +300,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   today, and the todo's §5 rows carry the ship order (value types, then
   fixed arrays, then slices) and stay honestly unchecked. The zh twin
   mirrors the additions sentence for sentence.
+- **the Show trait: `println` and `${…}` over user types** — the language's one
+  printing contract, `trait Show { fn show(self) -> string; }`, a compiler-provided
+  declaration beside the operator traits (a user `trait Show` is rejected as a
+  duplicate; an `impl Show for P` needs no declaration of its own and always
+  replaces the default). The two print gates — interpolation and the
+  `print`/`println`/`eprint`/`eprintln` builtins — widen from `isFormattable` to
+  `isFormattable(type) || hasShow(type)`: a type carrying Show renders through its
+  impl (a user impl, or the compiler-provided default printer synthesized on
+  demand), and a type that could carry it but doesn't is refused with the trait
+  named — `cannot write a value of type 'P' with 'println'; implement 'Show'
+  (fn show(self) -> string) to print it` — at both sites, position-aware
+  (`unit`, `V128`, `weak`, function values and foreign trait objects keep today's
+  wording). The defaults render in source shape — `P { x: 1, y: 2 }`,
+  `Fork(Tip, 20, Tip)`, `(3, "wasm")`, `[1, 2, 3]`, `{"rho": 4}`, `Bytes` as
+  `0x`-prefixed lowercase hex, `Some(..)`/`None`, `Ok(..)`/`Err(..)` — with the two
+  rendering laws: a string printed directly is raw while a string nested inside a
+  composite prints quoted with the lexer's escapes (`["a", "b"]` is unambiguous;
+  control bytes go out as `\xNN`), and a `Map`/`Set` prints in its loop order (the
+  `keys()` snapshot order), stated, not sorted. Printers exist on reachability —
+  one synthesized function per printed type (a module that prints nothing
+  user-typed grows by nothing), and a type with an unprintable member (`weak`,
+  `V128`, a function value) has no default at all; a runtime cycle prints until the
+  call-depth trap, the leak check staying the cycle detector. `dyn Show` falls out
+  of the object-safety rule, a `T: Show` bound and a `dyn Show` cast materialize
+  the printer exactly like a print site, and `.show()` is callable on any
+  default-printed type. Downstream: `std/test` grows `eqShow[T: Show]` — both
+  operands of a failing composite check ride the failure line in their Show
+  rendering — and `rho doc --builtins` carries a Traits section (the
+  `RHO_BUILTIN_TRAITS` table, rendered like the function and type tables), while
+  dot-completion offers `show` on types whose printer exists and a `show` call
+  on a default-printed type hovers the trait's law signature off the same
+  materialized set (a user impl's own signature wins). 48 compiler tests,
+  6 LSP tests, 17 claimcheck probes (`show/*`, leak-check 0), std/test's
+  character-for-character pins and examples/76 (`show-trait` — a user tree
+  printed in source shape, the raw-direct vs quoted-nested contrast, a user
+  impl, a `dyn Show` print) cover it; spec §Printing states the laws and the
+  reachability size law, and §14's one-trait-or-two row records its resolution.
 - **std/font: TrueType (sfnt) outline fonts parse** — the hard blocker for
   the LaTeX-typesetting domain, written in rho on top of std/bytesio's
   big-endian reads. The subset: the sfnt 0x00010000 directory (`head`'s
