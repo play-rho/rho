@@ -342,4 +342,120 @@ describe("web glue: the composite mappings through load()", () => {
       );
     });
   });
+
+  it("wide payloads cross the glue boundary both ways: Option[i64]/Option[f64], Result[i64, string], bare-variant enum results, mixed-width enum payloads", async () => {
+    // The packed-layout cells the round-trip tests above do not reach: a
+    // wide Some slot sits at the 8-aligned +16 (the descriptor records it),
+    // the glue's BigInt64/Float64 accessors must follow it, and a
+    // mixed-width enum payload keeps every slot at its packed offset. The
+    // descriptors' recorded offsets are asserted alongside the value
+    // round-trips so the two cannot drift.
+    await inScratch(async (dir) => {
+      const source = [
+        "enum Wide {",
+        "  A(i64, f64, byte),",
+        "  B(string),",
+        "  C,",
+        "  D(f64),",
+        "}",
+        "enum Tag3 { First, Second, Third }",
+        "fn main() -> i32 { 0 }",
+        "pub fn wideOpt(v: i64) -> Option[i64] {",
+        "  if v >= 0 { Some(v) } else { None }",
+        "}",
+        "pub fn wideOptParam(o: Option[i64], d: i64) -> i64 {",
+        "  match o { Some(v) => v, None => d }",
+        "}",
+        "pub fn f64Opt(v: f64) -> Option[f64] {",
+        "  if v != 0.0 { Some(v * 2.0) } else { None }",
+        "}",
+        "pub fn wideRes(a: i64) -> Result[i64, string] {",
+        '  if a >= 0 { Result::Ok(a * 3) } else { Result::Err("negative") }',
+        "}",
+        "pub fn wideResParam(r: Result[i64, string]) -> i64 {",
+        "  match r { Result::Ok(v) => v, Result::Err(e) => str_len(e) as i64 * -1 }",
+        "}",
+        "pub fn tagPick(v: i32) -> Tag3 {",
+        "  match v % 3 { 0 => Tag3::First, 1 => Tag3::Second, _ => Tag3::Third }",
+        "}",
+        "pub fn wideEcho(w: Wide) -> Wide {",
+        "  match w {",
+        "    Wide::A(a, b, c) => Wide::A(a, b, c),",
+        "    Wide::B(s) => Wide::B(s),",
+        "    Wide::C => Wide::C,",
+        "    Wide::D(x) => Wide::D(x),",
+        "  }",
+        "}",
+        "pub fn wideRead(w: Wide) -> f64 {",
+        "  match w {",
+        "    Wide::A(a, b, c) => b + a as f64 + c as f64,",
+        "    Wide::D(x) => x,",
+        "    _ => -1.0,",
+        "  }",
+        "}",
+        "",
+      ].join("\n");
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, source);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
+      assert.equal(build.status, 0, build.stderr);
+      const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
+      const app = await glue.loadMod(readFileSync(join(dir, "mod.wasm")));
+
+      // Option[i64]: Some carries the exact bigint, None reads null; the
+      // parameter side maps null to None and a bigint to Some at the edges.
+      assert.equal(app.wideOpt(2n ** 53n + 3n), 2n ** 53n + 3n);
+      assert.equal(app.wideOpt(-1n), null);
+      assert.equal(app.wideOptParam(null, 7n), 7n);
+      assert.equal(app.wideOptParam(-(2n ** 63n) + 1n, 7n), -(2n ** 63n) + 1n, "the i64 minimum rides Some exactly");
+      // Option[f64]: result and parameter.
+      assert.equal(app.f64Opt(1.25), 2.5);
+      assert.equal(app.f64Opt(0.0), null);
+      // Result[i64, string]: Ok resolves bigint-exact, Err throws the
+      // converted string; a parameter's Err arm hands the class back.
+      assert.equal(app.wideRes(5n), 15n);
+      try {
+        app.wideRes(-3n);
+        assert.fail("the Err arm must throw");
+      } catch (e) {
+        assert.equal(e.name, "RhoError");
+        assert.equal(e.payload, "negative");
+      }
+      assert.equal(app.wideResParam(21n), 21n);
+      assert.equal(app.wideResParam(new glue.ModRhoError("abcd")), -4n, "the Err arm hands the string back");
+      // A bare-variant enum RESULT: the read path returns the variant name.
+      assert.equal(app.tagPick(0), "First");
+      assert.equal(app.tagPick(1), "Second");
+      assert.equal(app.tagPick(2), "Third");
+      assert.equal(app.tagPick(9), "First");
+      // A mixed-width enum payload round-trips both ways (the A slots ride
+      // the packed law; the recorded offsets are asserted below).
+      assert.deepEqual(
+        app.wideEcho({ tag: "A", f0: 9_000_000_000n, f1: 2.5, f2: 7 }),
+        { tag: "A", f0: 9_000_000_000n, f1: 2.5, f2: 7 },
+      );
+      assert.deepEqual(app.wideEcho({ tag: "B", f0: "héllo" }), { tag: "B", f0: "héllo" });
+      assert.equal(app.wideEcho("C"), "C");
+      assert.deepEqual(app.wideEcho({ tag: "D", f0: -0.5 }), { tag: "D", f0: -0.5 });
+      assert.equal(app.wideRead({ tag: "A", f0: 9_000_000_000n, f1: 2.5, f2: 7 }), 2.5 + 9e9 + 7);
+      assert.equal(app.wideRead({ tag: "D", f0: -0.5 }), -0.5);
+      assert.equal(app.liveObjects(), 0, "nothing left behind across every crossing");
+
+      // The section records the packed offsets the glue just followed.
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
+      const opt = abi.exports.find((e) => e.name === "wideOpt").result;
+      assert.equal(opt.offset, 16, "Option[i64]'s Some slot is the 8-aligned +16");
+      const res = abi.exports.find((e) => e.name === "wideRes").result;
+      assert.equal(res.okOffset, 16, "Result[i64, string]'s Ok slot is +16");
+      assert.equal(res.errOffset, 12, "the Err string slot stays narrow at +12");
+      const wide = abi.exports.find((e) => e.name === "wideEcho").params[0];
+      const aSlots = wide.variants.find((v) => v.name === "A").payloads.map((p) => p.offset);
+      assert.deepEqual(
+        aSlots,
+        [16, 24, 32],
+        "A(i64, f64, byte): the wide first slot pushes every slot to its 8-alignment",
+      );
+    });
+  });
 });
