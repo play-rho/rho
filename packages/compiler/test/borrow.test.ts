@@ -1063,11 +1063,17 @@ describe("borrow: runtime behavior per call shape", () => {
   // offset odd (7) and array.push's even (2), which together reach offsets
   // 63, 64 (the last scanned slot), and 65 (one past the window).
   it("a call at scan offset 63 (inside the window) borrows", async () => {
-    const key = Array(29).fill("1").join("+"); // call lands 63 instrs after the read
+    // The chain rides an opaque base (`m.len()`): an all-constant chain
+    // would hand the whole sum to the constant-folding pass (constprop.ts)
+    // and the call would land inside the window through no fault of the
+    // scanner. Each `+1` still lowers to (const, binop), so N = 27 puts the
+    // call 63 instructions after the read.
+    const key = Array(27).fill("1").join("+");
     const source = `fn main() -> i32 {
       let m: Map[i32, i32] = map_new();
-      m.set(${key}, 2);
-      return match m.get(29) { Some(v) => v, None => 0 };
+      let b = m.len();
+      m.set(b + ${key}, 2);
+      return match m.get(27) { Some(v) => v, None => 0 };
     }
     `;
     await runMain(source, 2);
@@ -1078,10 +1084,13 @@ describe("borrow: runtime behavior per call shape", () => {
   });
 
   it("a call at scan offset 64 (the last scanned slot) borrows", async () => {
-    const elem = Array(32).fill("1").join("+"); // call lands exactly 64 instrs after the read
+    // Opaque base for the same reason as the 63 case; N = 31 puts the call
+    // exactly 64 instructions after the read.
+    const elem = Array(31).fill("1").join("+");
     const source = `fn main() -> i32 {
       let a: Array[i32] = array_new();
-      a.push(${elem});
+      let b = a.len();
+      a.push(b + ${elem});
       return a.len();
     }
     `;
@@ -1095,12 +1104,14 @@ describe("borrow: runtime behavior per call shape", () => {
   it("a call at scan offset 65 (one past the window) keeps the owned dup path", async () => {
     // The consuming call sits one instruction beyond the scan cutoff: the
     // rewrite never fires, and the ordinary `dup receiver; owned call` pair
-    // stays — correct and leak-free, just not borrowed.
-    const key = Array(30).fill("1").join("+"); // call lands 65 instrs after the read
+    // stays — correct and leak-free, just not borrowed. Opaque base as in
+    // the 63 case; N = 29 puts the call 65 instructions after the read.
+    const key = Array(29).fill("1").join("+");
     const source = `fn main() -> i32 {
       let m: Map[i32, i32] = map_new();
-      m.set(${key}, 2);
-      return match m.get(30) { Some(v) => v, None => 0 };
+      let b = m.len();
+      m.set(b + ${key}, 2);
+      return match m.get(29) { Some(v) => v, None => 0 };
     }
     `;
     await runMain(source, 2);

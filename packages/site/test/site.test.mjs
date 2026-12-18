@@ -590,14 +590,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // d647dce312e99f59 is the 44-heading pin: 4b19db6f25f9df8f (44) was
-      // the language-ergonomics landing; the tailrec2 landing renamed §5's
-      // section to "Tail-recursion elimination (self and mutual)". The zh
-      // twin mirrors the headings 1:1; parity re-measured 44=44 over the
-      // union. When the English headings change, this fails with the full
-      // list below — update spec/zh/overview.md to match, then re-pin the
-      // hash.
-      "d647dce312e99f59",
+      // 0367b96fc460bc13 is the 45-heading pin: d647dce312e99f59 (44)
+      // carried the tailrec2 rename; the constprop landing adds the
+      // "Constant folding and propagation" subsection in §5 (45), and
+      // the zh twin mirrors it 1:1 together with the pipeline diagram's
+      // pass lines (parity 45=45 over the union). When the English
+      // headings change, this fails with the full list below — update
+      // spec/zh/overview.md to match, then re-pin the hash.
+      "0367b96fc460bc13",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2799,7 +2799,7 @@ describe("website in a real browser", () => {
       // region checks below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/color：各展示项目一直在手搓的那个颜色单元/,        "the Unreleased lead entry renders in Chinese",
+        /编译器：常量折叠\/传播 pass 落地/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
@@ -2833,7 +2833,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/color: the color unit the showcases hand-rolled arou/,
+        /compiler: the constant folding\/propagation pass lands/,
         "the English body is restored (the lead entry as of the stdcolor landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");

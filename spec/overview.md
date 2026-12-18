@@ -1570,6 +1570,11 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Type Checker & Exhaustiveness Checker
   -> Lowering to Mid-level IR
   -> Tail-Recursion Pass (self and mutual tail calls -> loops)
+  -> User-Function Inlining (small callees splice into their callers)
+  -> Constant Folding/Propagation Pass (+ block-local GVN)
+  -> Bounds-Check Elision, then the loop passes (bulk fill/copy, fill
+     pre-sizing, LCG-group and 2x unrolling, access hoisting, address
+     strength reduction, temp coalescing)
   -> RC Insertion Pass (dup/drop) + IR Balance Verifier
   -> Wasm Binary Emitter (.wasm)
 ```
@@ -1586,6 +1591,55 @@ table keeps only the slots reachable code can still name. A hello-world is
 unused helpers the source defines; every module exports `__rho_live_objects`, and a
 default build imports nothing at all in the `rho` namespace (the opt-in `rho.oom`
 hook is the sole exception, §7).
+
+### Constant folding and propagation
+
+*Landed 2026-12-18 (the capability survey's perf lane: the measured
+`x += k()` where `k() = 360.0 * pi() / 180.0` tax). The compiler suite's
+`constprop.test.ts` holds the pins below; `lab/constprop-bench.mjs` measures
+the survey shape precisely.*
+
+A dedicated IR pass sits directly after user-function inlining and before
+bounds-check elision — after inlining because inlining is what turns a
+named-constant function (`fn pi() -> f64 { 3.14159... }`) and a literal
+argument into local dataflow the pass can see; before elision because a
+folded index presents the range analysis a plain `const` producer its chase
+already understands, so folding can only strengthen the proofs downstream.
+It walks each function with explicit per-region tables and does four things:
+binds non-heap scalar locals to compile-time values (`const`, and the copies
+inlining leaves for literal arguments and literal returns); folds a pure
+operation whose every operand is known into the operation's exact result;
+computes a pure scalar operation twice computed with identical operand
+values in one region only once (GVN-lite, block-local); and removes the
+producer instructions its own rewrites orphaned (a bounded, seeded sweep —
+never a general dead-code pass). Dataflow through control flow is explicit:
+`if` arms run on clones of the entry table and merge at the join, where a
+local keeps a value only when both arms still carry the same one — a
+binding either arm killed joins as killed, never as the pre-branch value
+(the `if-join merge laws` pins in `constprop.test.ts`; a stale pre-branch
+binding folding a later read was a real miscompile the claimcheck's
+std/checked digit probes caught during this pass's own landing).
+
+The safety laws, each pinned: every folded value is bit-for-bit what the
+emitted wasm instruction answers — integers wrap, shift counts mask, byte
+results carry the masking law, floats fold only when every operand and the
+result are finite (a NaN or `+-Infinity` answer keeps the instruction; a
+NaN operand never folds through; `-1.0 * 0.0` folds to bit-exact `-0.0`);
+comparisons fold against any known operands because their result is a
+defined 0/1; casts mirror the emitter's convert table exactly
+(`trunc_sat` float-to-int, saturating float-to-`byte`, unsigned
+`byte`-to-float, bit-preserving `reinterpret`). Trap-shaped divisions are
+never folded: `/` or `%` by a constant zero, and `MIN / -1`, keep the
+binop, so the emitter's check still runs and the kind-3 trap record names
+the same operands; `MIN % -1` is not a trap (wasm defines it to 0) and
+folds. Only non-heap scalars are rewritten, so the RC discipline is
+untouched by construction and the balance verifier re-checks every module
+after the pass. A computation whose result feeds a `storeLocal` is never
+rewritten to a copy — the loop passes downstream match the counter's step
+spell one producer deep, and the spell survives verbatim. What the pass
+deliberately does not do: no branch elimination (an arm's calls may have
+effects it cannot see), no interprocedural purity analysis (an un-inlined
+call stays a call), no SIMD folding, no general dead-code elimination.
 
 ### The formatter (`rho fmt`)
 

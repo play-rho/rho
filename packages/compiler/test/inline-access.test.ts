@@ -267,9 +267,14 @@ describe("inline element access: the runtime stays out of the module", () => {
     // small never put 0x21 in a LEB payload or an f32/i64 const, so a byte
     // count is exact here. The fold removes one set+get pair per temporary;
     // the expression below has seven temporaries on the pre-cleanup emitter.
+    // `k` is loop-written so the constant-folding pass (constprop.ts) cannot
+    // fold the arithmetic away — this test pins the EMITTER's fold, which
+    // needs live temporaries to fold.
     const wasm = compile(
       `fn main() -> i32 {
-        return 3 * 4 + 5 * 6 - 2;
+        let mut k = 0;
+        while k < 1 { k += 1; }
+        return 3 * k + 5 * k - 2 * k;
       }`,
     ).wasm!;
     let sets = 0;

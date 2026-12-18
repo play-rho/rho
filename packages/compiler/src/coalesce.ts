@@ -66,11 +66,16 @@ import { writerOf, walkInstrs, subLists, collectWrites } from "./irwalk.js";
  * the read enumeration of the forward scan exactly (heap-base operands are
  * absent on purpose: a non-heap temp can never name one).
  */
-function renameReads(instr: IrInstr, from: number, to: number): boolean {
-  let hit = false;
+function renameReads(instr: IrInstr, from: number, to: number): number {
+  // The return is the OCCURRENCE count, not a boolean: one instruction can
+  // read the copy twice (`t * t`), and the reads ledger the copy walk keeps
+  // moves every renamed occurrence, so the counts stay exact per operand
+  // slot. (The old boolean made `t * t` a one-count rename; harmless while
+  // the ledger was a pre-pass snapshot, wrong once it tracks renames.)
+  let hits = 0;
   const r = (l: number): number => {
     if (l === from) {
-      hit = true;
+      hits += 1;
       return to;
     }
     return l;
@@ -146,7 +151,7 @@ function renameReads(instr: IrInstr, from: number, to: number): boolean {
     default:
       break;
   }
-  return hit;
+  return hits;
 }
 
 export function coalesceTempLocals(module: IrModule): void {
@@ -347,7 +352,7 @@ function coalesceFunc(fn: IrFunc): void {
           vetoed = true;
           break;
         }
-        if (renameReads(instr, t, s)) renamed++;
+        renamed += renameReads(instr, t, s);
         const subs = subLists(instr);
         if (subs.length > 0 && subtreeHasWrite(instr, s)) {
           // The source changes somewhere inside: reads within (and past)
@@ -362,6 +367,20 @@ function coalesceFunc(fn: IrFunc): void {
         }
       }
 
+      // The reads map is the scan's own ledger and must track the renames:
+      // `renamed` reads of t became reads of s, and a spliced copy stops
+      // reading s itself. This loop walks BACKWARD, so copies later in the
+      // body run first and their renames shift the counts an
+      // earlier-in-body copy — processed after them — reads: a stale entry
+      // under-counts exactly the copy-of-copy
+      // chain (the lowerer spills an index, constprop's GVN copy feeds it),
+      // where the early exit below spliced the middle copy out with one of
+      // its two readers still naming it (the std/bitset clearRange
+      // corruption). Non-heap scalars only, like every other map here.
+      if (renamed > 0) {
+        reads.set(t, (reads.get(t) ?? 0) - renamed);
+        reads.set(s, (reads.get(s) ?? 0) + renamed);
+      }
       // Fully folded: the copy instruction loses its place. The veto only
       // stops further RENAMES (reads past a rewrite of the source keep the
       // copy's slot); once every read renamed, the copy is dead regardless of
@@ -369,6 +388,7 @@ function coalesceFunc(fn: IrFunc): void {
       // today's exact spelling for the readers it could not prove.
       if (renamed === totalReads) {
         list.splice(i, 1);
+        reads.set(s, (reads.get(s) ?? 0) - 1); // the copy's own read of s left with it
       }
     }
   }

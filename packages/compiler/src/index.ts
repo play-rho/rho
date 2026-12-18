@@ -8,6 +8,7 @@ import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
+import { propagateConstants } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
@@ -113,14 +114,19 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
 /**
  * The post-check tail shared by `compile` and `compileProject`: lower to IR,
  * tail-call optimize, inline the small user functions the budgets admit,
- * elide the bounds checks the range analysis can prove, insert RC, verify the
- * balance, emit Wasm. The verifier must stay silent on anything that just
- * went through `insertRc` — its failure branch is the internal-bug tripwire
- * that maps to E0900 diagnostics. Inlining sits after tailrec (rewritten
- * tail-recursion loops are never re-inlined through; see inline.ts) and
- * before elision (inlined loop bodies feed the range analysis) and rc-insert
- * (the merged body receives its RC operations like hand-written code, and the
- * verifier checks it like any other function).
+ * fold/propagate scalar constants, elide the bounds checks the range
+ * analysis can prove, insert RC, verify the balance, emit Wasm. The
+ * verifier must stay silent on anything that just went through `insertRc` —
+ * its failure branch is the internal-bug tripwire that maps to E0900
+ * diagnostics. Inlining sits after tailrec (rewritten tail-recursion loops
+ * are never re-inlined through; see inline.ts) and before elision (inlined
+ * loop bodies feed the range analysis) and rc-insert (the merged body
+ * receives its RC operations like hand-written code, and the verifier
+ * checks it like any other function). Constant folding sits after inlining
+ * (inlining is what exposes callee constants as local dataflow; see
+ * constprop.ts) and before elision (a folded index presents the range
+ * analysis a plain `const` producer its chase already understands, so
+ * folding only strengthens the proof).
  */
 function compileChecked(
   checked: CheckResult,
@@ -147,6 +153,12 @@ function compileChecked(
   // User-function inlining: see inline.ts for the pipeline-position argument
   // and the eligibility/budget laws.
   inlineFunctions(ir);
+  // Scalar constant folding/propagation + block-local GVN: see constprop.ts
+  // for the position argument (after inlining exposed the constants, before
+  // the range analysis that reads folded producers) and the safety laws
+  // (trap shapes never fold; only non-heap scalars are rewritten; the
+  // balance verifier re-checks the module after it, like after every IR pass).
+  propagateConstants(ir);
   // Elision runs before rc-insert: the shapes it matches are the lowerer's,
   // and rc-insert treats the renamed `*_unchecked` calls like any other
   // element access when picking borrowed variants. The bulk-fill rewrite

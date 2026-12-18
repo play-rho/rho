@@ -1,0 +1,1321 @@
+/**
+ * Scalar constant folding/propagation plus block-local GVN: an IR pass
+ * between user-function inlining and bounds-check elision.
+ *
+ * Pipeline position, and why it holds:
+ * - AFTER `inlineFunctions`: inlining is what turns "a call that returns a
+ *   constant" into local dataflow — a callee's literal return becomes a
+ *   `const`, and a literal argument becomes a `storeLocal` of a `const`
+ *   into the mapped parameter slot. Both shapes are exactly what this pass
+ *   binds and folds; before inlining, the constants hide behind calls.
+ * - BEFORE `elideBoundsChecks`: a folded index (`buf.get(2 * 3 + 1)`)
+ *   presents the range analysis a plain `const` producer, which its chase
+ *   already understands — folding can only strengthen elision, never take
+ *   a proof away (the elision shapes match on call/loop skeletons and
+ *   chase producers through `const`/`loadLocal`, the two shapes this pass
+ *   writes; loop-carried values are never constants, so loop recognition
+ *   shapes are untouched).
+ * - BEFORE `insertRc`: the IR here is still pre-RC — no `dup`/`drop`/
+ *   `dupReg` exist yet, and every value this pass rewrites is a non-heap
+ *   scalar. RC discipline is untouched by construction (this pass only
+ *   rewrites pure scalar dataflow; the balance verifier re-checks the
+ *   module after it, like after every IR pass).
+ *
+ * What it does, clause by clause:
+ *
+ * 1. Scalar constant tables. Within a straight-line region, each non-heap
+ *    local whose `wasm` type is i32/i64/f32/f64 may carry a compile-time
+ *    value: `const` binds it; `loadLocal`/`storeLocal` copies and
+ *    `declareLocal` inits propagate the source's binding (the inline pass
+ *    leaves parameter bindings as exactly such copies, so a literal
+ *    argument flows into the callee body's uses); any other write kills
+ *    the binding. A copy propagates only from a non-heap source. Heap
+ *    locals are never tracked (they hold references, not scalars), and
+ *    value-struct group locals are excluded by the `wasm`-type gate. A
+ *    call kills only its own destination: rho scalars live in distinct
+ *    slots and copy by value, so no call can rewrite an unrelated
+ *    non-heap local — the same slot-disjointness every other scalar pass
+ *    here relies on. Dataflow through control flow is explicit: `if` arms
+ *    run on clones of the entry table and merge at the join (a local
+ *    stays constant only when both arms still carry the same value, and a
+ *    binding an arm KILLED joins as killed — never as the pre-branch
+ *    value, which a later fold would read stale); `while` condition and
+ *    body run on fresh tables (an iteration sees the previous body's
+ *    writes) and every local written inside is killed after the loop;
+ *    `blockScope` is a straight-line continuation and shares the table.
+ *
+ * 2. Pure-op folding. A binop/unop/convert/convertInt/reinterpret whose
+ *    every operand is a known constant is replaced by a `const` carrying
+ *    the operation's exact result — exact meaning bit-for-bit against the
+ *    emitted wasm, per these laws:
+ *    - Integers wrap (i32 via int32 semantics, i64 via BigInt with
+ *      asIntN); shifts mask the count like the wasm instructions do;
+ *      byte results fold to their masked value (the byte masking law
+ *      applies where the result is produced, and the folded constant IS
+ *      the produced result).
+ *    - Trap-shaped integer divisions never fold: `/` or `%` by a zero
+ *      constant, and i32/i64 `MIN / -1`, keep the binop — the emitter's
+ *      check still runs and still writes the same kind-3 trap record
+ *      (divisor, dividend, site offset) before the instruction faults.
+ *      Signed `MIN % -1` is NOT a trap (wasm defines it to 0) and folds.
+ *    - Floats fold only when every operand is finite and the result is
+ *      finite: an operation that would answer NaN or +-Infinity (0.0/0.0,
+ *      inf-inf, sqrt of a negative, an overflowing product) keeps the
+ *      instruction, and a NaN/Infinity constant operand is never folded
+ *      through. Everything else is bit-exact: JS doubles ARE IEEE
+ *      binary64, f32 folds round through `Math.fround` (the double
+ *      intermediate is wide enough that the double rounding is
+ *      innocuous), and JS `Math.min`/`Math.max` share the wasm fmin/fmax
+ *      zero law (fmin(+0,-0) = -0, fmax(+0,-0) = +0). Comparisons are
+ *      exact for every input shape (their result is a 0/1, defined even
+ *      against NaN), so they fold whenever both sides are known.
+ *    - Casts mirror the emitter's convert table exactly: int->int
+ *      wraps/extends, float->int is trunc_sat (a NaN operand would answer
+ *      0; NaN operands are already refused), float->byte saturates into
+ *      0..255, byte->float reads unsigned, and `reinterpret` moves bits
+ *      without touching them.
+ *
+ * 3. Pure-call-of-constants folding: deliberately NOT attempted in v1
+ *    beyond what inlining already exposed. A call whose body was too
+ *    large (or on a cycle) stays a call; deciding that an un-inlined user
+ *    function is effect-free needs interprocedural purity analysis, which
+ *    this pass does not do.
+ *
+ * 4. GVN-lite, block-local. Within one straight-line region, a pure
+ *    scalar computation (the same binop/unop/convert/convertInt/
+ *    reinterpret shapes, non-heap destination, scalar wasm type)
+ *    computed twice with identical OPERAND VALUES computes once: the
+ *    second site is rewritten to a `loadLocal` copy of the first's
+ *    destination. Operand identity is tracked by value number —
+ *    constants canonicalize (two locals bound to the same value are
+ *    interchangeable), copies share the source's number, every other
+ *    write mints a fresh one, and a cached entry is used only while its
+ *    producer local still carries the recorded number. The table resets
+ *    at `if`/`while` boundaries and flows through `blockScope` (a
+ *    straight-line continuation), so two sites CSE only when they sit in
+ *    one region — mirrored from coalesce.ts's law of touching non-heap
+ *    values only. Integer division/remainder take part: with identical
+ *    operands the second site is unreachable whenever the first traps
+ *    (the trap ends the run), so the rewrite is exact including the trap
+ *    law.
+ *
+ * What this pass deliberately does NOT do in v1:
+ * - No GENERAL dead-code elimination. A fold or a CSE rewrite orphans its
+ *   operands' producers, and those specific bindings are cleaned up — the
+ *   bounded, seeded sweep strength.ts's own post-pass DCE established
+ *   (cleanupOrphans below: write-once `const`/`loadLocal`/`storeLocal`
+ *   producers of non-heap scalars whose read count fell to zero, cascading
+ *   through their operands; everything removed is pure scalar computation,
+ *   so the balance verifier re-checks the module after it for free). What
+ *   stays out of scope is a function-wide DCE: dead code the pass did not
+ *   create is left alone. The alternative — leaving the pass's own orphans
+ *   in place — was measured and rejected: the emitter has no general
+ *   dead-store elimination (its cleanup plan folds ADJACENT
+ *   producer/consumer pairs only; its reachability walk drops dead
+ *   functions, not dead instructions), so the claim "emit-time
+ *   tree-shaking handles residual dead code" is FALSE at the instruction
+ *   level and is not made anywhere; the orphaned pairs lingered in the
+ *   wasm of every folded loop (four dead stores per iteration in the
+ *   `360.0 * pi() / 180.0` shape) and broke the coalesce/inline-access
+ *   exact-shape pins downstream.
+ * - No branch elimination, no interprocedural purity, no SIMD folding.
+ *   An `if` whose condition folded to a constant keeps both arms (an
+ *   arm's calls may have effects this pass cannot see).
+ *
+ * Determinism: the walk is a pure function of the IR, driven by an
+ * explicit frame stack (the rc.ts WalkFrame pattern — lowered match arms
+ * nest one `if` per arm and the recursive form throws RangeError past
+ * ~6500 of them), so same input, same module, every run.
+ */
+
+import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
+import { WasmVal } from "./types.js";
+
+/** One foldable scalar constant, mirroring the emitted wasm value exactly. */
+interface ConstVal {
+  /** The wasm width the value rides. */
+  wasm: Exclude<WasmVal, "v128">;
+  /** i32: int32 number; i64: int64 bigint; f32/f64: the exact JS double. */
+  v: number | bigint;
+}
+
+/** The pass's rewrite counts, for the tests. */
+export interface ConstPropResult {
+  /** Operations replaced by a folded constant. */
+  folded: number;
+  /** Redundant computations rewritten to a copy of the first. */
+  cse: number;
+}
+
+/** An operand's identity for GVN: a canonical constant key or a fresh token. */
+type VNum = string | number;
+
+/**
+ * The constant table's entry cap (see the clone-site comment at the `if`
+ * case): past this many tracked locals the walk forgets everything, which
+ * is sound at any point. 512 is far above any straight-line region's live
+ * scalar count and keeps a lowered 20000-arm match's clones bounded.
+ */
+const BLOCKING_TABLE_CAP = 512;
+
+let tokenCounter = 0;
+
+/**
+ * A fresh, never-again-minted value number for an opaque value. Plain
+ * numbers: the binder mints one per kill (every writer-only instruction),
+ * so the allocation-free number keeps the per-instruction cost down (the
+ * canonical KEYS are strings and never collide with a number).
+ */
+function freshToken(): VNum {
+  tokenCounter += 1;
+  return tokenCounter;
+}
+
+/** Bit-exact key of a double (distinguishes -0.0 and NaN payloads). */
+function floatKey(v: number): string {
+  const buf = new DataView(new ArrayBuffer(8));
+  buf.setFloat64(0, v);
+  return buf.getBigUint64(0).toString(16);
+}
+
+/** Canonical key of a constant: bit-exact across widths. */
+function constKey(c: ConstVal): string {
+  if (c.wasm === "i64") return `i64:${c.v}`;
+  if (c.wasm === "i32") return `i32:${c.v}`;
+  return `${c.wasm}:${floatKey(c.v as number)}`;
+}
+
+const I32_MIN = -0x80000000;
+const I32_MAX = 0x7fffffff;
+const I64_MIN = -(1n << 63n);
+const I64_MAX = (1n << 63n) - 1n;
+
+function isFiniteNum(v: number | bigint): boolean {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * Truncating saturation of a finite double into [-2^31, 2^31-1] — the
+ * emitter's trunc_sat twin for a finite operand (NaN never reaches here).
+ */
+function truncSatI32(v: number): number {
+  const t = Math.trunc(v);
+  if (t > I32_MAX) return I32_MAX;
+  if (t < I32_MIN) return I32_MIN;
+  return t;
+}
+
+/** The same into the i64 range, on exact integer-valued doubles via BigInt. */
+function truncSatI64(v: number): bigint {
+  const t = Math.trunc(v);
+  if (t > 0x7fffffffffffffff) return I64_MAX;
+  if (t < -0x8000000000000000) return I64_MIN;
+  return BigInt(t);
+}
+
+/** Round-half-to-even (the wasm `nearest` instruction, not Math.round). */
+function nearestEven(v: number): number {
+  if (!Number.isFinite(v) || Number.isInteger(v)) return v;
+  const r = Math.floor(Math.abs(v));
+  const frac = Math.abs(v) - r; // exact: the difference of two near integers
+  let n = r;
+  if (frac > 0.5) n = r + 1;
+  else if (frac === 0.5 && r % 2 === 1) n = r + 1;
+  return v < 0 ? -n : n;
+}
+
+/** i32 rotate left on the 32-bit pattern. */
+function rotl32(a: number, b: number): number {
+  const shift = b & 31;
+  if (shift === 0) return a | 0;
+  const ua = a >>> 0;
+  return ((ua << shift) | (ua >>> (32 - shift))) | 0;
+}
+
+function rotr32(a: number, b: number): number {
+  const shift = b & 31;
+  if (shift === 0) return a | 0;
+  const ua = a >>> 0;
+  return ((ua >>> shift) | (ua << (32 - shift))) | 0;
+}
+
+function rotl64(a: bigint, b: bigint): bigint {
+  const shift = Number(b & 63n);
+  if (shift === 0) return BigInt.asIntN(64, a);
+  const ua = BigInt.asUintN(64, a);
+  return BigInt.asIntN(64, (ua << BigInt(shift)) | (ua >> BigInt(64 - shift)));
+}
+
+function rotr64(a: bigint, b: bigint): bigint {
+  const shift = Number(b & 63n);
+  if (shift === 0) return BigInt.asIntN(64, a);
+  const ua = BigInt.asUintN(64, a);
+  return BigInt.asIntN(64, (ua >> BigInt(shift)) | (ua << BigInt(64 - shift)));
+}
+
+/**
+ * The exact fold of one scalar binop over two known constants, or
+ * undefined when the operation must keep the instruction: a trap shape
+ * (integer division by zero, `MIN / -1`), a non-finite operand or result
+ * for a float operation, or an operator/width pair the fold does not
+ * know. Every answered value is bit-exact against the emitted wasm
+ * instruction (see the pass header's laws).
+ */
+function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: ConstVal): ConstVal | undefined {
+  if (wasm === "i32") {
+    // i32 covers i32, bool, byte and char arithmetic; `mask` marks a byte
+    // result, which folds to its masked value.
+    const x = a.v as number;
+    const y = b.v as number;
+    let r: number;
+    switch (op) {
+      case "add": r = (x + y) | 0; break;
+      case "sub": r = (x - y) | 0; break;
+      case "mul": r = Math.imul(x, y); break;
+      case "div":
+        if (y === 0 || (x === I32_MIN && y === -1)) return undefined; // traps: keep the site
+        r = (x / y) | 0;
+        break;
+      case "rem":
+        if (y === 0) return undefined; // traps: keep the site (MIN % -1 = 0 folds)
+        r = x % y;
+        break;
+      case "udiv": {
+        const uy = y >>> 0;
+        if (uy === 0) return undefined; // traps: keep the site
+        r = ((x >>> 0) / uy) | 0;
+        break;
+      }
+      case "urem": {
+        const uy = y >>> 0;
+        if (uy === 0) return undefined; // traps: keep the site
+        r = ((x >>> 0) % uy) | 0;
+        break;
+      }
+      case "rotl": r = rotl32(x, y); break;
+      case "rotr": r = rotr32(x, y); break;
+      case "and": r = x & y; break;
+      case "or": r = x | y; break;
+      case "xor": r = x ^ y; break;
+      case "shl": r = x << y; break;
+      case "shr_s": r = x >> y; break;
+      case "shr_u": r = x >>> y; break;
+      case "eq": return { wasm: "i32", v: x === y ? 1 : 0 };
+      case "ne": return { wasm: "i32", v: x !== y ? 1 : 0 };
+      case "lt": return { wasm: "i32", v: x < y ? 1 : 0 };
+      case "le": return { wasm: "i32", v: x <= y ? 1 : 0 };
+      case "gt": return { wasm: "i32", v: x > y ? 1 : 0 };
+      case "ge": return { wasm: "i32", v: x >= y ? 1 : 0 };
+      // fmin/fmax/copysign are float-only; never emitted on i32.
+      default: return undefined;
+    }
+    if (mask) r = r & 255;
+    return { wasm: "i32", v: r };
+  }
+  if (wasm === "i64") {
+    const x = BigInt.asIntN(64, a.v as bigint);
+    const y = BigInt.asIntN(64, b.v as bigint);
+    let r: bigint;
+    switch (op) {
+      case "add": r = BigInt.asIntN(64, x + y); break;
+      case "sub": r = BigInt.asIntN(64, x - y); break;
+      case "mul": r = BigInt.asIntN(64, x * y); break;
+      case "div":
+        if (y === 0n || (x === I64_MIN && y === -1n)) return undefined; // traps: keep the site
+        r = x / y;
+        break;
+      case "rem":
+        if (y === 0n) return undefined; // traps: keep the site (MIN % -1 = 0n folds)
+        r = x % y;
+        break;
+      case "udiv": {
+        const uy = BigInt.asUintN(64, y);
+        if (uy === 0n) return undefined; // traps: keep the site
+        r = BigInt.asIntN(64, BigInt.asUintN(64, x) / uy);
+        break;
+      }
+      case "urem": {
+        const uy = BigInt.asUintN(64, y);
+        if (uy === 0n) return undefined; // traps: keep the site
+        r = BigInt.asIntN(64, BigInt.asUintN(64, x) % uy);
+        break;
+      }
+      case "rotl": r = rotl64(x, y); break;
+      case "rotr": r = rotr64(x, y); break;
+      case "and": r = x & y; break;
+      case "or": r = x | y; break;
+      case "xor": r = x ^ y; break;
+      case "shl": r = BigInt.asIntN(64, x << (y & 63n)); break;
+      case "shr_s": r = x >> (y & 63n); break;
+      case "shr_u": r = BigInt.asIntN(64, BigInt.asUintN(64, x) >> (y & 63n)); break;
+      case "eq": return { wasm: "i32", v: x === y ? 1 : 0 };
+      case "ne": return { wasm: "i32", v: x !== y ? 1 : 0 };
+      case "lt": return { wasm: "i32", v: x < y ? 1 : 0 };
+      case "le": return { wasm: "i32", v: x <= y ? 1 : 0 };
+      case "gt": return { wasm: "i32", v: x > y ? 1 : 0 };
+      case "ge": return { wasm: "i32", v: x >= y ? 1 : 0 };
+      default: return undefined;
+    }
+    return { wasm: "i64", v: r };
+  }
+  if (wasm === "f64" || wasm === "f32") {
+    const x = a.v as number;
+    const y = b.v as number;
+    // The float law: finite operands and finite results fold; a
+    // comparison is exact for any known operands (its answer is a 0/1).
+    switch (op) {
+      case "eq": return { wasm: "i32", v: x === y ? 1 : 0 };
+      case "ne": return { wasm: "i32", v: x !== y ? 1 : 0 };
+      case "lt": return { wasm: "i32", v: x < y ? 1 : 0 };
+      case "le": return { wasm: "i32", v: x <= y ? 1 : 0 };
+      case "gt": return { wasm: "i32", v: x > y ? 1 : 0 };
+      case "ge": return { wasm: "i32", v: x >= y ? 1 : 0 };
+      default: break;
+    }
+    if (!isFiniteNum(x) || !isFiniteNum(y)) return undefined;
+    let r: number;
+    switch (op) {
+      case "add": r = x + y; break;
+      case "sub": r = x - y; break;
+      case "mul": r = x * y; break;
+      case "div": r = x / y; break; // no trap: a non-finite answer is refused below
+      // The wasm zero law is Math.min/max's own (fmin(+0,-0) = -0,
+      // fmax(+0,-0) = +0); NaN operands never reach here.
+      case "fmin": r = Math.min(x, y); break;
+      case "fmax": r = Math.max(x, y); break;
+      case "copysign": r = y < 0 || (y === 0 && floatKey(y) === floatKey(-0)) ? -Math.abs(x) : Math.abs(x); break;
+      default: return undefined; // rem and the shifts are never emitted on floats
+    }
+    if (!Number.isFinite(r)) return undefined; // NaN/+-Infinity results keep the instruction
+    if (wasm === "f32") r = Math.fround(r);
+    return { wasm, v: r };
+  }
+  return undefined;
+}
+
+/**
+ * The exact fold of one scalar unop over a known constant, or undefined
+ * when the instruction must stay (the same laws as foldBinop).
+ */
+function foldUnop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal): ConstVal | undefined {
+  if (wasm === "i32") {
+    const x = a.v as number;
+    let r: number;
+    switch (op) {
+      case "not": r = x === 0 ? 1 : 0; break; // boolean complement
+      case "neg": r = (0 - x) | 0; break;
+      case "clz": {
+        r = x === 0 ? 32 : Math.clz32(x); // Math.clz32 reads the uint32 pattern
+        break;
+      }
+      case "ctz": {
+        // The isolation trick is modular: the isolated bit's int32 is
+        // negative for the high bit, and Math.clz32 reads it back unsigned.
+        r = x === 0 ? 32 : 31 - Math.clz32(x & -x);
+        break;
+      }
+      case "popcnt": {
+        r = (x >>> 0).toString(2).replace(/0/g, "").length;
+        break;
+      }
+      default: return undefined; // the float intrinsics never ride i32
+    }
+    if (mask) r = r & 255;
+    return { wasm: "i32", v: r };
+  }
+  if (wasm === "i64") {
+    const x = BigInt.asIntN(64, a.v as bigint);
+    let r: bigint;
+    switch (op) {
+      case "neg": r = BigInt.asIntN(64, -x); break;
+      case "clz": {
+        const ux = BigInt.asUintN(64, x);
+        r = ux === 0n ? 64n : BigInt(64 - ux.toString(2).length);
+        break;
+      }
+      case "ctz": {
+        const ux = BigInt.asUintN(64, x);
+        r = ux === 0n ? 64n : BigInt((ux & -ux).toString(2).length - 1);
+        break;
+      }
+      case "popcnt": {
+        r = BigInt(BigInt.asUintN(64, x).toString(2).replace(/0/g, "").length);
+        break;
+      }
+      default: return undefined;
+    }
+    return { wasm: "i64", v: r };
+  }
+  if (wasm === "f64" || wasm === "f32") {
+    const x = a.v as number;
+    if (!isFiniteNum(x)) return undefined; // NaN/Infinity operands keep the instruction
+    let r: number;
+    switch (op) {
+      case "neg": r = -x; break; // the sign flip is exact, -0.0 included
+      case "abs": r = Math.abs(x); break;
+      case "floor": r = Math.floor(x); break;
+      case "ceil": r = Math.ceil(x); break;
+      case "trunc": r = Math.trunc(x); break;
+      case "nearest": r = nearestEven(x); break;
+      case "sqrt":
+        r = Math.sqrt(x);
+        if (!Number.isFinite(r)) return undefined; // sqrt of a negative: keep the instruction
+        break;
+      default: return undefined; // not is boolean-only (i32)
+    }
+    if (!Number.isFinite(r)) return undefined;
+    if (wasm === "f32") r = Math.fround(r);
+    return { wasm, v: r };
+  }
+  return undefined;
+}
+
+/**
+ * The exact fold of one cast (`expr as T`) over a known constant, or
+ * undefined when the instruction must stay. Mirrors the emitter's
+ * convert table: sign/zero extension, wrap, trunc_sat float->int,
+ * saturating float->byte, unsigned byte->float, bit-preserving
+ * promote/demote. Identity pairs (byte->i32, char->i32, byte->char,
+ * i32->i32) emit no opcode and keep the instruction.
+ */
+function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | undefined {
+  switch (fromName) {
+    case "i32": {
+      const x = a.v as number;
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x) };
+        case "f32": return { wasm: "f32", v: Math.fround(x) };
+        case "f64": return { wasm: "f64", v: x };
+        case "byte": return { wasm: "i32", v: x & 255 };
+        default: return undefined;
+      }
+    }
+    case "i64": {
+      const x = BigInt.asIntN(64, a.v as bigint);
+      switch (toName) {
+        case "i32": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) };
+        case "f32": return { wasm: "f32", v: Math.fround(Number(x)) };
+        case "f64": return { wasm: "f64", v: Number(x) };
+        case "byte": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 255 };
+        default: return undefined;
+      }
+    }
+    case "f32":
+    case "f64": {
+      const x = a.v as number;
+      if (!isFiniteNum(x)) return undefined; // NaN/Infinity operands keep the cast
+      switch (toName) {
+        case "f64": return fromName === "f64" ? undefined : { wasm: "f64", v: x };
+        case "f32": return fromName === "f32" ? undefined : { wasm: "f32", v: Math.fround(x) };
+        case "i32": return { wasm: "i32", v: truncSatI32(x) };
+        case "i64": return { wasm: "i64", v: truncSatI64(x) };
+        case "byte": {
+          const t = truncSatI32(x);
+          return { wasm: "i32", v: t < 0 ? 0 : t > 255 ? 255 : t };
+        }
+        default: return undefined;
+      }
+    }
+    case "byte": {
+      const x = a.v as number; // already 0..255
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x) }; // zero-extend
+        case "f32": return { wasm: "f32", v: Math.fround(x) }; // unsigned
+        case "f64": return { wasm: "f64", v: x }; // unsigned
+        default: return undefined;
+      }
+    }
+    case "char": {
+      const x = a.v as number;
+      switch (toName) {
+        case "byte": return { wasm: "i32", v: x & 255 };
+        default: return undefined; // char -> i32 is the identity
+      }
+    }
+    default: return undefined;
+  }
+}
+
+/** The exact fold of one `convertInt` (the shift-count width changer). */
+function foldConvertInt(to: string, a: ConstVal): ConstVal | undefined {
+  if (to === "i64") return { wasm: "i64", v: BigInt((a.v as number) >>> 0) }; // zero-extend
+  if (to === "i32") return { wasm: "i32", v: Number(BigInt.asIntN(32, a.v as bigint)) }; // wrap
+  return undefined;
+}
+
+/** The exact fold of one bit reinterpretation (f64<->i64, f32<->i32). */
+function foldReinterpret(wasm: WasmVal, a: ConstVal): ConstVal | undefined {
+  if (wasm === "f64") {
+    const buf = new DataView(new ArrayBuffer(8));
+    buf.setFloat64(0, a.v as number, true);
+    return { wasm: "i64", v: buf.getBigInt64(0, true) };
+  }
+  if (wasm === "i64") {
+    const buf = new DataView(new ArrayBuffer(8));
+    buf.setBigInt64(0, BigInt.asIntN(64, a.v as bigint), true);
+    return { wasm: "f64", v: buf.getFloat64(0, true) };
+  }
+  if (wasm === "f32") {
+    const buf = new DataView(new ArrayBuffer(4));
+    buf.setFloat32(0, a.v as number, true);
+    return { wasm: "i32", v: buf.getInt32(0, true) };
+  }
+  if (wasm === "i32") {
+    const buf = new DataView(new ArrayBuffer(4));
+    buf.setInt32(0, a.v as number, true);
+    return { wasm: "f32", v: Math.fround(buf.getFloat32(0, true)) };
+  }
+  return undefined;
+}
+
+/**
+ * Whether `instrs` contains a `leaveBlock` that exits THE region these
+ * instructions belong to — one not nested inside an inner `blockScope`
+ * (a nested region's exits are its own; `if`/`while` nesting does not
+ * bind the branch anywhere).
+ */
+function hasDirectLeaveBlock(instrs: IrInstr[]): boolean {
+  const stack: IrInstr[][] = [instrs];
+  while (stack.length > 0) {
+    for (const instr of stack.pop()!) {
+      if (instr.k === "leaveBlock") return true;
+      if (instr.k === "if") stack.push(instr.then, instr.else);
+      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
+      else if (instr.k === "blockScope") continue; // its exits are its own
+    }
+  }
+  return false;
+}
+
+/** Model the emitted value of one `const` instruction. */function boundConst(wasm: WasmVal, value: number | bigint): ConstVal | undefined {
+  if (wasm === "i32") {
+    const v = value as number;
+    return Number.isInteger(v) ? { wasm: "i32", v: v | 0 } : undefined;
+  }
+  if (wasm === "i64") {
+    // The lowerer spells small i64 constants as plain numbers; normalize
+    // both spellings at this single entry point so every fold input is a
+    // proper int64 bigint.
+    const v = typeof value === "bigint" ? value : BigInt(Math.trunc(value));
+    return { wasm: "i64", v: BigInt.asIntN(64, v) };
+  }
+  if (wasm === "f32") {
+    return { wasm: "f32", v: Math.fround(value as number) }; // the emitted f32 is the rounded value
+  }
+  if (wasm === "f64") {
+    return { wasm: "f64", v: value as number };
+  }
+  return undefined; // v128 has no const instruction
+}
+
+
+/** The reinterpret result width: the source type's twin (f64<->i64, f32<->i32). */
+function twinOf(wasm: WasmVal): WasmVal {
+  switch (wasm) {
+    case "f64":
+      return "i64";
+    case "i64":
+      return "f64";
+    case "f32":
+      return "i32";
+    default:
+      return "f32";
+  }
+}
+
+/**
+ * One scan frame: an instruction list with its constant tables and its
+ * GVN table. Frame tables are owned (cloned at `if` arms, fresh at
+ * `while` regions, shared through `blockScope`), so the explicit-stack
+ * drive below is the recursive form's exact semantics.
+ */
+interface Frame {
+  instrs: IrInstr[];
+  pos: number;
+  bindingOf: Map<number, VNum>;
+  constOf: Map<VNum, ConstVal>;
+  gvn: Map<string, { local: number; vnum: VNum }>;
+  /**
+   * One-entry memo of compKey's last answer (the driver calls compKey for
+   * a computation in the visitor and again in the binder step; the
+   * instruction is the same object and nothing ran between). Avoids
+   * rebuilding the key string twice per computation.
+   */
+  lastKeyInstr?: IrInstr | undefined;
+  lastKey?: string | undefined;
+}
+
+interface Tables {
+  bindingOf: Map<number, VNum>;
+  constOf: Map<VNum, ConstVal>;
+  gvn: Map<string, { local: number; vnum: VNum }>;
+  /** The one-entry compKey memo (see Frame). */
+  lastKeyInstr?: IrInstr | undefined;
+  lastKey?: string | undefined;
+}
+
+export function propagateConstants(module: IrModule): ConstPropResult {
+  const result: ConstPropResult = { folded: 0, cse: 0 };
+  for (const fn of module.funcs) {
+    if (fn.extern !== undefined) continue; // no body to walk
+    if (!hasConstpropWork(fn)) continue; // nothing bindable, foldable or CSE-able
+    propagateFunc(fn, result);
+  }
+  return result;
+}
+
+/**
+ * The cheap per-function gate: a function with no `const` and no pure
+ * computation (binop/unop/convert/convertInt/reinterpret) has nothing this
+ * pass can rewrite — constants can only enter through a `const`, a fold
+ * needs a computation, and a GVN hit needs two computations — so the tables
+ * would be built only to sit empty. One flat kind scan with no allocations
+ * skips the many tiny wrappers of a monomorphized module for the price of a
+ * bare walk (coalesce.ts's read enumeration showed such scans cost a small
+ * fraction of the pass's own tables).
+ */
+function hasConstpropWork(fn: IrFunc): boolean {
+  let found = false;
+  walkInstrs(fn.body, (instr) => {
+    if (
+      instr.k === "const" ||
+      instr.k === "binop" ||
+      instr.k === "unop" ||
+      instr.k === "convert" ||
+      instr.k === "convertInt" ||
+      instr.k === "reinterpret"
+    ) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
+  /**
+   * Orphaned operand locals: seeds for the bounded dead-binding cleanup at
+   * the end of the pass. A fold or a CSE rewrite takes the last reader away
+   * from the rewritten instruction's operands; their producer instructions
+   * (write-once `const`/`loadLocal`/`storeLocal` of non-heap scalars) are
+   * removed when no reader remains anywhere (see cleanupOrphans below).
+   */
+  const seeds = new Set<number>();
+
+  /** The scalar local gate: tracked widths only, never heap, never a group. */
+  const trackable = (local: number, wasm: WasmVal): boolean => {
+    const l = fn.locals[local];
+    return l !== undefined && !l.heap && l.wasm === wasm;
+  };
+
+  /**
+   * Value locals a `storeLocal` reads. The step spells of the loop passes
+   * downstream (the bounds analyses' induction gates, the unroll, presize,
+   * strength, the LCG rewrite) all match `storeLocal k <- t` whose `t` is
+   * ONE producer deep: a `binop` add/sub over the induction. A GVN copy
+   * spliced in as `t` inserts a `loadLocal` level those gates do not chase,
+   * and a recognized counting loop would silently lose its proof (kept
+   * checks, lost unrolling). So a computation whose result feeds a
+   * `storeLocal` is never GVN-rewritten to a copy — the step spell survives
+   * verbatim (folding is unaffected: a step over an induction is never
+   * all-constant, so the fold path cannot fire there).
+   */
+  const storeFed = new Set<number>();
+  walkInstrs(fn.body, (instr) => {
+    if (instr.k === "storeLocal") storeFed.add(instr.src);
+  });
+
+  /** The value number of a local, minting a stable token for unknowns. */
+  const vnumOf = (tables: Tables, local: number): VNum => {
+    let v = tables.bindingOf.get(local);
+    if (v === undefined) {
+      v = freshToken();
+      tables.bindingOf.set(local, v);
+    }
+    return v;
+  };
+
+  /** The constant a local's current binding carries, when it carries one. */
+  const constValueOf = (tables: Tables, local: number): ConstVal | undefined => {
+    const v = tables.bindingOf.get(local);
+    return v !== undefined ? tables.constOf.get(v) : undefined;
+  };
+
+  /**
+   * Bind `local` to `vnum`; constants register in `constOf` so their
+   * ConstVal stays reachable for folding.
+   */
+  const bind = (tables: Tables, local: number, c: ConstVal | undefined, vnum: VNum): void => {
+    tables.bindingOf.set(local, vnum);
+    if (c !== undefined) tables.constOf.set(vnum, c);
+  };
+
+  /** The GVN key of a pure computation, or undefined when it cannot CSE. */
+  const compKey = (tables: Tables, instr: IrInstr): string | undefined => {
+    if (tables.lastKeyInstr === instr && tables.lastKey !== undefined) return tables.lastKey;
+    const key = compKeyUncached(tables, instr);
+    tables.lastKeyInstr = instr;
+    tables.lastKey = key;
+    return key;
+  };
+
+  const compKeyUncached = (tables: Tables, instr: IrInstr): string | undefined => {
+    switch (instr.k) {
+      case "binop": {
+        if (instr.wasm === "v128") return undefined;
+        if (instr.dst === instr.lhs || instr.dst === instr.rhs) return undefined; // never produced; defensive
+        return `b:${instr.op}|${instr.wasm}|${instr.mask === true ? 1 : 0}|${vnumOf(tables, instr.lhs)}|${vnumOf(tables, instr.rhs)}`;
+      }
+      case "unop": {
+        if (instr.wasm === "v128") return undefined;
+        if (instr.dst === instr.src) return undefined;
+        return `u:${instr.op}|${instr.wasm}|${instr.mask === true ? 1 : 0}|${vnumOf(tables, instr.src)}`;
+      }
+      case "convert": {
+        if (instr.from.kind !== "prim" || instr.to.kind !== "prim") return undefined;
+        if (instr.dst === instr.src) return undefined;
+        return `c:${instr.from.name}->${instr.to.name}|${vnumOf(tables, instr.src)}`;
+      }
+      case "convertInt": {
+        if (instr.dst === instr.src) return undefined;
+        return `w:${instr.to}|${vnumOf(tables, instr.src)}`;
+      }
+      case "reinterpret": {
+        if (instr.wasm === "v128") return undefined;
+        if (instr.dst === instr.src) return undefined;
+        return `r:${instr.wasm}|${vnumOf(tables, instr.src)}`;
+      }
+      default:
+        return undefined;
+    }
+  };
+
+  /**
+   * Fold one pure operator computation in place, at `pos - 1` of the
+   * frame (the driver has already advanced past it). Returns true when
+   * the instruction was replaced.
+   */
+  const visitComputation = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+    if (instr.k !== "binop" && instr.k !== "unop") return false;
+    if (instr.wasm === "v128") return false; // SIMD folding is a registered non-goal in v1
+    if (!trackable(instr.dst, instr.wasm)) return false;
+
+    // -- constant folding: every operand known -> the exact constant. --------
+    if (instr.k === "binop") {
+      const a = constValueOf(fr, instr.lhs);
+      const b = constValueOf(fr, instr.rhs);
+      if (a !== undefined && b !== undefined) {
+        const folded = foldBinop(instr.op, instr.wasm, instr.mask === true, a, b);
+        if (folded !== undefined) {
+          fr.instrs.splice(pos, 1, { k: "const", dst: instr.dst, wasm: folded.wasm, value: folded.v });
+          result.folded += 1;
+          seeds.add(instr.lhs);
+          seeds.add(instr.rhs);
+          return true;
+        }
+      }
+    } else {
+      const a = constValueOf(fr, instr.src);
+      if (a !== undefined) {
+        const folded = foldUnop(instr.op, instr.wasm, instr.mask === true, a);
+        if (folded !== undefined) {
+          fr.instrs.splice(pos, 1, { k: "const", dst: instr.dst, wasm: folded.wasm, value: folded.v });
+          result.folded += 1;
+          seeds.add(instr.src);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /**
+   * The cast-shape folding (convert/convertInt/reinterpret), split from
+   * the operator shapes above only for type-narrowing clarity.
+   */
+  const visitCast = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+    if (instr.k === "convert") {
+      const dst = instr.dst;
+      if (instr.from.kind !== "prim" || instr.to.kind !== "prim") return false;
+      if (instr.to.wasm === "none" || !trackable(dst, instr.to.wasm)) return false;
+      const a = constValueOf(fr, instr.src);
+      if (a === undefined) return false;
+      const folded = foldConvert(instr.from.name, instr.to.name, a);
+      if (folded === undefined) return false;
+      fr.instrs.splice(pos, 1, { k: "const", dst, wasm: folded.wasm, value: folded.v });
+      result.folded += 1;
+      seeds.add(instr.src);
+      return true;
+    }
+    if (instr.k === "convertInt") {
+      const dst = instr.dst;
+      if (!trackable(dst, instr.to)) return false;
+      const a = constValueOf(fr, instr.src);
+      if (a === undefined) return false;
+      const folded = foldConvertInt(instr.to, a);
+      if (folded === undefined) return false;
+      fr.instrs.splice(pos, 1, { k: "const", dst, wasm: folded.wasm, value: folded.v });
+      result.folded += 1;
+      seeds.add(instr.src);
+      return true;
+    }
+    if (instr.k === "reinterpret") {
+      const dst = instr.dst;
+      if (instr.wasm === "v128" || !trackable(dst, twinOf(instr.wasm))) return false;
+      const a = constValueOf(fr, instr.src);
+      if (a === undefined) return false;
+      const folded = foldReinterpret(instr.wasm, a);
+      if (folded === undefined) return false;
+      fr.instrs.splice(pos, 1, { k: "const", dst, wasm: folded.wasm, value: folded.v });
+      result.folded += 1;
+      seeds.add(instr.src);
+      return true;
+    }
+    return false;
+  };
+
+  /**
+   * GVN-lite: rewrite a pure computation whose operand values were
+   * computed already in this region into a copy of the first result, or
+   * record it as the region's canonical site for its key. Returns true
+   * when the instruction was replaced.
+   */
+  const visitGvn = (fr: Frame & Tables, instr: IrInstr, pos: number): boolean => {
+    if (
+      instr.k !== "binop" && instr.k !== "unop" &&
+      instr.k !== "convert" && instr.k !== "convertInt" && instr.k !== "reinterpret"
+    ) {
+      return false;
+    }
+    const key = compKey(fr, instr);
+    if (key === undefined) return false;
+    // The result width the instruction produces (the copy's wasm type).
+    // compKey already refused the non-prim convert, so `to` names a prim.
+    let copyWasm: WasmVal;
+    if (instr.k === "binop" || instr.k === "unop") copyWasm = instr.wasm;
+    else if (instr.k === "convertInt") copyWasm = instr.to;
+    else if (instr.k === "convert") {
+      if (instr.to.kind !== "prim" || instr.to.wasm === "none") return false;
+      copyWasm = instr.to.wasm;
+    } else copyWasm = twinOf(instr.wasm);
+    if (!trackable(instr.dst, copyWasm)) return false;
+    const hit = fr.gvn.get(key);
+    if (
+      hit !== undefined &&
+      hit.local !== instr.dst &&
+      fr.bindingOf.get(hit.local) === hit.vnum &&
+      trackable(hit.local, copyWasm) &&
+      !storeFed.has(instr.dst)
+    ) {
+      // The first site's local still carries the value: the second
+      // computation is that value's copy. Integer division sites ride the
+      // same law (with identical operands the second site is unreachable
+      // whenever the first traps — the trap ends the run). The binder step
+      // (bindAfter) then binds the destination onto the copy source's
+      // value number, like any copy.
+      fr.instrs.splice(pos, 1, { k: "loadLocal", dst: instr.dst, src: hit.local, wasm: copyWasm });
+      result.cse += 1;
+      if (instr.k === "binop") {
+        seeds.add(instr.lhs);
+        seeds.add(instr.rhs);
+      } else {
+        seeds.add(instr.src);
+      }
+      return true;
+    }
+    // First occurrence in this region: record the canonical site. The
+    // destination's own binding is the binder step's job, which names the
+    // same `e:` value number (below), so identical later computations see
+    // a valid entry.
+    fr.gvn.set(key, { local: instr.dst, vnum: `e:${key}` });
+    return false;
+  };
+
+  /**
+   * The binder step for the instruction now at `pos - 1` (after a
+   * possible replacement): update the tables for its write. Every writer
+   * kind either binds (the const/copy shapes) or kills.
+   */
+  const bindAfter = (fr: Frame & Tables, instr: IrInstr): void => {
+    switch (instr.k) {
+      case "const": {
+        const c = boundConst(instr.wasm, instr.value);
+        if (c !== undefined && trackable(instr.dst, c.wasm)) {
+          bind(fr, instr.dst, c, constKey(c));
+        } else {
+          bind(fr, instr.dst, undefined, freshToken());
+        }
+        return;
+      }
+      case "loadLocal": {
+        const src = fn.locals[instr.src];
+        if (src !== undefined && !src.heap && trackable(instr.dst, instr.wasm)) {
+          // A copy: the destination shares the source's value number (a
+          // borrowed read cannot arise here — its source is heap-typed,
+          // which the !src.heap gate already refuses).
+          const v = vnumOf(fr, instr.src);
+          bind(fr, instr.dst, fr.constOf.get(v), v);
+        } else {
+          bind(fr, instr.dst, undefined, freshToken());
+        }
+        return;
+      }
+      case "storeLocal": {
+        const src = fn.locals[instr.src];
+        if (src !== undefined && !src.heap && trackable(instr.dst, instr.wasm)) {
+          const v = vnumOf(fr, instr.src);
+          bind(fr, instr.dst, fr.constOf.get(v), v);
+        } else {
+          bind(fr, instr.dst, undefined, freshToken());
+        }
+        return;
+      }
+      case "binop":
+      case "unop":
+      case "convert":
+      case "convertInt":
+      case "reinterpret": {
+        // A computation's value number is its canonical key, so identical
+        // later computations compare equal to it for the GVN validity
+        // check. The memoized key from the visitor's own compKey call is
+        // reused (same instruction, nothing ran between); when it is
+        // unavailable (v128 ops, defensive shapes) the destination goes
+        // opaque.
+        const key = fr.lastKeyInstr === instr ? fr.lastKey : compKey(fr, instr);
+        if (key !== undefined) {
+          bind(fr, writerOf(instr)!, undefined, `e:${key}`);
+        } else {
+          bind(fr, writerOf(instr)!, undefined, freshToken());
+        }
+        return;
+      }
+      case "declareLocal": {
+        if (instr.init === undefined) return; // declares a slot: no value written
+        const declared = fn.locals[instr.local];
+        const init = fn.locals[instr.init];
+        const w = declared?.wasm;
+        if (
+          declared !== undefined && init !== undefined && !init.heap &&
+          w !== undefined && w !== "none" && trackable(instr.local, w)
+        ) {
+          bind(fr, instr.local, constValueOf(fr, instr.init), vnumOf(fr, instr.init));
+        } else {
+          bind(fr, instr.local, undefined, freshToken());
+        }
+        return;
+      }
+      default: {
+        const dst = writerOf(instr);
+        if (dst !== undefined) bind(fr, dst, undefined, freshToken());
+        return;
+      }
+    }
+  };
+
+  // -- the explicit-stack drive. -------------------------------------------
+  /**
+   * Jobs: list frames scan one list with their tables; merge jobs fold
+   * two arm tables at an `if`'s join into the parent frame's tables (a
+   * local stays constant only when both arms agree). Push order encodes
+   * execution order: then, else, merge. `while` regions push fresh-table
+   * frames for the condition and the body and need no job — the parent
+   * kills everything the loop wrote when it reaches past the loop
+   * (collectWrites over the loop's two lists).
+   */
+  type Job =
+    | (Frame & Tables)
+    | {
+        kind: "merge";
+        parent: Frame & Tables;
+        thenTable: Tables;
+        elseTable: Tables;
+      };
+
+    const makeFrame = (instrs: IrInstr[], tables: Tables | undefined): Frame & Tables => ({
+    instrs,
+    pos: 0,
+    bindingOf: tables?.bindingOf ?? new Map(),
+    constOf: tables?.constOf ?? new Map(),
+    gvn: tables?.gvn ?? new Map(),
+    lastKeyInstr: undefined,
+    lastKey: undefined,
+  });
+
+  const root = makeFrame(fn.body, undefined);
+  const stack: Job[] = [root];
+  while (stack.length > 0) {
+    const job = stack[stack.length - 1]!;
+    if ("kind" in job) {
+      // The merge job: both arms ran (LIFO order). A local whose value
+      // number agrees across the arms keeps it; a disagreement DELETES the
+      // parent's binding (unbound = unknown; the next read mints its token
+      // lazily). Deleting instead of minting a fresh token per disagreement
+      // is what keeps the else-chain of a lowered match linear: a minted
+      // token per arm would inflate the parent table all the way up the
+      // chain and cost O(arms^2) (bisected at 3000 arms: 24 s minting
+      // ~41M tokens; with deletion the tables stay arm-small).
+      // The parent's table at this point is exactly what the then-arm
+      // cloned (the parent frame sat suspended at the `if`), so bindings
+      // known only to the else arm are not in it and need no pass.
+      stack.pop();
+      const { parent, thenTable, elseTable } = job;
+      const keptInThen = new Set<number>();
+      for (const [local, vnum] of thenTable.bindingOf) {
+        keptInThen.add(local);
+        if (elseTable.bindingOf.get(local) !== vnum) {
+          parent.bindingOf.delete(local);
+        } else {
+          parent.bindingOf.set(local, vnum);
+          const c = thenTable.constOf.get(vnum);
+          if (c !== undefined) parent.constOf.set(vnum, c);
+        }
+      }
+      // A binding the then-arm KILLED (its nested control flow merged it
+      // away — an assignment under a nested `if` — or an untrackable writer
+      // overwrote it) is absent from thenTable, so the loop above never
+      // visits it and the parent's stale value would silently survive the
+      // join. Every parent binding was cloned into both arms at the split,
+      // so absence from the then table means the then path no longer holds
+      // that value: the join forgets it too (the digit-class bug: a stale
+      // `let mut c = 0` binding folded a later `c * 100` to 0 even though
+      // the arm had assigned it — the printed sums were folded constants
+      // built on the stale zeros while every micro shape stayed correct).
+      for (const local of [...parent.bindingOf.keys()]) {
+        if (!keptInThen.has(local)) parent.bindingOf.delete(local);
+      }
+      continue;
+    }
+    if (job.pos >= job.instrs.length) {
+      stack.pop();
+      continue;
+    }
+    const pos = job.pos;
+    job.pos += 1;
+    const instr = job.instrs[pos]!;
+
+    if (instr.k === "if") {
+      // A lowered match nests one `if` per arm, and each arm's clone costs
+      // O(table) — so a table left unbounded would make the walk quadratic
+      // in the arm count (bisected at 20000 arms: 148 s). The cap below
+      // clears the table once it grows past BLOCKING_TABLE_CAP entries:
+      // forgetting knowledge is always sound (every binding becomes
+      // unknown; nothing folds that did not), and a table that deep rarely
+      // carries a live constant anyway. Deterministic: same sizes, same
+      // clears, every run.
+      if (job.bindingOf.size > BLOCKING_TABLE_CAP) {
+        job.bindingOf.clear();
+        job.constOf.clear();
+      }
+      const thenTables: Tables = { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() };
+      const elseTables: Tables = { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() };
+      stack.push(
+        { kind: "merge", parent: job, thenTable: thenTables, elseTable: elseTables },
+        makeFrame(instr.else, elseTables),
+        makeFrame(instr.then, thenTables),
+      );
+      continue;
+    }
+    if (instr.k === "while") {
+      // Fresh tables for both regions: an iteration enters the condition
+      // after the previous body ran, so entry knowledge does not survive.
+      stack.push(makeFrame(instr.condInstrs, undefined), makeFrame(instr.body, undefined));
+      // Everything the loop wrote turns opaque after it.
+      const written = new Set<number>();
+      collectWrites(instr.condInstrs, written);
+      collectWrites(instr.body, written);
+      for (const local of written) {
+        job.bindingOf.set(local, freshToken());
+      }
+      continue;
+    }
+    if (instr.k === "blockScope") {
+      // The inliner's region. Entry is single, so the entry tables flow
+      // INTO the body — but the region is a straight-line continuation
+      // ONLY when nothing inside exits it early: a `leaveBlock` (bound to
+      // the nearest enclosing blockScope, so a nested region's exits are
+      // its own) lands after the region from possibly many points, and
+      // the inlined carrier has one store per return path. Sharing the
+      // tables would keep the last FLAT store's binding — the value only
+      // the fall-through path wrote — and fold a later read of the
+      // carrier against the wrong path's value. So: with no direct
+      // exit, the region shares the tables (exact straight-line); with
+      // one, the body runs on clones and every local written inside is
+      // killed after the region (the if-arm merge discipline, applied at
+      // the region's multi-exit join).
+      const regionTables: Tables = hasDirectLeaveBlock(instr.body)
+        ? { bindingOf: new Map(job.bindingOf), constOf: new Map(job.constOf), gvn: new Map() }
+        : { bindingOf: job.bindingOf, constOf: job.constOf, gvn: job.gvn };
+      stack.push(makeFrame(instr.body, regionTables));
+      if (regionTables.bindingOf !== job.bindingOf) {
+        const written = new Set<number>();
+        collectWrites(instr.body, written);
+        for (const local of written) {
+          job.bindingOf.set(local, freshToken());
+        }
+      }
+      continue;
+    }
+
+    // A plain instruction: try the rewrites (each may replace the slot in
+    // place), then run the binder over whatever now sits at the position.
+    switch (instr.k) {
+      case "binop":
+      case "unop":
+        if (!visitComputation(job, instr, pos)) visitGvn(job, instr, pos);
+        break;
+      case "convert":
+      case "convertInt":
+      case "reinterpret":
+        if (!visitCast(job, instr, pos)) visitGvn(job, instr, pos);
+        break;
+      default:
+        break;
+    }
+    bindAfter(job, job.instrs[pos]!);
+  }
+
+  if (seeds.size > 0) cleanupOrphans(fn, seeds);
+}
+
+/**
+ * The bounded dead-binding cleanup, in the shape strength.ts's own post-pass
+ * DCE established: the rewrites orphaned their operands' producers (a folded
+ * binop leaves its operand `const`s unread; a CSE copy leaves the second
+ * site's operand chains unread), and write-once `const`/`loadLocal`/
+ * `storeLocal` producers of non-heap scalars with no reader left anywhere
+ * are spliced out, cascading through their own operands. Only pure scalar
+ * kinds are removable — no heap traffic, no control flow, no trap — so the
+ * RC balance the verifier re-checks after this pass is untouched by
+ * construction, and every read count is taken over the CURRENT body, so a
+ * local read anywhere (another site, another block) keeps its producer.
+ */
+function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
+  // Function-wide write counts: only write-once producers are removable.
+  const writes: number[] = [];
+  const producers = new Map<number, { instr: IrInstr; list: IrInstr[] }>();
+  walkInstrs(fn.body, (instr, list) => {
+    // A `declareLocal` without an initializer reserves a slot and writes no
+    // value (the binder step treats it the same way, and the emitter emits
+    // nothing for a non-heap one), so it is not a producer write: a slot
+    // declared and then stored once is write-once through that store.
+    if (instr.k === "declareLocal" && instr.init === undefined) return;
+    const dst = writerOf(instr);
+    if (dst === undefined) return;
+    writes[dst] = (writes[dst] ?? 0) + 1;
+    if (writes[dst] === 1) producers.set(dst, { instr, list });
+    else producers.delete(dst);
+  });
+
+  // Reads over the CURRENT body (the rewritten instructions are gone), with
+  // the complete read enumeration coalesce.ts established.
+  const reads: number[] = [];
+  const note = (l: number | undefined): void => {
+    if (l !== undefined) reads[l] = (reads[l] ?? 0) + 1;
+  };
+  walkInstrs(fn.body, (instr) => {
+    switch (instr.k) {
+      case "loadLocal":
+      case "storeLocal":
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+      case "simdSplat":
+      case "simdExtractLane":
+        note(instr.src);
+        break;
+      case "simdReplaceLane":
+        note(instr.src);
+        note(instr.value);
+        break;
+      case "declareLocal":
+        note(instr.init);
+        break;
+      case "binop":
+        note(instr.lhs);
+        note(instr.rhs);
+        break;
+      case "enumTag":
+      case "loadField":
+      case "loadPayload":
+      case "drop":
+      case "dropField":
+        note(instr.local);
+        break;
+      case "storeField":
+        note(instr.local);
+        note(instr.src);
+        break;
+      case "dupReg":
+        note(instr.reg);
+        break;
+      case "dup":
+        note(instr.src);
+        break;
+      case "call":
+        for (const a of instr.args) note(a);
+        break;
+      case "callIndirect":
+        note(instr.callee);
+        note(instr.slot);
+        for (const a of instr.args) note(a);
+        break;
+      case "if":
+      case "while":
+        note(instr.cond);
+        break;
+      case "return":
+        note(instr.src);
+        break;
+      case "concatN":
+        for (const p of instr.pieces) note(p);
+        break;
+      case "allocStruct":
+        for (const f of instr.fields) note(f.src);
+        break;
+      case "allocEnum":
+        for (const p of instr.payloads) note(p.src);
+        break;
+      case "allocClosure":
+        for (const c of instr.captures) note(c.src);
+        break;
+      case "allocDyn":
+        note(instr.payload);
+        break;
+      case "groupGet":
+      case "groupSet":
+        note(instr.src);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) note(f.src);
+        break;
+      default:
+        break;
+    }
+  });
+
+  const removable = (instr: IrInstr): boolean =>
+    instr.k === "const" || instr.k === "loadLocal" || instr.k === "storeLocal";
+
+  const work: number[] = [...seeds];
+  while (work.length > 0) {
+    const local = work.pop()!;
+    if (writes[local] !== 1 || (reads[local] ?? 0) !== 0) continue;
+    const ty = fn.locals[local];
+    if (ty === undefined || ty.heap || ty.wasm === "none") continue;
+    const prod = producers.get(local);
+    if (prod === undefined || !removable(prod.instr)) continue;
+    const at = prod.list.indexOf(prod.instr);
+    if (at < 0) continue;
+    prod.list.splice(at, 1);
+    const feed = (l: number | undefined): void => {
+      if (l === undefined) return;
+      reads[l] = (reads[l] ?? 1) - 1;
+      if (writes[l] === 1 && (reads[l] ?? 0) === 0) work.push(l);
+    };
+    if (prod.instr.k === "loadLocal" || prod.instr.k === "storeLocal") {
+      feed(prod.instr.src);
+    }
+    // A removed `const` has no operands; the cascade stops there.
+  }
+}
