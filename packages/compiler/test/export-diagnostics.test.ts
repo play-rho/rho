@@ -206,6 +206,52 @@ describe("export restrictions (E0201)", () => {
     );
   });
 
+  it("refuses a RECURSIVE type at the boundary with the standard refusal, never a stack overflow", () => {
+    // The section spells every field's and payload's shape inline, so a type
+    // that reaches itself has no finite payload to record: the boundary walk
+    // refuses it like any other non-boundary type. Before the walk carried a
+    // path set, these recursions overflowed `boundaryAbiValue` with a bare
+    // RangeError — including through the self-referential struct a parser
+    // recovery can build out of malformed source (`struct V{r V\npub fn,b V`).
+    // A direct heap cycle through Option (the linked-list shape).
+    expectExportError(
+      "struct Node { next: Option[Node] }\npub fn f(n: Node) -> i32 { 0 }",
+      "exported function 'f' takes a 'Node' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      44,
+      45,
+    );
+    // A direct self-payload enum cycle.
+    expectExportError(
+      "enum Tree { Leaf, Node(Tree, Tree) }\npub fn f(t: Tree) -> i32 { 0 }",
+      "exported function 'f' takes a 'Tree' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      46,
+      47,
+    );
+    // A mutual cycle: the walk must refuse the pair, not loop between them.
+    expectExportError(
+      "struct A { b: B }\nstruct B { a: Option[A] }\npub fn f(a: A) -> i32 { 0 }",
+      "exported function 'f' takes a 'A' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      53,
+      54,
+    );
+    // A cycle in result position names the function, like every result refusal.
+    expectExportError(
+      "struct N { next: Option[N] }\npub fn g() -> N { N { next: None } }",
+      "exported function 'g' returns 'N' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      36,
+      37,
+    );
+    // The extern boundary holds to the same law with its own wording.
+    const externResult = check('struct N { next: Option[N] }\nextern "env" fn h(n: N) -> i32;');
+    const externHit = externResult.diagnostics.find((d) => d.code === "E0202");
+    assert.ok(externHit !== undefined, "a recursive extern parameter must still be E0202");
+    assert.equal(
+      externHit.message,
+      "extern 'h' takes a 'N' parameter ('n') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
+    );
+    assert.deepEqual([externHit.start, externHit.end], [47, 48]);
+  });
+
   it("rejects a generic export", () => {
     expectExportError(
       "pub fn pick[T](x: T) -> T { x }",

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho, parse } from "../src/index.js";
 
 /**
  * Edge/negative paths of the parser's limits that no suite walked: the
@@ -85,6 +85,98 @@ describe("parser limits and edges", () => {
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const instance = await instantiate(result);
     assert.equal((instance.exports["main"] as () => number)(), 4);
+  });
+});
+
+/**
+ * The fuzz campaign's malformed-source seeds, pinned end to end. Each seed's
+ * two lines are rejected cleanly apart; combined, the parser's recovery
+ * assembles a struct whose field names its own struct (`Vec2 { b: Vec2 }`,
+ * `V { r: V }`) — and the boundary walk used to overflow on that
+ * self-referential type with a bare RangeError, so `rho check` crashed
+ * WITHOUT printing a single diagnostic. Both layers are pinned here: the
+ * parser's recovery must terminate with E0100s (every recovery step consumes
+ * input, so no recovery shape can recurse without progress), and the
+ * checker's boundary walk must refuse the recovered self-referential type
+ * with the standard E0201 instead of recursing forever.
+ */
+describe("malformed-source recovery lands in diagnostics, never a crash", () => {
+  it("fuzz seed 'struct Vec2 b Vec2 / pub fn(a Vec2' reports diagnostics, not a crash", () => {
+    const source = "struct Vec2 b Vec2\npub fn(a Vec2";
+    const parsed = parse(source);
+    const parseHits = parsed.diagnostics.filter((d) => d.code === "E0100");
+    assert.ok(parseHits.length >= 6, `recovery reported each broken token: ${JSON.stringify(parsed.diagnostics.map((d) => d.code))}`);
+    assert.equal(parseHits[0]!.message, "expected '{', found 'b'");
+    assert.deepEqual([parseHits[0]!.start, parseHits[0]!.end], [12, 13]);
+    const result = check(source);
+    const first = result.diagnostics[0]!;
+    assert.equal(first.code, "E0100");
+    assert.equal(first.message, "expected '{', found 'b'");
+    assert.deepEqual([first.start, first.end], [12, 13]);
+    const boundary = result.diagnostics.find((d) => d.code === "E0201");
+    assert.ok(
+      boundary !== undefined,
+      `the recovered self-referential struct must reach the boundary refusal: ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
+    );
+    assert.match(boundary.message, /^exported function '<error>' takes a 'Vec2' parameter — /);
+    assert.deepEqual([boundary.start, boundary.end], [26, 27]);
+  });
+
+  it("fuzz seed 'struct V{r V / pub fn,b V' reports diagnostics, not a crash", () => {
+    const source = "struct V{r V\npub fn,b V";
+    const parsed = parse(source);
+    const parseHits = parsed.diagnostics.filter((d) => d.code === "E0100");
+    assert.ok(parseHits.length >= 6, `recovery reported each broken token: ${JSON.stringify(parsed.diagnostics.map((d) => d.code))}`);
+    assert.equal(parseHits[0]!.message, "expected ':' after field name, found 'V'");
+    assert.deepEqual([parseHits[0]!.start, parseHits[0]!.end], [11, 12]);
+    const result = check(source);
+    const first = result.diagnostics[0]!;
+    assert.equal(first.code, "E0100");
+    assert.equal(first.message, "expected ':' after field name, found 'V'");
+    assert.deepEqual([first.start, first.end], [11, 12]);
+    const boundary = result.diagnostics.find((d) => d.code === "E0201");
+    assert.ok(
+      boundary !== undefined,
+      `the recovered self-referential struct must reach the boundary refusal: ${JSON.stringify(result.diagnostics.map((d) => d.code))}`,
+    );
+    assert.match(boundary.message, /^exported function '<error>' takes a 'V' parameter — /);
+    assert.deepEqual([boundary.start, boundary.end], [20, 21]);
+  });
+
+  it("each seed line alone is still rejected cleanly (the minimal recovery shapes)", () => {
+    for (const source of ["struct Vec2 b Vec2", "pub fn(a Vec2", "struct V{r V", "pub fn,b V"]) {
+      const parsed = parse(source);
+      assert.ok(parsed.diagnostics.length >= 3, `'${source}' reports its broken tokens`);
+      assert.ok(
+        parsed.diagnostics.every((d) => d.code === "E0100"),
+        `a lone malformed line stays in the parse-error family: ${JSON.stringify(parsed.diagnostics.map((d) => d.code))}`,
+      );
+    }
+  });
+
+  it("near miss: a valid field before the malformed tail recovers without a boundary hit", () => {
+    // `V` recovers to `struct V { ok: i32 }` — not self-referential — so the
+    // recovered `pub fn(z V)` stays inside the boundary set and only the
+    // parse's own E0100s report.
+    const source = "struct V { ok: i32\n    r V\n}\npub fn(z V) -> i32 { 0 }";
+    const result = check(source);
+    assert.equal(result.diagnostics.length, 5, JSON.stringify(result.diagnostics.map((d) => d.message)));
+    assert.ok(result.diagnostics.every((d) => d.code === "E0100"), JSON.stringify(result.diagnostics.map((d) => d.code)));
+    const first = result.diagnostics[0]!;
+    assert.equal(first.message, "expected ',' or '}', found 'r'");
+    assert.deepEqual([first.start, first.end], [23, 24]);
+  });
+
+  it("a deeper recovery shape (the seed tail repeated 20 times) still lands in diagnostics", () => {
+    const source = "struct Vec2 b Vec2\n" + Array.from({ length: 20 }, () => "pub fn(a Vec2").join("\n");
+    const result = check(source);
+    assert.ok(result.diagnostics.length >= 100, "the repeat saturates the diagnostic list");
+    const last = result.diagnostics[result.diagnostics.length - 1]!;
+    assert.equal(last.code, "E0008");
+    assert.equal(last.message, "too many diagnostics; stopped reporting after 100");
+    const parsed = parse(source);
+    assert.ok(parsed.diagnostics.length > 0, "parse alone terminates with its diagnostics");
+    assert.ok(parsed.diagnostics.every((d) => d.code === "E0100"), "parse alone stays in the parse-error family");
   });
 });
 
