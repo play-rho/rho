@@ -3846,6 +3846,20 @@ fn main() -> i32 {
     'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result::Err("negative");\n  }\n  Result::Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option::None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
     "TWICE",
     { }],
+  // The packed tag's WEAK-RETIRE law (packaudit): a weak handle over a
+  // payload-carrying enum retires through rho_weak_drop, whose size-class
+  // recovery must mask the variant out of the +8 word before matching (an
+  // unpacked tag matches NO enum branch, states objSize 0 and abandons the
+  // block — a leak per retire; a wrong mask misclassifies the block and the
+  // free list then hands an undersized one to a bigger alloc). The program
+  // alternates the upgrade law's two answers at n=4000 scale: values held
+  // alive upgrade to Some and read the wide slot back, values whose strong
+  // died inside weak_new answer None and retire every churn iteration, and
+  // TWICE re-entry recycles the retired 16/24-byte classes across runs.
+  ["mem/enum-tag-weak-retire",
+    'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame::Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame::Node("node", i) }\n  else { Frame::Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = weak_new(f);\n      acc += match weak_upgrade(w) {\n        Some(frame) => match frame {\n          Frame::Empty => 1,\n          Frame::Node(s, v) => str_len(s) + v,\n          Frame::Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = weak_new(pick(i));\n      acc += match weak_upgrade(w) {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
+    "TWICE",
+    { }],
   // Deferred initialization: reads before the initializing assignment are
   // compile errors on every path shape (DIAG probes pin the pointed
   // message); the sound paths compile, run and leak nothing.
