@@ -75,7 +75,7 @@ import {
   VariantPat,
   WhileStmt,
 } from "./ast.js";
-import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning } from "./span.js";
+import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning, mergeSpans } from "./span.js";
 import {
   ArrayType,
   BytesType,
@@ -4248,6 +4248,53 @@ class Checker {
     const paramNames = decl.typeParams!;
     const bindings = new Map<string, RhoType | undefined>(paramNames.map((p) => [p, undefined]));
 
+    // Explicit type arguments pin their parameters up front (`id[i32](5)`).
+    // The list maps positionally onto the declaration's type parameters and
+    // may be a PREFIX of them: a pinned head, an inferred tail
+    // (`store[i64](0, 5)` pins T and lets U ride the argument). A longer list
+    // than the declaration takes is the E0220 arity refusal. Every written
+    // argument must resolve as a type (the ordinary resolver's voices apply),
+    // and the pinned bindings steer the argument check — a parameter type
+    // mentioning only pinned parameters resolves concretely, so literal
+    // adaptation runs against the pinned type. The unpinned tail keeps
+    // today's inference from the arguments; the caller's expectation still
+    // never binds anything.
+    let pinned: Set<string> | undefined;
+    if (expr.typeArgs !== undefined) {
+      if (expr.typeArgs.length > paramNames.length) {
+        this.error(
+          `function '${decl.name}' expects ${paramNames.length} type argument(s), found ${expr.typeArgs.length}`,
+          expr.typeArgs
+            .map((te) => te.span)
+            .reduce((acc, s) => mergeSpans(acc, s)),
+          "E0220",
+        );
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
+      const resolved: RhoType[] = [];
+      let resolvedAll = true;
+      for (const te of expr.typeArgs) {
+        const t = this.resolveTypeExpr(te);
+        if (t.kind === "error") {
+          resolvedAll = false;
+        } else {
+          resolved.push(t);
+        }
+      }
+      if (!resolvedAll) {
+        for (const arg of expr.args) this.checkExpr(arg, undefined);
+        return { kind: "error" };
+      }
+      pinned = new Set<string>();
+      paramNames.forEach((p, i) => {
+        if (i < resolved.length) {
+          bindings.set(p, resolved[i]!);
+          pinned!.add(p);
+        }
+      });
+    }
+
     if (expr.args.length !== decl.params.length) {
       this.error(
         `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
@@ -4256,20 +4303,33 @@ class Checker {
       );
     }
 
+    const unpinnedNames =
+      pinned === undefined ? paramNames : paramNames.filter((p) => !pinned!.has(p));
     for (let i = 0; i < expr.args.length; i++) {
       const arg = expr.args[i]!;
       const paramDecl = decl.params[i];
       const te = paramDecl?.type;
-      const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
       // A parameter type that mentions a type parameter cannot drive literal
-      // adaptation, so the argument is checked without an expectation first;
-      // its inferred type is what binds the parameter.
-      const argType = this.checkExpr(
-        arg,
-        te !== undefined && !mentions ? this.resolveTypeExpr(te) : undefined,
-      );
+      // adaptation unless every parameter it mentions is pinned by the
+      // explicit type arguments (then the type resolves concretely); an
+      // unpinned mention checks the argument without an expectation first,
+      // and its inferred type is what binds the parameter.
+      let expectation: RhoType | undefined;
+      if (te !== undefined && !typeExprMentionsAny(te, unpinnedNames)) {
+        // Resolve against this call's bindings (the pinned parameters): the
+        // same save/restore dance every instantiation site uses, so a nested
+        // outer binding stays visible and the resolution cannot leak.
+        const prevBindings = this.typeBindings;
+        this.typeBindings = bindings as Map<string, RhoType>;
+        try {
+          expectation = this.resolveTypeExpr(te);
+        } finally {
+          this.typeBindings = prevBindings;
+        }
+      }
+      const argType = this.checkExpr(arg, expectation);
       if (te !== undefined) {
-        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`);
+        this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`, pinned);
       } else {
         this.checkExpr(arg, undefined);
       }
@@ -4280,10 +4340,13 @@ class Checker {
 
     for (const [name, bound] of bindings) {
       if (bound === undefined) {
-        // Declaration rules make this unreachable today (every parameter must
-        // appear in a parameter type); kept as the spec'd diagnostic and a
-        // recovery default.
-        this.error(`cannot infer type parameter '${name}'; add a type annotation`, expr.span, "E0207");
+        // A parameter no argument and no explicit type argument reached: with
+        // explicit type arguments on the surface, the refusal names the valve.
+        this.error(
+          `cannot infer type parameter '${name}' at this call; pass it explicitly — write '${decl.name}[${paramNames.join(", ")}](...)' — or annotate the arguments`,
+          expr.span,
+          "E0207",
+        );
         bindings.set(name, this.ctx.i32);
       }
     }
@@ -4316,6 +4379,7 @@ class Checker {
     bindings: Map<string, RhoType | undefined>,
     span: Span,
     what: string,
+    pinned?: ReadonlySet<string>,
   ): void {
     if (actual === undefined || actual.kind === "error") return;
     if (te.kind === "ErrorType" || te.kind === "UnitType") {
@@ -4384,7 +4448,9 @@ class Checker {
       }
       if (!typesEqual(bound, actual)) {
         this.error(
-          `type parameter '${te.name}' cannot be both '${typeName(bound)}' and '${typeName(actual)}'`,
+          pinned !== undefined && pinned.has(te.name)
+            ? `type parameter '${te.name}' is pinned to '${typeName(bound)}' by the explicit type arguments, but ${what} gives '${typeName(actual)}'`
+            : `type parameter '${te.name}' cannot be both '${typeName(bound)}' and '${typeName(actual)}'`,
           span,
           "E0207",
         );
@@ -4632,18 +4698,11 @@ class Checker {
         walkBodyTypeExprs(decl.body, (te) => {
           this.validateTypeExprInScope(te, decl.typeParams!, `body of function '${decl.name}'`);
         });
-        if (!duplicateParam) {
-          for (const tp of decl.typeParams!) {
-            const used = decl.params.some((param) => typeExprMentionsAny(param.type, [tp]));
-            if (!used) {
-              this.error(
-                `type parameter '${tp}' does not appear in any parameter type of function '${decl.name}', so it cannot be inferred; it must appear in at least one parameter type`,
-                decl.nameSpan,
-                "E0207",
-              );
-            }
-          }
-        }
+        // A type parameter that appears in no parameter type is legal since
+        // explicit type arguments exist: no argument can infer it, so every
+        // call site must pass it in the `[T, ...]` list (`Map::new`-style
+        // zero-sample constructors). A call that omits it is refused there,
+        // with the cannot-infer diagnostic naming this valve.
         this.genericFns.set(decl.name, decl);
         continue;
       }
@@ -5816,8 +5875,8 @@ class Checker {
     const fnSig = this.functions.get(expr.name);
     if (fnSig !== undefined) {
       // A bare name that names an overload set cannot become a value: there is
-      // no single function to wrap, and rho has no call-site type arguments or
-      // overload pick syntax. Calling with arguments resolves a member.
+      // no single function to wrap, and explicit type arguments cannot pick a
+      // member either (E0220). Calling with arguments resolves one.
       if (this.overloadSets.has(expr.name)) {
         const set = this.overloadSets.get(expr.name)!;
         this.error(
@@ -7227,6 +7286,23 @@ class Checker {
     // Enum variant construction: Some(x), Option::Some(x), Ok(x), Result::Ok(x), Err(e), Result::Err(e)
     if (expr.callee.kind === "IdentExpr") {
       const name = (expr.callee as IdentExpr).name;
+      // Explicit type arguments name the instantiation nominally, so a typed
+      // call routes before the expectation-driven paths: a generic function
+      // takes them (its parameters are pinned there), every other callee —
+      // a non-generic function, an overload set, a bare builtin constructor
+      // or builtin function, a plain value — is refused with the voice that
+      // names what it is. Untyped calls keep the resolution order below
+      // untouched (a user variant of the same bare name still wins).
+      const genericFn = this.genericFns.get(name);
+      if (expr.typeArgs !== undefined) {
+        if (genericFn !== undefined && !this.functions.has(name)) {
+          return this.checkGenericFnCall(expr, genericFn, expected);
+        }
+        const refused = this.refuseTypedCallOnNonGeneric(expr, name);
+        if (refused !== undefined) return refused;
+        // The callee is neither a user name nor a local: the ordinary flow's
+        // builtin dispatcher and undefined-name voice answer from here.
+      }
       // Built-in Option / Result constructors resolve by expected type. The
       // unqualified variant index must not arbitrate for them, because it
       // cannot: it is one flat table keyed by BARE variant name over the
@@ -7274,7 +7350,6 @@ class Checker {
         }
       }
       // Generic function call: type parameters are inferred from the arguments.
-      const genericFn = this.genericFns.get(name);
       if (genericFn !== undefined && !this.functions.has(name)) {
         return this.checkGenericFnCall(expr, genericFn, expected);
       }
@@ -7282,6 +7357,15 @@ class Checker {
       const path = expr.callee as PathExpr;
       const enumName = path.segments[0]!;
       const variantName = path.segments[1]!;
+      // Explicit type arguments on a variant constructor (`Result::Err[T, E](e)`,
+      // `Option::None[i32]()`, a user-generic enum's `Tree::Leaf[T]()`) resolve
+      // the enum nominally: the instantiation is built from the list, so no
+      // expected type is needed and none may contradict it. The same resolver
+      // answers for the built-in generics and a user-generic enum alike, and
+      // the payload check below runs exactly as the expectation-driven form's.
+      if (expr.typeArgs !== undefined) {
+        return this.checkTypedVariantCtor(expr, enumName, variantName);
+      }
       if (enumName === "Option" && variantName === "Some") {
         return this.checkBuiltinOptionSome(expr, expected);
       }
@@ -7841,18 +7925,19 @@ class Checker {
   }
 
   /**
-   * Before indexing existed, `f[T](x)` was the one shape `[...]` after an
-   * expression could have: explicit type arguments on a call, which rho does
-   * not support. A bare `f[i32](x)` now parses as honest indexing (and fails
-   * to type-check), but the repair is unchanged, so when the index expression
-   * names something type-shaped, say so — the old rewrite hint, kept honest.
+   * A bracket the reader may have meant as explicit type arguments: the index
+   * expression names something type-shaped (`x[i32]` on a scalar). The typed
+   * call surface is real now (`f[T](...)`), but it needs the call's `(` right
+   * after the list — this bracket is an index, and the object is not even
+   * indexable — so the hint names where type arguments actually go without
+   * claiming the shape in front of us is one.
    */
   private maybeTypeArgsHint(expr: IndexExpr): void {
     const index = expr.index;
     if (index.kind !== "IdentExpr" || !looksLikeTypeName(index.name)) return;
     const callee = expr.object.kind === "IdentExpr" ? expr.object.name : "the call";
     this.error(
-      `if '${index.name}' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write '${callee}(...)' rather than '${callee}[${index.name}](...)'`,
+      `if '${index.name}' is meant as an explicit type argument: it belongs on a generic call — '${callee}[${index.name}](...)' — not on this index`,
       index.span,
       "E0207",
     );
@@ -8014,11 +8099,11 @@ class Checker {
     // name keeps its meaning — the sugar applies only when the receiver
     // names no variable (parameters first, like every identifier). User
     // declarations cannot shadow these names (typeNameTaken rejects them),
-    // so no user-type guard is needed. rho has no explicit call-site type
-    // arguments (the `callee[K, V](...)` spelling is an indexing error by
-    // design), so the element/key/value types come from the context's
-    // expected type, with the same i32 defaults the bare builtins fall back
-    // to.
+    // so no user-type guard is needed. The element/key/value types come from
+    // the context's expected type, with the same i32 defaults the bare
+    // builtins fall back to — or the site pins them with an explicit
+    // type-argument list (`Map.new[K, V]()`, handled at the top of the body;
+    // the zero-sample spelling when no expectation exists).
     if (
       callee.object.kind === "IdentExpr" &&
       callee.field === "new" &&
@@ -8026,6 +8111,19 @@ class Checker {
     ) {
       const sugar = this.tryCheckConstructorSugar(expr, (callee.object as IdentExpr).name, expected);
       if (sugar !== undefined) return sugar;
+    }
+
+    // A method call never takes explicit type arguments (`d.pushBack[T](x)`):
+    // the receiver's type fixes every method's parameters, and the one typed
+    // call surface is the constructor sugar above (plus generic free fns).
+    if (expr.typeArgs !== undefined) {
+      this.error(
+        `method calls take no explicit type arguments — the receiver's type fixes them; write '${this.fieldPathSpelling(callee)}(...)'`,
+        this.typeArgsSpan(expr),
+        "E0220",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
     }
 
     const recvType = this.checkExpr(callee.object, undefined);
@@ -9056,6 +9154,79 @@ class Checker {
     typeName: string,
     expected: RhoType | undefined,
   ): RhoType | undefined {
+    // Explicit type arguments pin the instantiation: `Map.new[K, V]()` names
+    // its key and value types at the site, so the expected type no longer
+    // arbitrates and the i32 defaults never apply. The list resolves through
+    // the ordinary type resolver (a synthesized `Map[K, V]` type expression),
+    // so every placement law and voice it carries — heap-value slots,
+    // hashable keys, value-struct elements — applies unchanged. `Bytes` takes
+    // no type arguments; any other receiver is no sugar at all and falls
+    // through to the method path.
+    if (expr.typeArgs !== undefined) {
+      const argsSpan = this.typeArgsSpan(expr);
+      if (typeName === "Bytes") {
+        this.error(`type 'Bytes' takes no type arguments`, argsSpan, "E0220");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      if (typeName !== "Array" && typeName !== "Map" && typeName !== "Set") {
+        return undefined;
+      }
+      const pinned = this.resolveTypeExpr({
+        kind: "NamedType",
+        name: typeName,
+        typeArgs: expr.typeArgs,
+        span: argsSpan,
+      });
+      if (pinned.kind === "error") {
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return pinned;
+      }
+      if (expr.args.length > 1) {
+        this.error(`${typeName}.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      const capArg = expr.args.length === 1 ? expr.args[0]! : undefined;
+      if (capArg !== undefined) {
+        const nt = this.checkExpr(capArg, this.ctx.i32);
+        this.unify(nt, this.ctx.i32, capArg.span, `${typeName}.new capacity`);
+      }
+      switch (pinned.kind) {
+        case "array": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [pinned.elem] });
+          } else {
+            this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [pinned.elem] });
+          }
+          return pinned;
+        }
+        case "map": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, {
+              kind: "map_new_cap",
+              isMethod: false,
+              typeArgs: [pinned.key, pinned.val],
+            });
+          } else {
+            this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [pinned.key, pinned.val] });
+          }
+          return pinned;
+        }
+        case "set": {
+          if (capArg !== undefined) {
+            this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [pinned.elem] });
+          } else {
+            this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [pinned.elem] });
+          }
+          return pinned;
+        }
+        default:
+          // The resolver guarantees Array/Map/Set resolve to their own kinds;
+          // anything else is an internal inconsistency and poisons the site.
+          return { kind: "error" };
+      }
+    }
     switch (typeName) {
       case "Array": {
         // The zero-arg form is the bare array_new(); the one-arg form is the
@@ -9168,6 +9339,18 @@ class Checker {
     // The qualified `string::from_bytes` spelling checks its full path
     // instead: the caller passes it as `shadowKey`.
     if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
+    // A builtin function is never generic: an explicit type-argument list on
+    // it (`parse[i32]("…")`) refuses instead of being silently ignored, and
+    // an undefined name that reaches here keeps its own voice below.
+    if (expr.typeArgs !== undefined) {
+      this.error(
+        `'${name}' is not generic and takes no explicit type arguments; write the call as '${name}(...)'`,
+        this.typeArgsSpan(expr),
+        "E0220",
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
     switch (name) {
       case "weak_new": {
         if (expr.args.length !== 1) {
@@ -9731,6 +9914,190 @@ class Checker {
       default:
         return undefined;
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Explicit type arguments at call sites (`f[T](x)`, `Map.new[K, V]()`,
+  // `Result::Err[T, E](e)`) — the E0220 family's refusals and the nominal
+  // resolution they unlock.
+  // ------------------------------------------------------------------
+
+  /** The `[T, U]` list's own span, for diagnostics that point at the valve. */
+  private typeArgsSpan(expr: CallExpr): Span {
+    return expr.typeArgs!.map((te) => te.span).reduce((acc, s) => mergeSpans(acc, s));
+  }
+
+  /**
+   * A named callee carrying explicit type arguments that no generic answered.
+   * Each case names what the callee actually is and the spelling that works:
+   * the bare builtin constructors resolve by the expected type and must be
+   * written qualified to name an instantiation; a bare user variant must be
+   * qualified anyway; a non-generic function, an overload set and a type used
+   * as a callee take no type arguments; a variable whose brackets meant an
+   * index gets the parenthesized index-then-call spelling back. Returns
+   * undefined when the callee resolves to nothing the checker knows — a
+   * builtin function or an undefined name — so the caller continues into the
+   * ordinary flow (the builtin dispatcher refuses its own typed spellings;
+   * an unknown name keeps its undefined-function voice).
+   */
+  private refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined {
+    const span = this.typeArgsSpan(expr);
+    const argsAway = (): void => {
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+    };
+    // The bare builtin variant constructors: `Some[i32](x)` names the
+    // qualified spelling that resolves nominally.
+    if (
+      (name === "Some" || name === "Ok" || name === "Err" || name === "None") &&
+      !this.functions.has(name) &&
+      !this.hasUserVariantNamed(name)
+    ) {
+      this.error(
+        `'${name}' resolves by the expected type here; explicit type arguments go on the qualified spelling — write '${name === "Some" || name === "None" ? "Option" : "Result"}::${name}[...](...)'`,
+        span,
+        "E0220",
+      );
+      argsAway();
+      return { kind: "error" };
+    }
+    // A bare user variant: variants are written qualified. The built-in
+    // generics' instantiations answer the same voice with the qualified
+    // spelling that actually parses (`Option::None`, not a mangled def name).
+    const candidates = this.variantIndex.get(name);
+    if (candidates !== undefined && !this.functions.has(name)) {
+      const visible = candidates.filter((c) => this.variantVisibleInModule(c.def));
+      if (visible.length > 0) {
+        const bare = visible[0]!.def;
+        const enumName = bare.name.startsWith("Option[")
+          ? "Option"
+          : bare.name.startsWith("Result[")
+            ? "Result"
+            : bare.name;
+        this.error(
+          `a bare variant takes no type arguments; write the qualified spelling with them — '${enumName}::${name}[...](...)'`,
+          span,
+          "E0220",
+        );
+        argsAway();
+        return { kind: "error" };
+      }
+    }
+    if (this.overloadSets.has(name)) {
+      // An overload set's first member keeps the plain name in `functions`,
+      // so the set must answer before the not-generic voice does.
+      const set = this.overloadSets.get(name)!;
+      this.error(
+        `function '${name}' is overloaded (${set.members
+          .map((m) => overloadSigSpelling(set.name, m.sig))
+          .join(", ")}); explicit type arguments cannot pick a member — call with arguments so one resolves`,
+        span,
+        "E0220",
+      );
+      argsAway();
+      return { kind: "error" };
+    }
+    if (this.functions.has(name)) {
+      this.error(
+        `function '${name}' is not generic and takes no explicit type arguments; its parameter types are already concrete`,
+        span,
+        "E0220",
+      );
+      argsAway();
+      return { kind: "error" };
+    }
+    const asType = this.ctx.lookup(name);
+    if (this.genericStructs.has(name) || this.genericEnums.has(name) || asType !== undefined) {
+      const variantHint = this.genericEnums.has(name) || asType?.kind === "enum"
+        ? `, or a variant like '${name}::Variant[...](...)'`
+        : "";
+      this.error(
+        `type '${name}' is not callable — construct a value with a struct literal '${name}[...] { ... }'${variantHint} (explicit type arguments belong to a call, not a type name)`,
+        span,
+        "E0220",
+      );
+      argsAway();
+      return { kind: "error" };
+    }
+    const local = this.lookupLocal(name);
+    if (local !== undefined) {
+      // The brackets read as an index to the user (`fns[i](x)` — indexing an
+      // array of fn values and calling the element): the list parsed as type
+      // arguments instead, so give the parenthesized spelling back.
+      const indexName =
+        expr.typeArgs!.length === 1 && expr.typeArgs![0]!.kind === "NamedType"
+          ? (expr.typeArgs![0] as { name: string }).name
+          : "i";
+      this.error(
+        `'${name}' is a variable of type '${typeName(local.type)}', not a generic function — to index it and call the element, write '(${name}[${indexName}])(...)'; explicit type arguments belong to a generic call like 'f[T](...)'`,
+        span,
+        "E0220",
+      );
+      argsAway();
+      return { kind: "error" };
+    }
+    // Neither a user name nor a local: a builtin function or an undefined
+    // name. Let the ordinary flow answer — the builtin dispatcher refuses
+    // its own typed spellings, and an unknown name keeps its voice.
+    return undefined;
+  }
+
+  /**
+   * A variant constructor called with explicit type arguments
+   * (`Result::Err[string, NetErr](e)`, `Option::None[i32]()`,
+   * `Tree::Leaf[i32]()`). The list names the instantiation nominally, so the
+   * resolver builds it straight from the written types — the expected type
+   * plays no part, and the payload check below runs exactly as the
+   * expectation-driven form's. The ordinary resolver answers for the
+   * built-in generics and a user-generic enum alike, carrying every
+   * placement law and voice (bounds, payload slots); a callee that is not a
+   * generic enum at all falls back to the ordinary path's voices.
+   */
+  private checkTypedVariantCtor(expr: CallExpr, enumName: string, variantName: string): RhoType {
+    const argsAway = (): void => {
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+    };
+    const span = this.typeArgsSpan(expr);
+    const concrete = this.ctx.lookup(enumName);
+    if (concrete !== undefined && concrete.kind === "enum") {
+      this.error(`enum '${enumName}' is not generic and takes no type arguments`, span, "E0220");
+      argsAway();
+      return { kind: "error" };
+    }
+    if (
+      concrete !== undefined ||
+      (this.genericEnums.get(enumName) === undefined &&
+        enumName !== "Option" &&
+        enumName !== "Result")
+    ) {
+      // Not a type that can carry type arguments here (`mod::f[...]` used as
+      // a callee, a struct's name): the ordinary path's voices answer.
+      const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, undefined);
+      if (info === undefined) {
+        argsAway();
+        return { kind: "error" };
+      }
+      return this.checkEnumCtorCallWithInfo(expr, info);
+    }
+    const type = this.resolveTypeExpr({ kind: "NamedType", name: enumName, typeArgs: expr.typeArgs!, span });
+    if (type.kind === "error") {
+      argsAway();
+      return type;
+    }
+    if (type.kind !== "enum") {
+      argsAway();
+      return { kind: "error" };
+    }
+    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    if (index === -1) {
+      this.error(`enum '${type.def.name}' has no variant '${variantName}'`, expr.callee.span);
+      argsAway();
+      return { kind: "error" };
+    }
+    return this.checkEnumCtorCallWithInfo(expr, {
+      def: type.def,
+      variantIndex: index,
+      payloadTypes: type.def.variants[index]!.payloads,
+    });
   }
 
   private checkEnumCtorCall(

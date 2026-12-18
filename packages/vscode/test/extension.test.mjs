@@ -1118,12 +1118,12 @@ describe("VS Code extension against the real language server", () => {
 
   const fixUri = "file:///workspace/examples/fix.rho";
   const fixSource = [
-    "fn id[T](x: T) -> T {",
-    "  x",
+    "fn fib(n: i32) -> i32 {",
+    "  n",
     "}",
     "",
     "fn main() -> i32 {",
-    "  id[i32](5)",
+    "  fib[i32](5)",
     "}",
     "",
   ].join("\n");
@@ -1162,7 +1162,7 @@ describe("VS Code extension against the real language server", () => {
     fake.events.open.emit(document(fixUri, fixSource));
     await waitFor(() => (fake.diagnostics.get(fixUri) ?? []).length > 0, "the turbofish diagnostics");
 
-    const actions = await actionsFor(fixUri, fixSource, "id[i32]");
+    const actions = await actionsFor(fixUri, fixSource, "fib[i32]");
     const fix = actions.find((action) => action.title.includes("Remove explicit type arguments"));
     assert.ok(fix !== undefined, `expected the turbofish fix, got ${actions.map((a) => a.title)}`);
     assert.equal(fix.kind, fake.vscode.CodeActionKind.QuickFix);
@@ -1172,7 +1172,7 @@ describe("VS Code extension against the real language server", () => {
       edits.push(...list);
     }
     const fixed = applyEdits(fixSource, edits);
-    assert.ok(fixed.includes("id(5)"), `the bracket group must go: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("fib(5)"), `the bracket group must go: ${JSON.stringify(fixed)}`);
     assert.ok(!fixed.includes("[i32]"), `the whole group must go: ${JSON.stringify(fixed)}`);
   });
 

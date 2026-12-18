@@ -98,4 +98,5 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "71-random-shapes.rho": { en: "Beyond uniform — one seed, the shapes a simulation asks for", zh: "不止均匀分布：一颗种子，模拟要问的各种形状" },
   "72-sort-once.rho": { en: "Sort once, search many times — the sorted array as an index", zh: "排序一次，查找多次：把有序数组当索引用" },
   "73-bytesio-format.rho": { en: "A tiny binary format — bytesio's append-only writer, checked cursor", zh: "一个微型二进制格式：bytesio 的只增写入器与受检游标" },
+  "82-typed-args.rho": { en: "Explicit type arguments", zh: "显式类型实参：零样本构造器的钥匙" },
 };

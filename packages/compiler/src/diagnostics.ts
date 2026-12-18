@@ -177,7 +177,8 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "generics & inference",
     summary:
       "type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation",
-    example: "cannot infer type parameter 'T'; add a type annotation",
+    example:
+      "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
   },
   {
     code: "E0208",
@@ -282,6 +283,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — violates its header law: the trait name carries exactly one source type argument (`From[E]`), the target after `for` is a concrete user struct or enum, the block carries exactly one method `fn from(e: E) -> F` (a conversion function with no `self`), the pair is defined once, and the generic-parameter form of a target is refused (each instantiation names its own concrete pair); a user `trait From` declaration is also refused — the name is the compiler's",
     example:
       "the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call",
+  },
+  {
+    code: "E0220",
+    phase: "type checker",
+    family: "explicit type arguments",
+    summary:
+      "a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)",
+    example:
+      "function 'id' expects 1 type argument(s), found 2",
   },
   {
     code: "E0900",

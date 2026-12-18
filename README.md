@@ -101,7 +101,9 @@ fn main() -> i32 {
 <!-- result: 30 -->
 
 Closures and function types work anywhere a type does, and generic types and functions
-infer their type arguments from use — no type arguments at call sites:
+infer their type arguments from use — or a call site can pin them explicitly
+(`id[i32](5)`, `Map.new[K, V]()`, `Result::Err[T, E](e)` — the spelling that makes
+zero-sample constructors like a `fn newStack[T]() -> Stack[T]` callable):
 
 ```rho
 struct Op[T] {

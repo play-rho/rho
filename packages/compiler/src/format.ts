@@ -747,8 +747,16 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     }
     case "CallExpr": {
       const callee = formatExpr(ctx, expr.callee, level);
+      // Explicit type arguments ride the call (`f[T, U](x)`), printed inline
+      // like a struct literal's; a comment inside the list has no unit of its
+      // own here and leaves the printer no legal slot, so the ordinary
+      // never-lose-a-comment law returns the source untouched.
+      const tyArgs =
+        expr.typeArgs !== undefined && expr.typeArgs.length > 0
+          ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
+          : "";
       const args = expr.args.map((a) => formatExpr(ctx, a, level)).join(", ");
-      return `${callee}(${args})`;
+      return `${callee}${tyArgs}(${args})`;
     }
     case "FieldExpr": {
       const obj =
@@ -914,9 +922,16 @@ function fmtW(
     [open, ...items, `${pad(deep - 2)}${close}`].join("\n");
   let out: string;
   switch (expr.kind) {
-    case "CallExpr":
-      out = closed(`${formatExpr(ctx, expr.callee, level)}(`, expr.args.map(item), ")");
+    case "CallExpr": {
+      // The type-argument list stays inline with the callee (like a struct
+      // literal's, printed before the brace): only the argument items break.
+      const tyArgs =
+        expr.typeArgs !== undefined && expr.typeArgs.length > 0
+          ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
+          : "";
+      out = closed(`${formatExpr(ctx, expr.callee, level)}${tyArgs}(`, expr.args.map(item), ")");
       break;
+    }
     case "ArrayLitExpr":
     case "SetLitExpr":
     case "TupleExpr": {

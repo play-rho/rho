@@ -389,8 +389,9 @@ fn main() -> i32 {
           <p>
             构造器语法糖 <code>Array.new()</code>、<code>Map.new()</code>、
             <code>Set.new()</code> 与 <code>Bytes.new()</code> 解析到与裸拼写相同的零参内建；
-            类型来自上下文的期望类型，没有 turbofish 形式——给绑定加注解，或让参数/返回位置
-            携带类型。只有当接收者没有命名局部变量时糖才生效。
+            类型来自上下文的期望类型——调用点也可以用显式类型实参列表钉住它们
+            （<code>Map.new[string, i32]()</code>、<code>Array.new[T](n)</code>；<code>Bytes</code>
+            不收），这就是没有期望类型时的零样本拼法。只有当接收者没有命名局部变量时糖才生效。
           </p>
           <p>
             <code>Bytes.new(n)</code> 预分配：接下来 <code>n</code> 次追加从不重新分配，低于
@@ -888,13 +889,23 @@ fn main() -> i32 {
               <code>impl Pair[T] { ... }</code> 定义泛型固有方法。
             </li>
             <li>
-              类型实参总是被推断——从调用实参或注解。调用点没有类型实参；结构体字面量可以
-              显式写出（<code>Pair[i32] { ... }</code>），而泛型枚举的变体构造器无法从载荷
-              推断，因此需要注解（<code>let t: Tree[i32] = Tree::Leaf(3);</code>）。
+              类型实参被推断——从调用实参或注解——也可以在调用点显式钉住：命名被调者
+              （<code>f</code>、<code>mod::f</code>、枚举的变体构造器，或内建构造器糖）可以在调用的
+              <code>(</code> 之前携带 <code>[T, U]</code> 列表——<code>id[i32](5)</code>、
+              <code>deque::new[i32](0)</code>、<code>Map.new[string, i32]()</code>、
+              <code>Result::Err[i32, string](e)</code>、<code>Tree::Leaf[i32]()</code>。列表按位置
+              映射到被调者的类型参数上，可以是其前缀：每个写出的实参被固定，尾部继续从调用实参
+              推断，调用者的期望类型仍然从不绑定任何东西。这正是零样本构造器的钥匙——
+              <code>fn new[T]() -&gt; Deque[T]</code> 需要列表说出 <code>T</code>
+              （<code>deque::new[i32]()</code>、<code>Map.new[K, V]()</code>）。没有拼出类型
+              （或不紧跟 <code>(</code>）的列表仍是索引/切片后缀；检查器对每个它不能接受的被调者
+              拒绝该列表（E0220：非泛型函数、重载集、方法、具体枚举的变体、普通值——并给出
+              可行的拼法）。结构体字面量照旧显式写出（<code>Pair[i32] { ... }</code>）。
             </li>
             <li>
-              没有任何参数类型提到的类型参数无法推断并被拒绝，任何让某个类型参数保持未推断
-              的使用也一样。
+              没有任何参数类型提到的类型参数是合法的（列表存在后，没有实参能推断它，因此每个
+              调用点必须显式传它）；任何让某个类型参数保持未推断的使用在调用点被拒绝，点名这个
+              阀门。
             </li>
             <li>
               每次实例化都是一份独立的单态副本，在首次需要时做类型检查——只对数字成立的
@@ -1497,8 +1508,8 @@ fn main() -> i32 {
             <li>
               块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
               编号从不复用也从不跳过，因此块保持无间隙。检查器块已连续分配到
-              <code>E0219</code>（E0217 顶层常量族、E0218 可变方法族、E0219 From 转换
-              impl 族——mut-self 设计的保留转换为分配），下一个检查器族取已
+              <code>E0220</code>（E0217 顶层常量族、E0218 可变方法族、E0219 From 转换
+              impl 族、E0220 显式类型实参族），下一个检查器族取已
               分配最高编号之后的下一个编号。
             </li>
             <li>
@@ -1698,6 +1709,12 @@ fn main() -> i32 {
                   <td>类型检查器</td>
                   <td>From 转换 impl</td>
                   <td><code>impl From[E] for F</code>——<code>?</code> 运算符的跨错误类型转换面——破坏其头部法则：trait 名必须恰好带一个源类型实参（<code>From[E]</code>）、<code>for</code> 之后的目标必须是具体用户结构体或枚举、块必须恰好携带一个无 <code>self</code> 的方法 <code>fn from(e: E) -> F</code>、每对只定义一次、目标的泛型参数形式被拒绝（每个实例化点名自己的具体对），且用户 <code>trait From</code> 声明被拒绝——这个名字属于编译器</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0220</code></th>
+                  <td>类型检查器</td>
+                  <td>显式类型实参</td>
+                  <td>调用点的显式类型实参列表（<code>f[T](x)</code>、<code>mod::f[T](x)</code>、<code>Map.new[K, V]()</code>、<code>Result::Err[T, E](e)</code>）与被调者不匹配：列表长于被调者的类型参数，或被调者不收——非泛型函数、重载集、裸内建构造器或内建函数、方法（接收者类型固定其参数）、具体枚举的变体、被当作被调者的类型名，或方括号本意是索引的普通变量（拒绝会给出加括号的索引后调用拼法）</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

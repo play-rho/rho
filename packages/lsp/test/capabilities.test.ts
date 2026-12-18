@@ -389,12 +389,12 @@ describe("semantic tokens", () => {
 describe("code actions", () => {
   const TURBOFISH_URI = "file:///workspace/turbofish.rho";
   const TURBOFISH_SOURCE = [
-    "fn id[T](x: T) -> T {",
-    "  x",
+    "fn fib(n: i32) -> i32 {",
+    "  n",
     "}",
     "",
     "fn main() -> i32 {",
-    "  id[i32](5)",
+    "  fib[i32](5)",
     "}",
     "",
   ].join("\n");
@@ -414,12 +414,12 @@ describe("code actions", () => {
     }) as CodeAction[];
   }
 
-  it("the turbofish hint gets a fix whose edit deletes the whole bracket group", () => {
+  it("a list a non-generic callee cannot take gets a fix deleting the bracket group", () => {
     const h = createHarness();
     h.open(TURBOFISH_URI, TURBOFISH_SOURCE);
-    assert.ok((h.lastDiagnostics(TURBOFISH_URI)?.diagnostics.length ?? 0) >= 2);
+    assert.ok((h.lastDiagnostics(TURBOFISH_URI)?.diagnostics.length ?? 0) >= 1);
 
-    const actions = actionsOver(h, TURBOFISH_URI, TURBOFISH_SOURCE, "id[i32]");
+    const actions = actionsOver(h, TURBOFISH_URI, TURBOFISH_SOURCE, "fib[i32]");
     const fix = actions.find((action) => action.title.includes("Remove explicit type arguments"));
     assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
     assert.equal(fix.kind, "quickfix");
@@ -427,24 +427,24 @@ describe("code actions", () => {
     const edits = fix.edit.changes[TURBOFISH_URI]!;
     assert.equal(edits.length, 1);
     const fixed = applyEdits(TURBOFISH_SOURCE, edits);
-    assert.ok(fixed.includes("id(5)"), `the call stays: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("fib(5)"), `the call stays: ${JSON.stringify(fixed)}`);
     assert.ok(!fixed.includes("[i32]"), "the type arguments are gone");
   });
 
-  it("refuses the turbofish fix when the tokens do not spell a turbofish call", () => {
+  it("refuses the bracket-group fix when the tokens do not spell a typed call", () => {
     const h = createHarness();
     const uri = "file:///workspace/stale-turbofish.rho";
     const source = ["fn main() -> i32 {", "  let arr: Array[i32] = Array.new();", "  arr[0]", "}", ""].join("\n");
     h.open(uri, source);
     assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
 
-    // A fabricated diagnostic whose message smells like the turbofish hint
-    // but whose range sits on an ordinary index: the token shape refuses.
+    // A fabricated diagnostic whose message smells like the typed-call
+    // refusal but whose range sits on an ordinary index: the token shape refuses.
     const stale: LspDiagnostic = {
       range: { start: { line: 2, character: 7 }, end: { line: 2, character: 8 } },
       severity: 1,
       message:
-        "if 'i32' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write 'x(...)' rather than 'x[i32](...)'",
+        "if 'i32' is meant as an explicit type argument: it belongs on a generic call — 'x[i32](...)' — not on this index",
     };
     const actions = h.request("textDocument/codeAction", {
       textDocument: { uri },
@@ -1293,9 +1293,10 @@ describe("code actions: implement the missing trait methods", () => {
 
   it("the implement fix sorts first when the range also covers other fixable diagnostics", () => {
     const h = createHarness();
-    // One impl missing `area`, and a turbofish call inside the body the
-    // range spans too: two independent quick fixes answer one request, and
-    // the client shows them in the order the server lists them.
+    // One impl missing `area`, and a typed call a non-generic fn cannot take
+    // inside the body the range spans too: two independent quick fixes answer
+    // one request, and the client shows them in the order the server lists
+    // them.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -1307,12 +1308,12 @@ describe("code actions: implement the missing trait methods", () => {
       "",
       "impl Draw for Point {",
       "  fn draw(self) -> i32 {",
-      "    id[i32](self.x)",
+      "    fib[i32](self.x)",
       "  }",
       "}",
       "",
-      "fn id[T](v: T) -> T {",
-      "  v",
+      "fn fib(n: i32) -> i32 {",
+      "  n",
       "}",
       "",
     ].join("\n");

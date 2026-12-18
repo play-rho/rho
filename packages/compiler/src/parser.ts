@@ -10,6 +10,7 @@ import {
   BinaryOp,
   BlockExpr,
   BreakStmt,
+  CallExpr,
   ContinueStmt,
   DestructureElem,
   DestructurePattern,
@@ -1904,6 +1905,24 @@ class Parser {
     // charged against the nesting budget too.
     let steps = 0;
     while (true) {
+      // Explicit type arguments on a named call head: `f[T](x)`, `mod::f[T](x)`,
+      // `Enum::Variant[T](x)`, `Map.new[K, V]()`. The bracketed list is consumed
+      // only when it parses as type arguments AND is directly followed by the
+      // call's `(` — anything else rewinds and falls through to the index
+      // postfix below, so `a[i]`, `xs[a..b]` and every other `[` shape keep
+      // their meaning. The list rides the CallExpr the `(` branch builds (the
+      // callee node carries it across this one iteration); the checker
+      // unifies it against the callee's type parameters.
+      if (this.at("LBracket") && this.isTypedCallHead(expr)) {
+        const save = this.pos;
+        const args = this.tryParseExplicitTypeArgs();
+        if (args !== undefined && this.at("LParen")) {
+          (expr as unknown as { typeArgs?: TypeExpr[] }).typeArgs = args;
+        } else {
+          this.pos = save;
+        }
+      }
+
       // Indexing: `a[i]` — sugar over the receiver's `get` element read
       // (checker and lowering own that mapping). This postfix binds like the
       // other postfix forms, so `a[i][j]`, `a[i].field` and `m.get(k)[0]`
@@ -1933,11 +1952,13 @@ class Parser {
         }
         const index = this.parseExpr(true);
         // A comma inside the brackets is one thing only: a leftover explicit
-        // type-argument list (`map_new[i32, i32](k, v)`). Indexing takes a
-        // single index, so say what to write instead and skip the rest.
+        // type-argument list whose entries do not spell types (`f[1, 2](x)` —
+        // a list that does spell types is the typed-call gate above). Indexing
+        // takes a single index, so say what fits which reading and skip the
+        // rest.
         if (this.at("Comma")) {
           this.error(
-            "expected ']' after the index; if these are meant as explicit type arguments: rho has none — type arguments are inferred from the call arguments, so call the function without '[...]'",
+            "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
             this.peek().span,
           );
           let depth = 1;
@@ -2017,12 +2038,20 @@ class Parser {
           if (!this.eat("Comma")) break;
         }
         const rparen = this.expect("RParen", "')'");
-        expr = {
+        // The typed-call gate above parks explicit type arguments on the
+        // callee node for exactly this step; lift them onto the call and
+        // leave the callee node clean for every other walker.
+        const head = expr as unknown as { typeArgs?: TypeExpr[] };
+        const typeArgs = head.typeArgs;
+        if (typeArgs !== undefined) delete head.typeArgs;
+        const call: CallExpr = {
           kind: "CallExpr",
           callee: expr,
           args,
           span: mergeSpans(expr.span, rparen?.span ?? this.prev().span),
         };
+        if (typeArgs !== undefined) call.typeArgs = typeArgs;
+        expr = call;
         steps++;
         this.depth++;
         if (this.depth > Parser.MAX_NESTING_DEPTH) {
@@ -2181,6 +2210,21 @@ class Parser {
     // (`P { x, y }`). Nothing else reads as a field — an ident followed by
     // `..` is no field list (the base rides its own comma after a field).
     return t2 === "Colon" || t2 === "Comma" || t2 === "RBrace";
+  }
+
+  /**
+   * Whether `expr` can head an explicit-type-arguments call: a bare name, a
+   * `::` path (`mod::f`, `Enum::Variant`), or a field path (`Type.new`,
+   * `recv.method`). Only these heads attempt the `[T, U]` list before `(`;
+   * every other bracket stays an index postfix, so the parse never rewrites
+   * an indexing shape it cannot mean. The checker refuses the list on every
+   * callee it cannot mean — a method's receiver fixes its types — with the
+   * voice that names the spelling.
+   */
+  private isTypedCallHead(expr: Expr): boolean {
+    return (
+      expr.kind === "IdentExpr" || expr.kind === "PathExpr" || expr.kind === "FieldExpr"
+    );
   }
 
   /**

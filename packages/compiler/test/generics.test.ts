@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, format, formatResult, instantiateRho } from "../src/index.js";
+import { check, compile, compileProject, format, formatResult, instantiateRho } from "../src/index.js";
 
 /** Compile, run `main`, and assert the result and that no heap object leaked. */
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
@@ -371,20 +371,24 @@ describe("user-defined generics: functions and inference", () => {
     );
   });
 
-  it("reports uninferable type parameters with the spec'd diagnostic", () => {
+  it("a type parameter that no argument reaches is legal; the bare call names the valve", () => {
+    // Explicit type arguments made the declaration law's old refusal
+    // unnecessary: `make[T]()` declares fine, a bare `make()` call is refused
+    // with the cannot-infer voice pointing at the list, and `make[i32]()`
+    // compiles (see the typed-call pins below for the run).
     expectError(
       `
       fn make[T]() -> T { return 0; }
-      fn main() -> i32 { return 0; }
+      fn main() -> i32 { return make(); }
       `,
-      "does not appear in any parameter type",
+      "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
     );
     expectError(
       `
       fn wrap[T](x: i32) -> T { return 0; }
-      fn main() -> i32 { return 0; }
+      fn main() -> i32 { return wrap(1); }
       `,
-      "does not appear in any parameter type",
+      "cannot infer type parameter 'T' at this call",
     );
   });
 
@@ -401,14 +405,40 @@ describe("user-defined generics: functions and inference", () => {
     );
   });
 
-  it("a bracketed generic call is indexing now, and still rejected with a rewrite hint", () => {
+  it("explicit type arguments run the call and pin the parameter", async () => {
+    const { value, live } = await runMain(`
+      fn pick[T](flag: bool, a: T, b: T) -> T {
+        if flag { return a; }
+        return b;
+      }
+      fn main() -> i32 { return pick[i32](true, 21, 7); }
+    `);
+    assert.equal(value, 21);
+    assert.equal(live, 0);
+  });
+
+  it("a pinned parameter refuses an argument that infers something else", () => {
     expectError(
       `
-      fn id[T](x: T) -> T { return x; }
-      fn main() -> i32 { return id[i32](5); }
+      fn pick[T](flag: bool, a: T, b: T) -> T {
+        if flag { return a; }
+        return b;
+      }
+      fn main() -> i32 { return pick[i32](true, "x", 2); }
       `,
-      "if 'i32' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write 'id(...)' rather than 'id[i32](...)'",
+      "type parameter 'T' is pinned to 'i32' by the explicit type arguments, but argument 2 of 'pick' gives 'string'",
     );
+  });
+
+  it("a prefix of the list pins the head and infers the tail", async () => {
+    const { value, live } = await runMain(`
+      fn store[T, U](t: T, u: U) -> i64 {
+        return u as i64 + 1;
+      }
+      fn main() -> i64 { return store[i64](0i64, 5); }
+    `);
+    assert.equal(value, 6n);
+    assert.equal(live, 0);
   });
 
   it("returns Option[T] from a generic function", async () => {
@@ -831,5 +861,288 @@ describe("generics and the formatter", () => {
     const out = format(src);
     assert.ok(out.includes("Box[T] { v: 1 }"), `expected explicit args kept:\n${out}`);
     assert.equal(format(out), out);
+  });
+});
+
+describe("explicit type arguments at call sites", () => {
+  /** The multi-file helper for a module-path typed call. */
+  it("a module path's generic constructor takes the list", async () => {
+    const project = compileProject(
+      [
+        'import "lib.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let a = lib::make[i32](2);",
+        "  let s = lib::make[string](\"hi\");",
+        "  return a + s.len() * 100;",
+        "}",
+        "",
+      ].join("\n"),
+      {
+        resolve: (path) =>
+          path === "lib.rho" ? "pub fn make[T](sample: T) -> T { return sample; }\n" : null,
+      },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    assert.ok(project.result.wasm, "expected wasm output");
+    const instance = await instantiateRho(project.result.wasm.slice());
+    const main = instance.exports.main as () => number;
+    assert.equal(main(), 202);
+  });
+
+  it("a zero-sample constructor runs leak-free", async () => {
+    const { value, live } = await runMain(`
+      struct Stack[T] {
+        items: Array[T],
+      }
+      fn newStack[T]() -> Stack[T] {
+        return Stack { items: Array.new() };
+      }
+      fn main() -> i32 {
+        let s = newStack[i32]();
+        s.items.push(3);
+        s.items.push(4);
+        let m = Map.new[string, i64]();
+        m.set("a", 10i64);
+        let mut total = 0;
+        for v in s.items {
+          total += v;
+        }
+        match m.get("a") {
+          Option::Some(v) => { total += v as i32; }
+          Option::None => { total += 1; }
+        }
+        return total;
+      }
+    `);
+    assert.equal(value, 17);
+    assert.equal(live, 0);
+  });
+
+  it("a variant constructor resolves nominally from the list, no annotation needed", async () => {
+    const { value, live } = await runMain(`
+      enum Tree[T] {
+        Leaf,
+        Node(Tree[T], T),
+      }
+      fn depth[T](t: Tree[T]) -> i32 {
+        return match t {
+          Tree::Leaf => 1,
+          Tree::Node(left, _) => 1 + depth(left),
+        };
+      }
+      fn main() -> i32 {
+        let leaf = Tree::Leaf[i32]();
+        let t = Tree::Node[i32](leaf, 5);
+        return depth(t) * 10 + 2;
+      }
+    `);
+    assert.equal(value, 22);
+    assert.equal(live, 0);
+  });
+
+  it("the builtin constructor sugar takes the list and the arg forms keep working", async () => {
+    const { value, live } = await runMain(`
+      fn main() -> i32 {
+        let a = Array.new[string](2);
+        a.push("xy");
+        let s = Set.new[i64]();
+        s.add(7i64);
+        let mut total = a.len() * 100 + a.get(0).len();
+        for v in s {
+          total += v as i32;
+        }
+        return total;
+      }
+    `);
+    assert.equal(value, 109);
+    assert.equal(live, 0);
+  });
+
+  it("refuses a list longer than the callee's type parameters, naming the counts", () => {
+    expectError(
+      `
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 { return id[i32, i64](5); }
+      `,
+      "function 'id' expects 1 type argument(s), found 2",
+    );
+  });
+
+  it("refuses an unknown type name in the list, naming it", () => {
+    expectError(
+      `
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 { return id[Floo](5); }
+      `,
+      "unknown type 'Floo'",
+    );
+  });
+
+  it("refuses a trait name in the list with the trait's own guidance", () => {
+    expectError(
+      `
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      fn id[T](x: T) -> T { return x; }
+      fn main() -> i32 { return id[Shape](5); }
+      `,
+      "'Shape' is a trait, not a type",
+    );
+  });
+
+  it("refuses a non-generic function with the not-generic voice", () => {
+    expectError(
+      `
+      fn double(v: i32) -> i32 { return v * 2; }
+      fn main() -> i32 { return double[i32](2); }
+      `,
+      "function 'double' is not generic and takes no explicit type arguments; its parameter types are already concrete",
+    );
+  });
+
+  it("refuses an overloaded name with the overload-set voice", () => {
+    expectError(
+      `
+      fn min(a: i32, b: i32) -> i32 { if a < b { return a; } return b; }
+      fn min(a: f64, b: f64) -> f64 { if a < b { return a; } return b; }
+      fn main() -> i32 { return min[i32](1, 2); }
+      `,
+      "explicit type arguments cannot pick a member — call with arguments so one resolves",
+    );
+  });
+
+  it("refuses a typed method call with the receiver's voice", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let mut a = Array.new[i32]();
+        a.push[i32](1);
+        return 0;
+      }
+      `,
+      "method calls take no explicit type arguments — the receiver's type fixes them; write 'a.push(...)'",
+    );
+  });
+
+  it("refuses a bare builtin constructor with the qualified-spelling voice", () => {
+    expectError(
+      `
+      fn main() -> i32 { let s = Some[i32](5); return 0; }
+      `,
+      "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option::Some[...](...)'",
+    );
+  });
+
+  it("refuses a concrete enum's variant with the not-generic voice", () => {
+    expectError(
+      `
+      enum Color {
+        Red,
+        Green,
+      }
+      fn main() -> i32 { let c = Color::Red[i32](); return 0; }
+      `,
+      "enum 'Color' is not generic and takes no type arguments",
+    );
+  });
+
+  it("refuses a variant list shorter than the enum's parameters, naming the counts", () => {
+    expectError(
+      `
+      fn main() -> i32 { let e = Result::Err[i32]("boom"); return 0; }
+      `,
+      "type 'Result' expects 2 type argument(s), found 1",
+    );
+  });
+
+  it("refuses a bare builtin function with the not-generic voice", () => {
+    expectError(
+      `
+      fn main() -> i32 { let n = parse[i32]("5"); return n; }
+      `,
+      "'parse' is not generic and takes no explicit type arguments; write the call as 'parse(...)'",
+    );
+  });
+
+  it("refuses Bytes.new with type arguments", () => {
+    expectError(
+      `
+      fn main() -> i32 { let b = Bytes.new[i32](); return 0; }
+      `,
+      "type 'Bytes' takes no type arguments",
+    );
+  });
+
+  it("a variable's brackets meant an index: the refusal returns the parenthesized spelling", () => {
+    expectError(
+      `
+      fn main() -> i32 {
+        let fns: Array[(i32) -> i32] = Array.new();
+        fns.push(fn(a: i32) -> i32 { return a; });
+        let i = 0;
+        let x = fns[i](5);
+        return x;
+      }
+      `,
+      "'fns' is a variable of type 'Array[(i32) -> i32]', not a generic function — to index it and call the element, write '(fns[i])(...)'",
+    );
+  });
+
+  it("a type name used as a callee is refused with the construct-it voice", () => {
+    expectError(
+      `
+      struct Pair[T] {
+        a: T,
+        b: T,
+      }
+      fn main() -> i32 { let p = Pair[i32](1); return 0; }
+      `,
+      "type 'Pair' is not callable — construct a value with a struct literal 'Pair[...] { ... }'",
+    );
+  });
+
+  it("a numeric index before a call stays an index and runs", async () => {
+    const { value, live } = await runMain(`
+      fn main() -> i32 {
+        let fns: Array[(i32) -> i32] = Array.new();
+        fns.push(fn(a: i32) -> i32 { return a + 1; });
+        return fns[0](5);
+      }
+    `);
+    assert.equal(value, 6);
+    assert.equal(live, 0);
+  });
+
+  it("the formatter prints a typed call back and keeps it idempotent", () => {
+    const src = [
+      "fn id[T](x: T) -> T {",
+      "  return x;",
+      "}",
+      "fn main() -> i32 {",
+      "  let a = id[i64](5);",
+      "  return a as i32;",
+      "}",
+    ].join("\n");
+    const once = format(src);
+    assert.ok(once.includes("id[i64](5)"), `expected the list kept:\n${once}`);
+    assert.equal(format(once), once, "formatting must be idempotent");
+    assert.equal(formatResult(src).unplacedComments, 0);
+  });
+
+  it("a comment inside the list leaves the source untouched (never lose a comment)", () => {
+    const src = [
+      "fn id[T](x: T) -> T {",
+      "  return x;",
+      "}",
+      "fn main() -> i32 {",
+      "  let a = id[/* mid */ i64](5);",
+      "  return a as i32;",
+      "}",
+    ].join("\n");
+    const result = formatResult(src);
+    assert.ok(result.unplacedComments > 0, "the comment must block the rewrite");
+    assert.equal(result.text, src, "the source must come back untouched");
   });
 });

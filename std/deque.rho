@@ -56,10 +56,10 @@ pub struct Pop[T] {
 }
 
 // An empty deque with room for four elements before the first doubling.
-// `sample` is the element-type witness and is never stored: rho 0.1 rejects
-// a type parameter that appears in no parameter type, and there are no type
-// arguments at call sites, so the element type rides in on a value —
-// `deque::new(0)` is a `Deque[i32]`, `deque::new("")` a `Deque[string]`.
+// `sample` is the element-type witness and is never stored: the element
+// type rides in on a value — `deque::new(0)` is a `Deque[i32]`,
+// `deque::new("")` a `Deque[string]` — or the call site pins it with an
+// explicit type-argument list: `deque::new[i32](0)`.
 /// An empty deque with room for four elements before the first doubling.
 /// `sample` is only the element-type witness and is never stored: the type
 /// parameter rides in on a value (`deque::new(0)` is a `Deque[i32]`).

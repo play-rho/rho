@@ -9,8 +9,8 @@ import { applyQuickFix, fixToggleLabel, type SiblingSource } from "../src/fixes.
 const service = createLanguageService(api);
 
 describe("createLanguageService quickFixes", () => {
-  it("the turbofish hint gets a fix whose edit deletes the whole bracket group", () => {
-    const source = "fn id[T](x: T) -> T {\n  x\n}\n\nfn main() -> i32 {\n  id[i32](5)\n}\n";
+  it("a list a non-generic callee cannot take gets a fix deleting the bracket group", () => {
+    const source = "fn fib(n: i32) -> i32 {\n  n\n}\n\nfn main() -> i32 {\n  fib[i32](5)\n}\n";
     const diagnostics = service.diagnostics(source);
     const hint = diagnostics.find((d) => d.message.includes("explicit type argument"))!;
     assert.ok(hint !== undefined);
@@ -20,7 +20,7 @@ describe("createLanguageService quickFixes", () => {
     assert.equal(fix.edits.length, 1);
     const { start, end, text } = fix.edits[0]!;
     const fixed = source.slice(0, start) + text + source.slice(end);
-    assert.ok(fixed.includes("id(5)"), `the call stays: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("fib(5)"), `the call stays: ${JSON.stringify(fixed)}`);
     assert.ok(!fixed.includes("[i32]"), "the type arguments are gone");
     assert.deepEqual(api.check(fixed).diagnostics.map((d) => d.message), [], "the fix compiles");
   });
@@ -189,9 +189,10 @@ describe("createLanguageService quickFixes", () => {
   });
 
   it("the implement-the-missing-methods action sorts first among the quick fixes", () => {
-    // One impl missing `area`, and a turbofish call inside the body: the
-    // strip's range covers both, and the button list shows the impl fix on
-    // top — it is the reason the caret is inside the impl at all.
+    // One impl missing `area`, and a typed call a non-generic fn cannot take
+    // inside the body: the strip's range covers both, and the button list
+    // shows the impl fix on top — it is the reason the caret is inside the
+    // impl at all.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -203,12 +204,12 @@ describe("createLanguageService quickFixes", () => {
       "",
       "impl Draw for Point {",
       "  fn draw(self) -> i32 {",
-      "    id[i32](self.x)",
+      "    fib[i32](self.x)",
       "  }",
       "}",
       "",
-      "fn id[T](v: T) -> T {",
-      "  v",
+      "fn fib(n: i32) -> i32 {",
+      "  n",
       "}",
       "",
     ].join("\n");

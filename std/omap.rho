@@ -42,10 +42,11 @@
 /// per-insert copy dominates.
 ///
 /// THE WITNESS. `omapNew` takes a `sample` value: rho 0.1 rejects a type
-/// parameter that appears in no parameter type (there are no type arguments
-/// at call sites), and `V` appears only in the map's value type, so the
-/// value type rides in on a value — `omapNew("", less)` is an
-/// `Omap[i32, string]`, exactly `deque::new`'s law.
+/// parameter that appears in no parameter type, and `V` appears only in the
+/// map's value type, so without explicit type arguments the value type
+/// rides in on a value — `omapNew("", less)` is an `Omap[i32, string]`,
+/// exactly `deque::new`'s law. A call site can also pin the instantiation
+/// with the explicit list (`omapNew[i32, string]("", less)`).
 ///
 /// Deterministic behavior: every operation is exact and deterministic;
 /// iteration order is always key order (sorted by `less`); empty in, empty

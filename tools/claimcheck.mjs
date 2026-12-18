@@ -1007,6 +1007,12 @@ fn main() -> i32 {
   ["generic/fn-infer", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id(5);\n}\n', "", 5],
   ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree::Leaf(_) => {\n      return 1;\n    }\n    Tree::Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree::Node(Tree::Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
   ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
+  // Explicit type arguments at call sites: the typed generic call pins its
+  // parameter, the zero-sample constructor (no argument carries T) runs only
+  // through the list, and the typed constructor sugar and variant constructor
+  // resolve nominally. Every probe's run ends leak-free by the runner's law.
+  ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
+  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let s = newStack[i64]();\n  s.items.push(3i64);\n  let m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result::Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result::Ok(v) => {\n      total += v;\n    }\n    Result::Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option::Some(v) => {\n      total += v;\n    }\n    Option::None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
   // ---- input ----
   ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
@@ -7409,6 +7415,109 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
+  }
+}
+
+
+// ERRGO: the From-conversion path through the real pipeline. A `?` whose
+// operand's error type differs from the function's consults the project's
+// `impl From[E] for F` header (one `fn from(e: E) -> F`, no self) and the
+// early-return carries the CONVERTED value; the same program exercises the
+// other two sugars the pipeline composes with — a single-payload variant
+// standing where the fn type `(string) -> NetErr` is expected, and a
+// light `fn(a, b) => ...` closure typed by its parameter's known fn type.
+// The refusal shape (no From impl in scope) must answer through the same
+// pipeline with the pointed diagnostic naming both types. Every run is
+// leak-checked; the From bridge moves heap payloads (a string) across the
+// conversion, so this is where an RC imbalance would show.
+{
+  const name = "errgo/from-conversion";
+  const src = [
+    "enum ParseErr {",
+    "  BadStart(char),",
+    "}",
+    "",
+    "enum NetErr {",
+    "  Offline(string),",
+    "  BadAt(ParseErr, i32),",
+    "}",
+    "",
+    "impl From[ParseErr] for NetErr {",
+    "  fn from(e: ParseErr) -> NetErr {",
+    "    return NetErr::BadAt(e, 3);",
+    "  }",
+    "}",
+    "",
+    "fn inner() -> Result[i32, ParseErr] {",
+    "  return Result::Err(ParseErr::BadStart('x'));",
+    "}",
+    "",
+    "fn outer(s: string) -> Result[i32, NetErr] {",
+    "  let v = inner()?;",
+    "  return Result::Ok(v);",
+    "}",
+    "",
+    "fn lift(r: Result[i32, ParseErr]) -> Result[i32, NetErr] {",
+    "  let v = r?;",
+    "  return Result::Ok(v);",
+    "}",
+    "",
+    "fn score(v: Result[i32, NetErr]) -> i32 {",
+    "  return match v {",
+    "    Ok(n) => n,",
+    "    Err(e) => match e {",
+    "      NetErr::Offline(h) => h.len(),",
+    "      NetErr::BadAt(p, at) => at * 100,",
+    "    },",
+    "  };",
+    "}",
+    "",
+    "fn build(f: (string) -> NetErr, s: string) -> NetErr {",
+    "  return f(s);",
+    "}",
+    "",
+    "fn apply(f: (i32, i32) -> i32, a: i32, b: i32) -> i32 {",
+    "  return f(a, b);",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let a = score(lift(inner()));",
+    '  let b = score(Result::Err(build(NetErr::Offline, "abcd")));',
+    "  let c = apply(fn(p, q) => p * 10 + q, 4, 2);",
+    "  return a + b + c;",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-errgo.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].code + " " + c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // a: the ? hit, the From bridge wrapped the error with the stage tag 3
+    //   -> 300; b: the variant-as-constructor built the Offline error, and
+    //   the score ladder read its payload -> 4; c: the light closure typed
+    //   by the parameter's fn type ran through call_indirect -> 42.
+    if (instance.exports.main() !== 346) {
+      why.push("main()=" + instance.exports.main() + ", want 346");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (the From bridge must move the payload, not leak it)");
+  }
+  // The refusal: the same ? without any From impl in scope names both
+  // error types and the header that would bridge them (E0200, the ? site).
+  const bad = compile(src.replace("impl From[ParseErr] for NetErr {", "impl From[ParseErr] for NetErrX {"), { path: "probe-errgo-neg.rho" });
+  if (bad.ok) {
+    why.push("the mismatched ? compiled without any From[ParseErr] for NetErr impl");
+  } else {
+    const hit = bad.diagnostics.find((d) => d.message.includes("no From[ParseErr] for NetErr"));
+    if (!hit) why.push("the refusal did not name the missing pair: " + JSON.stringify(bad.diagnostics.map((d) => d.message)));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the ? crossing error enums converts through impl From[E] for F, the early return carries the converted value, the variant constructor and light closure compose, leak counter 0 (346); the no-impl shape refuses naming both types");
   }
 }
 

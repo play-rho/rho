@@ -520,10 +520,10 @@ describe("indexing: rejected shapes", () => {
     assert.equal(bytesResult.ok, true, bytesResult.diagnostics.map((d) => d.message).join("; "));
   });
 
-  it("an explicit type-argument spelling is still rejected with the rewrite hint", () => {
+  it("a type-shaped index on a non-indexable still gets the type-argument hint", () => {
     mustFail(
-      "fn id[T](x: T) -> T { x } fn main() { let _ = id[i32](5); }",
-      "if 'i32' is meant as an explicit type argument: rho has none",
+      "fn main() -> i32 { let x = 5; let _ = x[i32]; return 0; }",
+      "if 'i32' is meant as an explicit type argument: it belongs on a generic call — 'x[i32](...)' — not on this index",
     );
   });
 

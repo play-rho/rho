@@ -665,12 +665,13 @@ describe("parser: diagnostic messages are pinned", () => {
     expectMessage("fn main() { let x: = 1; }", "expected type, found '='");
   });
 
-  it("a bracketed call with a type-argument list is rejected with a rewrite hint", () => {
-    // `[T, U]` after an expression parses as indexing (single index only), so
-    // a comma inside the brackets is always a leftover type-argument list.
+  it("a bracketed call whose entries spell no types stays the refused index spelling", () => {
+    // A list that spells types before `(` is the typed-call gate (the checker
+    // answers for it); a comma after an entry that is no type still lands on
+    // the postfix index path, whose message names both readings.
     expectMessage(
-      "fn id[T](x: T) -> T { x } fn main() { id[i32, i64](5); }",
-      "expected ']' after the index; if these are meant as explicit type arguments: rho has none — type arguments are inferred from the call arguments, so call the function without '[...]'",
+      "fn id[T](x: T) -> T { x } fn main() { id[1, 2](5); }",
+      "expected ']' after the index; brackets before a '(' read as explicit type arguments ('f[T](...)' — every entry a type), so a comma here is never an index; if this meant indexing, write one expression: 'a[i]'",
     );
   });
 });

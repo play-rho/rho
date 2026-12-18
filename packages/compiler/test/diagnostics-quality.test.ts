@@ -241,11 +241,9 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     );
   });
 
-  it("turbofish on a call explains that type arguments are inferred", () => {
+  it("typed brackets on a non-generic call name the callee and the working spelling", () => {
     expectMessage("fn fib(n: i32) -> i32 { n }\nfn main() -> i32 { fib[i32](10) }", [
-      "if 'i32' is meant as an explicit type argument: rho has none",
-      "type arguments are inferred from the call arguments",
-      "write 'fib(...)' rather than 'fib[i32](...)'",
+      "function 'fib' is not generic and takes no explicit type arguments; its parameter types are already concrete",
     ]);
   });
 

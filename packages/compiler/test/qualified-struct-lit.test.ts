@@ -6,9 +6,10 @@
  * The law under test (spec/overview.md's generics section: "struct literals
  * may spell them out") holds through a module path exactly as it does for a
  * same-module literal — and the refusal law stays intact: a `[...]` that is
- * NOT followed by a struct literal (`vector::g[i32](1)`, the turbofish
- * spelling rho deliberately has none of) still lands on the targeted
- * diagnostics-quality error, never a silent misparse.
+ * NOT followed by a struct literal (`vector::g[i32](1)`) lands on the
+ * checker's targeted voice — the list reads as an explicit type-argument
+ * list, and an overload set is one callee it cannot mean (E0220) — never a
+ * silent misparse.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -105,7 +106,7 @@ describe("module-qualified struct literals", () => {
     assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
   });
 
-  it("a bracket that is not a struct literal stays the refused turbofish spelling", () => {
+  it("a bracket that is not a struct literal lands on the overload-set refusal", () => {
     const project = compileProject(
       [
         'import "vector.rho";',
@@ -117,9 +118,11 @@ describe("module-qualified struct literals", () => {
       ].join("\n"),
       { resolve: files({ "vector.rho": VECTOR }) },
     );
-    assert.equal(project.result.ok, false, "the turbofish spelling must be refused");
+    assert.equal(project.result.ok, false, "the bracketed spelling must be refused");
     assert.ok(
-      project.result.diagnostics.some((d) => d.message.includes("rho has none")),
+      project.result.diagnostics.some((d) =>
+        d.message.includes("explicit type arguments cannot pick a member"),
+      ),
       `expected the targeted refusal, got: ${JSON.stringify(project.result.diagnostics.map((d) => d.message))}`,
     );
   });

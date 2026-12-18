@@ -668,6 +668,17 @@ export interface CallExpr {
   kind: "CallExpr";
   callee: Expr;
   args: Expr[];
+  /**
+   * Explicit type arguments at the call site, `f[T, U](...)` — parsed only
+   * when the bracketed list follows a named callee head (`f`, `mod::f`,
+   * `Enum::Variant`, or the `Type.new` constructor sugar) and is itself
+   * directly followed by `(`; anything else stays an index/slice postfix.
+   * The checker unifies them against the callee's type parameters (a generic
+   * function's, a generic enum's at a variant constructor, or the builtin
+   * constructor sugar's type) and pins those parameters so inference fills
+   * only the rest.
+   */
+  typeArgs?: TypeExpr[];
   span: Span;
 }
 
