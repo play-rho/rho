@@ -72,8 +72,8 @@ renderer/run-worker.ts  the run Worker: instantiateRho + live fd_write
                         streaming + the checked-trap decoder the playground
                         core carries
 renderer/index.html, renderer/app.css     the shell the bundles load into
-demos/*.rho             the built-in programs (verbatim examples/, pins intact)
-std/*.rho               the import closure of the demos (image, simd and the
+programs/*.rho          the built-in programs (verbatim examples/, pins intact)
+std/*.rho               the import closure of the programs (image, simd and the
                         five units they pull in), served under the same origin
 ```
 

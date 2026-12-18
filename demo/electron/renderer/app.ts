@@ -20,7 +20,7 @@
 import * as compiler from "../vendor/compiler.js";
 import type { Diagnostic, ProjectModuleInfo } from "../vendor/compiler.js";
 
-/** One demo program shipped beside the app, in demos/ order of the picker. */
+/** One demo program shipped beside the app, in programs/ order of the picker. */
 interface DemoEntry {
   file: string;
   /** One line on what the program exercises, shown under the picker. */
@@ -555,8 +555,8 @@ function canvasCenterPixel(): string | undefined {
 /* ------------------------------------------------------------------ */
 
 async function loadDemo(file: string): Promise<void> {
-  const response = await fetch(`../demos/${file}`);
-  if (!response.ok) throw new Error(`demos/${file} failed to load: ${response.status}`);
+  const response = await fetch(`../programs/${file}`);
+  if (!response.ok) throw new Error(`programs/${file} failed to load: ${response.status}`);
   const source = await response.text();
   editor.value = source;
   const title = /^\/\/ title: (.*)$/m.exec(source)?.[1] ?? file;

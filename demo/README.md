@@ -98,7 +98,7 @@ A minimal Electron app: an editor with debounced type-checking against
 the real std units, Run/Stop with the site's 5 s worker limit,
 stdout/stderr streaming into panes, and PPM stdout rendered as a
 picture. Four built-in programs ride as verbatim example copies in its
-`demos/` directory (app-local, served beside the app over its
+`programs/` directory (app-local, served beside the app over its
 `rho-demo://` origin). See `demo/electron/README.md`.
 
 ## Where the laws live
