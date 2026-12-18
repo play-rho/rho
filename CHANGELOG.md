@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the visibility walk behind every identifier loses its quadratic term** —
+  the analysis pass builds a visibility-interval index once per document
+  (every local binding records the byte intervals where it is visible, every
+  AST-context site records the interval that yields it, shadowing encoded as
+  a nesting forest folded outermost-first), and the identifier classifier,
+  hover, go-to-definition, completions and rename answer from binary searches
+  over those intervals instead of walking the AST from the module root per
+  position (a 138 KB single-giant-function file: semantic tokens
+  235.3 → 5.2 ms; a 140 KB many-declaration file 18.6 → 11.3 ms). Exactness
+  is pinned by differential tests against the kept reference walks at every
+  byte offset of a battery of quirky constructs (shadowing, `if let`/
+  `while let`, match guards, destructures, `for` iterables, closures,
+  interpolated strings, struct-literal bases, deferred declarations,
+  broken-document error recovery).
 - **the language server answers the daily-driver seams** — a std fn's hover
   carries the unit's doc comment above the signature (the plain-fn path
   rendered a bare signature); completion after `.` offers the imported

@@ -41,6 +41,7 @@ type Expr = Compiler.Expr;
 type ExprStmt = Compiler.ExprStmt;
 type ExternDecl = Compiler.ExternDecl;
 type FnDecl = Compiler.FnDecl;
+type ForStmt = Compiler.ForStmt;
 type FnSignature = Compiler.FnSignature;
 type IdentExpr = Compiler.IdentExpr;
 type ImplDecl = Compiler.ImplDecl;
@@ -1121,7 +1122,14 @@ export function formatTraitDecl(trait: TraitDecl): string {
   return `trait ${trait.name} {${methods.length > 0 ? ` ${methods.join(" ")} ` : ""}}`;
 }
 
-export function findEnclosingFn(module: Module, offset: number): FnDecl | undefined {
+/**
+ * The enclosing function of `offset`, answered by the direct item scan. Kept
+ * as the exactness baseline for the interval index that serves the exported
+ * `findEnclosingFn` (and as the fallback for a module with no index); the
+ * index encodes the same scan — free functions and impl methods, whose spans
+ * are disjoint, sorted by start for a binary search.
+ */
+export function findEnclosingFnWalk(module: Module, offset: number): FnDecl | undefined {
   for (const item of module.items) {
     if (item.kind === "FnDecl" && spanContainsInclusive(item.span, offset)) {
       return item;
@@ -1378,24 +1386,11 @@ function collectLocalsInExpr(
           : undefined;
       for (let paramIndex = 0; paramIndex < expr.params.length; paramIndex++) {
         const param = expr.params[paramIndex]!;
-        const inferred = inferredParams?.[paramIndex];
         if (
           spanContainsInclusive(param.nameSpan, offset) ||
           param.nameSpan.end <= offset
         ) {
-          locals.set(param.name, {
-            kind: "param",
-            name: param.name,
-            nameSpan: param.nameSpan,
-            isMut: false,
-            typeText:
-              inferred !== undefined && inferred.kind !== "error"
-                ? formatRhoType(inferred)
-                : formatTypeExpr(param.type),
-            ...(inferred !== undefined && inferred.kind !== "error"
-              ? { resolvedType: inferred }
-              : {}),
-          });
+          locals.set(param.name, closureParamBinding(param, inferredParams?.[paramIndex]).binding);
         }
         if (spanContainsInclusive(param.nameSpan, offset)) {
           return;
@@ -1463,23 +1458,8 @@ function collectLocalsInBlock(
         if (spanContainsInclusive(stmt.destructure.span, offset)) {
           return;
         }
-        const tupleType = analysis?.localTypes.get(stmt);
-        if (tupleType !== undefined && tupleType.kind === "struct") {
-          stmt.destructure.elems.forEach((elem, i) => {
-            if (elem.kind !== "name" || elem.wildcard) return;
-            const slot = tupleType.def.fields[i];
-            const binding: LocalBinding = {
-              kind: "let",
-              name: elem.name,
-              nameSpan: elem.nameSpan,
-              isMut: false,
-              typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
-            };
-            if (slot !== undefined) {
-              binding.resolvedType = slot.type;
-            }
-            locals.set(elem.name, binding);
-          });
+        for (const { name, binding } of letDestructureBindings(stmt, analysis)) {
+          locals.set(name, binding);
         }
         continue;
       }
@@ -1557,43 +1537,14 @@ function collectLocalsInStmt(
         if (spanContainsInclusive(stmt.destructure.span, offset)) {
           return;
         }
-        const pairType = analysis?.forVarTypes.get(stmt);
-        if (pairType !== undefined && pairType.kind === "struct") {
-          stmt.destructure.elems.forEach((elem, i) => {
-            if (elem.kind !== "name" || elem.wildcard) return;
-            const slot = pairType.def.fields[i];
-            const binding: LocalBinding = {
-              kind: "for",
-              name: elem.name,
-              nameSpan: elem.nameSpan,
-              isMut: false,
-              typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
-            };
-            if (slot !== undefined) {
-              binding.resolvedType = slot.type;
-            }
-            locals.set(elem.name, binding);
-          });
+        for (const { name, binding } of forDestructureBindings(stmt, analysis)) {
+          locals.set(name, binding);
         }
       } else if (
         spanContainsInclusive(stmt.nameSpan, offset) ||
         stmt.nameSpan.end <= offset
       ) {
-        const checkedType = analysis?.forVarTypes.get(stmt);
-        const binding: LocalBinding = {
-          kind: "for",
-          name: stmt.name,
-          nameSpan: stmt.nameSpan,
-          isMut: false,
-          typeText:
-            checkedType !== undefined && checkedType.kind !== "error"
-              ? formatRhoType(checkedType)
-              : "unknown",
-        };
-        if (checkedType !== undefined && checkedType.kind !== "error") {
-          binding.resolvedType = checkedType;
-        }
-        locals.set(stmt.name, binding);
+        locals.set(stmt.name, forVarBinding(stmt, analysis).binding);
         if (spanContainsInclusive(stmt.nameSpan, offset)) {
           return;
         }
@@ -1733,19 +1684,19 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
   return seenInBlock(fn.body);
 }
 
-/**
- * Every local binding visible at `offset` inside `fn`: its parameters, then
- * the `let`s, pattern bindings and loop variables of the blocks that contain
- * the position, with the checker's resolved types where available.
- */
-export function collectVisibleLocals(
-  fn: FnDecl,
-  offset: number,
-  analysis: CheckResult | undefined,
-): Map<string, LocalBinding> {
-  const locals = new Map<string, LocalBinding>();
-  const sig = signatureForFnDecl(analysis, fn);
+/** One name-to-binding pair, in the order the maps were filled. */
+interface LocalBindingPair {
+  name: string;
+  binding: LocalBinding;
+}
 
+/** A parameter's binding, its type the checker's resolution when it has one. */
+function fnParamBindings(
+  fn: FnDecl,
+  analysis: CheckResult | undefined,
+): LocalBindingPair[] {
+  const sig = signatureForFnDecl(analysis, fn);
+  const params: LocalBindingPair[] = [];
   for (let i = 0; i < fn.params.length; i++) {
     const param = fn.params[i]!;
     const sigParam = sig?.params[i];
@@ -1766,7 +1717,132 @@ export function collectVisibleLocals(
     if (resolved !== undefined) {
       binding.resolvedType = resolved;
     }
-    locals.set(param.name, binding);
+    params.push({ name: param.name, binding });
+  }
+  return params;
+}
+
+/**
+ * A destructuring `let (a, b) = t;`'s bindings, each name its tuple field's
+ * type once the checker resolved the tuple (empty when it did not — the
+ * walkers then introduce nothing).
+ */
+function letDestructureBindings(
+  stmt: LetStmt,
+  analysis: CheckResult | undefined,
+): LocalBindingPair[] {
+  const tupleType = analysis?.localTypes.get(stmt);
+  if (tupleType === undefined || tupleType.kind !== "struct") return [];
+  const pairs: LocalBindingPair[] = [];
+  stmt.destructure!.elems.forEach((elem, i) => {
+    if (elem.kind !== "name" || elem.wildcard) return;
+    const slot = tupleType.def.fields[i];
+    const binding: LocalBinding = {
+      kind: "let",
+      name: elem.name,
+      nameSpan: elem.nameSpan,
+      isMut: false,
+      typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
+    };
+    if (slot !== undefined) {
+      binding.resolvedType = slot.type;
+    }
+    pairs.push({ name: elem.name, binding });
+  });
+  return pairs;
+}
+
+/** A plain `for x in e` loop variable, its type the checker's resolution. */
+function forVarBinding(stmt: ForStmt, analysis: CheckResult | undefined): LocalBindingPair {
+  const checkedType = analysis?.forVarTypes.get(stmt);
+  const binding: LocalBinding = {
+    kind: "for",
+    name: stmt.name,
+    nameSpan: stmt.nameSpan,
+    isMut: false,
+    typeText:
+      checkedType !== undefined && checkedType.kind !== "error"
+        ? formatRhoType(checkedType)
+        : "unknown",
+  };
+  if (checkedType !== undefined && checkedType.kind !== "error") {
+    binding.resolvedType = checkedType;
+  }
+  return { name: stmt.name, binding };
+}
+
+/** A destructuring `for (k, v) in m`'s bindings, one per tuple field. */
+function forDestructureBindings(
+  stmt: ForStmt,
+  analysis: CheckResult | undefined,
+): LocalBindingPair[] {
+  const pairType = analysis?.forVarTypes.get(stmt);
+  if (pairType === undefined || pairType.kind !== "struct") return [];
+  const pairs: LocalBindingPair[] = [];
+  stmt.destructure!.elems.forEach((elem, i) => {
+    if (elem.kind !== "name" || elem.wildcard) return;
+    const slot = pairType.def.fields[i];
+    const binding: LocalBinding = {
+      kind: "for",
+      name: elem.name,
+      nameSpan: elem.nameSpan,
+      isMut: false,
+      typeText: slot !== undefined ? formatRhoType(slot.type) : "unknown",
+    };
+    if (slot !== undefined) {
+      binding.resolvedType = slot.type;
+    }
+    pairs.push({ name: elem.name, binding });
+  });
+  return pairs;
+}
+
+/** A closure parameter, its type the expected fn type's inference when read. */
+function closureParamBinding(
+  param: Param,
+  inferred: RhoType | undefined,
+): LocalBindingPair {
+  const binding: LocalBinding = {
+    kind: "param",
+    name: param.name,
+    nameSpan: param.nameSpan,
+    isMut: false,
+    typeText:
+      inferred !== undefined && inferred.kind !== "error"
+        ? formatRhoType(inferred)
+        : formatTypeExpr(param.type),
+    ...(inferred !== undefined && inferred.kind !== "error"
+      ? { resolvedType: inferred }
+      : {}),
+  };
+  return { name: param.name, binding };
+}
+
+/** Every pattern binding in insertion order (the map fill, captured). */
+function patternBindingPairs(
+  pattern: Pattern,
+  analysis: CheckResult | undefined,
+): LocalBindingPair[] {
+  const out = new Map<string, LocalBinding>();
+  collectPatternBindings(pattern, analysis, out);
+  return [...out].map(([name, binding]) => ({ name, binding }));
+}
+
+/**
+ * Every local binding visible at `offset` inside `fn`, answered by the direct
+ * block walk. Kept as the exactness baseline for the interval index that
+ * serves the exported `collectVisibleLocals` (and as the fallback for a
+ * binding site whose index was built against a different analysis); the index
+ * encodes the same walk's visibility regions, this function is its spec.
+ */
+export function collectVisibleLocalsWalk(
+  fn: FnDecl,
+  offset: number,
+  analysis: CheckResult | undefined,
+): Map<string, LocalBinding> {
+  const locals = new Map<string, LocalBinding>();
+  for (const { name, binding } of fnParamBindings(fn, analysis)) {
+    locals.set(name, binding);
   }
 
   if (spanContainsInclusive(fn.body.span, offset)) {
@@ -2034,9 +2110,12 @@ function findContextInBounds(
 /**
  * What the AST node at `offset` is: a declaration name, a type position, a
  * field access, a struct literal field, a (possibly qualified) path or a
- * variant pattern. The hover and go-to-definition queries dispatch on it.
+ * variant pattern, answered by the direct descent from the module root. Kept
+ * as the exactness baseline for the interval index that serves the exported
+ * `findAstContext` (and as the fallback for a module with no index); the
+ * index records the same walk's answer regions, this function is its spec.
  */
-export function findAstContext(module: Module, offset: number): AstContext | undefined {
+export function findAstContextWalk(module: Module, offset: number): AstContext | undefined {
   for (const item of module.items) {
     if (!spanContainsInclusive(item.span, offset)) continue;
     switch (item.kind) {
@@ -2121,6 +2200,841 @@ export function findAstContext(module: Module, offset: number): AstContext | und
     }
   }
   return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Visibility-interval index
+// ---------------------------------------------------------------------------
+
+/**
+ * The offset queries above walk the AST from the module root on every call,
+ * so a single-giant function made each identifier pay a whole-body walk per
+ * keystroke. The interval index built here once per analysis answers the same
+ * questions from byte intervals: every local binding records where it is
+ * visible, every AST-context site records the interval that yields it, and a
+ * position's answer is a binary search over intervals instead of a tree walk.
+ * The `*Walk` functions are the spec — the index encodes their visibility
+ * regions exactly, and the differential tests compare the two answers at
+ * every offset of a battery of sources.
+ *
+ * Shadow law encoding: the walkers accumulate bindings outermost-first along
+ * the descent path, so a nested binding of the same name overwrites the outer
+ * map entry while keeping its first-insertion slot. The index reproduces this
+ * by ordering each binding's intervals into a nesting forest (a piece's
+ * parent is the piece it sits inside) and folding the containing pieces
+ * outermost-first into the map — the inner binding lands last and wins the
+ * value, the outer one keeps the key's insertion position.
+ */
+
+/** One visibility region of one binding group: inclusive byte bounds. */
+interface ScopePiece {
+  start: number;
+  end: number;
+  /** Index of the piece this one nests in, -1 for none. */
+  parent: number;
+  bindings: readonly LocalBindingPair[];
+}
+
+/** One function's visible-local intervals, with its parameters up front. */
+interface FnScopeIndex {
+  /** The analysis the binding values were read from; a mismatch falls back to the walk. */
+  analysis: CheckResult | undefined;
+  params: readonly LocalBindingPair[];
+  /** Sorted by (start asc, end desc); `parent` links the nesting forest. */
+  pieces: ScopePiece[];
+  /** `pieces[i].start`, parallel array for the binary search. */
+  starts: number[];
+}
+
+/** One AST-context answer region: inclusive byte bounds and the context. */
+interface ContextPiece {
+  start: number;
+  end: number;
+  context: AstContext;
+}
+
+/** One module's context intervals and its enclosing-function table. */
+interface ModuleIndex {
+  /**
+   * Sorted by start. Pairwise disjoint by construction: each site's region
+   * excludes every region the walk descends into, so a position's answer is
+   * one binary search plus one containment check.
+   */
+  contextPieces: ContextPiece[];
+  contextStarts: number[];
+  /** Free functions and impl methods; disjoint spans, sorted by start. */
+  enclosingFns: { start: number; end: number; fn: FnDecl }[];
+  enclosingStarts: number[];
+}
+
+/**
+ * Last index with `starts[i] <= offset`, -1 when every start is past it.
+ */
+function lastStartAtMost(starts: readonly number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  let at = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid]! <= offset) {
+      at = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return at;
+}
+
+/**
+ * The inclusive ranges of `[start, end]` minus the closed hole spans. The
+ * walkers express "visible everywhere in this region except inside these
+ * sub-spans" (an initializer, a destructure pattern, a `for` iterable); this
+ * turns that into the interval pieces the index stores.
+ */
+function regionMinusHoles(
+  start: number,
+  end: number,
+  holes: readonly Span[],
+): { start: number; end: number }[] {
+  const sorted = [...holes].sort((a, b) => a.start - b.start);
+  const out: { start: number; end: number }[] = [];
+  let at = start;
+  for (const hole of sorted) {
+    if (hole.end < at) continue; // entirely before the filled range
+    if (hole.start > at) out.push({ start: at, end: Math.min(hole.start - 1, end) });
+    if (hole.end >= at) at = hole.end + 1;
+  }
+  if (at <= end) out.push({ start: at, end });
+  return out.filter((piece) => piece.start <= piece.end);
+}
+
+/** Sort the raw pieces into a nesting forest with parent links. */
+function buildScopePieces(
+  raw: { start: number; end: number; bindings: readonly LocalBindingPair[] }[],
+): { pieces: ScopePiece[]; starts: number[] } {
+  const sorted = raw
+    .filter((piece) => piece.start <= piece.end)
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  const pieces: ScopePiece[] = [];
+  const stack: number[] = [];
+  for (const piece of sorted) {
+    // Degenerate (error-recovery) spans can make two constructs' regions
+    // partially overlap; the reference walk answers with whichever it checks
+    // first, so the later piece yields the overlapped bytes to it.
+    let start = piece.start;
+    const top = stack.length > 0 ? pieces[stack[stack.length - 1]!]! : undefined;
+    if (top !== undefined && start <= top.end && piece.end > top.end) {
+      start = top.end + 1;
+    }
+    if (start > piece.end) continue;
+    pieces.push({ start, end: piece.end, parent: -1, bindings: piece.bindings });
+    const at = pieces.length - 1;
+    while (stack.length > 0 && pieces[stack[stack.length - 1]!]!.end < piece.end) {
+      stack.pop();
+    }
+    pieces[at]!.parent = stack.length > 0 ? stack[stack.length - 1]! : -1;
+    stack.push(at);
+  }
+  return { pieces, starts: pieces.map((piece) => piece.start) };
+}
+
+/**
+ * One function's interval index: the parameters, then the visibility regions
+ * of every binding site in the body. The build walk mirrors the reference
+ * walk (`collectVisibleLocalsWalk` and its block/stmt/expr helpers) branch
+ * for branch; a divergence shows up as a differential mismatch.
+ */
+function scopeIndexForFn(
+  fn: FnDecl,
+  analysis: CheckResult | undefined,
+): FnScopeIndex {
+  const raw: { start: number; end: number; bindings: readonly LocalBindingPair[] }[] = [];
+  const record = (
+    regions: readonly { start: number; end: number }[],
+    bindings: readonly LocalBindingPair[],
+  ): void => {
+    // An empty group binds nothing (an unresolved destructure, say), so no
+    // region of it may surface a stale entry.
+    if (bindings.length === 0) return;
+    for (const region of regions) {
+      raw.push({ start: region.start, end: region.end, bindings });
+    }
+  };
+
+  // The walk records regions unconditionally; the reference walk's position
+  // gates (`spanContainsInclusive` at each step, the `stmt.span.start >
+  // offset` break) all become containment facts of the recorded pieces, since
+  // every piece stays inside the construct that gates it.
+  const walkBlock = (block: BlockExpr): void => {
+    for (const stmt of block.stmts) walkStmt(stmt, block);
+    if (block.tail !== undefined) walkExpr(block.tail);
+  };
+
+  const walkStmt = (stmt: Stmt, block: BlockExpr): void => {
+    switch (stmt.kind) {
+      case "LetStmt": {
+        if (stmt.destructure !== undefined) {
+          // `let (a, b) = t;`: the names bind from the statement's start minus
+          // the pattern and the initializer — the caret on the `let` keyword
+          // sees them, mid-pattern and inside the initializer nothing does.
+          record(
+            regionMinusHoles(stmt.span.start, block.span.end, [
+              stmt.destructure.span,
+              stmt.init.span,
+            ]),
+            letDestructureBindings(stmt, analysis),
+          );
+          walkExpr(stmt.init);
+          return;
+        }
+        const pair: LocalBindingPair = { name: stmt.name, binding: makeLetBinding(stmt, analysis) };
+        // The name's own span, then everything from the statement's end on:
+        // the initializer and the type annotation are the gap between, where
+        // `let x = x + 1` still resolves to the outer `x`. The initializer's
+        // own span (a zero-width placeholder on a deferred declaration or a
+        // recovered `let x = ;`) is a hole in both: the walk descends into it
+        // and stops, so the binding is not visible there.
+        record(
+          regionMinusHoles(stmt.nameSpan.start, stmt.nameSpan.end, [stmt.init.span]),
+          [pair],
+        );
+        record(
+          regionMinusHoles(stmt.span.end, block.span.end, [stmt.init.span]),
+          [pair],
+        );
+        walkExpr(stmt.init);
+        return;
+      }
+      case "LoopStmt":
+        walkBlock(stmt.body);
+        return;
+      case "WhileStmt":
+        // A `while let` header's bindings re-bind every iteration and live in
+        // the pattern and the body; the condition never sees them.
+        if (stmt.letPattern !== undefined) {
+          record(
+            [stmt.letPattern.span, stmt.body.span],
+            patternBindingPairs(stmt.letPattern, analysis),
+          );
+        }
+        walkExpr(stmt.cond);
+        walkBlock(stmt.body);
+        return;
+      case "ForStmt": {
+        // Inside the iterable the loop variable does not exist yet.
+        const iterable =
+          stmt.iterable.kind === "range"
+            ? [stmt.iterable.start, stmt.iterable.end]
+            : [stmt.iterable.expr];
+        for (const part of iterable) walkExpr(part);
+        if (stmt.destructure !== undefined) {
+          record(
+            regionMinusHoles(stmt.span.start, stmt.span.end, [
+              stmt.destructure.span,
+              ...iterable.map((part) => part.span),
+            ]),
+            forDestructureBindings(stmt, analysis),
+          );
+        } else {
+          record(
+            regionMinusHoles(stmt.nameSpan.start, stmt.span.end, iterable.map((part) => part.span)),
+            [forVarBinding(stmt, analysis)],
+          );
+        }
+        walkBlock(stmt.body);
+        return;
+      }
+      case "AssignStmt":
+        if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
+        else walkExpr(stmt.value);
+        return;
+      case "ReturnStmt":
+        if (stmt.value !== undefined) walkExpr(stmt.value);
+        return;
+      case "ExprStmt":
+        walkExpr(stmt.expr);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const walkExpr = (expr: Expr): void => {
+    switch (expr.kind) {
+      case "BlockExpr":
+        walkBlock(expr);
+        return;
+      case "IfExpr":
+        // An `if let` header's bindings live in the pattern and the
+        // then-branch; the condition and the else branch never see them.
+        if (expr.letPattern !== undefined) {
+          record(
+            [expr.letPattern.span, expr.thenBranch.span],
+            patternBindingPairs(expr.letPattern, analysis),
+          );
+        }
+        walkExpr(expr.cond);
+        walkBlock(expr.thenBranch);
+        if (expr.elseBranch !== undefined) {
+          if (expr.elseBranch.kind === "IfExpr") walkExpr(expr.elseBranch);
+          else walkBlock(expr.elseBranch);
+        }
+        return;
+      case "MatchExpr":
+        walkExpr(expr.scrutinee);
+        for (const arm of expr.arms) {
+          // An arm's bindings run from its first position to its end: the
+          // pattern, the guard and the body all see them.
+          record([{ start: arm.span.start, end: arm.span.end }], patternBindingPairs(arm.pattern, analysis));
+          walkExpr(arm.body);
+        }
+        return;
+      case "UnaryExpr":
+        walkExpr(expr.operand);
+        return;
+      case "BinaryExpr":
+        walkExpr(expr.left);
+        walkExpr(expr.right);
+        return;
+      case "CallExpr":
+        walkExpr(expr.callee);
+        for (const arg of expr.args) walkExpr(arg);
+        return;
+      case "FieldExpr":
+        walkExpr(expr.object);
+        return;
+      case "StructLitExpr":
+        for (const field of expr.fields) walkExpr(field.value);
+        if (expr.base !== undefined) walkExpr(expr.base);
+        return;
+      case "InterpStringExpr":
+        for (const part of expr.parts) {
+          if (part.kind === "expr") walkExpr(part.expr);
+        }
+        return;
+      case "TupleExpr":
+        for (const elem of expr.elems) walkExpr(elem);
+        return;
+      case "ClosureExpr": {
+        // Closure parameters shadow outer names from their own names to the
+        // closure's end; captured outer names are outer pieces here the same
+        // way the reference walk has them already in the map.
+        const closureType = analysis?.typeOf.get(expr);
+        const inferredParams =
+          closureType !== undefined && closureType.kind === "fn"
+            ? closureType.params
+            : undefined;
+        for (let paramIndex = 0; paramIndex < expr.params.length; paramIndex++) {
+          const param = expr.params[paramIndex]!;
+          record(
+            [{ start: param.nameSpan.start, end: expr.span.end }],
+            [closureParamBinding(param, inferredParams?.[paramIndex])],
+          );
+        }
+        walkBlock(expr.body);
+        return;
+      }
+      default:
+        return;
+    }
+  };
+
+  walkBlock(fn.body);
+
+  // The reference walk adds body bindings only for positions inside the
+  // body's span; clipping every piece to that span is the exact interval form
+  // of the gate.
+  const gate = fn.body.span;
+  const clipped = raw
+    .map((piece) => ({
+      start: Math.max(piece.start, gate.start),
+      end: Math.min(piece.end, gate.end),
+      bindings: piece.bindings,
+    }))
+    .filter((piece) => piece.start <= piece.end);
+  const { pieces, starts } = buildScopePieces(clipped);
+  return { analysis, params: fnParamBindings(fn, analysis), pieces, starts };
+}
+
+/** The locals visible at `offset`, folded from the containing pieces. */
+function visibleLocalsFromIndex(
+  index: FnScopeIndex,
+  offset: number,
+): Map<string, LocalBinding> {
+  const locals = new Map<string, LocalBinding>();
+  for (const { name, binding } of index.params) {
+    locals.set(name, binding);
+  }
+  // The containing pieces, collected child-first up the nesting chain; a
+  // position's visible bindings are exactly its containing pieces, so the
+  // outermost-first fold replays the reference walk's map fill.
+  const chain: ScopePiece[] = [];
+  for (let i = lastStartAtMost(index.starts, offset); i >= 0; i = index.pieces[i]!.parent) {
+    const piece = index.pieces[i]!;
+    if (piece.start <= offset && offset <= piece.end) chain.push(piece);
+  }
+  for (let k = chain.length; k-- > 0; ) {
+    for (const { name, binding } of chain[k]!.bindings) {
+      locals.set(name, binding);
+    }
+  }
+  return locals;
+}
+
+/**
+ * One visible binding by name, answered without folding the whole map: the
+ * innermost containing piece that binds `name` is what the folded map's
+ * `get` would return (a nested binding overwrites the outer entry), and the
+ * parameters sit under every piece. The per-identifier queries ask for one
+ * name each, so this keeps a giant function's token walk linear.
+ */
+function visibleLocalBindingFromIndex(
+  index: FnScopeIndex,
+  offset: number,
+  name: string,
+): LocalBinding | undefined {
+  for (let i = lastStartAtMost(index.starts, offset); i >= 0; i = index.pieces[i]!.parent) {
+    const piece = index.pieces[i]!;
+    if (piece.start <= offset && offset <= piece.end) {
+      for (const pair of piece.bindings) {
+        if (pair.name === name) return pair.binding;
+      }
+    }
+  }
+  for (const param of index.params) {
+    if (param.name === name) return param.binding;
+  }
+  return undefined;
+}
+
+/**
+ * One local binding visible at `offset` inside `fn`, by name — the indexed
+ * form of `collectVisibleLocals(fn, offset, analysis).get(name)` (the
+ * reference walk when this function's cached index was built against a
+ * different analysis).
+ */
+export function visibleLocalAt(
+  fn: FnDecl,
+  offset: number,
+  name: string,
+  analysis: CheckResult | undefined,
+): LocalBinding | undefined {
+  const index = fnScopeIndexOf(fn, analysis);
+  if (index === undefined) {
+    return collectVisibleLocalsWalk(fn, offset, analysis).get(name);
+  }
+  return visibleLocalBindingFromIndex(index, offset, name);
+}
+
+/**
+ * The module's context intervals and enclosing-function table. The context
+ * build walk mirrors `findAstContextWalk` branch for branch; each answer
+ * site's region is its span minus the sub-spans the walk descends into first,
+ * so the deepest (only) containing piece is exactly what the walk returns.
+ * Every place the reference walk answers terminally — a declaration name, a
+ * gate that returns regardless of what the descent below yields — claims its
+ * region, and later-recorded pieces are clipped against the claims: when a
+ * degenerate (error-recovery) AST makes two constructs' spans overlap, the
+ * walk answers with whichever it checks first, and so does the index.
+ */
+function buildModuleIndex(module: Module): ModuleIndex {
+  const raw: { start: number; end: number; context: AstContext }[] = [];
+  const claimed: { start: number; end: number }[] = [];
+
+  /** First part of `[start, end]` already claimed, in `at`-order. */
+  const claimedAt = (start: number): number => {
+    let lo = 0;
+    let hi = claimed.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (claimed[mid]!.end < start) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  /** The sub-regions of `[start, end]` no earlier-recorded piece claimed. */
+  const unclaimed = (start: number, end: number): { start: number; end: number }[] => {
+    const out: { start: number; end: number }[] = [];
+    let at = start;
+    for (let i = claimedAt(start); i < claimed.length && claimed[i]!.start <= end; i++) {
+      const region = claimed[i]!;
+      if (region.start > at) out.push({ start: at, end: region.start - 1 });
+      if (region.end >= at) at = region.end + 1;
+    }
+    if (at <= end) out.push({ start: at, end });
+    return out.filter((piece) => piece.start <= piece.end);
+  };
+  const claim = (start: number, end: number): void => {
+    if (start > end) return;
+    let at = claimedAt(start);
+    let s = start;
+    let e = end;
+    while (at < claimed.length && claimed[at]!.start <= e + 1) {
+      s = Math.min(s, claimed[at]!.start);
+      e = Math.max(e, claimed[at]!.end);
+      claimed.splice(at, 1);
+    }
+    claimed.splice(at, 0, { start: s, end: e });
+  };
+  const record = (
+    regions: readonly { start: number; end: number }[],
+    context: AstContext,
+  ): void => {
+    for (const region of regions) {
+      for (const piece of unclaimed(region.start, region.end)) {
+        raw.push({ start: piece.start, end: piece.end, context });
+        claim(piece.start, piece.end);
+      }
+    }
+  };
+  /** A gate the reference walk answers terminally: later pieces yield it. */
+  const claimTerminal = (span: Span): void => {
+    claim(span.start, span.end);
+  };
+
+  // A named type answers everywhere except inside a type argument that
+  // answers itself (another named type, `dyn Trait`): the reference walk's
+  // argument loop falls through an argument it cannot resolve (a tuple type,
+  // say) and names the outer type there. A `dyn Trait` names its trait across
+  // the whole span.
+  const walkTypeExpr = (typeExpr: TypeExpr): void => {
+    if (typeExpr.kind === "NamedType") {
+      for (const arg of typeExpr.typeArgs) walkTypeExpr(arg);
+      const holes = typeExpr.typeArgs
+        .filter((arg) => arg.kind === "NamedType" || arg.kind === "DynTypeExpr")
+        .map((arg) => arg.span);
+      record(
+        regionMinusHoles(typeExpr.span.start, typeExpr.span.end, holes),
+        { kind: "type", name: typeExpr.name, span: typeExpr.span },
+      );
+      return;
+    }
+    if (typeExpr.kind === "DynTypeExpr") {
+      record([typeExpr.span], { kind: "type", name: typeExpr.name, span: typeExpr.span });
+    }
+  };
+
+  const walkBounds = (bounds: TypeParamBound[] | undefined): void => {
+    if (bounds === undefined) return;
+    for (const bound of bounds) {
+      for (const trait of bound.traits) {
+        record([trait.nameSpan], { kind: "type", name: trait.name, span: trait.nameSpan });
+      }
+    }
+  };
+
+  // A variant pattern's name answers except inside a field's subpattern —
+  // the reference walk stops at a field whose subpattern yields nothing, and
+  // the hole encodes that: no piece covers it, so the answer stays undefined.
+  const walkPattern = (pattern: Pattern): void => {
+    if (pattern.kind === "VariantPat") {
+      for (const field of pattern.fields) walkPattern(field);
+      record(
+        regionMinusHoles(pattern.span.start, pattern.span.end, pattern.fields.map((field) => field.span)),
+        { kind: "variantPat", pat: pattern },
+      );
+    }
+  };
+
+  const walkExpr = (expr: Expr): void => {
+    switch (expr.kind) {
+      case "PathExpr":
+        record([expr.span], { kind: "path", expr });
+        return;
+      case "IdentExpr":
+        // A resolved analysis's merged module rewrites every qualified use
+        // (`sort::byCmp`) into one identifier carrying the qualified name —
+        // the path contexts the qualified queries read are the same spelling
+        // split on `::`.
+        if (expr.name.includes("::")) {
+          record([expr.span], {
+            kind: "path",
+            expr: { kind: "PathExpr", segments: expr.name.split("::"), span: expr.span },
+          });
+        }
+        return;
+      case "FieldExpr":
+        record([expr.fieldSpan], {
+          kind: "fieldAccess",
+          object: expr.object,
+          field: expr.field,
+          fieldSpan: expr.fieldSpan,
+        });
+        walkExpr(expr.object);
+        return;
+      case "StructLitExpr": {
+        record([expr.nameSpan], { kind: "structLitName", structName: expr.name, span: expr.nameSpan });
+        for (const field of expr.fields) {
+          record([field.nameSpan], {
+            kind: "structLitField",
+            structName: expr.name,
+            field: field.name,
+            fieldSpan: field.nameSpan,
+          });
+          walkExpr(field.value);
+        }
+        // The `..base` expression is opaque to the context walk: the
+        // reference walk answers `undefined` there, so nothing descends.
+        return;
+      }
+      case "CallExpr":
+        walkExpr(expr.callee);
+        for (const arg of expr.args) walkExpr(arg);
+        return;
+      case "CastExpr":
+        // `x as T`: the converted expression's positions keep their contexts;
+        // the cast's own type is a type position.
+        walkExpr(expr.expr);
+        walkTypeExpr(expr.targetType);
+        return;
+      case "TryExpr":
+        walkExpr(expr.expr);
+        return;
+      case "UnaryExpr":
+        walkExpr(expr.operand);
+        return;
+      case "BinaryExpr":
+        walkExpr(expr.left);
+        walkExpr(expr.right);
+        return;
+      case "InterpStringExpr":
+        for (const part of expr.parts) {
+          if (part.kind === "expr") walkExpr(part.expr);
+        }
+        return;
+      case "BlockExpr":
+        walkBlock(expr);
+        return;
+      case "IfExpr":
+        // An `if let` pattern is a context of its own, checked before the
+        // matched expression; the gate answers terminally.
+        if (expr.letPattern !== undefined) {
+          walkPattern(expr.letPattern);
+          claimTerminal(expr.letPattern.span);
+        }
+        walkExpr(expr.cond);
+        walkBlock(expr.thenBranch);
+        if (expr.elseBranch !== undefined) {
+          if (expr.elseBranch.kind === "IfExpr") walkExpr(expr.elseBranch);
+          else walkBlock(expr.elseBranch);
+        }
+        return;
+      case "MatchExpr":
+        walkExpr(expr.scrutinee);
+        for (const arm of expr.arms) {
+          // An arm gate answers terminally (pattern, then body), so a later
+          // overlapping arm yields it.
+          walkPattern(arm.pattern);
+          walkExpr(arm.body);
+          claimTerminal(arm.span);
+        }
+        return;
+      default:
+        // Closures, tuples and the rest are opaque to the context walk.
+        return;
+    }
+  };
+
+  const walkStmt = (stmt: Stmt): void => {
+    switch (stmt.kind) {
+      case "LetStmt":
+        if (stmt.type !== undefined) walkTypeExpr(stmt.type);
+        walkExpr(stmt.init);
+        return;
+      case "AssignStmt":
+        // A field target's span and its object answer first, then the value:
+        // the reference walk falls through to it for both target kinds.
+        if (stmt.target.kind === "FieldTarget") {
+          record([stmt.target.fieldSpan], {
+            kind: "fieldAccess",
+            object: stmt.target.object,
+            field: stmt.target.field,
+            fieldSpan: stmt.target.fieldSpan,
+          });
+          walkExpr(stmt.target.object);
+        }
+        walkExpr(stmt.value);
+        return;
+      case "LoopStmt":
+        walkBlock(stmt.body);
+        return;
+      case "WhileStmt":
+        // A `while let` pattern is a context of its own, before the matched
+        // expression; the gate answers terminally.
+        if (stmt.letPattern !== undefined) {
+          walkPattern(stmt.letPattern);
+          claimTerminal(stmt.letPattern.span);
+        }
+        walkExpr(stmt.cond);
+        walkBlock(stmt.body);
+        return;
+      case "ReturnStmt":
+        if (stmt.value !== undefined) walkExpr(stmt.value);
+        return;
+      case "ExprStmt":
+        walkExpr(stmt.expr);
+        return;
+      default:
+        // A `for` statement: the context walk does not descend into it.
+        return;
+    }
+  };
+
+  const walkBlock = (block: BlockExpr): void => {
+    for (const stmt of block.stmts) walkStmt(stmt);
+    if (block.tail !== undefined) walkExpr(block.tail);
+  };
+
+  const walkFnLike = (decl: FnDecl): void => {
+    record([decl.nameSpan], { kind: "fnDecl", decl });
+    walkBounds(decl.typeParamBounds);
+    for (const param of decl.params) walkTypeExpr(param.type);
+    if (decl.returnType !== undefined) walkTypeExpr(decl.returnType);
+    walkBlock(decl.body);
+  };
+
+  const enclosingFns: { start: number; end: number; fn: FnDecl }[] = [];
+  for (const item of module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        walkFnLike(item);
+        // Every path through a handled item answers terminally, so the whole
+        // item's span is claimed for the index.
+        claimTerminal(item.span);
+        enclosingFns.push({ start: item.span.start, end: item.span.end, fn: item });
+        break;
+      case "StructDecl": {
+        record([item.nameSpan], { kind: "structDecl", decl: item });
+        walkBounds(item.typeParamBounds);
+        for (const field of item.fields) {
+          record([field.nameSpan], { kind: "structFieldDecl", structDecl: item, field });
+          walkTypeExpr(field.type);
+        }
+        claimTerminal(item.span);
+        break;
+      }
+      case "EnumDecl": {
+        record([item.nameSpan], { kind: "enumDecl", decl: item });
+        walkBounds(item.typeParamBounds);
+        for (const variant of item.variants) {
+          record([variant.nameSpan], { kind: "enumVariantDecl", enumDecl: item, variant });
+          if (variant.payload !== undefined) {
+            for (const payloadType of variant.payload) walkTypeExpr(payloadType);
+          }
+        }
+        claimTerminal(item.span);
+        break;
+      }
+      case "ImplDecl": {
+        if (item.traitNameSpan !== undefined) {
+          record([item.traitNameSpan], {
+            kind: "type",
+            name: item.traitName ?? "<error>",
+            span: item.traitNameSpan,
+          });
+        }
+        walkTypeExpr(item.targetType);
+        // The methods are function bodies like a free function's.
+        for (const method of item.methods) {
+          walkFnLike(method);
+          claimTerminal(method.span);
+          enclosingFns.push({ start: method.span.start, end: method.span.end, fn: method });
+        }
+        break;
+      }
+      default:
+        // An unhandled item kind (a `use`, say) answers nothing and does not
+        // claim: the reference walk's item loop continues past it.
+        break;
+    }
+  }
+
+  const contextPieces = raw
+    .filter((piece) => piece.start <= piece.end)
+    .sort((a, b) => a.start - b.start);
+  enclosingFns.sort((a, b) => a.start - b.start);
+  return {
+    contextPieces,
+    contextStarts: contextPieces.map((piece) => piece.start),
+    enclosingFns,
+    enclosingStarts: enclosingFns.map((entry) => entry.start),
+  };
+}
+
+/** The per-analysis index cache: a module object is fresh per analysis. */
+const moduleIndexes = new WeakMap<Module, ModuleIndex>();
+
+/** The per-function scope cache; a function object is fresh per analysis. */
+const fnScopeIndexes = new WeakMap<FnDecl, FnScopeIndex>();
+
+/** The index for `module`, built on first use, shared by every query after. */
+function moduleIndexOf(module: Module): ModuleIndex {
+  let index = moduleIndexes.get(module);
+  if (index === undefined) {
+    index = buildModuleIndex(module);
+    moduleIndexes.set(module, index);
+  }
+  return index;
+}
+
+/**
+ * The scope index for `fn`, built on first use. Returns undefined when the
+ * cached index was built against a different analysis — its binding values
+ * (types, mutability) would be stale, so the caller answers from the walk.
+ */
+function fnScopeIndexOf(
+  fn: FnDecl,
+  analysis: CheckResult | undefined,
+): FnScopeIndex | undefined {
+  const cached = fnScopeIndexes.get(fn);
+  if (cached !== undefined) {
+    return cached.analysis === analysis ? cached : undefined;
+  }
+  const index = scopeIndexForFn(fn, analysis);
+  fnScopeIndexes.set(fn, index);
+  return index;
+}
+
+/** The enclosing function of `offset`, from the module index (or the walk). */
+export function findEnclosingFn(module: Module, offset: number): FnDecl | undefined {
+  const index = moduleIndexOf(module);
+  const at = lastStartAtMost(index.enclosingStarts, offset);
+  if (at < 0) return undefined;
+  const entry = index.enclosingFns[at]!;
+  return entry.start <= offset && offset <= entry.end ? entry.fn : undefined;
+}
+
+/**
+ * What the AST node at `offset` is, from the module index: the context site
+ * whose interval contains the offset. The sites are pairwise disjoint, so one
+ * binary search plus one containment check answers.
+ */
+export function findAstContext(module: Module, offset: number): AstContext | undefined {
+  const index = moduleIndexOf(module);
+  const at = lastStartAtMost(index.contextStarts, offset);
+  if (at < 0) return undefined;
+  const piece = index.contextPieces[at]!;
+  return piece.start <= offset && offset <= piece.end ? piece.context : undefined;
+}
+
+/**
+ * Every local binding visible at `offset` inside `fn`: its parameters, then
+ * the `let`s, pattern bindings and loop variables of the blocks that contain
+ * the position, with the checker's resolved types where available — answered
+ * from the visibility-interval index (the reference walk when this function's
+ * cached index was built against a different analysis).
+ */
+export function collectVisibleLocals(
+  fn: FnDecl,
+  offset: number,
+  analysis: CheckResult | undefined,
+): Map<string, LocalBinding> {
+  const index = fnScopeIndexOf(fn, analysis);
+  if (index === undefined) {
+    return collectVisibleLocalsWalk(fn, offset, analysis);
+  }
+  return visibleLocalsFromIndex(index, offset);
 }
 
 export function resolveStructDefByName(
@@ -2662,8 +3576,7 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   // Check lexical scope inside enclosing function for params, locals, and patterns.
   const enclosingFn = findEnclosingFn(doc.module, offset);
   if (enclosingFn !== undefined) {
-    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
-    const local = locals.get(word);
+    const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
     if (local !== undefined) {
       const code =
         local.kind === "param"
@@ -4247,9 +5160,7 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (receiverToken === undefined) return undefined;
   const enclosingFn = findEnclosingFn(doc.module, dotOffset);
   if (enclosingFn === undefined) return undefined;
-  const local = collectVisibleLocals(enclosingFn, dotOffset, doc.analysis).get(
-    receiverToken.text,
-  );
+  const local = visibleLocalAt(enclosingFn, dotOffset, receiverToken.text, doc.analysis);
   if (local === undefined) return undefined;
   if (local.resolvedType !== undefined) return receiverOfRhoType(local.resolvedType);
   // The checker has not run (a broken program mid-edit): read the shape off
@@ -4967,7 +5878,7 @@ function constructorCompletionsOnTypeName(
   const enclosingFn = findEnclosingFn(doc.module, dotOffset);
   if (
     enclosingFn !== undefined &&
-    collectVisibleLocals(enclosingFn, dotOffset, doc.analysis).has(receiverToken.text)
+    visibleLocalAt(enclosingFn, dotOffset, receiverToken.text, doc.analysis) !== undefined
   ) {
     return undefined;
   }
@@ -4992,7 +5903,7 @@ function hoverForConstructorSugar(
   const enclosingFn = findEnclosingFn(doc.module, offset);
   if (
     enclosingFn !== undefined &&
-    collectVisibleLocals(enclosingFn, offset, doc.analysis).has(objectName)
+    visibleLocalAt(enclosingFn, offset, objectName, doc.analysis) !== undefined
   ) {
     return null;
   }
@@ -6207,8 +7118,7 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
 
   const enclosingFn = findEnclosingFn(doc.module, offset);
   if (enclosingFn !== undefined) {
-    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
-    const local = locals.get(word);
+    const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
     if (local !== undefined) {
       return { kind: "local", name: local.name, nameSpan: local.nameSpan };
     }
@@ -7812,7 +8722,7 @@ function resolveUseClassification(
 
   const enclosingFn = findEnclosingFn(doc.module, offset);
   if (enclosingFn !== undefined) {
-    const local = collectVisibleLocals(enclosingFn, offset, doc.analysis).get(word);
+    const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
     if (local !== undefined) {
       const mods = new Set<string>();
       if (local.nameSpan.start === offset) mods.add("declaration");
@@ -7858,6 +8768,11 @@ export interface SemanticTokenSpan {
 
 export function semanticTokensOf(doc: AnalysisDoc): SemanticTokenSpan[] {
   const raw: RawSemanticToken[] = [];
+  // The visibility-interval index (AST contexts, enclosing functions, local
+  // scopes), built once here so every identifier's classification below — and
+  // every hover, completion and definition query after — answers from one
+  // shared structure instead of a per-position AST walk.
+  moduleIndexOf(doc.module);
   // The bracket state over the tokens seen so far, updated in step with the
   // walk (the same rule openBrackets applies) and handed to each
   // identifier's classification — the per-ident prefix rescan was the

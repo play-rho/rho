@@ -34,7 +34,6 @@ import { completionRequestInProse } from "./completion-prose.js";
 import {
   applyContentChanges,
   collectProjectReferences,
-  collectVisibleLocals,
   completionsAt,
   createAnalysisDoc,
   defaultStaticCompletions,
@@ -50,6 +49,7 @@ import {
   findTokenAtOffset,
   findTraitDecl,
   foldingRangesOf,
+  visibleLocalAt,
   constDeclSignature,
   formatEnumDecl,
   formatFnSignature,
@@ -1403,8 +1403,7 @@ export class LspServer {
     // Check lexical scope inside enclosing function for local `let` bindings, params, and pattern bindings.
     const enclosingFn = findEnclosingFn(doc.module, offset);
     if (enclosingFn !== undefined) {
-      const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
-      const local = locals.get(word);
+      const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
       if (local !== undefined) {
         return {
           uri: doc.uri,
