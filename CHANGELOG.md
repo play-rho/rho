@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std/text learns to break lines** — `text::breakPoints` answers the raw
+  break-before positions under a curated UAX #14 subset (one opportunity per
+  space run at its end, every pair inside a Han/Hiragana/Katakana stretch,
+  the script-line boundary where CJK meets Latin), with the kinsoku guards
+  vetoing breaks after 13 opening brackets and before 27 closing marks —
+  （漢字） never opens mid-bracket and no line starts with ） or ，.
+  `text::lineBreaks(text, maxWidth, measure)` is greedy first-fit over
+  those chunks with a caller-supplied measurer (the character grid, or
+  std/font's advance+kern for real type), trailing ASCII whitespace
+  trimmed, and an over-wide unbreakable chunk gets its own line — never
+  dropped, never split, termination pinned. 39-case driver, a JS rule
+  mirror in tools/std.test.mjs, a leak-free claimcheck probe; text 1.6.0.
 - **every std unit speaks the doc system** — all 37 remaining units
   migrate to the doc-comment surface (/// module doc runs, # sections,
   fenced examples): 89 doc blocks across the 40 units, every one compiled,

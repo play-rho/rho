@@ -57,5 +57,19 @@ fn main() -> i32 {
   println(show64(parse::parseI64In("7fffffffffffffff", 16)));
   println(show64(parse::parseI64In("-8000000000000000", 16)));
   println(show64(parse::parseI64In("0", 16)));
+
+  // The position law for range errors: the digit that crossed the limit —
+  // the first digit whose consumption left no representable value.
+  println(show32(parse::parseI32("2147483648"))); // @9: the last '8' crossed i32::MAX
+  println(show32(parse::parseI32("-2147483649"))); // @10: the '9' crossed i32::MIN
+  println(show32(parse::parseI32In("-80000001", 16))); // @8: the final hex digit crossed
+  println(show64(parse::parseI64("9223372036854775808"))); // @18: the 19th digit crossed i64::MAX
+  println(show64(parse::parseI64("-9223372036854775809"))); // @19: the '9' crossed i64::MIN
+  println(show64(parse::parseI64In("ffffffffffffffff", 16))); // @15: the 16th f wrapped
+  // Mid-run overflow: the scan stops at the crossing digit; the digits
+  // after it, and any junk following them, are never examined.
+  println(show64(parse::parseI64("99999999999999999999"))); // @18: the 19th nine crossed
+  println(show64(parse::parseI64("99999999999999999999x"))); // @18: range error before the 'x'
+  println(show32(parse::parseI32("21474836480"))); // @9: the trailing 0 is never scanned
   0
 }

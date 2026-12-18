@@ -3,7 +3,13 @@
 ///
 /// Everything returns `Result[.., ParseErr]`: rho has no exceptions, and a
 /// failed parse is an expected, recoverable outcome. `ParseErr.pos` is the
-/// CHARACTER index (the positions `chars()` yields) where parsing stopped.
+/// CHARACTER index (the positions `chars()` yields) where parsing stopped:
+/// a shape error names the offending character ("12x" stops at 2); a range
+/// error (`integer out of range`) names the digit that crossed the limit —
+/// the first digit whose consumption left no representable value
+/// ("2147483648" stops at the last digit, 9; "99999999999999999999" stops
+/// at the 19th nine, 18, although a 20th digit follows); 0 only before
+/// anything is consumed (empty input, unsupported radix).
 ///
 /// WHITESPACE LAW: the input must be exactly the literal. No leading or
 /// trailing whitespace is skipped, and an empty string is always an error.
@@ -17,9 +23,14 @@
 ///     and lower case hex digits.
 ///   - Overflow is detected digit by digit (the accumulation runs in the
 ///     negative i64 space, Java-style, so the most negative value of each
-///     type is reachable): parseI32 accepts -2147483648..2147483647,
-///     parseI64 accepts -9223372036854775808..9223372036854775807, and
-///     everything beyond is `integer out of range`.
+///     type is reachable), against the sign-adjusted type limit:
+///     parseI32 accepts -2147483648..2147483647, parseI64 accepts
+///     -9223372036854775808..9223372036854775807, and everything beyond is
+///     `integer out of range` at the crossing digit — the first digit whose
+///     consumption pushed the value out of the type's range. Later digits,
+///     and any junk after them, are never examined ("21474836480" stops at
+///     9, not at the trailing 0; "99999999999999999999x" stops at 18, not
+///     at the x).
 ///
 /// parseF64
 ///   - Grammar: [+|-] digits [ . digits ] [ (e|E) [+|-] digits ], where a
@@ -48,7 +59,9 @@
 // ------------------------------------------------------------- errors --
 
 /// One failed conversion: `msg` is a short reason and `pos` the CHARACTER
-/// index where parsing stopped.
+/// index where parsing stopped — a shape error names the offending
+/// character; a range error (`integer out of range`) names the digit that
+/// crossed the type's limit.
 pub struct ParseErr {
   msg: string,
   pos: i32,
@@ -87,14 +100,14 @@ fn digitVal(c: char, radix: i32) -> i32 {
 }
 
 // Shared shape of parseI32In / parseI64In: sign + prefix handling, then the
-// negative accumulator, then both type bounds. `maxNeg` is the largest
-// magnitude the POSITIVE sign may still carry (the type's minimum, because
-// the accumulator is one step asymmetric there), as a negative accumulator
-// value; `minNeg` is the type's most negative value, checked for negative
-// inputs. The DIGITS are accumulated in the negative i64 space, Java's
-// proven scheme, so the accumulate step can never overflow before the range
-// checks see it: the most negative value of every integer type is reachable
-// and both bounds are checked right here.
+// negative accumulator against the sign-adjusted type bound. `maxNeg` is
+// the negated type maximum (what a POSITIVE literal may still reach);
+// `minNeg` is the type's most negative value. The scan picks the bound by
+// the sign it just saw — a negative literal may step onto the type's
+// minimum, a positive one stops at the negated maximum — so range
+// enforcement happens digit by digit: the accumulator can never leave the
+// type's range, and `integer out of range` is reported at the crossing
+// digit, never post-scan.
 fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, ParseErr] {
   if radix != 10 && radix != 16 {
     return failI("unsupported radix (use 10 or 16)", 0);
@@ -115,23 +128,31 @@ fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, Pa
       i += 2;
     }
   }
-  let acc = accumNegFrom(cs, i, radix)?;
-  if !negative {
-    if acc < maxNeg {
-      return failI("integer out of range", 0);
-    }
-    return Result::Ok(-acc);
+  let limit: i64 = if negative {
+    minNeg
+  } else {
+    maxNeg
+  };
+  let acc = accumNegFrom(cs, i, radix, limit)?;
+  if negative {
+    return Result::Ok(acc);
   }
-  if acc < minNeg {
-    return failI("integer out of range", 0);
-  }
-  Result::Ok(acc)
+  Result::Ok(-acc)
 }
 
 // accumNeg over an already-materialized char array (saves a second decode).
-fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr] {
-  let minI64 = -9223372036854775807i64 - 1;
-  let multmin = minI64 / radix as i64;
+// `limit` is the caller's sign-adjusted accumulator floor: the negated type
+// maximum for a positive literal, the type minimum for a negative one.
+// Overflow is pinned to the crossing digit: the first digit whose
+// consumption pushes the accumulator below `limit` fails right there, and
+// later digits — plus any junk after them — are never examined. The two
+// checks are Java's proven pair: `result < multmin` proves that even a
+// zero digit would overflow after the multiply, `result < limit + d` that
+// this digit does; either way the value is outside the type's range the
+// moment the digit lands, and `result * radix` above never wraps because
+// the first check keeps it in range.
+fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i64, ParseErr] {
+  let multmin = limit / radix as i64;
   let mut result: i64 = 0;
   let mut i = from;
   let mut digits = 0;
@@ -144,7 +165,7 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
       return failI("integer out of range", i);
     }
     result = result * radix as i64;
-    if result < minI64 + d as i64 {
+    if result < limit + d as i64 {
       return failI("integer out of range", i);
     }
     result = result - d as i64;
@@ -165,14 +186,16 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
 ///
 /// ```rho
 /// // expect-print: -2147483648
-/// // expect-print: err at 0: integer out of range
+/// // expect-print: err at 10: integer out of range
 /// // expect-print: err at 0: invalid digit
 /// import "std/parse";
 ///
 /// fn main() -> i32 {
 ///   // The negative-space accumulation reaches the most negative i32 —
-///   // one step beyond is the documented error, and the whitespace law
-///   // refuses a leading space outright (pos 0, where parsing stopped).
+///   // one step beyond is the documented error naming the crossing digit
+///   // (the first digit of "-2147483649" that left no representable
+///   // value, index 10), and the whitespace law refuses a leading space
+///   // outright (pos 0, where parsing stopped).
 ///   match parse::parseI32("-2147483648") {
 ///     Result::Ok(v) => println(v),
 ///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
@@ -653,6 +676,10 @@ fn pow2(k: i32) -> f64 {
 }
 
 /// The one-stop float conversion: correctly rounded, ties to even.
+/// Overflow to ±inf and underflow to ±0 are successful conversions, not
+/// errors — `ParseErr` here only ever reports a shape problem, with `pos`
+/// at the offending character.
+
 ///
 /// # Example
 ///

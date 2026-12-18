@@ -1884,8 +1884,8 @@ describe("std/parse integers", () => {
       "ok 0",
       "ok -2147483648", // exactly i32::MIN
       "ok 2147483647",
-      "err integer out of range@0", // i32::MAX + 1
-      "err integer out of range@0", // i32::MIN - 1
+      "err integer out of range@9", // i32::MAX + 1: the last '8' crossed
+      "err integer out of range@10", // i32::MIN - 1: the '9' crossed
       "ok 42",
       "ok 7", // leading zeros accepted
       "err invalid digit@0", // leading whitespace rejected
@@ -1898,7 +1898,7 @@ describe("std/parse integers", () => {
       "err invalid digit@2", // '.' is not a digit
       "ok 2147483647", // hex i32::MAX
       "ok -2147483648", // hex i32::MIN via the sign
-      "err integer out of range@0", // unsigned wrap must NOT pass
+      "err integer out of range@7", // unsigned wrap must NOT pass: the final 0 crossed
       "ok 16", // 0x prefix
       "ok 255", // 0X prefix, case mixing
       "ok 255",
@@ -1908,12 +1908,26 @@ describe("std/parse integers", () => {
       "err invalid digit@2", // 'g' past 'f'
       "ok 9223372036854775807", // i64::MAX
       "ok -9223372036854775808", // exactly i64::MIN
-      "err integer out of range@0", // i64::MAX + 1
-      "err integer out of range@19", // i64::MIN - 1: caught at the last digit
+      "err integer out of range@18", // i64::MAX + 1: the 19th digit crossed
+      "err integer out of range@19", // i64::MIN - 1: the '9' after the sign crossed
       "ok -9223372036854775807",
       "ok 9223372036854775807", // hex i64::MAX
       "ok -9223372036854775808", // hex i64::MIN
       "ok 0",
+      // The position law for range errors: the digit that crossed the
+      // limit — the first digit whose consumption left no representable
+      // value.
+      "err integer out of range@9", // i32 overflow on the last digit
+      "err integer out of range@10", // i32 overflow via negative accumulation
+      "err integer out of range@8", // hex i32 underflow "-80000001", final digit
+      "err integer out of range@18", // i64 overflow on the last digit
+      "err integer out of range@19", // i64 overflow via negative accumulation
+      "err integer out of range@15", // hex u64 wrap "ffffffffffffffff", 16th f
+      // Mid-run overflow: the scan stops at the crossing digit; the digits
+      // after it, and any junk following them, are never examined.
+      "err integer out of range@18", // 20 nines: the 19th crossed, 20th unexamined
+      "err integer out of range@18", // 20 nines + 'x': range error before the junk
+      "err integer out of range@9", // "21474836480": the trailing 0 never scanned
       "",
     ]);
   });
@@ -2022,6 +2036,16 @@ describe("std/parse float", () => {
       }
     }
     assert.equal(bad, 0, `${bad} of ${cases.length} grid cases off from parseFloat`);
+  });
+
+  it("float overflow is a value, not an error — ParseErr.pos never fires", async () => {
+    const out = await driverLines("parse_f64.rho");
+    const lines = out.split("\n").filter((s) => s !== "");
+    const at = (c) => lines[PARSE_F64_CASES.indexOf(c)];
+    assert.equal(at("1e309"), "inf");
+    assert.equal(at("-1e309"), "-inf");
+    assert.equal(at("1e999"), "inf");
+    assert.equal(at("1e-325"), "0");
   });
 });
 
