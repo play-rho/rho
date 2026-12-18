@@ -81,10 +81,10 @@ version = "0.1.0"
 ```bash
 rho init my-project   # or: rho new my-project — scaffold a hello-world project
 cd my-project
-rho build             # writes target/hello/hello.wasm
+rho build             # writes target/my-project/my-project.wasm
 rho run               # builds, then runs the built module
 rho test              # runs every *.test.rho under the project
-rho package           # writes target/package/hello-0.1.0.zip (wasm + sources + manifest)
+rho package           # writes target/package/my-project-0.1.0.zip (wasm + sources + manifest)
 ```
 
 A `[dependencies]` table in `rho.toml` maps a name to a directory inside the

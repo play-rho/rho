@@ -1,0 +1,684 @@
+/**
+ * The package-README law: every public package's README carries install
+ * lines, quick-start snippets and command tables that were verified by
+ * hand once — this harness re-verifies them on every merge, so the files
+ * get the same teeth tools/readme.test.mjs gives the root README. Per
+ * package, what is machine-checked without a network:
+ *
+ * - fenced code blocks: the compiler README's quick-start js block RUNS
+ *   against the built dist and its stated output is pinned; the std
+ *   README's `import "std/json";` fragment compiles through the real std
+ *   dependency; the vite-plugin README's vite.config block is
+ *   syntax-checked; install blocks are npm-registry invocations — the one
+ *   thing this file deliberately does not run — so only their documented
+ *   spelling is pinned;
+ * - command sessions: the CLI README's single-file commands and its
+ *   init/build/run/test/package project session run against the real CLI
+ *   in a scratch dir, with the documented exit codes, file paths and
+ *   printed results pinned; the std README's pack recipe (pnpm pack +
+ *   tarball install + rho run) runs end to end, `rho` served by a shim
+ *   over the repo's own CLI — no registry step involved;
+ * - manifest/JSON shapes: the vite-plugin README's installed-package
+ *   marker is parsed and its `abi` field must equal RHO_ABI_VERSION read
+ *   from the compiler source (never hardcoded); the CLI README's rho.toml
+ *   blocks must form a manifest the real CLI builds; the vite-plugin's
+ *   own generateModuleDeclarations pins the documented `.d.ts` export
+ *   shape; the vscode README's tasks.jsonc block parses and its settings
+ *   and command tables match the extension's contributes;
+ * - links: every relative link resolves from its package dir. Deep links
+ *   into GitHub trees cannot be verified offline (tests fetch nothing)
+ *   and are skipped by name in GITHUB_TREE_SKIPS below, so the gap stays
+ *   visible and the skip list cannot rot silently.
+ *
+ * Deliberately out of scope here, because the suites that own them check
+ * it for real: the vite-plugin's actual vite-build behavior
+ * (packages/vite-plugin/test), the installed-library publish path
+ * (tools/libpack.test.mjs), cross-package version equality
+ * (tools/versions.test.mjs) and the tarball audits (tools/publish.test.mjs).
+ */
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as compiler from "../packages/compiler/dist/src/index.js";
+const { compile, compileProject, instantiateRho, VERSION } = compiler;
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
+const STD_DIR = join(ROOT, "std");
+
+/** packages/<pkg>/README.md as text, for the six public packages + vscode. */
+function readme(pkg) {
+  return readFileSync(join(ROOT, "packages", pkg, "README.md"), "utf8");
+}
+
+/**
+ * Every fenced block with its info string and code. Unlike the root
+ * README's scanner, fences may be indented (the vscode README nests its
+ * install fence in a bullet list), so both fence lines allow leading
+ * whitespace.
+ */
+function fencedBlocks(markdown) {
+  const blocks = [];
+  for (const match of markdown.matchAll(/^[ \t]*```([a-z]*)\n([\s\S]*?)\n[ \t]*```/gm)) {
+    blocks.push({ language: match[1], code: match[2] });
+  }
+  return blocks;
+}
+
+/** The fenced install block's first line — the documented install command. */
+function installLine(markdown) {
+  const block = fencedBlocks(markdown).find((b) => b.code.startsWith("npm install"));
+  assert.ok(block, "no fenced npm install block found");
+  return block.code.split("\n")[0];
+}
+
+/** The compiler's VERSION, read from its source (publish.test.mjs's law). */
+function sourceVersion() {
+  const source = readFileSync(`${ROOT}packages/compiler/src/index.ts`, "utf8");
+  const match = /^export const VERSION = "(.+?)";$/m.exec(source);
+  assert.ok(match, "packages/compiler/src/index.ts must export VERSION");
+  return match[1];
+}
+
+/** RHO_ABI_VERSION, read from the compiler source — never hardcoded here. */
+function sourceAbiVersion() {
+  const source = readFileSync(`${ROOT}packages/compiler/src/host.ts`, "utf8");
+  const match = /^export const RHO_ABI_VERSION = (\d+);$/m.exec(source);
+  assert.ok(match, "packages/compiler/src/host.ts must export RHO_ABI_VERSION");
+  return Number(match[1]);
+}
+
+/**
+ * Deep links into GitHub trees cannot be verified offline — tests fetch
+ * nothing — and they are forward-looking until push. Each skip names the
+ * README that carries the link; the link test asserts every entry still
+ * appears in its README, so this list fails loudly when the link moves
+ * instead of rotting into a dead skip.
+ */
+const GITHUB_TREE_SKIPS = {
+  "packages/lsp/README.md": ["https://github.com/play-rho/rho/tree/master/packages/vscode"],
+  "packages/cli/README.md": ["https://github.com/play-rho/rho/tree/master/packages/vite-plugin"],
+  "packages/playground/README.md": ["https://github.com/play-rho/rho/tree/master/packages/site"],
+};
+
+/** The markdown with fenced blocks and inline code removed (readme.test.mjs). */
+function proseOnly(markdown) {
+  return markdown.replace(/```[a-z]*\n[\s\S]*?\n```/g, "").replace(/`[^`\n]*`/g, "");
+}
+
+/**
+ * Every relative markdown link in the README resolves from the package
+ * dir; https and # targets are skipped (no network), and the package's
+ * named GitHub-tree skips must still be carried by the README.
+ */
+function assertLinksResolve(pkg, markdown) {
+  const prose = proseOnly(markdown);
+  for (const [, target] of prose.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+    if (/^(?:https?:|#)/.test(target)) continue;
+    assert.ok(
+      existsSync(resolve(join(ROOT, "packages", pkg), target)),
+      `packages/${pkg}/README.md links to '${target}', which does not exist beside it`,
+    );
+  }
+  for (const skipped of GITHUB_TREE_SKIPS[`packages/${pkg}/README.md`] ?? []) {
+    assert.ok(
+      markdown.includes(skipped),
+      `the GitHub-tree skip list names '${skipped}', which the README no longer carries — prune the entry`,
+    );
+  }
+}
+
+/** Run the repo's CLI (`rho`) through node, capturing status and streams. */
+function rho(args, cwd) {
+  const run = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+  return { status: run.status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
+}
+
+/** One OS-temp scratch dir for a describe block, removed after. */
+function scratch(name) {
+  const dir = mkdtempSync(join(tmpdir(), `rho-pkgreadme-${name}-`));
+  return {
+    dir,
+    clean() {
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe("@play-rho/compiler README", () => {
+  const markdown = readme("compiler");
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install @play-rho/compiler");
+  });
+
+  it("the quick-start js block runs against the built dist and prints the stated 5", async () => {
+    const block = fencedBlocks(markdown).find((b) => b.language === "js");
+    assert.ok(block, "no js block");
+    assert.ok(
+      block.code.includes('from "@play-rho/compiler"'),
+      "the snippet no longer imports the package by name — rewrite the check",
+    );
+    const scratchDir = scratch("compiler");
+    try {
+      const specifier = pathToFileURL(join(ROOT, "packages/compiler/dist/src/index.js")).href;
+      const file = join(scratchDir.dir, "snippet.mjs");
+      writeFileSync(file, block.code.replaceAll('"@play-rho/compiler"', JSON.stringify(specifier)));
+      const run = spawnSync(process.execPath, [file], { encoding: "utf8" });
+      assert.equal(
+        run.status, 0,
+        `the README quick start failed:\n${run.stderr || run.stdout}`,
+      );
+      assert.equal(run.stdout, "5\n", "the snippet's stated output drifted");
+    } finally {
+      scratchDir.clean();
+    }
+  });
+
+  it("every public-surface function the prose names is exported from the package root", () => {
+    for (const name of [
+      "compile",
+      "check",
+      "compileProject",
+      "checkProject",
+      "formatResult",
+      "emitWasm",
+      "instantiateRho",
+    ]) {
+      assert.equal(typeof compiler[name], "function", `${name} is exported`);
+    }
+  });
+
+  it("VERSION is exported and is the source's value — the single source of truth", () => {
+    assert.equal(VERSION, sourceVersion());
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("compiler", markdown);
+  });
+});
+
+describe("@play-rho/cli README", () => {
+  const markdown = readme("cli");
+  const s = scratch("cli");
+  after(() => s.clean());
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -g @play-rho/cli");
+  });
+
+  describe("the Single files command table, run for real", () => {
+    before(() => {
+      writeFileSync(join(s.dir, "math.rho"), "fn main() -> i32 { 2 + 3 }\n");
+      writeFileSync(
+        join(s.dir, "hello.rho"),
+        'fn main() -> i32 {\n  println("hello, world");\n  0\n}\n',
+      );
+      writeFileSync(
+        join(s.dir, "inc.rho"),
+        "/// Adds one to a number.\npub fn inc(x: i32) -> i32 { x + 1 }\n\nfn main() -> i32 { 0 }\n",
+      );
+      writeFileSync(join(s.dir, "bad.rho"), "fn main() -> i32 { nope }\n");
+    });
+
+    it("rho build program.rho -o program.wasm writes the module", () => {
+      const run = rho(["build", "math.rho", "-o", "program.wasm"], s.dir);
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.ok(run.stdout.startsWith("wrote program.wasm"), run.stdout);
+      assert.ok(existsSync(join(s.dir, "program.wasm")), "the wasm is beside the source");
+    });
+
+    it("rho check prints '<file>: ok'", () => {
+      const run = rho(["check", "math.rho"], s.dir);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "math.rho: ok\n");
+    });
+
+    it("rho run compiles and runs main() and exits with the status main() returned", () => {
+      const run = rho(["run", "math.rho"], s.dir);
+      assert.equal(run.status, 5, "the exit status must be main()'s return");
+      const hello = rho(["run", "hello.rho"], s.dir);
+      assert.equal(hello.status, 0);
+      assert.equal(hello.stdout, "hello, world\n");
+    });
+
+    it("rho doc emits the pub API with the /// lines as the description", () => {
+      const run = rho(["doc", "inc.rho"], s.dir);
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /### `inc`/);
+      assert.match(run.stdout, /pub fn inc\(x: i32\) -> i32/);
+      assert.match(run.stdout, /Adds one to a number\./);
+    });
+
+    it("rho doc --builtins documents the builtin surface, taking no file", () => {
+      const run = rho(["doc", "--builtins"], s.dir);
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stdout.startsWith("# rho builtins"), run.stdout.slice(0, 80));
+      assert.ok(run.stdout.length > 1000, "the builtin document is not empty");
+    });
+
+    it("rho check --diagnostics json answers tooling: JSON on stdout, nonzero exit", () => {
+      const run = rho(["check", "bad.rho", "--diagnostics", "json"], s.dir);
+      assert.notEqual(run.status, 0, "a broken program must not pass");
+      const parsed = JSON.parse(run.stdout);
+      assert.ok(Array.isArray(parsed) && parsed.length > 0, "a JSON diagnostic array");
+      assert.ok(parsed[0].message && parsed[0].severity, "diagnostics carry message and severity");
+    });
+
+    it("rho fmt formats *.rho files in place; the manual spells --check", () => {
+      assert.equal(rho(["init", "proj"], s.dir).status, 0);
+      const run = rho(["fmt", "src/"], join(s.dir, "proj"));
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.match(run.stdout, /already formatted/);
+    });
+
+    it("every command's manual spells the flags the README documents", () => {
+      const help = (args) => rho([...args, "--help"], s.dir);
+      const build = help(["build"]);
+      assert.equal(build.status, 0);
+      for (const flag of [
+        "--dts",
+        "--web",
+        "--lib",
+        "--diagnostics json",
+        "--initial-pages",
+        "--max-pages",
+        "--fixed-memory",
+        "--oom-hook",
+        "--profile",
+      ]) {
+        assert.ok(build.stdout.includes(flag), `rho build --help spells '${flag}'`);
+      }
+      const run = help(["run"]);
+      assert.equal(run.status, 0);
+      for (const flag of ["--wasmtime", "--extern"]) {
+        assert.ok(run.stdout.includes(flag), `rho run --help spells '${flag}'`);
+      }
+      const fmt = help(["fmt"]);
+      assert.equal(fmt.status, 0);
+      assert.ok(fmt.stdout.includes("--check"), "rho fmt --help spells '--check'");
+      const doc = help(["doc"]);
+      assert.equal(doc.status, 0);
+      assert.ok(doc.stdout.includes("--builtins"), "rho doc --help spells '--builtins'");
+      // The README names both spellings of the manual.
+      assert.equal(rho(["help", "build"], s.dir).status, 0, "rho help build works");
+    });
+
+    it("rho version prints the toolchain version — the compiler's VERSION", () => {
+      const run = rho(["version"], s.dir);
+      assert.equal(run.status, 0);
+      assert.equal(run.stdout, `rho ${sourceVersion()}\n`);
+    });
+  });
+
+  describe("the Projects session, run for real", () => {
+    it("rho init scaffolds a hello-world project (and rho new is the same thing)", () => {
+      const run = rho(["init", "my-project"], s.dir);
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.match(run.stdout, /scaffolded 'my-project'/);
+      for (const file of ["rho.toml", "README.md", "src/main.rho", "src/main.test.rho", ".gitignore"]) {
+        assert.ok(existsSync(join(s.dir, "my-project", file)), `the scaffold creates ${file}`);
+      }
+      assert.equal(rho(["new", "twin"], s.dir).status, 0, "rho new is an alias of rho init");
+      assert.ok(existsSync(join(s.dir, "twin", "rho.toml")));
+    });
+
+    it("rho build writes target/<name>/<name>.wasm", () => {
+      const run = rho(["build"], join(s.dir, "my-project"));
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.ok(
+        run.stdout.startsWith("wrote target/my-project/my-project.wasm"),
+        run.stdout,
+      );
+      assert.ok(existsSync(join(s.dir, "my-project", "target/my-project/my-project.wasm")));
+    });
+
+    it("rho run builds, then runs the built module: hello, world", () => {
+      const run = rho(["run"], join(s.dir, "my-project"));
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.equal(run.stdout, "hello, world\n");
+    });
+
+    it("rho test runs the scaffold's *.test.rho with its // expect: header", () => {
+      const run = rho(["test"], join(s.dir, "my-project"));
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.match(run.stdout, /smoke/);
+      assert.match(run.stdout, /1 passed, 0 failed/);
+    });
+
+    it("rho package writes target/package/<name>-<version>.zip", () => {
+      const run = rho(["package"], join(s.dir, "my-project"));
+      assert.equal(run.status, 0, run.stderr || run.stdout);
+      assert.ok(
+        run.stdout.startsWith("wrote target/package/my-project-0.1.0.zip"),
+        run.stdout,
+      );
+      assert.ok(existsSync(join(s.dir, "my-project", "target/package/my-project-0.1.0.zip")));
+    });
+
+    it("the README's rho.toml blocks ([package] + [build]) are a manifest the CLI builds", () => {
+      const blocks = fencedBlocks(markdown).filter((b) => b.language === "toml");
+      assert.equal(blocks.length, 2, "the README shows two rho.toml snippets");
+      const proj = join(s.dir, "toml-proj");
+      // The scaffold provides src/main.rho; the README's manifest shapes it.
+      assert.equal(rho(["init", "toml-proj"], s.dir).status, 0);
+      rmSync(join(proj, "rho.toml"));
+      writeFileSync(join(proj, "rho.toml"), blocks.map((b) => b.code).join("\n") + "\n");
+      const run = rho(["build"], proj);
+      assert.equal(run.status, 0, `the documented manifest is not accepted:\n${run.stderr}`);
+    });
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("cli", markdown);
+  });
+});
+
+describe("@play-rho/std README", () => {
+  const markdown = readme("std");
+  const s = scratch("std");
+  after(() => s.clean());
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.ok(installLine(markdown).startsWith("npm install @play-rho/std"));
+  });
+
+  it("the `import \"std/json\";` fragment compiles through the real std dependency", async () => {
+    const block = fencedBlocks(markdown).find((b) => b.language === "rho");
+    assert.ok(block, "no rho block");
+    const compiled = compile(block.code, {
+      resolve: (path, importingFile) => {
+        // Only the std dependency's rooted candidates and a std unit's own
+        // relative sibling imports resolve (readme.test.mjs's resolver).
+        const target = path.startsWith(STD_DIR)
+          ? path
+          : importingFile.startsWith(STD_DIR)
+            ? resolve(STD_DIR, path)
+            : null;
+        if (target === null) return null;
+        try {
+          return readFileSync(target, "utf8");
+        } catch {
+          return null;
+        }
+      },
+      scopes: [{ dir: ROOT, dependencies: [{ name: "std", root: STD_DIR }] }],
+    });
+    assert.equal(
+      compiled.ok,
+      true,
+      compiled.ok ? "" : compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n"),
+    );
+    const instance = await instantiateRho(compiled.wasm.slice());
+    assert.equal(instance.exports.__rho_live_objects(), 0, "no objects left alive");
+  });
+
+  describe("the Packaging recipe, run end to end (pnpm pack + tarball install, no registry)", () => {
+    /** The `rho` the recipe sees: a shim over the repo's own CLI. */
+    let bin;
+    before(() => {
+      bin = join(s.dir, "bin");
+      mkdirSync(bin, { recursive: true });
+      const shim = join(bin, "rho");
+      writeFileSync(shim, `#!/bin/sh\nexec node ${JSON.stringify(CLI)} "$@"\n`);
+      chmodSync(shim, 0o755);
+    });
+
+    it("the pinned recipe runs and the installed std answers the run", () => {
+      const version = sourceVersion();
+      const packDir = join(s.dir, "std-pack");
+      const consumer = join(s.dir, "std-consumer");
+      const recipeBlock = fencedBlocks(markdown)
+        // The pinned recipe (not the one-line `pnpm pack` above it).
+        .find((b) => b.code.includes("pack-destination"))
+        .code.replaceAll("/tmp/std-pack", packDir)
+        .replaceAll("/tmp/std-consumer", consumer)
+        .replaceAll("<version>", version);
+      assert.ok(
+        recipeBlock.includes("rho run main.rho"),
+        "the recipe block no longer ends in the documented run — rewrite the check",
+      );
+      const run = spawnSync("sh", ["-c", recipeBlock], {
+        cwd: join(ROOT, "packages", "std"),
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      });
+      assert.equal(run.status, 0, `the documented recipe failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /4e6f/, "the run must print the documented hex");
+      assert.ok(
+        existsSync(join(consumer, "node_modules/@play-rho/std/std/hex.rho")),
+        "the tarball install landed in the consumer's node_modules",
+      );
+      // The tarball name the README's comment promises.
+      assert.ok(
+        existsSync(join(packDir, `play-rho-std-${version}.tgz`)),
+        "the tarball is not named play-rho-std-<version>.tgz",
+      );
+    });
+
+    it("the tarball's payload is std/*.rho — as many units as the README states", () => {
+      const stated = Number(/\((\d+) units\)/.exec(markdown)[1]);
+      const packDir = join(s.dir, "std-pack");
+      const tarball = join(packDir, `play-rho-std-${sourceVersion()}.tgz`);
+      const list = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
+      assert.equal(list.status, 0);
+      const entries = list.stdout.trim().split("\n");
+      const units = entries.filter((f) => /^package\/std\/[a-z0-9]+\.rho$/.test(f));
+      assert.equal(units.length, stated, "the README's stated unit count drifted");
+      assert.equal(
+        entries.filter((f) => !units.includes(f)).sort().join(","),
+        "package/LICENSE,package/README.md,package/package.json",
+        "the tarball's only other payload is the manifest, README and license",
+      );
+      // The packaged units are the repo's units, all of them.
+      for (const dir of [STD_DIR, join(ROOT, "packages/std/std")]) {
+        assert.equal(readdirSync(dir).filter((f) => f.endsWith(".rho")).length, stated, `${dir}`);
+      }
+    });
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("std", markdown);
+  });
+});
+
+describe("@play-rho/lsp README", () => {
+  const markdown = readme("lsp");
+  const manifest = JSON.parse(readFileSync(join(ROOT, "packages/lsp/package.json"), "utf8"));
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -g @play-rho/lsp");
+  });
+
+  it("'this installs the rho-lsp executable': the bin entry exists in dist", () => {
+    assert.equal(manifest.bin["rho-lsp"], "./dist/src/server.js");
+    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/server.js")), "the bin target is built");
+  });
+
+  it("the runtime dependencies are exactly the compiler and the CLI, as the prose claims", () => {
+    assert.deepEqual(Object.keys(manifest.dependencies), ["@play-rho/cli", "@play-rho/compiler"]);
+  });
+
+  it("'imported from @play-rho/lsp/analysis': the export exists and loads Node-free", async () => {
+    assert.equal(manifest.exports["./analysis"].import, "./dist/src/analysis.js");
+    assert.ok(existsSync(join(ROOT, "packages/lsp/dist/src/analysis.js")));
+    const analysis = await import(pathToFileURL(join(ROOT, "packages/lsp/dist/src/analysis.js")).href);
+    assert.ok(Object.keys(analysis).length > 0, "the analysis module exports its surface");
+  });
+
+  it("links only to files that exist beside it (GitHub-tree deep links are skipped by name)", () => {
+    assertLinksResolve("lsp", markdown);
+  });
+});
+
+describe("@play-rho/playground README", () => {
+  const markdown = readme("playground");
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install @play-rho/playground");
+  });
+
+  it("the named core runner functions are exported from the framework-free core entry", async () => {
+    const core = await import(
+      pathToFileURL(join(ROOT, "packages/playground/dist/src/core-index.js")).href
+    );
+    for (const name of ["compileProgram", "executeProgram", "runProgram"]) {
+      assert.equal(typeof core[name], "function", `${name} is exported from the core`);
+    }
+  });
+
+  it("the share-links claim: encode and decode are exported from the package root", async () => {
+    const pkg = await import(
+      pathToFileURL(join(ROOT, "packages/playground/dist/src/index.js")).href
+    );
+    for (const name of ["encodeProgram", "decodeProgram", "programFromUrl"]) {
+      assert.equal(typeof pkg[name], "function", `${name} is exported`);
+    }
+  });
+
+  it("links only to files that exist beside it (GitHub-tree deep links are skipped by name)", () => {
+    assertLinksResolve("playground", markdown);
+  });
+});
+
+describe("@play-rho/vite-plugin README", () => {
+  const markdown = readme("vite-plugin");
+  const abi = sourceAbiVersion();
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -D @play-rho/vite-plugin");
+  });
+
+  it("the installed-package marker parses and its abi is the compiler's RHO_ABI_VERSION", () => {
+    const match = /\{ "abi": (\d+), "module": "(\.[^"]*\.wasm)" \}/.exec(markdown);
+    assert.ok(match, "the README no longer shows the marker shape — rewrite the check");
+    assert.equal(Number(match[1]), abi, "the marker's abi field must track RHO_ABI_VERSION");
+    assert.ok(match[2].startsWith("./"), "the module path is package-relative");
+  });
+
+  it("rhoPlugin and the exported browserslist mapping are on the package root", async () => {
+    const dist = await import(
+      pathToFileURL(join(ROOT, "packages/vite-plugin/dist/index.js")).href
+    );
+    for (const name of ["rhoPlugin", "browserslistForRoot", "browserslistSimdDecision"]) {
+      assert.equal(typeof dist[name], "function", `${name} is exported`);
+    }
+  });
+
+  it("the vite.config.mjs block is valid JavaScript", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("rhoPlugin()"));
+    assert.ok(block, "no vite.config block");
+    const s = scratch("viteconfig");
+    try {
+      const file = join(s.dir, "vite.config.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the config snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+  });
+
+  it("the documented module surface (one fn per pub fn plus main, liveObjects, setWrite) is what generateModuleDeclarations writes", async () => {
+    const project = compileProject(
+      'pub fn twice(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println(twice(21));\n  0\n}\n',
+      { path: "app.rho" },
+    );
+    assert.equal(project.result.ok, true, "the sample app compiles");
+    const dist = await import(pathToFileURL(join(ROOT, "packages/vite-plugin/dist/index.js")).href);
+    const dts = dist.generateModuleDeclarations(project.result.wasm, { moduleName: "app" });
+    assert.ok(dts, "the plugin generates declarations for the module");
+    assert.match(dts, /export declare const twice: \(x: number\) => number/);
+    assert.match(dts, /export declare const main: \(\) => number/);
+    assert.match(dts, /export declare const liveObjects: \(\) => number/);
+    assert.match(dts, /export declare function setWrite\(/);
+    assert.ok(dts.includes(`rho ABI version ${abi}`), "the generated file stamps the ABI");
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("vite-plugin", markdown);
+  });
+});
+
+describe("rho (vscode) README", () => {
+  const markdown = readme("vscode");
+  const dir = join(ROOT, "packages", "vscode");
+  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const contributes = manifest.contributes;
+
+  it("carries the install block naming both global installs (the calls themselves stay manual)", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("npm install -g @play-rho/cli"));
+    assert.ok(block, "no install block");
+    assert.ok(block.code.includes("npm install -g @play-rho/lsp"), "the lsp install is documented too");
+  });
+
+  it("the tasks.jsonc block parses and every task is a rho task with a documented command", () => {
+    const block = fencedBlocks(markdown).find((b) => b.language === "jsonc");
+    assert.ok(block, "no jsonc block");
+    // jsonc: full-line // comments are legal; a trailing one after a value
+    // fails the parse loudly, which is fine for a documented snippet.
+    const json = block.code
+      .split("\n")
+      .filter((line) => !/^\s*\/\//.test(line))
+      .join("\n");
+    const parsed = JSON.parse(json);
+    assert.equal(parsed.version, "2.0.0");
+    const documented = new Set(["build", "check", "test", "fmt", "run"]);
+    for (const task of parsed.tasks) {
+      assert.equal(task.type, "rho", `${task.label}: a rho task`);
+      assert.ok(documented.has(task.command), `${task.label}: command '${task.command}' is documented`);
+      assert.deepEqual(task.problemMatcher, ["$rho", "$rho-test"]);
+    }
+  });
+
+  it("the settings table matches the extension's contributes, defaults included", () => {
+    const properties = contributes.configuration.properties;
+    for (const [, name, statedDefault] of markdown.matchAll(/\| `([^`]+)` \| `([^`]+)` \|/g)) {
+      if (!name.startsWith("rho.")) continue;
+      const property = properties[name];
+      assert.ok(property, `the README documents '${name}', which contributes does not define`);
+      assert.deepEqual(
+        property.default,
+        JSON.parse(statedDefault),
+        `${name}: the documented default drifted from contributes`,
+      );
+    }
+  });
+
+  it("the commands table names exactly the commands contributes registers", () => {
+    const titles = contributes.commands.map((c) => c.title).sort();
+    const documented = [...markdown.matchAll(/\| `(rho: [^`]+)` \|/g)].map((m) => m[1]).sort();
+    assert.deepEqual(documented, titles);
+  });
+
+  it("the $rho and $rho-test problem matchers exist in contributes", () => {
+    assert.deepEqual(
+      contributes.problemMatchers.map((m) => `$${m.name}`).sort(),
+      ["$rho", "$rho-test"],
+    );
+  });
+
+  it("every test file the Development section enumerates exists", () => {
+    for (const [, file] of markdown.matchAll(/`(test\/[a-z-]+\.test\.mjs)`/g)) {
+      assert.ok(existsSync(join(dir, file)), `${file} does not exist`);
+    }
+  });
+
+  it("links only to files that exist beside it (GitHub-tree deep links are skipped by name)", () => {
+    assertLinksResolve("vscode", markdown);
+  });
+});
