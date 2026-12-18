@@ -1,17 +1,17 @@
 /**
- * Integration tests for `demo/js-caller` — the installed-flow JS+TS interop
+ * Integration tests for `demo/interop/js-caller` — the installed-flow JS+TS interop
  * demo: a multi-file rho project (entry + two units importing each other and
  * the toolchain's std) whose `rho build --web --dts` artifacts a JavaScript
  * caller loads and calls.
  *
  * Covers, in order:
- * 1. The demo's own build (`node demo/js-caller/build.mjs`, the repo-internal
+ * 1. The demo's own build (`node demo/interop/js-caller/build.mjs`, the repo-internal
  *    mapping of the documented `rho build -o build/app.wasm --web --dts`)
  *    writes the three artifacts, and the declarations name the exports.
- * 2. `node demo/js-caller/caller.mjs` runs against those artifacts and pins
+ * 2. `node demo/interop/js-caller/caller.mjs` runs against those artifacts and pins
  *    its output lines — real values crossing both boundary directions, no
  *    leak left behind.
- * 3. The declarations type the caller: `tsc -p demo/js-caller` accepts it,
+ * 3. The declarations type the caller: `tsc -p demo/interop/js-caller` accepts it,
  *    and refuses a deliberately mis-typed call against the same surface.
  * 4. The entry program compiles and runs under `rho run`, honoring its
  *    `// expect:` / `// expect-print:` headers.
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 import { format } from "../packages/compiler/dist/src/index.js";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
-const demoDir = join(rootDir, "demo", "js-caller");
+const demoDir = join(rootDir, "demo", "interop", "js-caller");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const TSC = join(rootDir, "node_modules", ".bin", "tsc");
 
@@ -143,7 +143,7 @@ describe("js-caller demo", () => {
   });
 
   it("the entry runs under rho run and honors its expect headers", () => {
-    const proc = run(process.execPath, [cliPath, "run", join("demo", "js-caller", "src", "main.rho")], {
+    const proc = run(process.execPath, [cliPath, "run", join("demo", "interop", "js-caller", "src", "main.rho")], {
       cwd: rootDir,
     });
     assert.equal(proc.status, 0, proc.stderr);

@@ -51,7 +51,7 @@
   `node_modules/words` 下解析（约定：rho npm 包把 `.rho` 文件放在包
   根；安装是 npm 的事，编译器从不抓取，缺安装即清单错误并指名命令）。
   内置 TOML 子集为承载该拼法加入内联表；LSP 扫描器以漂移钉死的方式
-  镜像；demos/npm-interop 长出第三条腿（`third-party/test.mjs`：打包
+  镜像；demo/interop/npm-interop 长出第三条腿（`third-party/test.mjs`：打包
   tarball、npm 安装、真 CLI 运行，输出与拒绝均钉死）；编译器套件在
   临时项目上以真实 npm pack + 安装证明两条腿。
 
@@ -125,14 +125,14 @@
   引言、小节与带复制按钮的高亮围栏；搜索索引收下每个单元的散文。发现并
   立案一处文档-行为漂移：std/parse 的 ParseErr.pos 法则与整数溢出报位置
   0（由专门 lane 修）。
-- **桌面 demo：rho 在 Electron 里跑** —— demos/electron 是真正的桌面
+- **桌面 demo：rho 在 Electron 里跑** —— demo/electron 是真正的桌面
   应用：一窗、纯等宽编辑器带对着真实 std 单元的去抖逐键类型检查、Run/Stop
   带网站的 5 秒 worker 限制、流式 stdout/stderr 面板、PPM 输出渲染成图。
   编译器骑 esbuild 预打包，经特权 rho-demo:// scheme 服务（让模块 Worker
   能导入 bundle 的同源技巧）；烟雾证明经 Run 按钮自己的路径编译并运行四
-  个钉死示例、断言每条钉与泄漏计数、截图并以 0 退出。demos/README.md
-  编成 demo 故事索引。
-- **npm，双向，跑通才算数** —— demos/npm-interop：一个 rho 库（RFC 4648
+  个钉死示例、断言每条钉与泄漏计数、截图并以 0 退出。demo/README.md
+  编成 demo 各类索引。
+- **npm，双向，跑通才算数** —— demo/interop/npm-interop：一个 rho 库（RFC 4648
   base32 + Crockford，std 真缺的那块）经 `rho build --lib` 构建、打包成
   带生成胶水与类型声明的 npm 模块，由纯 Node 项目经 `file:` 安装消费，
   每行输出断言（RFC 自带测试向量通过；拒绝以带位置的 RhoError 作答）；一
@@ -1306,7 +1306,7 @@
   而生成的 .d.ts 写出在 `tsc --strict` 下无 `any` 即可编译的接口、可
   辨别联合、`| null` 与 `@throws` 文档。嵌套 Result 与
   `Option[Option[T]]` 仍在边界之外（分支会冲突）；extern 保持平坦的
-  标量/缓冲集合。每单元的往返测试驱动原始协议与胶水；demo/js-caller
+  标量/缓冲集合。每单元的往返测试驱动原始协议与胶水；demo/interop/js-caller
   在 strict 之下端到端演练这些单元。
 
 - `std/nn` — 行主序 f32 矩阵上的神经网络算子，与媒体单元并列的算力
@@ -2368,10 +2368,10 @@
   签名法则写在模块头里：谓词是字符形状的，收 `char`；std 唯一保留的
   i32 拼写是 `std/hex::digitVal`，有意为之——它是十进制值的表查询
   （字符码进、数字出），不是谓词。字节级扫描器（std/json 的行走、
-  demo/rholex）在解释点用 `c as byte as char` 转换窥到的字节：Latin-1
+  demo/tools/rholex）在解释点用 `c as byte as char` 转换窥到的字节：Latin-1
   法则把每个字节 0..=255 放在自己的码点上，而拼作 -1 的 EOF 经低 8 位
   骑到 U+00FF，不在任何接受集合里，所以每一条有记载的答案都原样活过
-  转换。全语料采纳：std/json（10 处调用）、demo/rholex（20 处）、
+  转换。全语料采纳：std/json（10 处调用）、demo/tools/rholex（20 处）、
   showcase/mathpaper 的解析器（数字段与 `isLetter` 辅助函数改用
   `isAsciiDigit`/`isAsciiAlpha`——五处手写范围判断退役）。std 套件的
   边界钉（`dg=`/`hx=`/`ws=` 行）保留各自数字行并新增 `al=` 字母行，
@@ -2647,7 +2647,7 @@
   `vite build` 两种模式下都经同一份胶水伺服其预构建 wasm（包风格的导入：
   `import loadGeomlib from "geomlib"`）。README 的互通一节以安装式拼写
   记录这条流程（`npm install @play-rho/cli`，绝无检出路径），
-  `demo/js-caller` 的构建现在经包依赖图解析 CLI（workspace 构建仅作为
+  `demo/interop/js-caller` 的构建现在经包依赖图解析 CLI（workspace 构建仅作为
   检出回退保留），`examples/projects/library` 则是整对故事的缩影——一个无 main
   的 vendored 库与一个消费者——其 vendor 经同一条命令构建。证明是真实的
   而非文字：两个打包的库一起安装，在同一个 strict TypeScript 程序下通过
@@ -2894,7 +2894,7 @@
   选择自带的目录（默认）、内嵌根，或以 `null` 关闭内建。插件复用
   `@play-rho/cli/std`——没有新依赖。
 
-- `demo/js-caller` 是 as-if-installed 的 JavaScript 故事：三个 rho 模块
+- `demo/interop/js-caller` 是 as-if-installed 的 JavaScript 故事：三个 rho 模块
   加 `std/fmt`、`rho build --web --dts`，以及一个 `@ts-check` 调用方，
   它导入生成的胶水并解析生成的声明（一个刻意写错的调用无法通过
   `tsc`）。已接入测试工装。
@@ -3397,13 +3397,13 @@
   缺口闭合后却一直跳过——一条什么都不测的测试。它描述的拒绝行为
   （`(lead < 0xED)` 把整个 U+F000..U+FFFF 一并拒绝）解码器早已不再做出：三字节
   分支改用等号判别 ED 前导（编译器 e2e 与 strings 套件各有钉）。它现在以未跳过
-  的方式重新运行，端到端钉住经 `demo/csvjson` 的干净路径：以 BOM 打头的文档把
+  的方式重新运行，端到端钉住经 `demo/tools/csvjson` 的干净路径：以 BOM 打头的文档把
   编码标记解码为单个标量 U+FEFF，std/csv 的前导标记法则（`bytesio::bomSkip`）
   把它丢掉，表头干净解析。相邻坏 BOM 用例的注释不再说这串替换符是“readLine 会
   产出的东西”——那是旧解码器的口吻；今天它是 `bomSkip` 法则点名的另一种前导
   标记拼法。同一次清扫把旧口吻残存的其余各处一并退役：`std/tests/csv_api.rho`
   与 `std/tests/bytesio_api.rho` 的 BOM 注释（“readLine 会产出/留下的东西”）与
-  `demo/rholex/rholex.rho` 的词法器注释（“已上报上游的已知解码器缺口”）如今都
+  `demo/tools/rholex/rholex.rho` 的词法器注释（“已上报上游的已知解码器缺口”）如今都
   描述今天的解码器——原始标记以单个标量 U+FEFF 到达，替换符串是 `bomSkip`
   对前导标记的另一种拼法。
 - 临时局部合并 pass 的读枚举漏掉了 `V128` 落地加入的三种 SIMD IR 类别

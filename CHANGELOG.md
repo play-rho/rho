@@ -67,7 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   installing is npm's job, the compiler never fetches, a missing install
   is a manifest error naming the command). Inline tables land in the
   vendored TOML subset to carry the spelling; the LSP scanner mirrors it
-  drift-pinned, demos/npm-interop gains the third leg
+  drift-pinned, demo/interop/npm-interop gains the third leg
   (`third-party/test.mjs`: packed tarball, npm install, real-CLI run,
   output and refusal pinned), and the compiler suite proves both legs on
   a temp project with a real npm pack + install.
@@ -189,7 +189,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   search index carries every unit's prose. One docs-vs-behavior drift
   found and filed: std/parse's ParseErr.pos law vs integer overflow
   reporting position 0 (a lane owns the fix).
-- **the desktop demo: rho runs in Electron** — demos/electron is a real
+- **the desktop demo: rho runs in Electron** — demo/electron is a real
   desktop app: one window, a plain monospace editor with debounced
   typecheck-on-keystroke against the real std units, Run/Stop with the
   site's 5 s worker limit, streaming stdout/stderr panes, and PPM output
@@ -197,9 +197,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   over the privileged rho-demo:// scheme (the same-origin trick that lets
   a module Worker import the bundle); the smoke proof compiles and runs
   four pinned examples through the Run button's own path, asserts every
-  pin and leak count, captures a screenshot and exits 0. demos/README.md
-  indexes the demos story.
-- **npm, both directions, proven by running** — demos/npm-interop: a
+  pin and leak count, captures a screenshot and exits 0. demo/README.md
+  indexes the demo kinds.
+- **npm, both directions, proven by running** — demo/interop/npm-interop: a
   rho library (RFC 4648 base32 + Crockford, a gap std really has) built
   with `rho build --lib`, packaged as an npm module with the generated
   glue and typed declarations, consumed by a plain Node project through a
@@ -1881,7 +1881,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `tsc --strict` with no `any`. Nested Results and `Option[Option[T]]` stay
   outside the boundary (the arms would collide); externs keep the flat
   scalar/buffer set. Round-trip tests per cell drive the raw protocol and
-  the glue; demo/js-caller exercises the cells end to end under strict.
+  the glue; demo/interop/js-caller exercises the cells end to end under strict.
 - `std/nn` — neural-network operators over row-major f32 matrices, the
   compute story next to the media units. matmul in the cache-friendly
   i-k-j order (plus a bit-identical blocked twin), transpose, the
@@ -3185,12 +3185,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and takes the `char`; the one i32 spelling std keeps is
   `std/hex::digitVal`, deliberately — it is a decimal-value table lookup
   (a character code in, a number out), not a predicate. Byte-level
-  scanners (std/json's walks, demo/rholex) convert their peeked byte at
+  scanners (std/json's walks, demo/tools/rholex) convert their peeked byte at
   the interpretation point with `c as byte as char`: the Latin-1 law puts
   every byte 0..=255 on its own code point, and EOF spelled -1 rides the
   low 8 bits onto U+00FF, a non-member of every accepted set, so every
   documented answer survives the conversion. Adopted across the corpus:
-  std/json (10 call sites), demo/rholex (20), showcase/mathpaper's parser
+  std/json (10 call sites), demo/tools/rholex (20), showcase/mathpaper's parser
   (the digit runs and the `isLetter` helper are `isAsciiDigit`/
   `isAsciiAlpha` now — five hand-rolled range checks retired). The
   std suite's boundary pins (`dg=`/`hx=`/`ws=` lines) keep their digits
@@ -3589,7 +3589,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `rho` field and serves its prebuilt wasm through the same glue, in dev and in
   `vite build`, with the package-flavored import (`import loadGeomlib from
   "geomlib"`). The README's interop section documents the flow in install-based
-  spellings (`npm install @play-rho/cli`, never a checkout path), `demo/js-caller`'s
+  spellings (`npm install @play-rho/cli`, never a checkout path), `demo/interop/js-caller`'s
   build now resolves the CLI through the package graph (the workspace build stays as
   the checkout fallback), and `examples/projects/library` is the whole pair in miniature — a
   vendored no-main library and a consumer — whose vendor builds through the same
@@ -3945,7 +3945,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `import "std/json";` resolves like the CLI's. Its `stdRoot` option picks
   the shipped directory (default), a vendored root, or `null` to switch the
   builtin off. The plugin reuses `@play-rho/cli/std` — no new dependency.
-- `demo/js-caller` is the as-if-installed JavaScript story: three rho
+- `demo/interop/js-caller` is the as-if-installed JavaScript story: three rho
   modules plus `std/fmt`, `rho build --web --dts`, and a `@ts-check` caller
   that imports the generated glue and resolves the generated declarations
   (a deliberately mis-typed call fails `tsc`). Wired into the test harness.
@@ -4563,7 +4563,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the whole U+F000..U+FFFF range) the decoder has not done since the
   three-byte branch started testing the ED lead by equality (pinned in
   the compiler's e2e and strings suites). It runs again, unskipped, and
-  pins the clean path end to end through `demo/csvjson`: a BOM-led
+  pins the clean path end to end through `demo/tools/csvjson`: a BOM-led
   document decodes the mark as the one scalar U+FEFF, std/csv's
   leading-mark law (`bytesio::bomSkip`) drops it, and the header parses
   clean. The neighboring mangled-BOM case's comment no longer says the
@@ -4572,7 +4572,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bomSkip` names. The same sweep retired the voice everywhere else it
   survived: the BOM comments of `std/tests/csv_api.rho` and
   `std/tests/bytesio_api.rho` ("what readLine produces / leaves") and
-  `demo/rholex/rholex.rho`'s lexer note ("a known decoder gap,
+  `demo/tools/rholex/rholex.rho`'s lexer note ("a known decoder gap,
   reported upstream") now describe today's decoder — the raw mark
   arrives as the one scalar U+FEFF, and the replacement run is
   `bomSkip`'s other spelling of a leading mark.

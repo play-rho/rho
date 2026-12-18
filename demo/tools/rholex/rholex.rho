@@ -1,0 +1,1358 @@
+// rholex — a tokenizer for the rho language itself, written in rho.
+//
+// The tool reads a .rho source on stdin and writes one JSON object per
+// token on stdout, in order: {"col":C,"kind":"K","lexeme":"...","line":L}.
+// Comments are tokens too (the formatter keeps them), so the stream is a
+// complete map of the source; an Eof token closes it. Diagnostics go to
+// stderr as `rholex: LINE:COL: message` and make the exit status nonzero,
+// but never stop the scan and never trap: the lexer recovers the way the
+// compiler's lexer does and keeps going.
+//
+// LAWS
+// - The token set mirrors packages/compiler/src/lexer.ts: the same
+//   keyword list, the same numeric literal rules (hex/binary prefixes,
+//   `_` separators, maximal munch at suffix boundaries, the five
+//   suffixes), the same operator table with maximal munch, the same
+//   string law (interpolation `${...}` is one StringLit token whose body
+//   may itself carry strings, character literals and comments), and the
+//   same comment law (// to end of line, /* */ nesting).
+// - A string literal never spans a raw newline; an interpolation body
+//   may span lines. Block comments span lines. Those are the only
+//   multi-line tokens; `line` and `col` always name the first byte.
+// - `line` is 1-based; `col` is the 1-based BYTE column within the line
+//   as the tool receives it (input arrives over readLine, so a CRLF
+//   pair arrives as one LF and a UTF-8 BOM stays 3 bytes at the head of
+//   line 1 and counts toward its columns).
+// - Valid input always lexes with zero diagnostics. On invalid input the
+//   tool still produces a token stream: recovered tokens carry their
+//   natural kind (a truncated string is a StringLit), a byte the grammar
+//   has no place for becomes a 1-byte Error token, and the FIRST
+//   diagnostic of a token is reported (the compiler reports several; one
+//   per token keeps the tool's error model simple).
+// - Input is read line by line and re-joined with LF, so a source
+//   without a trailing newline is processed as if it had one. That is
+//   the readLine contract: a stripped trailing newline cannot be told
+//   from an added one, and no token depends on it.
+//
+// HOW THE OUTPUT IS WRITTEN
+// Each token's JSON line is built with std/json: the lexeme's bytes are
+// sliced from the source image into a Json::Str, the object is assembled
+// with the four keys in sorted order, and json::serialize applies the
+// escape law — so this tool owns no escaping rule of its own, and the
+// tests hold the output to the real JSON parsers (json::parse in the rho
+// fixtures, JSON.parse in the Node harness). Diagnostics quote source
+// bytes only through the ASCII-visible form: bytes outside printable
+// ASCII appear as \u{XX} escapes.
+
+import "../../../std/bytesio.rho";
+import "../../../std/hex.rho";
+import "../../../std/json.rho";
+import "../../../std/text.rho";
+import "../shared/srcin.rho";
+
+// --------------------------------------------------------------- tokens --
+
+// Every token kind; the JSON `kind` strings are these names verbatim.
+pub enum Kind {
+  Ident,
+  Fn,
+  Let,
+  Mut,
+  Struct,
+  Enum,
+  Match,
+  If,
+  Else,
+  While,
+  Return,
+  Break,
+  Continue,
+  True,
+  False,
+  Pub,
+  Import,
+  Trait,
+  Impl,
+  For,
+  As,
+  IntLit,
+  FloatLit,
+  StringLit,
+  CharLit,
+  LineComment,
+  BlockComment,
+  Plus,
+  PlusEq,
+  Minus,
+  MinusEq,
+  Star,
+  StarEq,
+  Slash,
+  SlashEq,
+  Percent,
+  PercentEq,
+  EqEq,
+  Eq,
+  FatArrow,
+  Bang,
+  BangEq,
+  Lt,
+  LtEq,
+  Gt,
+  GtEq,
+  Shl,
+  ShlEq,
+  Shr,
+  ShrEq,
+  Amp,
+  AmpEq,
+  AmpAmp,
+  Pipe,
+  PipeEq,
+  PipePipe,
+  Caret,
+  CaretEq,
+  Arrow,
+  ColonColon,
+  Dot,
+  DotDot,
+  DotDotEq,
+  Comma,
+  Colon,
+  Semi,
+  LParen,
+  RParen,
+  LBrace,
+  RBrace,
+  LBracket,
+  RBracket,
+  Question,
+  Error,
+  Eof,
+}
+
+// One token: the byte range in the source, and the 1-based line and byte
+// column of its first byte. Lexemes are src[start..end).
+pub struct Tok {
+  kind: Kind,
+  start: i32,
+  end: i32,
+  line: i32,
+  col: i32,
+}
+
+// The scanner's position: byte offset plus which line that offset is on.
+pub struct Cursor {
+  pos: i32,
+  line: i32,
+  lineStart: i32,
+}
+
+// One step of the scan: the token, the cursor just past it, and the
+// token's first diagnostic ("" when the token was clean).
+pub struct Step {
+  tok: Tok,
+  cur: Cursor,
+  msg: string,
+}
+
+// The raw result of scanning one token's bytes, before cursor math.
+struct Raw {
+  kind: Kind,
+  end: i32,
+  msg: string,
+}
+
+// How many diagnostics one run prints before the note that the rest were
+// dropped (the stream still lexes to the end either way).
+fn diagLimit() -> i32 {
+  20
+}
+
+// ------------------------------------------------------------ primitives --
+
+// The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
+// range, EOF spelled -1 exactly the way the frame machine below tests
+// it); the digit/hex/whitespace tests are std/text's char predicates,
+// so every call converts its peeked byte with `as byte as char` (the
+// Latin-1 law; EOF lands on U+00FF, in no accepted set) — the same
+// four layout characters the compiler's lexer skips.
+
+fn isIdentStart(c: i32) -> bool {
+  c >= 0x41 && c <= 0x5A || c >= 0x61 && c <= 0x7A || c == 0x5F
+}
+
+fn isIdentContinue(c: i32) -> bool {
+  isIdentStart(c) || text::isAsciiDigit(c as byte as char)
+}
+
+// A UTF-8 continuation byte.
+fn isCont(c: i32) -> bool {
+  c >= 0x80 && c <= 0xBF
+}
+
+// The escape set both string and character literals accept.
+fn isSimpleEsc(c: i32) -> bool {
+  c == 0x6E || c == 0x72 || c == 0x74 || c == 0x5C || c == 0x22 || c == 0x27 || c == 0x30 ||
+    c == 0x24
+}
+
+// Keep the first diagnostic of a token; later ones in the same token are
+// dropped (the tool's one-diagnostic-per-token law).
+fn noteMsg(m: string, msg: string) -> string {
+  if msg == "" {
+    m
+  } else {
+    msg
+  }
+}
+
+// Source bytes as a printable diagnostic fragment: printable ASCII as
+// itself, everything else as \u{XX} escapes, two hex digits per byte
+// (std/hex::digitChar, lower case — the diagnostic spelling).
+fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
+  let mut out = "";
+  let mut i = start;
+  while i < end {
+    let b = bytesio::peek(src, i);
+    if b >= 0x20 && b <= 0x7E {
+      let cb = b as byte;
+      out = out + "${cb as char}";
+    } else {
+      if b < 0 {
+        out = out + "\\u{EOF}";
+      } else {
+        let hi = b >> 4 & 0xF;
+        let lo = b & 0xF;
+        out = out + "\\u{" + "${hex::digitChar(hi, false) as byte as char}" +
+          "${hex::digitChar(lo, false) as byte as char}" +
+          "}";
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+// Move the cursor from its current offset to `to`, counting the lines
+// the range crosses so later columns come out right.
+fn advance(src: Bytes, c: Cursor, to: i32) -> Cursor {
+  let mut line = c.line;
+  let mut lineStart = c.lineStart;
+  let mut i = c.pos;
+  while i < to {
+    if bytesio::peek(src, i) == 0x0A {
+      line += 1;
+      lineStart = i + 1;
+    }
+    i += 1;
+  }
+  Cursor { pos: to, line: line, lineStart: lineStart }
+}
+
+// Does the byte range [start, end) spell exactly the word `w`? Walks the
+// keyword string's characters and their UTF-8 bytes; keywords are ASCII,
+// so the multi-byte path is a correctness fallback, not a hot path.
+fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
+  if end - start != w.len() {
+    return false;
+  }
+  let mut off = start;
+  for c in w {
+    let l = text::utf8Width(c as i32);
+    if off + l > end {
+      return false;
+    }
+    if l == 1 {
+      if bytesio::peek(src, off) != c as i32 {
+        return false;
+      }
+    } else {
+      let enc = Bytes.new();
+      text::utf8Push(enc, c as i32);
+      let mut k = 0;
+      while k < enc.len() {
+        if bytesio::peek(src, off + k) != enc[k] {
+          return false;
+        }
+        k += 1;
+      }
+    }
+    off += l;
+  }
+  off == end
+}
+
+// ------------------------------------------------------------- keywords --
+
+// Keyword classification, dispatched on the first byte then the length;
+// identifiers fall through to Kind::Ident.
+fn keywordKind(src: Bytes, start: i32, end: i32) -> Kind {
+  let len = end - start;
+  let c = bytesio::peek(src, start);
+  if c == 0x61 {
+    // a: as
+    if len == 2 && wordAt(src, start, end, "as") {
+      return Kind::As;
+    }
+  } else {
+    if c == 0x62 {
+      // b: break
+      if len == 5 && wordAt(src, start, end, "break") {
+        return Kind::Break;
+      }
+    } else {
+      if c == 0x63 {
+        // c: continue
+        if len == 8 && wordAt(src, start, end, "continue") {
+          return Kind::Continue;
+        }
+      } else {
+        if c == 0x65 {
+          // e: else, enum — same length, differ at the second byte
+          if len == 4 {
+            if wordAt(src, start, end, "else") {
+              return Kind::Else;
+            }
+            if wordAt(src, start, end, "enum") {
+              return Kind::Enum;
+            }
+          }
+        } else {
+          if c == 0x66 {
+            // f: fn, for, false
+            if len == 2 && wordAt(src, start, end, "fn") {
+              return Kind::Fn;
+            }
+            if len == 3 && wordAt(src, start, end, "for") {
+              return Kind::For;
+            }
+            if len == 5 && wordAt(src, start, end, "false") {
+              return Kind::False;
+            }
+          } else {
+            if c == 0x69 {
+              // i: if, impl, import
+              if len == 2 && wordAt(src, start, end, "if") {
+                return Kind::If;
+              }
+              if len == 4 && wordAt(src, start, end, "impl") {
+                return Kind::Impl;
+              }
+              if len == 6 && wordAt(src, start, end, "import") {
+                return Kind::Import;
+              }
+            } else {
+              if c == 0x6C {
+                // l: let
+                if len == 3 && wordAt(src, start, end, "let") {
+                  return Kind::Let;
+                }
+              } else {
+                if c == 0x6D {
+                  // m: mut, match
+                  if len == 3 && wordAt(src, start, end, "mut") {
+                    return Kind::Mut;
+                  }
+                  if len == 5 && wordAt(src, start, end, "match") {
+                    return Kind::Match;
+                  }
+                } else {
+                  if c == 0x70 {
+                    // p: pub
+                    if len == 3 && wordAt(src, start, end, "pub") {
+                      return Kind::Pub;
+                    }
+                  } else {
+                    if c == 0x72 {
+                      // r: return
+                      if len == 6 && wordAt(src, start, end, "return") {
+                        return Kind::Return;
+                      }
+                    } else {
+                      if c == 0x73 {
+                        // s: struct
+                        if len == 6 && wordAt(src, start, end, "struct") {
+                          return Kind::Struct;
+                        }
+                      } else {
+                        if c == 0x74 {
+                          // t: true, trait
+                          if len == 4 && wordAt(src, start, end, "true") {
+                            return Kind::True;
+                          }
+                          if len == 5 && wordAt(src, start, end, "trait") {
+                            return Kind::Trait;
+                          }
+                        } else {
+                          if c == 0x77 {
+                            // w: while
+                            if len == 5 && wordAt(src, start, end, "while") {
+                              return Kind::While;
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  Kind::Ident
+}
+
+// -------------------------------------------------------------- numbers --
+
+// The five numeric suffixes, matched whole-word. Returns the suffix's
+// length at `pos`, or 0. Maximal munch at suffix boundaries in hex
+// literals leans on this: `0xFFbyte` cuts the hex run at `byte`.
+fn numericSuffixAt(src: Bytes, pos: i32) -> i32 {
+  if suffixLen(src, pos, "byte") > 0 {
+    return 4;
+  }
+  if suffixLen(src, pos, "f32") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "f64") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "i32") > 0 {
+    return 3;
+  }
+  if suffixLen(src, pos, "i64") > 0 {
+    return 3;
+  }
+  0
+}
+
+// Does the word `w` start at `pos` and end as a whole word?
+fn suffixLen(src: Bytes, pos: i32, w: string) -> i32 {
+  if wordAt(src, pos, pos + w.len(), w) && !isIdentContinue(bytesio::peek(src, pos + w.len())) {
+    w.len()
+  } else {
+    0
+  }
+}
+
+// One numeric literal: IntLit or FloatLit, with the compiler's exact
+// shape rules (radix prefixes need a following digit, `_` separators,
+// suffix boundaries cut hex runs, exponents need digits).
+fn scanNumber(src: Bytes, start: i32) -> Raw {
+  let mut pos = start;
+  let mut isFloat = false;
+  let mut msg = "";
+  let c0 = bytesio::peek(src, start);
+  let c1 = bytesio::peek(src, start + 1);
+  let c2 = bytesio::peek(src, start + 2);
+  if c0 == 0x30 && (c1 == 0x78 || c1 == 0x58) &&
+    (text::isAsciiHex(c2 as byte as char) || c2 == 0x5F) {
+    // Hexadecimal: 0x... with maximal munch at suffix boundaries.
+    pos = start + 2;
+    let mut hexDigits = 0;
+    while true {
+      let c = bytesio::peek(src, pos);
+      if c != 0x5F && !text::isAsciiHex(c as byte as char) {
+        break;
+      }
+      if hexDigits > 0 && c != 0x5F && numericSuffixAt(src, pos) > 0 {
+        break;
+      }
+      if c != 0x5F {
+        hexDigits += 1;
+      }
+      pos += 1;
+    }
+    if hexDigits == 0 {
+      msg = "expected hexadecimal digits after '0x'";
+    }
+  } else {
+    if c0 == 0x30 && (c1 == 0x62 || c1 == 0x42) &&
+      (text::isAsciiDigit(c2 as byte as char) || c2 == 0x5F) {
+      // Binary: 0b...; a decimal digit after the run is swallowed and
+      // reported rather than leaving two juxtaposed literals.
+      pos = start + 2;
+      let mut binDigits = 0;
+      while true {
+        let c = bytesio::peek(src, pos);
+        if c != 0x30 && c != 0x31 && c != 0x5F {
+          break;
+        }
+        if c != 0x5F {
+          binDigits += 1;
+        }
+        pos += 1;
+      }
+      if binDigits == 0 {
+        msg = "expected binary digits after '0b'";
+      } else {
+        if text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) {
+          while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+            bytesio::peek(src, pos) == 0x5F {
+            pos += 1;
+          }
+          msg = "invalid digit '" + visibleRange(src, pos - 1, pos) + "' in binary literal";
+        }
+      }
+    } else {
+      // Decimal integer or float.
+      while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+        bytesio::peek(src, pos) == 0x5F {
+        pos += 1;
+      }
+      if bytesio::peek(src, pos) == 0x2E &&
+        text::isAsciiDigit(bytesio::peek(src, pos + 1) as byte as char) {
+        isFloat = true;
+        pos += 1;
+        while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+          bytesio::peek(src, pos) == 0x5F {
+          pos += 1;
+        }
+      }
+      if bytesio::peek(src, pos) == 0x65 || bytesio::peek(src, pos) == 0x45 {
+        isFloat = true;
+        pos += 1;
+        if bytesio::peek(src, pos) == 0x2B || bytesio::peek(src, pos) == 0x2D {
+          pos += 1;
+        }
+        let mut expDigits = 0;
+        while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+          bytesio::peek(src, pos) == 0x5F {
+          if bytesio::peek(src, pos) != 0x5F {
+            expDigits += 1;
+          }
+          pos += 1;
+        }
+        if expDigits == 0 {
+          msg = "expected exponent digits in float literal";
+        }
+      }
+    }
+  }
+
+  // Optional numeric suffix, always one identifier run.
+  if isIdentStart(bytesio::peek(src, pos)) {
+    let suffixStart = pos;
+    while isIdentContinue(bytesio::peek(src, pos)) {
+      pos += 1;
+    }
+    let sl = pos - suffixStart;
+    let isF = sl == 3 &&
+      (wordAt(src, suffixStart, pos, "f32") || wordAt(src, suffixStart, pos, "f64"));
+    if isF {
+      isFloat = true;
+    } else {
+      let ok = sl == 3 &&
+        (wordAt(src, suffixStart, pos, "i32") || wordAt(src, suffixStart, pos, "i64")) ||
+        sl == 4 && wordAt(src, suffixStart, pos, "byte");
+      if !ok {
+        msg = noteMsg(
+          "unknown numeric literal suffix '" + visibleRange(src, suffixStart, pos) + "'",
+          msg,
+        );
+      }
+    }
+  }
+
+  let kind = if isFloat {
+    Kind::FloatLit
+  } else {
+    Kind::IntLit
+  };
+  Raw { kind: kind, end: pos, msg: msg }
+}
+
+// --------------------------------------------- strings, chars, comments --
+
+// Frame codes for the delimited-token machine: what the scan is inside
+// of. Interpolation bodies nest strings, character literals and comments
+// inside a string token, so the scanner keeps a stack of these.
+fn frameString() -> i32 {
+  1
+}
+
+fn frameInterp() -> i32 {
+  2
+}
+
+fn frameChar() -> i32 {
+  3
+}
+
+fn frameLine() -> i32 {
+  4
+}
+
+fn frameBlock() -> i32 {
+  5
+}
+
+fn outerFrame(kind: Kind) -> i32 {
+  match kind {
+    Kind::StringLit => frameString(),
+    Kind::CharLit => frameChar(),
+    Kind::LineComment => frameLine(),
+    Kind::BlockComment => frameBlock(),
+    _ => frameString(),
+  }
+}
+
+// The unterminated-token message for the token kind being scanned.
+fn unterminatedMsg(kind: Kind) -> string {
+  match kind {
+    Kind::StringLit => "unterminated string literal",
+    Kind::CharLit => "unterminated character literal",
+    Kind::BlockComment => "unterminated block comment",
+    _ => "",
+  }
+}
+
+// The machine behind every delimited token: a string with interpolations
+// (which may carry nested strings, character literals and comments), a
+// character literal inside an interpolation, or a comment. `start` is
+// the token's first byte; the scan ends when the outer frame closes or
+// the token is recovered. Frames clear wholesale on recovery, which is
+// what ends the loop — rho has no labeled break, and the clear IS the
+// stop signal.
+fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
+  let frames: Array[i32] = Array.new();
+  let depths: Array[i32] = Array.new();
+  let mut msg = "";
+  let mut pos = start + 1;
+  frames.push(outerFrame(kind));
+  depths.push(1);
+  while frames.len() > 0 {
+    let top = frames[frames.len() - 1];
+    let c = bytesio::peek(src, pos);
+    if top == frameString() {
+      if c < 0 {
+        msg = noteMsg(unterminatedMsg(kind), msg);
+        while frames.len() > 0 {
+          frames.pop();
+          depths.pop();
+        }
+      } else {
+        if c == 0x22 {
+          frames.pop();
+          depths.pop();
+          pos += 1;
+        } else {
+          if c == 0x0A {
+            // A string literal never spans a raw newline: recover with
+            // the token ending just before it.
+            msg = noteMsg("unterminated string literal", msg);
+            while frames.len() > 0 {
+              frames.pop();
+              depths.pop();
+            }
+          } else {
+            if c == 0x24 && bytesio::peek(src, pos + 1) == 0x7B {
+              // `${` opens an interpolation body.
+              frames.push(frameInterp());
+              depths.push(1);
+              pos += 2;
+            } else {
+              if c == 0x5C {
+                let e = bytesio::peek(src, pos + 1);
+                if e < 0 {
+                  pos += 1;
+                } else {
+                  if e == 0x78 {
+                    if text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) &&
+                      text::isAsciiHex(bytesio::peek(src, pos + 3) as byte as char) {
+                      pos += 4;
+                    } else {
+                      msg = noteMsg("invalid hex escape sequence in string literal", msg);
+                      pos += 2;
+                    }
+                  } else {
+                    if isSimpleEsc(e) {
+                      pos += 2;
+                    } else {
+                      msg = noteMsg(
+                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                        msg,
+                      );
+                      pos += 2;
+                    }
+                  }
+                }
+              } else {
+                pos += 1;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      if top == frameInterp() {
+        if c < 0 {
+          msg = noteMsg(unterminatedMsg(kind), msg);
+          while frames.len() > 0 {
+            frames.pop();
+            depths.pop();
+          }
+        } else {
+          if c == 0x7B {
+            let d = depths[depths.len() - 1];
+            depths[depths.len() - 1] = d + 1;
+            pos += 1;
+          } else {
+            if c == 0x7D {
+              let d = depths[depths.len() - 1];
+              if d == 1 {
+                frames.pop();
+                depths.pop();
+              } else {
+                depths[depths.len() - 1] = d - 1;
+              }
+              pos += 1;
+            } else {
+              if c == 0x22 {
+                frames.push(frameString());
+                depths.push(0);
+                pos += 1;
+              } else {
+                if c == 0x27 {
+                  frames.push(frameChar());
+                  depths.push(0);
+                  pos += 1;
+                } else {
+                  if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2F {
+                    frames.push(frameLine());
+                    depths.push(0);
+                    pos += 2;
+                  } else {
+                    if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2A {
+                      frames.push(frameBlock());
+                      depths.push(1);
+                      pos += 2;
+                    } else {
+                      pos += 1;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        if top == frameChar() {
+          if c < 0 || c == 0x0A {
+            msg = noteMsg(unterminatedMsg(kind), msg);
+            while frames.len() > 0 {
+              frames.pop();
+              depths.pop();
+            }
+          } else {
+            if c == 0x27 {
+              frames.pop();
+              depths.pop();
+              pos += 1;
+            } else {
+              if c == 0x5C {
+                let e = bytesio::peek(src, pos + 1);
+                if e == 0x78 {
+                  if text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) &&
+                    text::isAsciiHex(bytesio::peek(src, pos + 3) as byte as char) {
+                    pos += 4;
+                  } else {
+                    msg = noteMsg("invalid hex escape sequence in character literal", msg);
+                    pos += 2;
+                  }
+                } else {
+                  if isSimpleEsc(e) {
+                    pos += 2;
+                  } else {
+                    if e < 0 {
+                      pos += 1;
+                    } else {
+                      msg = noteMsg(
+                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                        msg,
+                      );
+                      pos += 2;
+                    }
+                  }
+                }
+              } else {
+                // One scalar: its lead byte plus continuation bytes.
+                pos += 1;
+                while isCont(bytesio::peek(src, pos)) {
+                  pos += 1;
+                }
+              }
+            }
+          }
+        } else {
+          if top == frameLine() {
+            if c < 0 || c == 0x0A {
+              // The newline stays with the surrounding text.
+              frames.pop();
+              depths.pop();
+            } else {
+              pos += 1;
+            }
+          } else {
+            // Block comment, nested.
+            if c < 0 {
+              msg = noteMsg(unterminatedMsg(kind), msg);
+              while frames.len() > 0 {
+                frames.pop();
+                depths.pop();
+              }
+            } else {
+              if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2A {
+                let d = depths[depths.len() - 1];
+                depths[depths.len() - 1] = d + 1;
+                pos += 2;
+              } else {
+                if c == 0x2A && bytesio::peek(src, pos + 1) == 0x2F {
+                  let d = depths[depths.len() - 1];
+                  if d == 1 {
+                    frames.pop();
+                    depths.pop();
+                  } else {
+                    depths[depths.len() - 1] = d - 1;
+                  }
+                  pos += 2;
+                } else {
+                  pos += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  Raw { kind: kind, end: pos, msg: msg }
+}
+
+// An outer character literal: the compiler's exact shape rules, so the
+// empty and multi-character diagnostics come out where his do. (Inside
+// interpolations character literals go through scanDelimited, where
+// those diagnostics do not apply.)
+fn scanChar(src: Bytes, start: i32) -> Raw {
+  let mut pos = start + 1;
+  let mut msg = "";
+  let mut terminated = false;
+  let c = bytesio::peek(src, pos);
+  if c == 0x5C {
+    pos += 1;
+    let e = bytesio::peek(src, pos);
+    if e == 0x78 {
+      if text::isAsciiHex(bytesio::peek(src, pos + 1) as byte as char) &&
+        text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) {
+        pos += 3;
+      } else {
+        msg = "invalid hex escape sequence in character literal";
+        pos += 1;
+      }
+    } else {
+      if e < 0 {
+        // The closing check below reports the unterminated literal.
+      } else {
+        if isSimpleEsc(e) {
+          pos += 1;
+        } else {
+          msg = "unknown escape sequence '" + visibleRange(src, pos, pos + 1) + "'";
+          pos += 1;
+        }
+      }
+    }
+  } else {
+    if c >= 0 && c != 0x27 && c != 0x0A {
+      pos += 1;
+      while isCont(bytesio::peek(src, pos)) {
+        pos += 1;
+      }
+    }
+  }
+
+  if bytesio::peek(src, pos) == 0x27 {
+    pos += 1;
+    terminated = true;
+  } else {
+    // Recovery: consume until a closing quote or the end of the line.
+    while bytesio::peek(src, pos) >= 0 && bytesio::peek(src, pos) != 0x27 &&
+      bytesio::peek(src, pos) != 0x0A {
+      if bytesio::peek(src, pos) == 0x5C {
+        pos += 2;
+      } else {
+        pos += 1;
+        while isCont(bytesio::peek(src, pos)) {
+          pos += 1;
+        }
+      }
+    }
+    if bytesio::peek(src, pos) == 0x27 {
+      pos += 1;
+      msg = noteMsg("character literal may only contain a single character", msg);
+      terminated = true;
+    } else {
+      msg = noteMsg("unterminated character literal", msg);
+    }
+  }
+
+  if terminated {
+    if pos - start == 2 {
+      msg = "empty character literal";
+    }
+  }
+  Raw { kind: Kind::CharLit, end: pos, msg: msg }
+}
+
+// Words: an identifier run classified as keyword or identifier.
+fn scanWord(src: Bytes, start: i32) -> Raw {
+  let mut pos = start + 1;
+  while isIdentContinue(bytesio::peek(src, pos)) {
+    pos += 1;
+  }
+  Raw { kind: keywordKind(src, start, pos), end: pos, msg: "" }
+}
+
+// The next token: skip whitespace, then scan. Whitespace skipping and
+// the token both move the same cursor, so line numbers stay exact across
+// blank lines and multi-line tokens.
+pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
+  let mut c = cur;
+  while text::isAsciiWhitespace(bytesio::peek(src, c.pos) as byte as char) {
+    c = advance(src, c, c.pos + 1);
+  }
+  let start = c.pos;
+  let tline = c.line;
+  let tcol = c.pos - c.lineStart + 1;
+  let ch = bytesio::peek(src, start);
+
+  // End of input: the Eof token carries no bytes.
+  if ch < 0 {
+    return Step {
+      tok: Tok { kind: Kind::Eof, start: start, end: start, line: tline, col: tcol },
+      cur: c,
+      msg: "",
+    };
+  }
+
+  // One scan per first byte; the dummy Raw is replaced below (a `let`
+  // needs its initializer, so the branches assign over it).
+  let mut raw = Raw { kind: Kind::Error, end: start, msg: "" };
+  if isIdentStart(ch) {
+    raw = scanWord(src, start);
+  } else {
+    if text::isAsciiDigit(ch as byte as char) {
+      raw = scanNumber(src, start);
+    } else {
+      if ch == 0x22 {
+        raw = scanDelimited(src, start, Kind::StringLit);
+      } else {
+        if ch == 0x27 {
+          raw = scanChar(src, start);
+        } else {
+          // Operators, punctuation, and the comment-introducing slash —
+          // all maximal munch.
+          raw = scanOpTable(src, start);
+        }
+      }
+    }
+  }
+
+  // A byte the grammar has no place for: a 1-byte Error token. Enums
+  // cannot be compared with ==, so the kind check goes through a match.
+  let mut isErrKind = false;
+  match raw.kind {
+    Kind::Error => {
+      isErrKind = true;
+    },
+    _ => {},
+  }
+  let mut withErrors = raw;
+  if isErrKind && raw.end == start {
+    withErrors = Raw {
+      kind: Kind::Error,
+      end: start + 1,
+      msg: "unexpected character '" + visibleRange(src, start, start + 1) + "'",
+    };
+  }
+
+  let c2 = advance(src, c, withErrors.end);
+  Step {
+    tok: Tok { kind: withErrors.kind, start: start, end: withErrors.end, line: tline, col: tcol },
+    cur: c2,
+    msg: withErrors.msg,
+  }
+}
+
+// The operator table for first bytes not handled above: maximal munch,
+// longest form first where forms share a prefix.
+fn scanOpTable(src: Bytes, start: i32) -> Raw {
+  let c = bytesio::peek(src, start);
+  let n = bytesio::peek(src, start + 1);
+  let n2 = bytesio::peek(src, start + 2);
+  if c == 0x2F {
+    // / and the two comment openers: // to end of line, /* nesting.
+    if n == 0x2F {
+      return scanDelimited(src, start, Kind::LineComment);
+    }
+    if n == 0x2A {
+      return scanDelimited(src, start, Kind::BlockComment);
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::SlashEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Slash, end: start + 1, msg: "" };
+  }
+  if c == 0x2B {
+    // +
+    if n == 0x3D {
+      return Raw { kind: Kind::PlusEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Plus, end: start + 1, msg: "" };
+  }
+  if c == 0x2D {
+    // -
+    if n == 0x3E {
+      return Raw { kind: Kind::Arrow, end: start + 2, msg: "" };
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::MinusEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Minus, end: start + 1, msg: "" };
+  }
+  if c == 0x2A {
+    // *
+    if n == 0x3D {
+      return Raw { kind: Kind::StarEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Star, end: start + 1, msg: "" };
+  }
+  if c == 0x25 {
+    // %
+    if n == 0x3D {
+      return Raw { kind: Kind::PercentEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Percent, end: start + 1, msg: "" };
+  }
+  if c == 0x3D {
+    // =
+    if n == 0x3D {
+      return Raw { kind: Kind::EqEq, end: start + 2, msg: "" };
+    }
+    if n == 0x3E {
+      return Raw { kind: Kind::FatArrow, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Eq, end: start + 1, msg: "" };
+  }
+  if c == 0x21 {
+    // !
+    if n == 0x3D {
+      return Raw { kind: Kind::BangEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Bang, end: start + 1, msg: "" };
+  }
+  if c == 0x3C {
+    // <
+    if n == 0x3C && n2 == 0x3D {
+      return Raw { kind: Kind::ShlEq, end: start + 3, msg: "" };
+    }
+    if n == 0x3C {
+      return Raw { kind: Kind::Shl, end: start + 2, msg: "" };
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::LtEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Lt, end: start + 1, msg: "" };
+  }
+  if c == 0x3E {
+    // >
+    if n == 0x3E && n2 == 0x3D {
+      return Raw { kind: Kind::ShrEq, end: start + 3, msg: "" };
+    }
+    if n == 0x3E {
+      return Raw { kind: Kind::Shr, end: start + 2, msg: "" };
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::GtEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Gt, end: start + 1, msg: "" };
+  }
+  if c == 0x26 {
+    // &
+    if n == 0x26 {
+      return Raw { kind: Kind::AmpAmp, end: start + 2, msg: "" };
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::AmpEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Amp, end: start + 1, msg: "" };
+  }
+  if c == 0x7C {
+    // |
+    if n == 0x7C {
+      return Raw { kind: Kind::PipePipe, end: start + 2, msg: "" };
+    }
+    if n == 0x3D {
+      return Raw { kind: Kind::PipeEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Pipe, end: start + 1, msg: "" };
+  }
+  if c == 0x5E {
+    // ^
+    if n == 0x3D {
+      return Raw { kind: Kind::CaretEq, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Caret, end: start + 1, msg: "" };
+  }
+  if c == 0x3A {
+    // :
+    if n == 0x3A {
+      return Raw { kind: Kind::ColonColon, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Colon, end: start + 1, msg: "" };
+  }
+  if c == 0x2E {
+    // .
+    if n == 0x2E {
+      if n2 == 0x3D {
+        return Raw { kind: Kind::DotDotEq, end: start + 3, msg: "" };
+      }
+      return Raw { kind: Kind::DotDot, end: start + 2, msg: "" };
+    }
+    return Raw { kind: Kind::Dot, end: start + 1, msg: "" };
+  }
+  if c == 0x2C {
+    return Raw { kind: Kind::Comma, end: start + 1, msg: "" };
+  }
+  if c == 0x3F {
+    return Raw { kind: Kind::Question, end: start + 1, msg: "" };
+  }
+  if c == 0x3B {
+    return Raw { kind: Kind::Semi, end: start + 1, msg: "" };
+  }
+  if c == 0x28 {
+    return Raw { kind: Kind::LParen, end: start + 1, msg: "" };
+  }
+  if c == 0x29 {
+    return Raw { kind: Kind::RParen, end: start + 1, msg: "" };
+  }
+  if c == 0x7B {
+    return Raw { kind: Kind::LBrace, end: start + 1, msg: "" };
+  }
+  if c == 0x7D {
+    return Raw { kind: Kind::RBrace, end: start + 1, msg: "" };
+  }
+  if c == 0x5B {
+    return Raw { kind: Kind::LBracket, end: start + 1, msg: "" };
+  }
+  if c == 0x5D {
+    return Raw { kind: Kind::RBracket, end: start + 1, msg: "" };
+  }
+  // Not an operator after all: signal the caller with a zero-width raw,
+  // which nextToken turns into the 1-byte Error token.
+  Raw { kind: Kind::Error, end: start, msg: "" }
+}
+
+// The JSON name of a kind: the enum names verbatim, which are the
+// strings the output stream carries.
+pub fn kindName(k: Kind) -> string {
+  match k {
+    Kind::Ident => "Ident",
+    Kind::Fn => "Fn",
+    Kind::Let => "Let",
+    Kind::Mut => "Mut",
+    Kind::Struct => "Struct",
+    Kind::Enum => "Enum",
+    Kind::Match => "Match",
+    Kind::If => "If",
+    Kind::Else => "Else",
+    Kind::While => "While",
+    Kind::Return => "Return",
+    Kind::Break => "Break",
+    Kind::Continue => "Continue",
+    Kind::True => "True",
+    Kind::False => "False",
+    Kind::Pub => "Pub",
+    Kind::Import => "Import",
+    Kind::Trait => "Trait",
+    Kind::Impl => "Impl",
+    Kind::For => "For",
+    Kind::As => "As",
+    Kind::IntLit => "IntLit",
+    Kind::FloatLit => "FloatLit",
+    Kind::StringLit => "StringLit",
+    Kind::CharLit => "CharLit",
+    Kind::LineComment => "LineComment",
+    Kind::BlockComment => "BlockComment",
+    Kind::Plus => "Plus",
+    Kind::PlusEq => "PlusEq",
+    Kind::Minus => "Minus",
+    Kind::MinusEq => "MinusEq",
+    Kind::Star => "Star",
+    Kind::StarEq => "StarEq",
+    Kind::Slash => "Slash",
+    Kind::SlashEq => "SlashEq",
+    Kind::Percent => "Percent",
+    Kind::PercentEq => "PercentEq",
+    Kind::EqEq => "EqEq",
+    Kind::Eq => "Eq",
+    Kind::FatArrow => "FatArrow",
+    Kind::Bang => "Bang",
+    Kind::BangEq => "BangEq",
+    Kind::Lt => "Lt",
+    Kind::LtEq => "LtEq",
+    Kind::Gt => "Gt",
+    Kind::GtEq => "GtEq",
+    Kind::Shl => "Shl",
+    Kind::ShlEq => "ShlEq",
+    Kind::Shr => "Shr",
+    Kind::ShrEq => "ShrEq",
+    Kind::Amp => "Amp",
+    Kind::AmpEq => "AmpEq",
+    Kind::AmpAmp => "AmpAmp",
+    Kind::Pipe => "Pipe",
+    Kind::PipeEq => "PipeEq",
+    Kind::PipePipe => "PipePipe",
+    Kind::Caret => "Caret",
+    Kind::CaretEq => "CaretEq",
+    Kind::Arrow => "Arrow",
+    Kind::ColonColon => "ColonColon",
+    Kind::Dot => "Dot",
+    Kind::DotDot => "DotDot",
+    Kind::DotDotEq => "DotDotEq",
+    Kind::Comma => "Comma",
+    Kind::Colon => "Colon",
+    Kind::Semi => "Semi",
+    Kind::LParen => "LParen",
+    Kind::RParen => "RParen",
+    Kind::LBrace => "LBrace",
+    Kind::RBrace => "RBrace",
+    Kind::LBracket => "LBracket",
+    Kind::RBracket => "RBracket",
+    Kind::Question => "Question",
+    Kind::Error => "Error",
+    Kind::Eof => "Eof",
+  }
+}
+
+// ------------------------------------------------------- input as text --
+
+// ------------------------------------------------------------- printing --
+
+// The lexeme of a token as a plain string, rebuilt from the line
+// strings. A testing/consumer convenience: fixtures assert on it, and
+// its cost is linear in the lexeme length (fine for the short lexemes
+// fixtures carry; the streaming printer never builds strings).
+pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
+  let mut out = "";
+  let mut line = tok.line - 1;
+  if line >= t.lines.len() {
+    return out;
+  }
+  let mut a = tok.start;
+  let end = tok.end;
+  while a < end && line < t.lines.len() {
+    let ls = t.lineStarts[line];
+    let le = ls + t.lineBytes[line];
+    let b = if end < le {
+      end
+    } else {
+      le
+    };
+    let chars = t.lineChars[line];
+    let mut ci = 0;
+    let mut off = ls;
+    while ci < chars.len() {
+      let c = chars[ci];
+      let w = text::utf8Width(c as i32);
+      if off + w > a && off < b {
+        out = out + "${c}";
+      }
+      ci += 1;
+      off += w;
+    }
+    if b < end {
+      out = out + "\n";
+      a = le + 1;
+      line += 1;
+    } else {
+      a = b;
+    }
+  }
+  out
+}
+
+// Print one token's JSON object with std/json: the lexeme's bytes are
+// sliced from the source image, the four members go in sorted key order
+// (col, kind, lexeme, line — the canonical order the serializer writes),
+// and json::serialize applies the escape law, line breaks inside a lexeme
+// included (the two-character \n escape is what JSON requires of them).
+fn printToken(t: srcin::SrcText, tok: Tok) {
+  let lex = Bytes.new();
+  let mut i = tok.start;
+  while i < tok.end {
+    lex.push(t.src[i]);
+    i += 1;
+  }
+  let members: Array[json::Member] = Array.new();
+  members.push(json::Member { key: "col".intoBytes(), val: json::Json::Int(tok.col as i64) });
+  members.push(
+    json::Member { key: "kind".intoBytes(), val: json::Json::Str(kindName(tok.kind).intoBytes()) },
+  );
+  members.push(json::Member { key: "lexeme".intoBytes(), val: json::Json::Str(lex) });
+  members.push(json::Member { key: "line".intoBytes(), val: json::Json::Int(tok.line as i64) });
+  // The serializer's bytes are valid UTF-8, so from_bytes cannot fail.
+  match string::from_bytes(json::serialize(json::Json::Obj(members))) {
+    Option::Some(line) => {
+      print(line);
+      print("\n");
+    },
+    Option::None => {},
+  }
+}
+
+// -------------------------------------------------------------- driving --
+
+// Tokenize the whole input, printing one JSON line per token. Returns
+// the number of diagnostics (tokens still scan; see the recovery law in
+// the header). Diagnostics also go to stderr, capped at diagLimit().
+pub fn lexAll(t: srcin::SrcText) -> i32 {
+  let mut c = Cursor { pos: 0, line: 1, lineStart: 0 };
+  // A UTF-8 BOM at the very start is an encoding mark, not source:
+  // skip it like the compiler's lexer does. Through readLine the mark
+  // arrives as the one scalar U+FEFF; the run of three U+FFFD — the
+  // pre-fix decoder's spelling of it — is a mark too under
+  // bytesio::bomSkip. Either way the bytes count toward line 1's
+  // columns.
+  let bom = bytesio::bomSkip(t.src);
+  if bom > 0 {
+    c = advance(t.src, c, bom);
+  }
+  let mut errs = 0;
+  let mut reported = 0;
+  while true {
+    let s = nextToken(t.src, c);
+    printToken(t, s.tok);
+    if s.msg != "" {
+      errs += 1;
+      if reported < diagLimit() {
+        eprintln("rholex: ${s.tok.line}:${s.tok.col}: ${s.msg}");
+        reported += 1;
+        if reported == diagLimit() {
+          eprintln("rholex: too many diagnostics; stopped reporting");
+        }
+      }
+    }
+    c = s.cur;
+    match s.tok.kind {
+      Kind::Eof => {
+        break;
+      },
+      _ => {},
+    }
+  }
+  errs
+}

@@ -1,13 +1,14 @@
 /**
- * Integration and property tests for `demo/rholex` — a tokenizer for the
+ * Integration and property tests for `demo/tools/rholex` — a tokenizer for the
  * rho language, written in rho.
  *
  * Covers, in order:
- * 1. `demo/rholex/main.rho` and `demo/rholex/rholex.test.rho` compile as
+ * 1. `demo/tools/rholex/main.rho` and `demo/tools/rholex/rholex.test.rho` compile as
  *    multi-file projects, honor their `// expect:` / `// expect-print:`
  *    headers and leave no heap objects behind.
  * 2. Formatter-clean sources (same law as `tools/demo.test.mjs`).
- * 3. THE CORPUS LAW: every `.rho` file in the repo (examples and demo,
+ * 3. THE CORPUS LAW: every `.rho` file in the repo (examples and demo —
+ *    tools, std drivers, interop and the desktop demo's own programs,
  *    fixtures included) tokenizes with zero diagnostics. For every token
  *    stream, in order:
  *      - each line is valid JSON with the exact four-key schema;
@@ -47,7 +48,7 @@ import {
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
-const mainPath = join(demoDir, "rholex", "main.rho");
+const mainPath = join(demoDir, "tools", "rholex", "main.rho");
 
 function diskResolver() {
   return (path, importingFile) => {
@@ -161,10 +162,10 @@ describe("rholex programs", () => {
 
   for (const file of ["main.rho", "rholex.test.rho"]) {
     it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "rholex", file), "utf8");
+      const source = readFileSync(join(demoDir, "tools", "rholex", file), "utf8");
       const header = readHeader(source);
       const project = compileProject(source, {
-        path: join(demoDir, "rholex", file),
+        path: join(demoDir, "tools", "rholex", file),
         resolve: diskResolver(),
       });
       assert.equal(project.result.ok, true);
@@ -187,14 +188,14 @@ describe("rholex programs", () => {
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
     // json.rho moved to std/json.rho; the std suite formatter-checks it.
     for (const file of [
-      "main.rho",
-      "json.test.rho",
-      "bench-json.rho",
-      "bench-build.rho",
-      join("rholex", "main.rho"),
-      join("rholex", "rholex.rho"),
-      join("rholex", "rholex.test.rho"),
-      join("shared", "srcin.rho"),
+      join("tools", "json", "main.rho"),
+      join("tools", "json", "json.test.rho"),
+      join("tools", "json", "bench-json.rho"),
+      join("tools", "json", "bench-build.rho"),
+      join("tools", "rholex", "main.rho"),
+      join("tools", "rholex", "rholex.rho"),
+      join("tools", "rholex", "rholex.test.rho"),
+      join("tools", "shared", "srcin.rho"),
     ]) {
       const source = readFileSync(join(demoDir, file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
@@ -209,7 +210,7 @@ describe("rholex programs", () => {
     const sample = readFileSync(join(rootDir, "examples", "01-fibonacci.rho"));
     const run = spawnSync(
       "node",
-      [cliPath, "run", join("demo", "rholex", "main.rho"), "--wasmtime"],
+      [cliPath, "run", join("demo", "tools", "rholex", "main.rho"), "--wasmtime"],
       { input: sample, encoding: "utf8", maxBuffer: 1 << 28 },
     );
     assert.equal(run.status, 0, `wasmtime run failed: ${run.stderr}`);
@@ -458,7 +459,7 @@ describe("rholex measurements (reported, not asserted hard)", () => {
 
     const t0 = performance.now();
     const wasm = await compileTool();
-    report.push(`compile demo/rholex/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
+    report.push(`compile demo/tools/rholex/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
     report.push(`wasm size: ${wasm.length.toLocaleString("en-US")} bytes`);
 
     // A synthetic ~2 MB source with every token shape, blank lines
@@ -504,7 +505,7 @@ describe("rholex measurements (reported, not asserted hard)", () => {
         const t = performance.now();
         const proc = spawnSync(
           "node",
-          [cliPath, "run", join("demo", "rholex", "main.rho"), "--wasmtime"],
+          [cliPath, "run", join("demo", "tools", "rholex", "main.rho"), "--wasmtime"],
           { input: big, encoding: "utf8", maxBuffer: 1 << 28 },
         );
         walls.push(performance.now() - t);

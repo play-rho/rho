@@ -1,0 +1,96 @@
+# The rho desktop demo (Electron)
+
+A minimal but real Electron app that embeds the rho compiler and RUNS rho
+programs natively on the desktop — no HTTP server, no Node APIs in the
+renderer, the same browser-safe compiler bundle the website ships
+(`@play-rho/compiler`, free of `fs`/`path`/`child_process`).
+
+![the demo window](screenshot.png)
+
+## What the window does
+
+- **Left**: a plain monospace textarea (no editor framework) holding one of
+  the four built-in demo programs; every keystroke type-checks the program
+  against the real std units shipped beside the app, with diagnostics listed
+  above the output panes.
+- **Right**: Run and Stop buttons, a status line, and the output panes.
+  The program compiles in the renderer and executes in a module Worker;
+  stdout and stderr STREAM into their panes per `fd_write` chunk as the
+  program writes (the website collects one string at the end — the desktop
+  can afford live). Stop terminates the Worker at the 5 s limit, the same
+  law the site's runner applies: a wasm call cannot be interrupted, only the
+  thread carrying it killed.
+- **Picture**: a program whose stdout starts with a PPM (P6) or PGM (P5)
+  header renders as a canvas picture beside the panes — the same media
+  detection law the playground applies (byte-per-character reconstruction
+  included), so `picture-ppm.rho`'s stdout becomes a raster.
+
+The four built-ins, each a verbatim copy of the repo's showcased example with
+its pins intact:
+
+| Demo | What it exercises | Pinned result |
+| --- | --- | --- |
+| `fibonacci` | recursion, `if` as an expression | `main() -> 55` |
+| `word frequency` | traits, `Map`, sorted ranking | `#1 the × 4`, `#2 fox × 2`, `#3 jumps × 1` |
+| `simd lanes` | four f32 lanes in one v128, std/simd | `main() -> 90` (disabled with a note when the engine lacks v128) |
+| `picture ppm` | binary stdout as Latin-1 chars, std/image | `main() -> 203`, an 8×8 PPM rendered to the pane |
+
+## Run it
+
+From a checkout of the repository, with the workspace built once (`pnpm build`
+at the repo root — the demo bundles the compiler from its built output):
+
+```sh
+cd demo/electron
+pnpm install         # standalone: see pnpm-workspace.yaml for why
+pnpm build           # esbuild: vendor/compiler.js + renderer bundles
+npx electron .       # the window, interactive
+```
+
+The pinned headless proof — compiles and runs every built-in through the same
+path the Run button uses, asserts each demo's `// expect:` value and every
+`// expect-print:` line, checks 0 leaked objects, screenshots the window, and
+exits 0 only when everything pinned:
+
+```sh
+npx electron . --smoke
+```
+
+## How it is put together
+
+```
+src/main.mjs            Electron main: the rho-demo:// protocol (a privileged
+                        standard scheme served straight from this directory —
+                        no server), one window, the --smoke driver
+src/compiler-entry.ts   the compiler surface the demo uses; esbuild bundles it
+                        to vendor/compiler.js (types hand-declared in
+                        vendor/compiler.d.ts against the compiler's own)
+renderer/app.ts         the window: demo picker, editor, panes, picture
+                        detection (pg-media.ts's image law ported), the
+                        smoke harness
+renderer/run-worker.ts  the run Worker: instantiateRho + live fd_write
+                        streaming + the checked-trap decoder the playground
+                        core carries
+renderer/index.html, renderer/app.css     the shell the bundles load into
+demos/*.rho             the built-in programs (verbatim examples/, pins intact)
+std/*.rho               the import closure of the demos (image, simd and the
+                        five units they pull in), served under the same origin
+```
+
+The renderer and the worker share ONE compiler file (`vendor/compiler.js`,
+imported by both), mirroring how the site's pages share `assets/compiler.js`.
+The page runs under `rho-demo://app/...`, a custom standard scheme with
+`supportFetchAPI` — the same-origin trick that lets a module Worker import
+the bundle (which `file://` forbids) without any HTTP server. The CSP allows
+only same-origin content plus `'wasm-unsafe-eval'`.
+
+## Dependencies
+
+`electron` and `esbuild` as devDependencies — nothing else. The package is
+deliberately NOT a member of the repository's pnpm workspace (its
+`pnpm-workspace.yaml` stops pnpm from walking up to the repo root), so the
+~120 MB Electron download never lands in the toolchain's graph, and the
+workspace build/test gates are untouched by this directory.
+
+The workspace compiler is bundled from `packages/compiler/dist` — built once
+by `pnpm build` at the repo root, the same prerequisite every tool here has.

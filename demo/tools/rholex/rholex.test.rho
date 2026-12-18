@@ -1,0 +1,182 @@
+// title: rholex fixtures — kinds, spans, literals, recovery, JSON shape
+// expect: 0
+// expect-print: Let@1:1[let]
+// expect-print: Mut@1:5[mut]
+// expect-print: Ident@1:9[n]
+// expect-print: Eq@1:11[=]
+// expect-print: IntLit@1:13[0xFFbyte]
+// expect-print: Semi@1:21[;]
+// expect-print: Eof@2:1[]
+// expect-print: IntLit@1:1[1_000]
+// expect-print: IntLit@1:7[0xABCdef]
+// expect-print: IntLit@1:16[0b10_11byte]
+// expect-print: FloatLit@1:28[1.5e3]
+// expect-print: Eof@2:1[]
+// expect-print: FloatLit@1:1[2.0f32]
+// expect-print: FloatLit@1:8[0xFFf32]
+// expect-print: IntLit@1:16[9_223_372_036_854_775_807i64]
+// expect-print: Eof@2:1[]
+// expect-print: Let@1:1[let]
+// expect-print: Ident@1:5[s]
+// expect-print: Eq@1:7[=]
+// expect-print: StringLit@1:9[\"a${ \"b{x\" }z\\n\"]
+// expect-print: Semi@1:25[;]
+// expect-print: Eof@2:1[]
+// expect-print: LineComment@1:1[// hi]
+// expect-print: BlockComment@2:1[/* start\nmid */]
+// expect-print: Fn@3:8[fn]
+// expect-print: Ident@3:11[f]
+// expect-print: LParen@3:12[(]
+// expect-print: RParen@3:13[)]
+// expect-print: LBrace@3:15[{]
+// expect-print: Eof@4:1[]
+// expect-print: Let@1:1[let]
+// expect-print: Ident@1:5[s]
+// expect-print: Eq@1:7[=]
+// expect-print: StringLit@1:9[\"abc]
+// expect-print: err: unterminated string literal
+// expect-print: Eof@2:1[]
+// expect-print: IntLit@1:1[1x]
+// expect-print: err: unknown numeric literal suffix 'x'
+// expect-print: Eof@2:1[]
+// expect-print: Error@1:1[#]
+// expect-print: err: unexpected character '#'
+// expect-print: Eof@2:1[]
+// expect-print: Let@1:1[let]
+// expect-print: Ident@1:5[c]
+// expect-print: Eq@1:7[=]
+// expect-print: CharLit@1:9['']
+// expect-print: err: empty character literal
+// expect-print: Semi@1:11[;]
+// expect-print: Eof@2:1[]
+// expect-print: escape round-trip: true
+// expect-print: jsonl: {"col":1,"kind":"Ident","lexeme":"n","line":1}
+// expect-print: jsonl reparses and round-trips: true
+//
+// Fixture suite for the rho-in-rho tokenizer. `rho test demo/tools` and
+// `pnpm test` (through tools/rholex.test.mjs) run it. Each section
+// prints deterministic lines asserted by the // expect-print: header;
+// the JSONL section proves the tool's output format parses back through
+// the real JSON library and round-trips byte-exactly.
+
+import "rholex.rho";
+import "../../../std/json.rho";
+import "../shared/srcin.rho";
+import "../../../std/text.rho";
+
+// The JSON-escaped body of `s` (no quotes), per the std serializer's own
+// law: serialize a one-string document and cut the two quote characters
+// off. The quotes are cut by character position (substring counts
+// characters, not bytes), so an escaped body holding a multi-byte
+// character keeps its closing quote out. The fixture reads the escape
+// back through string::from_bytes, which cannot fail on the
+// serializer's output.
+fn jsonEscapeStr(s: string) -> string {
+  match string::from_bytes(json::serialize(json::Json::Str(s.intoBytes()))) {
+    Option::Some(full) => text::substring(full, 1, full.chars().len() - 1),
+    Option::None => "",
+  }
+}
+
+// One compact token line for the fixture output: KIND@line:col[lexeme]
+// with the lexeme escaped so multi-line lexemes stay on one line and
+// empty lexemes stay visible; a token's diagnostic, when it has one,
+// follows on its own line.
+fn showStep(t: srcin::SrcText, s: rholex::Step) {
+  let text = rholex::lexemeStr(t, s.tok);
+  println("${rholex::kindName(s.tok.kind)}@${s.tok.line}:${s.tok.col}[${jsonEscapeStr(text)}]");
+  if s.msg != "" {
+    println("err: ${s.msg}");
+  }
+}
+
+// Walk a source, printing every token up to Eof.
+fn dumpAll(lines: Array[string]) {
+  let t = srcin::buildSrc(lines);
+  let mut c = rholex::Cursor { pos: 0, line: 1, lineStart: 0 };
+  while true {
+    let s = rholex::nextToken(t.src, c);
+    showStep(t, s);
+    c = s.cur;
+    match s.tok.kind {
+      rholex::Kind::Eof => {
+        break;
+      }
+      _ => {},
+    }
+  }
+}
+
+fn main() -> i32 {
+  // A. Keywords, identifiers, spans, byte columns.
+  dumpAll(oneLine("let mut n = 0xFFbyte;"));
+
+  // B. Numeric literal shapes: decimal with separators, hex, binary
+  // with a suffix, float with exponent, suffixed floats, hex cut at a
+  // suffix boundary, and an i64 at the top of its range.
+  dumpAll(oneLine("1_000 0xABCdef 0b10_11byte 1.5e3"));
+  dumpAll(oneLine("2.0f32 0xFFf32 9_223_372_036_854_775_807i64"));
+
+  // C. Strings and characters: an interpolation carrying a nested
+  // string with braces, an escape, and a char literal. (`\$` keeps the
+  // outer rho literal from interpolating; the source text the fixture
+  // builds really does contain `${`.)
+  dumpAll(oneLine("let s = \"a\${ \"b{x\" }z\\n\";"));
+
+  // D. Comments: a line comment, and a block comment spanning two
+  // lines — the token after it must land on the right line and column.
+  dumpAll(threeLines("// hi", "/* start", "mid */ fn f() {"));
+
+  // E. Recovery: an unterminated string, an unknown suffix, an unknown
+  // byte, and an empty character literal. Each reports one diagnostic
+  // and the scan continues.
+  dumpAll(oneLine("let s = \"abc"));
+  dumpAll(oneLine("1x"));
+  dumpAll(oneLine("#"));
+  dumpAll(oneLine("let c = '';"));
+
+  // F. The escaper against the real JSON library: escaping is valid
+  // JSON and parses back to the original string.
+  let nasty = "quote:\" back:\\ newline:\n tab:\t ctrl:\x01 unicode:\xE9";
+  let esc = jsonEscapeStr(nasty);
+  let r = json::parse(("\"" + esc + "\"").intoBytes());
+  let mut escOk = false;
+  match r {
+    Result::Ok(v) => {
+      let want: json::Json = json::Json::Str(nasty.intoBytes());
+      escOk = json::equal(v, want);
+    }
+    Result::Err(_) => {},
+  }
+  println("escape round-trip: ${escOk}");
+
+  // G. The JSONL shape: exactly the line the tool prints for the
+  // one-token source `n`, reparsed by json::parse and re-serialized
+  // byte-exactly (keys come out in the canonical sorted order the
+  // printer writes).
+  let t = srcin::buildSrc(oneLine("n"));
+  let c = rholex::Cursor { pos: 0, line: 1, lineStart: 0 };
+  let s = rholex::nextToken(t.src, c);
+  let text = rholex::lexemeStr(t, s.tok);
+  let l1 = "{\"col\":${s.tok.col},\"kind\":\"${rholex::kindName(s.tok.kind)}\",\"lexeme\":\"${jsonEscapeStr(text)}\",\"line\":${s.tok.line}}";
+  let rt = json::parse(l1.intoBytes());
+  let mut rtOk = false;
+  match rt {
+    Result::Ok(v) => {
+      let back = json::serialize(v);
+      rtOk = json::bytesEqual(back, l1.intoBytes());
+    }
+    Result::Err(_) => {},
+  }
+  println("jsonl: ${l1}");
+  println("jsonl reparses and round-trips: ${rtOk}");
+  0
+}
+
+fn oneLine(s: string) -> Array[string] {
+  [s]
+}
+
+fn threeLines(a: string, b: string, c: string) -> Array[string] {
+  [a, b, c]
+}

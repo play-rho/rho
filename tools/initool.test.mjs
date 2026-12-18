@@ -1,5 +1,5 @@
 /**
- * Integration and property tests for `demo/initool` — an INI parser and
+ * Integration and property tests for `demo/tools/initool` — an INI parser and
  * normalized-INI writer written in rho.
  *
  * Covers, in order:
@@ -69,7 +69,7 @@ function readHeader(source) {
 }
 
 async function compileMain() {
-  const mainPath = join(demoDir, "initool", "main.rho");
+  const mainPath = join(demoDir, "tools", "initool", "main.rho");
   const project = compileProject(readFileSync(mainPath, "utf8"), {
     path: mainPath,
     resolve: diskResolver(),
@@ -85,7 +85,7 @@ async function compileMain() {
 }
 
 async function compileWriter() {
-  const wPath = join(demoDir, "initool", "wmain.rho");
+  const wPath = join(demoDir, "tools", "initool", "wmain.rho");
   const project = compileProject(readFileSync(wPath, "utf8"), {
     path: wPath,
     resolve: diskResolver(),
@@ -355,10 +355,10 @@ function generateCase(random) {
 describe("initool programs", () => {
   for (const file of ["main.rho", "wmain.rho", "initool.test.rho"]) {
     it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "initool", file), "utf8");
+      const source = readFileSync(join(demoDir, "tools", "initool", file), "utf8");
       const header = readHeader(source);
       const project = compileProject(source, {
-        path: join(demoDir, "initool", file),
+        path: join(demoDir, "tools", "initool", file),
         resolve: diskResolver(),
       });
       assert.equal(project.result.ok, true);
@@ -380,7 +380,7 @@ describe("initool programs", () => {
   it("initool sources are formatter-clean", () => {
     // ini.rho moved to std/ini.rho; the std suite formatter-checks it.
     for (const file of ["main.rho", "wmain.rho", "initool.test.rho"]) {
-      const source = readFileSync(join(demoDir, "initool", file), "utf8");
+      const source = readFileSync(join(demoDir, "tools", "initool", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }
   });
@@ -394,7 +394,7 @@ describe("initool programs", () => {
     for (const prog of ["main.rho", "wmain.rho"]) {
       const run = spawnSync(
         "node",
-        [cliPath, "run", join("demo", "initool", prog), "--wasmtime"],
+        [cliPath, "run", join("demo", "tools", "initool", prog), "--wasmtime"],
         { input: sample, encoding: "utf8" },
       );
       assert.equal(run.status, 0, `wasmtime run failed for ${prog}: ${run.stderr}`);
@@ -504,7 +504,7 @@ describe("initool measurements (reported, not asserted hard)", () => {
     const t0 = performance.now();
     const wasm = await compileMain();
     const writer = await compileWriter();
-    report.push(`compile demo/initool/{main,wmain}.rho: ${(performance.now() - t0).toFixed(1)} ms`);
+    report.push(`compile demo/tools/initool/{main,wmain}.rho: ${(performance.now() - t0).toFixed(1)} ms`);
     report.push(`wasm sizes: ${wasm.length.toLocaleString("en-US")} / ${writer.length.toLocaleString("en-US")} bytes`);
 
     const random = makeRandom(13579);
@@ -556,7 +556,7 @@ describe("initool measurements (reported, not asserted hard)", () => {
         const t = performance.now();
         const proc = spawnSync(
           "node",
-          [cliPath, "run", join("demo", "initool", "main.rho"), "--wasmtime"],
+          [cliPath, "run", join("demo", "tools", "initool", "main.rho"), "--wasmtime"],
           { input: big, encoding: "utf8", maxBuffer: 1 << 28 },
         );
         walls.push(performance.now() - t);

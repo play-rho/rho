@@ -1,0 +1,1154 @@
+// text — string helpers, written in rho on top of the language's built-in
+// string access (`len`, `chars`, `charAt`, `charsCount`).
+//
+// Units of measurement: every index this module takes or returns is a
+// CHARACTER index (the positions `chars()` yields), not a byte offset —
+// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
+// passes through every function untouched, because the work happens on
+// Unicode scalar values: a well-formed string comes back well-formed, and a
+// byte that was already ill-formed UTF-8 reaches this code as the language's
+// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
+//
+// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
+// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
+// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
+// never trimmed.
+//
+// Case rule (toUpper / toLower): ASCII takes the fast path, and the
+// LATIN-1 Supplement's accented letters take the one-delta path —
+// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
+// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
+// gain 32 going back; both moves stay inside the byte range, so the
+// byte-cast can name them and the mapping costs no table. Every other
+// character passes through untouched: the rest of Unicode's simple case
+// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
+// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
+// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
+// sigma) are out of scope everywhere.
+//
+// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
+// point by code point, shorter-prefix first. For well-formed UTF-8 that is
+// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
+// preserves code-point order in the byte sequence, so `compare` is the
+// byte order of the encoded text. (It is NOT always JavaScript's `<`,
+// which compares UTF-16 code units: an astral character such as U+1F600
+// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
+// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
+// byte, see above), so the comparison is over the decoded scalars.
+//
+// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
+// characters come back in last-to-first order and the result is again
+// well-formed text (a byte-level reversal would shred every multibyte
+// character). Grapheme clusters are out of scope: a combining sequence
+// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
+// attached to the following character, same as code-point reversal
+// everywhere else (JS `[...s].reverse().join("")`).
+//
+// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
+// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
+// continuation masks (80..BF everywhere), and the special second-byte
+// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
+// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
+// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
+// end of the buffer are rejected. The empty buffer is valid.
+//
+// Encoding rule (utf8Push): the encoder half of the same grammar — one
+// code point onto a `Bytes`, 1..4 bytes by the width table above, the
+// width returned so a caller walking byte offsets per character counts
+// as it appends. The bytes are exactly the ones `.chars()` carries for
+// the same code point. `utf8Width` is the same table as a pure query:
+// the width utf8Push answers is utf8Width's answer for the same code
+// point, and the drivers pin the two side by side so they cannot drift.
+//
+// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
+// isAsciiWhitespace): the character tests the token grammars share
+// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
+// takes a `char` — the character shape is the point, and a caller
+// holding a string's characters hands them over cast-free (`cs[i]`).
+// The one i32 spelling the module keeps is a caller's own: a BYTE-level
+// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
+// -1) converts at the interpretation point with `c as byte as char` —
+// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
+// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
+// so every documented answer survives the conversion. `std/hex::digitVal`
+// is the deliberately-kept i32 spelling: it is not a predicate but a
+// DECIMAL-VALUE table lookup (a character code in, a number out), the
+// shape bytes flow through naturally. The whitespace law is the FOUR
+// layout characters — space, \t, \n, \r — the set RFC 8259 and the
+// language's own lexer skip between tokens; it is deliberately NOT the
+// trim family's six-character rule above (\v and \f are ordinary bytes
+// to those grammars).
+//
+// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
+// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
+// socket, a file chunk, a serial line), shaped like random.rho's state
+// threading — the feed is an ordinary value, every push takes it in and
+// returns the advanced feed alongside its result. The push law: bytes are
+// consumed in order; every COMPLETE code point is appended to the push's
+// `cps` output; the first byte sequence that violates RFC 3629 stops the
+// push with `err = Option::Some(...)` (mirroring `Result::Err`, an errored
+// push carries NO code points — the error is the whole story), positioned at the
+// FIRST byte of the offending sequence. The offending byte itself counts as
+// consumed (the feed's offset moves past it and the interrupted sequence is
+// abandoned), so a caller that wants to resynchronize keeps feeding from the
+// next byte; bytes of the SAME push after the violation are not fed.
+// Reaching the end of the stream with bytes still pending is the one error
+// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
+// first byte); finish on a clean feed succeeds and never changes state.
+// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
+// sequence and decodes to U+FEFF wherever it appears — first or middle —
+// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
+// decoder cannot know whether a leading BOM is a mark or content, and this
+// module refuses to guess (the one offset-dependent rule a strip-at-start
+// law would add is not worth it; callers that want the mark gone can drop a
+// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
+// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
+// "bare continuation" (80..BF where a sequence could start), "overlong
+// encoding" (an E0/F0 second byte under its special bound), "surrogate
+// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
+// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
+// byte that cannot continue it, or pending bytes at end of stream). `pos`
+// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
+// offending sequence's first byte.
+//
+// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
+// program already has — `as char` is defined only from `byte` (Latin-1),
+// so no pure-rho code can synthesize a character above U+00FF, and a
+// decoder cannot hand back multibyte text as a `string`. The push therefore
+// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
+// whose text stays Latin-1 builds the string with `"${cp as byte as
+// char}"` — the exact law `toUpper` and friends use in reverse.
+//
+// Deterministic behavior (stated once, holds for every function):
+// - No function ever traps. Empty inputs, empty separators and out-of-range
+//   indices each have a documented result below.
+// - Every function returns a NEW string; strings are immutable in rho.
+// version: 1.5.0
+
+// The six ASCII whitespace characters, as a character test.
+fn isAsciiWs(c: char) -> bool {
+  let v = c as i32;
+  v == 0x20 || v >= 0x09 && v <= 0x0D
+}
+
+// Is `c` an ASCII digit, '0'..'9'? The test every token grammar shares:
+// number literals in std/json and in the rho lexer itself. Every other
+// character — the ones either side of the range (`/`, `:`), non-ASCII,
+// and a byte scanner's EOF converted through `as byte as char` (U+00FF) —
+// answers false.
+/// Is `c` an ASCII digit, '0'..'9'? The test every token grammar
+/// shares; every other character answers false.
+pub fn isAsciiDigit(c: char) -> bool {
+  c >= '0' && c <= '9'
+}
+
+// Is `c` an ASCII letter, 'A'..'Z' or 'a'..'z'? The command-name and
+// identifier-alphabet test: a recursive-descent parser's letter run
+// (showcase/mathpaper's command dispatch) is the shape the row came
+// from. Every other character — digits included, an identifier law that
+// wants letters-only start sets spells the underscore separately —
+// answers false.
+/// Is `c` an ASCII letter, 'A'..'Z' or 'a'..'z'? The command-name and
+/// identifier-alphabet test; every other character answers false.
+pub fn isAsciiAlpha(c: char) -> bool {
+  c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// Is `c` an ASCII hex digit — '0'..'9', 'A'..'F' or 'a'..'f', either
+// case? The escape-sequence test std/json's \\uXXXX reader and the
+// language's \\x... literals share. The gap characters ('@', 'G', '`',
+// 'g') answer false; the value of an accepted digit is
+// std/hex::digitVal's business (which keeps its i32 code spelling — a
+// value lookup, not a predicate).
+/// Is `c` an ASCII hex digit — 0-9, A-F or a-f, either case? The
+/// escape-sequence test std/json's \uXXXX reader and \x literals share;
+/// the accepted digit's VALUE is std/hex::digitVal's business.
+pub fn isAsciiHex(c: char) -> bool {
+  isAsciiDigit(c) || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f'
+}
+
+// Is `c` one of the FOUR layout whitespace characters — space (0x20),
+// \t (0x09), \n (0x0A), \r (0x0D)? This is the set token grammars skip
+// BETWEEN tokens: RFC 8259's JSON whitespace and the rho language's own
+// lexer (packages/compiler lexer.ts, mirrored by demo/tools/rholex). It is NOT
+// the trim family's whitespace: trim strips six characters (this rule's
+// four plus \v and \f), because \v and \f are ordinary — invalid — bytes
+// inside a JSON document and ordinary characters to the lexer. The two
+// laws coexist on purpose; do not unify them.
+/// Is `c` one of the FOUR layout whitespace characters — space, \t, \n,
+/// \r? The set token grammars skip between tokens (RFC 8259, the rho
+/// lexer). NOT the trim family's set: trim also strips \v and \f.
+pub fn isAsciiWhitespace(c: char) -> bool {
+  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+// Does the char array `hay` contain the char array `pat` starting exactly at
+// index `at`? The caller supplies `pat`'s length; a pattern extending past
+// the haystack never matches. Pure array comparison, no decoding per call:
+// each function below takes ONE `chars()` snapshot per input string.
+fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
+  if at + pn > hay.len() {
+    return false;
+  }
+  let mut j = 0;
+  while j < pn {
+    if hay[at + j] != pat[j] {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+/// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
+/// as a NEW string. Both bounds are clamped into 0..charsCount(s); a start
+/// at or past the end yields the empty string.
+pub fn substring(s: string, start: i32, end: i32) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let lo = if start < 0 {
+    0
+  } else {
+    start
+  };
+  let hi = if end > n {
+    n
+  } else {
+    end
+  };
+  let mut out = "";
+  let mut i = if lo > n {
+    n
+  } else {
+    lo
+  };
+  while i < hi {
+    out += "${cs[i]}";
+    i += 1;
+  }
+  out
+}
+
+// Split `s` on every occurrence of `sep`. The pieces between separators are
+// returned in order, INCLUDING empty pieces: "a,,b".split(",") is
+// ["a", "", "b"], a trailing separator yields a trailing empty piece, and
+// splitting the empty string yields one piece: the empty string. An EMPTY
+// separator returns a one-piece array holding `s` unchanged (this module
+// refuses to guess a per-character split for the caller). Never traps.
+/// Split `s` on every occurrence of `sep`, empty pieces included:
+/// "a,,b" gives ["a", "", "b"]. An EMPTY separator yields [s] — this
+/// module refuses to guess a per-character split. Never traps.
+pub fn split(s: string, sep: string) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let cs = s.chars();
+  let cp = sep.chars();
+  let pn = cp.len();
+  if pn == 0 {
+    out.push(s);
+    return out;
+  }
+  let mut piece = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    if matchesAt(cs, i, cp, pn) {
+      out.push(piece);
+      piece = "";
+      i += pn;
+    } else {
+      piece += "${cs[i]}";
+      i += 1;
+    }
+  }
+  out.push(piece);
+  out
+}
+
+/// Concatenate `parts`, inserting `sep` between consecutive elements. The
+/// separator is never inserted for fewer than two parts, so joining an empty
+/// array gives "" and joining a one-element array gives that element back.
+pub fn join(parts: Array[string], sep: string) -> string {
+  let mut out = "";
+  let n = parts.len();
+  let mut i = 0;
+  while i < n {
+    if i > 0 {
+      out += sep;
+    }
+    out += parts[i];
+    i += 1;
+  }
+  out
+}
+
+/// `s` without its leading ASCII whitespace characters (see the module's
+/// whitespace rule).
+pub fn trimStart(s: string) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n && isAsciiWs(cs[i]) {
+    i += 1;
+  }
+  substring(s, i, n)
+}
+
+/// `s` without its trailing ASCII whitespace characters.
+pub fn trimEnd(s: string) -> string {
+  let cs = s.chars();
+  let mut end = cs.len();
+  while end > 0 && isAsciiWs(cs[end - 1]) {
+    end -= 1;
+  }
+  substring(s, 0, end)
+}
+
+/// `s` with leading and trailing ASCII whitespace removed.
+pub fn trim(s: string) -> string {
+  trimEnd(trimStart(s))
+}
+
+/// Every occurrence of `from` in `s` replaced with `to`, scanning left to
+/// right without re-examining replaced text (a `to` containing `from` never
+/// recurses). An EMPTY `from` returns `s` unchanged. Exact, deterministic.
+pub fn replaceAll(s: string, from: string, to: string) -> string {
+  let cs = s.chars();
+  let cf = from.chars();
+  let fromLen = cf.len();
+  if fromLen == 0 {
+    return s;
+  }
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    if matchesAt(cs, i, cf, fromLen) {
+      out += to;
+      i += fromLen;
+    } else {
+      out += "${cs[i]}";
+      i += 1;
+    }
+  }
+  out
+}
+
+/// Does `s` begin with `prefix`? An empty prefix is a prefix of everything.
+/// Character-wise exact comparison.
+pub fn startsWith(s: string, prefix: string) -> bool {
+  let cs = s.chars();
+  let cp = prefix.chars();
+  let pn = cp.len();
+  let mut j = 0;
+  while j < pn {
+    if j >= cs.len() || cs[j] != cp[j] {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+/// Does `s` end with `suffix`? An empty suffix is a suffix of everything.
+pub fn endsWith(s: string, suffix: string) -> bool {
+  let cs = s.chars();
+  let cf = suffix.chars();
+  let sn = cs.len();
+  let qn = cf.len();
+  if qn > sn {
+    return false;
+  }
+  let mut j = 0;
+  while j < qn {
+    if cs[sn - qn + j] != cf[j] {
+      return false;
+    }
+    j += 1;
+  }
+  true
+}
+
+/// First position where `needle` occurs in `s`, as a character index, or
+/// None when it does not occur. Naive O(n*m) scan — plenty for the text
+/// sizes rho programs handle; no skip tables, no failure function. An empty
+/// needle occurs at position 0 of every string (including the empty one).
+pub fn indexOf(s: string, needle: string) -> Option[i32] {
+  let cs = s.chars();
+  let cn = needle.chars();
+  let qn = cn.len();
+  if qn == 0 {
+    return Option::Some(0);
+  }
+  let n = cs.len();
+  let mut start = 0;
+  while start + qn <= n {
+    if matchesAt(cs, start, cn, qn) {
+      return Option::Some(start);
+    }
+    start += 1;
+  }
+  Option::None
+}
+
+// First position at or after `from` (a character index) where `needle`
+// occurs in `s`, or None when it does not occur from there on. `from` is
+// clamped into 0..charsCount(s): a negative `from` behaves like 0 and a
+// `from` past the end behaves like the length. An empty needle occurs at
+// every position 0..charsCount(s) — the same law `indexOf` states as "at
+// position 0 of every string" — so it answers the clamped `from`. Same
+// naive O(n*m) scan as `indexOf`.
+/// First position at or after `from` (a character index, clamped into
+/// 0..charsCount(s)) where `needle` occurs, or None. An empty needle
+/// occurs at every position and answers the clamped `from`.
+pub fn indexOfFrom(s: string, needle: string, from: i32) -> Option[i32] {
+  let cs = s.chars();
+  let cn = needle.chars();
+  let qn = cn.len();
+  let n = cs.len();
+  let mut start = if from < 0 {
+    0
+  } else {
+    from
+  };
+  if start > n {
+    start = n;
+  }
+  if qn == 0 {
+    return Option::Some(start);
+  }
+  while start + qn <= n {
+    if matchesAt(cs, start, cn, qn) {
+      return Option::Some(start);
+    }
+    start += 1;
+  }
+  Option::None
+}
+
+// How many times `needle` occurs in `s`, counting NON-OVERLAPPING runs left
+// to right ("aaa" holds one "aa" and three "a"). An empty needle counts
+// zero occurrences (there is nothing to step over), so the count of a
+// non-empty needle in an empty string is zero too. Same naive scan family
+// as `indexOf`.
+/// How many times `needle` occurs in `s`, counting NON-OVERLAPPING runs
+/// left to right ("aaa" holds one "aa"). An empty needle counts zero.
+pub fn count(s: string, needle: string) -> i32 {
+  let cs = s.chars();
+  let cn = needle.chars();
+  let qn = cn.len();
+  let n = cs.len();
+  if qn == 0 || qn > n {
+    return 0;
+  }
+  let mut total = 0;
+  let mut start = 0;
+  while start + qn <= n {
+    if matchesAt(cs, start, cn, qn) {
+      total += 1;
+      start += qn;
+    } else {
+      start += 1;
+    }
+  }
+  total
+}
+
+/// Does `s` contain `needle` anywhere? Same naive scan as `indexOf`.
+pub fn contains(s: string, needle: string) -> bool {
+  match indexOf(s, needle) {
+    Option::Some(_) => true,
+    Option::None => false,
+  }
+}
+
+/// `s` concatenated with itself `count` times. A count of zero or less gives
+/// the empty string. O(count * len) bytes, exact.
+pub fn repeat(s: string, count: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < count {
+    out += s;
+    i += 1;
+  }
+  out
+}
+
+/// `s` padded on the LEFT with `pad` until it is `width` characters long.
+/// A string already at least `width` characters long is returned unchanged;
+/// `width` of zero or less never pads. The result length in characters is
+/// max(width, charsCount(s)).
+pub fn padStart(s: string, width: i32, pad: char) -> string {
+  let n = s.charsCount();
+  let need = if width > n {
+    width - n
+  } else {
+    0
+  };
+  // The pad column is one "${pad}" handed to this module's own repeat —
+  // built once, not re-interpolated per column.
+  let mut out = repeat("${pad}", need);
+  out += s;
+  out
+}
+
+/// `s` padded on the RIGHT with `pad`; same law as `padStart` mirrored.
+pub fn padEnd(s: string, width: i32, pad: char) -> string {
+  let n = s.charsCount();
+  let mut out = s;
+  let mut need = if width > n {
+    width - n
+  } else {
+    0
+  };
+  while need > 0 {
+    out += "${pad}";
+    need -= 1;
+  }
+  out
+}
+
+// The Unicode scalar value of the character at char index `i`, or None when
+// `i` is out of range. This is the code-point view of the language's
+// `charAt` (which already returns Option[char]). The arms spell bare
+// `Some`/`None`: bare variant constructors resolve by the expected type —
+// this match's Option[i32] — even though the feed section below also
+// instantiates Option over Utf8Err.
+/// The Unicode scalar value of the character at char index `i`, or None
+/// when `i` is out of range — the code-point view of charAt.
+pub fn codePointAt(s: string, i: i32) -> Option[i32] {
+  match s.charAt(i) {
+    Some(c) => Some(c as i32),
+    None => None,
+  }
+}
+
+// ------------------------------------------------------------- case maps --
+
+// The Latin-1 accented letters: one delta, no table. Lowercase
+// U+00E0..U+00FE (division sign U+00F7 is not a letter) and their
+// partners U+00C0..U+00DE (multiplication sign U+00D7 likewise) — every
+// move stays within the byte range, where the byte-cast can name the
+// character.
+
+/// ASCII-only upper case is the fast path: a-z map to their upper case
+/// letters with no table at all. The LATIN-1 accented letters ride the
+/// same one-delta path (à..þ lose 32 to become À..Þ; the division sign
+/// is not a letter and never moves; µ does not map — its upper case is
+/// Greek Mu, beyond the byte range, and it passes through). Every other
+/// character (digits, punctuation, CJK, emoji, the whole astral range,
+/// Greek, Cyrillic) is returned untouched; the module header's case rule
+/// carries the law, and std/case answers the rest of Unicode's simple
+/// mappings for callers that opt in.
+pub fn toUpper(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    let c = cs[i];
+    let v = c as i32;
+    if v >= 0x61 && v <= 0x7A {
+      out += "${(v - 32) as byte as char}";
+    } else {
+      if v >= 0xE0 && v <= 0xFE && v != 0xF7 {
+        out += "${(v - 32) as byte as char}";
+      } else {
+        out += "${c}";
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+/// ASCII-only lower case is the fast path. The LATIN-1 accented letters
+/// ride the same one-delta path going up (À..Þ gain 32 to become à..þ;
+/// the multiplication sign is not a letter and never moves). Every other
+/// character passes through untouched.
+pub fn toLower(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  let n = cs.len();
+  while i < n {
+    let c = cs[i];
+    let v = c as i32;
+    if v >= 0x41 && v <= 0x5A {
+      out += "${(v + 32) as byte as char}";
+    } else {
+      if v >= 0xC0 && v <= 0xDE && v != 0xD7 {
+        out += "${(v + 32) as byte as char}";
+      } else {
+        out += "${c}";
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Code-point order: -1, 0 or 1. The first differing code point decides;
+/// when one string is a prefix of the other, the shorter sorts first.
+pub fn compare(a: string, b: string) -> i32 {
+  let ca = a.chars();
+  let cb = b.chars();
+  let na = ca.len();
+  let nb = cb.len();
+  let mut i = 0;
+  while i < na && i < nb {
+    let x = ca[i] as i32;
+    let y = cb[i] as i32;
+    if x < y {
+      return -1;
+    }
+    if x > y {
+      return 1;
+    }
+    i += 1;
+  }
+  // One string is a prefix of the other (or they are equal): the shorter
+  // sorts first.
+  if na < nb {
+    return -1;
+  }
+  if na > nb {
+    return 1;
+  }
+  0
+}
+
+/// `s` with its characters in last-to-first order. CODE POINTS are
+/// reversed, never bytes, so multibyte characters survive whole and the
+/// result is well-formed text again (see the module header's reversal
+/// rule; combining sequences are out of scope). reverse("") is "".
+pub fn reverse(s: string) -> string {
+  let cs = s.chars();
+  let n = cs.len();
+  let mut out = "";
+  let mut i = n;
+  while i > 0 {
+    i -= 1;
+    out += "${cs[i]}";
+  }
+  out
+}
+
+// The total length of the UTF-8 sequence whose lead byte is `first`:
+// 1 for 00..7F, 2 for C2..DF, 3 for E0..EF, 4 for F0..F4 — and 0 for every
+// byte that may NOT lead a sequence (80..BF bare continuations, the
+// overlong forms' C0/C1, and F5..FF, which all encode nothing valid).
+// Private decoder helper for isValidUtf8.
+fn utf8SeqLen(first: i32) -> i32 {
+  if first < 0x80 {
+    return 1;
+  }
+  if first >= 0xC2 && first <= 0xDF {
+    return 2;
+  }
+  if first >= 0xE0 && first <= 0xEF {
+    return 3;
+  }
+  if first >= 0xF0 && first <= 0xF4 {
+    return 4;
+  }
+  0
+}
+
+// The width of one code point's UTF-8 encoding, WITHOUT encoding it:
+// 1 below U+0080, 2 below U+0800, 3 below U+10000, 4 above. The query
+// half of utf8Push's encoding law — the same thresholds, so
+// utf8Width(cp) always equals what utf8Push returns for the same cp —
+// for callers that only MEASURE (rholex walks byte offsets per character
+// without building the bytes). Defined for every i32: a negative cp
+// rides the first branch (the one low byte utf8Push would push), and a
+// cp above U+10FFFF is not a scalar value at all — utf8Push would emit
+// bytes no RFC 3629 decoder accepts — but the width answer is still the
+// 4-byte shape's. The drivers pin utf8Width against utf8Push at every
+// boundary so the two cannot drift.
+/// The width of one code point's UTF-8 encoding, WITHOUT encoding it:
+/// 1 below U+0080, 2 below U+0800, 3 below U+10000, 4 above. Same
+/// thresholds as utf8Push, so the two always agree.
+pub fn utf8Width(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// UTF-8 encode one code point onto `out`, returning the number of bytes
+// written (the encoding's width: 1 for U+0000..U+007F, 2 up to U+07FF,
+// 3 up to U+FFFF, 4 above — the same shapes utf8SeqLen decodes, the same
+// table utf8Width answers as a pure query). This is the encoder half of
+// the module's UTF-8 law: the bytes appended here are exactly what
+// `s.chars()` carries for a character with that code point, so
+// `utf8Push` output passes `isValidUtf8`, and the width it returns is
+// the byte length a char contributes (what a caller walking byte offsets
+// per character needs — push and count in one call, or utf8Width alone
+// when there is nothing to push). `out` is appended to in place
+// (Bytes.push's shared-buffer mutation), like the writers of
+// std/bytesio.
+/// UTF-8 encode one code point onto `out`, returning the bytes written
+/// (1 to 4, the encoding's width — the shapes utf8SeqLen decodes).
+pub fn utf8Push(out: Bytes, cp: i32) -> i32 {
+  if cp < 0x80 {
+    out.push(cp);
+    1
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+      2
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+        3
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+        4
+      }
+    }
+  }
+}
+
+// Is `b` exactly one well-formed UTF-8 byte sequence? The full RFC 3629
+// grammar (module header's validation rule): overlong encodings, UTF-16
+// surrogate spellings (U+D800..U+DFFF), values above U+10FFFF, bare
+// continuation bytes and truncated tails all return false; the empty
+// buffer is valid. Pure byte inspection, no decoding — this is the test
+// the language's own decoder runs implicitly, exposed for callers that
+// handle bytes from the outside world.
+/// Is `b` exactly one well-formed UTF-8 byte sequence? The full RFC 3629
+/// grammar: overlong forms, surrogate spellings, above-U+10FFFF, bare
+/// continuations and truncated tails all fail; the empty buffer is valid.
+pub fn isValidUtf8(b: Bytes) -> bool {
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    let first = b[i];
+    let len = utf8SeqLen(first);
+    if len == 0 {
+      return false;
+    }
+    // The whole sequence must be inside the buffer: a sequence that would
+    // run past the end is truncated.
+    if i + len > n {
+      return false;
+    }
+    if len >= 2 {
+      let c1 = b[i + 1];
+      if c1 < 0x80 || c1 > 0xBF {
+        return false;
+      }
+      // The special 2-byte law is the lead table itself (C0/C1 cannot
+      // lead, so every accepted 2-byte sequence is above U+007F).
+      if len >= 3 {
+        let c2 = b[i + 2];
+        if c2 < 0x80 || c2 > 0xBF {
+          return false;
+        }
+        // The special 3-byte second-byte bounds: E0 demands A0.. (anything
+        // lower is an overlong spelling), ED demands ..9F (anything higher
+        // spells a UTF-16 surrogate).
+        if first == 0xE0 && c1 < 0xA0 {
+          return false;
+        }
+        if first == 0xED && c1 > 0x9F {
+          return false;
+        }
+      }
+      if len >= 4 {
+        let c3 = b[i + 3];
+        if c3 < 0x80 || c3 > 0xBF {
+          return false;
+        }
+        // The special 4-byte second-byte bounds: F0 demands 90.. (overlong
+        // below), F4 demands ..8F (above U+10FFFF beyond).
+        if first == 0xF0 && c1 < 0x90 {
+          return false;
+        }
+        if first == 0xF4 && c1 > 0x8F {
+          return false;
+        }
+      }
+    }
+    i += len;
+  }
+  true
+}
+
+// ------------------------------------------------- incremental UTF-8 --
+//
+// The Utf8Feed state machine (module header has the full law): the feed
+// holds the bytes of one not-yet-complete sequence plus the two offsets the
+// error positions need. State threads through the push functions as an
+// ordinary value, random.rho style: take the feed in, return the advanced
+// feed alongside the result. `pend` is mutated in place (push/pop on the
+// shared array) exactly the way Heap's backing array is; `start` and `pos`
+// are rebuilt into the new feed value, because rho struct fields are
+// immutable.
+
+/// A UTF-8 decode failure: `msg` is one of the six short reason tags of the
+/// module header and `pos` is the byte offset WITHIN the fed stream of the
+/// first byte of the offending sequence (the bytesio/parse `{msg, pos}`
+/// error shape).
+pub struct Utf8Err {
+  msg: string,
+  pos: i32,
+}
+
+/// The incremental decoder's state: `pend` holds the bytes of the sequence
+/// currently in progress, lead byte first (empty between sequences, at most
+/// four entries otherwise), `start` is the stream offset of that lead byte,
+/// and `pos` is the total number of bytes consumed so far — the offset every
+/// error position is measured against. Build one with utf8FeedNew; treat the
+/// fields as private otherwise.
+pub struct Utf8Feed {
+  pend: Array[i32],
+  start: i32,
+  pos: i32,
+}
+
+/// One push's outcome: the feed to keep using, the code points COMPLETED
+/// during this push in feed order (empty when the push hit an error — the
+/// Result::Err law: the error is the whole story), and the stream error when
+/// one occurred.
+pub struct Utf8Fed {
+  feed: Utf8Feed,
+  cps: Array[i32],
+  err: Option[Utf8Err],
+}
+
+/// A fresh feed: nothing pending, nothing consumed.
+pub fn utf8FeedNew() -> Utf8Feed {
+  let pend: Array[i32] = Array.new();
+  Utf8Feed { pend: pend, start: 0, pos: 0 }
+}
+
+// The lowest value the next continuation byte of a pending sequence may
+// take. Every slot after the second is the plain 80..BF range; the second
+// byte carries the RFC 3629 special bounds (E0 needs A0.. to stay above the
+// overlong spellings, F0 needs 90.. for the same reason).
+fn utf8ContLo(lead: i32, at: i32) -> i32 {
+  if at != 1 {
+    return 0x80;
+  }
+  if lead == 0xE0 {
+    return 0xA0;
+  }
+  if lead == 0xF0 {
+    return 0x90;
+  }
+  0x80
+}
+
+// The highest value the next continuation byte may take (ED needs ..9F to
+// stay below the UTF-16 surrogates, F4 needs ..8F to stay within
+// U+10FFFF; again only on the second byte).
+fn utf8ContHi(lead: i32, at: i32) -> i32 {
+  if at != 1 {
+    return 0xBF;
+  }
+  if lead == 0xED {
+    return 0x9F;
+  }
+  if lead == 0xF4 {
+    return 0x8F;
+  }
+  0xBF
+}
+
+// The reason tag for a second byte that IS a continuation byte (80..BF) but
+// lands outside the pending lead's special bound. Only E0, ED, F0 and F4
+// have bounds short of the full 80..BF, so the lead is one of those four:
+// E0/F0 mean an overlong spelling was attempted, ED a surrogate, F4 a value
+// above U+10FFFF.
+fn utf8BoundTag(lead: i32) -> string {
+  if lead == 0xE0 || lead == 0xF0 {
+    return "overlong encoding";
+  }
+  if lead == 0xED {
+    return "surrogate encoding";
+  }
+  "above U+10FFFF"
+}
+
+// Assemble the code point of a complete sequence held in `pend` (its length
+// fixes the width; every byte is known in range, so the masks are exact).
+// The four-byte case binds its shift-or chain to a local before returning:
+// a bare parenthesized `|` chain as the tail of a function whose body ends
+// in an `if` block parses as a call on that block (a parser sharp edge the
+// other return arms dodge by following a `return` keyword).
+fn utf8Assemble(pend: Array[i32]) -> i32 {
+  let b0 = pend[0];
+  if pend.len() == 2 {
+    return (b0 & 0x1F) << 6 | pend[1] & 0x3F;
+  }
+  if pend.len() == 3 {
+    return (b0 & 0x0F) << 12 | (pend[1] & 0x3F) << 6 | pend[2] & 0x3F;
+  }
+  let cp = (b0 & 0x07) << 18 | (pend[1] & 0x3F) << 12 | (pend[2] & 0x3F) << 6 | pend[3] & 0x3F;
+  cp
+}
+
+// Empty the pending-sequence buffer (the one mutation the state machine
+// makes between sequences; the array is shared with older feed values, the
+// documented collection-aliasing law).
+fn utf8PendClear(pend: Array[i32]) {
+  while pend.len() > 0 {
+    pend.pop();
+  }
+}
+
+// Feed `b` to the state machine (module header has the push law: complete
+// code points land in `cps`; the first violation stops the push with an
+// error at the offending sequence's first byte, the offending byte counts
+// as consumed, and the bytes of this push after it are not fed). Pushing an
+// empty `b` is legal and re-runs nothing.
+/// Feed `b` to the state machine: complete code points land in `cps`; the
+/// first violation stops the push with an error at the offending
+/// sequence's first byte (that byte counts as consumed, later bytes of
+/// this push are not fed). An empty `b` is legal and re-runs nothing.
+pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
+  let cps: Array[i32] = Array.new();
+  let mut pos = feed.pos;
+  let mut start = feed.start;
+  let pend = feed.pend;
+  let n = b.len();
+  let mut i = 0;
+  while i < n {
+    let x = b[i];
+    if pend.len() == 0 {
+      // A sequence may start here: ASCII completes on the spot, a valid
+      // lead byte opens a pending sequence, everything else is the error.
+      if x < 0x80 {
+        cps.push(x);
+        pos += 1;
+        i += 1;
+      } else {
+        if utf8SeqLen(x) == 0 {
+          // Nothing valid can start here. A continuation byte with no
+          // sequence to continue is its own tag; every other unleadable
+          // byte (C0, C1, F5..FF) is an invalid lead.
+          let msg = if x >= 0x80 && x <= 0xBF {
+            "bare continuation"
+          } else {
+            "invalid lead byte"
+          };
+          let err = Utf8Err { msg: msg, pos: pos };
+          pos += 1;
+          utf8PendClear(pend);
+          return Utf8Fed {
+            feed: Utf8Feed { pend: pend, start: start, pos: pos },
+            cps: cps,
+            err: Option::Some(err),
+          };
+        }
+        start = pos;
+        pend.push(x);
+        pos += 1;
+        i += 1;
+      }
+    } else {
+      // A sequence is pending: the byte must continue it.
+      let lead = pend[0];
+      let at = pend.len();
+      let lo = utf8ContLo(lead, at);
+      let hi = utf8ContHi(lead, at);
+      if x >= lo && x <= hi {
+        pend.push(x);
+        pos += 1;
+        i += 1;
+        if pend.len() == utf8SeqLen(lead) {
+          cps.push(utf8Assemble(pend));
+          utf8PendClear(pend);
+        }
+      } else {
+        // Violation. A continuation byte outside the special bound names
+        // the encoding law it broke; every other byte (ASCII content, a new
+        // lead, an invalid lead) merely interrupts the sequence, which is
+        // truncation.
+        let msg = if x >= 0x80 && x <= 0xBF {
+          utf8BoundTag(lead)
+        } else {
+          "truncated sequence"
+        };
+        let err = Utf8Err { msg: msg, pos: start };
+        pos += 1;
+        utf8PendClear(pend);
+        return Utf8Fed {
+          feed: Utf8Feed { pend: pend, start: start, pos: pos },
+          cps: cps,
+          err: Option::Some(err),
+        };
+      }
+    }
+  }
+  let none: Option[Utf8Err] = Option::None;
+  Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: none }
+}
+
+/// End of stream: Ok (no error, no code points) when nothing is pending, the
+/// "truncated sequence" error at the pending sequence's first byte
+/// otherwise. The feed is not changed — finishing twice gives the same
+/// answer, and a feed that never received anything finishes clean.
+pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
+  let cps: Array[i32] = Array.new();
+  if feed.pend.len() > 0 {
+    let err = Utf8Err { msg: "truncated sequence", pos: feed.start };
+    let some: Option[Utf8Err] = Option::Some(err);
+    Utf8Fed { feed: feed, cps: cps, err: some }
+  } else {
+    let none: Option[Utf8Err] = Option::None;
+    Utf8Fed { feed: feed, cps: cps, err: none }
+  }
+}
+
+// ------------------------------------------------------ UTF-16 and Latin-1 --
+//
+// Width conversions beside the UTF-8 work above. The UTF-16 direction is
+// EXACT and lossless in both directions — as `Array[i32]`, because of the
+// string limit documented in the module header: rho 0.1 strings can only
+// be built from characters a program already has (`byte as char`, the
+// Latin-1 range), so a decoder that may produce code points above U+00FF
+// hands them back as code points, exactly like `utf8FeedPush` does. The
+// Latin-1 direction is the one place a `string` can be built from raw
+// numbers, because every Latin-1 code point fits the `byte as char` rule.
+//
+// Determinism: both conversions are pure functions of their input; every
+// failure is a Result, never a trap; the same input always gives the same
+// units, code points, bytes or error.
+
+/// The strict UTF-16 decode failure: "lone surrogate" and the index of
+/// the offending unit (a high surrogate without its low one, or a low
+/// surrogate without a high before it).
+pub struct Utf16Err {
+  msg: string,
+  pos: i32,
+}
+
+/// The Latin-1 encode failure: "code point above U+00FF" and the code
+/// point's CHARACTER index — rejection, never a replacement byte.
+pub struct Latin1Err {
+  msg: string,
+  pos: i32,
+}
+
+/// The UTF-16 code units of `s`: one unit per BMP code point (U+0000..U+FFFF),
+/// a high/low surrogate pair per astral code point (U+10000..U+10FFFF). The
+/// units are in the code-point order of the string; `utf16Units(s).len()`
+/// is exactly the number of UTF-16 code units the string occupies.
+pub fn utf16Units(s: string) -> Array[i32] {
+  let out: Array[i32] = Array.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs[i] as i32;
+    if v < 0x10000 {
+      out.push(v);
+    } else {
+      let off = v - 0x10000;
+      out.push(0xD800 + (off >> 10));
+      out.push(0xDC00 + (off & 0x3FF));
+    }
+    i += 1;
+  }
+  out
+}
+
+// Strict UTF-16 decode: units combine into code points; every high
+// surrogate must be followed by a low surrogate and every low surrogate
+// must follow a high one — anything else is the error "lone surrogate" at
+// the offending unit's index (strict, never silently corrupted). The code
+// points come back as `Array[i32]` (the string limit: values above U+00FF
+// cannot become a rho string here); a caller whose text is Latin-1 can
+// rebuild a string with `"${cp as byte as char}"`, as `latin1Decode` does.
+/// Strict UTF-16 decode: every high surrogate must be followed by a low
+/// one and every low must follow a high — anything else is the error
+/// "lone surrogate" at the offending unit's index, never silent
+/// corruption. Code points return as Array[i32].
+pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
+  let out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < units.len() {
+    let u = units[i];
+    if u >= 0xDC00 && u <= 0xDFFF {
+      return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+    }
+    if u >= 0xD800 && u <= 0xDBFF {
+      if i + 1 >= units.len() {
+        return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+      }
+      let lo = units[i + 1];
+      if lo < 0xDC00 || lo > 0xDFFF {
+        return Result::Err(Utf16Err { msg: "lone surrogate", pos: i });
+      }
+      out.push(0x10000 + (u - 0xD800 << 10) + (lo - 0xDC00));
+      i += 2;
+    } else {
+      out.push(u);
+      i += 1;
+    }
+  }
+  Result::Ok(out)
+}
+
+/// Convenience: the code points `s` decodes from its own UTF-16 form —
+/// `utf16ToCodePoints(utf16Units(s))` — which is `s` itself for every
+/// well-formed string (the round-trip law). Rarely needed directly; the
+/// pair above is the real interface.
+pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
+  utf16ToCodePoints(utf16Units(s))
+}
+
+/// Encode `s` as Latin-1 (ISO-8859-1): one byte per code point. A code
+/// point above U+00FF is the error "code point above U+00FF" at its
+/// CHARACTER index — the stated rule is rejection, never silent corruption
+/// (there is no Windows-1252 fallback and no replacement byte).
+pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
+  let out = Bytes.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs[i] as i32;
+    if v > 0xFF {
+      return Result::Err(Latin1Err { msg: "code point above U+00FF", pos: i });
+    }
+    out.push(v);
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+// Decode Latin-1 bytes: every byte 0x00..0xFF is a valid Latin-1 code
+// point, so this is total — the string with character k equal to byte k.
+// The exact inverse of `latin1Encode` on accepted input. The accumulation
+// is `out += ...`, the amortized in-place append: rebuilding the string
+// through interpolation of the previous value (`out = "${out}${c}"`)
+// would make the walk quadratic.
+/// Decode Latin-1 bytes: every byte 0x00..0xFF is a valid code point, so
+/// this is total — the string whose character k equals byte k. The exact
+/// inverse of latin1Encode on accepted input.
+pub fn latin1Decode(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let c = b[i] as byte as char;
+    out += "${c}";
+    i += 1;
+  }
+  out
+}

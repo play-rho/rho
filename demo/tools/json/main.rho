@@ -1,0 +1,239 @@
+// title: JSON demo — the showcase entry point
+// expect: 0
+// expect-print: canonical: {"name":"rho JSON demo","nums":[0,0.5,-0,1e999,100000000000000000000],"ok":true,"tags":["json","wasm"]}
+// expect-print: roundtrip: ok
+// expect-print: depth 600: ok
+// expect-print: error demo at byte 4: expected ':' after object key
+//
+// Run with: rho run demo/tools/json/main.rho
+//
+// The engine lives in std/json.rho; this root file gives it a `main` and
+// carries the showcase itself (a file that is imported cannot define
+// `main`, E0210). The demo document is built byte by byte (rho strings
+// cannot be read back), and Bytes render through the local printAscii.
+
+import "../../../std/json.rho";
+
+fn main() -> i32 {
+  runDemo()
+}
+
+// The showcase: parse, canonicalize and re-parse a document, then check
+// deep nesting and error reporting.
+fn runDemo() -> i32 {
+  let doc = Bytes.new();
+  docJson(doc);
+  let parsed = json::parse(doc);
+  let mut v: json::Json = json::Json::Null;
+  match parsed {
+    Result::Ok(x) => {
+      v = x;
+    },
+    Result::Err(e) => {
+      println("parse failed: ${json::errMsg(e)} at ${json::errPos(e)}");
+      return 1;
+    },
+  }
+  let canon = json::serialize(v);
+  print("canonical: ");
+  printAscii(canon);
+  println("");
+  let again = json::parse(canon);
+  let mut v2: json::Json = json::Json::Null;
+  match again {
+    Result::Ok(x) => {
+      v2 = x;
+    },
+    Result::Err(_) => {
+      println("roundtrip: reparse failed");
+      return 1;
+    },
+  }
+  if json::equal(v, v2) && json::bytesEqual(json::serialize(v2), canon) {
+    println("roundtrip: ok");
+  } else {
+    println("roundtrip: FAILED");
+    return 1;
+  }
+  // 600-deep nesting survives parsing, serialization and re-parsing.
+  let deep = Bytes.new(1200);
+  let mut i = 0;
+  while i < 600 {
+    pushChar(deep, '[');
+    i += 1;
+  }
+  i = 0;
+  while i < 600 {
+    pushChar(deep, ']');
+    i += 1;
+  }
+  let mut dv: json::Json = json::Json::Null;
+  let d1 = json::parse(deep);
+  match d1 {
+    Result::Ok(x) => {
+      dv = x;
+    },
+    Result::Err(_) => {
+      println("depth: parse failed");
+      return 1;
+    },
+  }
+  let mut dv2: json::Json = json::Json::Null;
+  let d2 = json::parse(json::serialize(dv));
+  match d2 {
+    Result::Ok(x) => {
+      dv2 = x;
+    },
+    Result::Err(_) => {
+      println("depth: reparse failed");
+      return 1;
+    },
+  }
+  if json::depth(dv) == 600 && json::equal(dv, dv2) {
+    println("depth 600: ok");
+  } else {
+    println("depth: FAILED");
+    return 1;
+  }
+  // Malformed input reports a position instead of trapping.
+  let bad = Bytes.new();
+  pushChar(bad, '{');
+  pushChar(bad, '"');
+  pushChar(bad, 'a');
+  pushChar(bad, '"');
+  let badRes = json::parse(bad);
+  match badRes {
+    Result::Err(e) => {
+      println("error demo at byte ${json::errPos(e)}: ${json::errMsg(e)}");
+    },
+    Result::Ok(_) => {
+      println("error demo: FAILED (parsed incomplete input)");
+      return 1;
+    },
+  }
+  0
+}
+
+// The demo document, one readable char push per byte (rho strings cannot
+// be read back, so fixtures are written through char pushes).
+fn docJson(doc: Bytes) {
+  put(doc, '{');
+  put(doc, '"');
+  put(doc, 'n');
+  put(doc, 'a');
+  put(doc, 'm');
+  put(doc, 'e');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '"');
+  put(doc, 'r');
+  put(doc, 'h');
+  put(doc, 'o');
+  put(doc, ' ');
+  put(doc, 'J');
+  put(doc, 'S');
+  put(doc, 'O');
+  put(doc, 'N');
+  put(doc, ' ');
+  put(doc, 'd');
+  put(doc, 'e');
+  put(doc, 'm');
+  put(doc, 'o');
+  put(doc, '"');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'n');
+  put(doc, 'u');
+  put(doc, 'm');
+  put(doc, 's');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '[');
+  put(doc, '0');
+  put(doc, ',');
+  put(doc, '0');
+  put(doc, '.');
+  put(doc, '5');
+  put(doc, ',');
+  put(doc, '-');
+  put(doc, '0');
+  put(doc, '.');
+  put(doc, '0');
+  put(doc, ',');
+  put(doc, '1');
+  put(doc, 'e');
+  put(doc, '9');
+  put(doc, '9');
+  put(doc, '9');
+  put(doc, ',');
+  put(doc, '1');
+  put(doc, 'e');
+  put(doc, '2');
+  put(doc, '0');
+  put(doc, ']');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'o');
+  put(doc, 'k');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, 't');
+  put(doc, 'r');
+  put(doc, 'u');
+  put(doc, 'e');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 't');
+  put(doc, 'a');
+  put(doc, 'g');
+  put(doc, 's');
+  put(doc, '"');
+  put(doc, ':');
+  put(doc, '[');
+  put(doc, '"');
+  put(doc, 'j');
+  put(doc, 's');
+  put(doc, 'o');
+  put(doc, 'n');
+  put(doc, '"');
+  put(doc, ',');
+  put(doc, '"');
+  put(doc, 'w');
+  put(doc, 'a');
+  put(doc, 's');
+  put(doc, 'm');
+  put(doc, '"');
+  put(doc, ']');
+  put(doc, '}');
+}
+
+fn put(b: Bytes, c: char) {
+  b.push(c as i32);
+}
+
+fn pushChar(out: Bytes, c: char) {
+  out.push(c as i32);
+}
+
+// Print Bytes as text. Only ASCII documents render correctly: rho chars
+// beyond Latin-1 cannot be built at run time (byte -> char is Latin-1).
+fn printAscii(b: Bytes) {
+  let mut i = 0;
+  while i < b.len() {
+    let c = b[i];
+    if c >= 0x20 && c < 0x7F {
+      print("${c as byte as char}");
+    } else {
+      if c == 0x09 {
+        print("\t");
+      } else {
+        if c == 0x0A {
+          print("\n");
+        } else {
+          print("?");
+        }
+      }
+    }
+    i += 1;
+  }
+}

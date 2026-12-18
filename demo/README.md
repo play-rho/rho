@@ -1,40 +1,105 @@
-# demo/ — command-line tools written in rho
+# demo/ — the runnable demos, by kind
 
-Each directory under `demo/` is a verified stdin→stdout tool: the
-engineering lives in the standard-library units under `std/`, and the
-demo roots give those units a `main`, wire them to stdin/stdout and
-carry the showcase fixtures. `pnpm test` compiles and runs every
-program here through the real toolchain (`tools/demo.test.mjs`,
-`tools/csvjson.test.mjs`, `tools/initool.test.mjs`,
-`tools/rholex.test.mjs`), checks their `// expect:` /
+One `demo/`, subdirectories by kind. Every entry is a runnable
+demonstration built from the real toolchain — no hand-written output
+anywhere — and every kind has a test or a pinned run proving it:
+
+| Kind | Holds | Verified by |
+| --- | --- | --- |
+| `demo/tools/` | the verified command-line tools written in rho: stdin→stdout converters over the std units, their in-rho fixture suites, and the shared stdin reader | `tools/demo.test.mjs`, `tools/csvjson.test.mjs`, `tools/initool.test.mjs`, `tools/rholex.test.mjs` |
+| `demo/std/` | the std-exercise drivers: one self-contained law demo per std unit with no other demo presence | `tools/demo.test.mjs` |
+| `demo/interop/` | running rho from another runtime: a rho library called from JavaScript and TypeScript (`js-caller`), and npm in both directions (`npm-interop`) | `tools/jscaller.test.mjs`, `demo/interop/npm-interop/third-party/test.mjs` |
+| `demo/electron/` | the desktop demo: one Electron app embedding the site's browser-safe compiler bundle, programs compiled in the renderer and executed in a Worker | its pinned headless proof: `cd demo/electron && pnpm install && pnpm build && npx electron . --smoke` (exit 0, screenshot refreshed) |
+
+`demo/electron` sits directly under `demo/` rather than in a kind
+directory: it is one project whose README says what it is, and its
+bundle scripts anchor on the two-level path (`../../node_modules`,
+`../../../packages/compiler/dist`).
+
+The other ways to see rho run — the web playground, the live `/bench`
+comparison and the examples gallery — are not demos of programs and live
+elsewhere (`packages/site`, `examples/`); the repository README indexes
+them with one-line proofs and exact commands.
+
+## The tools (`demo/tools/`)
+
+Each tool directory is a verified stdin→stdout tool: the engineering
+lives in the standard-library units under `std/`, and the tool roots
+give those units a `main`, wire them to stdin/stdout and carry the
+showcase fixtures. `pnpm test` compiles and runs every program here
+through the real toolchain, checks their `// expect:` /
 `// expect-print:` headers, fuzzes std/json's number law bit-for-bit
-against Node over 235 cases, and times the parse microbench. The one
-entry that is not a stdin→stdout tool is `demo/js-caller` — the interop
-demo, a rho library a JavaScript caller loads and calls through the
-`rho build --web --dts` glue, verified by `tools/jscaller.test.mjs`.
+against Node over 235 cases, and times the parse microbench. The JSON
+tool's directory (`demo/tools/json/`) also carries its measurement
+companions `bench-json.rho` (a ~55 KB parse + serialize + depth
+microbench) and `bench-build.rho` (the build-only baseline for
+subtracting build cost from the bench), timed by
+`tools/demo.test.mjs`'s measurement section.
 
 Every command below needs only the `rho` command on your `PATH` —
 `npm install -g @play-rho/cli` installs it (or prefix any command with
-`npx`, e.g. `npx rho run demo/main.rho`) — run from this repository's
-root.
+`npx`, e.g. `npx rho run demo/tools/json/main.rho`) — run from this
+repository's root.
 
 | Tool | Does | Engine |
 | --- | --- | --- |
-| `demo/main.rho` | the JSON showcase: canonical round-trip, depth, positioned errors | `std/json.rho` |
-| `demo/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` (parser + writer) |
-| `demo/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the INI→INI writer | `std/ini.rho` (parser + both writers) |
-| `demo/rholex/main.rho` | rho source on stdin → one token per line | `demo/rholex/rholex.rho`, token lines serialized by `std/json.rho` |
-| `demo/js-caller/` | a rho library called from JavaScript: build once, then `caller.mjs` calls the wasm exports | `rho build --web --dts` glue, on `std/fmt` + `std/math` |
-| `demo/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
-| `demo/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
-| `demo/base64/main.rho` … `demo/wav/main.rho` | the std-exercise drivers: one self-contained law demo per unit (`base64`, `checked`, `deque`, `inflate`, `parse`, `time`, `wav`) | one `std/<unit>.rho` each |
+| `demo/tools/json/main.rho` | the JSON showcase: canonical round-trip, depth, positioned errors | `std/json.rho` |
+| `demo/tools/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` (parser + writer) |
+| `demo/tools/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the INI→INI writer | `std/ini.rho` (parser + both writers) |
+| `demo/tools/rholex/main.rho` | rho source on stdin → one token per line | `demo/tools/rholex/rholex.rho`, token lines serialized by `std/json.rho` |
+| `demo/tools/json/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
+| `demo/tools/json/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
 
 ```sh
-rho run demo/main.rho        # the showcase
-rho test demo/               # every fixture suite under demo/
-rho run demo/csvjson/main.rho < table.csv
-rho run demo/bench-json.rho  # prints its timing report
+rho run demo/tools/json/main.rho    # the JSON showcase
+rho test demo/tools                 # every fixture suite under demo/tools/
+rho run demo/tools/csvjson/main.rho < table.csv
+rho run demo/tools/json/bench-json.rho  # prints its timing report
 ```
+
+The three stdin→stdout tools share one reader helper,
+`demo/tools/shared/srcin.rho`: `readAllLines()` pulls stdin to end of
+input with blank lines preserved (disambiguating `readLine`'s
+blank-line-vs-EOF protocol by look-ahead), and `buildSrc` rebuilds a
+single byte image from those lines — the byte-level form the std
+parsers scan — alongside the per-line strings and `chars()` snapshots
+the token printer slices lexemes out of. rho strings cannot be read
+back byte by byte, which is why the byte image is rebuilt character by
+character.
+
+## The std-exercise drivers (`demo/std/`)
+
+One directory per unit: `base64`, `checked`, `deque`, `inflate`,
+`parse`, `time`, `wav`. Each `demo/std/<unit>/main.rho` is a
+self-contained root that pins its unit's headline laws in
+`// expect:` / `// expect-print:` headers (the same law
+`tools/demo.test.mjs` applies to the JSON showcase), so the units a
+visitor could otherwise not see running anywhere have a runnable home.
+
+## The interop demos (`demo/interop/`)
+
+- `demo/interop/js-caller/` — a rho library called from JavaScript:
+  build once with `rho build --web --dts`, then `caller.mjs` calls the
+  wasm exports; the generated declarations type a TypeScript caller
+  (`tsc -p .`), verified by `tools/jscaller.test.mjs`. Its README
+  carries the installed-user story.
+- `demo/interop/npm-interop/` — npm, both directions and back again: a
+  rho library (`rho build --lib`, base32 + Crockford) packaged and
+  consumed by a plain Node project through a `file:` install, a rho
+  program calling real npm packages (`pluralize`, `leven`) through its
+  externs, and a rho project consuming a rho SOURCE npm package through
+  `[dependencies] { npm = ... }` — with the missing-install refusal
+  pinned by `third-party/test.mjs`, which runs against the committed
+  tarball in `third-party/tarballs/`.
+
+## The desktop demo (`demo/electron/`)
+
+A minimal Electron app: an editor with debounced type-checking against
+the real std units, Run/Stop with the site's 5 s worker limit,
+stdout/stderr streaming into panes, and PPM stdout rendered as a
+picture. Four built-in programs ride as verbatim example copies in its
+`demos/` directory (app-local, served beside the app over its
+`rho-demo://` origin). See `demo/electron/README.md`.
 
 ## Where the laws live
 
@@ -57,22 +122,9 @@ code is:
 
 ## Notes on the shape of these programs
 
-- The std-exercise drivers are the one entry that is not a stdin→stdout
-  tool: each `demo/<unit>/main.rho` is a self-contained root that pins its
-  unit's headline laws in `// expect:` / `// expect-print:` headers (the
-  same law `tools/demo.test.mjs` applies to `demo/main.rho`), so the units
-  a visitor could otherwise not see running anywhere have a runnable home.
 - A file that is imported cannot define `main` (E0210), so each tool's
   entry point is a root that imports its engine — the same shape any
   consumer of the units takes.
-- Reading goes through the one shared helper, `demo/shared/srcin.rho`:
-  `readAllLines()` pulls stdin to end of input with blank lines
-  preserved (disambiguating `readLine`'s blank-line-vs-EOF protocol by
-  look-ahead), and `buildSrc` rebuilds a single byte image from those
-  lines — the byte-level form the std parsers scan — alongside the
-  per-line strings and `chars()` snapshots the token printer slices
-  lexemes out of. rho strings cannot be read back byte by byte, which
-  is why the byte image is rebuilt character by character.
 - Writing goes through the std units' own serializers
   (`json::serialize`, `csv::writeJson`, `ini::writeJson`,
   `ini::writeIni`); the roots convert the serializers' `Bytes` to a
@@ -82,10 +134,23 @@ code is:
 - Tree walks stay worklist-based: rho frames live on the wasm stack and
   a deep recursion traps; document depth is bounded by memory instead.
 
+## Adding a demo
+
+A demo lives in the kind directory that says what it is, in its own
+directory with its own README and — unless it must share the
+workspace's dependency graph — its own `pnpm-workspace.yaml` (see
+`demo/electron/pnpm-workspace.yaml` for why and how). It must not be
+added to the root `pnpm-workspace.yaml`'s packages list, so the
+workspace build stays what it is today. Prove it works with a pinned
+run: the Electron demo's `--smoke` (compile, run, assert the pins,
+exit 0) and npm-interop's `third-party/test.mjs` (every run's lines
+asserted) are the shapes to copy.
+
 ## Historical note
 
-The engines under `demo/` predate the standard library: `demo/json.rho`,
-`demo/csvjson/csv.rho` and `demo/initool/ini.rho` were the original
-hand-rolled parsers, pinned by these fixtures. They were promoted into
-`std/` unchanged in law, and the demo roots were rewritten on top of
-them — which is itself the test that the units kept their behavior.
+The engines under `demo/tools/` predate the standard library:
+`demo/json.rho`, `demo/csvjson/csv.rho` and `demo/initool/ini.rho` were
+the original hand-rolled parsers, pinned by these fixtures. They were
+promoted into `std/` unchanged in law, and the tool roots were
+rewritten on top of them — which is itself the test that the units
+kept their behavior.
