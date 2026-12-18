@@ -42,7 +42,6 @@ import {
   type DocumentSymbol,
   type Hover,
   type RenameTarget,
-  type Span,
 } from "@play-rho/lsp/analysis";
 import type { CompilerApi } from "./api.js";
 import { locateDiagnostics, type LocatedDiagnostic } from "./core.js";

@@ -481,7 +481,6 @@ export function tokenize(
     ) {
       // Hexadecimal integer: 0x...
       pos += 2;
-      const digitsStart = pos;
       let hexDigits = 0;
       while (pos < len) {
         const ch = peek();

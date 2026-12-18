@@ -262,12 +262,6 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   const call = (name: string): void => {
     b.call(indexOf(name));
   };
-  /** Append the byte on the stack to the result at `out`. */
-  const byte = (): void => {
-    b.get("ptr").get("out").i32Add();
-    b.i32Store8();
-    b.get("out").i32(1).i32Add().set("out");
-  };
   const fixedByte = (code: number): void => {
     b.get("ptr").get("out").i32Add();
     b.i32(code);

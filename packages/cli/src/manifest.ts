@@ -950,11 +950,3 @@ export function scaffoldName(dir: string): string {
   return cleaned;
 }
 
-/**
- * True when `candidate` (already resolved) is `manifest.dir` itself or lives
- * under it — the guard that keeps a bad entry path from reaching outside.
- */
-export function isInsideProject(manifest: Manifest, candidate: string): boolean {
-  const rel = relative(manifest.dir, candidate);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.includes(`..${sep}`);
-}

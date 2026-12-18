@@ -4737,8 +4737,8 @@ describe("std/image", () => {
     // the driver printed inflates through Node's zlib to the filtered
     // raster the JS side predicts from the image recurrence alone, with
     // the right Adler-32 trailer, and the whole PNG's deterministic
-    // length/CRC are pinned constants. (Until DEFLATE compression landed
-    // in std/inflate, a byte-exact stored-block twin predicted the whole
+    // length/CRC are pinned constants. (Before std/inflate grew DEFLATE
+    // compression, a byte-exact stored-block twin predicted the whole
     // PNG; the compressed stream is now rho's own LZ77/Huffman choice, so
     // the pin moved from the compressed bytes to the decompressed ones.)
     // THE MASK's laws in words, against the driver's lines: maskOnto's
@@ -6138,7 +6138,7 @@ describe("std/regex", () => {
     const evilNs = toNum(lines[3].slice("evil ns/op=".length));
     assert.equal(lines[4], "findall count=2500", "every key=value pair found in the 10000-char haystack");
     const findallNs = toNum(lines[5].slice("findall ns/op=".length));
-    // Measured on the lane machine (Node/V8): ~20 us per compile, ~23 us
+    // Measured locally (Node/V8): ~20 us per compile, ~23 us
     // per killer scan, ~12 ms per 10000-char findAll.
     assert.ok(compileNs < 5_000_000, `pattern compile per op ${compileNs} ns (bound 5 ms)`);
     assert.ok(evilNs < 2_000_000, `(a+)+$ over the killer ${evilNs} ns per scan (bound 2 ms)`);

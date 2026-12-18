@@ -20,7 +20,7 @@ Three small projects, run for real, prove the npm story end to end:
   sources. The compiler resolves; npm installs; nothing fetches.
 
 The first two directions needed no compiler or CLI change when they
-landed: everything there is the packaging and extern machinery that
+were built: everything there is the packaging and extern machinery that
 already existed (the `rho build --lib` artifact set, the module-prefixed
 `--web` glue, ABI v1's boundary value table). The third leg rides the
 npm dependency law the toolchain has now: a `[dependencies]` entry
@@ -365,7 +365,7 @@ stay in formatted form.
 ## What was NOT needed (and what was)
 
 The first two directions needed no compiler or CLI change when they
-landed: the artifact set, the glue, the extern wrapping and the composite
+were built: the artifact set, the glue, the extern wrapping and the composite
 error payloads are exactly the machinery that already stood. The third
 leg is the one that moved the toolchain: the `{ npm = "..." }`
 dependency spelling, the node_modules legs (the general package walk and

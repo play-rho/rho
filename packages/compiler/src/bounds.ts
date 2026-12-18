@@ -80,7 +80,7 @@
  * where the language contract traps.
  */
 
-import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
+import { IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
 
 /** Element-access helpers the pass may rename to their `_unchecked` twins. */
 const ELIDABLE: ReadonlySet<string> = new Set([

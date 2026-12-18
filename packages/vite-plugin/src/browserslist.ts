@@ -37,7 +37,7 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, parse } from "node:path";
+import { dirname, join } from "node:path";
 
 /** One browser family's first wasm-SIMD version, per the caniuse table. */
 interface Family {

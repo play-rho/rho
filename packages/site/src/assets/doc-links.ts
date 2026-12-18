@@ -23,7 +23,7 @@
  * ship.
  */
 
-import { docRefOf, type DocField, type DocRef } from "@play-rho/compiler/doc-text";
+import type { DocField, DocRef } from "@play-rho/compiler/doc-text";
 
 /** The anchor vocabulary a unit page carries for its pub items. */
 type ItemKind = "fn" | "type";

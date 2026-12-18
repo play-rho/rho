@@ -1801,8 +1801,8 @@ fn main() -> i32 {
   // a rebind, refused) — so the condition-spelled walk computes the same
   // values with its inline check group deleted, and the window stays
   // leak-free. The counting-law twin above pins the pre-loaded spelling;
-  // this probe pins the spelling the first slice landing documented as a
-  // refusal.
+  // this probe pins the condition-spelled bound getting the same
+  // elision.
   ["bounds/slice-condlen-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < v.len() { s += v[i] * 2; i += 1; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 60],
   // The slice law's pre-step gate: the step may have run before the second
   // s[i], whose observed value reaches the window's own length — the kept
@@ -4876,7 +4876,7 @@ fn main() -> i32 {
   // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
   // distinct from the extern wording E0202 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
-  // ---- std/nn's four-lane walks (the perf12 wave): the differential
+  // ---- std/nn's four-lane walks: the differential
   // bit-exactness of the elementwise family, the two SGD steps and
   // denseBackward's db column walk, pinned through the REAL std unit. The
   // grids are LCG non-dyadic f32 with every 13th cell a signed zero and
@@ -5396,12 +5396,12 @@ fn main() -> i32 {
 }
 `, "invalid digit@2\ninteger out of range@9\ninteger out of range@10\ninteger out of range@8\ninteger out of range@18\ninteger out of range@19\ninteger out of range@15\ninteger out of range@18\ninteger out of range@18\nempty string@0\nno digits@1\ninvalid digit@2\nok inf\noverflow hits 4500\n", 0],
 
-  // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics landing, end
+  // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics additions, end
   // to end through the real multi-file pipeline (PROJECT probes run the
   // drivers under std/tests/ with the on-disk std root). The drivers pin
   // every documented answer and the leak counter reads zero after main();
-  // these two probes pin that claim per unit, the way every std unit's
-  // landing carries one.
+  // these two probes pin that claim per unit, the way every std unit
+  // carries one.
   ["std-law/arrays-unit-surface", "PROJECT arrays", ARRAYS_OUT.join("\n") + "\n", 0],
   ["std-law/iter-unit-surface", "PROJECT iter", ITER_OUT.join("\n") + "\n", 0],
 

@@ -21,7 +21,6 @@ import {
   scanComments,
   tokenize,
   type Diagnostic,
-  type ImportDecl,
   type ProjectCheck,
   type ProjectModuleInfo,
   type Span,
@@ -102,7 +101,6 @@ import {
   type SelectionRangeEntry,
   type SignatureHelp,
   SymbolKind,
-  type WorkspaceSymbolEntry,
 } from "./analysis.js";
 import {
   JSON_RPC_ERROR_CODES,

@@ -323,7 +323,7 @@ function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[]
   for (const d of diagnostics) {
     if (d.severity !== "error") continue;
     errors += 1;
-    const { module, local } = locateDiagnostic(d, modules);
+    const { module } = locateDiagnostic(d, modules);
     const label = module.base === 0 ? rootLabel : displayPath(module.path);
     const seen = counts.get(label);
     if (seen === undefined) {

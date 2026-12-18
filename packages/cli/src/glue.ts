@@ -1114,7 +1114,7 @@ export function generateGlue(
 
   // The char positions each export maps to strings, for the declarations.
   const charStrings = new Map<string, { params: number[]; result: boolean }>();
-  for (const [name, exp] of abi.exports.entries()) {
+  for (const exp of abi.exports.values()) {
     if (!declaredNames.has(exp.name) || exp.kind !== "fn") continue;
     const chars = (opts?.chars?.[exp.name] ?? "") === "string";
     if (!chars) continue;

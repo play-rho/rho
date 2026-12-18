@@ -405,7 +405,8 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   // The landing's library teaser (module card + generated .d.ts card) moved
-  // out with the nav2 landing trim — the interop page owns that story now
+  // to the interop page in the landing trim — the interop page owns that
+  // story now
   // (its own live demo, pinned by the vite-section tests above), and the
   // std reference moved to the generated per-unit pages the std suite pins.
   // No landing teaser test: there is no teaser module on the landing anymore.

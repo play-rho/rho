@@ -287,7 +287,6 @@ export interface ApiImplDoc {
   doc?: string;
 }
 
-export type ApiItemDoc = ApiFnDoc | ApiStructDoc | ApiEnumDoc | ApiTraitDoc | ApiImplDoc;
 
 /** One module's API reference: its pub surface, in declaration order. */
 export interface ApiModuleDoc {

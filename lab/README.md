@@ -3,7 +3,7 @@
 The kernel suite the roadmap measures itself against (spec/roadmap.md): four
 numeric kernels, each written three times over the same
 algorithm, the same deterministic input generation, and the same exact
-checksum definition. Every later optimization lane measures itself against
+checksum definition. Every later optimization pass measures itself against
 the committed numbers in `results/baseline.json`.
 
 ## Layout
@@ -105,7 +105,7 @@ all it takes to update every published number. Only run it on a quiet machine
 the site shows carries its measured-at date and machine record, so a stale table
 is visible, and a loud-machine run must not be presented as current.
 
-An optimization lane measures itself without churning the committed artifacts:
+An optimization pass measures itself without churning the committed artifacts:
 `node lab/run.mjs --out results/lane-perf.json` writes its own results file and
 leaves `baseline.json`, the dated records and `rust/prebuilt/` alone.
 
@@ -126,7 +126,7 @@ checksum. rho ÷ X is rho's time divided by the other implementation's.
 | luma | 1920×1080, 20 frames | 83.55 ms | 73.06 ms | 209.63 ms | 1.14 | 0.40 | 5,178 |
 | fnv | 1 MiB | 2.13 ms | 2.08 ms | 39.73 ms | 1.03 | 0.05 | 4,508 |
 
-\* The fir row is the perf8 lane's PROVISIONAL re-measure (2026-12-15,
+\* The fir row is a PROVISIONAL re-measure from the perf8 investigation (2026-12-15,
 contended machine — load 5-13 across the run; the quiet re-take per
 `notes/wall-measurement-recipe.md` is owed and replaces the asterisk). The
 -43% delta is far beyond the contention band — under the same load the other

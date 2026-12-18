@@ -62,12 +62,6 @@ export function builtinStdRoot(real = false): string | null {
   return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
 }
 
-/** The builtin dependency entry, or null when this package ships no std. */
-export function builtinStdDependency(real = false): ProjectDependency | null {
-  const root = builtinStdRoot(real);
-  return root === null ? null : { name: BUILTIN_STD_NAME, root, builtin: true };
-}
-
 /**
  * The std dependency a host registers for a project at `fromDir`, by the
  * full resolution order: the npm-installed `@play-rho/std` when one sits in

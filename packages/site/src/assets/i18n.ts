@@ -26,11 +26,6 @@ export type Lang = "en" | "zh";
 
 export const LANG_STORAGE_KEY = "rho.lang";
 
-export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string }> = [
-  { id: "en", label: "EN" },
-  { id: "zh", label: "中文" },
-];
-
 const HTML_LANG: Record<Lang, string> = { en: "en", zh: "zh-CN" };
 
 /** One page's (or layer's) bilingual copy: same keys in both languages. */
@@ -317,27 +312,6 @@ export function setLang(lang: Lang, storage: Storage | undefined = undefined): v
     // Without storage the choice still applies, just for this page view.
   }
   applyLang(lang);
-}
-
-/**
- * Wire the language switch: every `.lang-btn` with `data-lang-choice` applies
- * its language, and the buttons reflect which one is active.
- */
-export function initLangSwitch(doc: Document = document): void {
-  const buttons = [...doc.querySelectorAll<HTMLButtonElement>(".lang-btn[data-lang-choice]")];
-  const syncButtons = (lang: Lang): void => {
-    for (const button of buttons) {
-      button.setAttribute("aria-pressed", button.dataset["langChoice"] === lang ? "true" : "false");
-    }
-  };
-  syncButtons(current);
-  onLangChange(syncButtons);
-  for (const button of buttons) {
-    button.addEventListener("click", () => {
-      const choice = button.dataset["langChoice"];
-      if (choice === "en" || choice === "zh") setLang(choice);
-    });
-  }
 }
 
 let current: Lang = "en";
