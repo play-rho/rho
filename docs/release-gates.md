@@ -84,12 +84,19 @@ page are the sources of truth.
 - **Interop adoption outside the repository (≥ 3 projects).** Not met: the
   count today is zero. Nothing can be done about it inside the repo except
   publish, which is an owner step.
-- **Security review of the boundary.** Not started as a formal
-  review. The mechanical contracts it would check are green (the boundary
+- **Security review of the boundary.** Done (2026-12) as
+  `docs/security-review.md`, scoped to the host/CLI/glue boundary: module
+  bytes through `instantiateRho`, the WASI shims' iovec handling, the
+  generated glue's module pair, and the CLI's run path. Every probed hole
+  is fixed with a pin (the ABI version walk's bounds law, the shims'
+  iovec law, the glue's `RhoAbiMismatch` pair guard, the trap-record
+  read's bounds corner) or listed as an accepted risk with its reason;
+  the mechanical contracts the row already named green — the boundary
   fuzz in `tools/boundary-fuzz.test.mjs`, the argument-validation laws in
-  `packages/cli/test/web.test.mjs`, the soak and leak oracles), but
-  production-ready asks for the review to be *done and its findings
-  closed*, and that has not happened.
+  `packages/cli/test/web.test.mjs`, the soak and leak oracles — stay
+  green with the fixes in. Not covered: a re-probe of the browser legs
+  under Chrome (the site paths run the same APIs reviewed in-process; the
+  review's risk 6 says so explicitly).
 - **The versioning policy.** Published as `spec/versions.md`: the package
   semver policy, the ABI format-version law and the deprecation rules. It
   is enforced mechanically where it can be (`tools/versions.test.mjs`, the

@@ -1485,6 +1485,64 @@ export function generateGlue(
     emit("");
   }
 
+  // The module-glue pair law (spec/versions.md's ABI format version): this
+  // glue was generated from a module whose `rho_abi` section names version
+  // N, and every wrapper below bakes that layout in (lengths at +12, data at
+  // +20, the section's own recorded offsets). A module whose section names
+  // another version — or carries none at all — is refused here the way
+  // `instantiateRho` refuses it, before any wrapper can misread a foreign
+  // layout. The walk is the same bounds-checked one the compiler's host
+  // applies (a hostile section header must never drive this loop past the
+  // module's end); a `source` that is not raw bytes (the type is
+  // `BufferSource`, so this is already outside the documented contract) skips
+  // the check and answers to the engine alone.
+  emit("  const abiBytes = source instanceof Uint8Array ? source");
+  emit("    : source instanceof ArrayBuffer ? new Uint8Array(source) : null;");
+  emit("  if (abiBytes !== null) {");
+  emit("    let p = 8;");
+  emit("    let version;");
+  emit("    const rdU32 = () => {");
+  emit("      let r = 0, s = 0;");
+  emit("      for (;;) {");
+  emit("        if (p >= abiBytes.length) return NaN;");
+  emit("        const b = abiBytes[p++];");
+  emit("        r += (b & 127) * 2 ** s;");
+  emit("        s += 7;");
+  emit("        if ((b & 128) === 0) return r;");
+  emit("      }");
+  emit("    };");
+  emit("    while (version === undefined && p < abiBytes.length) {");
+  emit("      const id = abiBytes[p++];");
+  emit("      const size = rdU32();");
+  emit("      if (Number.isNaN(size)) break;");
+  emit("      const bodyEnd = p + size;");
+  emit("      if (bodyEnd < p || bodyEnd > abiBytes.length) break;");
+  emit("      if (id === 0) {");
+  emit("        const nameLen = rdU32();");
+  emit("        if (Number.isNaN(nameLen) || p + nameLen > abiBytes.length) break;");
+  emit("        let name = \"\";");
+  emit("        for (let i = 0; i < nameLen; i++) name += String.fromCharCode(abiBytes[p++]);");
+  emit("        if (name === \"rho_abi\") {");
+  emit("          const v = rdU32();");
+  emit("          if (!Number.isNaN(v)) version = v;");
+  emit("          break;");
+  emit("        }");
+  emit("      }");
+  emit("      p = bodyEnd;");
+  emit("    }");
+  emit(`    if (version !== ${abi.version}) {`);
+  emit("      class RhoAbiMismatch extends Error {");
+  emit("        constructor(moduleVersion, hostVersion) {");
+  emit("          super(`module needs rho ABI version ${moduleVersion}, this glue implements ${hostVersion} — recompile the module`);");
+  emit('          this.name = "RhoAbiMismatch";');
+  emit("          this.moduleVersion = moduleVersion;");
+  emit("          this.hostVersion = hostVersion;");
+  emit("        }");
+  emit("      }");
+  emit(`      throw new RhoAbiMismatch(version === undefined ? \"none\" : version, ${abi.version});`);
+  emit("    }");
+  emit("  }");
+  emit("");
   emit("  const { instance } = await WebAssembly.instantiate(source, imports);");
   emit("  const M = instance.exports;");
   emit("  const MEM = M.memory;");

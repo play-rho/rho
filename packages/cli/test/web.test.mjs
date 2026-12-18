@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
+import { RHO_ABI_VERSION, readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -1256,3 +1256,156 @@ describe("web glue: the borrow law's live bytes", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// The module-glue pair law: the glue's wrappers bake the generating module's
+// rho_abi layout in (lengths at +12, data at +20, the section's own recorded
+// offsets), so a module whose section names a different ABI version — or a
+// module with no section at all — must be refused at load, the same refusal
+// `instantiateRho` makes, and never loaded to be misread. The guard walks the
+// section headers in bounded time and space: a hostile header (a name-length
+// claim past the module's end) must not drive it off the bytes.
+// ---------------------------------------------------------------------------
+
+describe("web glue: the module-glue pair law (the ABI version guard)", () => {
+  /** Byte-patch the rho_abi section's format version (its first payload byte). */
+  function patchAbiVersion(wasm, version) {
+    const b = Buffer.from(wasm);
+    let off = 8;
+    while (off < b.length) {
+      const id = b[off++];
+      let size = 0;
+      let shift = 0;
+      for (;;) {
+        const byte = b[off++];
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      const bodyEnd = off + size;
+      if (id === 0) {
+        const nameLen = b[off++];
+        if (b.toString("ascii", off, off + nameLen) === "rho_abi") {
+          assert.ok(version < 128, "test versions must fit one LEB byte");
+          b[off + nameLen] = version;
+          return new Uint8Array(b);
+        }
+      }
+      off = bodyEnd;
+    }
+    assert.fail("no rho_abi section found");
+  }
+
+  /** Strip the rho_abi custom section entirely. */
+  function stripAbiSection(wasm) {
+    const b = Buffer.from(wasm);
+    let off = 8;
+    while (off < b.length) {
+      const sectionStart = off;
+      const id = b[off++];
+      let size = 0;
+      let shift = 0;
+      for (;;) {
+        const byte = b[off++];
+        size |= (byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) === 0) break;
+      }
+      const bodyEnd = off + size;
+      if (id === 0) {
+        const nameLen = b[off++];
+        if (b.toString("ascii", off, off + nameLen) === "rho_abi") {
+          return new Uint8Array(
+            Buffer.concat([b.subarray(0, sectionStart), b.subarray(bodyEnd)]),
+          );
+        }
+      }
+      off = bodyEnd;
+    }
+    assert.fail("no rho_abi section found");
+  }
+
+  it("loads its own module; refuses a foreign-version one with RhoAbiMismatch naming both", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const m = await loadGlue(dir, "mod");
+      assert.equal(m.add(2, 3), 5, "the module's own pair loads and computes");
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      const patched = patchAbiVersion(readFileSync(join(dir, "mod.wasm")), RHO_ABI_VERSION + 1);
+      // The engine would happily instantiate these bytes (only the metadata
+      // differs) — the guard, not the engine, is what refuses the pair.
+      await assert.rejects(
+        () => glue.loadMod(patched),
+        (err) => {
+          assert.equal(err.name, "RhoAbiMismatch");
+          assert.equal(err.moduleVersion, RHO_ABI_VERSION + 1);
+          assert.equal(err.hostVersion, RHO_ABI_VERSION);
+          assert.match(err.message, new RegExp(`version ${RHO_ABI_VERSION + 1}`));
+          assert.match(err.message, new RegExp(`implements ${RHO_ABI_VERSION}`));
+          return true;
+        },
+        "a module the glue was not generated from must be refused at load",
+      );
+    });
+  });
+
+  it("refuses a module with no rho_abi section at all (nothing to pair with)", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      const stripped = stripAbiSection(readFileSync(join(dir, "mod.wasm")));
+      await assert.rejects(
+        () => glue.loadMod(stripped),
+        (err) => {
+          assert.equal(err.name, "RhoAbiMismatch");
+          assert.equal(err.moduleVersion, "none");
+          assert.equal(err.hostVersion, RHO_ABI_VERSION);
+          return true;
+        },
+        "a section-less module must be refused: the glue has no layout contract with it",
+      );
+    });
+  });
+
+  it("the version walk stays bounded on a hostile section header", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n\nfn main() -> i32 {\n  0\n}\n");
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      // A custom section whose name-length claim runs past the module's end:
+      // a walk that trusted the claim would build an arbitrary-length string
+      // from a ~20-byte module (the 2026-12 boundary review measured a 4 GiB
+      // host-heap death). The guard reports "no section" instead — refusal
+      // without doing the work the bytes describe.
+      const claimed = 2 ** 27;
+      const nameLeb = [0x80, 0x80, 0x80, 0x80, 0x08]; // 2^27 as LEB128
+      const evil = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x00, ...lebu(nameLeb.length + 3), ...nameLeb, 0x61, 0x62, 0x63,
+      ]);
+      const t0 = Date.now();
+      await assert.rejects(
+        () => glue.loadMod(evil),
+        (err) => {
+          // "No section" is the walk's answer to bytes it cannot trust, and
+          // the guard's refusal for it.
+          assert.equal(err.name, "RhoAbiMismatch");
+          assert.equal(err.moduleVersion, "none");
+          return true;
+        },
+      );
+      assert.ok(Date.now() - t0 < 1000, "the hostile walk must refuse in bounded time");
+    });
+  });
+});
+
+/** LEB128 unsigned, one number to bytes (the hostile header above). */
+function lebu(n) {
+  const out = [];
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return out;
+}

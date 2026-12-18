@@ -1245,6 +1245,10 @@ interface TrapRecord {
 function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined {
   const memory = instance.exports["memory"];
   if (!(memory instanceof WebAssembly.Memory)) return undefined;
+  // The record must fit: a memory too small to hold it (a hand-built module
+  // can export zero pages, where the DataView reads would throw) reports no
+  // record, the same answer a missing memory export gives.
+  if (memory.buffer.byteLength < TRAP_RECORD_ADDR + 24) return undefined;
   const view = new DataView(memory.buffer);
   const kind = view.getUint32(TRAP_RECORD_ADDR, true);
   const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
