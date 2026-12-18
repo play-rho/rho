@@ -66,7 +66,7 @@ fn main() -> i32 {
 `;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "cli", "lsp", "playground", "vite-plugin"];
+const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin"];
 
 /** packages that must never ship to the npm registry. */
 const PRIVATE = ["site", "vscode"];
@@ -86,10 +86,10 @@ function manifestOf(pkg) {
 describe("publish gate", () => {
   const version = compilerVersion();
 
-  it("the public list is exactly the five shipping packages", () => {
+  it("the public list is exactly the six shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "lsp", "playground", "vite-plugin"],
+      ["cli", "compiler", "lsp", "playground", "std", "vite-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -166,8 +166,9 @@ describe("publish gate", () => {
         assert.ok(files.includes("package/README.md"), "README.md rides along");
         assert.ok(files.includes("package/LICENSE"), "LICENSE rides along");
         // The library packages build their tests into dist/test as well, so
-        // they ship dist/src; the CLI and the vite plugin build src only.
-        const distRoot = pkg === "cli" || pkg === "vite-plugin" ? "package/dist/" : "package/dist/src/";
+        // they ship dist/src; the CLI and the vite plugin build src only; std
+        // ships its .rho sources itself — that is the package's payload.
+        const distRoot = pkg === "cli" || pkg === "vite-plugin" ? "package/dist/" : pkg === "std" ? "package/std/" : "package/dist/src/";
         for (const file of files) {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
           // The CLI ships the std units the builtin `std` dependency resolves
@@ -177,6 +178,10 @@ describe("publish gate", () => {
             continue;
           }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
+          if (pkg === "std") {
+            assert.match(file, /^package\/std\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            continue;
+          }
           assert.match(
             file,
             /(\.js|\.d\.ts|\.js\.map|\.d\.ts\.map)$/,
@@ -191,11 +196,16 @@ describe("publish gate", () => {
             `build junk shipped in the tarball: ${file}`,
           );
         }
-        // Real code ships, not just the manifest's three fixed files.
-        assert.ok(
-          files.some((f) => f.endsWith(".js")),
-          "no compiled JS in the tarball — was the package built?",
-        );
+        // Real code ships, not just the manifest's three fixed files. std
+        // ships sources by design — its 45 units are the payload.
+        if (pkg !== "std") {
+          assert.ok(
+            files.some((f) => f.endsWith(".js")),
+            "no compiled JS in the tarball — was the package built?",
+          );
+        } else {
+          assert.ok(files.some((f) => f.endsWith(".rho")), "no std sources in the tarball");
+        }
         if (pkg === "cli") {
           assert.ok(files.includes("package/std/json.rho"), "the std units ride along");
           assert.ok(files.includes("package/std/fmt.rho"), "the std units ride along");
@@ -222,9 +232,23 @@ describe("publish gate", () => {
       it("every exports condition and bin entry exists in the tarball", () => {
         const present = new Set(files);
         for (const [entry, conditions] of Object.entries(packageJson.exports ?? {})) {
-          assert.ok(Object.keys(conditions).length > 0, `exports["${entry}"]: no conditions`);
-          for (const [condition, target] of Object.entries(conditions)) {
+          // A condition maps to a plain string target or to a table of
+          // targets — both spellings are legal package.json exports.
+          const table = typeof conditions === "string" ? { default: conditions } : conditions;
+          assert.ok(Object.keys(table).length > 0, `exports["${entry}"]: no conditions`);
+          for (const [condition, target] of Object.entries(table)) {
             const path = `package/${target.replace(/^\.\//, "")}`;
+            if (path.includes("*")) {
+              // A pattern exports a family: the tarball must hold files that
+              // match the pattern's shape, and the family must be non-empty.
+              const re = new RegExp(`^${path.replaceAll("*", "[^/]+")}$`);
+              const matches = [...present].filter((f) => re.test(f));
+              assert.ok(
+                matches.length > 0,
+                `exports["${entry}"].${condition} -> ${target}: nothing in the tarball matches`,
+              );
+              continue;
+            }
             assert.ok(
               present.has(path),
               `exports["${entry}"].${condition} -> ${target} is missing from the tarball`,

@@ -117,13 +117,13 @@ jobs:
       # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
       # ranges on publish; prepublishOnly builds and tests each package once
       # more before its tarball leaves the machine.
-      - name: Publish the five public packages to npm
+      - name: Publish the six public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: >
           pnpm --filter @play-rho/compiler --filter @play-rho/cli
-          --filter @play-rho/lsp --filter @play-rho/playground
-          --filter @play-rho/vite-plugin
+          --filter @play-rho/std --filter @play-rho/lsp
+          --filter @play-rho/playground --filter @play-rho/vite-plugin
           publish --access public --no-git-checks
 
       # CI has network, so vsce can be fetched here; --no-dependencies keeps
@@ -139,8 +139,8 @@ jobs:
         run: |
           mkdir -p release-artifacts
           pnpm --filter @play-rho/compiler --filter @play-rho/cli \
-            --filter @play-rho/lsp --filter @play-rho/playground \
-            --filter @play-rho/vite-plugin \
+            --filter @play-rho/std --filter @play-rho/lsp \
+            --filter @play-rho/playground --filter @play-rho/vite-plugin \
             pack --pack-destination release-artifacts
 
       - name: Create the GitHub Release
