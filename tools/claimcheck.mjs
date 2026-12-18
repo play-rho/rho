@@ -95,6 +95,11 @@ const ITER_OUT = [
   "all-vacuous=true",
   "pos=2",
   "pos-empty=none",
+  "fcontains-nan=false", // the builtin membership law over floats: the machine's f64 equality
+  "findexof-nan=-1", // NaN is found by nothing
+  "feq-zero=true", // -0.0 IS 0.0 element-wise
+  "findexof-negzero=0", // either spelling answers the same slot
+  "fcontains-negzero=true",
   "fe=3 1 4 1 5",
   "pipe=8",
 ];
@@ -1246,6 +1251,12 @@ fn main() -> i32 {
   ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let a: Array[i64] = Array.new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
 
   ["f64coll/array-ops-exact", 'fn main() -> i32 {\n  let mut a: Array[f64] = Array.new();\n  a.push(0.1);\n  a.push(1e300);\n  a.push(5e-324);\n  a.set(2, 2.75);\n  let p = a.pop();\n  let mut ok = a.len() == 2 && p == 2.75 && a.get(0) == 0.1 && a.get(1) == 1e300;\n  a.set(0, -0.0);\n  let nz = 1.0 / a.get(0);\n  let pz = 1.0 / 0.0;\n  if ok && nz != pz && nz < pz && a.get(0) == 0.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // The collection NaN/-0.0 membership law (cov7): contains, indexOf and ==
+  // over f64 elements run the machine's f64 equality end to end — NaN is
+  // found by nothing (contains false, indexOf -1) and -0.0 IS 0.0 (== true,
+  // indexOf 0 for either spelling). A bit-equality switch would flip every
+  // answer here while every other probe stayed green.
+  ["f64coll/nan-negzero-membership", 'fn main() -> i32 {\n  let xs: Array[f64] = [1.0, 2.0];\n  let nan = 0.0 / 0.0;\n  if xs.contains(nan) {\n    return 1;\n  }\n  if xs.indexOf(nan) != -1 {\n    return 2;\n  }\n  let a: Array[f64] = [-0.0, 5.0];\n  let b: Array[f64] = [0.0, 5.0];\n  if !(a == b) {\n    return 3;\n  }\n  let c: Array[f64] = [0.0, 5.0];\n  if c.indexOf(-0.0) != 0 {\n    return 4;\n  }\n  if c.indexOf(0.0) != 0 {\n    return 5;\n  }\n  if !c.contains(-0.0) {\n    return 6;\n  }\n  return 0;\n}\n', "", 0],
   ["f64coll/array-growth-for-sum", 'fn main() -> i32 {\n  let mut a: Array[f64] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    a.push(0.25 + i as f64);\n    i += 1;\n  }\n  let mut s = 0.0;\n  for x in a {\n    s += x;\n  }\n  if a.len() == 100 && s == 4975.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["f64coll/map-str-values-growth", 'fn main() -> i32 {\n  let mut m: Map[string, f64] = Map.new();\n  let mut i = 0;\n  while i < 40 {\n    m.set("key-${i}", 0.5 + i as f64);\n    i += 1;\n  }\n  m.set("key-3", 1000.0);\n  let mut s = 0.0;\n  let mut n = 0;\n  for k in m.keys() {\n    s += match m.get(k) { Some(v) => v, None => 0.0 };\n    n += 1;\n  }\n  if n == 40 && s == 1796.5 && m.len() == 40 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["f64coll/map-i64-keys-nan", 'fn main() -> i32 {\n  let mut m: Map[i64, f64] = Map.new();\n  m.set(4294967297i64, 0.0 / 0.0);\n  m.set(-1i64, -0.0);\n  let nan = match m.get(4294967297i64) { Some(v) => v, None => 1.0 };\n  let nz = 1.0 / match m.get(-1i64) { Some(v) => v, None => 1.0 };\n  let mut hitBig = false;\n  for k in m.keys() {\n    if k == 4294967297i64 {\n      hitBig = true;\n    }\n  }\n  if nan != nan && !(nan == nan) && nz < 0.0 && hitBig && m.len() == 2 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],

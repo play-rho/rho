@@ -236,6 +236,21 @@ class Parser {
    */
   private static readonly MAX_NESTING_DEPTH = 600;
 
+  /**
+   * The format-spec knob bounds (spec/overview.md's "Format specs"). A width
+   * or precision digit run past its bound is refused at the digits with E0100's
+   * pointed voice instead of being silently clamped or narrowed: the spec text
+   * is known verbatim at parse time, so a knob that would pad a megabyte (a
+   * width narrowed mod 2^32 in the wasm helpers) or quietly lose its meaning
+   * (a precision clamped at 27) is a spec that does not say what it spells —
+   * the same law as every other malformed-spec refusal. 1024 is the pad bound
+   * (a width past it cannot be a table column or an alignment field); 27 is
+   * std/fmt's precision domain (the fixed path's bignum scratch is sized for
+   * 27 fraction digits — see `rho_fmt_f64_fixed`'s clamp).
+   */
+  private static readonly MAX_SPEC_WIDTH = 1024;
+  private static readonly MAX_SPEC_PREC = 27;
+
   private readonly tokens: Token[];
   private readonly diagnostics: Diagnostic[];
   private pos = 0;
@@ -2805,6 +2820,11 @@ class Parser {
    *   spec := ['<'] ['+'] ['0'] [width] ['.' digits] [radix]
    *   width := digits        radix := 'x' | 'X' | 'o' | 'b' | 'd'
    *
+   * The width digit run must spell 0..1024 and the precision run 0..27; a
+   * longer run is refused at its digits (E0100's voice, like every other
+   * malformed spec) rather than silently clamped or narrowed — see
+   * MAX_SPEC_WIDTH / MAX_SPEC_PREC.
+   *
    * Every element is optional; one written out of order, repeated, or not
    * belonging to the grammar at all is a parse error at its own character, so
    * the diagnostic addresses the spec text and not the whole string. Whether a
@@ -2868,10 +2888,16 @@ class Parser {
           return undefined;
         }
         let end = i;
-        let width = 0;
-        while (end < text.length && isDigit(text[end]!)) {
-          width = width * 10 + (text.charCodeAt(end) - 0x30);
-          end++;
+        while (end < text.length && isDigit(text[end]!)) end++;
+        const digits = text.slice(i, end);
+        const width = Number(digits);
+        if (width > Parser.MAX_SPEC_WIDTH) {
+          this.error(
+            `format-spec width '${digits}' is out of range; the width knob pads to at most ` +
+              `${Parser.MAX_SPEC_WIDTH} characters`,
+            makeSpan(offset + i, offset + end),
+          );
+          return undefined;
         }
         spec.width = width;
         stage = 4;
@@ -2890,10 +2916,16 @@ class Parser {
           return undefined;
         }
         let end = i + 1;
-        let prec = 0;
-        while (end < text.length && isDigit(text[end]!)) {
-          prec = prec * 10 + (text.charCodeAt(end) - 0x30);
-          end++;
+        while (end < text.length && isDigit(text[end]!)) end++;
+        const digits = text.slice(i + 1, end);
+        const prec = Number(digits);
+        if (prec > Parser.MAX_SPEC_PREC) {
+          this.error(
+            `format-spec precision '${digits}' is out of range; the precision knob takes at most ` +
+              `${Parser.MAX_SPEC_PREC} fraction digits (std/fmt's fixed-form domain)`,
+            makeSpan(offset + i, offset + end),
+          );
+          return undefined;
         }
         spec.hasPrec = true;
         spec.prec = prec;

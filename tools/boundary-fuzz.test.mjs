@@ -9,15 +9,23 @@
  * boundary's enforcement layer, where every parameter is validated in
  * JavaScript before anything crosses. One compiled module carries an export
  * per boundary kind (i32, i64, f32, f64, byte, bool, string, Bytes,
- * Array[byte]) plus a six-kind mixed signature, and the fuzzer hammers
+ * Array[byte], and the typed scalar arrays Array[i32], Array[i64],
+ * Array[f32], Array[f64], Array[bool], Array[char] — boundary2's kinds
+ * riding by copy) plus a six-kind mixed signature, and the fuzzer hammers
  * EVERY export of that module with seeded malformed argument tuples:
  * garbage types, huge and out-of-range bigints, NaN and ±Infinity (and
  * their string spellings) aimed at the integer kinds, surrogate-laden
  * strings, view-like objects that only look like byte buffers, absurd
  * shadowed lengths, truncated argument lists, char positions probed with
  * surrogate code points and out-of-range scalars (2026 audit), and views
- * over detached ArrayBuffers. The composite leg (rho_abi v1, 2026 audit)
- * extends the same module with the interop SOURCE shapes — a flat struct, a
+ * over detached ArrayBuffers. The typed scalar-array kinds (cov7) take the
+ * same battery one shape deeper: wrong typed-array classes at every slot
+ * width (a Uint8Array where an Int32Array is required, a BigInt64Array
+ * where a Float64Array is), array-likes that only spell `.length`, plain
+ * arrays carrying out-of-law elements (each named at its index), a plain
+ * array whose shadowed length claims past the element-count bound, and
+ * typed arrays over detached ArrayBuffers. The composite leg (rho_abi v1,
+ * 2026 audit) extends the same module with the interop SOURCE shapes — a flat struct, a
  * nested struct, a three-variant enum, an `Option` over a struct and a
  * `Result` over a scalar/string — as exported parameters, and hammers the
  * glue's recursive validator with wrong-shaped shells, missing and extra
@@ -101,6 +109,72 @@ const MODULE_SOURCE = [
   "  a",
   "}",
   "",
+  // The typed scalar-array kinds (boundary2's 8..13), one export each.
+  // Every body is total for VALID inputs: the i32 sum widens into i64 (2^31
+  // elements of |x| < 2^31 stays inside i64), the i64 fold is xor (total for
+  // every bit pattern), the float sums accumulate finite-or-infinity (a
+  // valid f64 pool can sum to Infinity — still no trap), the bool count and
+  // the char sum stay inside their integer widths.
+  "pub fn sumI32(xs: Array[i32]) -> i64 {",
+  "  let mut t: i64 = 0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    t += xs.get(i) as i64;",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
+  "pub fn xorI64(xs: Array[i64]) -> i64 {",
+  "  let mut t: i64 = 0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    t = t ^ xs.get(i);",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
+  "pub fn sumF32(xs: Array[f32]) -> f64 {",
+  "  let mut t: f64 = 0.0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    t += xs.get(i) as f64;",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
+  "pub fn sumF64(xs: Array[f64]) -> f64 {",
+  "  let mut t = 0.0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    t += xs.get(i);",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
+  "pub fn countTrue(xs: Array[bool]) -> i32 {",
+  "  let mut t = 0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    if xs.get(i) { t += 1; }",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
+  "pub fn sumChars(xs: Array[char]) -> i64 {",
+  "  let mut t: i64 = 0;",
+  "  let mut i = 0;",
+  "  while i < xs.len() {",
+  "    t += (xs.get(i) as i32) as i64;",
+  "    i += 1;",
+  "  }",
+  "  t",
+  "}",
+  "",
   "pub fn echoChar(c: char) -> char {",
   "  c",
   "}",
@@ -170,6 +244,12 @@ const EXPORTS = [
   { name: "echoStr", params: ["s"], kinds: ["string"] },
   { name: "lenBytes", params: ["b"], kinds: ["Bytes"] },
   { name: "copyBytes", params: ["a"], kinds: ["Array[byte]"] },
+  { name: "sumI32", params: ["xs"], kinds: ["Array[i32]"] },
+  { name: "xorI64", params: ["xs"], kinds: ["Array[i64]"] },
+  { name: "sumF32", params: ["xs"], kinds: ["Array[f32]"] },
+  { name: "sumF64", params: ["xs"], kinds: ["Array[f64]"] },
+  { name: "countTrue", params: ["xs"], kinds: ["Array[bool]"] },
+  { name: "sumChars", params: ["xs"], kinds: ["Array[char]"] },
   { name: "echoChar", params: ["c"], kinds: ["char"] },
   { name: "mixChar", params: ["c", "n"], kinds: ["char", "i32"] },
   { name: "mix", params: ["s", "n", "b", "t", "d", "l"], kinds: ["string", "i32", "Bytes", "bool", "f64", "i64"] },
@@ -180,17 +260,49 @@ const EXPORTS = [
 // in the glue fails here loudly instead of drifting silently. web.test.mjs
 // pins the same spellings by hand; this table drives thousands of calls.
 const MAX_BYTES = 2147483647;
+// The typed scalar-array element bounds (glue.ts's MAX_WORDS / MAX_WIDE):
+// a word-slot kind allocates 4*len bytes, a wide kind 8*len — both inside
+// the i32 allocation ceiling.
+const MAX_WORDS = Math.floor(MAX_BYTES / 4);
+const MAX_WIDE = Math.floor(MAX_BYTES / 8);
+// The element phrases, named once so the array rows below spell the exact
+// same text the glue builds by calling expectedOf per element kind.
+const PHRASE_I32 = "an i32 (integer in [-2147483648, 2147483647])";
+const PHRASE_I64 = "an i64 (bigint in [-9223372036854775808, 9223372036854775807])";
+const PHRASE_F = "a number (NaN and ±Infinity pass through exactly)";
+const PHRASE_CHAR =
+  "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)";
 const PHRASE = {
-  i32: "an i32 (integer in [-2147483648, 2147483647])",
-  i64: "an i64 (bigint in [-9223372036854775808, 9223372036854775807])",
-  f32: "a number (NaN and ±Infinity pass through exactly)",
-  f64: "a number (NaN and ±Infinity pass through exactly)",
+  i32: PHRASE_I32,
+  i64: PHRASE_I64,
+  f32: PHRASE_F,
+  f64: PHRASE_F,
   byte: "a byte (integer in [0, 255])",
-  char: "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)",
+  char: PHRASE_CHAR,
   bool: "a boolean",
   string: "a string",
   Bytes: "a Uint8Array",
   "Array[byte]": "a Uint8Array",
+  "Array[i32]": `an Int32Array or a number[] whose elements are each ${PHRASE_I32}`,
+  "Array[i64]": `a BigInt64Array or a bigint[] whose elements are each ${PHRASE_I64}`,
+  "Array[f32]": `a Float32Array or a number[] whose elements are each ${PHRASE_F}`,
+  "Array[f64]": `a Float64Array or a number[] whose elements are each ${PHRASE_F}`,
+  "Array[bool]": "an array whose elements are each a boolean (boolean[])",
+  "Array[char]": `a Uint32Array or a number[] whose elements are each ${PHRASE_CHAR}`,
+};
+
+// The typed scalar-array machinery the fuzzer mirrors (glue.ts's
+// ARRAY_ELEM_INFO): the exact typed-array class a validated argument may
+// ride (null for bool — JS has no boolean typed array, so Array[bool] takes
+// only the plain array), the element scalar whose law a plain array's
+// elements walk, and the element-count bound the glue checks FIRST.
+const ARRAY_KINDS = {
+  "Array[i32]": { ctor: Int32Array, scalar: "i32", bound: MAX_WORDS },
+  "Array[i64]": { ctor: BigInt64Array, scalar: "i64", bound: MAX_WIDE },
+  "Array[f32]": { ctor: Float32Array, scalar: "f32", bound: MAX_WORDS },
+  "Array[f64]": { ctor: Float64Array, scalar: "f64", bound: MAX_WIDE },
+  "Array[bool]": { ctor: null, scalar: "bool", bound: MAX_WORDS },
+  "Array[char]": { ctor: Uint32Array, scalar: "char", bound: MAX_WORDS },
 };
 
 /** JS mirror of the glue's per-kind validation (the TypeError oracle). */
@@ -225,7 +337,9 @@ function malformedOf(kind, value) {
       return typeof value === "boolean" ? undefined : "type";
     case "string":
       return typeof value === "string" ? undefined : "type";
-    default: // Bytes, Array[byte]
+    default:
+      if (ARRAY_KINDS[kind] !== undefined) return malformedArrayOf(kind, value);
+      // Bytes, Array[byte]
       if (!(value instanceof Uint8Array)) return "type";
       if (value.length > MAX_BYTES) return "length";
       // A view over a detached ArrayBuffer: byteLength 0 and the buffer's
@@ -233,6 +347,42 @@ function malformedOf(kind, value) {
       if (value.byteLength === 0 && detachedOf(value)) return "detached";
       return undefined;
   }
+}
+
+/**
+ * JS mirror of the glue's typed scalar-array parameter law, in the glue's
+ * own check order: (1) the element-count bound — checked BEFORE the shape,
+ * so a shadowed length fails with the count phrase even when the shape is
+ * wrong too; (2) the exact typed-array class or a plain array; (3) a plain
+ * array's element walk, each element under its scalar's law, the first bad
+ * one named at its index (a typed array's elements carry their class's own
+ * law — no walk); (4) the detached probe over a byteLength-0 typed array.
+ * Returns the same string forms as `malformedOf` for the position-level
+ * failures, or `{ at, phrase }` naming a plain array's first bad element.
+ */
+function malformedArrayOf(kind, value) {
+  const info = ARRAY_KINDS[kind];
+  // (1) The count bound: any length claim past the bound fails first (a
+  // typed array cannot lie — `length` is a non-writable own property — but
+  // a plain array's can be shadowed, and a sparse one claims for free).
+  if (typeof value?.length === "number" && value.length > info.bound) return "length";
+  // (2) The shape: the exact class, or a plain array (array-likes that only
+  // spell `.length` fail here).
+  const typed = info.ctor !== null && value instanceof info.ctor;
+  const plain = Array.isArray(value);
+  if (!typed && !plain) return "type";
+  // (3) The plain array's element walk under the element scalar's law.
+  if (plain) {
+    for (let j = 0; j < value.length; j++) {
+      if (malformedOf(info.scalar, value[j]) !== undefined) {
+        return { at: j, phrase: PHRASE[info.scalar] };
+      }
+    }
+  }
+  // (4) The detached probe: byteLength 0 over a dead buffer (the glue's
+  // phrase says "typed array", the byte kinds' says "Uint8Array").
+  if (typed && value.byteLength === 0 && detachedOf(value)) return "detached";
+  return undefined;
 }
 
 /** The glue's own detachment probe: slicing a detached buffer throws. */
@@ -251,6 +401,10 @@ function detachedOf(a) {
 // shared junk is shape garbage; the per-kind entries are boundary values
 // that sit just outside each law.
 const JUNK = [undefined, null, {}, [], () => 1, Symbol("fuzz")];
+// The typed scalar-array pools cannot take JUNK's `[]`: the empty plain
+// array is a VALID Array[T] for every one of these kinds, so a pool holding
+// it would demand a TypeError the glue rightly refuses to raise.
+const ARRAY_JUNK = JUNK.filter((v) => !Array.isArray(v));
 const GARBAGE = {
   i32: [...JUNK, "42", "NaN", "Infinity", "-Infinity", 1.5, NaN, Infinity, -Infinity,
     2 ** 31, -(2 ** 31) - 1, 2 ** 53, 42n, 2n ** 31n, -(2n ** 63n)],
@@ -270,6 +424,41 @@ const GARBAGE = {
   "Array[byte]": [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
     new ArrayBuffer(8), new Int8Array(4), new Uint8ClampedArray(4), new BigUint64Array(2),
     { length: 4, 0: 1 }],
+  // The typed scalar-array kinds: wrong-shaped shells, the wrong class at
+  // every other slot width, array-likes that only spell `.length`, and plain
+  // arrays whose elements break the element scalar's law (the first bad one
+  // is named at its index) — plus one shadowed-length plain array and one
+  // detached typed array per kind, the length and detachment refusals.
+  "Array[i32]": [...ARRAY_JUNK, "rows", 42, NaN, true, 1n,
+    new Uint8Array(4), new BigInt64Array(2), new Float64Array(2), new Uint32Array(2),
+    new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 2, 0: 1, 1: 2 },
+    [1.5], [2 ** 31], [NaN], [1, undefined], [1n], [""],
+    shadowedPlain(MAX_WORDS), makeDetachedOf(Int32Array)],
+  "Array[i64]": [...ARRAY_JUNK, "rows", 42, NaN, true, 1,
+    new Uint8Array(4), new Int32Array(2), new Float32Array(2), new BigUint64Array(2),
+    new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 1, 0: 0n },
+    [1], [2n ** 63n], [-(2n ** 63n) - 1n], [0n, 1.5], ["x"],
+    shadowedPlain(MAX_WIDE), makeDetachedOf(BigInt64Array)],
+  "Array[f32]": [...ARRAY_JUNK, "rows", 42, true, 1n,
+    new Int32Array(2), new Float64Array(2), new BigInt64Array(2),
+    new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 1, 0: 1.5 },
+    ["1.5"], [1n], [{}], [1, undefined],
+    shadowedPlain(MAX_WORDS), makeDetachedOf(Float32Array)],
+  "Array[f64]": [...ARRAY_JUNK, "rows", 42, true, 1n,
+    new Int32Array(2), new Float32Array(2), new BigInt64Array(2),
+    new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 1, 0: 1.5 },
+    ["x"], [1n], [undefined],
+    shadowedPlain(MAX_WIDE), makeDetachedOf(Float64Array)],
+  "Array[bool]": [...ARRAY_JUNK, "rows", 42, 1, 0, NaN, 1n,
+    new Int32Array(2), new Uint8Array(2), new DataView(new ArrayBuffer(8)),
+    new ArrayBuffer(8), { length: 1, 0: true },
+    [1], [0], ["true"], [null], [true, undefined],
+    shadowedPlain(MAX_WORDS)],
+  "Array[char]": [...ARRAY_JUNK, "rows", 42, true, 1n,
+    new Int32Array(2), new Uint8Array(2), new Float64Array(2), new BigInt64Array(2),
+    new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 1, 0: 65 },
+    [0xd800], [0xdfff], [-1], [0x10ffff + 1], [65.5], ["A"], [1n], [65, undefined],
+    shadowedPlain(MAX_WORDS), makeDetachedOf(Uint32Array)],
 };
 
 // Valid pools: values the boundary MUST accept, at its edges. NaN, ±Infinity
@@ -286,6 +475,12 @@ const VALID = {
   string: ["", "rho", "héllo → 🎉", "\uD800", "\uDC00\uD800", "NaN", "Infinity", "x".repeat(64)],
   Bytes: [new Uint8Array([1, 2, 3]), new Uint8Array(0), new Uint8Array([255, 0, 128])],
   "Array[byte]": [new Uint8Array([9, 8, 7, 0]), new Uint8Array(1)],
+  "Array[i32]": [new Int32Array([1, -2, 3]), new Int32Array(0), [4, 5, -2147483648, 2147483647]],
+  "Array[i64]": [new BigInt64Array([1n, -2n]), new BigInt64Array(0), [7n, -(1n << 63n)]],
+  "Array[f32]": [new Float32Array([1.5, -2.25]), new Float32Array(0), [0.5, NaN, Infinity]],
+  "Array[f64]": [new Float64Array([1.5, -2.25]), new Float64Array(0), [0.5, NaN, -Infinity, 5e-324]],
+  "Array[bool]": [[true, false], [], [true]],
+  "Array[char]": [new Uint32Array([65, 0x1f389]), new Uint32Array(0), [0, 0x10ffff, 0xe000]],
 };
 
 // A Uint8Array whose (shadowed) length claims one byte past the glue's
@@ -299,6 +494,24 @@ function makeDetached() {
   const view = new Uint8Array(8);
   structuredClone(view.buffer, { transfer: [view.buffer] });
   return view;
+}
+
+/** A typed scalar array over a detached ArrayBuffer (the detachment probe). */
+function makeDetachedOf(ctor) {
+  const view = new ctor(4);
+  structuredClone(view.buffer, { transfer: [view.buffer] });
+  return view;
+}
+
+/**
+ * A plain array whose shadowed length claims one element past the kind's
+ * bound: shape-hostile (a sparse array holding one element) and refused by
+ * the count law before any element walk.
+ */
+function shadowedPlain(bound) {
+  const a = [1];
+  a.length = bound + 1;
+  return a;
 }
 
 // ---------- seeded PRNG (the tools/fuzz.mjs style) ----------
@@ -562,6 +775,15 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     const out = m.copyBytes(new Uint8Array([9, 8]));
     assert.ok(out instanceof Uint8Array, `${where}: copyBytes returns a fresh Uint8Array`);
     assert.deepEqual([...out], [9, 8], `${where}: copyBytes copies the payload`);
+    assert.equal(m.sumI32(new Int32Array([1, -2, 3])), 2n, `${where}: sumI32 typed`);
+    assert.equal(m.sumI32([10, 20, 30]), 60n, `${where}: sumI32 plain`);
+    assert.equal(m.xorI64(new BigInt64Array([5n, 3n])), 6n, `${where}: xorI64 typed`);
+    assert.equal(m.xorI64([0n]), 0n, `${where}: xorI64 plain`);
+    assert.equal(m.sumF32(new Float32Array([1, 2])), 3, `${where}: sumF32 widens into f64`);
+    assert.equal(m.sumF64([1.5, 2.25]), 3.75, `${where}: sumF64 plain`);
+    assert.equal(m.countTrue([true, false, true]), 2, `${where}: countTrue`);
+    assert.equal(m.sumChars(new Uint32Array([65, 66])), 131n, `${where}: sumChars typed`);
+    assert.equal(m.sumChars([0x1f389]), 0x1f389n, `${where}: sumChars plain astral`);
     assert.equal(
       m.mix("ab", 3, new Uint8Array([1, 2]), true, 2.5, 7n),
       17,
@@ -572,13 +794,15 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
 
   /**
    * The TypeError law for one call: `first` names the first malformed
-   * position (undefined for a fully valid call), `why` is "type" or
-   * "length". After every call — rejected or clean — the module must hold
-   * zero live objects.
+   * position (undefined for a fully valid call), `fail` is the fuzzer's
+   * mirror prediction for it — a string ("type" / "length" / "detached")
+   * for the position-level failures, or `{ at, phrase }` naming a typed
+   * scalar-array's first bad plain-array element. After every call —
+   * rejected or clean — the module must hold zero live objects.
    */
   let calls = 0;
   let rejected = 0;
-  function callLaw(exp, args, first, why) {
+  function callLaw(exp, args, first, fail) {
     calls++;
     if (first !== undefined) rejected++;
     let outcome;
@@ -592,22 +816,39 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     if (first === undefined) {
       assert.equal(threw, false, `${exp.name}(${summary(args)}): valid input must not raise`);
     } else {
+      assert.ok(
+        fail !== undefined,
+        `${exp.name}(${summary(args)}): the fuzzer's mirror predicted a valid value — ` +
+          `a garbage-pool entry is malformed no more, or the mirror drifted from the glue`,
+      );
       // The length bound is the allocation the kind asks the module for:
       // bytes for a string or Bytes value, element slots for Array[byte]
       // Array[byte] is byte-packed (one byte per element), so its length
-      // bound is the same i32 byte ceiling the byte kinds answer to — the
-      // same per-kind split the glue spells, mirrored here so a wording
+      // bound is the same i32 byte ceiling the byte kinds answer to, and a
+      // typed scalar array's is its element bound (4 or 8 bytes a slot) —
+      // the same per-kind split the glue spells, mirrored here so a wording
       // drift fails loudly.
       const kind = exp.kinds[first];
-      const phrase =
-        why === "detached"
-          ? "a live Uint8Array (one over a detached ArrayBuffer is refused)"
-          : why === "length"
-            ? kind === "Array[byte]"
-              ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`
-              : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
-            : PHRASE[kind];
-      const want = `${exp.name}: parameter '${exp.params[first]}' must be ${phrase}`;
+      let path = "";
+      let phrase;
+      if (typeof fail === "object") {
+        // A plain array's bad element: named at its index.
+        path = `[${fail.at}]`;
+        phrase = fail.phrase;
+      } else if (fail === "detached") {
+        phrase = ARRAY_KINDS[kind] !== undefined
+          ? "a live typed array (one over a detached ArrayBuffer is refused)"
+          : "a live Uint8Array (one over a detached ArrayBuffer is refused)";
+      } else if (fail === "length") {
+        phrase = kind === "Array[byte]"
+          ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`
+          : ARRAY_KINDS[kind] !== undefined
+            ? `${PHRASE[kind]} of at most ${ARRAY_KINDS[kind].bound} elements`
+            : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`;
+      } else {
+        phrase = PHRASE[kind];
+      }
+      const want = `${exp.name}: parameter '${exp.params[first]}${path}' must be ${phrase}`;
       assert.ok(threw, `${exp.name}(${summary(args)}): malformed input must raise TypeError`);
       assert.ok(
         outcome instanceof TypeError,
@@ -662,7 +903,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       const at = r.int(0, exp.kinds.length - 1);
       const args = validArgs.slice();
       args[at] = r.pick(GARBAGE[exp.kinds[at]]);
-      callLaw(exp, args, at, "type");
+      callLaw(exp, args, at, malformedOf(exp.kinds[at], args[at]));
 
       // (3) The all-garbage tuple: the fuzzer predicts the FIRST malformed
       // position, which is the one the glue must name.
@@ -676,7 +917,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       // first missing position.
       if (r.chance(0.3) && exp.kinds.length > 1) {
         const keep = r.int(1, exp.kinds.length - 1);
-        callLaw(exp, validArgs.slice(0, keep), keep, "type");
+        callLaw(exp, validArgs.slice(0, keep), keep, malformedOf(exp.kinds[keep], undefined));
       }
     }
 
@@ -707,6 +948,64 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     assert.equal(m.echoStr("\uD800"), "\uFFFD", "a lone surrogate crosses as U+FFFD");
     assert.equal(m.echoStr("\uDC00\uD800"), "\uFFFD\uFFFD", "a swapped pair crosses as two U+FFFDs");
     assert.equal(m.echoStr("héllo → 🎉"), "héllo → 🎉", "well-formed text round-trips byte for byte");
+  });
+
+  it("pins the typed scalar-array hostile laws with full messages", () => {
+    assertCanonical("typed-array pins start");
+    const raise = (fn, value, message) => {
+      let outcome;
+      let threw = false;
+      try {
+        m[fn](value);
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      assert.ok(threw, `${fn}(${summary([value])}): must raise`);
+      assert.equal(outcome.constructor.name, "TypeError", `${fn}(${summary([value])}): error class`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `${fn}: no trap`);
+      assert.equal(outcome.message, message, `${fn}(${summary([value])}): message`);
+      assert.equal(m.liveObjects(), 0, `${fn}(${summary([value])}): hostile call changed nothing`);
+    };
+    // A wrong class at the slot width is refused by name, per kind.
+    raise("sumI32", new Uint8Array(4), `sumI32: parameter 'xs' must be ${PHRASE["Array[i32]"]}`);
+    raise("xorI64", new Int32Array(2), `xorI64: parameter 'xs' must be ${PHRASE["Array[i64]"]}`);
+    raise("sumF32", new Float64Array(2), `sumF32: parameter 'xs' must be ${PHRASE["Array[f32]"]}`);
+    raise("sumF64", new BigInt64Array(2), `sumF64: parameter 'xs' must be ${PHRASE["Array[f64]"]}`);
+    raise("countTrue", new Int32Array(2), `countTrue: parameter 'xs' must be ${PHRASE["Array[bool]"]}`);
+    raise("sumChars", new Float64Array(2), `sumChars: parameter 'xs' must be ${PHRASE["Array[char]"]}`);
+    // An array-like that only spells `.length` is a wrong shape.
+    raise("sumI32", { length: 2, 0: 1, 1: 2 }, `sumI32: parameter 'xs' must be ${PHRASE["Array[i32]"]}`);
+    // A plain array's out-of-law element is named at its index.
+    raise("sumI32", [1, 1.5], `sumI32: parameter 'xs[1]' must be ${PHRASE_I32}`);
+    raise("xorI64", [1], `xorI64: parameter 'xs[0]' must be ${PHRASE_I64}`);
+    raise("countTrue", [true, 0], "countTrue: parameter 'xs[1]' must be a boolean");
+    raise("sumChars", [0xd800], `sumChars: parameter 'xs[0]' must be ${PHRASE_CHAR}`);
+    // A shadowed plain-array length past the element bound: refused up
+    // front, before any element walk, with the count phrase.
+    raise(
+      "sumI32",
+      shadowedPlain(MAX_WORDS),
+      `sumI32: parameter 'xs' must be ${PHRASE["Array[i32]"]} of at most ${MAX_WORDS} elements`,
+    );
+    raise(
+      "sumF64",
+      shadowedPlain(MAX_WIDE),
+      `sumF64: parameter 'xs' must be ${PHRASE["Array[f64]"]} of at most ${MAX_WIDE} elements`,
+    );
+    // A typed array over a detached ArrayBuffer: byteLength 0 but not the
+    // empty array the boundary must accept — refused as "a live typed
+    // array" (the typed scalar arrays' own phrase, not the byte kinds').
+    raise(
+      "sumI32",
+      makeDetachedOf(Int32Array),
+      "sumI32: parameter 'xs' must be a live typed array (one over a detached ArrayBuffer is refused)",
+    );
+    // The empty array of every shape stays legal: byteLength 0 and alive.
+    assert.equal(m.sumI32(new Int32Array(0)), 0n, "an empty Int32Array is legal");
+    assert.equal(m.sumF64(new Float64Array(0)), 0, "an empty Float64Array is legal");
+    assert.equal(m.countTrue([]), 0, "an empty plain bool array is legal");
+    assertCanonical("after typed-array pins");
   });
 
   it(`seeds 1..${SEEDS}: malformed input always raises TypeError naming the parameter`, () => {

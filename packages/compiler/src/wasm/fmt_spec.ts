@@ -375,7 +375,10 @@ function fixedFloatBody(indexOf: IndexOf, f64: boolean): Uint8Array {
   });
 
   // ------------------------------------------------- N = round(|v| * 10^p)
-  // p clamped into the validated 0..=27 domain (std/fmt's clampPrec).
+  // p clamped into the 0..=27 domain (std/fmt's clampPrec). The parser refuses
+  // a precision digit run past 27 (MAX_SPEC_PREC), so an interpolation never
+  // reaches here out of range — the clamp stays as the wasm side's own domain
+  // guard, and the bignum scratch below is sized exactly for that domain.
   b.get("prec").i32(0).i32LtS().ifI32(() => b.i32(0), () => b.get("prec")).set("p");
   b.get("p").i32(27).i32GtS().if_(() => {
     b.i32(27).set("p");

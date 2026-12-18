@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho, TRAP_KIND_DEPTH, TRAP_RECORD_ADDR } from "../src/index.js";
 
 async function runMain(source: string, expected: number | bigint, wantOutput?: string) {
   const result = compile(source);
@@ -153,5 +153,47 @@ struct P { w: weak[Other] }
         return 0;
       }`,
       0);
+  });
+  it("a runtime cycle prints until the call-depth trap, then strands the cycle", { timeout: 30_000 }, async () => {
+    // The landed law (896302a4): runtime cycles are left to the call-depth
+    // trap — the leak check is the cycle DETECTOR, the trap is the wall.
+    // The trap fires during the printer's descent: the depth counter hits
+    // the 5000 limit before the None leaf is ever reached, so no string is
+    // built (rendering happens on the unwind, which never starts) — the run
+    // is call-cheap, measured ~1 ms over 20 runs. (cov7's audit saw one
+    // 3-minute run at 96% CPU that never reproduced here; the descent-only
+    // trap shape leaves no allocation-heavy path to hang in.) Generous but
+    // bounded: a regression that makes the trap itself slow fails loudly
+    // instead of hanging the suite.
+    const CYCLE = `struct N {
+  next: Option[N]
+}
+fn main() -> i32 {
+  let mut n = N { next: None };
+  n.next = Some(n);
+  println(n);
+  return 0;
+}
+`;
+    const result = compile(CYCLE);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => { stdout += t; });
+    let trapped = false;
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      trapped = true;
+    }
+    assert.ok(trapped, "the self-referential print must trap");
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_DEPTH, "the call-depth trap");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 5000, "the limit");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 5001, "the depth the counter reached");
+    assert.equal(stdout, "", "the trap fires before any byte reaches fd_write");
+    const live = instance.exports["__rho_live_objects"] as () => number;
+    assert.equal(live(), 2, "the cycle's two boxes stay stranded — the leak check is the detector");
   });
 });

@@ -71,8 +71,8 @@ describe("interpolation format specs: precision", () => {
     await pin("${s:.5}", "0.00100", "let s = 0.001;");
   });
 
-  it("serves deep precision through the bignum scratch", async () => {
-    await pin("${f:.30}", "1.500000000000000000000000000", "let f = 1.5;");
+  it("serves 27-digit precision through the bignum scratch (the knob's cap)", async () => {
+    await pin("${f:.27}", "1.500000000000000000000000000", "let f = 1.5;");
   });
 
   it("keeps f32's own value", async () => {
@@ -291,6 +291,52 @@ describe("interpolation format specs: refusals", () => {
       d.message,
       "cannot put a value of type '[i32; 3]' in a string; implement 'Show' (fn show(self) -> string) to print it",
     );
+  });
+
+  it("refuses a width digit run past 1024 at the digits, naming the bound", () => {
+    // The audit's two proved wrong-outputs: 2^31+5 narrowed to a negative i32
+    // (no pad at all) and 10^14 narrowed mod 2^32 (~1.5 MB of padding) — both
+    // now refused where they are spelled, so interpolation stays infallible.
+    const wrapped = diagOf('fn main() -> i32 { let s = "${1:2147483653}"; println(s); return 0; }');
+    assert.equal(wrapped.code, "E0100");
+    assert.equal(
+      wrapped.message,
+      "format-spec width '2147483653' is out of range; the width knob pads to at most 1024 characters",
+    );
+    const absurd = diagOf('fn main() -> i32 { let s = "${1:99999999999999}"; println(s); return 0; }');
+    assert.equal(absurd.code, "E0100");
+    assert.equal(
+      absurd.message,
+      "format-spec width '99999999999999' is out of range; the width knob pads to at most 1024 characters",
+    );
+    const onePast = diagOf('fn main() -> i32 { let s = "${1:1025}"; println(s); return 0; }');
+    assert.equal(
+      onePast.message,
+      "format-spec width '1025' is out of range; the width knob pads to at most 1024 characters",
+    );
+  });
+
+  it("refuses a precision digit run past 27 at the digits, naming the bound", () => {
+    // The audit's proved silent clamp: .99999999999 printed 27 digits with no
+    // refusal — now the spec text must say what it spells.
+    const absurd = diagOf('fn main() -> i32 { let s = "${1.5:.99999999999}"; println(s); return 0; }');
+    assert.equal(absurd.code, "E0100");
+    assert.equal(
+      absurd.message,
+      "format-spec precision '99999999999' is out of range; the precision knob takes at most 27 fraction digits (std/fmt's fixed-form domain)",
+    );
+    const onePast = diagOf('fn main() -> i32 { let f = 1.5; let s = "${f:.28}"; println(s); return 0; }');
+    assert.equal(
+      onePast.message,
+      "format-spec precision '28' is out of range; the precision knob takes at most 27 fraction digits (std/fmt's fixed-form domain)",
+    );
+  });
+
+  it("accepts the knobs at their caps: width 1024 and precision 27 compile", async () => {
+    const { ret } = await run(
+      'fn main() -> i32 {\n  let s = "${1:1024}";\n  if s.len() != 1024 { return 1; }\n  let f = 1.5;\n  let t = "${f:.27}";\n  if t.len() != 29 { return 2; }\n  return 0;\n}\n',
+    );
+    assert.equal(ret, 0);
   });
 });
 
