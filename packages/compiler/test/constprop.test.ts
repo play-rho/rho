@@ -630,7 +630,7 @@ fn main() -> i32 {
     // a machine running parallel builds answers 1.5x+ apart. Skip on
     // churn, assert on quiet — never the reverse.
     const sorted = [...lAll].sort((a, b) => a - b);
-    const median = sorted[sorted.length >> 1];
+    const median = sorted[sorted.length >> 1]!;
     if (median > lMin * 1.5) {
       t.skip(`the machine is under visible parallel load (literal median ${median.toFixed(1)}ms vs min ${lMin.toFixed(1)}ms) — the wall pins need a quiet run`);
     }
