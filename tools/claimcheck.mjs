@@ -2541,6 +2541,63 @@ fn probe(img: image::Image, x: i32, y: i32) -> i32 {
   0
 }
 `, "", 0],
+  // std/pdf — the writer chain the stdpdf lane landed: the builder
+  // appends a page, the fill color state paints a rect, the base-14
+  // quick text writes its BT block, writePdf spells the fixed layout
+  // (catalog, page tree, font resource, page pair, xref, trailer), a
+  // second write is bit-identical, and the whole build -> write churn
+  // releases (the zero-live-objects law below). The pinned length and
+  // checksum are the JS twin's (tools/pdf-oracle.mjs's writePdfTwin).
+  ["pdf/write-parse-leakfree", "STDDEP " + `import "std/pdf";
+import "std/color";
+import "std/hash";
+
+fn main() -> i32 {
+  let doc = pdf::pdfNew();
+  match pdf::addPage(doc, 200.0, 100.0) {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::setFillRgb(doc, 0, color::navy()) {
+    Result::Err(_) => {
+      return 2;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::rect(doc, 0, 10.0, 10.0, 180.0, 80.0) {
+    Result::Err(_) => {
+      return 3;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::fill(doc, 0) {
+    Result::Err(_) => {
+      return 4;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::drawText(doc, 0, 20.0, 50.0, 12.0, "probe") {
+    Result::Err(_) => {
+      return 5;
+    },
+    Result::Ok(_) => {},
+  }
+  let bytes = pdf::writePdf(doc);
+  let again = pdf::writePdf(doc);
+  let mut det = bytes.len() == again.len();
+  let mut i = 0;
+  while det && i < bytes.len() {
+    if bytes[i] != again[i] {
+      det = false;
+    }
+    i += 1;
+  }
+  println("pdf len=\${bytes.len()} crc=\${hash::crc32Bytes(bytes)} det=\${det}");
+  0
+}
+`, "pdf len=683 crc=-283127310 det=true\n", 0],
   ["case/simple-pairs-leakfree", "STDDEP " + `import "std/case";
 import "std/text";
 

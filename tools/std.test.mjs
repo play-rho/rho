@@ -33,6 +33,18 @@ import {
   kernValue,
   parseFace,
 } from "./fontoracle.mjs";
+import {
+  bytesText,
+  crc32 as oracleCrc32,
+  drawTextOps,
+  externalValidators,
+  glyphOps,
+  opText,
+  parsePdf,
+  pdftotextExtract,
+  qpdfCheck,
+  writePdfTwin,
+} from "./pdf-oracle.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
@@ -8632,5 +8644,236 @@ describe("std/color", () => {
     // so a future driver edit cannot silently drop the guarantee.
     const out = await driverLines("color_api.rho");
     assert.ok(out.includes("ansi-corpus"), "the driver ran to its last case");
+  });
+});
+
+// ---------------------------------------------------------- std/pdf --
+
+// The pdf fixture glyphs, as the pdf-oracle's glyphOps twin takes them:
+// codepoint -> { segments (six numbers per quad), rings (each contour's
+// cumulative END segment index), advance, kern } — the fontSpec's own
+// numbers (tools/mkfont.mjs, the ground truth std/font pins), so the
+// glyph walks below are recomputed, never hand-copied.
+function pdfFixtureGlyphs() {
+  const spec = fontSpec();
+  const pairs = new Map(spec.kernPairs.map(([l, r, v]) => [`${l},${r}`, v]));
+  const glyph = (cp, segments, rings) => {
+    const gid = spec.cmap[cp];
+    return {
+      segments,
+      rings,
+      advance: spec.advances[gid],
+      kern: (right) => pairs.get(`${gid},${spec.cmap[right]}`) ?? 0,
+    };
+  };
+  return {
+    unitsPerEm: spec.unitsPerEm,
+    map: new Map([
+      [65, glyph(65, spec.glyphASegments, [spec.glyphASegments.length])],
+      [66, glyph(66, spec.glyphB.segments, [spec.glyphB.segments.length])],
+      [67, glyph(67, spec.glyphCSegments, [2, spec.glyphCSegments.length])],
+    ]),
+  };
+}
+
+describe("std/pdf", () => {
+  // The builder doc's page 0 vector walk, in emission order (the full
+  // operator set: w, RG, m, l, c, h, rg, re with the -0 snap and the
+  // rounding edges, f, S).
+  const RED = [255, 0, 0];
+  const NAVY = [0, 0, 128];
+  const build0 = [
+    opText("w", 2.5),
+    opText("RG", ...RED),
+    opText("m", 10.5, 20.25),
+    opText("l", 30.0, 40.0),
+    opText("c", 1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
+    opText("h"),
+    opText("rg", ...NAVY),
+    opText("re", -0.0004, 1234.56789, 5.0, 0.125),
+    opText("f"),
+    opText("S"),
+  ].join("");
+  // The two base-14 text blocks (the escape walk: parens, the backslash,
+  // é as octal 351, the tab as octal 011 — every document byte ASCII).
+  const buildTexts =
+    drawTextOps(72.0, 720.0, 18.0, "Hello, PDF!") +
+    drawTextOps(1.5, 2.5, 12.0, "a(b)\\cé\t");
+  // The embedded-glyph page: the huge-coordinate edge (a quadrillion
+  // points spells in full, 0.0005 rounds ties-away to 0.001, no exponent
+  // notation anywhere), then the tol-1e9 walk (every chord already inside
+  // the tolerance: each segment emits its endpoint) and the working-tol
+  // walk, both over "AB" with the fixture's kern.
+  const glyphs = pdfFixtureGlyphs();
+  const huge = opText("m", 1e15, 0.0005);
+  const hugeLine = huge.trimEnd();
+  const walkBig = glyphOps({ x: 10.0, y: 50.0, size: 12.0, tol: 1e9, unitsPerEm: glyphs.unitsPerEm, text: "AB", glyphs: glyphs.map });
+  const walkFine = glyphOps({ x: 10.0, y: 50.0, size: 12.0, tol: 0.25, unitsPerEm: glyphs.unitsPerEm, text: "AB", glyphs: glyphs.map });
+  const page1 = huge + walkBig + walkFine;
+
+  it("pins the builder law, the vector set's emission, the escape walk, the glyph walks and every pointed refusal", async () => {
+    const out = await driverLines("pdf_api.rho");
+    const lines = out.split("\n");
+    // The head through the refusals, every line literal (the messages are
+    // the unit's own voices; the ERROR LAW pins their pos payload).
+    const head = [
+      "new count=0",
+      "add ok page=0 count=1",
+      "w0 err page width must be finite and positive pos=0",
+      "hneg err page height must be finite and positive pos=1",
+      "wnan err page width must be finite and positive pos=0",
+      "hinf err page height must be finite and positive pos=1",
+      "count2=1",
+      "idx err page 7 does not exist (0..1) pos=7",
+      "idxcontent err page -1 does not exist (0..1) pos=-1",
+    ];
+    // The vector walk: page 0's content, one twin line per operator.
+    const vectorLines = build0.split("\n").filter((l) => l.length > 0);
+    // The non-finite guards, one per argument ordinal.
+    const guards = [
+      "nanx err x must be finite pos=0",
+      "nany err y must be finite pos=1",
+      "nanc err coordinate 5 must be finite pos=5",
+      "nanw err coordinate 3 must be finite pos=3",
+      "negw err line width must be finite and non-negative pos=0",
+    ];
+    // The two base-14 text blocks, then the pointed BadText/guards.
+    const textLines = buildTexts.split("\n").filter((l) => l.length > 0);
+    const textGuards = [
+      "astral err codepoint above U+00FF at 1 — the base-14 path spells Latin-1; drawTextGlyphs renders honestly pos=1",
+      "size0 err size must be finite and positive pos=2",
+      "sizenan err x must be finite pos=0",
+    ];
+    // The glyph page: the huge m, then the tol-1e9 walk line by line.
+    const glyphLines = [hugeLine, ...walkBig.split("\n").filter((l) => l.length > 0)];
+    // The working-tol walk pinned by its line count and checksum (the
+    // full content: huge m + both walks), recomputed through the twin.
+    const walkLineCount = page1.split("\n").length - 1;
+    const walkCrc = oracleCrc32(Buffer.from(page1, "latin1"));
+    assert.deepEqual(
+      lines.slice(0, head.length + vectorLines.length + guards.length + textLines.length + textGuards.length + 1 + glyphLines.length + 1),
+      [
+        ...head,
+        ...vectorLines,
+        ...guards,
+        ...textLines,
+        ...textGuards,
+        "gpage ok page=1",
+        ...glyphLines,
+        `ab lines=${walkLineCount} crc=${walkCrc}`,
+      ],
+      "the builder/vector/text/glyph emission must match the oracle twin line for line",
+    );
+    // The glyph refusals: the unmapped codepoints at the codepoint, the
+    // tol/x/size guards at their ordinals.
+    const at = head.length + vectorLines.length + guards.length + textLines.length + textGuards.length + 1 + glyphLines.length + 1;
+    assert.deepEqual(lines.slice(at, at + 5), [
+      "gAZ err U+90: U+90 maps to no glyph in the cmap pos=90",
+      "gsp err U+32: U+32 maps to no glyph in the cmap pos=32",
+      "gtol err tol must be finite and positive pos=3",
+      "gx err x must be finite pos=0",
+      "gsize err size must be finite and positive pos=2",
+    ]);
+  });
+
+  it("writes byte-exact documents: the empty doc pinned in full, the three-page layout by length and checksum", async () => {
+    const out = await driverLines("pdf_api.rho");
+    // The empty document: the driver prints its bytes whole, and the twin
+    // must spell every one of them.
+    const first = out.indexOf("%PDF-1.4\n");
+    const emptyBlock = out.slice(first, out.indexOf("%%EOF\n", first) + 6);
+    const emptyText = bytesText(writePdfTwin([]));
+    assert.equal(emptyBlock, emptyText, "the empty document must write the twin's exact bytes");
+    const emptyBytes = Uint8Array.from(emptyBlock, (ch) => ch.charCodeAt(0));
+    // The oracle's parser reads it back: header, xref offsets byte-exact,
+    // trailer, the zero-page tree.
+    const emptyParsed = parsePdf(emptyBytes);
+    assert.equal(emptyParsed.pages, 0);
+    assert.equal(emptyParsed.objects, 3);
+    // Determinism: the same document, the same bytes.
+    assert.match(out, /\ndet=true\n/);
+    // The three-page document: length + checksum against the twin, then
+    // the parser holds it to the layout law and qpdf (when present)
+    // structural-checks the same bytes the checksum vouches for.
+    const three = writePdfTwin([
+      { w: 100, h: 200, ops: "" },
+      { w: 300, h: 400, ops: "" },
+      { w: 500, h: 600, ops: "" },
+    ]);
+    assert.match(out, new RegExp(`\\nthree bytes=${three.length} crc=${oracleCrc32(three)}\\n`));
+    const threeParsed = parsePdf(three, {
+      pages: [
+        { w: 100, h: 200, ops: "" },
+        { w: 300, h: 400, ops: "" },
+        { w: 500, h: 600, ops: "" },
+      ],
+    });
+    assert.equal(threeParsed.pages, 3);
+    assert.equal(threeParsed.objects, 9);
+    assert.match(out, /\nlaw=true objects=9\n/, "the driver's own xref walk must hold");
+    const tools = externalValidators();
+    if (tools.qpdf) {
+      const report = qpdfCheck(three, "three-page document");
+      assert.match(report, /No syntax or stream encoding errors/, "qpdf must clear the three-page document");
+    }
+    // The degenerate empty document is valid here but below qpdf's own
+    // bar (it refuses a file with no pages at all), so the external gate
+    // does not run on it — the parser above is its gate.
+  });
+
+  it("the oracle document: two content-bearing pages, byte-exact against the twin, parsed back, qpdf-cleared, text-extracted", async () => {
+    const out = await driverLines("pdf_api.rho");
+    // The demo pages, recomputed through the twin (page 0: stroked frame,
+    // filled curve, two quick-text lines; page 1: the fixture's glyphs as
+    // honest outlines plus one quick-text line).
+    const demo0 =
+      opText("RG", ...RED) +
+      opText("w", 1.5) +
+      opText("re", 72.0, 700.0, 200.0, 40.0) +
+      opText("m", 90.0, 300.0) +
+      opText("c", 120.0, 340.0, 150.0, 260.0, 180.0, 300.0) +
+      opText("h") +
+      opText("rg", ...NAVY) +
+      opText("f") +
+      opText("S") +
+      drawTextOps(72.0, 760.0, 18.0, "Rho writes PDFs") +
+      drawTextOps(72.0, 680.0, 12.0, "paths above, text below");
+    const demo1 =
+      opText("rg", ...RED) +
+      glyphOps({ x: 10.0, y: 50.0, size: 12.0, tol: 1e9, unitsPerEm: glyphs.unitsPerEm, text: "AC", glyphs: glyphs.map }) +
+      drawTextOps(10.0, 20.0, 8.0, "tiny");
+    const demoPages = [
+      { w: 612, h: 792, ops: demo0 },
+      { w: 200, h: 100, ops: demo1 },
+    ];
+    const demoText = bytesText(writePdfTwin(demoPages));
+    // The stdout carries the whole document: byte-for-byte or the pin
+    // fails. (The empty doc's print above also contains "%PDF-1.4", so
+    // search from the demo's own MediaBox signature on.)
+    const start = out.lastIndexOf(demoText);
+    assert.ok(start >= 0, "the demo document's bytes must appear verbatim in the stdout");
+    const demoBytes = Uint8Array.from(demoText, (ch) => ch.charCodeAt(0));
+    assert.equal(demoText.length, 1347, "the demo document's length");
+    // The oracle's parser: every xref offset, every /Length, every
+    // MediaBox, every content stream against the spec — and the operator
+    // table over both streams.
+    const demoParsed = parsePdf(demoBytes, { pages: demoPages });
+    assert.equal(demoParsed.pages, 2);
+    assert.equal(demoParsed.objects, 7);
+    // The external gates, when the machine carries them.
+    const tools = externalValidators();
+    if (tools.qpdf) {
+      const report = qpdfCheck(demoBytes, "demo document");
+      assert.match(report, /No syntax or stream encoding errors/, "qpdf must clear the demo document");
+    }
+    if (tools.pdftotext) {
+      const text = pdftotextExtract(demoBytes, "demo document");
+      // The quick text extracts; the glyph outlines — paths, not text —
+      // must not. That asymmetry is TWO TEXTS made visible.
+      for (const want of ["Rho writes PDFs", "paths above, text below", "tiny"]) {
+        assert.ok(text.includes(want), `pdftotext must extract '${want}'`);
+      }
+      assert.ok(!text.includes("AC"), "the glyph-outline text must not extract");
+    }
   });
 });

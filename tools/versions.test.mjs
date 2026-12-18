@@ -217,6 +217,7 @@ const STD_UNIT_VERSIONS = {
   nn: ["1.1.0", "minor: training half + NnErr::BadParams after 1.0.0 (2cd5f7b5)"],
   omap: ["1.0.0", "behavior-identical cleanups + docs only"],
   parse: ["1.0.0", "idiom rewrites, output-identical"],
+  pdf: ["1.0.0", "fresh unit (the stdpdf lane); nothing after"],
   pqueue: ["1.0.0", "docs + output-identical dogfood only"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
