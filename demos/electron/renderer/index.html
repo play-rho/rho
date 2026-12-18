@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <!-- WebAssembly needs its own CSP token ('wasm-unsafe-eval'); everything
+       else the window uses is same-origin under rho-demo://app. -->
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'"
+  />
+  <title>rho — desktop demo</title>
+  <link rel="stylesheet" href="./app.css" />
+</head>
+<body>
+  <header id="top">
+    <span id="wordmark">rho</span>
+    <span id="tagline">compiled to WebAssembly, run on your desktop</span>
+    <select id="demo-select" aria-label="Built-in demo program"></select>
+  </header>
+
+  <main>
+    <section id="editor-side">
+      <div id="editor-head">
+        <h2 id="demo-title">&nbsp;</h2>
+        <span id="demo-blurb"></span>
+      </div>
+      <textarea
+        id="editor"
+        spellcheck="false"
+        wrap="off"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        aria-label="rho source"
+      ></textarea>
+    </section>
+
+    <section id="output-side">
+      <div id="toolbar">
+        <button id="run" class="primary" type="button">Run</button>
+        <button id="stop" type="button" disabled>Stop</button>
+        <span id="limit-note">⌘⏎ runs · stop limit 5 s</span>
+        <span id="status" data-state="idle">ready</span>
+      </div>
+      <ul id="diagnostics"></ul>
+      <div id="panes">
+        <figure class="pane" id="stdout-box">
+          <figcaption class="pane-head">stdout</figcaption>
+          <pre id="stdout-pane" class="pane-body"></pre>
+        </figure>
+        <figure class="pane" id="stderr-box">
+          <figcaption class="pane-head">stderr</figcaption>
+          <pre id="stderr-pane" class="pane-body"></pre>
+        </figure>
+        <figure class="pane" id="picture-pane" hidden>
+          <figcaption class="pane-head">picture</figcaption>
+          <canvas id="picture-canvas" aria-label="Picture the program printed"></canvas>
+          <figcaption id="picture-caption"></figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer id="status-detail">starting…</footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

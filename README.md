@@ -981,6 +981,26 @@ functions, structs, enums, traits and impl blocks with their members: clicking a
 places the caret at the declaration, and the entry holding the caret stays highlighted as
 it moves.
 
+### Run it on your desktop
+
+The same compiler runs as a native desktop program: [demos/electron](demos/electron/README.md)
+is a minimal Electron app whose window holds an editor, live-streaming stdout/stderr
+panes, a picture pane for PPM output and four built-in programs with their pins intact —
+programs compile in the renderer and execute in a Worker with the site's stop limit,
+over a local `rho-demo://` protocol with no HTTP server and no Node APIs in the renderer.
+From a built checkout:
+
+```sh
+cd demos/electron
+pnpm install && pnpm build
+npx electron .          # the window
+npx electron . --smoke  # the pinned headless proof: runs every built-in, exits 0
+```
+
+The other ways to see rho run — the web playground, the live `/bench` comparison, the
+examples gallery and the npm-interop demo — are indexed with one-line proofs and exact
+commands in [demos/README.md](demos/README.md).
+
 ### From a checkout
 
 The packages are built from this repository. To run the CLI from the sources — or to
@@ -1273,6 +1293,7 @@ measured-at date and method.
 ```
 examples/          Showcased rho programs; examples/bench/ holds the benchmarks, examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
 demo/              Verified command-line tools written in rho (see "Written in rho")
+demos/             Demonstrations of the toolchain itself: the Electron desktop demo and friends (demos/README.md)
 std/               The standard library: importable units the toolchain ships as the builtin `std` dependency
 packages/compiler  The compiler
 packages/cli       The rho command

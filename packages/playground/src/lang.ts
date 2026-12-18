@@ -685,6 +685,7 @@ export function createLanguageService(api: CompilerApi): LanguageService {
             overloads: checked.check.overloads,
             consts: checked.check.consts,
             ctx: checked.check.ctx,
+            consts: checked.check.consts,
           },
         };
         const candTarget: RenameTarget = {

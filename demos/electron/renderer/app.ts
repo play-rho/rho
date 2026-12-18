@@ -1,0 +1,704 @@
+/**
+ * The desktop demo's window: a small editor on the left, the run's output on
+ * the right. It mirrors the website playground's shapes (packages/site), with
+ * the desktop's two differences called out where they happen:
+ *
+ *   - the compiler runs IN the window (no bundle-over-the-network step —
+ *     vendor/compiler.js is a local file), so every keystroke type-checks
+ *     against the real std units shipped beside the app, exactly like the
+ *     site's playground;
+ *   - the program runs in a Worker with a stop limit, stdout and stderr
+ *     STREAMING into their panes per fd_write chunk (the site collects one
+ *     string at the end), and a stdout that starts with a PPM (P6) or PGM
+ *     (P5) header renders as a picture — the same media law as the site's
+ *     pg-media.ts, byte reconstruction included.
+ *
+ * No frameworks, no editor component: one textarea with monospace styling,
+ * the way the site's runner is framework-free too.
+ */
+
+import * as compiler from "../vendor/compiler.js";
+import type { Diagnostic, ProjectModuleInfo } from "../vendor/compiler.js";
+
+/** One demo program shipped beside the app, in demos/ order of the picker. */
+interface DemoEntry {
+  file: string;
+  /** One line on what the program exercises, shown under the picker. */
+  blurb: string;
+}
+
+const DEMOS: DemoEntry[] = [
+  { file: "fibonacci.rho", blurb: "recursion and if-as-an-expression — the smallest honest program" },
+  { file: "word-frequency.rho", blurb: "traits, maps and tuples together — a sorted ranking" },
+  { file: "simd-lanes.rho", blurb: "four f32 lanes in one v128 — WebAssembly SIMD instructions" },
+  { file: "picture-ppm.rho", blurb: "a PPM picture written to stdout, rendered to the pane" },
+];
+
+/** The std units shipped beside the app: the import closure of the demos. */
+const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "simd", "text"] as const;
+
+/** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
+const LIMIT_MS = 5000;
+
+/** The demo's display path for the compiler (the project's root file). */
+const ROOT_PATH = "main.rho";
+
+/* ------------------------------------------------------------------ */
+/* Types the app passes around (mirroring the compiler/playground's)   */
+/* ------------------------------------------------------------------ */
+
+interface LocatedDiag {
+  severity: "error" | "warning";
+  message: string;
+  code?: string;
+  line: number;
+  col: number;
+}
+
+interface CompileOutcome {
+  ok: boolean;
+  diagnostics: LocatedDiag[];
+  compileMs: number;
+  wasm?: Uint8Array;
+  /** The composite source (root, then imports) a trap's offsets resolve against. */
+  composite?: string;
+}
+
+interface RunResult {
+  ok: boolean;
+  value?: string;
+  printed?: string;
+  stderr?: string;
+  runMs?: number;
+  liveObjects?: number;
+  noMain?: boolean;
+  runtimeError?: string;
+  timedOut?: boolean;
+}
+
+interface Picture {
+  format: "PPM" | "PGM";
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+  step: number;
+  end: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* The std layer                                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The std sources fetched once at boot, keyed under every path spelling an
+ * import probes — the site's stdLayerOf law: the first-class
+ * `std/<stem>.rho`, the repo's historical `../std/<stem>.rho`, and a unit's
+ * bare sibling `<stem>.rho` (a unit's own imports are sibling-spelled).
+ */
+const stdLayer = new Map<string, string>();
+
+async function loadStdLayer(): Promise<void> {
+  await Promise.all(
+    STD_STEMS.map(async (stem) => {
+      const response = await fetch(`../std/${stem}.rho`);
+      if (!response.ok) throw new Error(`std/${stem}.rho failed to load: ${response.status}`);
+      const source = await response.text();
+      for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
+        if (!stdLayer.has(key)) stdLayer.set(key, source);
+      }
+    }),
+  );
+}
+
+function resolveImport(path: string): string | null {
+  return stdLayer.get(path) ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Compiling (in the window)                                           */
+/* ------------------------------------------------------------------ */
+
+/** The root view of a project's diagnostics: what the editor's file shows. */
+function projectMainDiagnostics(
+  diagnostics: readonly Diagnostic[],
+  modules: ProjectModuleInfo[],
+  rootSource: string,
+): LocatedDiag[] {
+  const root = modules[0]!;
+  const located: LocatedDiag[] = [];
+  for (const diagnostic of diagnostics) {
+    const { module: owner, local } = compiler.locateDiagnostic(diagnostic, modules);
+    if (owner.path === root.path) {
+      located.push(...locate(rootSource, [diagnostic]));
+      continue;
+    }
+    if (owner.rootImportSpan !== undefined) {
+      // Someone else's problem, surfaced on the import line that pulled the
+      // module in — the language server's shape, like the site's playground.
+      const remapped = {
+        severity: diagnostic.severity,
+        message: `${owner.path}: ${diagnostic.message}`,
+        start: owner.rootImportSpan.start,
+        end: owner.rootImportSpan.end,
+      };
+      located.push(...locate(rootSource, [remapped]));
+      continue;
+    }
+    located.push(...locate(owner.source, [local]));
+  }
+  return located;
+}
+
+/** Give diagnostics 1-based line and column numbers for display. */
+function locate(source: string, diagnostics: readonly { severity: "error" | "warning"; message: string; code?: string; start: number; end: number }[]): LocatedDiag[] {
+  return diagnostics.map((diagnostic) => {
+    const start = compiler.offsetToLineCol(source, diagnostic.start);
+    const diag: LocatedDiag = {
+      severity: diagnostic.severity,
+      message: diagnostic.message,
+      line: start.line,
+      col: start.col,
+    };
+    if (diagnostic.code !== undefined) diag.code = diagnostic.code;
+    return diag;
+  });
+}
+
+function compileCurrent(): CompileOutcome {
+  const source = editor.value;
+  const compileStart = performance.now();
+  const compiled = compiler.compileProject(source, { path: ROOT_PATH, resolve: resolveImport });
+  const compileMs = performance.now() - compileStart;
+  const diagnostics = projectMainDiagnostics(compiled.result.diagnostics, compiled.modules, source);
+  if (!compiled.result.ok || compiled.result.wasm === undefined) {
+    return { ok: false, diagnostics, compileMs };
+  }
+  return {
+    ok: true,
+    diagnostics,
+    compileMs,
+    wasm: compiled.result.wasm,
+    composite: compiled.composite,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* The picture pane (the site's pg-media.ts image law, ported)          */
+/* ------------------------------------------------------------------ */
+
+/** The byte at offset `i` of the captured stdout — see the byte rule below. */
+function byteAt(printed: string, i: number): number {
+  return printed.charCodeAt(i) & 0xff;
+}
+
+/** PPM/PGM whitespace: space, TAB, CR, LF, VT, FF. */
+function isWs(code: number): boolean {
+  return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+}
+
+/** A picture beyond this many pixels is subsampled for the pane, as on the site. */
+const MAX_MEDIA_PIXELS = 16_777_216;
+
+/**
+ * The next unsigned decimal token in a media header, skipping whitespace and
+ * `#`-to-end-of-line comments (both the spec allows between tokens).
+ */
+function headerToken(printed: string, from: number, limit: number): [number, number] | undefined {
+  let at = from;
+  for (;;) {
+    if (at >= limit) return undefined;
+    const c = byteAt(printed, at);
+    if (c === 0x23) {
+      while (at < limit && byteAt(printed, at) !== 0x0a) at += 1;
+      continue;
+    }
+    if (isWs(c)) {
+      at += 1;
+      continue;
+    }
+    break;
+  }
+  if (byteAt(printed, at) < 0x30 || byteAt(printed, at) > 0x39) return undefined;
+  let value = 0;
+  while (at < limit) {
+    const c = byteAt(printed, at);
+    if (c < 0x30 || c > 0x39) break;
+    value = value * 10 + (c - 0x30);
+    if (value > 1_000_000_000) return undefined;
+    at += 1;
+  }
+  return [value, at];
+}
+
+/**
+ * Parse a PPM (P6) or PGM (P5) header off the front of `printed` and build
+ * the RGBA picture — the site's law: magic, width, height and maxval as
+ * decimal tokens, one whitespace byte, then the raster (one sample per pixel
+ * for PGM, three for PPM; 1 byte each when maxval < 256, 2 big-endian bytes
+ * otherwise). rho writes binary stdout the one way the language offers —
+ * `value as byte as char`, one Latin-1-range character per byte — and the
+ * UTF-8 round trip hands it back as the same code point, so
+ * `charCodeAt(i) & 0xff` is exact. Trailing text after the raster is not part
+ * of the picture; a raster SHORTER than the header promises is refused.
+ */
+function detectPicture(printed: string): Picture | undefined {
+  const magic = printed.startsWith("P6") ? "PPM" : printed.startsWith("P5") ? "PGM" : undefined;
+  if (magic === undefined) return undefined;
+  if (printed.length < 3 || !isWs(printed.charCodeAt(2))) return undefined;
+  const width = headerToken(printed, 2, printed.length);
+  if (width === undefined || width[0] < 1) return undefined;
+  const height = headerToken(printed, width[1], printed.length);
+  if (height === undefined || height[0] < 1) return undefined;
+  const maxval = headerToken(printed, height[1], printed.length);
+  if (maxval === undefined || maxval[0] < 1 || maxval[0] > 65535) return undefined;
+  const start = maxval[1];
+  if (start >= printed.length || !isWs(printed.charCodeAt(start))) return undefined;
+  const channels = magic === "PPM" ? 3 : 1;
+  const wide = maxval[0] > 255;
+  const need64 = width[0] * height[0] * channels * (wide ? 2 : 1);
+  if (need64 > Number.MAX_SAFE_INTEGER) return undefined;
+  const need = need64 as number;
+  if (printed.length - (start + 1) < need) return undefined;
+  const end = start + 1 + need;
+
+  const pixels = width[0] * height[0];
+  const step = pixels > MAX_MEDIA_PIXELS ? Math.ceil(Math.sqrt(pixels / MAX_MEDIA_PIXELS)) : 1;
+  const outWidth = Math.ceil(width[0] / step);
+  const outHeight = Math.ceil(height[0] / step);
+  const scale = 255 / maxval[0];
+  const rgba = new Uint8Array(outWidth * outHeight * 4);
+  let out = 0;
+  for (let y = 0; y < outHeight; y += 1) {
+    for (let x = 0; x < outWidth; x += 1) {
+      const base = start + 1 + (y * step * width[0] + x * step) * channels * (wide ? 2 : 1);
+      for (let channel = 0; channel < channels; channel += 1) {
+        const at = base + channel * (wide ? 2 : 1);
+        const sample = wide ? (byteAt(printed, at) << 8) | byteAt(printed, at + 1) : byteAt(printed, at);
+        rgba[out] = Math.round(sample * scale);
+        out += 1;
+      }
+      rgba[out] = 255;
+      out += 1;
+    }
+  }
+  return { format: magic, width: width[0], height: height[0], rgba, step, end };
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM                                                                 */
+/* ------------------------------------------------------------------ */
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (el === null) throw new Error(`#${id} is missing from index.html`);
+  return el as T;
+}
+
+const editor = byId<HTMLTextAreaElement>("editor");
+const demoSelect = byId<HTMLSelectElement>("demo-select");
+const demoTitle = byId("demo-title");
+const demoBlurb = byId("demo-blurb");
+const runButton = byId<HTMLButtonElement>("run");
+const stopButton = byId<HTMLButtonElement>("stop");
+const statusEl = byId("status");
+const statusDetail = byId("status-detail");
+const diagnosticsEl = byId("diagnostics");
+const stdoutPane = byId<HTMLPreElement>("stdout-pane");
+const stderrPane = byId<HTMLPreElement>("stderr-pane");
+const picturePane = byId<HTMLElement>("picture-pane");
+const pictureCanvas = byId<HTMLCanvasElement>("picture-canvas");
+const pictureCaption = byId("picture-caption");
+
+/* ---- status ---- */
+
+function setStatus(state: "idle" | "busy" | "ok" | "error", text: string): void {
+  statusEl.dataset.state = state;
+  statusEl.textContent = text;
+}
+
+/* ---- diagnostics ---- */
+
+function renderDiagnostics(diags: LocatedDiag[]): void {
+  diagnosticsEl.replaceChildren();
+  for (const diag of diags) {
+    const li = document.createElement("li");
+    li.className = diag.severity;
+    const at = document.createElement("span");
+    at.className = "at";
+    at.textContent = `${diag.line}:${diag.col}`;
+    const code = document.createElement("span");
+    code.className = "code";
+    code.textContent = diag.code ?? "";
+    const message = document.createElement("span");
+    message.className = "message";
+    message.textContent = diag.message;
+    li.append(at, code, message);
+    diagnosticsEl.append(li);
+  }
+}
+
+/* ---- panes ---- */
+
+function clearPanes(): void {
+  stdoutPane.textContent = "";
+  stderrPane.textContent = "";
+  picturePane.hidden = true;
+}
+
+/** Append a streamed chunk to its pane; called per fd_write as the program writes. */
+function appendChunk(fd: number, text: string): void {
+  const pane = fd === 2 ? stderrPane : stdoutPane;
+  pane.textContent += text;
+}
+
+function renderPicture(picture: Picture): void {
+  const w = Math.ceil(picture.width / picture.step);
+  const h = Math.ceil(picture.height / picture.step);
+  pictureCanvas.width = w;
+  pictureCanvas.height = h;
+  const context = pictureCanvas.getContext("2d");
+  if (context !== null) {
+    // The element copy re-wraps the RGBA as an ArrayBuffer-backed view — the
+    // shape ImageData accepts (the site's own widening note applies here too).
+    context.putImageData(new ImageData(new Uint8ClampedArray(picture.rgba), w, h), 0, 0);
+  }
+  pictureCaption.textContent =
+    `${picture.format} · ${picture.width}×${picture.height}` +
+    (picture.step > 1 ? ` · preview subsampled 1/${picture.step}` : "");
+  picturePane.hidden = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Running (in the worker)                                             */
+/* ------------------------------------------------------------------ */
+
+interface RunOutcome extends RunResult {
+  diagnostics: LocatedDiag[];
+  compileMs: number;
+  compileOk: boolean;
+  wasmBytes?: number;
+  picture?: Picture;
+}
+
+let worker: Worker | undefined;
+let workerTimer: ReturnType<typeof setTimeout> | undefined;
+let runSeq = 0;
+
+/** Stop the current run's worker, if one is alive. The Stop button's law. */
+function stopRun(): void {
+  if (worker === undefined) return;
+  worker.terminate();
+  worker = undefined;
+  if (workerTimer !== undefined) clearTimeout(workerTimer);
+  workerTimer = undefined;
+  finishRun({ ok: false, timedOut: true });
+}
+
+let finishCurrent: ((outcome: RunOutcome) => void) | undefined;
+
+function finishRun(result: RunResult): void {
+  const finish = finishCurrent;
+  finishCurrent = undefined;
+  runButton.disabled = false;
+  stopButton.disabled = true;
+  if (finish === undefined) return;
+  finish({ ...result, diagnostics: lastDiagnostics, compileMs: lastCompileMs, compileOk: lastCompileOk, wasmBytes: lastWasmBytes });
+}
+
+let lastDiagnostics: LocatedDiag[] = [];
+let lastCompileMs = 0;
+let lastCompileOk = false;
+let lastWasmBytes: number | undefined;
+
+/**
+ * Compile what the editor holds and run it in a fresh worker. The compile
+ * happens here (the window owns the compiler), the run off the window's
+ * thread; stdout and stderr stream per fd_write chunk while the program
+ * runs, and the run is stopped at `LIMIT_MS` by terminating the worker —
+ * the site's law, because a wasm call cannot be interrupted, only the thread
+ * carrying it killed.
+ */
+async function runProgram(): Promise<RunOutcome> {
+  if (finishCurrent !== undefined) stopRun();
+
+  const compiled = compileCurrent();
+  lastDiagnostics = compiled.diagnostics;
+  lastCompileMs = compiled.compileMs;
+  lastCompileOk = compiled.ok;
+  lastWasmBytes = compiled.wasm?.length;
+  renderDiagnostics(compiled.diagnostics);
+  if (!compiled.ok) {
+    const errors = compiled.diagnostics.filter((d) => d.severity === "error").length;
+    setStatus("error", errors > 0 ? `did not compile — ${errors} error${errors === 1 ? "" : "s"}` : "did not compile");
+    statusDetail.textContent = `compiled in ${compiled.compileMs.toFixed(1)} ms`;
+    clearPanes();
+    return { ok: false, diagnostics: compiled.diagnostics, compileMs: compiled.compileMs, compileOk: false };
+  }
+
+  const wasm = compiled.wasm!;
+  // Captured BEFORE the transfer: posting the module bytes detaches the
+  // renderer's view of the buffer (the worker owns it from then on), so the
+  // byte count is read off the live view once, here.
+  const wasmBytes = wasm.length;
+  const seq = ++runSeq;
+  runButton.disabled = true;
+  stopButton.disabled = false;
+  clearPanes();
+  setStatus("busy", "running…");
+
+  const outcome = await new Promise<RunResult>((resolve) => {
+    let printed = "";
+    let stderr = "";
+    const workerUrl = new URL("./run-worker.js", import.meta.url);
+    const w = new Worker(workerUrl, { type: "module" });
+    worker = w;
+    finishCurrent = undefined;
+
+    w.onmessage = (event: MessageEvent<{ id: number; chunk?: { fd: number; text: string }; result?: RunResult }>) => {
+      const { id, chunk, result } = event.data;
+      if (id !== seq) return;
+      if (chunk !== undefined) {
+        if (chunk.fd === 2) stderr += chunk.text;
+        else printed += chunk.text;
+        appendChunk(chunk.fd, chunk.text);
+        return;
+      }
+      if (result === undefined) return;
+      const merged: RunResult = { ...result };
+      if (merged.printed === undefined && printed !== "") merged.printed = printed;
+      if (merged.stderr === undefined && stderr !== "") merged.stderr = stderr;
+      finishCurrent = undefined;
+      cleanupWorker();
+      resolve(merged);
+    };
+    w.onerror = (event) => {
+      event.preventDefault();
+      finishCurrent = undefined;
+      cleanupWorker();
+      resolve({ ok: false, runtimeError: "the run worker failed to start" });
+    };
+    workerTimer = setTimeout(() => {
+      // The limit: terminate the worker, report the run as stopped. The
+      // partial stdout already streamed into the pane stays there.
+      stopRun();
+    }, LIMIT_MS);
+
+    function cleanupWorker(): void {
+      w.terminate();
+      if (workerTimer !== undefined) clearTimeout(workerTimer);
+      workerTimer = undefined;
+      if (worker === w) worker = undefined;
+    }
+
+    w.postMessage(
+      { id: seq, wasm, source: compiled.composite },
+      // Hand the module bytes over by transfer: the window keeps no copy.
+      [wasm.buffer],
+    );
+  });
+
+  const result: RunOutcome = {
+    ...outcome,
+    diagnostics: compiled.diagnostics,
+    compileMs: compiled.compileMs,
+    compileOk: true,
+    wasmBytes,
+  };
+
+  if (result.timedOut === true) {
+    setStatus("error", `stopped at the ${LIMIT_MS / 1000} s limit`);
+    statusDetail.textContent = `the worker was terminated; partial stdout stays in the pane`;
+    return result;
+  }
+  if (result.ok === true) {
+    const leaks = result.liveObjects ?? 0;
+    setStatus("ok", `ok — main() -> ${result.value ?? "()"}`);
+    statusDetail.textContent =
+      `compiled in ${compiled.compileMs.toFixed(1)} ms · ran in ${(result.runMs ?? 0).toFixed(1)} ms · ` +
+      `${wasmBytes} wasm bytes · ${leaks} object${leaks === 1 ? "" : "s"} leaked`;
+  } else if (result.noMain === true) {
+    setStatus("error", "no main to run");
+    statusDetail.textContent = `compiled in ${compiled.compileMs.toFixed(1)} ms — the root file defines no main`;
+  } else {
+    setStatus("error", `failed — ${result.runtimeError ?? "runtime error"}`);
+    statusDetail.textContent = `compiled in ${compiled.compileMs.toFixed(1)} ms · stopped after ${(result.runMs ?? 0).toFixed(1)} ms`;
+  }
+
+  // The media law: stdout that begins with a recognized raster renders as a
+  // picture beside the panes (the text keeps all of it, like the site does).
+  const picture = result.printed !== undefined ? detectPicture(result.printed) : undefined;
+  if (picture !== undefined) renderPicture(picture);
+  result.picture = picture;
+  return result;
+}
+
+/**
+ * The center pixel of the rendered picture canvas, as text — the smoke run's
+ * proof that the canvas actually painted (a `putImageData` that never landed
+ * would leave transparent black, and the pin would fail).
+ */
+function canvasCenterPixel(): string | undefined {
+  if (picturePane.hidden) return undefined;
+  const context = pictureCanvas.getContext("2d");
+  if (context === null) return undefined;
+  const data = context.getImageData(
+    (pictureCanvas.width / 2) | 0,
+    (pictureCanvas.height / 2) | 0,
+    1,
+    1,
+  ).data;
+  return `${data[0]},${data[1]},${data[2]},${data[3]}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Demo loading, pins, the smoke harness                               */
+/* ------------------------------------------------------------------ */
+
+async function loadDemo(file: string): Promise<void> {
+  const response = await fetch(`../demos/${file}`);
+  if (!response.ok) throw new Error(`demos/${file} failed to load: ${response.status}`);
+  const source = await response.text();
+  editor.value = source;
+  const title = /^\/\/ title: (.*)$/m.exec(source)?.[1] ?? file;
+  demoTitle.textContent = title;
+  demoBlurb.textContent = DEMOS.find((d) => d.file === file)?.blurb ?? "";
+  clearPanes();
+  renderDiagnostics([]);
+  void liveCheck();
+}
+
+/** The pins a demo's header carries, parsed like tools/examples.test.mjs reads them. */
+function parsePins(source: string): { expect?: string; expectPrint: string[] } {
+  const expect = /^\/\/ expect: (.*)$/m.exec(source)?.[1];
+  const expectPrint = [...source.matchAll(/^\/\/ expect-print: (.*)$/gm)].map((m) => m[1]);
+  return expect !== undefined ? { expect, expectPrint } : { expectPrint };
+}
+
+/**
+ * The smoke harness: `electron . --smoke` loads the window hidden with
+ * ?smoke=1 and the main process calls this once. Every built-in demo runs
+ * through the SAME path the Run button uses — compile in the window, run in
+ * the worker, stream, then pin: the `// expect:` value and every
+ * `// expect-print:` line must appear, and a clean run must leak 0 objects.
+ * The captured report goes to the terminal; the window stays rendered so the
+ * main process can screenshot it afterwards.
+ */
+async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
+  const lines: string[] = [];
+  let allOk = true;
+  for (const demo of DEMOS) {
+    const unavailable = demo.file === "simd-lanes.rho" && !compiler.simdSupported();
+    if (unavailable) {
+      lines.push(`== ${demo.file} — SKIPPED: this engine lacks 128-bit SIMD (v128)`);
+      continue;
+    }
+    await loadDemo(demo.file);
+    const outcome = await runProgram();
+    const pins = parsePins(editor.value);
+    const printedLines = (outcome.printed ?? "").split("\n");
+    const valueOk = pins.expect !== undefined ? outcome.value === pins.expect : outcome.ok;
+    const missing = pins.expectPrint.filter((pin) => !printedLines.includes(pin));
+    const leaks = outcome.liveObjects ?? 0;
+    const clean = outcome.ok === true && leaks === 0;
+    let ok = valueOk && missing.length === 0 && clean;
+    if (demo.file === "picture-ppm.rho" && outcome.picture === undefined) {
+      ok = false;
+      lines.push("-- picture pin FAILED: the stdout did not parse as a picture");
+    }
+    // The picture must be on the canvas too: a center pixel that is not
+    // transparent black proves putImageData landed in the pane.
+    let canvasPixel: string | undefined;
+    if (demo.file === "picture-ppm.rho") {
+      canvasPixel = canvasCenterPixel();
+      if (canvasPixel === undefined || canvasPixel === "0,0,0,0") {
+        ok = false;
+        lines.push("-- picture pin FAILED: the canvas never painted");
+      }
+    }
+    allOk &&= ok;
+    lines.push(
+      `== ${demo.file} — ${ok ? "ok" : "FAIL"}: main() -> ${outcome.value ?? "—"} · ` +
+        `${(outcome.runMs ?? 0).toFixed(1)} ms · ${outcome.wasmBytes ?? 0} wasm bytes · ${leaks} leaked`,
+    );
+    lines.push("-- stdout begin");
+    lines.push(outcome.printed ?? "");
+    lines.push("-- stdout end");
+    if (missing.length > 0) lines.push(`-- pins missing: ${JSON.stringify(missing)}`);
+    if (outcome.picture !== undefined) {
+      lines.push(
+        `-- picture: ${outcome.picture.format} ${outcome.picture.width}x${outcome.picture.height} rendered to the pane` +
+          (canvasPixel !== undefined ? ` (canvas center RGB ${canvasPixel})` : ""),
+      );
+    }
+  }
+  return { lines, allOk };
+}
+
+/* ------------------------------------------------------------------ */
+/* Wiring                                                              */
+/* ------------------------------------------------------------------ */
+
+let liveCheckTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Type-check on each keystroke (debounced): compile only, never run. */
+function liveCheck(): void {
+  if (liveCheckTimer !== undefined) clearTimeout(liveCheckTimer);
+  liveCheckTimer = setTimeout(() => {
+    liveCheckTimer = undefined;
+    const compiled = compileCurrent();
+    renderDiagnostics(compiled.diagnostics);
+    if (compiled.ok) {
+      setStatus("idle", "compiled — ready to run");
+      statusDetail.textContent =
+        `type-checked in ${compiled.compileMs.toFixed(1)} ms · ${compiled.wasm?.length ?? 0} wasm bytes`;
+    } else {
+      const errors = compiled.diagnostics.filter((d) => d.severity === "error").length;
+      setStatus("error", errors > 0 ? `${errors} error${errors === 1 ? "" : "s"}` : "did not compile");
+      statusDetail.textContent = `type-checked in ${compiled.compileMs.toFixed(1)} ms`;
+    }
+  }, 250);
+}
+
+async function init(): Promise<void> {
+  await loadStdLayer();
+  for (const demo of DEMOS) {
+    const option = document.createElement("option");
+    option.value = demo.file;
+    option.textContent = demo.file.replace(/\.rho$/, "");
+    demoSelect.append(option);
+  }
+  demoSelect.addEventListener("change", () => {
+    void loadDemo(demoSelect.value);
+  });
+  runButton.addEventListener("click", () => void runProgram());
+  stopButton.disabled = true;
+  stopButton.addEventListener("click", () => stopRun());
+  editor.addEventListener("input", () => liveCheck());
+  editor.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void runProgram();
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const { selectionStart, selectionEnd } = editor;
+      editor.setRangeText("  ", selectionStart, selectionEnd, "end");
+    }
+  });
+  setStatus("idle", "ready");
+  statusDetail.textContent = `rho compiler ${compiler.VERSION} · runs in a Worker with a ${LIMIT_MS / 1000} s stop limit`;
+  await loadDemo(DEMOS[0]!.file);
+}
+
+// The smoke harness is registered as soon as the module evaluates (not after
+// init's fetches): the main process may call it the moment the page reports
+// it finished loading, and it awaits the same readiness everyone else gets.
+const ready = init();
+if (new URLSearchParams(location.search).get("smoke") === "1") {
+  (window as unknown as { __rhoSmoke: () => Promise<{ lines: string[]; allOk: boolean }> }).__rhoSmoke =
+    async () => {
+      await ready;
+      return runSmoke();
+    };
+}

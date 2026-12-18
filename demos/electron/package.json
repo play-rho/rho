@@ -1,0 +1,23 @@
+{
+  "name": "@play-rho/demo-electron",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The rho desktop demo: an Electron window that embeds the same browser-safe compiler bundle the website ships and runs rho programs natively, stdout/stderr streaming live into panes.",
+  "license": "MIT",
+  "main": "src/main.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "clean": "rm -rf vendor/compiler.js renderer/app.js renderer/run-worker.js renderer/index.html renderer/app.css"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

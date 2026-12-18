@@ -1,0 +1,1809 @@
+// inflate — the complete DEFLATE codec, written in rho.
+//
+// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
+// types: stored (BTYPE 00), fixed-Huffman (01) and dynamic-Huffman (10).
+// Huffman tables are canonical, decoded with the count/offset method of
+// Mark Adler's reference `puff.c`: `count[len]` codes of each length,
+// `symbol[]` the symbols sorted by (length, symbol); a symbol decodes bit
+// by bit in at most 15 steps with no lookup table. LZ77 back-references
+// copy byte by byte straight out of the output buffer, so overlapping
+// copies (distance < length, the run-length idiom) work as the spec
+// requires. The deflate window is the output buffer itself: a distance
+// larger than the bytes emitted so far is the error "distance too far
+// back" (the stream references data before the start of the output).
+//
+// WRAPPERS. `inflateZlib` checks the two-byte RFC 1950 header (CM = 8,
+// CINFO <= 7, the FCHECK remainder, FDICT refused) and verifies the
+// big-endian Adler-32 trailer. `inflateGzip` parses the full RFC 1952
+// header — magic, CM = 8, the reserved flag bits refused, MTIME/XFL/OS
+// skipped, FEXTRA, FNAME, FCOMMENT and FHCRC (verified) honored — then
+// verifies the little-endian CRC-32 and ISIZE trailer. Both refuse
+// TRAILING DATA after the wrapper's own trailer: one member per call,
+// nothing hidden behind it (concatenated gzip members can be decoded by
+// slicing and calling again). `inflateRaw` decodes bare deflate.
+//
+// ERRORS. Malformed input never traps: every failure is
+// `Result[Bytes, InflateErr]`, `msg` one short reason tag and `pos` the
+// byte offset in the INPUT (wrapper bytes included) where the failure was
+// detected. Truncated input, bad check values, over-subscribed or
+// incomplete code-length sets, invalid codes, out-of-range length or
+// distance codes, distance too far back and stored-length mismatches are
+// all clean errors.
+//
+// COMPLETENESS LAW (dynamic tables). The code-length code must be
+// COMPLETE. The literal/length and distance tables accept the special
+// single-code form zlib accepts: an incomplete set is an error UNLESS it
+// holds exactly one code and that code has length 1 (every real encoder's
+// "one distance code" case; `zlib`'s inftrees law).
+//
+// COMPRESSION. The encode half of RFC 1951 lives beside the decode half:
+// a greedy LZ77 pass over hash chains (32 KiB window, 3-byte minimum
+// matches, 128-step chain cap, 258-byte maximum) feeds three full encodings
+// of the same symbol stream — stored, fixed-Huffman and dynamic-Huffman —
+// and `deflateRaw` returns the smallest (ties prefer stored, then fixed,
+// then dynamic); `zlibCompress` and `gzipCompress` wrap that choice with
+// their envelopes and check values. The two Huffman tables of a dynamic
+// block are complete, length-limited codes built by classic Huffman over
+// the block's own frequencies with a rescale-and-rebuild limiter, and the
+// header's code lengths are run-length packed through the 16/17/18 repeat
+// codes exactly as the decoder above reads them. The one-code forms zlib
+// itself emits (a literal/length or distance table holding a single
+// length-1 code) use the decoder's documented escape. The stored-only
+// spellings remain available (`deflateStoreRaw`, `zlibCompressStored`,
+// `gzipCompressStored`) for callers that want the flat stream, and the
+// gzip header carries MTIME = 0 and OS = 255 so every compressed output
+// is a pure function of its input: same bytes in, same bytes out, bit for
+// bit. Every encoder function is total — no error cases exist, nothing
+// traps — and every round-trip claim is checked twice: through this
+// module's own decoder and through Node's zlib (the tests feed each
+// compressed byte stream to `zlib.inflateSync` and require the input
+// back, then feed Node-compressed streams to the decoders here).
+//
+// MEASURED (2026-12-13, Node 24.1.0 / V8 on an Apple M4 Pro, arm64, through
+// the real compile-and-run pipeline, 50 warm calls on a live instance):
+// the 60,005-byte dynamic-Huffman prose fixture (13,823 compressed bytes)
+// decompresses in 5-14 ms per call depending on machine load, including
+// the base64 decode of the input and the CRC-32 over the output; the
+// 50,139-byte multi-block fixture takes ~1-2 ms and a 100,000-byte
+// all-zeros gzip stream ~2 ms the same way. Everything here is far under
+// a second; the reported range spans repeated runs, not a bound.
+//
+// Deterministic behavior: every function is a pure function of its input;
+// the same bytes always yield the same output bytes or the same error;
+// no input traps, and every run is leak-free (the test drivers end at
+// zero live objects). Outputs are exact: decompression is the bit-exact
+// inverse of any conforming compressor, verified against streams produced
+// by independent tools (Node's zlib) and against hand-crafted streams for
+// every documented error path.
+// version: 1.1.0
+
+import "bytesio.rho";
+import "hash.rho";
+
+// ---------------------------------------------------------------- errors --
+
+/// One decode failure: `msg` is one short reason tag and `pos` the byte
+/// offset in the INPUT (wrapper bytes included) where the failure was
+/// detected — the header's ERRORS law.
+pub struct InflateErr {
+  msg: string,
+  pos: i32,
+}
+
+// ------------------------------------------------------------ bit reader --
+
+// LSB-first bit reader over `b`. Bits accumulate in `acc` (at most 23 are
+// ever pending, so `acc` stays a small positive i64); `pos` is the index of
+// the next UNREAD byte; `bad` latches "input exhausted" and short-circuits
+// every later read.
+struct BitR {
+  b: Bytes,
+  pos: i32,
+  acc: i64,
+  cnt: i32,
+  bad: bool,
+}
+
+fn atStart(b: Bytes, pos: i32) -> BitR {
+  BitR { b: b, pos: pos, acc: 0, cnt: 0, bad: false }
+}
+
+// Refill until at least `n` bits are pending; latches `bad` on shortfall.
+fn fill(r: BitR, n: i32) -> BitR {
+  let mut rr = r;
+  while rr.cnt < n && !rr.bad {
+    if rr.pos >= rr.b.len() {
+      rr.bad = true;
+    } else {
+      rr.acc = rr.acc | rr.b[rr.pos] as i64 << rr.cnt;
+      rr.pos += 1;
+      rr.cnt += 8;
+    }
+  }
+  rr
+}
+
+// Take `n` pending bits (0..30) as an integer. When the input ran out the
+// value is 0 and `bad` is set; callers check `bad` at their next checkpoint.
+fn take(r: BitR, n: i32) -> (i32, BitR) {
+  let mut rr = fill(r, n);
+  if rr.bad {
+    return (0, rr);
+  }
+  let v = (rr.acc & (1i64 << n) - 1) as i32;
+  rr.acc = rr.acc >> n;
+  rr.cnt = rr.cnt - n;
+  (v, rr)
+}
+
+// Drop the partial bits of the current byte and rewind over the whole
+// pending bytes, so `pos` is the byte-aligned position just past the
+// consumed bytes.
+fn byteAlign(r: BitR) -> BitR {
+  let mut rr = r;
+  let drop = rr.cnt & 7;
+  rr.acc = rr.acc >> drop;
+  rr.cnt = rr.cnt - drop;
+  rr.pos = rr.pos - rr.cnt / 8;
+  rr.acc = 0;
+  rr.cnt = 0;
+  rr
+}
+
+// --------------------------------------------------------------- huffman --
+
+// A canonical Huffman table: `count[len]` codes of each length 1..15
+// (entry 0 unused) and `symbol` the symbols sorted by (length, symbol).
+struct Huff {
+  count: Array[i32],
+  symbol: Array[i32],
+}
+
+fn emptyCount() -> Array[i32] {
+  let a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 16 {
+    a.push(0);
+    i += 1;
+  }
+  a
+}
+
+// Build a canonical table from `n` code lengths. `isCodeTable` selects the
+// completeness law: the code-length code itself must be COMPLETE; the
+// literal/length and distance tables additionally accept zlib's special
+// single-code form (exactly one code, of length 1). `overMsg` and
+// `incompleteMsg` are the error messages naming the table.
+fn buildHuff(
+  lengths: Array[i32],
+  n: i32,
+  isCodeTable: bool,
+  overMsg: string,
+  incompleteMsg: string,
+  pos: i32,
+) -> Result[Huff, InflateErr] {
+  let mut count = emptyCount();
+  let mut total = 0;
+  let mut i = 0;
+  while i < n {
+    let l = lengths[i];
+    if l > 0 {
+      count[l] += 1;
+      total += 1;
+    }
+    i += 1;
+  }
+  // Kraft check: over-subscribed is always an error; incomplete is an
+  // error except zlib's one-code escape hatch.
+  let mut left = 1;
+  let mut maxLen = 0;
+  let mut len = 1;
+  while len <= 15 {
+    left = left << 1;
+    left = left - count[len];
+    if left < 0 {
+      return Result::Err(InflateErr { msg: overMsg, pos: pos });
+    }
+    if count[len] > 0 {
+      maxLen = len;
+    }
+    len += 1;
+  }
+  if left > 0 {
+    let singleEscape = !isCodeTable && maxLen == 1 && count[1] == 1 && total == 1;
+    if !singleEscape {
+      return Result::Err(InflateErr { msg: incompleteMsg, pos: pos });
+    }
+  }
+  // First code offset per length.
+  let mut offs: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 16 {
+    offs.push(0);
+    k += 1;
+  }
+  offs[1] = 0;
+  len = 1;
+  while len < 15 {
+    offs[len + 1] = offs[len] + count[len];
+    len += 1;
+  }
+  // Symbols in (length, symbol) order.
+  let mut symbol: Array[i32] = Array.new();
+  let mut j = 0;
+  while j < total {
+    symbol.push(0);
+    j += 1;
+  }
+  i = 0;
+  while i < n {
+    let l = lengths[i];
+    if l > 0 {
+      symbol[offs[l]] = i;
+      offs[l] += 1;
+    }
+    i += 1;
+  }
+  Result::Ok(Huff { count: count, symbol: symbol })
+}
+
+// The fixed literal/length table (RFC 1951 3.2.6): 0..143 are 8 bits,
+// 144..255 are 9, 256..279 are 7, 280..287 are 8.
+fn fixedLit() -> Huff {
+  let mut lengths: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 144 {
+    lengths.push(8);
+    s += 1;
+  }
+  while s < 256 {
+    lengths.push(9);
+    s += 1;
+  }
+  while s < 280 {
+    lengths.push(7);
+    s += 1;
+  }
+  while s < 288 {
+    lengths.push(8);
+    s += 1;
+  }
+  let built = buildHuff(lengths, 288, false, "", "", 0);
+  match built {
+    Result::Ok(h) => h,
+    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+  }
+}
+
+// The fixed distance table: 32 codes of 5 bits (codes 30 and 31 never
+// occur in valid data and decode to the "invalid distance code" error).
+fn fixedDist() -> Huff {
+  let mut lengths: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 32 {
+    lengths.push(5);
+    s += 1;
+  }
+  let built = buildHuff(lengths, 32, false, "", "", 0);
+  match built {
+    Result::Ok(h) => h,
+    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
+  }
+}
+
+// ------------------------------------------------------- length/distance --
+
+fn lenBase() -> Array[i32] {
+  [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    13,
+    15,
+    17,
+    19,
+    23,
+    27,
+    31,
+    35,
+    43,
+    51,
+    59,
+    67,
+    83,
+    99,
+    115,
+    131,
+    163,
+    195,
+    227,
+    258,
+  ]
+}
+
+fn lenExtra() -> Array[i32] {
+  [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+}
+
+fn distBase() -> Array[i32] {
+  [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    9,
+    13,
+    17,
+    25,
+    33,
+    49,
+    65,
+    97,
+    129,
+    193,
+    257,
+    385,
+    513,
+    769,
+    1025,
+    1537,
+    2049,
+    3073,
+    4097,
+    6145,
+    8193,
+    12289,
+    16385,
+    24577,
+  ]
+}
+
+fn distExtra() -> Array[i32] {
+  [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+}
+
+// The order in which the dynamic header sends the code-length code's own
+// lengths (RFC 1951 3.2.7).
+fn clcOrder() -> Array[i32] {
+  [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+}
+
+// ------------------------------------------------------------- block core --
+
+// Decode the LZ77 symbol stream of one Huffman block until end-of-block.
+// The bit reader and both Huffman decodes run inline on local state, so a
+// symbol costs no allocation; the per-call heap traffic is the two extra
+// value tables (built once per call) and the output pushes themselves.
+fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateErr] {
+  let lb = lenBase();
+  let le = lenExtra();
+  let db = distBase();
+  let de = distExtra();
+  let mut r = r0;
+  let mut err = "";
+  let mut running = true;
+  while running && err == "" {
+    // Decode one literal/length symbol, bit by bit (the puff walk).
+    let mut sym = -1;
+    let mut code = 0;
+    let mut first = 0;
+    let mut index = 0;
+    let mut len = 1;
+    while sym < 0 && len <= 15 {
+      if r.cnt == 0 {
+        r = fill(r, 1);
+        if r.bad {
+          break;
+        }
+      }
+      let bit = (r.acc & 1) as i32;
+      r.acc = r.acc >> 1;
+      r.cnt = r.cnt - 1;
+      code = code << 1 | bit;
+      let count = lit.count[len];
+      if code - first < count {
+        sym = lit.symbol[index + code - first];
+      } else {
+        index += count;
+        first = first + count << 1;
+      }
+      len += 1;
+    }
+    if r.bad {
+      err = "unexpected end of input";
+    } else {
+      if sym < 0 {
+        err = "invalid code";
+      } else {
+        if sym < 256 {
+          out.push(sym);
+        } else {
+          if sym == 256 {
+            running = false;
+          } else {
+            if sym > 285 {
+              err = "invalid length code";
+            } else {
+              // Match: length, then distance, then the byte copy.
+              let li = sym - 257;
+              let eb = le[li];
+              let ext = take(r, eb);
+              r = ext.1;
+              if r.bad {
+                err = "unexpected end of input";
+              } else {
+                let ml = lb[li] + ext.0;
+                // Decode one distance symbol, bit by bit.
+                let mut dsym = -1;
+                let mut dcode = 0;
+                let mut dfirst = 0;
+                let mut dindex = 0;
+                let mut dlen = 1;
+                while dsym < 0 && dlen <= 15 {
+                  if r.cnt == 0 {
+                    r = fill(r, 1);
+                    if r.bad {
+                      break;
+                    }
+                  }
+                  let bit = (r.acc & 1) as i32;
+                  r.acc = r.acc >> 1;
+                  r.cnt = r.cnt - 1;
+                  dcode = dcode << 1 | bit;
+                  let count = dist.count[dlen];
+                  if dcode - dfirst < count {
+                    dsym = dist.symbol[dindex + dcode - dfirst];
+                  } else {
+                    dindex += count;
+                    dfirst = dfirst + count << 1;
+                  }
+                  dlen += 1;
+                }
+                if r.bad {
+                  err = "unexpected end of input";
+                } else {
+                  if dsym < 0 {
+                    err = "invalid code";
+                  } else {
+                    if dsym > 29 {
+                      err = "invalid distance code";
+                    } else {
+                      let deb = de[dsym];
+                      let dext = take(r, deb);
+                      r = dext.1;
+                      if r.bad {
+                        err = "unexpected end of input";
+                      } else {
+                        let d = db[dsym] + dext.0;
+                        if d > out.len() {
+                          err = "distance too far back";
+                        } else {
+                          let start = out.len() - d;
+                          let mut k = 0;
+                          while k < ml {
+                            out.push(out[start + k]);
+                            k += 1;
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  if err != "" {
+    Result::Err(InflateErr { msg: err, pos: r.pos })
+  } else {
+    Result::Ok(r)
+  }
+}
+
+// One stored block: byte-aligned LEN/NLEN pair, then LEN raw bytes.
+fn doStored(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
+  let mut r = byteAlign(r0);
+  if r.pos + 4 > r.b.len() {
+    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+  }
+  let ln = r.b[r.pos] | r.b[r.pos + 1] << 8;
+  let nl = r.b[r.pos + 2] | r.b[r.pos + 3] << 8;
+  r.pos += 4;
+  if ln ^ 0xFFFF != nl {
+    return Result::Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
+  }
+  if r.pos + ln > r.b.len() {
+    return Result::Err(InflateErr { msg: "stored block overruns the input", pos: r.pos });
+  }
+  let mut i = 0;
+  while i < ln {
+    out.push(r.b[r.pos + i]);
+    i += 1;
+  }
+  r.pos += ln;
+  Result::Ok(r)
+}
+
+// One fixed-Huffman block: the two RFC tables, then the shared LZ loop.
+fn doFixed(r: BitR, out: Bytes) -> Result[BitR, InflateErr] {
+  doCodes(r, out, fixedLit(), fixedDist())
+}
+
+// One dynamic-Huffman block: read the code-length code and the two code
+// tables it encodes, then the shared LZ loop.
+fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
+  let mut r = r0;
+  let hlitP = take(r, 5);
+  r = hlitP.1;
+  let hdistP = take(r, 5);
+  r = hdistP.1;
+  let hclenP = take(r, 4);
+  r = hclenP.1;
+  if r.bad {
+    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+  }
+  let hlit = 257 + hlitP.0;
+  let hdist = 1 + hdistP.0;
+  let hclen = 4 + hclenP.0;
+  if hlit > 286 || hdist > 30 {
+    return Result::Err(InflateErr { msg: "too many length or distance symbols", pos: r.pos });
+  }
+  // The code-length code's own lengths, in the fixed transmission order.
+  let order = clcOrder();
+  let mut clens: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 19 {
+    clens.push(0);
+    i += 1;
+  }
+  i = 0;
+  while i < hclen {
+    let lv = take(r, 3);
+    r = lv.1;
+    clens[order[i]] = lv.0;
+    i += 1;
+  }
+  if r.bad {
+    return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
+  }
+  let clc = buildHuff(
+    clens,
+    19,
+    true,
+    "over-subscribed code lengths",
+    "incomplete code lengths",
+    r.pos,
+  )?;
+  // Decode hlit + hdist code lengths, with the three repeat codes.
+  let n = hlit + hdist;
+  let mut lengths: Array[i32] = Array.new();
+  let mut err = "";
+  while lengths.len() < n && err == "" {
+    let sp = decodeSym(clc, r);
+    r = sp.1;
+    let sym = sp.0;
+    if r.bad {
+      err = "unexpected end of input";
+    } else {
+      if sym < 0 {
+        err = "invalid code";
+      } else {
+        if sym < 16 {
+          lengths.push(sym);
+        } else {
+          if sym == 16 {
+            if lengths.len() == 0 {
+              err = "no previous length to repeat";
+            } else {
+              let rp = take(r, 2);
+              r = rp.1;
+              if r.bad {
+                err = "unexpected end of input";
+              } else {
+                let prev = lengths[lengths.len() - 1];
+                let mut k = 0;
+                while k < 3 + rp.0 {
+                  lengths.push(prev);
+                  k += 1;
+                }
+              }
+            }
+          } else {
+            if sym == 17 {
+              let rp = take(r, 3);
+              r = rp.1;
+              if r.bad {
+                err = "unexpected end of input";
+              } else {
+                let mut k = 0;
+                while k < 3 + rp.0 {
+                  lengths.push(0);
+                  k += 1;
+                }
+              }
+            } else {
+              let rp = take(r, 7);
+              r = rp.1;
+              if r.bad {
+                err = "unexpected end of input";
+              } else {
+                let mut k = 0;
+                while k < 11 + rp.0 {
+                  lengths.push(0);
+                  k += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if err == "" && lengths.len() > n {
+      err = "repeat overruns the code lengths";
+    }
+  }
+  if err != "" {
+    return Result::Err(InflateErr { msg: err, pos: r.pos });
+  }
+  // Split into the literal/length and distance tables and build them.
+  let mut litLens: Array[i32] = Array.new();
+  let mut distLens: Array[i32] = Array.new();
+  let mut j = 0;
+  while j < n {
+    if j < hlit {
+      litLens.push(lengths[j]);
+    } else {
+      distLens.push(lengths[j]);
+    }
+    j += 1;
+  }
+  let lit = buildHuff(
+    litLens,
+    hlit,
+    false,
+    "over-subscribed literal/length codes",
+    "incomplete literal/length codes",
+    r.pos,
+  )?;
+  let dist = buildHuff(
+    distLens,
+    hdist,
+    false,
+    "over-subscribed distance codes",
+    "incomplete distance codes",
+    r.pos,
+  )?;
+  doCodes(r, out, lit, dist)
+}
+
+// Decode one Huffman symbol (the puff walk, tuple-returning form). -1 means
+// "no such code"; a run out of input sets `bad` on the returned reader.
+// Used where symbols are rare (the dynamic header); the hot LZ loop inlines
+// the same walk.
+fn decodeSym(h: Huff, r0: BitR) -> (i32, BitR) {
+  let mut r = r0;
+  let mut code = 0;
+  let mut first = 0;
+  let mut index = 0;
+  let mut len = 1;
+  while len <= 15 {
+    if r.cnt == 0 {
+      r = fill(r, 1);
+      if r.bad {
+        return (-1, r);
+      }
+    }
+    let bit = (r.acc & 1) as i32;
+    r.acc = r.acc >> 1;
+    r.cnt = r.cnt - 1;
+    code = code << 1 | bit;
+    let count = h.count[len];
+    if code - first < count {
+      return (h.symbol[index + code - first], r);
+    }
+    index += count;
+    first = first + count << 1;
+    len += 1;
+  }
+  (-1, r)
+}
+
+// ------------------------------------------------------------ raw decode --
+
+// Decode a raw DEFLATE stream: the chain of blocks up to and including the
+// one with BFINAL set. Returns the byte-aligned input position just past
+// the final block, with the payload appended to `out`.
+fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
+  let mut r = r0;
+  let mut final = false;
+  let mut err = "";
+  while !final && err == "" {
+    let hdr = take(r, 3);
+    r = hdr.1;
+    if r.bad {
+      err = "unexpected end of input";
+    } else {
+      final = hdr.0 & 1 == 1;
+      let btype = hdr.0 >> 1 & 3;
+      if btype == 0 {
+        let done = doStored(r, out);
+        match done {
+          Result::Ok(nr) => {
+            r = nr;
+          },
+          Result::Err(e) => {
+            err = e.msg;
+          },
+        }
+      } else {
+        if btype == 1 {
+          let done = doFixed(r, out);
+          match done {
+            Result::Ok(nr) => {
+              r = nr;
+            },
+            Result::Err(e) => {
+              err = e.msg;
+            },
+          }
+        } else {
+          if btype == 2 {
+            let done = doDynamic(r, out);
+            match done {
+              Result::Ok(nr) => {
+                r = nr;
+              },
+              Result::Err(e) => {
+                err = e.msg;
+              },
+            }
+          } else {
+            err = "invalid block type";
+          }
+        }
+      }
+    }
+  }
+  if err != "" {
+    return Result::Err(InflateErr { msg: err, pos: r.pos });
+  }
+  let aligned = byteAlign(r);
+  Result::Ok(aligned.pos)
+}
+
+/// Raw DEFLATE (RFC 1951), no wrapper, no check values.
+pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
+  let out = Bytes.new();
+  inflateInto(atStart(data, 0), out)?;
+  Result::Ok(out)
+}
+
+// ----------------------------------------------------------------- zlib --
+
+/// zlib (RFC 1950): the two-byte header, raw deflate, big-endian Adler-32.
+pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
+  if data.len() < 2 {
+    return Result::Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
+  }
+  let cmf = data[0];
+  let flg = data[1];
+  if cmf & 0x0F != 8 {
+    return Result::Err(InflateErr { msg: "bad compression method", pos: 0 });
+  }
+  if cmf >> 4 > 7 {
+    return Result::Err(InflateErr { msg: "invalid window size", pos: 0 });
+  }
+  if (cmf * 256 + flg) % 31 != 0 {
+    return Result::Err(InflateErr { msg: "invalid header check", pos: 1 });
+  }
+  if flg & 0x20 != 0 {
+    return Result::Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
+  }
+  let out = Bytes.new();
+  let end = inflateInto(atStart(data, 2), out)?;
+  if end + 4 > data.len() {
+    return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+  }
+  let want = data[end] << 24 | data[end + 1] << 16 | data[end + 2] << 8 | data[end + 3];
+  if hash::adler32(out) != want {
+    return Result::Err(InflateErr { msg: "bad adler-32 checksum", pos: end });
+  }
+  if end + 4 != data.len() {
+    return Result::Err(InflateErr { msg: "trailing data after stream", pos: end + 4 });
+  }
+  Result::Ok(out)
+}
+
+// ----------------------------------------------------------------- gzip --
+
+// One zero-terminated field (FNAME / FCOMMENT): returns the position just
+// past the zero byte.
+fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr] {
+  let mut p = pos;
+  while p < data.len() && data[p] != 0 {
+    p += 1;
+  }
+  if p >= data.len() {
+    return Result::Err(InflateErr { msg: what, pos: data.len() });
+  }
+  Result::Ok(p + 1)
+}
+
+/// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
+/// FCOMMENT, FHCRC), raw deflate, little-endian CRC-32 and ISIZE.
+pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
+  if data.len() < 10 {
+    return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+  }
+  if data[0] != 0x1F || data[1] != 0x8B {
+    return Result::Err(InflateErr { msg: "bad gzip magic", pos: 0 });
+  }
+  if data[2] != 8 {
+    return Result::Err(InflateErr { msg: "bad compression method", pos: 2 });
+  }
+  let flg = data[3];
+  if flg & 0xE0 != 0 {
+    return Result::Err(InflateErr { msg: "unknown header flags", pos: 3 });
+  }
+  // MTIME (4), XFL, OS are skipped: timestamps and host ids never affect
+  // the decoded bytes.
+  let mut pos = 10;
+  if flg & 0x04 != 0 {
+    if pos + 2 > data.len() {
+      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+    let xlen = data[pos] | data[pos + 1] << 8;
+    pos += 2 + xlen;
+    if pos > data.len() {
+      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+  }
+  if flg & 0x08 != 0 {
+    let p = skipZeroField(data, pos, "unterminated gzip name")?;
+    pos = p;
+  }
+  if flg & 0x10 != 0 {
+    let p = skipZeroField(data, pos, "unterminated gzip comment")?;
+    pos = p;
+  }
+  if flg & 0x02 != 0 {
+    if pos + 2 > data.len() {
+      return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
+    }
+    let want = data[pos] | data[pos + 1] << 8;
+    // CRC-32 of everything before the field itself, folded to 16 bits.
+    let mut hb = Bytes.new();
+    let mut hi = 0;
+    while hi < pos {
+      hb.push(data[hi]);
+      hi += 1;
+    }
+    let got = hash::crc32Bytes(hb) & 0xFFFF;
+    if got != want {
+      return Result::Err(InflateErr { msg: "bad gzip header crc", pos: pos });
+    }
+    pos += 2;
+  }
+  let out = Bytes.new();
+  let end = inflateInto(atStart(data, pos), out)?;
+  if end + 8 > data.len() {
+    return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
+  }
+  let crc = data[end] | data[end + 1] << 8 | data[end + 2] << 16 | data[end + 3] << 24;
+  if hash::crc32Bytes(out) != crc {
+    return Result::Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
+  }
+  let isize = data[end + 4] | data[end + 5] << 8 | data[end + 6] << 16 | data[end + 7] << 24;
+  if out.len() as i64 & 0xFFFFFFFFi64 != isize as i64 & 0xFFFFFFFFi64 {
+    return Result::Err(InflateErr { msg: "bad isize", pos: end + 4 });
+  }
+  if end + 8 != data.len() {
+    return Result::Err(InflateErr { msg: "trailing data after stream", pos: end + 8 });
+  }
+  Result::Ok(out)
+}
+
+// ------------------------------------------------- stored-block writing --
+
+/// Wrap the stored-block deflate body of `data` in the zlib format.
+pub fn zlibCompressStored(data: Bytes) -> Bytes {
+  let body = deflateStoreRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 6);
+  // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
+  out.push(0x78);
+  out.push(0x01);
+  bytesio::extendFrom(out, body);
+  let a = hash::adler32(data);
+  out.push(a.shr_u(24));
+  out.push(a.shr_u(16));
+  out.push(a.shr_u(8));
+  out.push(a & 0xFF);
+  out
+}
+
+/// Wrap the stored-block deflate body of `data` in the gzip format. MTIME is
+/// zero and OS is 255 ("unknown"): the output is a pure function of the
+/// input, with no host clock involved.
+pub fn gzipCompressStored(data: Bytes) -> Bytes {
+  let body = deflateStoreRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 18);
+  out.push(0x1F);
+  out.push(0x8B);
+  out.push(8);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0xFF);
+  bytesio::extendFrom(out, body);
+  let c = hash::crc32Bytes(data);
+  out.push(c & 0xFF);
+  out.push(c.shr_u(8));
+  out.push(c.shr_u(16));
+  out.push(c.shr_u(24));
+  let n = data.len();
+  out.push(n & 0xFF);
+  out.push(n.shr_u(8));
+  out.push(n.shr_u(16));
+  out.push(n.shr_u(24));
+  out
+}
+
+/// Raw DEFLATE where every block is STORED: 65535-byte chunks, the last one
+/// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
+pub fn deflateStoreRaw(data: Bytes) -> Bytes {
+  let n = data.len();
+  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));
+  if n == 0 {
+    out.push(0x01);
+    out.push(0x00);
+    out.push(0x00);
+    out.push(0xFF);
+    out.push(0xFF);
+    return out;
+  }
+  let mut off = 0;
+  while off < n {
+    let room = n - off;
+    let chunk = if room > 65535 {
+      65535
+    } else {
+      room
+    };
+    let bfinal = if off + chunk >= n {
+      1
+    } else {
+      0
+    };
+    out.push(bfinal);
+    out.push(chunk & 0xFF);
+    out.push(chunk.shr_u(8));
+    let nl = chunk ^ 0xFFFF;
+    out.push(nl & 0xFF);
+    out.push(nl.shr_u(8));
+    let mut i = 0;
+    while i < chunk {
+      out.push(data[off + i]);
+      i += 1;
+    }
+    off += chunk;
+  }
+  out
+}
+
+// ------------------------------------------------- LZ77 compression --
+
+// The real compressor: a greedy LZ77 pass over hash chains, then the
+// symbol stream encoded as a fixed- or dynamic-Huffman DEFLATE block (or
+// stored when neither beats it). Everything below is the encoder half of
+// RFC 1951 and its wrappers; the decode half lives above.
+//
+// MATCHER LAW. Greedy longest-match search over hash chains: positions are
+// indexed by the hash of their first 3 bytes (a 15-bit XOR hash), the chain
+// through `prev` walks newest-first, the search stops at the 32 KiB window
+// edge, after a chain of 128 candidates, or as soon as a match reaches the
+// 258-byte cap or 128 bytes ("good length"). Greedy means the encoder never
+// defers a match (no lazy-evaluation pass like zlib's), so ITS choice of
+// matches is its own; correctness never depends on it, only ratio does.
+// Matches are emitted with length >= 3; a position whose best is shorter
+// emits one literal. All window arithmetic is i32; the data is the window
+// (the encoder is a one-shot compressor, not a streaming one).
+//
+// HUFFMAN LAW. Every emitted table is a COMPLETE prefix code (Kraft sum
+// exactly 1) built by classic Huffman over the block's own frequencies —
+// over-subscribed is impossible by construction. The code length limiter
+// (15 bits for the literal/length and distance codes, 7 for the
+// code-length code) is a rescale-and-rebuild loop: when the optimal tree
+// exceeds the limit, every frequency is halved (rounding up, minimum 1)
+// and the tree is rebuilt; with all weights equal the depth is bounded by
+// ceil(log2(286)) = 9, so the loop terminates. Lengths come out complete
+// and within the limit — exactly what the decoder's completeness law
+// demands. The single-symbol forms (a literal/length or distance table
+// holding exactly one code of length 1 — the empty block, the no-match
+// block) use zlib's inftrees escape, which the decoder accepts; the
+// code-length code always holds at least two symbols (every block emits at
+// least one literal length value plus the repeat code that follows runs),
+// so its completeness is never in question.
+//
+// CANONICAL CODES. Codes are built from lengths by the RFC 1951 3.2.2
+// construction, then written most-significant bit first into the LSB-first
+// bit stream — the same walk the decoder's puff-style reader does — by
+// reversing each code once. Extra bits (length, distance, repeats) are
+// ordinary LSB-first integers.
+//
+// DETERMINISM. No host state anywhere: the same input bytes give the same
+// compressed bytes forever. `gzipCompress` writes MTIME = 0 and OS = 255;
+// `zlibCompress` writes CMF 0x78, FLG 0x01 (FLEVEL = fastest). Both are
+// pure functions of the input, like the stored wrappers beside them.
+//
+// SIZE LAW. `deflateRaw` runs all three encodings over one LZ77 scan and
+// returns the smallest output; ties prefer stored, then fixed, then
+// dynamic. `zlibCompress` and `gzipCompress` wrap that choice. The stored
+// path stays available on its own (`deflateStoreRaw`,
+// `zlibCompressStored`, `gzipCompressStored`) for callers that want the
+// flat, branch-free stream.
+//
+// Every encoder function is total: no input traps, no error cases exist
+// (a malformed stream is the DECODER's failure mode, and the encoder
+// cannot produce one — every emission above is checked by the round-trip
+// tests, which compress, decode through rho's own inflate and through
+// Node's zlib, and require both to give the input back byte for byte).
+
+// The matcher's constants: the 32 KiB window, a 128-step chain cap and a
+// 128-byte "good length" early exit.
+fn lzWindow() -> i32 {
+  32768
+}
+
+fn lzMaxChain() -> i32 {
+  128
+}
+
+fn lzGoodLength() -> i32 {
+  128
+}
+
+// The 15-bit hash of a position's first 3 bytes. Overlapping bit fields
+// (10-17, 5-12, 0-7) mix all three bytes; hash quality only affects ratio,
+// never correctness.
+fn lzHash3(b0: i32, b1: i32, b2: i32) -> i32 {
+  (b0 << 10 ^ b1 << 5 ^ b2) & 32767
+}
+
+// The symbol stream of one block: literals (0..255) and matches (length
+// code 257+ with the match length and distance alongside), ending in the
+// 256 end-of-block marker. `dists[i]` and `lens[i]` mean a match exactly
+// when `syms[i] >= 257`; they carry 0 under literals to keep the arrays
+// aligned.
+struct Lz {
+  syms: Array[i32],
+  dists: Array[i32],
+  lens: Array[i32],
+}
+
+// Greedy LZ77: one pass, hash chains, matches up to 258 bytes over a
+// 32 KiB window. Every covered position of a match is inserted into the
+// hash so later positions can match into the middle of it (overlapping
+// references included — the decoder copies byte by byte).
+fn lzScan(data: Bytes) -> Lz {
+  let n = data.len();
+  let syms: Array[i32] = Array.new();
+  let dists: Array[i32] = Array.new();
+  let lens: Array[i32] = Array.new();
+  let mut head: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 32768 {
+    head.push(-1);
+    k += 1;
+  }
+  let mut prev: Array[i32] = Array.new();
+  k = 0;
+  while k < n {
+    prev.push(-1);
+    k += 1;
+  }
+  let lb = lenBase();
+  let window = lzWindow();
+  let mut i = 0;
+  while i < n {
+    let mut best = 2;
+    let mut bestPos = -1;
+    if i + 3 <= n {
+      let h = lzHash3(data[i], data[i + 1], data[i + 2]);
+      let limit = i - window;
+      let cap = if n - i > 258 {
+        258
+      } else {
+        n - i
+      };
+      let mut cand = head[h];
+      let mut steps = 0;
+      while cand >= 0 && cand >= limit && steps < lzMaxChain() {
+        let mut l = 0;
+        while l < cap && data[cand + l] == data[i + l] {
+          l += 1;
+        }
+        if l > best {
+          best = l;
+          bestPos = cand;
+          if l >= 258 {
+            break;
+          }
+        }
+        if best >= lzGoodLength() {
+          break;
+        }
+        cand = prev[cand];
+        steps += 1;
+      }
+      prev[i] = head[h];
+      head[h] = i;
+    }
+    if best >= 3 {
+      let mut li = 0;
+      while li < 28 && best >= lb[li + 1] {
+        li += 1;
+      }
+      syms.push(257 + li);
+      dists.push(i - bestPos);
+      lens.push(best);
+      let mut j = 1;
+      while j < best && i + j + 3 <= n {
+        let h2 = lzHash3(data[i + j], data[i + j + 1], data[i + j + 2]);
+        prev[i + j] = head[h2];
+        head[h2] = i + j;
+        j += 1;
+      }
+      i += best;
+    } else {
+      syms.push(data[i]);
+      dists.push(0);
+      lens.push(0);
+      i += 1;
+    }
+  }
+  syms.push(256);
+  dists.push(0);
+  lens.push(0);
+  Lz { syms: syms, dists: dists, lens: lens }
+}
+
+// ---------------------------------------------------------- bit writer --
+
+// LSB-first bit writer, the mirror of the decoder's BitR: bits accumulate
+// in `acc` (at most 7 + 16 = 23 pending, a small positive i64), whole bytes
+// spill to `out`, and `wFinish` flushes a final partial byte zero-padded.
+struct BitW {
+  out: Bytes,
+  acc: i64,
+  cnt: i32,
+}
+
+fn wNew() -> BitW {
+  BitW { out: Bytes.new(), acc: 0, cnt: 0 }
+}
+
+// Append the low `n` bits of `v` (n <= 16; codes are at most 15 bits and
+// extras at most 13).
+fn wPut(w: BitW, v: i32, n: i32) -> BitW {
+  let mut ww = w;
+  if n > 0 {
+    ww.acc = ww.acc | (v & (1 << n) - 1) as i64 << ww.cnt;
+    ww.cnt += n;
+    while ww.cnt >= 8 {
+      ww.out.push((ww.acc & 0xFF) as i32);
+      ww.acc = ww.acc >> 8;
+      ww.cnt -= 8;
+    }
+  }
+  ww
+}
+
+// Flush any partial byte (zero-padded, as DEFLATE requires) and return the
+// finished stream.
+fn wFinish(w: BitW) -> Bytes {
+  let mut ww = w;
+  if ww.cnt > 0 {
+    ww.out.push((ww.acc & 0xFF) as i32);
+    ww.acc = 0;
+    ww.cnt = 0;
+  }
+  ww.out
+}
+
+// `c`'s low `n` bits reversed, so a canonical code can be written
+// most-significant-bit first through the LSB-first packer.
+fn revBits(c: i32, n: i32) -> i32 {
+  let mut r = 0;
+  let mut k = 0;
+  while k < n {
+    r = r << 1 | c >> k & 1;
+    k += 1;
+  }
+  r
+}
+
+// --------------------------------------------------- canonical codes --
+
+// The RFC 1951 3.2.2 canonical construction: codes per length count up
+// from zero, codes of the same length in symbol order.
+fn canonCodes(lengths: Array[i32], n: i32) -> Array[i32] {
+  let mut codes: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    codes.push(0);
+    i += 1;
+  }
+  let mut bl: Array[i32] = Array.new();
+  let mut len = 0;
+  while len <= 15 {
+    bl.push(0);
+    len += 1;
+  }
+  i = 0;
+  while i < n {
+    let l = lengths[i];
+    if l != 0 {
+      bl[l] += 1;
+    }
+    i += 1;
+  }
+  let mut next: Array[i32] = Array.new();
+  len = 0;
+  while len <= 15 {
+    next.push(0);
+    len += 1;
+  }
+  let mut code = 0;
+  let mut bits = 1;
+  while bits <= 15 {
+    code = code + bl[bits - 1] << 1;
+    next[bits] = code;
+    bits += 1;
+  }
+  i = 0;
+  while i < n {
+    let l = lengths[i];
+    if l != 0 {
+      codes[i] = next[l];
+      next[l] += 1;
+    }
+    i += 1;
+  }
+  codes
+}
+
+// ---------------------------------------------------- huffman lengths --
+
+// Code lengths for a complete, length-limited prefix code over `freqs`:
+// classic Huffman by repeated min-scan (at most 286 active symbols, so the
+// quadratic scan is microseconds), rebuilt with halved frequencies (round
+// up, minimum 1) whenever the optimal tree exceeds `limit`. All-equal
+// weights cap the depth at ceil(log2(286)) = 9, so the loop terminates.
+// All-zero frequencies answer all zeros; exactly one active symbol answers
+// a single length-1 code (zlib's one-code escape, which the decoder
+// accepts for the literal/length and distance tables).
+fn huffLengths(freqs: Array[i32], n: i32, limit: i32) -> Array[i32] {
+  let mut out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(0);
+    i += 1;
+  }
+  let mut work: Array[i64] = Array.new();
+  i = 0;
+  while i < n {
+    work.push(freqs[i] as i64);
+    i += 1;
+  }
+  let mut running = true;
+  while running {
+    let mut active = 0;
+    i = 0;
+    while i < n {
+      if work[i] > 0 {
+        active += 1;
+      }
+      i += 1;
+    }
+    if active == 0 {
+      running = false;
+    } else {
+      if active == 1 {
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            out[i] = 1;
+          }
+          i += 1;
+        }
+        running = false;
+      } else {
+        // Nodes: the active symbols first, internal nodes appended.
+        let mut w: Array[i64] = Array.new();
+        let mut leafOf: Array[i32] = Array.new();
+        let mut fill = 0;
+        while fill < n {
+          leafOf.push(-1);
+          fill += 1;
+        }
+        let mut used: Array[bool] = Array.new();
+        let mut par: Array[i32] = Array.new();
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            leafOf[i] = w.len();
+            w.push(work[i]);
+            used.push(false);
+            par.push(-1);
+          }
+          i += 1;
+        }
+        let mut remaining = active;
+        while remaining > 1 {
+          let mut a = -1;
+          let mut b = -1;
+          let mut j = 0;
+          while j < w.len() {
+            if !used[j] {
+              if a < 0 || w[j] < w[a] {
+                b = a;
+                a = j;
+              } else {
+                if b < 0 || w[j] < w[b] {
+                  b = j;
+                }
+              }
+            }
+            j += 1;
+          }
+          let p = w.len();
+          w.push(w[a] + w[b]);
+          used.push(false);
+          par.push(-1);
+          used[a] = true;
+          used[b] = true;
+          par[a] = p;
+          par[b] = p;
+          remaining -= 1;
+        }
+        // Depths; a leaf's depth is its code length.
+        let mut maxLen = 0;
+        i = 0;
+        while i < n {
+          if work[i] > 0 {
+            let mut cur = leafOf[i];
+            let mut d = 0;
+            while par[cur] >= 0 {
+              cur = par[cur];
+              d += 1;
+            }
+            out[i] = d;
+            if d > maxLen {
+              maxLen = d;
+            }
+          }
+          i += 1;
+        }
+        if maxLen <= limit {
+          running = false;
+        } else {
+          i = 0;
+          while i < n {
+            if work[i] > 0 {
+              work[i] = work[i] + 1 >> 1;
+            }
+            i += 1;
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+// ------------------------------------------------- length/distance maps --
+
+// The length code (257 + the returned index) whose base is the largest one
+// not exceeding `ml` (3..258; 258 is code 28 with no extra bits).
+fn lenCodeOf(ml: i32) -> i32 {
+  let lb = lenBase();
+  let mut i = 0;
+  while i < 28 && ml >= lb[i + 1] {
+    i += 1;
+  }
+  i
+}
+
+// The distance code whose base is the largest one not exceeding `d`
+// (1..32768; 32768 is code 29 with 13 extra bits).
+fn distCodeOf(d: i32) -> i32 {
+  let db = distBase();
+  let mut i = 0;
+  while i < 29 && d >= db[i + 1] {
+    i += 1;
+  }
+  i
+}
+
+// The fixed literal/length code lengths (RFC 1951 3.2.6): 0..143 are 8
+// bits, 144..255 are 9, 256..279 are 7, 280..285 (and the two unused codes
+// to 287) are 8.
+fn fixedLitLengths() -> Array[i32] {
+  let mut a: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 144 {
+    a.push(8);
+    s += 1;
+  }
+  while s < 256 {
+    a.push(9);
+    s += 1;
+  }
+  while s < 280 {
+    a.push(7);
+    s += 1;
+  }
+  while s < 288 {
+    a.push(8);
+    s += 1;
+  }
+  a
+}
+
+// The fixed distance lengths: 32 codes of 5 bits.
+fn fixedDistLengths() -> Array[i32] {
+  let mut a: Array[i32] = Array.new();
+  let mut s = 0;
+  while s < 32 {
+    a.push(5);
+    s += 1;
+  }
+  a
+}
+
+// One symbol's canonical code, MSB first.
+fn emitCode(w: BitW, codes: Array[i32], lens: Array[i32], sym: i32) -> BitW {
+  let len = lens[sym];
+  wPut(w, revBits(codes[sym], len), len)
+}
+
+// The whole LZ symbol stream under any table pair: literals, then for each
+// match the length extra bits, the distance code and its extra bits.
+fn emitSymbols(
+  w0: BitW,
+  lz: Lz,
+  litCodes: Array[i32],
+  litLens: Array[i32],
+  distCodes: Array[i32],
+  distLens: Array[i32],
+) -> BitW {
+  let lb = lenBase();
+  let le = lenExtra();
+  let db = distBase();
+  let de = distExtra();
+  let mut w = w0;
+  let mut i = 0;
+  let n = lz.syms.len();
+  while i < n {
+    let s = lz.syms[i];
+    w = emitCode(w, litCodes, litLens, s);
+    if s >= 257 {
+      let li = s - 257;
+      let eb = le[li];
+      if eb > 0 {
+        w = wPut(w, lz.lens[i] - lb[li], eb);
+      }
+      let d = lz.dists[i];
+      let di = distCodeOf(d);
+      w = emitCode(w, distCodes, distLens, di);
+      let deb = de[di];
+      if deb > 0 {
+        w = wPut(w, d - db[di], deb);
+      }
+    }
+    i += 1;
+  }
+  w
+}
+
+// One fixed-Huffman block carrying the whole scan: BFINAL 1, BTYPE 01, the
+// RFC's two tables, the symbols, end of block.
+fn fixedFrom(lz: Lz) -> Bytes {
+  let litLens = fixedLitLengths();
+  let litCodes = canonCodes(litLens, 288);
+  let distLens = fixedDistLengths();
+  let distCodes = canonCodes(distLens, 32);
+  let w0 = wNew();
+  let w = wPut(wPut(w0, 1, 1), 1, 2);
+  let w2 = emitSymbols(w, lz, litCodes, litLens, distCodes, distLens);
+  wFinish(w2)
+}
+
+// The run-length spelling of a code-length array (RFC 1951 3.2.7): runs of
+// zeros through 17 (3-10) and 18 (11-138), runs of a repeated nonzero
+// value through 16 (3-6). The first value of every run is sent literally,
+// so code 16 never dangles without a predecessor. The three parallel
+// arrays travel together: symbol, extra-bit value, extra-bit count.
+struct Rle {
+  syms: Array[i32],
+  extraVal: Array[i32],
+  extraBits: Array[i32],
+}
+
+fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
+  let syms: Array[i32] = Array.new();
+  let extraVal: Array[i32] = Array.new();
+  let extraBits: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let v = lengths[i];
+    let mut run = 1;
+    while i + run < n && lengths[i + run] == v {
+      run += 1;
+    }
+    i += run;
+    if v == 0 {
+      while run >= 11 {
+        let take = if run > 138 {
+          138
+        } else {
+          run
+        };
+        syms.push(18);
+        extraVal.push(take - 11);
+        extraBits.push(7);
+        run -= take;
+      }
+      while run >= 3 {
+        let take = if run > 10 {
+          10
+        } else {
+          run
+        };
+        syms.push(17);
+        extraVal.push(take - 3);
+        extraBits.push(3);
+        run -= take;
+      }
+      let mut k = 0;
+      while k < run {
+        syms.push(0);
+        extraVal.push(0);
+        extraBits.push(0);
+        k += 1;
+      }
+    } else {
+      syms.push(v);
+      extraVal.push(0);
+      extraBits.push(0);
+      run -= 1;
+      while run >= 3 {
+        let take = if run > 6 {
+          6
+        } else {
+          run
+        };
+        syms.push(16);
+        extraVal.push(take - 3);
+        extraBits.push(2);
+        run -= take;
+      }
+      let mut k = 0;
+      while k < run {
+        syms.push(v);
+        extraVal.push(0);
+        extraBits.push(0);
+        k += 1;
+      }
+    }
+  }
+  Rle { syms: syms, extraVal: extraVal, extraBits: extraBits }
+}
+
+// One dynamic-Huffman block carrying the whole scan: frequencies, the two
+// length-limited complete codes, their run-length header, the symbol
+// stream, end of block. A block with no matches sends a single one-bit
+// distance code (zlib's escape) that nothing ever references.
+fn dynamicFrom(lz: Lz) -> Bytes {
+  let mut litFreq: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 286 {
+    litFreq.push(0);
+    i += 1;
+  }
+  let mut distFreq: Array[i32] = Array.new();
+  i = 0;
+  while i < 30 {
+    distFreq.push(0);
+    i += 1;
+  }
+  i = 0;
+  let n = lz.syms.len();
+  while i < n {
+    let s = lz.syms[i];
+    if s < 286 {
+      litFreq[s] += 1;
+    }
+    if s >= 257 {
+      distFreq[distCodeOf(lz.dists[i])] += 1;
+    }
+    i += 1;
+  }
+  let litLens = huffLengths(litFreq, 286, 15);
+  let distLens = huffLengths(distFreq, 30, 15);
+  let mut anyDist = false;
+  i = 0;
+  while i < 30 {
+    if distFreq[i] > 0 {
+      anyDist = true;
+    }
+    i += 1;
+  }
+  if !anyDist {
+    distLens[0] = 1;
+  }
+  // Trim the tables to their last used symbol (HLIT at least 257 for the
+  // end-of-block code, HDIST at least 1).
+  let mut hlit = 286;
+  while hlit > 257 && litLens[hlit - 1] == 0 {
+    hlit -= 1;
+  }
+  let mut hdist = 30;
+  while hdist > 1 && distLens[hdist - 1] == 0 {
+    hdist -= 1;
+  }
+  // One combined length array, run-length encoded, so code 16 may reach
+  // across the literal/distance boundary exactly as the RFC allows.
+  let mut all: Array[i32] = Array.new();
+  i = 0;
+  while i < hlit {
+    all.push(litLens[i]);
+    i += 1;
+  }
+  i = 0;
+  while i < hdist {
+    all.push(distLens[i]);
+    i += 1;
+  }
+  let rle = rleEncode(all, all.len());
+  // The code-length code over the run-length symbols.
+  let mut clcFreq: Array[i32] = Array.new();
+  i = 0;
+  while i < 19 {
+    clcFreq.push(0);
+    i += 1;
+  }
+  i = 0;
+  while i < rle.syms.len() {
+    clcFreq[rle.syms[i]] += 1;
+    i += 1;
+  }
+  let clcLens = huffLengths(clcFreq, 19, 7);
+  let clcCodes = canonCodes(clcLens, 19);
+  let order = clcOrder();
+  let mut hclen = 19;
+  while hclen > 4 && clcLens[order[hclen - 1]] == 0 {
+    hclen -= 1;
+  }
+  let w0 = wNew();
+  let mut w = wPut(wPut(w0, 1, 1), 2, 2);
+  w = wPut(w, hlit - 257, 5);
+  w = wPut(w, hdist - 1, 5);
+  w = wPut(w, hclen - 4, 4);
+  i = 0;
+  while i < hclen {
+    w = wPut(w, clcLens[order[i]], 3);
+    i += 1;
+  }
+  i = 0;
+  let rn = rle.syms.len();
+  while i < rn {
+    w = emitCode(w, clcCodes, clcLens, rle.syms[i]);
+    if rle.extraBits[i] > 0 {
+      w = wPut(w, rle.extraVal[i], rle.extraBits[i]);
+    }
+    i += 1;
+  }
+  let litCodes = canonCodes(litLens, 286);
+  let distCodes = canonCodes(distLens, 30);
+  let w2 = emitSymbols(w, lz, litCodes, litLens, distCodes, distLens);
+  wFinish(w2)
+}
+
+/// Raw DEFLATE (RFC 1951) of the whole input: one LZ77 scan, then the
+/// smallest of the stored, fixed-Huffman and dynamic-Huffman encodings
+/// (ties prefer stored, then fixed, then dynamic). Pure and total — the
+/// same bytes in, the same bytes out, for every input.
+pub fn deflateRaw(data: Bytes) -> Bytes {
+  let lz = lzScan(data);
+  let stored = deflateStoreRaw(data);
+  let fixed = fixedFrom(lz);
+  if fixed.len() < stored.len() {
+    let dynamic = dynamicFrom(lz);
+    if dynamic.len() < fixed.len() {
+      dynamic
+    } else {
+      fixed
+    }
+  } else {
+    let dynamic = dynamicFrom(lz);
+    if dynamic.len() < stored.len() {
+      dynamic
+    } else {
+      stored
+    }
+  }
+}
+
+/// Raw DEFLATE with every block FIXED-Huffman: one LZ77 scan, one block.
+/// The smallest choice for very short inputs; kept public because the
+/// format distinguishes the two Huffman modes and the tests exercise both.
+pub fn deflateFixedRaw(data: Bytes) -> Bytes {
+  fixedFrom(lzScan(data))
+}
+
+/// Raw DEFLATE with one DYNAMIC-Huffman block: one LZ77 scan, the block's
+/// own two complete codes and their run-length header.
+pub fn deflateDynamicRaw(data: Bytes) -> Bytes {
+  dynamicFrom(lzScan(data))
+}
+
+/// zlib (RFC 1950) with real compression: CMF 0x78, FLG 0x01, the best
+/// raw DEFLATE body (`deflateRaw`'s size law), big-endian Adler-32.
+pub fn zlibCompress(data: Bytes) -> Bytes {
+  let body = deflateRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 6);
+  out.push(0x78);
+  out.push(0x01);
+  bytesio::extendFrom(out, body);
+  let a = hash::adler32(data);
+  out.push(a.shr_u(24));
+  out.push(a.shr_u(16));
+  out.push(a.shr_u(8));
+  out.push(a & 0xFF);
+  out
+}
+
+/// gzip (RFC 1952) with real compression: the same header as the stored
+/// wrapper (MTIME 0, XFL 0, OS 255), the best raw DEFLATE body,
+/// little-endian CRC-32 and ISIZE.
+pub fn gzipCompress(data: Bytes) -> Bytes {
+  let body = deflateRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 18);
+  out.push(0x1F);
+  out.push(0x8B);
+  out.push(8);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0);
+  out.push(0xFF);
+  bytesio::extendFrom(out, body);
+  let c = hash::crc32Bytes(data);
+  out.push(c & 0xFF);
+  out.push(c.shr_u(8));
+  out.push(c.shr_u(16));
+  out.push(c.shr_u(24));
+  let n = data.len();
+  out.push(n & 0xFF);
+  out.push(n.shr_u(8));
+  out.push(n.shr_u(16));
+  out.push(n.shr_u(24));
+  out
+}

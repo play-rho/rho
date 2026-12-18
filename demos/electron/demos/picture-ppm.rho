@@ -1,0 +1,45 @@
+// title: A picture for the canvas — a PPM written straight to stdout
+// expect: 203
+// expect-print: P6
+// expect-print: 8 8
+// expect-print: 255
+// expect-print: !!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu
+// expect-print: wrote 8x8 as a PPM: 203 bytes for the playground's canvas
+
+// A program's stdout can be more than text: this one writes a real PPM
+// (P6) onto standard output byte for byte, and the playground recognizes
+// the format and shows it as a picture instead of a byte dump.
+//
+// The route out is the byte-to-character cast: one print per raster byte,
+// each cast through `byte` first so the value lands in the Latin-1 range
+// a char may hold. The page's side of the wire decodes those characters
+// one to one back into bytes (the UTF-8 round trip preserves them), so
+// the canvas receives exactly the buffer writePpm built. The channels sit
+// in the printable range 33..126, so the picture is also valid text: the
+// expected stdout above can pin it line by line.
+import "std/image";
+
+fn main() -> i32 {
+  let img = image::newImage(8, 8);
+  let mut y = 0;
+  while y < 8 {
+    let mut x = 0;
+    while x < 8 {
+      let at = (y * 8 + x) * 3;
+      img.pixels[at] = 33 + x * 11 % 94;
+      img.pixels[at + 1] = 33 + y * 11 % 94;
+      img.pixels[at + 2] = 33 + (x + y) * 6 % 94;
+      x += 1;
+    }
+    y += 1;
+  }
+  let ppm = image::writePpm(img);
+  let mut i = 0;
+  while i < ppm.len() {
+    print(ppm[i] as byte as char);
+    i += 1;
+  }
+  print("\n");
+  println("wrote 8x8 as a PPM: ${ppm.len()} bytes for the playground's canvas");
+  ppm.len()
+}

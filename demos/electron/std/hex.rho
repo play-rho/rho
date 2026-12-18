@@ -1,0 +1,141 @@
+// hex — hexadecimal encoding and decoding for `Bytes`, written in rho.
+//
+// ENCODING. Two digits per byte, most significant nibble first, no
+// separator, no prefix: bytes 0x00 0xFF encode as "00ff" (lower case, the
+// default) or "00FF" (upper, via the `upper` flag). `encodeStr` is the
+// string flavor: it hexes the string's UTF-8 bytes, so the same text
+// encodes identically through either entry point, like std/hash's digest
+// pair.
+//
+// DECODING IS STRICT — a failed decode is an expected outcome and comes
+// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
+// `ParseErr` shape; `pos` is the CHARACTER index into the input string
+// where the failure sits:
+// - odd length: "odd length", at `pos = charsCount(s)` — the index one
+//   past the last character, where the missing digit would have to be;
+// - a character outside 0-9 a-f A-F: "invalid hex digit", at its index.
+// Both digits of a pair accept either case, mixed freely ("Ff" is 0xFF);
+// only the ENCODER's case is selectable. The whole string must be the
+// literal: no "0x" prefix, no separators, no whitespace — trim first if
+// the caller wants leniency.
+//
+// Deterministic behavior: pure functions of the input; no function traps;
+// the empty input round-trips to the empty output both ways.
+// version: 1.1.0
+
+import "text.rho";
+
+// ------------------------------------------------------------- errors --
+
+/// One decode failure: `msg` is "odd length" or "invalid hex digit" and
+/// `pos` is the CHARACTER index into the input where the failure sits.
+pub struct HexErr {
+  msg: string,
+  pos: i32,
+}
+
+// The value of one hex character CODE, or -1 when it is not a hex digit:
+// 0-9 (0x30..=0x39) give 0..9, A-F (0x41..=0x46) and a-f (0x61..=0x66)
+// give 10..15, either case accepted mixed freely (the decode law above).
+// Every other i32 answers -1 — the characters either side of each range
+// (`/`, `:`, `@`, `G`, `` ` ``, `g`), control bytes, non-ASCII, negatives.
+// The decoder's per-character test; std/text::isAsciiHex is the boolean
+// twin of the accepted set.
+/// The value of one hex character CODE, or -1 when it is not a hex digit:
+/// 0-9 and A-F/a-f (either case, mixed freely) give 0..15; every other i32
+/// answers -1. The decoder's per-character test.
+pub fn digitVal(c: i32) -> i32 {
+  if c >= 0x30 && c <= 0x39 {
+    return c - 0x30;
+  }
+  if c >= 0x41 && c <= 0x46 {
+    return c - 0x41 + 10;
+  }
+  if c >= 0x61 && c <= 0x66 {
+    return c - 0x61 + 10;
+  }
+  0 - 1
+}
+
+// One hex digit (0..15) as its ASCII character CODE, lower or upper case:
+// 0x30..=0x39 below ten, then 0x41..=0x46 upper and 0x61..=0x66 lower —
+// the exact bytes `encode` emits (digitChar of a byte's two nibbles, both
+// digits of a pair the same case). Defined for every i32 by that
+// arithmetic: d outside 0..15 spells whatever the offsets land on
+// (16 gives 'g'/'G', -1 gives '/'), the one law this helper has always
+// answered; callers mask to a nibble first, as every in-module caller
+// does. Cast through `byte as char` to print it as a character (the
+// string limit: rho builds characters from byte values).
+/// One hex digit (0..15) as its ASCII character CODE, lower or upper case —
+/// the exact bytes `encode` emits. Defined for every i32 by that arithmetic;
+/// callers mask to a nibble first.
+pub fn digitChar(d: i32, upper: bool) -> i32 {
+  if d < 10 {
+    d + 0x30
+  } else {
+    if upper {
+      d + 0x37
+    } else {
+      d + 0x57
+    }
+  }
+}
+
+// ------------------------------------------------------------- encode --
+
+/// `b` as lower-case ("00ff") or upper-case ("00FF") hex, two digits per
+/// byte, most significant nibble first.
+pub fn encode(b: Bytes, upper: bool) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let byte = b[i];
+    out += "${digitChar(byte >> 4 & 0xF, upper) as byte as char}";
+    out += "${digitChar(byte & 0xF, upper) as byte as char}";
+    i += 1;
+  }
+  out
+}
+
+/// The hex of the UTF-8 bytes of `s` — the string flavor of encode.
+pub fn encodeStr(s: string, upper: bool) -> string {
+  let b: Bytes = Bytes.new(s.chars().len());
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    text::utf8Push(b, cs[i] as i32);
+    i += 1;
+  }
+  encode(b, upper)
+}
+
+// ------------------------------------------------------------- decode --
+
+/// Strictly decode `s` into a NEW `Bytes` (the rejection law is in the
+/// module header). Accepts mixed case, rejects odd length and any
+/// non-hex character, at the documented positions.
+pub fn decode(s: string) -> Result[Bytes, HexErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n % 2 == 1 {
+    let err = HexErr { msg: "odd length", pos: n };
+    return Result::Err(err);
+  }
+  let out: Bytes = Bytes.new(n / 2);
+  let mut i = 0;
+  while i < n {
+    let hi = digitVal(cs[i] as i32);
+    if hi < 0 {
+      let err = HexErr { msg: "invalid hex digit", pos: i };
+      return Result::Err(err);
+    }
+    let lo = digitVal(cs[i + 1] as i32);
+    if lo < 0 {
+      let err = HexErr { msg: "invalid hex digit", pos: i + 1 };
+      return Result::Err(err);
+    }
+    out.push(hi << 4 | lo);
+    i += 2;
+  }
+  Result::Ok(out)
+}
