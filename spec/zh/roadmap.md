@@ -199,7 +199,9 @@ CI 中让构建失败；重新编译逐字节相同。
 ### 阶段 5 —— 面向苛刻代码的语言特性
 
 已落地：覆盖全部数值类型的转换表；带标明 ulp 界的 `std/math`；位内建
-（`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`）、`std/bits` 的
+（`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`）与 `i32`/`i64` 上的无符号
+视图（`udiv`/`urem`、`shr_u`，以及无符号排序方法 `ult`/`ule`/`ugt`/`uge` —
+各自恰一条 wasm 比较指令 — 与 `Cmp` 符号约定的三路 `ucmp`）、`std/bits` 的
 读取器/写入器与 `bytesio` 的端序加载/存储；回答 `Option` 的 `checked_*`
 方法与 `std/checked` 的 wrapping/saturating 两族；精确浮点取余、带 NaN
 法则的 min/max、floor/ceil/trunc/nearest、abs/copysign、sqrt、分类；
@@ -212,10 +214,10 @@ CI 中让构建失败；重新编译逐字节相同。
 **数值**
 
 - 无符号与窄整数类型（`u16`、`u32`、`u64`、有符号 8 位与 16 位），带
-  正确的回绕、移位与转换规则。无符号位视图今天是 `i32`/`i64` 上的方法
-  （`udiv`/`urem`、`shr_u`），无符号排序是 `std/bits` 的无分支模拟
-  （`cmpU32`/`cmpU64`，打印位模式用 `u32Decimal`/`u64Decimal`）：比较
-  运算符本身只有有符号，而真正的类型是一行类型表、字面量后缀，以及架在
+  正确的回绕、移位与转换规则。无符号位视图与排序今天是 `i32`/`i64` 上的
+  方法（`udiv`/`urem`、`shr_u`、`ult`/`ule`/`ugt`/`uge`/`ucmp` — 位模式
+  经无符号比较指令排序，`std/bits` 的 `u32Decimal`/`u64Decimal` 负责打印）：
+  这里尚待的是真正的类型，即一行类型表、字面量后缀，以及架在
   已存在的 wasm 操作之上的 `as` 矩阵。
 - 整数溢出即陷阱的调试构建。
 - 位域抽取/插入内建，如果编解码工作表明移位加掩码的模式是热点。

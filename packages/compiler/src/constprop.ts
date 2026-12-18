@@ -307,6 +307,13 @@ function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: Con
       case "le": return { wasm: "i32", v: x <= y ? 1 : 0 };
       case "gt": return { wasm: "i32", v: x > y ? 1 : 0 };
       case "ge": return { wasm: "i32", v: x >= y ? 1 : 0 };
+      // The unsigned ordering views (ult/ule/ugt/uge methods): the operands
+      // read as bit patterns (the `>>> 0` view), the answer is the 0/1 the
+      // wasm comparison instruction produces.
+      case "lt_u": return { wasm: "i32", v: (x >>> 0) < (y >>> 0) ? 1 : 0 };
+      case "le_u": return { wasm: "i32", v: (x >>> 0) <= (y >>> 0) ? 1 : 0 };
+      case "gt_u": return { wasm: "i32", v: (x >>> 0) > (y >>> 0) ? 1 : 0 };
+      case "ge_u": return { wasm: "i32", v: (x >>> 0) >= (y >>> 0) ? 1 : 0 };
       // fmin/fmax/copysign are float-only; never emitted on i32.
       default: return undefined;
     }
@@ -355,6 +362,11 @@ function foldBinop(op: string, wasm: WasmVal, mask: boolean, a: ConstVal, b: Con
       case "le": return { wasm: "i32", v: x <= y ? 1 : 0 };
       case "gt": return { wasm: "i32", v: x > y ? 1 : 0 };
       case "ge": return { wasm: "i32", v: x >= y ? 1 : 0 };
+      // The unsigned ordering views over 64-bit bit patterns.
+      case "lt_u": return { wasm: "i32", v: BigInt.asUintN(64, x) < BigInt.asUintN(64, y) ? 1 : 0 };
+      case "le_u": return { wasm: "i32", v: BigInt.asUintN(64, x) <= BigInt.asUintN(64, y) ? 1 : 0 };
+      case "gt_u": return { wasm: "i32", v: BigInt.asUintN(64, x) > BigInt.asUintN(64, y) ? 1 : 0 };
+      case "ge_u": return { wasm: "i32", v: BigInt.asUintN(64, x) >= BigInt.asUintN(64, y) ? 1 : 0 };
       default: return undefined;
     }
     return { wasm: "i64", v: r };

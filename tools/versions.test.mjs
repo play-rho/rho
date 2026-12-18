@@ -210,7 +210,7 @@ const STD_UNIT_VERSIONS = {
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
   bench: ["1.0.0", "docs-only since 628eba0e"],
   bigint: ["1.0.0", "behavior-identical cleanups + docs only"],
-  bits: ["1.1.0", "set by its own intrinsics lane (8321b976); nothing after"],
+  bits: ["1.2.0", "break->minor: the unsigned comparison emulation died — cmpU32/cmpU64 removed (the unsigned-comparison lane; the language builtins ult/ule/ugt/uge/ucmp are the ordering spelling now), the unsigned decimal spellings u32Decimal/u64Decimal and every reader/writer pin unchanged"],
   bitset: ["1.0.0", "SWAR->popcount is behavior-identical (953587ae)"],
   bytesio: ["1.3.0", "break->minor: BIOErr renamed BioErr after 1.2.0"],
   case: ["1.0.0", "landed version (bfb40969); nothing after"],

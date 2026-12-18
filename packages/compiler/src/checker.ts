@@ -226,6 +226,7 @@ export interface BuiltinCallInfo {
   | "float_from_bits"
   | "checked_arith"
   | "int_bits"
+  | "int_cmp"
   | "simd"
   | "simd_load"
   | "simd_store"
@@ -277,6 +278,8 @@ export interface BuiltinCallInfo {
   arithOp?: CheckedArithOp;
   /** For int_bits: which bit intrinsic / unsigned view the call names. */
   intOp?: IntBitOp;
+  /** For int_cmp: which unsigned ordering view the call names. */
+  cmpOp?: IntCmpOp;
   /**
    * For assert / debug_assert / unreachable: the message text. The message
    * must be a compile-time string literal (checked here): the lowering puts
@@ -1664,6 +1667,14 @@ const BUILTIN_METHOD_NAMES = new Set([
   "udiv",
   "urem",
   "shr_u",
+  // The unsigned ordering views (INT_CMP_METHODS): ult/ule/ugt/uge are one
+  // wasm comparison instruction each, ucmp a fixed three-instruction
+  // expansion — no closure object to capture either.
+  "ult",
+  "ule",
+  "ugt",
+  "uge",
+  "ucmp",
   // The SIMD methods: each compiles to exactly one wasm SIMD instruction
   // (or one checked window load/store expansion), so there is no closure
   // object to capture.
@@ -1832,6 +1843,49 @@ const INT_BIT_METHODS: ReadonlyMap<string, { op: IntBitOp; args: number }> = new
   ["udiv", { op: "udiv", args: 1 }],
   ["urem", { op: "urem", args: 1 }],
   ["shr_u", { op: "shr_u", args: 1 }],
+]);
+
+/**
+ * The internal lowering op names of the unsigned ordering views (see
+ * INT_CMP_METHODS). The four are the IR binop spellings of the wasm
+ * instructions verbatim (`lt_u` -> `i32/i64.lt_u`); `ucmp` is the surface
+ * name of the three-way compare, expanded in the lowering.
+ */
+export type IntCmpOp = "lt_u" | "le_u" | "gt_u" | "ge_u" | "ucmp";
+
+/**
+ * The i32/i64 unsigned ordering views, keyed by surface method name, each
+ * with its argument count and answer type. The `u`-prefix family of the
+ * unsigned views (`udiv`/`urem`/`shr_u`): the unsigned spelling of the
+ * ordering the signed `<`/`<=`/`>`/`>=` operators and the `Cmp` trait's
+ * `cmp` give. The laws each name pins (documented per method in
+ * builtins-doc.ts, exercised by tests and probes):
+ * - `ult(y)` / `ule(y)` / `ugt(y)` / `uge(y)`: order BOTH operands as
+ *   unsigned bit patterns (a negative i32 behaves as 2^32 + x, a negative
+ *   i64 as 2^64 + x) and answer bool — exactly the wasm comparison
+ *   instruction's 0/1. `0 - 1i32.ult(0)` is FALSE where the signed `<`
+ *   says -1 < 0: this is the whole point. Sort keys, CRCs, hash words and
+ *   length fields order through these, not through the signed operators.
+ *   Never traps.
+ * - `ucmp(y)`: the three-way form, answering -1 / 0 / 1 in unsigned order —
+ *   the same sign convention the `Cmp` trait's `cmp` returns, so
+ *   `a.ucmp(b) < 0` reads exactly like the user-type spelling. The
+ *   branchless `ugt - ult` expansion (three instructions, no branches, no
+ *   traps) replaces the XOR-bias emulation std/bits used to bless.
+ *
+ * Same placement law as INT_BIT_METHODS: the receiver type is the argument
+ * type (same width in — `1i32.ult(1i64)` is a type error, not a widening;
+ * an integer literal next to an i64 receiver infers i64), the answer type is
+ * bool for the four comparisons and i32 for ucmp, and every member is a
+ * fixed handful of instructions with no runtime call, no allocation and no
+ * closure to capture.
+ */
+const INT_CMP_METHODS: ReadonlyMap<string, { op: IntCmpOp; args: number; ret: "bool" | "i32" }> = new Map([
+  ["ult", { op: "lt_u", args: 1, ret: "bool" }],
+  ["ule", { op: "le_u", args: 1, ret: "bool" }],
+  ["ugt", { op: "gt_u", args: 1, ret: "bool" }],
+  ["uge", { op: "ge_u", args: 1, ret: "bool" }],
+  ["ucmp", { op: "ucmp", args: 1, ret: "i32" }],
 ]);
 
 
@@ -8971,6 +9025,28 @@ class Checker {
         }
         this.builtinCalls.set(expr, { kind: "int_bits", isMethod: true, intOp: bitShape.op, argType: recvType });
         return recvType;
+      }
+      // The unsigned ordering views (INT_CMP_METHODS for the laws): the same
+      // one-argument shape, the receiver's width typing the argument — a
+      // cross-width or non-integer argument is a type error, never a silent
+      // widening, exactly like every other int method. The four comparisons
+      // answer bool; the three-way ucmp answers i32 (-1/0/1, the Cmp sign
+      // convention). No member traps.
+      const cmpShape = INT_CMP_METHODS.get(methodName);
+      if (cmpShape !== undefined) {
+        if (expr.args.length !== cmpShape.args) {
+          this.error(
+            `int method '${methodName}' expects ${cmpShape.args} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, recvType);
+        this.unify(at, recvType, expr.args[0]!.span, `int method '${methodName}' argument`);
+        this.builtinCalls.set(expr, { kind: "int_cmp", isMethod: true, cmpOp: cmpShape.op, argType: recvType });
+        return cmpShape.ret === "bool" ? this.ctx.bool : this.ctx.i32;
       }
     }
 

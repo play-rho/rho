@@ -884,6 +884,36 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation:
       "Shift the bit pattern right, zeros in (one `i64.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 64)` is `x` and `shr_u(x, 65)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
   },
+  {
+    name: "ult",
+    signature: "fn ult(y: i64) -> bool",
+    documentation:
+      "True when the receiver is SMALLER reading BOTH operands as unsigned bit patterns (one `i64.lt_u` instruction) — `(0 - 1i64).ult(0i64)` is false, where the signed `<` says -1 < 0. Length words, hash keys and bit patterns order through this, never through the signed operators.",
+  },
+  {
+    name: "ule",
+    signature: "fn ule(y: i64) -> bool",
+    documentation:
+      "Unsigned `<=` over the bit patterns (one `i64.le_u` instruction), exactly like ult with ties answering true.",
+  },
+  {
+    name: "ugt",
+    signature: "fn ugt(y: i64) -> bool",
+    documentation:
+      "Unsigned `>` over the bit patterns (one `i64.gt_u` instruction) — `(0 - 1i64).ugt(0i64)` is true: 2^64 - 1 is greater than 0.",
+  },
+  {
+    name: "uge",
+    signature: "fn uge(y: i64) -> bool",
+    documentation:
+      "Unsigned `>=` over the bit patterns (one `i64.ge_u` instruction), exactly like ugt with ties answering true.",
+  },
+  {
+    name: "ucmp",
+    signature: "fn ucmp(y: i64) -> i32",
+    documentation:
+      "Three-way compare in unsigned order: -1 when the receiver is smaller as a bit pattern, 0 when equal, 1 when larger — the same sign convention the `Cmp` trait's `cmp` returns, so `a.ucmp(b) < 0` reads like the user-type spelling. The lowering is the branchless `ugt - ult` (three instructions, no branches, no traps).",
+  },
 ];
 
 /**
@@ -985,6 +1015,36 @@ export const I32_METHODS: readonly BuiltinMethodSpec[] = [
     signature: "fn shr_u(y: i32) -> i32",
     documentation:
       "Shift the bit pattern right, zeros in (one `i32.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 32)` is `x` and `shr_u(x, 33)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
+  },
+  {
+    name: "ult",
+    signature: "fn ult(y: i32) -> bool",
+    documentation:
+      "True when the receiver is SMALLER reading BOTH operands as unsigned bit patterns (one `i32.lt_u` instruction) — `(0 - 1).ult(0)` is false, where the signed `<` says -1 < 0. Sort keys, CRCs and hash words order through this, never through the signed operators.",
+  },
+  {
+    name: "ule",
+    signature: "fn ule(y: i32) -> bool",
+    documentation:
+      "Unsigned `<=` over the bit patterns (one `i32.le_u` instruction), exactly like ult with ties answering true.",
+  },
+  {
+    name: "ugt",
+    signature: "fn ugt(y: i32) -> bool",
+    documentation:
+      "Unsigned `>` over the bit patterns (one `i32.gt_u` instruction) — `(0 - 1).ugt(0)` is true: 4294967295 is greater than 0.",
+  },
+  {
+    name: "uge",
+    signature: "fn uge(y: i32) -> bool",
+    documentation:
+      "Unsigned `>=` over the bit patterns (one `i32.ge_u` instruction), exactly like ugt with ties answering true.",
+  },
+  {
+    name: "ucmp",
+    signature: "fn ucmp(y: i32) -> i32",
+    documentation:
+      "Three-way compare in unsigned order: -1 when the receiver is smaller as a bit pattern, 0 when equal, 1 when larger — the same sign convention the `Cmp` trait's `cmp` returns, so `a.ucmp(b) < 0` reads like the user-type spelling. The lowering is the branchless `ugt - ult` (three instructions, no branches, no traps).",
   },
 ];
 

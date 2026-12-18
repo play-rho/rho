@@ -236,7 +236,10 @@ Remaining:
 ### Stage 5 — Language features for demanding code
 
 Landed: the cast table total over the numeric types; `std/math` with stated ulp
-bounds; the bit intrinsics (`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`),
+bounds; the bit intrinsics (`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap`) and
+the unsigned views on `i32`/`i64` (`udiv`/`urem`, `shr_u`, and the unsigned
+ordering methods `ult`/`ule`/`ugt`/`uge` — one wasm comparison instruction each
+— with the three-way `ucmp` under the `Cmp` sign convention),
 `std/bits` readers/writers and `bytesio`'s endian loads/stores; `checked_*`
 methods answering `Option` and `std/checked`'s wrapping/saturating families;
 exact float remainder, min/max with the NaN law, floor/ceil/trunc/nearest,
@@ -250,11 +253,11 @@ Remaining:
 **Numbers**
 
 - Unsigned and narrow integer types (`u16`, `u32`, `u64`, signed 8- and 16-bit)
-  with correct wrap, shift and conversion rules. The unsigned bit views are
-  methods on `i32`/`i64` today (`udiv`/`urem`, `shr_u`), and unsigned ordering
-  is `std/bits`' branchless emulation (`cmpU32`/`cmpU64`, with
-  `u32Decimal`/`u64Decimal` for printing bit patterns): the comparison
-  operators themselves are signed-only, and the real types are a type-table row,
+  with correct wrap, shift and conversion rules. The unsigned bit views and
+  ordering are methods on `i32`/`i64` today (`udiv`/`urem`, `shr_u`,
+  `ult`/`ule`/`ugt`/`uge`/`ucmp` — a bit pattern orders through the unsigned
+  comparison instructions, and `u32Decimal`/`u64Decimal` in `std/bits` print
+  one): what remains here is the real types, a type-table row,
   literal suffixes and the `as` matrix over wasm ops that already exist.
 - Debug builds that trap on integer overflow.
 - Bit-field extract/insert intrinsics, if codec work shows the shift-and-mask

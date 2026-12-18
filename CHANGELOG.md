@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **unsigned ordering is a builtin** — the `u`-prefix family of the unsigned
+  views completes: `ult`/`ule`/`ugt`/`uge` on `i32` and `i64` answer bool
+  through the wasm unsigned-comparison instructions (one instruction each,
+  `lt_u`/`le_u`/`gt_u`/`ge_u`), and `ucmp` is the three-way -1/0/1 form under
+  the `Cmp` trait's sign convention (the branchless `ugt - ult`, three
+  instructions, no branches, no traps). Both operands read as bit patterns —
+  `(0 - 1).ugt(0)` is true where the signed `<` says -1 < 0, and
+  `(i64 MIN).ucmp(i64 MAX)` is 1 — so sort keys, CRC words, hash words and
+  length fields order through these instead of std/bits' XOR-bias emulation,
+  which dies with the builtins it anticipated (`cmpU32`/`cmpU64` are gone;
+  std/bits 1.2.0 keeps the unsigned decimal spellings
+  `u32Decimal`/`u64Decimal` for printing bit patterns). Same placement law as
+  every int method: the receiver's width types the argument, so a cross-width
+  (the mixed signed/unsigned case), bool, float or string operand is the
+  pointed E0200 unify refusal and wrong arity the E0206 — no implicit
+  widening, no mixed-sign comparison. Constant folding covers the four
+  comparisons at both widths (the fold is bit-exact against the instruction).
 - **the ergonomics survey's top S/M fixes** — `Option[T]::unwrap()` lands as the
   trapping builtin (Some answers the payload, None ends the run with a kind-8
   trap record naming the operation; method form only, Result keeps its

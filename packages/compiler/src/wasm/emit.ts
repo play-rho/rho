@@ -300,6 +300,11 @@ const OP_I64_LT_S = 0x53;
 const OP_I64_GT_S = 0x55;
 const OP_I64_LE_S = 0x57;
 const OP_I64_GE_S = 0x59;
+/** The i64 unsigned-comparison twins: `lt_u` 0x54, `gt_u` 0x56, `le_u` 0x58, `ge_u` 0x5A. */
+const OP_I64_LT_U = 0x54;
+const OP_I64_GT_U = 0x56;
+const OP_I64_LE_U = 0x58;
+const OP_I64_GE_U = 0x5a;
 
 const OP_F32_EQ = 0x5b;
 const OP_F32_NE = 0x5c;
@@ -928,6 +933,10 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "le": return OP_I32_LE_S;
       case "gt": return OP_I32_GT_S;
       case "ge": return OP_I32_GE_S;
+      case "lt_u": return OP_I32_LT_U;
+      case "le_u": return OP_I32_LE_U;
+      case "gt_u": return OP_I32_GT_U;
+      case "ge_u": return OP_I32_GE_U;
       default: return OP_UNREACHABLE; // unreachable (typechecked): float-only operators
     }
   }
@@ -954,6 +963,10 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "le": return OP_I64_LE_S;
       case "gt": return OP_I64_GT_S;
       case "ge": return OP_I64_GE_S;
+      case "lt_u": return OP_I64_LT_U;
+      case "le_u": return OP_I64_LE_U;
+      case "gt_u": return OP_I64_GT_U;
+      case "ge_u": return OP_I64_GE_U;
       default: return OP_UNREACHABLE; // unreachable (typechecked): float-only operators
     }
   }

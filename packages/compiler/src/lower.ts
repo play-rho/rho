@@ -7559,6 +7559,36 @@ class Lowerer {
         });
         return;
       }
+      // The unsigned ordering views (INT_CMP_METHODS in checker.ts pins the
+      // law each name carries). The four comparisons are ONE IR binop each —
+      // the wasm unsigned-comparison instruction over the receiver's own
+      // width, the 0/1 answer landing in the bool dst — and `ucmp` is the
+      // branchless three-instruction expansion `ugt - ult` (1 / 0 / -1, the
+      // Cmp sign convention). No member traps, no runtime call, no RC
+      // traffic: the RC and balance passes see only scalar temps.
+      case "int_cmp": {
+        const cmpOp = info.cmpOp!;
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const wasm = wasmOf(info.argType ?? I32_TYPE) as WasmVal;
+        if (cmpOp === "ucmp") {
+          const gt = this.newTemp(I32_TYPE, "ucmpGt");
+          this.emit({ k: "binop", dst: gt.index, op: "gt_u", wasm, lhs: args[0]!.index, rhs: args[1]!.index });
+          const lt = this.newTemp(I32_TYPE, "ucmpLt");
+          this.emit({ k: "binop", dst: lt.index, op: "lt_u", wasm, lhs: args[0]!.index, rhs: args[1]!.index });
+          this.emit({ k: "binop", dst: dst.index, op: "sub", wasm: "i32", lhs: gt.index, rhs: lt.index });
+          return;
+        }
+        this.emit({
+          k: "binop",
+          dst: dst.index,
+          op: cmpOp,
+          wasm,
+          lhs: args[0]!.index,
+          rhs: args[1]!.index,
+        });
+        return;
+      }
     }
   }
 

@@ -65,7 +65,7 @@ const enum Op {
   I64Ne = 0x52,
   I64LtS = 0x53,
   I64LtU = 0x54,
-  I64LeU = 0x59,
+  I64LeU = 0x58,
   I64GtU = 0x56,
   I64GeU = 0x5a,
 
