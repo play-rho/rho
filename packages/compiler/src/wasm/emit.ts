@@ -2270,6 +2270,75 @@ function allocString(w: ByteWriter, len: number, ptr: number, ascii: { always: t
 }
 
 /**
+ * The grow-to-class law (the string `+=` realloc sites): inside the
+ * only-owner grow branch (`2 * cap > total`, checked by the caller), pick the
+ * fresh block's capacity.
+ *
+ * Above the fine band the classes are powers of two (256 B .. 32 MiB), and a
+ * DOUBLED cap (`2 * cap`, the old law) straddles a class boundary most steps:
+ * `rho_alloc(STR_DATA + cap)` then reserves the next power of two — up to a
+ * block twice the size the string's bytes need, every growth step past
+ * 224 B (probe 16's final block was 256 KiB for 64 KiB of bytes). So when the
+ * request's class is one of the table's power-of-two classes, the capacity
+ * rounds UP to fill that class exactly (`classSize(idx) - STR_DATA`): the
+ * allocation request lands on the class boundary it would have been rounded
+ * to anyway, the block is ~100% used at every growth step, and the drop
+ * walk's `align8(20 + cap)` size recovery states the class size exactly.
+ * Invariants, in order: the stored cap is always >= the length (a class size
+ * is >= the aligned request, which is >= STR_DATA + total); the ASCII flag
+ * rides bit 31 alone (the caller ORs it in at the store, as everywhere);
+ * growth stays amortized (each realloc lands one class above the last, so a
+ * growing accumulator copies O(total) bytes overall, the doubling chain's
+ * own bound); and re-entry reuse keeps working (a request that names the
+ * full class size recycles exactly-class LIFO blocks, tighter than ever).
+ *
+ * Below class 14 (the 224 B fine-band top) today's doubling stands unchanged
+ * — the fine classes make the straddle at most 7 bytes, and the fine-band
+ * cap sequence is pinned behavior. At class 32+ (requests of 32 MiB and up)
+ * the table is skipped and the oversized path reserves the request exactly,
+ * so there is nothing to fill — doubling stands there too.
+ *
+ * `aL` is the accumulator (its masked cap word doubles on the fallback
+ * paths), `totalL` the new byte length, `capL` the capacity local to set,
+ * `idxL` a scratch local (the copy-loop counter — first written later by
+ * `copyStringBytes`).
+ */
+function emitGrowToClassCap(w: ByteWriter, aL: number, totalL: number, capL: number, idxL: number): void {
+  // idx = __rho_class_index(STR_DATA + total): the class the fresh block's
+  // request is about to land in (the ladder is align-invariant — every class
+  // size is a multiple of 8 — so the un-aligned sum names it exactly).
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_LOCAL_GET).u32(totalL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+  w.byte(OP_LOCAL_SET).u32(idxL);
+  // 14 <= idx < FREE_LIST_CLASSES: the power-of-two band (256 B .. 32 MiB).
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(14);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // cap = __rho_class_size(idx) - STR_DATA: the request fills the class.
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
+  w.byte(OP_I32_CONST).s32(STR_DATA);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_SET).u32(capL);
+  w.byte(OP_ELSE);
+  // Fine band or oversized: the doubling law as it stood.
+  w.byte(OP_LOCAL_GET).u32(aL).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_SET).u32(capL);
+  w.byte(OP_END);
+}
+
+/**
  * Emit `rho_str_concat(a: i32, b: i32) -> i32`: consumes both strings and
  * returns one holding the bytes of `a` followed by those of `b`.
  *
@@ -2345,7 +2414,10 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_END);
 
   // capacity = total, or twice the capacity of `a` when this call is its only
-  // owner, so that growing keeps doubling.
+  // owner, so that growing keeps doubling — except above the fine band, where
+  // the growth rounds up to FILL the allocator class the request lands in
+  // anyway (the grow-to-class law below): pow2 classes times a doubled cap
+  // straddle into a block twice the needed size.
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_SET).u32(5);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(1);
@@ -2359,12 +2431,7 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_I32_GT_S);
   w.byte(OP_I32_AND);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
-  w.byte(OP_I32_CONST).s32(STR_CAP_MASK);
-  w.byte(OP_I32_AND);
-  w.byte(OP_I32_CONST).s32(1);
-  w.byte(OP_I32_SHL);
-  w.byte(OP_LOCAL_SET).u32(5);
+  emitGrowToClassCap(w, 0, 4, 5, 7);
   w.byte(OP_END);
 
   // A new string: the allocation takes the capacity, the length is the total.
@@ -3015,7 +3082,8 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint
   w.byte(OP_END);
 
   // capacity = total, or twice the capacity of `a` when this call is its only
-  // owner, so that growing keeps doubling — the rho_str_concat law.
+  // owner, so that growing keeps doubling — the rho_str_concat law, with the
+  // same grow-to-class rounding above the fine band (see emitGrowToClassCap).
   get(4);
   set(5);
   get(0);
@@ -3032,13 +3100,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint
   w.byte(OP_I32_GT_S);
   w.byte(OP_I32_AND);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  get(0);
-  w.byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
-  konst(STR_CAP_MASK);
-  w.byte(OP_I32_AND);
-  konst(1);
-  w.byte(OP_I32_SHL);
-  set(5);
+  emitGrowToClassCap(w, 0, 4, 5, 7);
   w.byte(OP_END);
 
   // A fresh string: the allocation takes the capacity, the length is the total.
@@ -9769,14 +9831,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     calls: string[];
     body: (indexOf: (name: string) => number) => Uint8Array;
   }[] = [
-    { name: "rho_str_concat", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatBody() },
+    // The grow sites carry the two size-class helpers (the grow-to-class law
+    // reads the class the fresh request lands in, see emitGrowToClassCap).
+    { name: "rho_str_concat", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatBody() },
     // The scalar-append family: one call appends the formatted scalar to the
     // accumulator's own buffer (see emitRhoStrConcatScalarBody) — the append
     // lever behind `s += "${scalar}"`, no intermediate one-value string.
-    { name: "rho_str_concat_char", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("char") },
-    { name: "rho_str_concat_i32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("i32") },
-    { name: "rho_str_concat_byte", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("byte") },
-    { name: "rho_str_concat_i64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("i64") },
+    { name: "rho_str_concat_char", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("char") },
+    { name: "rho_str_concat_i32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i32") },
+    { name: "rho_str_concat_byte", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("byte") },
+    { name: "rho_str_concat_i64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i64") },
     { name: "rho_fmt_i32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, true) },
     { name: "rho_fmt_byte", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
     { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },

@@ -3832,6 +3832,20 @@ fn main() -> i32 {
     'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
     "TWICE-LAW",
     { }],
+  // The grow-to-class cap law (MEM3, lane-capround): an owned string grown
+  // past 64 KiB by one-byte `+=` appends — byte-for-byte the audit's probe-16
+  // shape — must stay within its page cap. The law: above the fine band the
+  // realloc capacity fills the allocator class the request lands in
+  // (classSize(idx) - 20, cap word >= length, ASCII bit 31 untouched) instead
+  // of doubling into a class twice the need. The final block is the
+  // 131072-byte class filled exactly (cap 131052); the old law's final block
+  // rode the 262144 class. Peak pages: 13 before, 7 after (the cap the check
+  // enforces). The string-cap-word-law TWICE-LAW probe above walks the same
+  // law white-box on every listed block; this one pins the WASTE itself.
+  ["mem/str-grow-to-class-64k",
+    'fn main() -> i32 {\n  let mut s = "a";\n  let mut i = 0;\n  while i < 65537 {\n    s += "b";\n    i += 1;\n  }\n  (s.len() - 65538) + (s.len() - s.len())\n}\n',
+    "PAGECAP",
+    { ret: 0, maxPages: 7 }],
   // The packed enum variant tag's law (MEM4): the variant rides the type-tag
   // word's high half, an Option[i32] wrapper is a 16-byte object, and every
   // tag reader (match discrimination, isSome/isNone, the disposal walk's
@@ -8350,6 +8364,43 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> pages " + pages(ia) + " plain vs " + pages(ib) + " preallocated (delta " + delta + ")");
+    }
+    continue;
+  }
+  // PAGECAP: the grow-to-class cap law (mem candidate 3, lane-capround).
+  // The program grows one string past 64 KiB by one-byte `+=` appends — the
+  // audit's probe-16 shape — and must stay at or under maxPages pages of
+  // peak linear memory. The old doubling law landed 13 pages here (its
+  // final block alone was 256 KiB for 64 KiB of bytes: a doubled cap
+  // straddling the power-of-two class boundary); the class-filled growth
+  // lands 7 (the final block fills the 128 KiB class exactly). A red here
+  // means the cap law regressed to straddling pow2 classes.
+  if (wantOut === "PAGECAP") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let out = "";
+    const inst = await instantiateRho(c.wasm.slice(), (chunk) => { out += chunk; });
+    const r = inst.exports.main();
+    const live = inst.exports.__rho_live_objects();
+    const pages = inst.exports.memory.buffer.byteLength / 65536;
+    if (r !== wantRet.ret) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — main()=" + r + ", want " + wantRet.ret);
+    } else if (out !== "") {
+      red++; reds.push(name);
+      console.log("RED " + name + " — stdout=" + JSON.stringify(out) + ", want \"\"");
+    } else if (live !== 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — leaked " + live + " objects");
+    } else if (pages > wantRet.maxPages) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — peak " + pages + " pages > cap " + wantRet.maxPages + " (pow2-class straddle came back)");
+    } else {
+      green++;
+      console.log("OK  " + name + " -> " + r + ", leak-free, peak " + pages + " pages (cap " + wantRet.maxPages + ")");
     }
     continue;
   }
