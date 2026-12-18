@@ -2263,8 +2263,12 @@ describe("built website", () => {
     // sidebar TOC, breadcrumb and pager ride its body inside the existing
     // guide chunk (47.2 measured, under the ceiling above).
     assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
-    assert.ok(gzipKb("spec-alias") < 40, "spec-alias grew past its budget");
-    assert.ok(gzipKb("spec-zh-alias") < 40, "spec-zh-alias grew past its budget");
+    // 40 -> 46: the overview-sync of the data-layout trio (value struct,
+    // fixed arrays, slices), the interpolation format-specs knob table,
+    // the Show-trait and Result-main laws and the escapes-list update join
+    // the page body on both faces (45.22 / 46.56 measured with all of it).
+    assert.ok(gzipKb("spec-alias") < 46, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-zh-alias") < 48, "spec-zh-alias grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
     // 24 -> 26: the training half joins std/nn's source payload (24.6

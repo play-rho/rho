@@ -39,6 +39,9 @@
               <li><a href="#types-collections">Built-in generic and collection types</a></li>
               <li><a href="#types-literals">Collection literals and constructor sugar</a></li>
               <li><a href="#types-indexing">Indexing sugar</a></li>
+              <li><a href="#types-value-structs">Value types: <code>value struct</code></a></li>
+              <li><a href="#types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></a></li>
+              <li><a href="#types-slices">Slices</a></li>
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#statements">3 · Statements, expressions and patterns</a>
@@ -521,6 +524,156 @@ fn main() -> i32 {
             exactly once; a key or value taken out beforehand (a snapshot pair) holds its own
             reference and is untouched.
           </p>
+
+          <h3 id="types-value-structs">Value types: <code>value struct</code></h3>
+          <p>
+            <code>value struct Name { ... }</code> is a user struct stored inline — no heap
+            allocation, no RC header, no drop-stack entry. The grammar is one leading modifier on
+            today's struct declaration — <code>value</code> before <code>struct</code> (a
+            contextual keyword: <code>value</code> stays an ordinary identifier in every other
+            position), fields and methods spelled exactly as today — so there is no new
+            declaration form to learn. The eligibility law: every field's type must itself be
+            non-heap — <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>,
+            <code>bool</code>, <code>byte</code>, <code>char</code>, another value struct —
+            checked at the declaration and again at every generic instantiation
+            (<code>value struct Wrap[T]</code> instantiated at a heap <code>T</code> is refused
+            at that instantiation, naming the field). A value struct cannot contain itself,
+            directly or through other value structs; a field-less one is allowed (the zero-width
+            group, with the plain struct's no-fields warning). <code>V128</code> keeps its
+            present refusal inside struct fields until field layout admits 16-byte fields.
+          </p>
+          <p>
+            Lowering is exactly one thing: the struct literal emits no allocation — the fields
+            land in consecutive wasm locals (one per scalar member), and every copy (assignment,
+            argument, method receiver) is those scalars' plain copies. The member order — field
+            declaration order, depth-first, nested value structs flattened where the field sits
+            — is one order the whole pipeline shares. The RC pass has nothing to balance, the
+            disposal walk never sees one, and the leak check counts nothing new: a value struct
+            cannot leak because it is never born on the heap. Deterministic destruction is
+            trivially scope-end.
+          </p>
+          <p>
+            Allowed placements: locals (deferred initialization and <code>let mut</code>
+            re-assignment included), <code>let mut</code> member writes (<code>p.x = v</code>,
+            the compound <code>p.x += 1</code>, whole-field writes <code>p.a = q</code>), inline
+            fields of containing objects (<code>o.a.x = v</code> stores through the object
+            pointer at the member's absolute offset), tuple elements, rho function parameters
+            (the ABI is the flattened members), and method receivers (<code>self</code> copies
+            field-wise). Refused, each with a pointed E0214 diagnostic naming the carrier and
+            the workaround: function returns — including method and closure returns — closure
+            captures and their method-value twin, <code>dyn Trait</code> boxing,
+            <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys, enum payloads
+            (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>weak[T]</code>,
+            and the <code>pub fn</code> export / <code>extern</code> boundary. Out of scope for
+            0.1.x, each a named follow-up: lifting the return refusal, <code>V128</code> fields,
+            and inline enums.
+          </p>
+
+          <h3 id="types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></h3>
+          <p>
+            <code>[T; N]</code> is an inline, unboxed sequence of exactly <code>N</code> elements
+            — the value struct's law over <code>N</code> same-typed members, so no new
+            representation was built: the type system interns every <code>[T; N]</code> as an
+            anonymous value struct with positional fields <code>0..N-1</code>. The spelling is
+            legal in every type position — the <code>[</code> that leads an expression stays the
+            array literal, so the two never collide — with <code>N</code> a plain positive
+            integer literal; the checker refuses <code>N = 0</code> and refuses a heap-typed
+            <code>T</code> (the eligibility law's twin, checked at every resolution site
+            including each generic instantiation). Nested arrays flatten depth-first
+            (<code>[[i32; 2]; 3]</code> is six i32 members, element 0's two first). Value law:
+            pure copy semantics, whole and element-wise — the move law does not apply, because
+            it exists for shared aggregates and a fixed array shares nothing. Two same-typed
+            fixed arrays compare equal with <code>==</code> member-wise.
+          </p>
+          <p>
+            The checker's central rule: indexing is <code>a[i]</code> with <code>i</code> a
+            compile-time integer literal in <code>0..N</code>, on reads and writes alike. An
+            index outside that range is a type error — family E0215, the message naming the
+            length and the valid range — never a runtime trap, because there is no bounds check
+            behind the store and so nothing to recover from; a non-literal index is a type error
+            in the same family, naming the honest alternatives (<code>for v in arr</code> for
+            element iteration, <code>arr.toArray()</code> for a computed position on a heap
+            array). A fixed-array literal is today's array literal spelling under a
+            <code>[T; N]</code> expectation: the element count must equal <code>N</code> exactly,
+            and the element types unify the way array literals' do.
+          </p>
+          <p>
+            Iteration is <code>for v in arr</code> (and <code>for i, v in arr</code>): the loop
+            lowers as an unrolled element sequence, copy <code>i</code> binding the loop variable
+            to element <code>i</code> and the index to the constant <code>i</code>; a
+            <code>break</code> skips every later copy, a <code>continue</code> only exits the
+            current copy's region, and destructuring the loop variable is refused.
+            <code>arr.toArray()</code> is the one copying escape hatch to a heap
+            <code>Array[T]</code> — one allocation, then one <code>push</code> per element in
+            order; the source keeps its elements. Allowed placements mirror the value-struct
+            list (locals, element and member writes through the index, inline fields, flattening
+            parameters); refused with E0214: function returns, closure captures,
+            <code>dyn Trait</code> boxing, <code>Array</code>/<code>Map</code>/<code>Set</code>
+            elements and keys (the message names <code>toArray()</code>), enum payloads,
+            <code>weak[T]</code>, and the export boundary. Zero heap allocations are pinned by
+            an IR scan; heap-typed elements and <code>[T; 0]</code> stay refused for the whole
+            0.1.x line.
+          </p>
+
+          <h3 id="types-slices">Slices</h3>
+          <p>
+            A slice is a borrowing view over an <code>Array[T]</code> or <code>Bytes</code>
+            region: <code>xs[start..end]</code> yields a <code>Slice[T]</code> (a slice of
+            <code>Bytes</code> is <code>Slice[byte]</code>) at no per-element cost and no
+            allocation. The representation is three <code>i32</code> words — (owner, start,
+            len) — an anonymous value struct with the marker, so every group mechanism is the
+            value struct's own. A slice is never a heap object: the RC pass sees nothing, and
+            the leak counter counts nothing new.
+          </p>
+          <p>
+            The surface is the minimum the representation supports: creation, <code>len()</code>
+            (the view's own word — a group read, no call), element access <code>s[i]</code> /
+            <code>s[i] = v</code>, re-slicing <code>s[a..b]</code>, <code>for v in s</code> (and
+            <code>for i, v in s</code>), and the <code>getUnchecked</code>/<code>setUnchecked</code>
+            spellings with their present meaning. Slices expose no fields, take no user impls,
+            and have no literal: <code>Slice[i32] { ... }</code>, <code>Slice.new()</code> and
+            <code>impl Slice[i32]</code> are refused (E0216) — the view's spellings are the
+            compiler's own.
+          </p>
+          <p>
+            The source law: <code>xs</code> must name a binding of <code>Array[T]</code>,
+            <code>Bytes</code> or <code>Slice[T]</code> — a view holds no reference of its own,
+            so the owner must be a named binding whose scope the view lives inside. A call
+            result, a field path (<code>self.data[a..b]</code>) or a literal has no such owner
+            and is refused (E0216), the message naming the owning-snapshot workaround
+            (<code>let xs = self.data;</code> takes a second owning reference and the view moves
+            that binding). Safety is move-based: slicing an <code>Array</code>/<code>Bytes</code>
+            binding moves it — <code>let s = xs[a..b];</code> silences <code>xs</code> for every
+            later use (reads included), while the binding keeps holding its owned reference, so
+            the reference count cannot reach zero while <code>s</code> lives. Re-slicing a slice
+            moves nothing — the view is three scalar words, freely copied. The outlives law is
+            one scope comparison — the source's owner scope must contain the slice's; the one
+            refusal fires at a view assigned into a binding whose scope is shallower than the
+            owner's (the view would dangle after the owner's drop).
+          </p>
+          <p>
+            The bounds law adopts the SIMD window's: creation traps with the kind-1 record
+            unless <code>0 &lt;= start &lt;= end &lt;= len</code>, all four compares signed. It
+            does NOT clamp: a view with silently moved bounds would view a different region than
+            spelled (the clamping <code>slice</code> in <code>std/sort</code> keeps its law — it
+            copies). An empty range (<code>start == end</code>) is legal and yields the empty
+            slice. Element access performs the slice's own check
+            (<code>0 &lt;= i &lt; s.len</code>, the same kind-1 record) and then reads or writes
+            through the existing runtime helpers over <code>(owner, start + i)</code> — no new
+            runtime functions and no new IR shapes. Writes need no <code>mut</code> (as today's
+            <code>a[i] = v</code>), and a slice views live memory: growth is transparent, and
+            mutation through another alias made before the slice is visible. Refusals, family
+            E0216: a slice as a return type (closures, methods and trait requirements
+            included), a closure capture or method-value receiver, a <code>dyn Trait</code> box,
+            an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum
+            payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple
+            field, <code>Slice[T]</code> itself as a slice element, the
+            <code>pub fn</code> export / <code>extern</code> boundary, literal construction —
+            and the source-law, loop-rule and outlives refusals above. Bounds elision keys on
+            named helper calls, so slice accesses keep their checks everywhere except the
+            explicit <code>*Unchecked</code> hatch; closing that gap for proven loops is named
+            follow-up.
+          </p>
         </section>
 
         <section class="spec-stop" id="statements">
@@ -675,11 +828,19 @@ fn main() -> i32 {
             <li>
               <code>==</code> and <code>!=</code> compare two values of the same comparable type:
               the numeric types, <code>byte</code>, <code>char</code>, <code>bool</code> and
-              <code>string</code>; a user struct or enum with an <code>impl Eq</code> (below); and
+              <code>string</code>; a user struct or enum with an <code>impl Eq</code> (below);
               tuples whose every element type supports it — element-wise, recursing through nested
-              tuples, with string elements compared by content. <code>unit</code>, function values
-              and the remaining aggregates (<code>Option</code>, arrays, maps, sets, and
-              structs/enums without an <code>Eq</code> impl) cannot be compared.
+              tuples, with string elements compared by content; and the builtin structural
+              collections under the same element law — <code>Array[T]</code>, a fixed array
+              (above) and <code>Bytes</code>. Array equality is element-wise after a length gate
+              (unequal lengths answer false without touching an element), recursing through
+              nested arrays and tuples; a fixed array compares member-wise (no loop: the length
+              is part of the type); <code>Bytes</code> compares bytewise. An element type that
+              itself does not support <code>==</code> — a struct or enum, even one with an
+              <code>impl Eq</code> — refuses at compile time with the tuple wording's own
+              message. <code>unit</code>, function values and the remaining aggregates
+              (<code>Option</code>, maps, sets, and structs/enums without an <code>Eq</code>
+              impl) cannot be compared.
             </li>
             <li>
               <code>&lt;</code> and friends need two values of the same numeric type, two
@@ -831,36 +992,44 @@ fn main() -> i32 {
                   <th scope="col"><code>f64</code></th>
                   <th scope="col"><code>byte</code></th>
                   <th scope="col"><code>char</code></th>
+                  <th scope="col"><code>string</code></th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <th scope="row"><code>i32</code></th>
-                  <td>identity</td><td>sign-extend</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td>
+                  <td>identity</td><td>sign-extend</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td><td>rejected</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>i64</code></th>
-                  <td>low 32 bits</td><td>identity</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td>
+                  <td>low 32 bits</td><td>identity</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td><td>rejected</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>f32</code></th>
-                  <td>truncate, saturate</td><td>truncate, saturate</td><td>identity</td><td>promote</td><td>truncate, clamp 0..255</td><td>rejected</td>
+                  <td>truncate, saturate</td><td>truncate, saturate</td><td>identity</td><td>promote</td><td>truncate, clamp 0..255</td><td>rejected</td><td>rejected</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>f64</code></th>
-                  <td>truncate, saturate</td><td>truncate, saturate</td><td>demote</td><td>identity</td><td>truncate, clamp 0..255</td><td>rejected</td>
+                  <td>truncate, saturate</td><td>truncate, saturate</td><td>demote</td><td>identity</td><td>truncate, clamp 0..255</td><td>rejected</td><td>rejected</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>byte</code></th>
-                  <td>zero-extend</td><td>zero-extend</td><td>rejected</td><td>rejected</td><td>identity</td><td>Latin-1 code point</td>
+                  <td>zero-extend</td><td>zero-extend</td><td>rejected</td><td>rejected</td><td>identity</td><td>Latin-1 code point</td><td>rejected</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>char</code></th>
-                  <td>scalar value</td><td>rejected</td><td>rejected</td><td>rejected</td><td>low 8 bits</td><td>identity</td>
+                  <td>scalar value</td><td>rejected</td><td>rejected</td><td>rejected</td><td>low 8 bits</td><td>identity</td><td>UTF-8 of the scalar</td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p>
+            The one heap-answer cast is <code>char -&gt; string</code>: <code>'x' as string</code>
+            is a fresh one-character string holding the scalar's UTF-8 encoding — the same bytes
+            the <code>print</code>/interpolation char formatter produces. It is the
+            string-ification the interpolation <code>"${c}"</code> spelled, without the wrapper;
+            every other string cast stays rejected.
+          </p>
           <p>
             "Truncate, saturate" means the float is cut toward zero and clamped at the target's
             bounds instead of wrapping: <code>3.9 as i32</code> is <code>3</code>,
@@ -1247,7 +1416,12 @@ fn main() -> i32 {
             <li>
               Immutable UTF-8. <code>+</code> concatenates strings; <code>==</code>/<code>!=</code>
               compare them; <code>.len()</code> (and <code>str_len</code>) counts bytes, not scalar
-              values.
+              values. <code>+=</code> appends a string to a <code>let mut</code>/field string in
+              place (the amortized buffer append), and a bare <code>char</code> appends directly —
+              <code>s += c</code> writes the scalar's UTF-8 bytes through the same helper the
+              interpolation's char piece uses; <code>+</code> stays string-only, and
+              <code>s + c</code> is rejected with the two spellings that work named
+              (<code>s += c</code>, or interpolate <code>"${c}"</code>).
             </li>
             <li>
               <code>chars()</code> returns the string's characters as a snapshot
@@ -1275,13 +1449,89 @@ fn main() -> i32 {
               produce — while float and <code>bool</code> pieces go through their string formatters
               as before.
             </li>
+          </ul>
+          <p>
+            Format specs: <code>"${expr:spec}"</code> carries a compact knob grammar after the
+            expression — the same one colon that ends the body of every pre-0.1 program, read as
+            a spec only when it starts a valid one:
+          </p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">Spec</th><th scope="col">Applies to</th><th scope="col">Meaning (std/fmt::Spec's law)</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>.N</code></th>
+                  <td><code>f64</code>, <code>f32</code></td>
+                  <td>exact fixed form, <code>N</code> fraction digits (at most 27), ties away from zero on the binary value — <code>3.14159:.2</code> is <code>3.14</code>, <code>0.125:.2</code> is <code>0.13</code>, <code>2.675:.2</code> is <code>2.67</code>, <code>9.999:.2</code> is <code>10.00</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>.N</code></th>
+                  <td><code>string</code></td>
+                  <td>keep the first <code>N</code> characters, never splitting a code point (<code>"héllo":.2</code> is <code>hé</code>)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>N</code></th>
+                  <td>any</td>
+                  <td>minimum width in characters (at most 1024); numbers right-align (pad left), strings/<code>bool</code>/<code>char</code> left-align (pad right)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>&lt;</code></th>
+                  <td>any</td>
+                  <td>force left alignment</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>0</code></th>
+                  <td>numbers</td>
+                  <td>zero-fill to the width after the sign (<code>42:08</code> is <code>00000042</code>, <code>-42:08</code> is <code>-0000042</code>)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>+</code></th>
+                  <td>numbers</td>
+                  <td>prefix <code>+</code> exactly when the body prints no <code>-</code> (<code>-0.001:+.2</code> is <code>+0.00</code> — the snap dropped the minus)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>x</code> <code>X</code> <code>o</code> <code>b</code> <code>d</code></th>
+                  <td>integers, <code>byte</code></td>
+                  <td>radix: lower/upper hex, octal, binary, explicit decimal — signed like the digit law (<code>-255:x</code> is <code>-ff</code>)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Knobs read left to right — <code>&lt;</code>, <code>+</code>, <code>0</code>, width,
+            <code>.prec</code>, radix — in Rust's order; a misplaced flag, an unknown letter
+            (<code>:z</code>), an empty spec (<code>:</code> with nothing after it) or a
+            <code>.</code> with no digits are compile-time errors (E0100) that name the problem,
+            and a spec that does not apply to the expression's type is too (E0200: a radix on
+            <code>f64</code>, a <code>+</code> or <code>.</code> on
+            <code>bool</code>/<code>char</code>). The two numeric knobs are bounded — a width
+            digit run past 1024 or a precision run past 27 (std/fmt's fixed-form domain) is
+            refused at its digits with the same E0100 voice, naming the bound. Nothing is ever
+            silently clamped or narrowed: the spec text is known verbatim at compile time, so a
+            knob that would pad a megabyte or quietly lose its digits is a spec that does not
+            say what it spells, and interpolation itself stays infallible at runtime. The float
+            path is std/fmt::fixed's twin including the snap: a negative whose magnitude rounds
+            to zero prints without the minus (<code>-0.001:.2</code> is <code>0.00</code>), and
+            <code>+</code> then puts one back (<code>+0.00</code>). A spec cannot print a value
+            whose type has neither a builtin form nor a <code>Show</code> impl — the checker
+            refuses it and names the trait.
+          </p>
+          <ul class="spec-list">
             <li>
               String literals understand <code>\n</code>, <code>\t</code>, <code>\r</code>,
-              <code>\\</code>, <code>\"</code>, <code>\0</code> and <code>\xNN</code> with two hex
-              digits; character literals understand the same escapes (<code>\u</code> is not an
-              escape — it is rejected as an unknown escape sequence). <code>\xNN</code> is the
-              Latin-1 scalar with that code point, re-encoded as UTF-8: <code>"\xFF"</code> is a
-              two-byte string that equals <code>"ÿ"</code>, not a raw byte.
+              <code>\\</code>, <code>\"</code>, <code>\'</code>, <code>\0</code>, <code>\$</code>
+              and <code>\xNN</code> with two hex digits; character literals understand the same
+              escapes. <code>\u</code> spells a Unicode scalar value in two shapes —
+              <code>\uXXXX</code> with four hex digits, or <code>\u{...}</code> with one to six
+              (a surrogate half is rejected). <code>\xNN</code> is the Latin-1 scalar with that
+              code point, re-encoded as UTF-8: <code>"\xFF"</code> is a two-byte string that
+              equals <code>"ÿ"</code>, not a raw byte. The formatter prints a literal holding a
+              C0 control as an escape spelling — <code>\t</code>, <code>\r</code>,
+              <code>\n</code> and <code>\0</code> keep their short forms, every other C0 control
+              takes <code>\u{...}</code> — so a formatted file stays text, never a raw control
+              byte.
             </li>
             <li>
               A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the
@@ -1313,6 +1563,40 @@ fn main() -> i32 {
               decimal 0..255.
             </li>
             <li>
+              Everything else prints — and interpolates — through the <strong>Show trait</strong>,
+              the language's one printing contract: <code>trait Show { fn show(self) -&gt; string; }</code>,
+              provided by the compiler like the operator traits, so an <code>impl Show for P</code>
+              needs no trait declaration of its own, and a user impl always replaces the default.
+              The defaults render in source shape: a struct as <code>P { x: 1, y: 2 }</code>
+              (declaration field order), a tuple as <code>(3, "wasm")</code>, an enum variant as
+              <code>Fork(Tip, 20, Tip)</code> (payloadless variants bare), <code>Some(3)</code>/<code>None</code>
+              and <code>Ok(1)</code>/<code>Err(e)</code>, arrays as <code>[1, 2, 3]</code>, and
+              <code>Bytes</code> as <code>0x</code>-prefixed lowercase hex (<code>0x</code> for the
+              empty buffer).
+            </li>
+            <li>
+              Two rendering laws keep a printed composite unambiguous. A string printed
+              <strong>directly</strong> (<code>println(s)</code>, <code>"${s}"</code>) prints raw —
+              the law above, unchanged — while a string <strong>nested</strong> inside a struct,
+              tuple or container prints quoted with the lexer's escapes
+              (<code>["a", "b"]</code>, control bytes as <code>\xNN</code>), so the two spellings
+              cannot collide; and a <code>Map</code>/<code>Set</code> prints in its
+              <strong>loop order</strong> — the hash-table snapshot order <code>keys()</code>
+              iterates — stated rather than sorted.
+            </li>
+            <li>
+              A default printer is the compiler's work on demand: it is synthesized the first time
+              the program needs it (a print or interpolation site, a <code>T: Show</code> bound, a
+              <code>dyn Show</code> cast, a <code>.show()</code> call), one function per printed
+              type, and a type never needed costs nothing. A type whose members cannot render at
+              all (<code>weak</code>, <code>V128</code>, <code>unit</code>, a function value, a
+              foreign trait object) has no default: the site is refused with a diagnostic naming
+              <code>Show</code>. A runtime cycle prints until the call-depth trap — the leak check
+              remains the cycle detector. <code>dyn Show</code> falls out of the object-safety rule
+              (the signature names <code>Self</code> only in the receiver), and the trait joins
+              <code>rho doc --builtins</code> and the editor surfaces.
+            </li>
+            <li>
               The <code>rho run</code> command wires <code>fd_write</code> up on both the Node.js
               and the <code>--wasmtime</code> paths, and the playground shows printed output above
               the return value.
@@ -1324,10 +1608,38 @@ fn main() -> i32 {
           <h2>4 · Programs</h2>
           <p>
             A program is a root file that exports a <code>main</code> function; its return value —
-            an <code>i32</code>, an <code>i64</code> or <code>unit</code> — is the result of the
-            program; <code>main</code> takes no parameters. A file without a <code>main</code> at
+            an <code>i32</code>, an <code>i64</code>, <code>unit</code>, or a
+            <code>Result[T, E]</code> over one of those — is the result of the program;
+            <code>main</code> takes no parameters. A file without a <code>main</code> at
             all is accepted as a library by <code>rho check</code> and <code>rho build</code>, and
             a module that defines <code>main</code> is a diagnostic: the root owns the entry point.
+          </p>
+          <p>
+            A <code>Result</code> main makes a fallible program's whole body one <code>?</code>
+            chain. <code>Ok(v)</code> is the value main returns: exactly what a <code>v</code>-typed
+            main would have done — a quiet run echoes <code>v</code> on stdout and an integer
+            <code>v</code> is the exit status truncated to the low byte, <code>unit</code> exits 0.
+            <code>Err(e)</code> fails the run: the module itself prints one line to standard error
+            — <code>error: &lt;e&gt; at &lt;file&gt;:&lt;line&gt;:&lt;col&gt;</code> — where
+            <code>&lt;e&gt;</code> renders exactly the way <code>print</code> renders the same
+            value: the raw text when <code>E</code> is a printable scalar (numbers,
+            <code>bool</code>, <code>char</code>, <code>string</code>), and when <code>E</code> is
+            an enum the Show source shape the printing section defines — a payloadless variant
+            bare (<code>NotFound</code>), a payload variant parenthesized
+            (<code>NotFound(3)</code>, <code>NotFound("gone")</code> with the quoted-nested string
+            law) — through the error type's own <code>Show</code> impl when the program writes
+            one, else through the compiler-provided default the epilogue materializes for exactly
+            this need; an enum no printer can serve falls back to the matched variant's name. The
+            position is the site in main that exits: the <code>return</code> that produced the
+            Err, the <code>?</code> that propagated it, or main's tail. The run then ends the way
+            a checked runtime failure does, so the exit status is nonzero under every engine
+            (<code>rho run</code> exits 1, wasmtime's trap likewise), and the trap record carries
+            kind 7 with the site offset — for a <code>string</code> payload, the payload's
+            address, which is what <code>rho test</code> quotes in its failure report. The ok
+            type <code>T</code> stays inside the statuses main already admits
+            (<code>i32</code>, <code>i64</code>, <code>unit</code>), and <code>E</code> must be a
+            type the diagnostic can render: a printable scalar or an enum — anything else is a
+            compile error naming the law.
           </p>
           <p>
             A program reads one line of standard input at a time with <code>readLine()</code>
