@@ -816,14 +816,14 @@ describe("built website", () => {
   });
 
   it("the markdown sources and their Chinese translations stay in step", () => {
-    // spec/zh/overview.md, spec/zh/style.md and CHANGELOG.zh.md are the
-    // parallel translations of the repository's normative sources. The
-    // pins keep drift visible: heading counts and a pinned heading hash
-    // for the overview, slug lists for the style guide, and release /
-    // section / bullet counts for the changelog. A red test here means the
-    // English source moved without its translation gaining the matching
-    // change — sync the translation, then re-pin the hash if the English
-    // headings moved.
+    // spec/zh/overview.md, spec/zh/roadmap.md, spec/zh/style.md and
+    // CHANGELOG.zh.md are the parallel translations of the repository's
+    // normative sources. The pins keep drift visible: heading counts and a
+    // pinned heading hash for the overview and the roadmap, slug lists for
+    // the style guide, and release / section / bullet counts for the
+    // changelog. A red test here means the English source moved without its
+    // translation gaining the matching change — sync the translation, then
+    // re-pin the hash if the English headings moved.
 
     // spec/overview.md <-> spec/zh/overview.md.
     const headingsOf = (md) => md.split("\n").filter((line) => /^#{2,3} /.test(line));
@@ -849,6 +849,32 @@ describe("built website", () => {
       // re-pin the hash.
       "ed62c9fd46ae478b",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
+    );
+
+    // spec/roadmap.md <-> spec/zh/roadmap.md: the same mechanism as the
+    // overview above. The zh twin mirrors the chapter section for section
+    // (8 numbered sections, 11 stage subsections) with translated heading
+    // text, so only the count crosses (19 = 19) and the hash pins the
+    // English heading list.
+    const enRoadmap = readFileSync(join(SITE, "../../spec/roadmap.md"), "utf8");
+    const zhRoadmap = readFileSync(join(SITE, "../../spec/zh/roadmap.md"), "utf8");
+    const enRoadmapHeadings = headingsOf(enRoadmap);
+    const zhRoadmapHeadings = headingsOf(zhRoadmap);
+    assert.equal(
+      zhRoadmapHeadings.length,
+      enRoadmapHeadings.length,
+      `spec/zh/roadmap.md carries ${zhRoadmapHeadings.length} section headings against the English ` +
+        `document's ${enRoadmapHeadings.length} — a section or stage was added or removed without its translation`,
+    );
+    const roadmapHash = createHash("sha256").update(enRoadmapHeadings.join("\n")).digest("hex").slice(0, 16);
+    assert.equal(
+      roadmapHash,
+      // 5df5db439e3a145a is the 19-heading pin at the translation's
+      // landing (8 numbered sections + 11 stage subsections). When the
+      // English headings change, this fails with the full list — mirror
+      // the change into spec/zh/roadmap.md, then re-pin the hash.
+      "5df5db439e3a145a",
+      `spec/roadmap.md's headings changed — sync spec/zh/roadmap.md against:\n${enRoadmapHeadings.join("\n")}`,
     );
 
     // spec/style.md <-> spec/zh/style.md: the Chinese file's explicit
