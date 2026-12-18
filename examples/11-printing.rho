@@ -3,18 +3,26 @@
 // expect-print: 2 + 3 = 5
 // expect-print: rho 1.5 true A 255 8192
 // expect-print: [rho, wasm, rocks]
+// expect-print: ["rho", "wasm", "rocks"]
+// expect-print: ["rho", "wasm", "rocks"] has 3 strings
 // expect-print: 3 x rings
 
 fn main() -> i32 {
   print("2 + 3 = ");
   println(2 + 3);
 
-  // Interpolation embeds any primitive: numbers, bool, char, string.
+  // Interpolation embeds any value carrying Show: numbers, bool, char, string.
   let lang = "rho";
   println("${lang} ${1.5} ${true} ${'A'} ${255byte} ${8_192i64}");
 
   let names: Array[string] = ["rho", "wasm", "rocks"];
   println("[${names[0]}, ${names[1]}, ${names[2]}]");
+
+  // The default printer renders the whole composite: each element through
+  // Show, so a string nested in the array prints quoted, unlike the raw
+  // text the manual line above assembled.
+  println(names);
+  println("${names} has ${names.len()} strings");
 
   let rings = 3;
   println("${rings} x rings");
