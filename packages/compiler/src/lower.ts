@@ -803,6 +803,10 @@ class Lowerer {
     // `pub fn` on a root-module top-level function: the emitter exports it
     // and roots the dead-code walk at it. The checker validated the shape.
     if (sig.isExport === true) fn.exported = true;
+    // The Show printer the Result-main Err epilogue renders through keeps its
+    // calls: the epilogue sits on main's trap path, where the printer's
+    // splice cannot be proven balanced (see IrFunc.noInline).
+    if (sig.name === this.check.mainErrShow) fn.noInline = true;
     return fn;
   }
 
@@ -3888,14 +3892,14 @@ class Lowerer {
    *   disposal walk.
    * - `Err(e)`: the run is a failed run. One diagnostic line goes to stderr —
    *   `error: <payload> at <file>:<line>:<col>` — where the payload renders
-   *   like `print` when E is printable and as the matched variant's name when
-   *   E is an enum, and the position is the source site that produced the Err
-   *   (an explicit `return`, a `?` site, or main's tail). The trap record then
-   *   carries kind `TRAP_KIND_RESULT_ERR` (with the payload's string address
-   *   when E is `string`, so a host can quote it) and the function traps —
-   *   the same shape an `assert` failure takes, which is what makes the
-   *   diagnostic and the nonzero exit work under every engine, wasmtime
-   *   included.
+   *   exactly the way `print` renders the same value (the Show source shape
+   *   for an enum: `NotFound`, `NotFound(3)`, `NotFound("gone")`), and the
+   *   position is the source site that produced the Err (an explicit
+   *   `return`, a `?` site, or main's tail). The trap record then carries
+   *   kind `TRAP_KIND_RESULT_ERR` (with the payload's string address when E
+   *   is `string`, so a host can quote it) and the function traps — the same
+   *   shape an `assert` failure takes, which is what makes the diagnostic
+   *   and the nonzero exit work under every engine, wasmtime included.
    */
   private emitResultMainReturn(value: Expr, site: Span): void {
     const main = this.resultMain!;
@@ -3990,10 +3994,14 @@ class Lowerer {
   /**
    * The failure line itself: `error: <payload> at <file>:<line>:<col>` on
    * stderr, then the kind-7 trap record and the trap that ends the run. The
-   * payload renders like `print` when E is printable and as the matched
-   * variant's name when E is an enum (§6's debug-formatting gap is why not
-   * deeper); the record carries the payload string's address when E is
-   * `string`, so a host can quote the exact payload.
+   * payload renders exactly the way `print` renders the same value — a
+   * printable scalar through its formatter, a string raw, an enum through
+   * the Show impl the checker resolved for the epilogue (`mainErrShow`: a
+   * user impl, else the synthesized default — `NotFound`, `NotFound(3)`,
+   * `NotFound("gone")`, `Bad(3, "x")` in the Show source shape); an enum no
+   * printer can serve falls back to the matched variant's name. The record
+   * carries the payload string's address when E is `string`, so a host can
+   * quote the exact payload.
    */
   private emitResultMainErrDiagnose(payload: IrLocal | undefined, errType: RhoType, site: Span): void {
     // `error: ` — a static immortal word.
@@ -4001,17 +4009,31 @@ class Lowerer {
 
     let recordText: IrLocal | undefined;
     if (errType.kind === "enum") {
-      recordText = this.emitEnumVariantName(payload, errType);
+      const showFn = this.check.mainErrShow;
+      if (showFn !== undefined && payload !== undefined) {
+        const text = this.newTemp(STRING_TYPE, "mainErrText");
+        this.emit({ k: "call", dst: text.index, func: showFn, args: [payload.index] });
+        recordText = text;
+      } else {
+        recordText = this.emitEnumVariantName(payload, errType);
+      }
     } else if (payload !== undefined) {
       recordText = this.localAsText(payload, errType, "mainErrText");
     }
     if (recordText !== undefined) {
-      // The print consumes its string (rho_print drops it); the trap record
-      // below carries the ORIGINAL's address, so the printed text rides a dup
-      // and the original is consumed exactly once, by the record's call.
-      const printCopy = this.newTemp(STRING_TYPE, "errPrintCopy");
-      this.emit({ k: "dup", dst: printCopy.index, src: recordText.index });
-      this.emitPrintText(printCopy);
+      if (isStringType(errType)) {
+        // The print consumes its string (rho_print drops it); the trap record
+        // below carries the ORIGINAL's address, so the printed text rides a
+        // dup and the original is consumed exactly once, by the record's call.
+        const printCopy = this.newTemp(STRING_TYPE, "errPrintCopy");
+        this.emit({ k: "dup", dst: printCopy.index, src: recordText.index });
+        this.emitPrintText(printCopy);
+      } else {
+        // No recorded payload address: the print consumes the rendered text
+        // outright — a fresh string off the Show call, or the static word the
+        // fallback loaded (rho_print's drop is a no-op on pool immortals).
+        this.emitPrintText(recordText);
+      }
     }
 
     // ` at <file>:<line>:<col>\n` — the producing site, baked in at compile

@@ -1422,10 +1422,15 @@ answer the runtime contract:
   a quiet run echoes `v` on stdout and an integer `v` is the exit status truncated to
   the low byte, `unit` exits 0.
 - `Err(e)` fails the run. The module itself prints one line to standard error —
-  `error: <e> at <file>:<line>:<col>` — where `<e>` renders the way `print` renders a
-  value when `E` is a printable scalar (numbers, `bool`, `char`, `string`) and as the
-  matched variant's name when `E` is an enum (deeper debug formatting is section 6's
-  registered gap), and the position is the site in main that exits: the `return` that
+  `error: <e> at <file>:<line>:<col>` — where `<e>` renders exactly the way `print`
+  renders the same value: the raw text when `E` is a printable scalar (numbers, `bool`,
+  `char`, `string`), and when `E` is an enum the Show source shape the printing section
+  defines — a payloadless variant bare (`NotFound`), a payload variant parenthesized
+  (`NotFound(3)`, `NotFound("gone")` with the quoted-nested string law, `Bad(3, "x")`) —
+  through the error type's own `Show` impl when the program writes one, else through the
+  compiler-provided default the epilogue materializes for exactly this need; an enum no
+  printer can serve (a member `Show` refuses) falls back to the matched variant's name.
+  The position is the site in main that exits: the `return` that
   produced the Err, the `?` that propagated it, or main's tail. The run then ends the
   way a checked runtime failure does, so the exit status is nonzero under every engine
   (`rho run` exits 1, wasmtime's trap likewise). The trap

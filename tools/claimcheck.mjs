@@ -3040,6 +3040,21 @@ fn main() -> i32 {
   ["trap/depth-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
     "TRAP-KIND", { kind: 0, zeroRecord: true, build: { depthLimit: false } }],
 
+  // ---- Result main's Err: the kind-7 record contract ----
+  // The record's index word carries the payload string's address when E is
+  // `string` (the host decodes and quotes it — `rho test`'s failure report
+  // does), and stays 0 for every other payload: the diagnostic line itself
+  // is the payload's carrier there.
+  ["errmain/string-payload-record", 'fn main() -> Result[i32, string] {\n  Err("disk full")\n}\n',
+    "TRAP-KIND", { kind: 7, indexNonzero: true, payloadText: "disk full" }],
+  // An enum payload — however the epilogue renders it, Show printer or the
+  // bare variant name — records no address: index 0, offset nonzero.
+  ["errmain/enum-payload-record", 'enum IoErr { NotFound(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::NotFound(3))\n}\n',
+    "TRAP-KIND", { kind: 7, index: 0 }],
+  // The `?` propagation path writes the same kind-7 record at the `?` site.
+  ["errmain/qmark-enum-payload-record", 'enum IoErr { Lost(string) }\nfn work() -> Result[i32, IoErr] {\n  Err(IoErr::Lost("gone"))\n}\nfn main() -> Result[i32, IoErr] {\n  work()?;\n  Ok(0)\n}\n',
+    "TRAP-KIND", { kind: 7, index: 0 }],
+
   // ---- extern: host functions declared in rho ----
   // A host function declared with `extern` compiles to a wasm import: the
   // probe provides the JS side through instantiateRho's `imports` option,
@@ -6034,6 +6049,22 @@ for (const [name, src, wantOut, wantRet] of P) {
       const why = [];
       if (kind !== wantRet.kind) why.push("kind " + kind + ", want " + wantRet.kind);
       if (wantRet.index !== undefined && index !== wantRet.index) why.push("index " + index + ", want " + wantRet.index);
+      // A Result main's Err record (kind 7): `indexNonzero` pins that the
+      // payload string's address rode the record (E is `string`),
+      // `payloadText` decodes that inline rho string (len at +12, data at
+      // +20) and pins the exact payload the host may quote.
+      if (wantRet.indexNonzero === true && index <= 0) why.push("index " + index + ", want a nonzero payload address");
+      if (wantRet.payloadText !== undefined) {
+        if (index <= 0 || index + 20 + view.getUint32(index + 12, true) > record.exports.memory.buffer.byteLength) {
+          why.push("payload address " + index + " unreadable");
+        } else {
+          const plen = view.getUint32(index + 12, true);
+          const ptext = new TextDecoder().decode(new Uint8Array(record.exports.memory.buffer, index + 20, plen));
+          if (plen !== wantRet.payloadText.length || ptext !== wantRet.payloadText) {
+            why.push("payload " + JSON.stringify(ptext) + ", want " + JSON.stringify(wantRet.payloadText));
+          }
+        }
+      }
       if (wantRet.length !== undefined && length !== wantRet.length) why.push("length " + length + ", want " + wantRet.length);
       if (wantRet.kind !== 0 && offset === 0) why.push("no site offset");
       if (wantRet.msg !== undefined) {
@@ -6975,11 +7006,12 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-// RESULT-MAIN ERR ENUM: a non-string error type renders as the matched
-// variant's name, and an explicit `return Result::Err(..)` site points at
-// the return.
+// RESULT-MAIN ERR ENUM: an enum error type renders the payload in the Show
+// source shape (`Over(3)` — the value, not just the variant), rc-verified
+// through the real pipeline, and an explicit `return Result::Err(..)` site
+// points at the return.
 {
-  const name = "main/result-err-enum-variant-name";
+  const name = "main/result-err-enum-payload-shape";
   const src = [
     "enum Load { Fine, Over(i32) }",
     "",
@@ -6991,6 +7023,8 @@ for (const [name, src, wantOut, wantRet] of P) {
   const why = [];
   if (!c.ok) {
     why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else if (!c.rcVerify?.ok) {
+    why.push("rc verify failed");
   } else {
     let stderrText = "";
     try {
@@ -7002,7 +7036,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch {
       // The trap is the expected end of the run.
     }
-    const wantLine = "error: Over at probe-result-enum.rho:4:3\n";
+    const wantLine = "error: Over(3) at probe-result-enum.rho:4:3\n";
     if (stderrText !== wantLine) {
       why.push("stderr " + JSON.stringify(stderrText) + ", want " + JSON.stringify(wantLine));
     }
@@ -7012,7 +7046,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> enum Err renders the matched variant's name (`error: Over at ...`), the return site named");
+    console.log("OK  " + name + " -> enum Err renders the payload in the Show source shape (`error: Over(3) at ...`), rc-verified, the return site named");
   }
 }
 

@@ -588,6 +588,17 @@ export interface IrFunc {
    * diagnostics point at the offending function instead of the file start.
    */
   declSpan?: Span;
+  /**
+   * The inliner must keep every call to this function a call. Set for the
+   * Show printer a `Result` main's Err diagnostic renders through: the call
+   * sits in main's epilogue on the path that ends at the kind-7 trap, and a
+   * splice there would leave the printer's internal slots owned past a
+   * function exit nothing reaches — main's only exits are the Ok `return`
+   * and the trap — which the balance verifier cannot prove. A plain call is
+   * trivially balanced (the payload moves in, the string result moves out),
+   * so the epilogue keeps one.
+   */
+  noInline?: boolean;
 }
 
 export interface StringPoolEntry {

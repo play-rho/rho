@@ -778,6 +778,11 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     // inlinable would DELETE the call site, so the host function would never
     // run and the import would vanish from the module.
     if (fn.extern !== undefined) continue;
+    // A `noInline` callee keeps its calls: the flag marks a function whose
+    // one splice-shaped caller cannot prove the merged slots balanced (the
+    // Result-main Err epilogue's Show printer, called on the trap path —
+    // see IrFunc.noInline).
+    if (fn.noInline === true) continue;
     if (cyclic.has(fn.name) || instrCount(fn.body) > INLINE_BODY_BUDGET) continue;
     const shape = analyzeCalleeShape(fn.body);
     if (shape.strayControl) continue;
