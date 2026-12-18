@@ -7,6 +7,13 @@
 // mirrors ulpDiff64/approxF64 on DataView bits for the seeded grid.
 import "../test.rho";
 
+// The composite eqShow compares: two distinct instances render identically
+// through Show when their fields do.
+struct Point {
+  x: i32,
+  y: i32,
+}
+
 // A ulp distance as a line: the number, or "none" for the NaN case.
 fn ulpLine(a: f64, b: f64) -> string {
   match test::ulpDiff64(a, b) {
@@ -41,6 +48,11 @@ fn main() -> i32 {
   let s = test::eqBytes(s, "bytes ok", w, w);
   println("ok-so-far failed=${test::failed(s)} checked=${test::checked(s)}");
 
+  // eqShow: composites render through Show on both sides — equal renders
+  // leave no trace but the counter (the failing side pins the message below).
+  let s = test::eqShow(s, "show ok", Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+  println("show ok-so-far failed=${test::failed(s)} checked=${test::checked(s)}");
+
   // The f64 equality law: zeros unite, NaNs pass together, infinities
   // answer only themselves (the split case records a failure below).
   let s = test::eqF64(s, "zeros", 0.0, -0.0);
@@ -50,6 +62,7 @@ fn main() -> i32 {
 
   // The failure messages, one per check kind, character-for-character.
   let f = test::suiteNew();
+  let f = test::eqShow(f, "show bad", Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
   let f = test::eqI32(f, "i32 bad", 5, 4);
   let f = test::eqI64(f, "i64 bad", -9223372036854775807i64 - 1, 1i64);
   let f = test::isTrue(f, "cond bad", 2 < 1);

@@ -150,8 +150,8 @@ describe("corpus: types and operators", () => {
     expectExact("fn main() -> i32 { let x: Pair[i32] = 1; 0 }", "unknown type 'Pair'", "E0200");
     // A trait is never a type: the message offers both mechanical rewrites.
     expectExact(
-      "trait Show { fn show(self) -> i32 }\nfn f(x: Show[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
-      "'Show' is a trait, not a type: write 'dyn Show' to take any value implementing it",
+      "trait Wrap { fn wrap(self) -> i32 }\nfn f(x: Wrap[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+      "'Wrap' is a trait, not a type: write 'dyn Wrap' to take any value implementing it",
       "E0200",
     );
   });

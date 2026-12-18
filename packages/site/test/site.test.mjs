@@ -172,8 +172,9 @@ describe("built website", () => {
       // joins the same group. 73 -> 74: the geom round-2 lane's showcase
       // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
       // 74 -> 75: the slice lane's showcase (75-slices) joins the types
-      // group beside 74-fixed-arrays.
-      "examples/index.html": 75,
+      // group beside 74-fixed-arrays. 75 -> 76: the Show-trait lane's
+      // showcase (76-show-trait) joins the same group beside 75-slices.
+      "examples/index.html": 76,
       "interop/index.html": 3,
     };
 

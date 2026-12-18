@@ -643,15 +643,15 @@ describe("user-defined generics: inherent impls and methods", () => {
   it("accepts a generic trait impl over the bare parameters and a concrete one", async () => {
     const generic = await runMain(`
       struct Pair[A, B] { a: A, b: B }
-      trait Show {
-        fn show(self) -> string;
+      trait Render {
+        fn render(self) -> string;
       }
-      impl Show for Pair[A, B] {
-        fn show(self) -> string { return "p"; }
+      impl Render for Pair[A, B] {
+        fn render(self) -> string { return "p"; }
       }
       fn main() -> i32 {
         let p: Pair[i32, string] = Pair { a: 1, b: "xy" };
-        return p.show().len();
+        return p.render().len();
       }
     `);
     assert.equal(generic.value, 1);
@@ -659,15 +659,15 @@ describe("user-defined generics: inherent impls and methods", () => {
 
     const concrete = check(`
       struct Pair[A, B] { a: A, b: B }
-      trait Show {
-        fn show(self) -> string;
+      trait Render {
+        fn render(self) -> string;
       }
-      impl Show for Pair[i32, i32] {
-        fn show(self) -> string { return "pair"; }
+      impl Render for Pair[i32, i32] {
+        fn render(self) -> string { return "pair"; }
       }
       fn main() -> i32 {
         let p: Pair[i32, i32] = Pair { a: 1, b: 2 };
-        return p.show().len();
+        return p.render().len();
       }
     `);
     assert.equal(concrete.ok, true, JSON.stringify(concrete.diagnostics));

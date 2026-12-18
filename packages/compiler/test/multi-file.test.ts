@@ -1083,22 +1083,22 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
       `
       import "shapes.rho";
       struct Square { s: i32 }
-      impl shapes::Show for Square {
-        fn show(self) -> i32 { return self.s * 2; }
+      impl shapes::Describe for Square {
+        fn describe(self) -> i32 { return self.s * 2; }
       }
       fn main() -> i32 {
         let sq = Square { s: 10 };
-        return shapes::render(Square { s: 3 }) + sq.show();
+        return shapes::render(Square { s: 3 }) + sq.describe();
       }
       `,
       {
         // The trait lives in the module and is impl'd there too, so the
         // rewriter must prefix the impl's trait name inside its own module.
         "shapes.rho": `
-        trait Show { fn show(self) -> i32; }
-        fn render[T: Show](shown: T) -> i32 { return shown.show(); }
+        trait Describe { fn describe(self) -> i32; }
+        fn render[T: Describe](shown: T) -> i32 { return shown.describe(); }
         struct Dot { r: i32 }
-        impl Show for Dot { fn show(self) -> i32 { return self.r; } }
+        impl Describe for Dot { fn describe(self) -> i32 { return self.r; } }
         `,
       },
     );

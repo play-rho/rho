@@ -27,6 +27,7 @@ import {
   ExternDecl,
   FieldExpr,
   FnDecl,
+  InterpPart,
   EnumDecl,
   FloatLitExpr,
   ForStmt,
@@ -73,9 +74,13 @@ import {
 } from "./ast.js";
 import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning } from "./span.js";
 import {
+  ArrayType,
+  BytesType,
   DynType,
   EnumDef,
   EnumType,
+  MapType,
+  SetType,
   FnSignature,
   FnType,
   PrimName,
@@ -349,6 +354,16 @@ export interface DynMethodInfo {
 }
 
 /**
+ * One printed value's Show dispatch, recorded by the print/interpolation
+ * gates (see `Checker.showCalls`). `fn` is the static path: the mangled
+ * `show` method to call (a user impl or a compiler-provided default
+ * printer), taking the value as its sole `self` parameter and returning a
+ * fresh string. `dyn` is the dynamic path through a trait object's vtable,
+ * positioned by the trait's declaration order.
+ */
+export type ShowCallSite = { kind: "fn"; name: string } | { kind: "dyn"; methodIndex: number };
+
+/**
  * Definite-assignment answers for deferred bindings (`let x: T;`), recorded
  * where the checker's flow actually decided them as it walked each body: at
  * every read of a deferred binding, at its declaration, and at the target of
@@ -456,6 +471,15 @@ export interface CheckResult {
    * function. `!=` maps to the same `__eq` impl as `==`; the lowerer negates.
    */
   operatorCalls: Map<Expr, string>;
+  /**
+   * Print/interpolation sites rendering through the Show trait: the printed
+   * expression -> its dispatch (see `ShowCallSite`). The lowerer turns each
+   * site into a `show` call and hands the string to the path a printed
+   * string already takes.
+   */
+  showCalls: Map<Expr, ShowCallSite>;
+  /** The types whose Show impl is a compiler-provided default printer. */
+  showDefaults: Set<string>;
   /**
    * Compound assignments (`x += y`, `x <<= y`) whose place type is a user
    * struct/enum with the matching operator-trait impl: statement -> the
@@ -744,6 +768,49 @@ function makeOperatorTraitDecl(spec: { trait: string; method: string; ret: "Self
     kind: "TraitDecl",
     isPub: true,
     name: spec.trait,
+    nameSpan: zero,
+    methods: [method],
+    span: zero,
+  };
+}
+
+/**
+ * The Show trait, the one printing contract: `println`/`print`/`eprint`/
+ * `eprintln` and the `${...}` interpolation dispatch through it for every
+ * type the scalars' formatters do not already cover. One trait, not Rust's
+ * two (`Debug` + `Display`): rho has no streaming writer and no derive, the
+ * two-trait split buys nothing, and the one thing it would price in — quoted
+ * nested strings — is a rendering law of the compiler-provided printers, not
+ * a second trait (§14's decision row). Like the operator traits it is a
+ * compiler-provided declaration (a user `trait Show` is rejected as a
+ * duplicate), an `impl Show for P` needs no declaration of its own, and a
+ * user impl always wins over the compiler-provided default printer.
+ *
+ * The signature names `Self` only in the receiver, so `dyn Show` falls out
+ * of the object-safety rule: a trait object's flat vtable can resolve
+ * `show`, and any Show-carrying value upcasts into it.
+ */
+function makeShowTraitDecl(): TraitDecl {
+  const zero: Span = { start: 0, end: 0 };
+  const method: TraitMethodSig = {
+    name: "show",
+    nameSpan: zero,
+    params: [
+      {
+        name: "self",
+        nameSpan: zero,
+        type: { kind: "NamedType", name: "Self", typeArgs: [], span: zero },
+        isSelf: true,
+        span: zero,
+      },
+    ],
+    returnType: { kind: "NamedType", name: "string", typeArgs: [], span: zero },
+    span: zero,
+  };
+  return {
+    kind: "TraitDecl",
+    isPub: true,
+    name: "Show",
     nameSpan: zero,
     methods: [method],
     span: zero,
@@ -1699,6 +1766,275 @@ function moduleOfName(name: string): string {
   return idx === -1 ? "" : name.slice(0, idx);
 }
 
+// ----------------------------------------------------------------------
+// Synthesized Show printers (see `Checker.ensureShowDefault`)
+// ----------------------------------------------------------------------
+
+/** The compiler-internal string-quoting helper's name (`$` is not an
+ * identifier character in rho, so no user declaration can collide). */
+const SHOW_QUOTE_FN = "show$quote";
+
+/** Every synthesized node shares one zero-width span: the printer has no
+ * source position, and diagnostics inside one would be compiler bugs. */
+function showZeroSpan(): Span {
+  return { start: 0, end: 0 };
+}
+
+/** `fn NAME(self: T) -> string { TAIL }` — the printer declaration shell. */
+function showPrinterFn(name: string, self: Param, tail: Expr): FnDecl {
+  const z = showZeroSpan();
+  return {
+    kind: "FnDecl",
+    isPub: false,
+    name,
+    nameSpan: z,
+    params: [self],
+    returnType: { kind: "NamedType", name: "string", typeArgs: [], span: z },
+    body: { kind: "BlockExpr", stmts: [], tail, span: z },
+    span: z,
+  };
+}
+
+/** `fn NAME(self: T) -> string { STMTS; out }` — the loop printers' shell. */
+function showPrinterWithBody(name: string, self: Param, stmts: Stmt[]): FnDecl {
+  const z = showZeroSpan();
+  return {
+    kind: "FnDecl",
+    isPub: false,
+    name,
+    nameSpan: z,
+    params: [self],
+    returnType: { kind: "NamedType", name: "string", typeArgs: [], span: z },
+    body: { kind: "BlockExpr", stmts, tail: { kind: "IdentExpr", name: "out", span: z }, span: z },
+    span: z,
+  };
+}
+
+/** `let mut NAME = "LITERAL";` — the accumulator the loop printers build. */
+function showLetMut(name: string, literal: string): Stmt {
+  return {
+    kind: "LetStmt",
+    isMut: true,
+    name,
+    nameSpan: showZeroSpan(),
+    init: { kind: "StringLitExpr", value: literal, span: showZeroSpan() },
+    span: showZeroSpan(),
+  };
+}
+
+/** `NAME += VALUE;` — a string append (`char` values ride the append kernel). */
+function showAppend(name: string, value: Expr | string): Stmt {
+  return {
+    kind: "AssignStmt",
+    target: { kind: "VarTarget", name, span: showZeroSpan() },
+    op: "+=",
+    value: typeof value === "string" ? { kind: "StringLitExpr", value, span: showZeroSpan() } : value,
+    span: showZeroSpan(),
+  };
+}
+
+/** `(expr as i32)` — the byte-to-number step the hex digits build on. */
+function showByteAsI32(expr: Expr): Expr {
+  return {
+    kind: "CastExpr",
+    expr,
+    targetType: { kind: "NamedType", name: "i32", typeArgs: [], span: showZeroSpan() },
+    span: showZeroSpan(),
+  };
+}
+
+/**
+ * `"\${PIECE}"` — the one-piece interpolation the loop printers append: a
+ * bare `out += v` on a scalar element is refused (string += takes strings
+ * and chars), and the interpolation is the spelling that both typechecks
+ * and keeps the scalar fast path (a lone scalar piece formats through its
+ * `rho_fmt_*` helper exactly like any `${n}`).
+ */
+function showPieceInterp(piece: Expr): Expr {
+  return { kind: "InterpStringExpr", parts: [{ kind: "expr", expr: piece }], span: showZeroSpan() };
+}
+
+/**
+ * One hex digit as a character: `((c >> shift) + 48 + (((9 - c>>shift) >>
+ * 31) & 39)) as byte as char` — branch-free (an if-expression would inherit
+ * the append's `string` expectation and type its char tails against it).
+ * `shift` is 4 for the high digit, 0 for the low.
+ */
+function hexDigitExpr(c: Expr, shift: number): Expr {
+  const z = showZeroSpan();
+  const int = (value: number): Expr => ({ kind: "IntLitExpr", raw: String(value), value: BigInt(value), span: z });
+  const bin = (op: BinaryOp, left: Expr, right: Expr): Expr => ({ kind: "BinaryExpr", op, left, right, span: z });
+  const digit = shift === 0 ? bin("&", c, int(15)) : bin(">>", c, int(shift));
+  const value = bin("+", bin("+", digit, int(48)), bin("&", bin(">>", bin("-", int(9), digit), int(31)), int(39)));
+  const asByte: Expr = { kind: "CastExpr", expr: value, targetType: { kind: "NamedType", name: "byte", typeArgs: [], span: z }, span: z };
+  return { kind: "CastExpr", expr: asByte, targetType: { kind: "NamedType", name: "char", typeArgs: [], span: z }, span: z };
+}
+
+/**
+ * The body of `show$quote`: walk the text's UTF-8 bytes, pass every
+ * printable byte through unchanged (multi-byte UTF-8 sequences included —
+ * the escapes are ASCII-level, so per-byte dispatch cannot split a
+ * character's meaning), spell the lexer's named escapes for the five
+ * special bytes, and `\xNN` for the remaining control bytes. The quoted
+ * result round-trips through the lexer: every byte it emits is a valid
+ * piece of a string literal.
+ */
+function buildQuoteFnDecl(): FnDecl {
+  const z = showZeroSpan();
+  const ident = (name: string): Expr => ({ kind: "IdentExpr", name, span: z });
+  const int = (value: number): Expr => ({ kind: "IntLitExpr", raw: String(value), value: BigInt(value), span: z });
+  const str = (value: string): Expr => ({ kind: "StringLitExpr", value, span: z });
+  const bin = (op: BinaryOp, left: Expr, right: Expr): Expr => ({ kind: "BinaryExpr", op, left, right, span: z });
+  const cast = (expr: Expr, name: string): Expr => ({
+    kind: "CastExpr",
+    expr,
+    targetType: { kind: "NamedType", name, typeArgs: [], span: z },
+    span: z,
+  });
+  const append = (value: Expr): Stmt => ({
+    kind: "AssignStmt",
+    target: { kind: "VarTarget", name: "out", span: z },
+    op: "+=",
+    value,
+    span: z,
+  });
+  // One hex digit as its character, branch-free: for d in 0..15 the ASCII
+  // value is `d + 48` (0-9) or `d + 87` (a-f), and `(9 - d) >> 31` is the
+  // all-ones word exactly when d > 9, so `& 39` adds the 87-48 difference.
+  // Branch-free because an if-expression would inherit the append's
+  // `string` expectation and type its char tails against it.
+  const hexDigit = (n: Expr): Expr =>
+    cast(
+      cast(
+        bin("+", bin("+", n, int(48)), bin("&", bin(">>", bin("-", int(9), n), int(31)), int(39))),
+        "byte",
+      ),
+      "char",
+    );
+
+  const esc = (byte: number, spelling: string): IfExpr => ({
+    kind: "IfExpr",
+    cond: bin("==", ident("c"), int(byte)),
+    thenBranch: { kind: "BlockExpr", stmts: [append(str(spelling))], span: z },
+    span: z,
+  });
+
+  const isControl = bin("||", bin("<", ident("c"), int(32)), bin("==", ident("c"), int(127)));
+  const controlBranch: BlockExpr = {
+    kind: "BlockExpr",
+    stmts: [
+      append(str("\\x")),
+      append(hexDigit(bin(">>", ident("c"), int(4)))),
+      append(hexDigit(bin("&", ident("c"), int(15)))),
+    ],
+    span: z,
+  };
+  const elseBranch: BlockExpr = {
+    kind: "BlockExpr",
+    stmts: [
+      {
+        kind: "ExprStmt",
+        expr: {
+          kind: "IfExpr",
+          cond: isControl,
+          thenBranch: controlBranch,
+          elseBranch: { kind: "BlockExpr", stmts: [append(cast(ident("b"), "char"))], span: z },
+          span: z,
+        },
+        hasSemi: false,
+        span: z,
+      },
+    ],
+    span: z,
+  };
+
+  const loop: ForStmt = {
+    kind: "ForStmt",
+    name: "b",
+    nameSpan: z,
+    iterable: { kind: "expr", expr: ident("bytes") },
+    body: {
+      kind: "BlockExpr",
+      stmts: [
+        { kind: "LetStmt", isMut: false, name: "c", nameSpan: z, init: cast(ident("b"), "i32"), span: z },
+        {
+          kind: "ExprStmt",
+          expr: {
+            kind: "IfExpr",
+            cond: bin("==", ident("c"), int(34)),
+            thenBranch: { kind: "BlockExpr", stmts: [append(str("\\\""))], span: z },
+            elseBranch: {
+              kind: "IfExpr",
+              cond: bin("==", ident("c"), int(92)),
+              thenBranch: { kind: "BlockExpr", stmts: [append(str("\\\\"))], span: z },
+              elseBranch: {
+                kind: "IfExpr",
+                cond: bin("==", ident("c"), int(10)),
+                thenBranch: { kind: "BlockExpr", stmts: [append(str("\\n"))], span: z },
+                elseBranch: {
+                  kind: "IfExpr",
+                  cond: bin("==", ident("c"), int(13)),
+                  thenBranch: { kind: "BlockExpr", stmts: [append(str("\\r"))], span: z },
+                  elseBranch: {
+                    kind: "IfExpr",
+                    cond: bin("==", ident("c"), int(9)),
+                    thenBranch: { kind: "BlockExpr", stmts: [append(str("\\t"))], span: z },
+                    elseBranch: {
+                      kind: "IfExpr",
+                      cond: bin("==", ident("c"), int(0)),
+                      thenBranch: { kind: "BlockExpr", stmts: [append(str("\\0"))], span: z },
+                      elseBranch,
+                      span: z,
+                    },
+                    span: z,
+                  },
+                  span: z,
+                },
+                span: z,
+              },
+              span: z,
+            },
+            span: z,
+          },
+          hasSemi: false,
+          span: z,
+        },
+      ],
+      span: z,
+    },
+    span: z,
+  };
+
+  const bytes = ident("s");
+  const intoBytes: Expr = {
+    kind: "CallExpr",
+    callee: { kind: "FieldExpr", object: bytes, field: "intoBytes", fieldSpan: z, span: z },
+    args: [],
+    span: z,
+  };
+
+  return {
+    kind: "FnDecl",
+    isPub: false,
+    name: SHOW_QUOTE_FN,
+    nameSpan: z,
+    params: [{ name: "s", nameSpan: z, type: { kind: "NamedType", name: "string", typeArgs: [], span: z }, span: z }],
+    returnType: { kind: "NamedType", name: "string", typeArgs: [], span: z },
+    body: {
+      kind: "BlockExpr",
+      stmts: [
+        { kind: "LetStmt", isMut: true, name: "out", nameSpan: z, init: str("\""), span: z },
+        { kind: "LetStmt", isMut: false, name: "bytes", nameSpan: z, init: intoBytes, span: z },
+        loop,
+        append(str("\"")),
+      ],
+      tail: { kind: "IdentExpr", name: "out", span: z },
+      span: z,
+    },
+    span: z,
+  };
+}
+
 class Checker {
   readonly diagnostics: Diagnostic[] = [];
   readonly ctx = new TypeContext();
@@ -1753,6 +2089,25 @@ class Checker {
   /** Method calls whose receiver is a `dyn Trait` value: vtable dispatch. */
   readonly dynMethodCalls = new Map<CallExpr, DynMethodInfo>();
   readonly operatorCalls = new Map<Expr, string>();
+  /**
+   * Print/interpolation sites that render a non-scalar value through the
+   * Show trait: the printed expression (a `println(x)` argument, an `eprint`
+   * argument, or one `${...}` piece) -> how its text is produced. A `fn` site
+   * calls the mangled `show` method directly (a user impl, or the
+   * compiler-provided default printer a site materializes); a `dyn` site
+   * dispatches through the trait object's vtable (`dyn Show` is
+   * object-safe). The lowerer turns the site into a call and hands the
+   * resulting string to the exact path a printed string already takes.
+   */
+  readonly showCalls = new Map<Expr, ShowCallSite>();
+  /**
+   * The types whose Show impl is a compiler-provided default printer (see
+   * `ensureShowDefault`), keyed by the type's `typeName` spelling. Editors
+   * read it to offer `show` in dot-completion on types that have the
+   * printer but no source impl; a type never printed anywhere is absent —
+   * reachability is the truth the set mirrors.
+   */
+  readonly showDefaults = new Set<string>();
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
   /**
@@ -2254,10 +2609,13 @@ class Checker {
   collectTypeNames(module: Module): void {
     // Pass 0a: the predefined operator traits come first, so a user trait of
     // the same name is rejected as a duplicate and `impl Add for X` resolves
-    // without any user declaration.
+    // without any user declaration. Show joins them: the one printing
+    // contract `println` and `${...}` dispatch through (see
+    // makeShowTraitDecl for the one-trait law).
     for (const spec of OPERATOR_TRAIT_SPECS) {
       this.traits.set(spec.trait, makeOperatorTraitDecl(spec));
     }
+    this.traits.set("Show", makeShowTraitDecl());
 
     // Pass 0: register every trait name, so a type parameter bound may
     // reference a trait declared later in the file.
@@ -2580,6 +2938,10 @@ class Checker {
       if (concrete === undefined || concrete.kind === "error") continue;
       for (const trait of bound.traits) {
         if (!this.traits.has(trait.name)) continue; // reported at declaration
+        // A Show bound materializes the compiler-provided printer for a
+        // printable concrete type on demand — the bound itself is a
+        // reachability site (the same law a print site follows).
+        if (trait.name === "Show") this.ensureShowDefault(concrete, span);
         if (!this.hasTraitImpl(trait.name, concrete)) {
           this.error(
             `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
@@ -4762,6 +5124,9 @@ class Checker {
       // message fits ("expected 'dyn Shape', found 'i32'").
       return type;
     }
+    // A Show upcast materializes the compiler-provided printer for a
+    // printable source on demand — the cast is a reachability site.
+    if (expected.traitName === "Show") this.ensureShowDefault(type, expr.span);
     if (!this.hasTraitImpl(expected.traitName, type)) {
       this.error(
         `cannot use '${typeName(type)}' as '${typeName(expected)}': '${typeName(type)}' does not implement '${expected.traitName}'`,
@@ -5242,6 +5607,8 @@ class Checker {
       );
       return { kind: "error" };
     }
+    // Same reachability law as the implicit coercion above.
+    if (targetType.traitName === "Show") this.ensureShowDefault(fromType, expr.span);
     if (!this.hasTraitImpl(targetType.traitName, fromType)) {
       this.error(
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${typeName(fromType)}' does not implement '${targetType.traitName}'`,
@@ -5310,13 +5677,569 @@ class Checker {
       const type = this.checkExpr(part.expr, undefined);
       if (type.kind === "error") continue;
       if (!isFormattable(type)) {
-        this.error(
-          `cannot put a value of type '${typeName(type)}' in a string; only numbers, bool, char and string can be embedded`,
-          part.expr.span,
-        );
+        // Not a scalar: the piece renders through the Show trait when the
+        // type carries it (a user impl, or a default printer a site
+        // materializes); the refusal names Show for every type that could
+        // implement it, and keeps today's wording where implementing it is
+        // not a thing (`unit`, `V128`, `weak`, function values, a foreign
+        // trait object) so the pins stay put.
+        const show = this.resolveShow(type, part.expr.span);
+        if (show !== undefined) {
+          this.showCalls.set(part.expr, show);
+        } else if (this.showableTypeName(type) !== undefined) {
+          this.error(
+            `cannot put a value of type '${typeName(type)}' in a string; implement 'Show' (fn show(self) -> string) to print it`,
+            part.expr.span,
+          );
+        } else {
+          this.error(
+            `cannot put a value of type '${typeName(type)}' in a string; only numbers, bool, char and string can be embedded`,
+            part.expr.span,
+          );
+        }
       }
     }
     return this.ctx.string;
+  }
+
+  /**
+   * The type's Show-eligibility, as the name a diagnostic quotes it by —
+   * or undefined when implementing `Show` for it is not a thing. The
+   * eligible set: every named or container type (struct, enum, tuple,
+   * Array, Map, Set, Bytes — an Option/Result instance is an enum).
+   * `unit`, `V128`, `weak[...]`, function types and trait objects stay on
+   * today's wording: a weak reference has no object to print, V128 is the
+   * SIMD primitive, and a trait object of another trait carries that
+   * trait's contract, not Show's.
+   */
+  private showableTypeName(type: RhoType): string | undefined {
+    switch (type.kind) {
+      case "struct":
+      case "enum":
+      case "array":
+      case "map":
+      case "set":
+      case "bytes":
+        return typeName(type);
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * Resolve the Show dispatch that renders `type` as text, or undefined when
+   * the type carries no Show. The lookup mirrors `resolveOperatorImpl`:
+   * concrete impls through the method table (a user `impl Show for P`, or a
+   * printer materialized here earlier), generic impls instantiated per
+   * instantiation, and a `dyn Show` receiver dispatched through its vtable.
+   * The method must belong to the trait — an inherent `fn show` without
+   * `impl Show for T` satisfies a `.show()` call but not the print gates,
+   * because the printing contract is the trait (the operator traits'
+   * precedent).
+   */
+  private resolveShow(type: RhoType, span: Span): ShowCallSite | undefined {
+    if (type.kind === "dyn") {
+      if (type.traitName !== "Show") return undefined;
+      const traitDecl = this.traits.get("Show");
+      if (traitDecl === undefined) return undefined;
+      return { kind: "dyn", methodIndex: traitDecl.methods.findIndex((m) => m.name === "show") };
+    }
+    const tName = typeName(type);
+    let sig = this.methods.get(tName)?.get("show");
+    if (
+      sig === undefined &&
+      (type.kind === "struct" ||
+        type.kind === "enum" ||
+        type.kind === "array" ||
+        type.kind === "map" ||
+        type.kind === "set" ||
+        type.kind === "bytes")
+    ) {
+      if (type.kind === "struct" || type.kind === "enum") {
+        sig = this.instantiateGenericTraitMethod(type, "show", span, "Show");
+      }
+      // No user impl anywhere: the compiler-provided default printer is the
+      // impl, synthesized on demand (reachability — see ensureShowDefault).
+      if (sig === undefined) {
+        sig = this.ensureShowDefault(type, span);
+      }
+    }
+    if (sig === undefined || sig.traitName !== "Show") return undefined;
+    return { kind: "fn", name: sig.name };
+  }
+
+  /**
+   * Whether `type` can carry a compiler-provided Show printer: every field
+   * (or payload, or element) printable, recursing through composites. The
+   * `visiting` set breaks self-referential shapes (`struct Node { next:
+   * Option[Node] }`): a type already being decided counts as printable, and
+   * the printer synthesized for it resolves its nested needs by name —
+   * runtime cycles are the call-depth trap's business, not the checker's.
+   * A type with no impl and an unprintable member (`weak`, `V128`, `unit`,
+   * a function value, a foreign trait object) has no default: the print
+   * gates refuse it and name Show.
+   */
+  private canShow(type: RhoType, visiting: Set<string>): boolean {
+    if (type.kind === "prim") return type.name !== "unit" && type.name !== "v128";
+    if (type.kind === "dyn") return type.traitName === "Show";
+    if (type.kind === "weak" || type.kind === "fn" || type.kind === "error") return false;
+    if (type.kind === "bytes") return true; // the hex printer needs no condition
+    if (type.kind === "array") return this.canShow(type.elem, visiting);
+    if (type.kind === "map") return this.canShow(type.key, visiting) && this.canShow(type.val, visiting);
+    if (type.kind === "set") return this.canShow(type.elem, visiting);
+    const impl = this.methods.get(typeName(type))?.get("show");
+    if (impl !== undefined && impl.traitName === "Show") return true;
+    const base = type.def.genericBase;
+    if (base !== undefined && this.genericTraitImpls.get(base)?.has("Show")) return true;
+    const tName = typeName(type);
+    if (visiting.has(tName)) return true; // break the recursion; bodies resolve by name
+    visiting.add(tName);
+    let ok: boolean;
+    if (type.kind === "struct") {
+      if (type.def.fixArray !== undefined) {
+        ok = false; // a fixed array's printer is not a named shape; not wired
+      } else {
+        ok = type.def.fields.every((f) => this.canShow(f.type, visiting));
+      }
+    } else {
+      ok = type.def.variants.every((v) => v.payloads.every((p) => this.canShow(p, visiting)));
+    }
+    visiting.delete(tName);
+    return ok;
+  }
+
+  /**
+   * The compiler-provided Show impl for `type`, synthesized on demand: the
+   * printer exists only once the program needs it (a print/interpolation
+   * site, a `T: Show` bound, a `dyn Show` cast, a `.show()` call), so a
+   * module that never prints a type pays nothing for it (the size law). The
+   * synthesized `T__show` registers exactly where a user impl registers —
+   * the method table, the trait-impl registry (so `T: Show` bounds and
+   * `dyn Show` casts see it), the function order (the lowerer lowers it
+   * like any user fn) — and its body is ordinary checked rho, so a user
+   * impl declared before the site simply wins (the registration is
+   * idempotent and the user impl gets there first). A generic type's
+   * printer is synthesized per concrete instantiation, its body written in
+   * the instantiation's own types — the monomorphization pass's shape.
+   *
+   * Returns undefined (no default) for every non-named shape, for shapes
+   * with an unprintable member, and past the runaway name guard.
+   */
+  private ensureShowDefault(type: RhoType, span: Span): FnSignature | undefined {
+    if (
+      type.kind !== "struct" &&
+      type.kind !== "enum" &&
+      type.kind !== "array" &&
+      type.kind !== "map" &&
+      type.kind !== "set" &&
+      type.kind !== "bytes"
+    ) {
+      return undefined;
+    }
+    const tName = typeName(type);
+    const mangled = `${tName}__show`;
+    const existing = this.functions.get(mangled);
+    if (existing !== undefined) return existing;
+    if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) return undefined;
+    if (!this.canShow(type, new Set())) return undefined;
+
+    const decl = this.buildShowDecl(type);
+    if (decl === undefined) return undefined;
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: decl.nameSpan,
+      params: [{ name: "self", type, nameSpan: decl.nameSpan }],
+      returnType: this.ctx.string,
+      declSpan: decl.span,
+    };
+    sig.traitName = "Show";
+    // Register everywhere a user impl registers, BEFORE the body is queued:
+    // the body's own pieces may need this very printer back (recursion).
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, decl);
+    this.fnOrder.push(mangled);
+    const typeMethods = this.methods.get(tName) ?? new Map<string, FnSignature>();
+    typeMethods.set("show", sig);
+    this.methods.set(tName, typeMethods);
+    const byType = this.traitImpls.get("Show") ?? new Map<string, Span>();
+    if (!byType.has(tName)) byType.set(tName, span);
+    this.traitImpls.set("Show", byType);
+    this.showDefaults.add(tName);
+    this.pendingInstances.push({
+      mangled,
+      decl,
+      bindings: new Map<string, RhoType>(),
+      selfType: undefined,
+      paramBounds: undefined,
+      depth: this.instanceDepth + 1,
+    });
+    return sig;
+  }
+
+  /** The `self: T` parameter expression of a synthesized printer. */
+  private showSelfParam(type: RhoType): Param {
+    return {
+      name: "self",
+      nameSpan: showZeroSpan(),
+      type: this.typeExprFor(type),
+      isSelf: true,
+      span: showZeroSpan(),
+    };
+  }
+
+  /**
+   * The writable type expression that resolves to `type`. Only the shapes a
+   * printer's parameter may carry appear here (primitives, named types,
+   * their builtin containers, tuples, `dyn Show`); anything else never
+   * reaches a synthesized signature.
+   */
+  private typeExprFor(type: RhoType): TypeExpr {
+    const z = showZeroSpan();
+    switch (type.kind) {
+      case "prim":
+        return { kind: "NamedType", name: type.name === "v128" ? "V128" : type.name, typeArgs: [], span: z };
+      case "bytes":
+        return { kind: "NamedType", name: "Bytes", typeArgs: [], span: z };
+      case "struct": {
+        // A tuple has no writable name: its parameter spells the tuple type
+        // itself, element expressions in field order.
+        if (type.def.isTuple) {
+          return { kind: "TupleTypeExpr", elems: type.def.fields.map((f) => this.typeExprFor(f.type)), span: z };
+        }
+        return { kind: "NamedType", name: type.def.name, typeArgs: [], span: z };
+      }
+      case "enum": {
+        const base = type.def.genericBase;
+        if (base !== undefined) {
+          return {
+            kind: "NamedType",
+            name: base,
+            typeArgs: (type.def.typeArgs ?? []).map((a) => this.typeExprFor(a)),
+            span: z,
+          };
+        }
+        return { kind: "NamedType", name: type.def.name, typeArgs: [], span: z };
+      }
+      case "array":
+        return { kind: "NamedType", name: "Array", typeArgs: [this.typeExprFor(type.elem)], span: z };
+      case "map":
+        return {
+          kind: "NamedType",
+          name: "Map",
+          typeArgs: [this.typeExprFor(type.key), this.typeExprFor(type.val)],
+          span: z,
+        };
+      case "set":
+        return { kind: "NamedType", name: "Set", typeArgs: [this.typeExprFor(type.elem)], span: z };
+      case "weak":
+        return { kind: "NamedType", name: "weak", typeArgs: [this.typeExprFor(type.inner)], span: z };
+      case "dyn":
+        return { kind: "DynTypeExpr", name: type.traitName, span: z };
+      default:
+        return { kind: "ErrorType", span: z };
+    }
+  }
+
+  /**
+   * The name of the shared string-quoting helper, registering it on first
+   * use: `show$quote` takes a string and returns its QUOTED rendering — the
+   * lexer's escapes — so a string nested inside a printed composite is
+   * unambiguous against the string printed directly (the raw-direct vs
+   * quoted-nested law). The name is unspellable in rho source (`$` is not
+   * an identifier character), so the helper is reachable only from
+   * synthesized bodies and stays compiler-internal.
+   */
+  private ensureQuoteFnName(): string {
+    const existing = this.functions.get(SHOW_QUOTE_FN);
+    if (existing !== undefined) return SHOW_QUOTE_FN;
+    const decl = buildQuoteFnDecl();
+    const sig: FnSignature = {
+      name: SHOW_QUOTE_FN,
+      nameSpan: decl.nameSpan,
+      params: [{ name: "s", type: this.ctx.string, nameSpan: decl.nameSpan }],
+      returnType: this.ctx.string,
+      declSpan: decl.span,
+    };
+    this.functions.set(SHOW_QUOTE_FN, sig);
+    this.fnDecls.set(SHOW_QUOTE_FN, decl);
+    this.fnOrder.push(SHOW_QUOTE_FN);
+    this.pendingInstances.push({
+      mangled: SHOW_QUOTE_FN,
+      decl,
+      bindings: new Map<string, RhoType>(),
+      selfType: undefined,
+      paramBounds: undefined,
+      depth: this.instanceDepth + 1,
+    });
+    return SHOW_QUOTE_FN;
+  }
+
+  /**
+   * The rendering of one member piece inside a synthesized printer: a
+   * string rides the quoting helper (the nested law), a scalar rides the
+   * interpolation's own fast path (raw), a `dyn Show` field rides the gate's
+   * recorded vtable dispatch (raw piece, resolved later), and every other
+   * composite renders through its `show` — resolved by the ordinary
+   * method-call path once the body is checked (which materializes the
+   * nested printer on demand).
+   */
+  private showRenderPiece(expr: Expr, type: RhoType): Expr {
+    if (type.kind === "prim" && type.name === "string") {
+      return { kind: "CallExpr", callee: { kind: "IdentExpr", name: this.ensureQuoteFnName(), span: showZeroSpan() }, args: [expr], span: showZeroSpan() };
+    }
+    if (type.kind === "prim") return expr;
+    if (type.kind === "dyn") return expr;
+    return {
+      kind: "CallExpr",
+      callee: { kind: "FieldExpr", object: expr, field: "show", fieldSpan: showZeroSpan(), span: showZeroSpan() },
+      args: [],
+      span: showZeroSpan(),
+    };
+  }
+
+  /** The synthesized printer declaration for one struct or enum type. */
+  private buildShowDecl(type: RhoType): FnDecl | undefined {
+    switch (type.kind) {
+      case "enum":
+        return this.buildEnumShowDecl(type);
+      case "struct":
+        return this.buildStructShowDecl(type);
+      case "array":
+        return this.buildArrayShowDecl(type);
+      case "map":
+        return this.buildMapShowDecl(type);
+      case "set":
+        return this.buildSetShowDecl(type);
+      case "bytes":
+        return this.buildBytesShowDecl(type);
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * An Array printer: `[1, 2, 3]` — elements in array order, `", "` between,
+   * each rendered by the member piece rules (strings quoted, composites
+   * through their own printers). The loop rides the ordinary `for i, v in`
+   * lowering; the empty array's zero iterations leave `[]`.
+   */
+  private buildArrayShowDecl(type: ArrayType): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const loop = this.showSeparatorLoop(self, "i", "v", () =>
+      this.showRenderPiece({ kind: "IdentExpr", name: "v", span: showZeroSpan() }, type.elem),
+    );
+    return showPrinterWithBody(`${typeName(type)}__show`, this.showSelfParam(type), [
+      showLetMut("out", "["),
+      loop,
+      showAppend("out", "]"),
+    ]);
+  }
+
+  /**
+   * A Map printer: `{"rho": 4, "b": 2}` — one `k: v` pair per entry, `","`
+   * between, in LOOP ORDER: the hash-table slot order the `for kv in map`
+   * lowering materializes (the same snapshot order `keys()` has). Stated,
+   * not sorted — the print of a map reflects the table's history, and the
+   * law is the documentation, not a reordering.
+   */
+  private buildMapShowDecl(type: MapType): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const kv: Expr = { kind: "IdentExpr", name: "kv", span: showZeroSpan() };
+    const keyPiece = this.showRenderPiece(
+      { kind: "FieldExpr", object: kv, field: "0", fieldSpan: showZeroSpan(), span: showZeroSpan() },
+      type.key,
+    );
+    const valPiece = this.showRenderPiece(
+      { kind: "FieldExpr", object: kv, field: "1", fieldSpan: showZeroSpan(), span: showZeroSpan() },
+      type.val,
+    );
+    const loop: Stmt = {
+      kind: "ForStmt",
+      name: "kv",
+      nameSpan: showZeroSpan(),
+      indexName: "i",
+      indexNameSpan: showZeroSpan(),
+      iterable: { kind: "expr", expr: self },
+      body: {
+        kind: "BlockExpr",
+        stmts: [
+          this.showSeparatorGuard(),
+          showAppend("out", showPieceInterp(keyPiece)),
+          showAppend("out", ": "),
+          showAppend("out", showPieceInterp(valPiece)),
+        ],
+        span: showZeroSpan(),
+      },
+      span: showZeroSpan(),
+    };
+    return showPrinterWithBody(`${typeName(type)}__show`, this.showSelfParam(type), [
+      showLetMut("out", "{"),
+      loop,
+      showAppend("out", "}"),
+    ]);
+  }
+
+  /**
+   * A Set printer: `{1, 2, 3}` — elements in loop order (the snapshot the
+   * `for v in set` lowering materializes at loop entry), `", "` between.
+   * An empty set prints `{}` — the same braces a map literal spells, and
+   * faithful to the set literal's own shape.
+   */
+  private buildSetShowDecl(type: SetType): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const loop = this.showSeparatorLoop(self, "i", "v", () =>
+      this.showRenderPiece({ kind: "IdentExpr", name: "v", span: showZeroSpan() }, type.elem),
+    );
+    return showPrinterWithBody(`${typeName(type)}__show`, this.showSelfParam(type), [
+      showLetMut("out", "{"),
+      loop,
+      showAppend("out", "}"),
+    ]);
+  }
+
+  /**
+   * The Bytes printer: `0x` plus lowercase hex, two digits per byte. A
+   * buffer is its bytes — there is no payload shape to disguise, so the
+   * rendering is the hex itself, self-identifying by the prefix (an empty
+   * buffer prints `0x`).
+   */
+  private buildBytesShowDecl(type: RhoType): FnDecl {
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    const loop: Stmt = {
+      kind: "ForStmt",
+      name: "b",
+      nameSpan: showZeroSpan(),
+      iterable: { kind: "expr", expr: self },
+      body: {
+        kind: "BlockExpr",
+        stmts: [
+          { kind: "LetStmt", isMut: false, name: "c", nameSpan: showZeroSpan(), init: showByteAsI32({ kind: "IdentExpr", name: "b", span: showZeroSpan() }), span: showZeroSpan() },
+          showAppend("out", hexDigitExpr({ kind: "IdentExpr", name: "c", span: showZeroSpan() }, 4)),
+          showAppend("out", hexDigitExpr({ kind: "IdentExpr", name: "c", span: showZeroSpan() }, 0)),
+        ],
+        span: showZeroSpan(),
+      },
+      span: showZeroSpan(),
+    };
+    return showPrinterWithBody("Bytes__show", this.showSelfParam(type), [
+      showLetMut("out", "0x"),
+      loop,
+    ]);
+  }
+
+  /**
+   * Shared loop of the array/set printers: `for i, v in self { if i > 0 {
+   * out += ", "; } out += PIECE; }` — the index drives the separator.
+   */
+  private showSeparatorLoop(
+    self: Expr,
+    index: string,
+    value: string,
+    piece: () => Expr,
+  ): Stmt {
+    return {
+      kind: "ForStmt",
+      name: value,
+      nameSpan: showZeroSpan(),
+      indexName: index,
+      indexNameSpan: showZeroSpan(),
+      iterable: { kind: "expr", expr: self },
+      body: {
+        kind: "BlockExpr",
+        stmts: [
+          this.showSeparatorGuard(),
+          showAppend("out", showPieceInterp(piece())),
+        ],
+        span: showZeroSpan(),
+      },
+      span: showZeroSpan(),
+    };
+  }
+
+  /** The `if i > 0 { out += ", "; }` statement the container loops share. */
+  private showSeparatorGuard(): Stmt {
+    const z = showZeroSpan();
+    const i: Expr = { kind: "IdentExpr", name: "i", span: z };
+    return {
+      kind: "ExprStmt",
+      expr: {
+        kind: "IfExpr",
+        cond: { kind: "BinaryExpr", op: ">", left: i, right: { kind: "IntLitExpr", raw: "0", value: 0n, span: z }, span: z },
+        thenBranch: {
+          kind: "BlockExpr",
+          stmts: [showAppend("out", ", ")],
+          span: z,
+        },
+        span: z,
+      },
+      hasSemi: false,
+      span: z,
+    };
+  }
+
+  /**
+   * A struct (or tuple) printer, in source shape: `P { x: 1, y: 2 }` —
+   * declaration field order, `", "` between members, `": "` after each
+   * field name; tuples spell `("wasm", 3)`; an empty struct spells `P {}`.
+   */
+  private buildStructShowDecl(type: StructType): FnDecl {
+    const fields = type.def.fields;
+    const self: Expr = { kind: "IdentExpr", name: "self", span: showZeroSpan() };
+    let tail: Expr;
+    if (fields.length === 0) {
+      tail = { kind: "StringLitExpr", value: `${type.def.isTuple ? "()" : `${type.def.name} {}`}`, span: showZeroSpan() };
+    } else {
+      const parts: InterpPart[] = [];
+      parts.push({ kind: "text", value: type.def.isTuple ? "(" : `${type.def.name} { ` });
+      fields.forEach((field, i) => {
+        if (i > 0) parts.push({ kind: "text", value: ", " });
+        if (!type.def.isTuple) parts.push({ kind: "text", value: `${field.name}: ` });
+        parts.push({ kind: "expr", expr: this.showRenderPiece({ kind: "FieldExpr", object: self, field: field.name, fieldSpan: showZeroSpan(), span: showZeroSpan() }, field.type) });
+      });
+      parts.push({ kind: "text", value: type.def.isTuple ? ")" : " }" });
+      tail = { kind: "InterpStringExpr", parts, span: showZeroSpan() };
+    }
+    return showPrinterFn(`${type.def.name}__show`, this.showSelfParam(type), tail);
+  }
+
+  /**
+   * An enum printer, in source shape: each variant spells its constructor —
+   * payloadless variants bare (`Tip`), payload ones parenthesized
+   * (`Fork(Tip, 20, Tip)`) — dispatched by a match over `self`.
+   */
+  private buildEnumShowDecl(type: EnumType): FnDecl {
+    const def = type.def;
+    const base = def.genericBase ?? def.name;
+    const arms: MatchArm[] = def.variants.map((variant) => {
+      const pattern: Pattern = {
+        kind: "VariantPat",
+        enumName: base,
+        variantName: variant.name,
+        fields: variant.payloads.map((_p, pi) => ({ kind: "IdentPat", name: `a${pi}`, span: showZeroSpan() }) as Pattern),
+        hasParens: variant.payloads.length > 0,
+        span: showZeroSpan(),
+      };
+      let body: Expr;
+      if (variant.payloads.length === 0) {
+        body = { kind: "StringLitExpr", value: variant.name, span: showZeroSpan() };
+      } else {
+        const parts: InterpPart[] = [{ kind: "text", value: `${variant.name}(` }];
+        variant.payloads.forEach((p, pi) => {
+          if (pi > 0) parts.push({ kind: "text", value: ", " });
+          parts.push({ kind: "expr", expr: this.showRenderPiece({ kind: "IdentExpr", name: `a${pi}`, span: showZeroSpan() }, p) });
+        });
+        parts.push({ kind: "text", value: ")" });
+        body = { kind: "InterpStringExpr", parts, span: showZeroSpan() };
+      }
+      return { pattern, body, span: showZeroSpan() };
+    });
+    const tail: Expr = {
+      kind: "MatchExpr",
+      scrutinee: { kind: "IdentExpr", name: "self", span: showZeroSpan() },
+      arms,
+      span: showZeroSpan(),
+    };
+    return showPrinterFn(`${def.name}__show`, this.showSelfParam(type), tail);
   }
 
   /**
@@ -7032,8 +7955,11 @@ class Checker {
     // `o.map(f)`, ... — the same vocabulary the two-arm match spelled, at the
     // call sites where a match was the only word. The receiver's def is the
     // interned Option[T] / Result[T, E]; the methods are resolved HERE (the
-    // collection methods' path), so user impls cannot shadow them.
-    if (recvType.kind === "enum") {
+    // collection methods' path), so user impls cannot shadow them. `show` is
+    // not part of that surface — the one name that falls through to the
+    // impl path, because printing an Option/Result goes through its Show
+    // impl (a user impl, or the compiler-provided printer).
+    if (recvType.kind === "enum" && methodName !== "show") {
       const base = recvType.def.genericBase;
       const tArgs = recvType.def.typeArgs;
       if (base === "Option" && tArgs?.length === 1) {
@@ -7057,6 +7983,23 @@ class Checker {
       sig = this.instantiateGenericMethod(recvType, methodName, callee.fieldSpan);
       if (sig === undefined) {
         sig = this.instantiateGenericTraitMethod(recvType, methodName, callee.fieldSpan);
+      }
+    }
+    if (sig === undefined) {
+      // `v.show()` on a type with no user impl materializes the
+      // compiler-provided printer on demand (the reachability set a print
+      // site belongs to). Only struct/enum shapes carry one; every other
+      // receiver stays on the no-method diagnostic below.
+      if (
+        methodName === "show" &&
+        (recvType.kind === "struct" ||
+          recvType.kind === "enum" ||
+          recvType.kind === "array" ||
+          recvType.kind === "map" ||
+          recvType.kind === "set" ||
+          recvType.kind === "bytes")
+      ) {
+        sig = this.ensureShowDefault(recvType, callee.fieldSpan);
       }
     }
     if (sig === undefined) {
@@ -7945,11 +8888,28 @@ class Checker {
           if (argType.kind === "error") {
             argType = undefined;
           } else if (!isFormattable(argType)) {
-            this.error(
-              `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
-              expr.args[0]!.span,
-              "E0205",
-            );
+            // Not a scalar: the value renders through the Show trait when
+            // the type carries it (a user impl, or a default printer a site
+            // materializes); the refusal names Show for every type that
+            // could implement it, and keeps today's wording where
+            // implementing it is not a thing (`unit`, `V128`, `weak`,
+            // function values, a foreign trait object) so the pins stay put.
+            const show = this.resolveShow(argType, expr.args[0]!.span);
+            if (show !== undefined) {
+              this.showCalls.set(expr.args[0]!, show);
+            } else if (this.showableTypeName(argType) !== undefined) {
+              this.error(
+                `cannot write a value of type '${typeName(argType)}' with '${name}'; implement 'Show' (fn show(self) -> string) to print it`,
+                expr.args[0]!.span,
+                "E0205",
+              );
+            } else {
+              this.error(
+                `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
+                expr.args[0]!.span,
+                "E0205",
+              );
+            }
           }
         }
         const info: BuiltinCallInfo = { kind: "print", isMethod: false };
@@ -11468,6 +12428,8 @@ export function checkModule(
     dynUpcasts: checker.dynUpcasts,
     dynMethodCalls: checker.dynMethodCalls,
     operatorCalls: checker.operatorCalls,
+    showCalls: checker.showCalls,
+    showDefaults: checker.showDefaults,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
     flow: checker.flow,

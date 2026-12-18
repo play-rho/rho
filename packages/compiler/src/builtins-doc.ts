@@ -1163,3 +1163,36 @@ export function builtinConstructorsOf(name: string): ResolvedBuiltinConstructor[
 export function hasConstructorSugar(name: string): boolean {
   return RHO_BUILTIN_CONSTRUCTORS.some((spec) => spec.type === name);
 }
+
+/**
+ * The predefined traits: the `trait` declarations the checker provides
+ * without a user declaration — the operator contracts (`Add`, `Eq`, `Cmp`,
+ * ...) and `Show`, the one printing contract `println` and `${...}`
+ * dispatch through. Each entry carries the trait's methods exactly as the
+ * checker declares them, so `rho doc --builtins` and the editors render the
+ * impl surface from the same table (the checker's own declaration list is
+ * the truth this table mirrors; the lsp suite pins both directions).
+ */
+export interface BuiltinTraitInfo {
+  name: string;
+  detail: string;
+  documentation: string;
+  /** The impl surface: `fn name(params) -> ret` per trait method. */
+  methods: { name: string; signature: string; documentation: string }[];
+}
+
+export const RHO_BUILTIN_TRAITS: readonly BuiltinTraitInfo[] = [
+  {
+    name: "Show",
+    detail: "trait Show { fn show(self) -> string; }",
+    documentation:
+      "The one printing contract: `println`/`print`/`eprint`/`eprintln` and the `${...}` interpolation render any non-scalar value through it. Implement it to control how a type prints; types without an impl print through the compiler-provided default printer, synthesized when the program first needs it — a struct or enum in source shape (`P { x: 1, y: 2 }`, `Fork(Tip, 20, Tip)`), tuples (`(3, \"wasm\")`), containers (`[1, 2, 3]`, `{\"rho\": 4}` in loop order), `Bytes` as `0x`-prefixed hex, and `Option`/`Result` as `Some(..)`/`Ok(..)`/`Err(..)`. Two rendering laws: a string printed directly is raw, while a string nested inside a composite prints quoted with the lexer's escapes (`[\"a\", \"b\"]` is unambiguous); a `Map` or `Set` prints in its loop order. A user impl always replaces the default.",
+    methods: [
+      {
+        name: "show",
+        signature: "fn show(self) -> string",
+        documentation: "The type's text rendering; `println(v)` and `\${v}` hand the string straight to the output.",
+      },
+    ],
+  },
+];

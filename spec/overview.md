@@ -1169,16 +1169,42 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
 ### Printing
 
-- `print`, `println`, `eprint` and `eprintln` take one primitive value (the same set
-  interpolation takes) and write it over WASI `fd_write`: stdout for the first two,
-  stderr for the last two, `println`/`eprintln` appending a newline. Integers, `byte`
-  and `char` values write through dedicated helpers that stage the digits in a small
-  scratch area and issue one `fd_write` per call, newline included — no intermediate
-  heap string; floats, booleans and strings go through their string form.
+- `print`, `println`, `eprint` and `eprintln` take one value — every primitive but
+  `unit` and `V128`, plus every type carrying `Show` — and write it over WASI
+  `fd_write`: stdout for the first two, stderr for the last two,
+  `println`/`eprintln` appending a newline. Integers, `byte` and `char` values write
+  through dedicated helpers that stage the digits in a small scratch area and issue
+  one `fd_write` per call, newline included — no intermediate heap string; floats,
+  booleans and strings go through their string form.
 - Floats print their shortest round-trip decimal, never an exponent: `1.0` prints as
   `1`, `3.5` as `3.5`, `1e21` spells out all 22 digits, and `-0.0` prints as `-0`.
   `f32` values keep `f32` precision. Booleans print `true`/`false`, chars print as
   themselves, bytes print as decimal 0..255.
+- Everything else prints — and interpolates — through the **Show trait**, the
+  language's one printing contract: `trait Show { fn show(self) -> string; }`,
+  provided by the compiler like the operator traits, so an `impl Show for P` needs
+  no trait declaration of its own, and a user impl always replaces the default. The
+  defaults render in source shape: a struct as `P { x: 1, y: 2 }` (declaration field
+  order), a tuple as `(3, "wasm")`, an enum variant as `Fork(Tip, 20, Tip)`
+  (payloadless variants bare), `Some(3)`/`None` and `Ok(1)`/`Err(e)`, arrays as
+  `[1, 2, 3]`, and `Bytes` as `0x`-prefixed lowercase hex (`0x` for the empty
+  buffer).
+- Two rendering laws keep a printed composite unambiguous. A string printed
+  **directly** (`println(s)`, `"${s}"`) prints raw — the law above, unchanged —
+  while a string **nested** inside a struct, tuple or container prints quoted with
+  the lexer's escapes (`["a", "b"]`, control bytes as `\xNN`), so the two spellings
+  cannot collide; and a `Map`/`Set` prints in its **loop order** — the hash-table
+  snapshot order `keys()` iterates — stated rather than sorted.
+- A default printer is the compiler's work on demand: it is synthesized the first
+  time the program needs it (a print or interpolation site, a `T: Show` bound, a
+  `dyn Show` cast, a `.show()` call), one function per printed type, and a type
+  never needed costs nothing — a module that prints no user-typed value grows by
+  nothing. A type whose members cannot render at all (`weak`, `V128`, `unit`, a
+  function value, a foreign trait object) has no default: the site is refused with
+  a diagnostic naming `Show` (`fn show(self) -> string`). A runtime cycle prints
+  until the call-depth trap — the leak check remains the cycle detector. `dyn Show`
+  falls out of the object-safety rule (the signature names `Self` only in the
+  receiver), and the trait joins `rho doc --builtins` and the editor surfaces.
 - The `rho run` command wires `fd_write` up on both the Node.js and the `--wasmtime`
   paths, and the playground shows printed output above the return value.
 

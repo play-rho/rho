@@ -62,6 +62,9 @@
 //   eqF64:          "label: want 2.5, got 2.75"
 //   eqStr:          "label: want \"ab\", got \"cd\""   (the strings quoted)
 //   eqBytes:        "label: want 2 bytes, got 3 bytes" (lengths, not bytes)
+//   eqShow:         "label: want P { x: 1 }, got P { x: 2 }" — both sides in
+//                   their Show rendering (a struct's source shape, a nested
+//                   string quoted); equality is of the renders themselves.
 //   approxF64:      "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
 //                   count always appears when both values are non-NaN (it is
 //                   computable then), never otherwise.
@@ -175,6 +178,18 @@ pub fn eqStr(s: Suite, label: string, want: string, got: string) -> Suite {
 /// driver that prints the payload itself.
 pub fn eqBytes(s: Suite, label: string, want: Bytes, got: Bytes) -> Suite {
   decide(s, bytesEq(want, got), "${label}: want ${want.len()} bytes, got ${got.len()} bytes")
+}
+
+/// `got` renders exactly like `want` through the Show trait. Both operands
+/// ride the failure line in their Show rendering — a struct in source shape
+/// (`P { x: 1, y: 2 }`), a container literal (`[1, 2]`), a nested string
+/// quoted — so a failing composite check reads like the values it compares.
+/// The equality is of the renders themselves (two distinct values that print
+/// identically count as equal here), which is the honest generic law: rho's
+/// `==` reaches scalars, strings and Bytes, not arbitrary composites, while
+/// the rendering is total over every Show-carrying type.
+pub fn eqShow[T: Show](s: Suite, label: string, want: T, got: T) -> Suite {
+  decide(s, want.show() == got.show(), "${label}: want ${want}, got ${got}")
 }
 
 // Element-wise byte equality (a two-finger walk; equal lengths or not).

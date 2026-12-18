@@ -1,0 +1,48 @@
+// title: Show: printing user types
+// expect: 2
+// expect-print: Tree { label: "root", kids: [Tree { label: "in", kids: [] }, Tree { label: "out", kids: [Tree { label: "end", kids: [] }] }] }
+// expect-print: root
+// expect-print: ["in", "out"]
+// expect-print: 36.5F
+// expect-print: -40F
+
+// `Show` is the language's one printing contract: `trait Show { fn show(self)
+// -> string; }`, declared by the compiler like the operator traits, so an
+// `impl Show for T` needs no trait declaration of its own. `println`, the
+// other print builtins and `${...}` interpolation render any value carrying
+// Show through it — a user impl when the program writes one, otherwise the
+// compiler-provided default printer, synthesized the first time a site needs
+// it. Two rendering laws keep a composite unambiguous: a string printed
+// directly stays raw, while a string nested inside a composite prints quoted
+// with the lexer's escapes; a Map or Set prints in its loop order.
+struct Tree {
+  label: string,
+  kids: Array[Tree],
+}
+
+// A user impl replaces the default: every print and interpolation site for
+// Temp now calls this fn. `self` is the value being rendered.
+struct Temp {
+  c: f64,
+}
+
+impl Show for Temp {
+  fn show(self) -> string {
+    return "${self.c * 9.0 / 5.0 + 32.0}F";
+  }
+}
+
+fn leaf(label: string) -> Tree {
+  return Tree { label: label, kids: [] };
+}
+
+fn main() -> i32 {
+  let tree = Tree { label: "root", kids: [leaf("in"), Tree { label: "out", kids: [leaf("end")] }] };
+  println(tree);
+  println(tree.label);
+  println(["in", "out"]);
+  println(Temp { c: 2.5 });
+  let cold = Temp { c: -40.0 } as dyn Show;
+  println(cold);
+  return tree.kids.len();
+}

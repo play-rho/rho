@@ -451,40 +451,40 @@ describe("trait bounds: trait impls for generic types", () => {
   it("rejects a generic trait impl missing a trait method or with a wrong return type", () => {
     expectError(
       `
-      trait Show { fn show(self) -> string; }
+      trait Render { fn render(self) -> string; }
       struct Box[T] { v: T }
-      impl Show for Box[T] {}
+      impl Render for Box[T] {}
       fn main() -> i32 { return 0; }
       `,
-      "missing method 'show'",
+      "missing method 'render'",
     );
     // The return type is agreed when the method materializes at its first call.
     expectError(
       `
-      trait Show { fn show(self) -> string; }
+      trait Render { fn render(self) -> string; }
       struct Box[T] { v: T }
-      impl Show for Box[T] {
-        fn show(self) -> i32 { return 1; }
+      impl Render for Box[T] {
+        fn render(self) -> i32 { return 1; }
       }
       fn main() -> i32 {
         let b: Box[i32] = Box { v: 1 };
-        return b.show();
+        return b.render();
       }
       `,
-      "returns 'i32', but trait 'Show' expects 'string'",
+      "returns 'i32', but trait 'Render' expects 'string'",
     );
   });
 
   it("rejects the same method declared by two impl blocks of one generic type", () => {
     expectError(
       `
-      trait Show { fn show(self) -> string; }
+      trait Render { fn render(self) -> string; }
       struct Box[T] { v: T }
       impl Box[T] {
         fn size(self) -> i32 { return 1; }
       }
-      impl Show for Box[T] {
-        fn show(self) -> string { return "b"; }
+      impl Render for Box[T] {
+        fn render(self) -> string { return "b"; }
         fn size(self) -> i32 { return 2; }
       }
       fn main() -> i32 { return 0; }
