@@ -1391,10 +1391,17 @@ export function generateGlue(
   // WASI shims, exactly the declared subset. proc_exit is matched here only
   // so the else branch never demands it from options.imports — the shim
   // itself is installed after the loop (its throw is the run's end). The
-  // fd_write/fd_read bodies
-  // mirror the compiler's own host shims (iovec walk, streaming decode across
-  // iovecs, short-read remainder), so a program behaves identically under
-  // both hosts. The view caches re-wrap on a changed buffer identity OR byte
+  // fd_write/fd_read bodies mirror the compiler's own host shims under the
+  // full span law: the iovec table, the result pointer and every span are
+  // checked inside linear memory before anything moves, a lie anywhere
+  // answers the same EBADF 8 a bad descriptor gets (never a host-side
+  // RangeError escaping into the module call), and the count cell is
+  // written only on success. fd_read's pre-pass walks every span before
+  // the first pull, and its fill loop re-checks each span, because a
+  // self-overlapping table's earlier fill can overwrite a later entry.
+  // On top of the law: the streaming decode across iovecs and the
+  // short-read remainder, so a program behaves identically under both
+  // hosts. The view caches re-wrap on a changed buffer identity OR byte
   // length: a grow detaches the old ArrayBuffer, and the detach is what the
   // byte-length check catches even if an identity check alone ran first.
   const wasiFields = new Set(importPairs.filter(([m]) => m === "wasi_snapshot_preview1").map(([, f]) => f));
@@ -1403,19 +1410,30 @@ export function generateGlue(
     emit("      const io = () => {");
     emit("        const b = MEM.buffer;");
     emit("        if (b !== ioBuf || b.byteLength !== ioLen) { ioBuf = b; ioLen = b.byteLength; ioView = new DataView(b); ioBytes = new Uint8Array(b); }");
-    emit("        return { view: ioView, bytes: ioBytes };");
+    emit("        return { view: ioView, bytes: ioBytes, size: ioLen };");
     emit("      };");
   }
   if (wasiFields.has("fd_write")) {
     emit("      const dec = new TextDecoder();");
     emit("      imports.wasi_snapshot_preview1.fd_write = (fd, iovs, iovsLen, nwritten) => {");
     emit("        if (fd !== 1 && fd !== 2) return 8;");
-    emit("        const { view, bytes } = io();");
+    emit("        const { view, bytes, size } = io();");
+    emit("        // The iovec arguments are the module's own numbers, so every read this");
+    emit("        // loop is about to make is checked first: the iovec table and the");
+    emit("        // result pointer must sit inside linear memory, and each iovec's span");
+    emit("        // must too. A module that lies about any of them gets the same EBADF");
+    emit("        // refusal a bad descriptor gets — never a host-side RangeError");
+    emit("        // escaping into the module call, and never a decode driven past the");
+    emit("        // memory's end by a claimed length. The count cell is written only");
+    emit("        // on success.");
+    emit("        if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return 8;");
+    emit("        if (nwritten < 0 || nwritten + 4 > size) return 8;");
     emit("        let total = 0;");
     emit("        let text = \"\";");
     emit("        for (let i = 0; i < iovsLen; i++) {");
     emit("          const ptr = view.getUint32(iovs + i * 8, true);");
     emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
+    emit("          if (ptr + len > size) return 8;");
     emit("          text += dec.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });");
     emit("          total += len;");
     emit("        }");
@@ -1444,12 +1462,32 @@ export function generateGlue(
     emit("      };");
     emit("      imports.wasi_snapshot_preview1.fd_read = (fd, iovs, iovsLen, nread) => {");
     emit("        if (fd !== 0) return 8;");
-    emit("        const { view, bytes } = io();");
+    emit("        const { view, bytes, size } = io();");
+    emit("        // The same law fd_write applies, enforced before ANY byte moves: the");
+    emit("        // table and the result pointer are checked below, and then a pre-pass");
+    emit("        // walks EVERY span before the first pull. A lie in a later entry must");
+    emit("        // not cost the honest earlier spans their input and their bytes in");
+    emit("        // memory — a refused call leaves the source and the module's memory");
+    emit("        // exactly as it found them, answered with the same EBADF a bad");
+    emit("        // descriptor gets, never a host-side RangeError escaping into the");
+    emit("        // module call.");
+    emit("        if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return 8;");
+    emit("        if (nread < 0 || nread + 4 > size) return 8;");
+    emit("        for (let i = 0; i < iovsLen; i++) {");
+    emit("          const ptr = view.getUint32(iovs + i * 8, true);");
+    emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
+    emit("          if (ptr + len > size) return 8;");
+    emit("        }");
     emit("        let total = 0;");
     emit("        let exhausted = false;");
+    emit("        // The fill loop keeps its own per-span check because an earlier");
+    emit("        // span's fill can overwrite a later entry of a self-overlapping");
+    emit("        // table: the pre-pass validated the original values, and every");
+    emit("        // write must still be bounded by the values it actually uses.");
     emit("        for (let i = 0; i < iovsLen && !exhausted; i++) {");
     emit("          const ptr = view.getUint32(iovs + i * 8, true);");
     emit("          const len = view.getUint32(iovs + i * 8 + 4, true);");
+    emit("          if (ptr + len > size) return 8;");
     emit("          const filled = pull(bytes, ptr, len);");
     emit("          total += filled;");
     emit("          exhausted = filled < len;");

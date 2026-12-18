@@ -80,6 +80,113 @@ async function loadProjectGlue(dir, loadOptions) {
   return glue[`load${rhoTsPrefix("out")}`](readFileSync(join(dir, "out.wasm")), loadOptions);
 }
 
+/** Load arbitrary (hand-built) wasm bytes through a built glue's load entry. */
+async function loadRawGlue(dir, name, bytes, loadOptions) {
+  const glue = await import(pathToFileURL(join(dir, `${name}.js`)));
+  return glue[`load${rhoTsPrefix(name)}`](bytes, loadOptions);
+}
+
+// --- Hand-built hostile modules, the way tools/reliability.test.mjs builds
+// --- them — extended with the `rho_abi` custom section the generated glue's
+// --- module-glue pair law demands (a glue refuses a module whose section
+// --- names another version, or carries none at all; the glue's own walk
+// --- reads only that version, so the payload here is exactly it).
+
+/** LEB128 unsigned, for section sizes and vector lengths. */
+function hostileLebu(n) {
+  const out = [];
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return out;
+}
+
+/** LEB128 signed, for i32.const operands. */
+function hostileLebs(n) {
+  const out = [];
+  for (;;) {
+    const b = n & 0x7f;
+    n >>= 7;
+    const done = (n === 0 && (b & 0x40) === 0) || (n === -1 && (b & 0x40) !== 0);
+    out.push(done ? b : b | 0x80);
+    if (done) break;
+  }
+  return out;
+}
+
+/**
+ * A minimal hand-built module importing the named WASI field and exporting
+ * what the span-law probe glue wraps: `memory` (1 page), `probe` of type
+ * () -> i32 whose body makes the call(s) and RETURNS THE SHIM'S ANSWER (so
+ * a test reads the errno straight off `probe()`), and `peek` of type
+ * (i32) -> i32 returning the i32 cell at any address (so a test reads
+ * memory bytes without a raw instance handle). `data` is a list of
+ * [offset, bytes] active segments. The `rho_abi` custom section carries the
+ * glue's own ABI version — the one thing the glue's load walk reads.
+ */
+function buildHostileWasiModule(field, probeBody, data = []) {
+  const section = (id, contents) => [id, ...hostileLebu(contents.length), ...contents];
+  const vec = (items) => [...hostileLebu(items.length), ...items.flat()];
+  const name = (s) => [...hostileLebu(s.length), ...[...s].map((c) => c.charCodeAt(0))];
+  const types = vec([
+    [0x60, ...hostileLebu(4), 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f], // (i32 x4) -> i32
+    [0x60, 0x00, 0x01, 0x7f], // () -> i32 — probe
+    [0x60, 0x01, 0x7f, 0x01, 0x7f], // (i32) -> i32 — peek
+  ]);
+  const imports = vec([[...name("wasi_snapshot_preview1"), ...name(field), 0x00, 0x00]]);
+  const funcs = vec([[0x01], [0x02]]);
+  const memories = vec([[0x00, 0x01]]); // one memory, min 1 page, no maximum
+  const exports = vec([
+    [...name("memory"), 0x02, 0x00],
+    [...name("probe"), 0x00, 0x01],
+    [...name("peek"), 0x00, 0x02],
+  ]);
+  // peek: local.get 0; i32.load (align 0, offset 0); end.
+  const peekBody = [0x00, 0x20, 0x00, 0x28, 0x00, 0x00, 0x0b];
+  const probeWrap = [0x00, ...probeBody, 0x0b]; // no local groups, the body, end
+  const code = vec([
+    [...hostileLebu(probeWrap.length), ...probeWrap],
+    [...hostileLebu(peekBody.length), ...peekBody],
+  ]);
+  const dataSec = vec(data.map(([offset, payload]) => [
+    0x00, 0x41, ...hostileLebu(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
+  ]));
+  const parts = [
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...section(1, types),
+    ...section(2, imports),
+    ...section(3, funcs),
+    ...section(5, memories),
+    ...section(7, exports),
+    ...section(10, code),
+  ];
+  if (data.length > 0) parts.push(...section(11, dataSec));
+  parts.push(...section(0, [...name("rho_abi"), ...hostileLebs(RHO_ABI_VERSION)]));
+  return new Uint8Array(parts);
+}
+
+/** One iovec {ptr, len} as the 8 bytes the table entry holds. */
+function hostileIovec(ptr, len) {
+  return [ptr & 0xff, (ptr >>> 8) & 0xff, (ptr >>> 16) & 0xff, (ptr >>> 24) & 0xff,
+    len & 0xff, (len >>> 8) & 0xff, (len >>> 16) & 0xff, (len >>> 24) & 0xff];
+}
+
+/** A probe body chunk: WASI(field)(fd, iovs, iovsLen, nwritten/nread). */
+function hostileCall(fd, iovs, iovsLen, nr) {
+  return [0x41, ...hostileLebs(fd), 0x41, ...hostileLebs(iovs), 0x41, ...hostileLebs(iovsLen),
+    0x41, ...hostileLebs(nr), 0x10, 0x00];
+}
+
+/** WASI errno: bad file descriptor — the shims' one refusal value. */
+const HOSTILE_EBADF = 8;
+/** The stack discard, so a probe body can chain two calls and return the last answer. */
+const HOSTILE_DROP = 0x1a;
+/** `i32.const 52; i32.load` — reads the count cell the probes write at 52. */
+const HOSTILE_LOAD_COUNT = [0x41, 52, 0x28, 0x00, 0x00];
+
 describe("web glue: the boundary mappings through load()", () => {
   it("exposes one validated method per export, with the exact JS types", async () => {
     await inScratch(async (dir) => {
@@ -976,6 +1083,241 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       assert.equal(m.two(), 42n);
       assert.equal(out, "on stdout\n", "the fd_write shim still serves the program's printing");
       assert.equal(m.liveObjects(), 0);
+    });
+  });
+});
+
+// ===========================================================================
+// The generated glue's WASI shims enforce the iovec span law: the iovec
+// table, the result pointer and every span are checked inside linear memory
+// before anything moves, a lie anywhere answers EBADF 8 through the same
+// escape a bad descriptor takes (never a host-side RangeError into the
+// caller's app), and the count cell is written only on success. fd_read's
+// pre-pass walks every span before the first pull, so a refused call
+// consumes nothing from the source and leaves the memory exactly as it
+// found it. Every probe here loads a HAND-BUILT hostile module through the
+// real generated glue (built by `rho build --web`), never the compiler's
+// instantiateRho — the glue's shims are the surface a browser consumer's
+// app runs behind. The builder lives with the helpers above.
+// ===========================================================================
+
+describe("web glue: the WASI shims' iovec span law against hostile modules", () => {
+  // One program serves every probe: printing and reading both declare WASI
+  // fields, so the glue installs both shims (and proc_exit), and the two
+  // pub fns give the glue wrappers the hostile module's exports answer —
+  // probe() returns the shim's errno, peek(a) reads any memory cell. The
+  // hostile module never runs main; only its import surface must match.
+  async function loadHostileProbe(dir, field, probeBody, data, hooks) {
+    buildWeb(dir, [
+      "pub fn probe() -> i32 { 0 }",
+      "pub fn peek(a: i32) -> i32 { 0 }",
+      "fn main() -> i32 {",
+      "  let l = readLine();",
+      '  println("${l.len()} bytes");',
+      "  0",
+      "}",
+      "",
+    ].join("\n"));
+    return loadRawGlue(dir, "mod", buildHostileWasiModule(field, probeBody, data), hooks);
+  }
+
+  /** The 8 bytes the probes' count cell sentinel holds at address 52. */
+  const SENTINEL = [0x78, 0x56, 0x34, 0x12];
+  /** The sentinel read back as the signed i32 peek returns (0x12345678). */
+  const SENTINEL_I32 = 0x12345678;
+  /** Bytes [1, 2, 3, 4] read back little-endian as an i32. */
+  const FIRST4_I32 = 0x04030201;
+
+  it("an honest iovec writes its span and counts its bytes through the glue's fd_write (the law's control)", async () => {
+    await inScratch(async (dir) => {
+      // iovs at 16: {ptr 40, len 3}; payload "rho" at 40; the count cell at
+      // 52 starts as the sentinel and must read back 3 after the call.
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 1, 52),
+        [[16, hostileIovec(40, 3)], [40, [..."rho"].map((c) => c.charCodeAt(0))], [52, SENTINEL]],
+        { write: (text, fd) => seen.push(text, fd) });
+      assert.equal(m.probe(), 0, "an honest call answers SUCCESS (0)");
+      assert.deepEqual(seen, ["rho", 1], "the span's bytes arrive decoded on fd 1");
+      assert.equal(m.peek(52), 3, "the count cell carries the span's length");
+    });
+  });
+
+  it("the glue's fd_write refuses a span claimed past the memory's end with EBADF, writing nothing", async () => {
+    // The iovec claims len 0xfffffff0 from ptr 40 — far past the 1-page memory.
+    await inScratch(async (dir) => {
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 1, 52),
+        [[16, hostileIovec(40, 0xfffffff0)], [52, SENTINEL]],
+        { write: (text) => seen.push(text) });
+      let err = null;
+      try {
+        assert.equal(m.probe(), HOSTILE_EBADF, "the lie is refused with EBADF");
+      } catch (e) {
+        err = e;
+      }
+      assert.equal(err, null, `no host exception may escape the shim: ${err?.constructor?.name}`);
+      assert.deepEqual(seen, [], "nothing is written");
+      assert.equal(m.peek(52), SENTINEL_I32, "the count cell is untouched on refusal");
+    });
+  });
+
+  it("the glue's fd_write refuses an iovec table that runs past the memory's end", async () => {
+    await inScratch(async (dir) => {
+      // iovs = 1,000,000 with a 64 KiB memory: the claimed table leaves the
+      // module — and the same refusal when the LENGTH claims the room
+      // (iovsLen 2^30 entries would need 8 GiB of table): no loop over
+      // entries that do not exist.
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 1_000_000, 1, 52), [], { write: (text) => seen.push(text) });
+      assert.equal(m.probe(), HOSTILE_EBADF);
+      const m2 = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 2 ** 30, 52), [], { write: (text) => seen.push(text) });
+      assert.equal(m2.probe(), HOSTILE_EBADF);
+      assert.deepEqual(seen, []);
+    });
+  });
+
+  it("the glue's fd_write refuses a result pointer outside the memory", async () => {
+    await inScratch(async (dir) => {
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 1, 1_000_000),
+        [[16, hostileIovec(40, 3)], [40, [..."rho"].map((c) => c.charCodeAt(0))]],
+        { write: (text) => seen.push(text) });
+      assert.equal(m.probe(), HOSTILE_EBADF);
+      assert.deepEqual(seen, [], "the honest span's bytes never reach the sink either");
+    });
+  });
+
+  it("the glue's fd_write refuses a table whose second span lies, writing nothing", async () => {
+    // One honest span and then a lie: the refusal answers EBADF through the
+    // shim's errno escape, the honest first span's decoded text is
+    // discarded (never handed to the sink), and the count cell stays
+    // untouched — nothing moves on a refused call.
+    await inScratch(async (dir) => {
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 2, 52),
+        [[16, [...hostileIovec(40, 3), ...hostileIovec(40, 0xfffffff0)]],
+          [40, [..."rho"].map((c) => c.charCodeAt(0))], [52, SENTINEL]],
+        { write: (text) => seen.push(text) });
+      assert.equal(m.probe(), HOSTILE_EBADF);
+      assert.deepEqual(seen, [], "the honest first span's bytes never reach the sink");
+      assert.equal(m.peek(52), SENTINEL_I32, "the count cell is untouched on refusal");
+    });
+  });
+
+  it("the glue's fd_write refuses the 8000-iovec amplification shape in bounded time", async () => {
+    // The security review's F4 probe through the glue: 8000 iovecs (a
+    // 64,000-byte table, still inside the 64 KiB memory) each claiming an
+    // over-long span. The first span check refuses, so the whole call must
+    // cost no decode work at all — pinned with a time bound.
+    await inScratch(async (dir) => {
+      const entries = [];
+      for (let i = 0; i < 8000; i += 1) entries.push(hostileIovec(0, 0xfffffff0));
+      // The 64,000-byte table sits at 0..64000; the result cell at 64500 is
+      // past it (inside the 1-page memory) so the table and the cell cannot
+      // overlap.
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 0, 8000, 64500), [[0, entries.flat()]],
+        { write: (text) => seen.push(text) });
+      const t0 = Date.now();
+      assert.equal(m.probe(), HOSTILE_EBADF);
+      assert.ok(Date.now() - t0 < 1000, "the 8000-span refusal must be bounded");
+      assert.deepEqual(seen, [], "zero characters decoded");
+    });
+  });
+
+  it("an honest iovec fills its span from the source through the glue's fd_read (the law's control)", async () => {
+    await inScratch(async (dir) => {
+      const chunks = [new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])];
+      let consulted = 0;
+      const m = await loadHostileProbe(dir, "fd_read",
+        [...hostileCall(0, 16, 1, 52), HOSTILE_DROP, ...HOSTILE_LOAD_COUNT],
+        [[16, hostileIovec(40, 8)], [52, SENTINEL]],
+        { read: () => {
+          consulted += 1;
+          return chunks.shift() ?? null;
+        } });
+      assert.equal(m.probe(), 8, "nread counts the filled span");
+      assert.equal(consulted, 1, "one pull filled the whole span");
+      assert.equal(m.peek(40), FIRST4_I32, "the bytes landed in the span");
+    });
+  });
+
+  it("the glue's fd_read refuses a lying span with EBADF and never consults the input source", async () => {
+    await inScratch(async (dir) => {
+      let consulted = 0;
+      const m = await loadHostileProbe(dir, "fd_read",
+        hostileCall(0, 16, 1, 52),
+        [[16, hostileIovec(40, 0xfffffff0)], [52, SENTINEL]],
+        { read: () => {
+          consulted += 1;
+          return new Uint8Array(8);
+        } });
+      let err = null;
+      try {
+        assert.equal(m.probe(), HOSTILE_EBADF, "the lie is refused with EBADF");
+      } catch (e) {
+        err = e;
+      }
+      assert.equal(err, null, `no host exception may escape the shim: ${err?.constructor?.name}`);
+      assert.equal(consulted, 0, "no byte moves before the refusal");
+      assert.equal(m.peek(52), SENTINEL_I32, "the count cell is untouched on refusal");
+    });
+  });
+
+  it("the glue's fd_read refuses a table or result pointer outside the memory without consulting the source", async () => {
+    await inScratch(async (dir) => {
+      let consulted = 0;
+      const hooks = { read: () => {
+        consulted += 1;
+        return new Uint8Array(8);
+      } };
+      const m = await loadHostileProbe(dir, "fd_read",
+        hostileCall(0, 1_000_000, 1, 52), [], hooks);
+      assert.equal(m.probe(), HOSTILE_EBADF, "the table claim past the memory is refused");
+      const m2 = await loadHostileProbe(dir, "fd_read",
+        hostileCall(0, 16, 2 ** 30, 52), [], hooks);
+      assert.equal(m2.probe(), HOSTILE_EBADF, "the entry-count claim past the memory is refused");
+      const m3 = await loadHostileProbe(dir, "fd_read",
+        hostileCall(0, 16, 1, 1_000_000), [[16, hostileIovec(40, 8)]], hooks);
+      assert.equal(m3.probe(), HOSTILE_EBADF, "the result pointer past the memory is refused");
+      assert.equal(consulted, 0, "no call ever reached the source");
+    });
+  });
+
+  it("the glue's fd_read's pre-pass: a later lie costs the earlier spans nothing", async () => {
+    // Every span is validated before the first pull, so a lie in a later
+    // entry must not cost the honest earlier spans their input: the refused
+    // call consumes nothing and leaves the memory exactly as it found it.
+    // The probe chains the lying two-span call and then an honest
+    // single-span call, returning the second errno; the honest call must
+    // receive the stream's FIRST chunk.
+    await inScratch(async (dir) => {
+      const chunks = [new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), new Uint8Array([9, 10, 11, 12, 13, 14, 15, 16])];
+      let consulted = 0;
+      const m = await loadHostileProbe(dir, "fd_read",
+        [...hostileCall(0, 16, 2, 32), HOSTILE_DROP, ...hostileCall(0, 16, 1, 52)], [
+          [16, [...hostileIovec(40, 8), ...hostileIovec(40, 0xfffffff0)]],
+          [32, SENTINEL], // call 1's nread cell, never overwritten
+          [40, new Array(8).fill(0)], // the span both calls fill
+          [52, SENTINEL], // call 2's nread cell
+        ],
+        { read: () => {
+          consulted += 1;
+          return chunks.shift() ?? null;
+        } });
+      assert.equal(m.probe(), 0, "the honest follow-up call succeeds");
+      assert.equal(consulted, 1, "the refused call consulted the source zero times");
+      assert.equal(chunks.length, 1, "the stream's second chunk was never needed");
+      assert.equal(m.peek(40), FIRST4_I32, "the stream's first chunk was still there for the next call");
+      assert.equal(m.peek(32), SENTINEL_I32, "the refused call left its nread cell untouched");
+      assert.equal(m.peek(52), 8, "the honest call's nread counts its span");
     });
   });
 });
