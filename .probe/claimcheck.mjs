@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { buildFont, toBase64 } from "../tools/mkfont.mjs";
 import { dirname, join } from "node:path";

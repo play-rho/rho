@@ -203,6 +203,29 @@
   （E0214/E0215/E0216）与 0.1.x 范围外清单，节标题是「已设计，尚未实现」——这些小节
   今天没有任何内容可编译，todo §5 行带上落地次序（值结构体 → 定长数组 → 切片）并
   诚实保持未勾选。中文镜像逐句对应英文新增。
+- **Show trait：对用户类型的 `println` 与 `…` 插值** —— 语言的唯一打印契约，
+  `trait Show { fn show(self) -> string; }`，作为算子 trait 旁边的编译器提供声明
+  （用户自己声明 `trait Show` 以重复声明拒绝；`impl Show for P` 无需前置声明，
+  且总是替换默认实现）。内建实现按被打印类型按需合成（可达性法则：不打印用户
+  类型的模块一字节不增）：标量保留 `rho_fmt_*` 助手；结构体/枚举/元组按源码
+  形状打印（`P { x: 1, tag: "two" }`、`Fork(Tip, 20, Tip)`、`(3, "wasm")`）；
+  `Array[T]`/`Map[K,V]`/`Set[T]` 逐元素条件成立；`Bytes` 按 0x 十六进制；
+  `Option`/`Result` 按 `Some(..)`/`Ok(..)`/`Err(..)`。法则：字符串直接打印
+  保持原样、嵌套在容器内打印带引号（词法器转义、控制字节 \xNN）；Map/Set 按
+  循环序打印；合成循环安全（`canShow` 访问集，`List::Cons` 自引用钉死）；
+  运行期循环交给调用深度陷阱、泄漏检查做探测器；`weak`/`V128`/unit/函数值
+  保持既有的拒绝声部。门在 `println`/`print`/`eprint`/`eprintln` 与插值处
+  放宽为 `isFormattable || hasShow`；无实现的拒绝在两处点名 trait 及其法则
+  签名；`dyn Show` 走 vtable；`T: Show` 约束物化打印机；默认可打印类型上的
+  `.show()` 可调用且带悬停（结构体/枚举/元组/Array/Map/Set/Option/Result/Bytes
+  接收者，用户实现自己的签名优先；`showDefaultKey` 与补全共享）。
+  `std/test` 增 `eqShow[T: Show]`，失败逐字符钉死双方。48 条编译器钉
+  （show-stage1..4），17 条 claimcheck 探针泄漏计数 0，fuzz 2200 OK，
+  `impl Show for P` 头部为格式化器规范形式，examples/80-show-trait.rho
+  （用户结构体树、原样与引号的对照、用户 impl、`dyn Show`；钉死返回 2，
+  泄漏 0，格式化器干净）。spec §Printing 写明法则与可达性尺寸法则，
+  §14 的一 trait 还是两 trait 一行记录了它的裁决。
+
 
 - **std/font：TrueType（sfnt）轮廓字体解析** —— LaTeX 排版领域的硬
   阻塞，用 rho 写在 std/bytesio 的大端读之上。子集：sfnt 0x00010000
