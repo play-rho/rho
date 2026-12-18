@@ -1,11 +1,26 @@
-/* rho website — one stylesheet for the landing page and the playground.
-   Design tokens at the top; everything below consumes them, so both pages
-   and both color schemes stay consistent by construction. */
+/* rho website — one stylesheet for every page.
+   The design system's tokens live at the top; everything below consumes
+   them, so every page and both color schemes stay consistent by
+   construction.
+
+   The token layers, in order:
+     1. Primitives — the raw values. Scheme-dependent primitives (the dark
+        palette) sit directly in :root; the light palette is defined ONCE
+        as --lw-* values and mapped by both light paths (the OS-preference
+        media query and a visitor's pinned data-theme), so the two copies
+        the old sheet carried can never drift apart.
+     2. Scales — type sizes, spacing steps, radii, motion, depth. New rules
+        use these instead of raw values.
+     3. Semantic aliases — the names new components consume (--surface,
+        --ink, --brand, …). They resolve through the scheme-dependent
+        primitives, so one definition serves both schemes. */
 
 /* ---------- 1. Design tokens ---------- */
 
 :root {
   color-scheme: dark;
+
+  /* 1a. Primitives — the dark palette (the site's default scheme). */
   --bg: #0b1017;
   --bg-glow: rgba(63, 214, 194, 0.09);
   --panel: #111823;
@@ -35,86 +50,163 @@
   --tk-str: #aedcff;
   --tk-fn: #dcb8ff;
   --tk-com: #7d8a99;
+
+  /* 1b. Primitives — the light palette, defined exactly once. The two
+     mapping blocks at the end of this section (the OS-preference route and
+     the pinned-theme route) consume these; no light value appears twice. */
+  --lw-bg: #f5f7fa;
+  --lw-bg-glow: rgba(10, 130, 118, 0.08);
+  --lw-panel: #ffffff;
+  --lw-panel-soft: #edf1f6;
+  --lw-panel-hover: #e5ebf3;
+  --lw-border: #dbe2ea;
+  --lw-border-strong: #c4cfdb;
+  --lw-text: #17222e;
+  --lw-muted: #5d6b7d;
+  --lw-faint: #68778a;
+  --lw-accent: #0a8276;
+  --lw-accent-ink: #ffffff;
+  --lw-accent-soft: rgba(10, 130, 118, 0.11);
+  --lw-accent-softer: rgba(10, 130, 118, 0.06);
+  --lw-hl: rgba(10, 130, 118, 0.14);
+  --lw-ok: #0b7a4b;
+  --lw-err: #c23528;
+  --lw-warn: #9a6b12;
+  --lw-code-bg: #fafcfe;
+  --lw-code-text: #222b36;
+  --lw-shadow-sm: 0 1px 2px rgba(23, 34, 46, 0.08), 0 6px 18px rgba(23, 34, 46, 0.07);
+  --lw-shadow-md: 0 2px 6px rgba(23, 34, 46, 0.09), 0 18px 44px rgba(23, 34, 46, 0.11);
+  --lw-glow: 0 0 0 1px rgba(10, 130, 118, 0.22), 0 8px 30px rgba(10, 130, 118, 0.12);
+  --lw-tk-kw: #cf222e;
+  --lw-tk-type: #0550ae;
+  --lw-tk-num: #0550ae;
+  --lw-tk-str: #0a3069;
+  --lw-tk-fn: #8250df;
+  --lw-tk-com: #6e7781;
+
+  /* 2. Scales. */
+  /* Type: one step per role; display and h2 are fluid. */
+  --fs-display: clamp(2.5rem, 5.2vw, 3.75rem); /* hero h1 */
+  --fs-h2: clamp(1.7rem, 3vw, 2.25rem); /* section heads */
+  --fs-h3: 1.35rem; /* card and tour heads */
+  --fs-h4: 1.1rem; /* sub-heads */
+  --fs-body: 1rem; /* body copy */
+  --fs-lede: 1.125rem; /* section ledes */
+  --fs-small: 0.875rem; /* notes, captions */
+  --fs-mono: 0.875rem; /* code blocks */
+  --fs-mono-sm: 0.8125rem; /* chips, table code */
+  /* Spacing: the whole sheet's rhythm. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  /* Depth, shape, motion. */
+  --z-topbar: 30;
+  --z-panel: 40;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --speed: 160ms;
+
+  /* Fonts and layout (structural, unchanged). */
   --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --wrap: 1120px;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --speed: 160ms;
+
+  /* 3. Semantic aliases — the names new rules consume. Defined once here;
+     they resolve through whichever scheme's primitives are active. */
+  --surface: var(--bg);
+  --surface-raised: var(--panel);
+  --surface-sunken: var(--panel-soft);
+  --ink: var(--text);
+  --ink-soft: var(--muted);
+  --ink-faint: var(--faint);
+  --line: var(--border);
+  --line-strong: var(--border-strong);
+  --brand: var(--accent);
+  --brand-contrast: var(--accent-ink);
+  --brand-soft: var(--accent-soft);
+  --brand-softer: var(--accent-softer);
+  --good: var(--ok);
+  --bad: var(--err);
+  --caution: var(--warn);
 }
 
 /* The light scheme applies two ways: with no explicit choice the page
    follows the OS preference below; a visitor's explicit choice (html
    data-theme="light", set before paint by the inline head script) pins it.
-   The token block is one copy per route — there is no way to share a
-   declaration block across a media query and a plain selector. */
+   Both routes are one-line mappings onto the single --lw-* definition —
+   the values live in exactly one place. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg: #f5f7fa;
-    --bg-glow: rgba(10, 130, 118, 0.08);
-    --panel: #ffffff;
-    --panel-soft: #edf1f6;
-    --panel-hover: #e5ebf3;
-    --border: #dbe2ea;
-    --border-strong: #c4cfdb;
-    --text: #17222e;
-    --muted: #5d6b7d;
-    --faint: #68778a;
-    --accent: #0a8276;
-    --accent-ink: #ffffff;
-    --accent-soft: rgba(10, 130, 118, 0.11);
-    --accent-softer: rgba(10, 130, 118, 0.06);
-    --hl: rgba(10, 130, 118, 0.14);
-    --ok: #0b7a4b;
-    --err: #c23528;
-    --warn: #9a6b12;
-    --code-bg: #fafcfe;
-    --code-text: #222b36;
-    --shadow-sm: 0 1px 2px rgba(23, 34, 46, 0.08), 0 6px 18px rgba(23, 34, 46, 0.07);
-    --shadow-md: 0 2px 6px rgba(23, 34, 46, 0.09), 0 18px 44px rgba(23, 34, 46, 0.11);
-    --glow: 0 0 0 1px rgba(10, 130, 118, 0.22), 0 8px 30px rgba(10, 130, 118, 0.12);
-    --tk-kw: #cf222e;
-    --tk-type: #0550ae;
-    --tk-num: #0550ae;
-    --tk-str: #0a3069;
-    --tk-fn: #8250df;
-    --tk-com: #6e7781;
+    --bg: var(--lw-bg);
+    --bg-glow: var(--lw-bg-glow);
+    --panel: var(--lw-panel);
+    --panel-soft: var(--lw-panel-soft);
+    --panel-hover: var(--lw-panel-hover);
+    --border: var(--lw-border);
+    --border-strong: var(--lw-border-strong);
+    --text: var(--lw-text);
+    --muted: var(--lw-muted);
+    --faint: var(--lw-faint);
+    --accent: var(--lw-accent);
+    --accent-ink: var(--lw-accent-ink);
+    --accent-soft: var(--lw-accent-soft);
+    --accent-softer: var(--lw-accent-softer);
+    --hl: var(--lw-hl);
+    --ok: var(--lw-ok);
+    --err: var(--lw-err);
+    --warn: var(--lw-warn);
+    --code-bg: var(--lw-code-bg);
+    --code-text: var(--lw-code-text);
+    --shadow-sm: var(--lw-shadow-sm);
+    --shadow-md: var(--lw-shadow-md);
+    --glow: var(--lw-glow);
+    --tk-kw: var(--lw-tk-kw);
+    --tk-type: var(--lw-tk-type);
+    --tk-num: var(--lw-tk-num);
+    --tk-str: var(--lw-tk-str);
+    --tk-fn: var(--lw-tk-fn);
+    --tk-com: var(--lw-tk-com);
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f5f7fa;
-  --bg-glow: rgba(10, 130, 118, 0.08);
-  --panel: #ffffff;
-  --panel-soft: #edf1f6;
-  --panel-hover: #e5ebf3;
-  --border: #dbe2ea;
-  --border-strong: #c4cfdb;
-  --text: #17222e;
-  --muted: #5d6b7d;
-  --faint: #68778a;
-  --accent: #0a8276;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(10, 130, 118, 0.11);
-  --accent-softer: rgba(10, 130, 118, 0.06);
-  --hl: rgba(10, 130, 118, 0.14);
-  --ok: #0b7a4b;
-  --err: #c23528;
-  --warn: #9a6b12;
-  --code-bg: #fafcfe;
-  --code-text: #222b36;
-  --shadow-sm: 0 1px 2px rgba(23, 34, 46, 0.08), 0 6px 18px rgba(23, 34, 46, 0.07);
-  --shadow-md: 0 2px 6px rgba(23, 34, 46, 0.09), 0 18px 44px rgba(23, 34, 46, 0.11);
-  --glow: 0 0 0 1px rgba(10, 130, 118, 0.22), 0 8px 30px rgba(10, 130, 118, 0.12);
-  --tk-kw: #cf222e;
-  --tk-type: #0550ae;
-  --tk-num: #0550ae;
-  --tk-str: #0a3069;
-  --tk-fn: #8250df;
-  --tk-com: #6e7781;
+  --bg: var(--lw-bg);
+  --bg-glow: var(--lw-bg-glow);
+  --panel: var(--lw-panel);
+  --panel-soft: var(--lw-panel-soft);
+  --panel-hover: var(--lw-panel-hover);
+  --border: var(--lw-border);
+  --border-strong: var(--lw-border-strong);
+  --text: var(--lw-text);
+  --muted: var(--lw-muted);
+  --faint: var(--lw-faint);
+  --accent: var(--lw-accent);
+  --accent-ink: var(--lw-accent-ink);
+  --accent-soft: var(--lw-accent-soft);
+  --accent-softer: var(--lw-accent-softer);
+  --hl: var(--lw-hl);
+  --ok: var(--lw-ok);
+  --err: var(--lw-err);
+  --warn: var(--lw-warn);
+  --code-bg: var(--lw-code-bg);
+  --code-text: var(--lw-code-text);
+  --shadow-sm: var(--lw-shadow-sm);
+  --shadow-md: var(--lw-shadow-md);
+  --glow: var(--lw-glow);
+  --tk-kw: var(--lw-tk-kw);
+  --tk-type: var(--lw-tk-type);
+  --tk-num: var(--lw-tk-num);
+  --tk-str: var(--lw-tk-str);
+  --tk-fn: var(--lw-tk-fn);
+  --tk-com: var(--lw-tk-com);
 }
 
 /* ---------- 2. Base ---------- */
@@ -145,10 +237,10 @@ html {
 body {
   margin: 0;
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: var(--fs-body);
   line-height: 1.7;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--ink);
+  background: var(--surface);
 }
 
 h1,
@@ -220,26 +312,26 @@ textarea:focus-visible {
 }
 
 .section {
-  padding: 88px 0;
-  border-top: 1px solid var(--border);
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--line);
 }
 
 .section-head {
   max-width: 760px;
-  margin-bottom: 40px;
+  margin-bottom: var(--space-7);
 }
 
 .section-head h2 {
-  margin: 0 0 12px;
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
-  line-height: 1.18;
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-h2);
+  line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
 .section-head p {
   margin: 0;
-  color: var(--muted);
-  font-size: 1.05rem;
+  color: var(--ink-soft);
+  font-size: var(--fs-lede);
 }
 
 /* The small accent label above each section heading. */
@@ -247,8 +339,8 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 14px;
-  color: var(--accent);
+  margin: 0 0 var(--space-3);
+  color: var(--brand);
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -260,7 +352,7 @@ textarea:focus-visible {
   width: 22px;
   height: 2px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--brand);
 }
 
 .muted {
@@ -288,12 +380,12 @@ textarea:focus-visible {
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
+  gap: var(--space-2);
+  padding: 9px var(--space-4);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--panel);
-  color: var(--text);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
   font-size: 0.95rem;
@@ -305,7 +397,7 @@ textarea:focus-visible {
 
 .btn:hover {
   text-decoration: none;
-  border-color: var(--accent);
+  border-color: var(--brand);
   background: var(--panel-hover);
 }
 
@@ -314,20 +406,20 @@ textarea:focus-visible {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-contrast);
   box-shadow: var(--glow);
 }
 
 .btn-primary:hover {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--brand);
+  border-color: var(--brand);
   filter: brightness(1.08);
 }
 
 .btn-small {
-  padding: 5px 12px;
+  padding: 5px var(--space-3);
   font-size: 0.86rem;
 }
 
@@ -336,22 +428,22 @@ textarea:focus-visible {
   cursor: progress;
 }
 
-/* The EN / 中文 switch, shared by both pages' top bars. */
+/* The EN / 中文 switch, shared by every page's top bar. */
 .lang-switch {
   display: inline-flex;
   flex: none;
   padding: 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--panel);
+  background: var(--surface-raised);
 }
 
 .lang-btn {
-  padding: 3px 12px;
+  padding: 3px var(--space-3);
   border: 0;
   border-radius: 999px;
   background: none;
-  color: var(--muted);
+  color: var(--ink-soft);
   font: inherit;
   font-size: 0.83rem;
   font-weight: 600;
@@ -361,12 +453,12 @@ textarea:focus-visible {
 }
 
 .lang-btn:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .lang-btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 /* The square icon buttons beside the language switch: search, theme. */
@@ -378,19 +470,19 @@ textarea:focus-visible {
   width: 34px;
   height: 30px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink-soft);
   cursor: pointer;
   transition: color var(--speed) ease, background-color var(--speed) ease,
     border-color var(--speed) ease;
 }
 
 .icon-btn:hover {
-  color: var(--text);
-  background: var(--panel-soft);
-  border-color: var(--border-strong);
+  color: var(--ink);
+  background: var(--surface-sunken);
+  border-color: var(--line-strong);
 }
 
 .icon-btn .icon {
@@ -435,9 +527,9 @@ textarea:focus-visible {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  z-index: var(--z-topbar);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
   backdrop-filter: saturate(1.4) blur(12px);
   -webkit-backdrop-filter: saturate(1.4) blur(12px);
 }
@@ -445,16 +537,19 @@ textarea:focus-visible {
 .topbar .wrap {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--space-5);
   height: 60px;
 }
 
+/* The brand: the rho glyph in a quiet brand-tinted tile, the wordmark
+   beside it, the version chip last (the tag's text is pinned by the
+   suite; only its dress is design). */
 .brand {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 9px;
   flex: none;
-  color: var(--text);
+  color: var(--ink);
   font-weight: 700;
   font-size: 1.14rem;
   letter-spacing: -0.01em;
@@ -465,17 +560,25 @@ textarea:focus-visible {
 }
 
 .brand .glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--brand-soft);
+  background: var(--brand-softer);
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.55rem;
+  font-size: 1.1rem;
   line-height: 1;
-  color: var(--accent);
+  color: var(--brand);
 }
 
 .brand .tag {
-  padding: 1px 8px;
+  padding: 1px var(--space-2);
   border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -495,7 +598,7 @@ textarea:focus-visible {
 .topbar nav a {
   padding: 6px 11px;
   border-radius: 7px;
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: 0.94rem;
   font-weight: 500;
   white-space: nowrap;
@@ -503,8 +606,8 @@ textarea:focus-visible {
 }
 
 .topbar nav a:hover {
-  color: var(--text);
-  background: var(--panel-soft);
+  color: var(--ink);
+  background: var(--surface-sunken);
   text-decoration: none;
 }
 
@@ -528,7 +631,7 @@ textarea:focus-visible {
   border: 0;
   border-radius: 7px;
   background: none;
-  color: var(--muted);
+  color: var(--ink-soft);
   font: inherit;
   font-size: 0.94rem;
   font-weight: 500;
@@ -551,14 +654,23 @@ textarea:focus-visible {
 
 .nav-group-btn:hover,
 .nav-group.open .nav-group-btn {
-  color: var(--text);
-  background: var(--panel-soft);
+  color: var(--ink);
+  background: var(--surface-sunken);
 }
 
-/* The current page's group: quiet emphasis on the button, and the page's
+/* The current page's group: a brand dot before the label, and the page's
    own link inside the panel carries aria-current (weighted below). */
 .nav-group.current > .nav-group-btn {
-  color: var(--text);
+  color: var(--ink);
+}
+
+.nav-group.current > .nav-group-btn::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex: none;
 }
 
 .nav-group.current > .nav-group-btn::after {
@@ -574,16 +686,16 @@ textarea:focus-visible {
   position: absolute;
   top: 100%;
   left: 0;
-  z-index: 40;
+  z-index: var(--z-panel);
   flex-direction: column;
   gap: 2px;
-  min-width: 168px;
-  padding: 8px;
+  min-width: 172px;
+  padding: var(--space-2);
   margin: 0;
   /* The search dialog's floating-surface recipe: an opaque panel one step
      off the page bg, a stronger border, and the heavy shadow. */
-  background: var(--panel);
-  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   box-shadow: var(--shadow-md);
 }
@@ -600,15 +712,19 @@ textarea:focus-visible {
 }
 
 .nav-panel a[aria-current="page"] {
-  color: var(--text);
+  color: var(--brand);
   font-weight: 600;
 }
 
 /* ---------- 4. Hero ---------- */
 
+/* The landing's opening: pitch on the left, a runnable proof (a real
+   example's code card) on the right. The type rides the display token;
+   the canvas keeps the brand glow and the faint drafting grid, quieter
+   than before so the type and the code carry the section. */
 .hero {
   position: relative;
-  padding: 92px 0 96px;
+  padding: var(--space-8) 0 calc(var(--space-8) + 20px);
   overflow: hidden;
 }
 
@@ -641,46 +757,50 @@ textarea:focus-visible {
   z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
-  gap: 56px;
+  gap: var(--space-7);
   align-items: center;
 }
 
 .hero h1 {
-  margin: 0 0 20px;
-  font-size: clamp(2.15rem, 4.6vw, 3.3rem);
-  line-height: 1.09;
-  letter-spacing: -0.028em;
+  margin: 0 0 var(--space-5);
+  font-size: var(--fs-display);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
 }
 
 .hero h1 em {
   font-style: normal;
-  color: var(--accent);
+  color: var(--brand);
 }
 
 .hero .lede {
-  margin: 0 0 30px;
-  max-width: 34em;
-  font-size: 1.13rem;
-  color: var(--muted);
+  margin: 0 0 var(--space-6);
+  max-width: 36em;
+  font-size: var(--fs-lede);
+  color: var(--ink-soft);
+}
+
+.hero .eyebrow {
+  margin-bottom: var(--space-4);
 }
 
 .hero .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
 }
 
 .hero .actions .btn {
-  padding: 12px 22px;
-  font-size: 1rem;
+  padding: var(--space-3) var(--space-6);
+  font-size: var(--fs-body);
 }
 
 .hero .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 30px 0 0;
+  gap: var(--space-2);
+  margin: var(--space-6) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -688,12 +808,12 @@ textarea:focus-visible {
 .hero .facts li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 5px 13px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--panel) 72%, transparent);
-  color: var(--muted);
+  background: color-mix(in srgb, var(--surface-raised) 72%, transparent);
+  color: var(--ink-soft);
   font-size: 0.86rem;
   line-height: 1.5;
 }
@@ -703,17 +823,21 @@ textarea:focus-visible {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--brand);
   flex: none;
 }
 
 /* ---------- 5. Code cards (static code with a Run button) ---------- */
 
+/* The one card shape every page shows rho in: a bar (window dots, the
+   file's name, the playground link, copy, Run), the highlighted source,
+   and the run-output strip. The design system's card treatment: raised
+   surface, hairline border, the md shadow, and a bar one step sunken. */
 .code-card {
   margin: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
@@ -721,10 +845,10 @@ textarea:focus-visible {
 .code-card-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px 12px 9px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-sunken);
 }
 
 /* The three muted window dots; purely decorative. */
@@ -738,13 +862,13 @@ textarea:focus-visible {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--border-strong);
+  background: var(--line-strong);
 }
 
 .code-card-bar .name {
   font-family: var(--mono);
-  font-size: 0.84rem;
-  color: var(--muted);
+  font-size: var(--fs-mono-sm);
+  color: var(--ink-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -818,7 +942,7 @@ textarea:focus-visible {
 
 .code {
   margin: 0;
-  padding: 18px 20px;
+  padding: var(--space-4) 20px;
   overflow-x: auto;
   background: var(--code-bg);
   color: var(--code-text);
@@ -999,30 +1123,34 @@ textarea:focus-visible {
 
 /* ---------- 8. Tour ---------- */
 
+/* The landing's guided tour: four stops, each a numbered badge, a claim,
+   and the program that proves it. The stops chain down the section with
+   hairline separators; the badge carries the brand's soft fill so the
+   sequence reads at a glance. */
 .tour-stop {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: 40px;
+  gap: var(--space-7);
   align-items: start;
-  padding: 34px 0;
+  padding: var(--space-6) 0;
 }
 
 .tour-stop > div:first-child {
-  padding-top: 12px;
+  padding-top: var(--space-3);
 }
 
 .tour-stop + .tour-stop {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .tour-stop .step {
   display: inline-block;
-  margin: 0 0 8px;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
+  margin: 0 0 var(--space-2);
+  padding: 3px 11px;
+  border: 1px solid var(--brand-soft);
   border-radius: 999px;
-  background: var(--panel-soft);
-  color: var(--accent);
+  background: var(--brand-softer);
+  color: var(--brand);
   font-family: var(--mono);
   font-size: 0.78rem;
   font-weight: 600;
@@ -1030,14 +1158,14 @@ textarea:focus-visible {
 }
 
 .tour-stop h3 {
-  margin: 0 0 10px;
-  font-size: 1.35rem;
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-h3);
   letter-spacing: -0.015em;
 }
 
 .tour-stop p {
   margin: 0;
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 /* ---------- 9. Benchmarks ---------- */
@@ -1046,20 +1174,20 @@ textarea:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .bench-note {
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: 0.92rem;
 }
 
 .table-scroll {
   overflow-x: auto;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
 }
 
@@ -1071,9 +1199,9 @@ table {
 
 th,
 td {
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
   text-align: left;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 
@@ -1111,6 +1239,9 @@ th.num {
   text-align: right;
   font-family: var(--mono);
   font-size: 0.9rem;
+  /* Numbers that measure: digits keep equal widths so a column of runs
+     reads as a column, not a wobble. */
+  font-variant-numeric: tabular-nums;
 }
 
 td.pending {
@@ -1132,21 +1263,21 @@ caption {
    subsection: static markup, so it renders without JavaScript too, and the
    test suite pins every shown number to lab/results/baseline.json. */
 .lab-block {
-  margin-top: 48px;
-  padding-top: 36px;
-  border-top: 1px solid var(--border);
+  margin-top: var(--space-7);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--line);
 }
 
 .lab-block h3 {
-  margin: 0 0 10px;
-  font-size: 1.35rem;
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-h3);
   letter-spacing: -0.015em;
 }
 
 .lab-block > p {
-  margin: 0 0 18px;
+  margin: 0 0 var(--space-4);
   max-width: 46em;
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 .lab-table th[scope="row"] {
@@ -1325,15 +1456,20 @@ caption {
 .math-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: var(--space-4);
 }
 
 .math-card {
   margin: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
   overflow: hidden;
+  transition: border-color var(--speed) ease;
+}
+
+.math-card:hover {
+  border-color: var(--line-strong);
 }
 
 .math-card-svg {
@@ -1341,7 +1477,7 @@ caption {
   align-items: center;
   justify-content: center;
   min-height: 130px;
-  padding: 18px 20px 8px;
+  padding: var(--space-4) 20px var(--space-2);
 }
 
 .math-card-svg svg {
@@ -1353,15 +1489,15 @@ caption {
 }
 
 .math-card figcaption {
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
   text-align: center;
 }
 
 .math-card figcaption code {
   font-family: var(--mono);
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
 
@@ -1375,16 +1511,21 @@ caption {
    canvas size. */
 .design-grid {
   columns: 2;
-  column-gap: 18px;
+  column-gap: var(--space-4);
 }
 
 .design-card {
   break-inside: avoid;
-  margin: 0 0 18px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-soft);
+  margin: 0 0 var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
   overflow: hidden;
+  transition: border-color var(--speed) ease;
+}
+
+.design-card:hover {
+  border-color: var(--line-strong);
 }
 
 .design-card-img img {
@@ -1398,20 +1539,20 @@ caption {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
 }
 
 .design-card figcaption code {
   font-family: var(--mono);
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
 
 .design-card-dim {
   font-size: 0.72rem;
-  color: var(--muted);
+  color: var(--ink-soft);
   white-space: nowrap;
 }
 
@@ -1490,22 +1631,23 @@ caption {
 .get-started {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 40px;
+  gap: var(--space-7);
   align-items: start;
 }
 
 .get-started p {
-  margin: 0 0 14px;
-  color: var(--muted);
+  margin: 0 0 var(--space-4);
+  color: var(--ink-soft);
 }
 
 .get-started .eyebrow {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 
 .get-started h2 {
-  margin: 0 0 14px;
-  font-size: clamp(1.65rem, 3vw, 2.15rem);
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-h2);
+  line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
@@ -1513,57 +1655,61 @@ caption {
   font-size: 0.98rem;
 }
 
+/* The install transcript: the code surface plus a brand prompt and the
+   scaffold's output in the good color — the same story the code cards
+   tell, in a terminal's dress. */
 .terminal {
   margin: 0;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
+  padding: var(--space-4) 20px;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--code-bg);
   color: var(--code-text);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
   font-size: 13.6px;
   line-height: 1.78;
   overflow-x: auto;
 }
 
 .terminal .prompt {
-  color: var(--accent);
+  color: var(--brand);
   user-select: none;
 }
 
 .terminal .out {
-  color: var(--ok);
+  color: var(--good);
 }
 
 /* ---------- 12. Footer ---------- */
 
 footer {
-  padding: 36px 0 46px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.9rem;
+  padding: var(--space-7) 0 var(--space-7);
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
 }
 
 footer .wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 24px;
+  gap: var(--space-3) var(--space-5);
   align-items: baseline;
 }
 
 footer nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: var(--space-1) var(--space-5);
   margin-left: auto;
 }
 
 footer a {
-  color: var(--muted);
+  color: var(--ink-soft);
+  font-weight: 500;
 }
 
 footer a:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* ---------- 13. Playground page: bar and layout ---------- */
@@ -4032,11 +4178,11 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   }
 
   .hero {
-    padding-top: 48px;
+    padding-top: var(--space-7);
   }
 
   .hero .wrap {
-    gap: 36px;
+    gap: var(--space-6);
   }
 
   .features,
@@ -4053,8 +4199,8 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   }
 
   .tour-stop {
-    gap: 18px;
-    padding: 26px 0;
+    gap: var(--space-5);
+    padding: var(--space-5) 0;
   }
 
   .tour-stop > div:first-child {
@@ -4083,10 +4229,10 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     flex-direction: column;
     gap: 2px;
     margin: 0;
-    padding: 8px 16px 14px;
+    padding: var(--space-2) var(--space-4) 14px;
     overflow: visible;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
     box-shadow: var(--shadow-md);
   }
 
@@ -4166,20 +4312,34 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 
 @media (max-width: 520px) {
   .wrap {
-    padding: 0 16px;
+    padding: 0 var(--space-4);
   }
 
   .section {
-    padding: 56px 0;
+    padding: var(--space-7) 0;
   }
 
   .hero {
-    padding: 40px 0 56px;
+    padding: var(--space-7) 0 var(--space-7);
+  }
+
+  /* The phone hero inverts the columns: the runnable proof first, the
+     pitch under it — the demo is the argument, and it is what fits. */
+  .hero .wrap {
+    gap: var(--space-5);
+  }
+
+  .hero .hero-copy {
+    order: 2;
+  }
+
+  .hero > .wrap > figure.code-card {
+    order: 1;
   }
 
   th,
   td {
-    padding: 9px 12px;
+    padding: 9px var(--space-3);
   }
 
   .code,

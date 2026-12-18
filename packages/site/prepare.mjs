@@ -368,11 +368,13 @@ function addPlaygroundLinks(html, base, zh = false) {
     }
     const anchor = playgroundAnchorHtml(base, panes, zh);
     // A runnable card's anchor sits beside its Run button; a static-but-rho
-    // card (no Run button) gets it at the end of the bar.
+    // card (no Run button) gets it at the end of the bar. The replacer
+    // function keeps the anchor's payload literal — a replacement string
+    // would give its `$` sequences special meaning.
     const [needle, placement] = figure.includes("btn-run")
       ? ['<button class="btn btn-small btn-run"', `${anchor}\n              <button class="btn btn-small btn-run"`]
       : ["</figcaption>", `${anchor}\n            </figcaption>`];
-    return figure.replace(needle, placement);
+    return figure.replace(needle, () => placement);
   });
 }
 
@@ -413,7 +415,7 @@ function decorate(html, inlineSources, base, zh = false) {
     }
     return figure.replace(
       '<span class="card-expect" data-badge></span>',
-      `<span class="card-expect">→ ${expect}</span>`,
+      () => `<span class="card-expect">→ ${expect}</span>`,
     );
   });
   if (html.includes('class="card-expect" data-badge')) {
@@ -1914,9 +1916,14 @@ function benchEngineRows() {
       throw new Error(`the landing page's lab block lost its ${marker} marker`);
     }
   }
+  // Every marker splice below uses a replacer function, not a replacement
+  // string: a replacement string gives `$` sequences special meaning ($$
+  // would collapse to a single $), and generated content — highlighted
+  // code, doc prose — may legitimately contain them.
+  const labRows = landingLabRows(baseline);
   const landingBody = landing.body
-    .replace("<!-- @lab-rows -->", landingLabRows(baseline))
-    .replace("<!-- @lab-date -->", baseline.date);
+    .replace("<!-- @lab-rows -->", () => labRows)
+    .replace("<!-- @lab-date -->", () => baseline.date);
   if (landingBody.includes("<!-- @lab")) {
     throw new Error("the landing page's lab block still carries an unexpanded @lab marker");
   }
@@ -1938,7 +1945,8 @@ function benchEngineRows() {
     if (!withMath.body.includes("<!-- @math-cards -->")) {
       throw new Error("the landing page's showcase block lost its <!-- @math-cards --> marker");
     }
-    const mathBody = withMath.body.replace("<!-- @math-cards -->", await renderMathCards());
+    const mathCards = await renderMathCards();
+    const mathBody = withMath.body.replace("<!-- @math-cards -->", () => mathCards);
     if (mathBody.includes("<!-- @math")) {
       throw new Error("the landing page's showcase block still carries an unexpanded @math marker");
     }
@@ -1950,7 +1958,8 @@ function benchEngineRows() {
     if (!withMathDone.body.includes("<!-- @imgkit-cards -->")) {
       throw new Error("the landing page's design block lost its <!-- @imgkit-cards --> marker");
     }
-    const designBody = withMathDone.body.replace("<!-- @imgkit-cards -->", await renderImgkitCards());
+    const designCards = await renderImgkitCards();
+    const designBody = withMathDone.body.replace("<!-- @imgkit-cards -->", () => designCards);
     if (designBody.includes("<!-- @imgkit")) {
       throw new Error("the landing page's design block still carries an unexpanded @imgkit marker");
     }
@@ -1977,19 +1986,19 @@ function benchEngineRows() {
   const body = data.body
     .replace(
       "<!-- @bench-kernel-rows -->",
-      LAB_KERNELS.map((kernel) => benchKernelRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+      () => LAB_KERNELS.map((kernel) => benchKernelRow(kernel, baseline.kernels[kernel.name])).join("\n"),
     )
-    .replace("<!-- @bench-date -->", baseline.date)
-    .replace("<!-- @bench-machine -->", benchMachineHtml(baseline))
-    .replace("<!-- @bench-method -->", esc(baseline.method))
-    .replace("<!-- @bench-engines -->", benchEnginesHtml(baseline))
-    .replace("<!-- @bench-engine-rows -->", benchEngineRows())
+    .replace("<!-- @bench-date -->", () => baseline.date)
+    .replace("<!-- @bench-machine -->", () => benchMachineHtml(baseline))
+    .replace("<!-- @bench-method -->", () => esc(baseline.method))
+    .replace("<!-- @bench-engines -->", () => benchEnginesHtml(baseline))
+    .replace("<!-- @bench-engine-rows -->", () => benchEngineRows())
     .replace(
       "<!-- @bench-startup-rows -->",
-      LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+      () => LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
     )
-    .replace("<!-- @bench-live-rows -->", benchLiveRows(baseline))
-    .replace("<!-- @bench-kernel-sources -->", benchKernelSourceCards());
+    .replace("<!-- @bench-live-rows -->", () => benchLiveRows(baseline))
+    .replace("<!-- @bench-kernel-sources -->", () => benchKernelSourceCards());
   if (body.includes("<!-- @bench-")) {
     throw new Error("the bench page still carries an unexpanded @bench marker");
   }
@@ -2117,29 +2126,30 @@ function benchEngineRows() {
   pages.set("interop", {
     ...data,
     body: html
-      .replace("<!-- @glue-dts -->", dts)
-      .replace(excerptMatch[0], esc(excerpts.join("\n\n")))
-      .replace("<!-- @build-output -->", esc(output))
-      .replace("<!-- @vite-dts -->", esc(viteGenerated))
-      .replace("<!-- @viteproj-dts -->", esc(probe.dts))
+      .replace("<!-- @glue-dts -->", () => dts)
+      .replace(excerptMatch[0], () => esc(excerpts.join("\n\n")))
+      .replace("<!-- @build-output -->", () => esc(output))
+      .replace("<!-- @vite-dts -->", () => esc(viteGenerated))
+      .replace("<!-- @viteproj-dts -->", () => esc(probe.dts))
       .replace(
         "<!-- @viteproj-files -->",
-        probe.sources
-          .map(
-            (sourceFile) =>
-              `<figure class="code-card">\n` +
-              `            <figcaption class="code-card-bar">\n` +
-              `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
-              `              <span class="name">${sourceFile.name}</span>\n` +
-              `              ${probeAnchor}\n` +
-              `            </figcaption>\n` +
-              `            <pre class="code"><code>${highlightToHtml(compiler, sourceFile.code)}</code></pre>\n` +
-              `          </figure>`,
-          )
-          .join("\n"),
+        () =>
+          probe.sources
+            .map(
+              (sourceFile) =>
+                `<figure class="code-card">\n` +
+                `            <figcaption class="code-card-bar">\n` +
+                `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
+                `              <span class="name">${sourceFile.name}</span>\n` +
+                `              ${probeAnchor}\n` +
+                `            </figcaption>\n` +
+                `            <pre class="code"><code>${highlightToHtml(compiler, sourceFile.code)}</code></pre>\n` +
+                `          </figure>`,
+            )
+            .join("\n"),
       )
-      .replace("<!-- @viteproj-output -->", esc(probeOutput))
-      .replace("<!-- @viteproj-wasm -->", `${probe.wasmBytes} bytes`),
+      .replace("<!-- @viteproj-output -->", () => esc(probeOutput))
+      .replace("<!-- @viteproj-wasm -->", () => `${probe.wasmBytes} bytes`),
   });
 }
 
@@ -2158,8 +2168,8 @@ function benchEngineRows() {
   pages.set("changelog", {
     ...data,
     body: data.body
-      .replace("<!-- @changelog-body -->", body)
-      .replace("<!-- @changelog-toc -->", rendered.toc),
+      .replace("<!-- @changelog-body -->", () => body)
+      .replace("<!-- @changelog-toc -->", () => rendered.toc),
   });
   const zh = parseChangelog(readFileSync(join(REPO, "CHANGELOG.zh.md"), "utf8"));
   const zhRendered = mergeChangelogZh(en, zh);
@@ -2184,10 +2194,13 @@ const unitDocs = stdUnitDocs();
   const api = apiSectionsHtml(unitDocs);
   pages.set("api", {
     ...data,
+    // Replacer functions, not replacement strings: the generated doc HTML
+    // carries `$` sequences (`$$` in a regex doc fence is a literal
+    // dollar), which a replacement string would collapse.
     body: data.body
-      .replace("<!-- @api-toc -->", api.toc)
-      .replace("<!-- @api-builtins -->", api.builtinsHtml)
-      .replace("<!-- @api-units -->", api.unitSections),
+      .replace("<!-- @api-toc -->", () => api.toc)
+      .replace("<!-- @api-builtins -->", () => api.builtinsHtml)
+      .replace("<!-- @api-units -->", () => api.unitSections),
   });
 }
 
@@ -2202,7 +2215,7 @@ const unitDocs = stdUnitDocs();
   const unitsHtml = stdIndexHtml(unitDocs);
   pages.set("std", {
     ...data,
-    body: data.body.replace("<!-- @std-units -->", unitsHtml),
+    body: data.body.replace("<!-- @std-units -->", () => unitsHtml),
   });
   writeStdUnitPages(unitDocs);
 }
