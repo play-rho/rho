@@ -7,6 +7,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **format specs in string interpolation (`"${expr:spec}"`)** — the one colon that
+  could only end an interpolation now starts a format spec when it begins a valid
+  one, with std/fmt::Spec's semantics per knob: `.N` is the exact fixed form on
+  floats (round half away from zero on the binary value — `0.125:.2` is `0.13`,
+  `2.675:.2` is `2.67` — with the snap, `-0.001:.2` prints `0.00`) and the
+  char-safe cut on strings (`"héllo":.2` is `hé`); `N` is a minimum width,
+  numbers right-aligned and strings/`bool`/`char` left; `<` forces left; `0`
+  zero-fills after the sign (`-42:08` is `-0000042`); `+` prefixes exactly the
+  bodies that print no `-` (so a snapped zero reads `+0.00`); `x`/`X`/`o`/`b`/`d`
+  pick the radix, signed like the digit law (`-255:x` is `-ff`). Knobs read left
+  to right in Rust's order (`${v:+8.2}` is `   +3.14`), a `::` path call and a
+  struct literal's field colons inside the body never read as a spec, and a text
+  colon outside `${}` is untouched. The grammar is refused at compile time with
+  pointed messages (E0100: empty spec, unknown letter, `.` without digits,
+  misplaced flag naming the knob order); a spec that does not apply to the
+  expression's type is refused at type check (E0200: a radix on `f64`, `+` or
+  `.` on `bool`/`char`), and a heap-typed expression whose type has neither a builtin form nor a
+  `Show` impl keeps the pointed refusal naming the trait — the Show trait is
+  how a user type becomes printable (a spec never makes one printable by
+  itself). The lowering
+  rides the existing machinery: spec'd pieces call ten demand-included runtime
+  helpers (`rho_fmt_f64_fixed`, `rho_fmt_pad`, `rho_fmt_i32_spec`,
+  `rho_fmt_i64_spec`, `rho_fmt_str_spec` and friends) that consume their string
+  inputs and return fresh strings, so concat, `!=` and `println` keep the
+  ownership law — every spec-shaped program ends leak-free. Pinned by
+  `interp-spec.test.ts` (each knob, the snap, the carry `9.999:.2` → `10.00`,
+  the combined forms, the refusals, the formatter round trip) and the
+  `interp/format-specs` claimcheck probe (leak counter 0).
 - **Mutual tail-recursion elimination: the tail-recursion pass now covers
   strongly-connected components, not just self-recursion** — a component of
   the module's direct-call graph whose every intra-component call is a tail

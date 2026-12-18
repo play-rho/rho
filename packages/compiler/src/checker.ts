@@ -44,6 +44,7 @@ import {
   SliceExpr,
   IndexTarget,
   IntLitExpr,
+  InterpFormatSpec,
   InterpStringExpr,
   LetStmt,
   LitPat,
@@ -6224,15 +6225,52 @@ class Checker {
             `cannot put a value of type '${typeName(type)}' in a string; implement 'Show' (fn show(self) -> string) to print it`,
             part.expr.span,
           );
+          continue;
         } else {
           this.error(
             `cannot put a value of type '${typeName(type)}' in a string; only numbers, bool, char and string can be embedded`,
             part.expr.span,
           );
+          continue;
         }
       }
+      if (part.spec !== undefined) this.checkInterpFormatSpec(part.spec, type);
     }
     return this.ctx.string;
+  }
+
+  /**
+   * Whether a parsed `${expr:spec}` applies to the embedded expression's type.
+   * The knobs carry std/fmt `Spec`'s own semantics: a precision truncates a
+   * string and pins a float's digits and is ignored by integers; `zero` and
+   * `plus` are number knobs (Spec's string law absorbs them as "do not
+   * apply"); a radix redefines the number system, so it is refused everywhere
+   * but on the integer types. `bool` and `char` have no number law at all:
+   * anything beyond a width and `<` alignment is refused with a pointed
+   * message rather than silently ignored.
+   */
+  private checkInterpFormatSpec(spec: InterpFormatSpec, type: RhoType): void {
+    const name = type.kind === "prim" ? type.name : undefined;
+    const isInteger = name === "i32" || name === "i64" || name === "byte";
+    if (spec.radix !== undefined && !isInteger) {
+      this.error(
+        `radix spec '${spec.radix}' applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (name === "bool" || name === "char") {
+      let offender: string | undefined;
+      if (spec.plus) offender = "'+'";
+      else if (spec.zero) offender = "'0'";
+      else if (spec.hasPrec) offender = `'.${spec.prec}'`;
+      if (offender !== undefined) {
+        this.error(
+          `format spec ${offender} does not apply to '${name}'; only a width and '<' alignment do`,
+          spec.span,
+        );
+      }
+    }
   }
 
   /**

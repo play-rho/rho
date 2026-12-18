@@ -1272,11 +1272,35 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   an invalid code point into U+FFFD.
 - Interpolation: `"${expr}"` embeds a primitive value — any integer or float type,
   `bool`, `char`, `string` — in the string; heap values (`Array`, `Map`, structs, enums)
-  are rejected with a message. Braces inside the body are depth-counted, so block,
-  `if`, `match` and struct-literal bodies interpolate whole (`${ {5} }`,
+  depth-counted, so block, `if`, `match` and struct-literal bodies interpolate whole
+  (`${ {5} }`, `${ P { x: 9 }.x }`), and a `::` path (`${hex::digitVal(10)}`) and a
+  struct literal's field colons never read as a format spec.
   `${ P { x: 9 }.x }`). Integer, `byte` and `char` pieces are formatted directly into
   the result buffer — the bytes are exactly what the `print` formatters produce —
   while float and `bool` pieces go through their string formatters as before.
+- Format specs: `"${expr:spec}"` carries a compact knob grammar after the expression —
+  the same one colon that ends the body of every pre-0.1 program, read as a spec only
+  when it starts a valid one:
+
+  | spec | applies to | meaning (std/fmt::Spec's law) |
+  |------|------------|-------------------------------|
+  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits, ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` |
+  | `.N` | `string` | keep the first `N` characters, never splitting a code point (`"héllo":.2` is `hé`) |
+  | `N` | any | minimum width in characters; numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
+  | `<`  | any | force left alignment |
+  | `0`  | numbers | zero-fill to the width after the sign (`42:08` is `00000042`, `-42:08` is `-0000042`) |
+  | `+`  | numbers | prefix `+` exactly when the body prints no `-` (`-0.001:+.2` is `+0.00` — the snap dropped the minus) |
+  | `x` `X` `o` `b` `d` | integers, `byte` | radix: lower/upper hex, octal, binary, explicit decimal — signed like the digit law (`-255:x` is `-ff`) |
+
+  Knobs read left to right — `<`, `+`, `0`, width, `.prec`, radix — in Rust's order; a
+  misplaced flag, an unknown letter (`:z`), an empty spec (`:` with nothing after it) or
+  a `.` with no digits are compile-time errors (E0100) that name the problem, and a spec
+  that does not apply to the expression's type is too (E0200: a radix on `f64`, a `+` or
+  `.` on `bool`/`char`). The float path is std/fmt::fixed's twin including the snap: a
+  negative whose magnitude rounds to zero prints without the minus (`-0.001:.2` is
+  `0.00`), and `+` then puts one back (`+0.00`). A spec cannot print a value whose type
+  has neither a builtin form nor a `Show` impl — the checker refuses it and names the trait.
+
 - String literals understand `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`, `\$` and `\xNN` with
   two hex digits; character literals understand the same escapes. `\u` spells a Unicode
   scalar value in two shapes — `\uXXXX` with four hex digits, or `\u{...}` with one to six

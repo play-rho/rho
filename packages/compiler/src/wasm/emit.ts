@@ -230,6 +230,7 @@ import {
   valTypeByte,
 } from "./encoder.js";
 import { floatHelpers } from "./fmt_float.js";
+import { specHelpers } from "./fmt_spec.js";
 import { scanBodyCalls } from "./scan.js";
 
 // Wasm opcodes
@@ -9736,6 +9737,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },
     { name: "rho_fmt_char", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitRhoFmtCharBody() },
     ...floatHelpers().map((helper) => ({ ...helper, results: helper.results })),
+    // The interpolation spec formatters (`${expr:spec}`): each mirrors one
+    // documented std/fmt law (see wasm/fmt_spec.ts). They call the bignum
+    // primitives registered above them.
+    ...specHelpers(),
     { name: "rho_print", params: [I, I, I], results: [], calls: ["rho_drop"], body: () => emitRhoPrintBody() },
     // The direct print twins: same fd/newline signature as rho_print, but the
     // value rides a raw word and the bytes go straight to the host from the

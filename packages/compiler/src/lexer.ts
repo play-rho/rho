@@ -277,6 +277,84 @@ export interface InterpPiece {
 }
 
 /**
+ * The `:` that starts a format spec inside an interpolation body, or -1 when
+ * the body carries no spec. The scan mirrors `interpolationEnd`'s skipping:
+ * nested braces deepen the count (a struct literal's `x: 1` sits inside its
+ * own braces), and so do parentheses (a typed closure literal's parameter
+ * colon — `fn(x: i32) -> i32 { x }` — sits inside its own parens), while
+ * string and character literals and comments are skipped whole, so a colon
+ * inside them never starts a spec. The FIRST colon at depth 0 that is not
+ * part of a `::` path separator (as in `hex::digitVal`) is the spec start —
+ * the expression grammar has no other top-level colon, so every earlier
+ * spelling keeps working.
+ */
+function specColon(text: string): number {
+  const len = text.length;
+  let depth = 0;
+  let pos = 0;
+  while (pos < len) {
+    const ch = text.charCodeAt(pos);
+    if (ch === 58 && depth === 0 && text.charCodeAt(pos + 1) !== 58 && (pos === 0 || text.charCodeAt(pos - 1) !== 58)) {
+      return pos;
+    }
+    if (ch === 123 || ch === 40) {
+      depth++;
+      pos++;
+      continue;
+    }
+    if (ch === 125 || ch === 41) {
+      if (depth > 0) depth--;
+      pos++;
+      continue;
+    }
+    if (ch === 34) {
+      pos = stringEnd(text, pos);
+      if (pos < 0) return -1;
+      continue;
+    }
+    if (ch === 39) {
+      pos++;
+      while (pos < len && text.charCodeAt(pos) !== 39 && text.charCodeAt(pos) !== 10) {
+        pos += text.charCodeAt(pos) === 92 ? 2 : 1;
+      }
+      if (pos >= len) return -1;
+      pos++;
+      continue;
+    }
+    if (ch === 47 && text.charCodeAt(pos + 1) === 47) {
+      while (pos < len && text.charCodeAt(pos) !== 10) pos++;
+      continue;
+    }
+    if (ch === 47 && text.charCodeAt(pos + 1) === 42) {
+      pos += 2;
+      while (pos < len && !(text.charCodeAt(pos) === 42 && text.charCodeAt(pos + 1) === 47)) pos++;
+      if (pos >= len) return -1;
+      pos += 2;
+      continue;
+    }
+    pos++;
+  }
+  return -1;
+}
+
+/**
+ * Split an interpolation body into its expression text and, when the body
+ * carries one, its format spec: the text after the first top-level `:`.
+ * Offsets are relative to the body's own start.
+ */
+export function splitInterpBody(
+  text: string,
+): { expr: string; spec: string | undefined; specStart: number } {
+  const colon = specColon(text);
+  if (colon < 0) return { expr: text, spec: undefined, specStart: -1 };
+  return {
+    expr: text.slice(0, colon),
+    spec: text.slice(colon + 1),
+    specStart: colon + 1,
+  };
+}
+
+/**
  * Split the text of a string token (quotes included) into its literal text and
  * embedded expressions.
  */

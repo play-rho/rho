@@ -86,8 +86,10 @@ const enum Op {
   I64Add = 0x7c,
   I64Sub = 0x7d,
   I64Mul = 0x7e,
+  I64DivS = 0x7f,
   I64DivU = 0x80,
-  I64RemU = 0x81,
+  I64RemS = 0x81,
+  I64RemU = 0x82,
   I64And = 0x83,
   I64Or = 0x84,
   I64Xor = 0x85,
@@ -256,8 +258,11 @@ export class BodyBuilder<Names extends string> {
   i64Add(): this { return this.op(Op.I64Add); }
   i64Sub(): this { return this.op(Op.I64Sub); }
   i64Mul(): this { return this.op(Op.I64Mul); }
+  /** Division and remainder of signed i64, truncating toward zero. */
+  i64DivS(): this { return this.op(Op.I64DivS); }
   i64DivU(): this { return this.op(Op.I64DivU); }
   i64RemU(): this { return this.op(Op.I64RemU); }
+  i64RemS(): this { return this.op(Op.I64RemS); }
   i64And(): this { return this.op(Op.I64And); }
   i64Or(): this { return this.op(Op.I64Or); }
   i64Xor(): this { return this.op(Op.I64Xor); }

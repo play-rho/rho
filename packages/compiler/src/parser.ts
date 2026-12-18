@@ -24,6 +24,7 @@ import {
   ImplDecl,
   ImportDecl,
   IntLitExpr,
+  InterpFormatSpec,
   InterpPart,
   LoopStmt,
   ArrayLitExpr,
@@ -62,6 +63,7 @@ import {
 import {
   Token,
   TokenKind,
+  splitInterpBody,
   splitInterpolation,
   tokenize,
   unescapeCharLiteral,
@@ -2254,7 +2256,16 @@ class Parser {
             }
           } else {
             const offset = tok.span.start + piece.start;
-            parts.push({ kind: "expr", expr: this.parseInterpolation(piece.text, offset) });
+            const body = splitInterpBody(piece.text);
+            const spec = body.spec !== undefined
+              ? this.parseFormatSpec(body.spec, offset + body.specStart)
+              : undefined;
+            const expr = this.parseInterpolation(body.expr, offset);
+            if (spec !== undefined) {
+              parts.push({ kind: "expr", expr, spec });
+            } else {
+              parts.push({ kind: "expr", expr });
+            }
           }
         }
         return { kind: "InterpStringExpr", parts, span: tok.span };
@@ -2740,6 +2751,128 @@ class Parser {
     this.diagnostics.push(...lexed.diagnostics, ...sub.diagnostics);
     if (sub.truncated || this.diagnostics.length > MAX_DIAGNOSTICS) this.truncated = true;
     return expr;
+  }
+
+  /**
+   * Parse the format spec of a `${expr:spec}` piece: the text after the body's
+   * first top-level `:`. The grammar is a strict left-to-right element order,
+   * each element at most once:
+   *
+   *   spec := ['<'] ['+'] ['0'] [width] ['.' digits] [radix]
+   *   width := digits        radix := 'x' | 'X' | 'o' | 'b' | 'd'
+   *
+   * Every element is optional; one written out of order, repeated, or not
+   * belonging to the grammar at all is a parse error at its own character, so
+   * the diagnostic addresses the spec text and not the whole string. Whether a
+   * well-formed spec applies to the embedded expression's type is the
+   * checker's law, not this grammar's. Returns undefined when a diagnostic was
+   * recorded, so the part falls back to its plain-interpolation handling.
+   */
+  private parseFormatSpec(text: string, offset: number): InterpFormatSpec | undefined {
+    const spec: InterpFormatSpec = {
+      text,
+      span: makeSpan(offset, offset + text.length),
+      left: false,
+      zero: false,
+      plus: false,
+      width: 0,
+      hasPrec: false,
+      prec: 0,
+      radix: undefined,
+    };
+    if (text.length === 0) {
+      // The colon is the only landmark an empty spec has; point at it.
+      this.error("empty format spec after ':'", makeSpan(offset - 1, offset));
+      return undefined;
+    }
+    const isDigit = (ch: string): boolean => ch >= "0" && ch <= "9";
+    const misplaced = (ch: string, at: number): void => {
+      this.error(
+        `misplaced '${ch}' in format spec; the order is <, +, 0, width, .prec, radix`,
+        makeSpan(offset + at, offset + at + 1),
+      );
+    };
+    // The stage each element occupies; a stage already passed cannot reappear.
+    //   0 '<'  1 '+'  2 '0'  3 width  4 '.prec'  5 radix
+    let stage = 0;
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i]!;
+      if (ch === "<") {
+        if (stage > 0) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        spec.left = true;
+        stage = 1;
+      } else if (ch === "+") {
+        if (stage > 1) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        spec.plus = true;
+        stage = 2;
+      } else if (ch === "0" && !spec.zero && stage < 3) {
+        // The zero flag in its own position (before any width digits); a
+        // width may follow it. `${v:0}` is the flag without a width — the
+        // same no-padding reading a width of 0 would have.
+        spec.zero = true;
+        stage = 3;
+      } else if (isDigit(ch)) {
+        if (stage > 3) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        let end = i;
+        let width = 0;
+        while (end < text.length && isDigit(text[end]!)) {
+          width = width * 10 + (text.charCodeAt(end) - 0x30);
+          end++;
+        }
+        spec.width = width;
+        stage = 4;
+        i = end;
+        continue;
+      } else if (ch === ".") {
+        if (stage > 4) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        if (i + 1 >= text.length || !isDigit(text[i + 1]!)) {
+          this.error(
+            "expected digits after '.' in format spec",
+            makeSpan(offset + i, offset + i + 1),
+          );
+          return undefined;
+        }
+        let end = i + 1;
+        let prec = 0;
+        while (end < text.length && isDigit(text[end]!)) {
+          prec = prec * 10 + (text.charCodeAt(end) - 0x30);
+          end++;
+        }
+        spec.hasPrec = true;
+        spec.prec = prec;
+        stage = 5;
+        i = end;
+        continue;
+      } else if (ch === "x" || ch === "X" || ch === "o" || ch === "b" || ch === "d") {
+        if (stage > 5) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        spec.radix = ch;
+        stage = 6;
+      } else {
+        this.error(
+          `unknown format spec character '${ch}'`,
+          makeSpan(offset + i, offset + i + 1),
+        );
+        return undefined;
+      }
+      i++;
+    }
+    return spec;
   }
 
   private parseIfExpr(): IfExpr {

@@ -215,10 +215,13 @@ describe("built website", () => {
       // lane's showcase (76-loop-consts) joins the basics group beside
       // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
       // 77-counter. 77 -> 78: the punning lane's showcase
-      // (79-struct-punning) joins the types group beside 75-slices — the
-      // count is cards, not the highest number (78-errgo is a directory
-      // showcase and carries no card).
-      "examples/index.html": 79,
+      // (79-struct-punning) joins the types group beside 75-slices. 78
+      // -> 79: the Show-trait lane's showcase (80-show-trait) joins the
+      // same group. 79 -> 80: the interpolation format-specs showcase
+      // (81-format-specs) joins the basics group beside 11-printing —
+      // the count is cards, not the highest number (78-errgo is a
+      // directory showcase and carries no card).
+      "examples/index.html": 80,
       "interop/index.html": 3,
     };
 
@@ -2782,12 +2785,13 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the tailrec2 landing: 互尾递归消除
-      // prepends itself ahead of the doc-comments entry, which now renders
-      // second and is checked in the region below.)
+      // (Leading Added entry as of the interp-format-specs landing: the
+      // format-specs twin prepends itself at the top, mirror of the EN
+      // lead; the tailrec2 lead it displaced keeps its coverage in the
+      // region checks below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /互尾递归消除：尾递归消除如今覆盖/,        "the Unreleased lead entry renders in Chinese",
+        /字符串插值中的格式说明/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
@@ -2821,10 +2825,12 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /Mutual tail-recursion elimination: the tail-recursion pass now covers/,
-        "the English body is restored (the lead entry as of the tailrec2 landing)",
+        /format specs in string interpolation/
+NaN
+        "the English body is restored (the lead entry as of the interp-format-specs landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      // The entries the lead pins displaced keep their coverage as region checks.
       assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
       assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");

@@ -157,7 +157,13 @@ class R {
 // programs determinism + leak-freedom.
 const TYPES = ["i32", "i64", "f64", "bool", "string", "byte", "char"];
 const LITERALS = ["0", "1", "7", "-3", "42", "255", "0xFF", "1.5", "-2.0", "true", "false",
-  '"hi"', '""', '"a${1+2}b"', "'x'", "'\\n'", "200byte", "0x10i64"];
+  '"hi"', '""', '"a${1+2}b"', "'x'", "'\\n'", "200byte", "0x10i64",
+  // interpolation format specs (`${expr:spec}`): well-formed knob spellings
+  // plus the malformed shapes the parser must refuse with a pointed E0100
+  // (never a throw) — the grammar and the mutation corpus both exercise them
+  // once examples/80 sits in the corpus.
+  '"${1+2:.2}"', '"${255:x} ${255:X} ${255:o} ${255:b}"', '"${7:08}"', '"${7:<6}"',
+  '"${7:+5}"', '"hi${s:5}"', '"${1:z}"', '"${1:}"', '"${1:3<}"', '"${1:.}"'];
 
 function genExpr(r, depth) {
   if (depth <= 0 || r.chance(0.35)) {
@@ -2341,7 +2347,7 @@ function genI32ExprSafe(r, depth) {
 // ---------- mutation ----------
 const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "else", "match",
   "while", "for", "in", "return", "0", "1", '"s"', "x", "+", "-", "*", "==", "->", ":", "::",
-  "i32", "string", "// c", "/* c */", "${1}", "trait", "impl", "self"];
+  "i32", "string", "// c", "/* c */", "${1}", "${1:.2}", "${1:x}", ":", "trait", "impl", "self"];
 
 function collectSources() {
   const out = [];
