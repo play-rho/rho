@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **const-at-use inlining** — a write-once const temp's bytes emit at its
+  single reader's operand position instead of round-tripping through a
+  `local.set`/`local.get` pair — the stack-free twin of the local-cleanup
+  pair fold, so the reader may sit any distance away and nothing crosses
+  control flow; luma's and fir's fill loops emit 8 fewer instructions per
+  iteration (83 → 75 and 111 → 103), every kernel module shrinks (luma
+  4889 → 4800, fir 6029 → 5933 bytes), checksums bit-identical everywhere;
+  refused shapes pinned (division fault checks, checked sites, push
+  branches, flag-1 set indices, argConv positions), `opt/const-use-fires`
+  joins claimcheck and the probe's size pin owns 3996 bytes.
 - **the language server answers the daily-driver seams** — a std fn's hover
   carries the unit's doc comment above the signature (the plain-fn path
   rendered a bare signature); completion after `.` offers the imported
