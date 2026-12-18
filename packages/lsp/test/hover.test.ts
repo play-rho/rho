@@ -473,6 +473,46 @@ describe("LSP hover: the value modifier prints back on a value struct", () => {
   });
 });
 
+describe("hover: closures and the new fn-value shapes", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "enum E2 {",
+    "  A(i32),",
+    "}",
+    "",
+    "fn apply(f: (i32, i32) -> bool, a: i32, b: i32) -> bool {",
+    "  return f(a, b);",
+    "}",
+    "",
+    "fn take(f: (i32) -> E2) -> i32 {",
+    "  return match f(1) {",
+    "    E2::A(x) => x,",
+    "  };",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let _a = apply(fn(p, q) => p < q, 1, 2);",
+    "  let _b = take(E2::A);",
+    "  return 0;",
+    "}",
+  ].join("\n");
+  const uri = "file:///workspace/closure-hover.rho";
+  h.open(uri, SOURCE);
+
+  const hoverAt = (needle: string, from?: string): string =>
+    hoverText(h.hover(uri, positionOf(SOURCE, needle, from)), needle);
+
+  it("a light closure's fn keyword hovers the inference result", () => {
+    assert.equal(hoverAt("fn(p, q)"), "(closure) (i32, i32) -> bool");
+  });
+
+  it("a variant used as a fn value hovers the constructor's fn type", () => {
+    assert.equal(hoverAt("A);", "take("), "(constructor) (i32) -> E2");
+  });
+
+  it("a variant pattern and a ctor call keep their variant-signature hover", () => {
+    assert.equal(hoverAt("A(x)", "match "), "E2::A(i32)");
+=======
 describe("LSP hover: a doc run renders the doc-text conventions", () => {
   const h = createHarness();
   const SOURCE = [

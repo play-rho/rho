@@ -150,6 +150,12 @@ export interface ImplDecl {
   kind: "ImplDecl";
   traitName?: string;
   traitNameSpan?: Span;
+  /**
+   * Type arguments written on the trait name (`From[ParseErr]`'s `[ParseErr]`).
+   * Only the `From` conversion impl carries one today; other traits take no
+   * type arguments on the impl header, so the checker refuses the spelling.
+   */
+  traitTypeArgs?: TypeExpr[];
   targetType: TypeExpr;
   methods: FnDecl[];
   span: Span;
@@ -830,12 +836,22 @@ export interface MatchExpr {
  * closure creation; they are immutable inside the body. Each closure
  * expression site compiles to its own module-level function plus a heap
  * "environment" object holding the captured values.
+ *
+ * The light form `fn(a, b) => expr` spells bare parameter names and a single
+ * expression body: the parameter types and the return type are inferred from
+ * the expected fn type at the site (argument position, annotated `let`,
+ * returns). Untyped parameters carry an `ErrorType` placeholder until the
+ * checker binds the expected fn type's parameter types, and `body` wraps the
+ * single expression as the block's tail so checking and lowering see one
+ * shape.
  */
 export interface ClosureExpr {
   kind: "ClosureExpr";
   params: Param[];
   returnType: TypeExpr;
   body: BlockExpr;
+  /** Present only on the light `fn(a, b) => expr` form; `body` is its block. */
+  light?: { body: Expr };
   span: Span;
 }
 

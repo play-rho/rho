@@ -750,12 +750,16 @@ class Parser {
     const firstType = this.parseTypeExpr();
     let traitName: string | undefined;
     let traitNameSpan: Span | undefined;
+    let traitTypeArgs: TypeExpr[] | undefined;
     let targetType: TypeExpr;
 
     if (this.eat("For")) {
       if (firstType.kind === "NamedType") {
         traitName = firstType.name;
         traitNameSpan = firstType.span;
+        // Type arguments on the trait name (`impl From[E] for F`) ride along;
+        // the checker decides which traits may carry them.
+        if (firstType.typeArgs.length > 0) traitTypeArgs = firstType.typeArgs;
       } else {
         this.error("expected trait name before 'for'", firstType.span);
       }
@@ -790,6 +794,7 @@ class Parser {
     if (traitName !== undefined) {
       decl.traitName = traitName;
       if (traitNameSpan !== undefined) decl.traitNameSpan = traitNameSpan;
+      if (traitTypeArgs !== undefined) decl.traitTypeArgs = traitTypeArgs;
     }
     return decl;
   }
@@ -1327,11 +1332,58 @@ class Parser {
   }
 
   /**
-   * A closure expression: `fn(x: i32) -> i32 { ... }`. Parameter types and the
-   * return type are both required, matching top-level function declarations.
+   * A closure expression: `fn(x: i32) -> i32 { ... }` (the typed form), or
+   * the light form `fn(a, b) => expr` whose bare parameter names and single
+   * expression body take their types from the expected fn type at the site.
    */
   private parseClosureExpr(fnTok: Token): Expr {
-    const params = this.parseParamList();
+    const parsed = this.parseClosureParamList();
+    const params = parsed.params;
+
+    // The light form: `=>` picks the inference-driven spelling. Parameter
+    // annotations stay out of it (the expected fn type supplies the types),
+    // and the body is a single expression — a block body is the typed form's
+    // territory.
+    if (this.at("FatArrow")) {
+      if (parsed.firstTyped !== undefined) {
+        this.error(
+          "a '=>' closure takes bare parameter names — the expected fn type supplies them; write the typed form 'fn(x: T) -> R { ... }' instead",
+          parsed.firstTyped.type.span,
+        );
+      }
+      this.advance(); // =>
+      if (this.at("LBrace")) {
+        this.error(
+          "a '=>' closure's body is a single expression — write the typed form 'fn(params) -> T { ... }' for a block body",
+          this.peek().span,
+        );
+        const body = this.parseBlockExpr();
+        return {
+          kind: "ClosureExpr",
+          params,
+          returnType: { kind: "ErrorType", span: this.prev().span },
+          body,
+          span: mergeSpans(fnTok.span, body.span),
+        };
+      }
+      const bodyExpr = this.parseExpr(true);
+      const body: BlockExpr = { kind: "BlockExpr", stmts: [], tail: bodyExpr, span: bodyExpr.span };
+      return {
+        kind: "ClosureExpr",
+        params,
+        returnType: { kind: "ErrorType", span: fnTok.span },
+        body,
+        light: { body: bodyExpr },
+        span: mergeSpans(fnTok.span, bodyExpr.span),
+      };
+    }
+
+    // Typed form. A parameter that skipped its `: Type` here is the plain
+    // missing-colon syntax error (E0100), unchanged from before the light
+    // form existed.
+    if (parsed.firstUntyped !== undefined) {
+      this.error("expected ':' after parameter name", parsed.firstUntyped);
+    }
     const arrow = this.eat("Arrow");
     if (arrow === undefined) {
       this.error(
@@ -1356,6 +1408,66 @@ class Parser {
       body,
       span: mergeSpans(fnTok.span, body.span),
     };
+  }
+
+  /**
+   * The closure parameter list. Parameters may skip their `: Type` so the
+   * light `=>` form can spell bare names; the caller decides whether that is
+   * the light form (no error) or a missing colon (the E0100 voice), so each
+   * diagnostic fires exactly once at the right token.
+   */
+  private parseClosureParamList(): { params: Param[]; firstUntyped?: Span; firstTyped?: Param } {
+    const params: Param[] = [];
+    let firstUntyped: Span | undefined;
+    let firstTyped: Param | undefined;
+    this.expect("LParen", "'('");
+    while (!this.at("RParen") && !this.atEof() && !this.at("LBrace")) {
+      const before = this.pos;
+      const pName = this.expect("Ident", "parameter name");
+      if (!pName) {
+        while (!this.at("Comma") && !this.at("RParen") && !this.at("LBrace") && !this.atEof()) {
+          this.advance();
+        }
+        if (this.eat("Comma")) continue;
+        break;
+      }
+      if (pName.text === "self" && !this.at("Colon")) {
+        params.push({
+          name: "self",
+          nameSpan: pName.span,
+          type: { kind: "NamedType", name: "Self", typeArgs: [], span: pName.span },
+          isSelf: true,
+          span: pName.span,
+        });
+      } else if (this.eat("Colon")) {
+        const pType = this.parseTypeExpr();
+        const param: Param = {
+          name: pName.text,
+          nameSpan: pName.span,
+          type: pType,
+          span: mergeSpans(pName.span, pType.span),
+        };
+        params.push(param);
+        if (firstTyped === undefined) firstTyped = param;
+      } else {
+        params.push({
+          name: pName.text,
+          nameSpan: pName.span,
+          type: { kind: "ErrorType", span: pName.span },
+          span: pName.span,
+        });
+        if (firstUntyped === undefined) firstUntyped = pName.span;
+      }
+      if (!this.eat("Comma")) {
+        break;
+      }
+      if (this.pos === before) break;
+    }
+    this.expect("RParen", "')'");
+    const out: { params: Param[]; firstUntyped?: Span; firstTyped?: Param } = { params };
+    if (firstUntyped !== undefined) out.firstUntyped = firstUntyped;
+    if (firstTyped !== undefined) out.firstTyped = firstTyped;
+    return out;
   }
 
   private exprToAssignTarget(expr: Expr): AssignTarget | undefined {

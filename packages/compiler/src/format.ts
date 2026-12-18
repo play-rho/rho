@@ -833,6 +833,14 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     case "MatchExpr":
       return formatMatch(ctx, expr, level);
     case "ClosureExpr":
+      if (expr.light !== undefined) {
+        // The light form prints canonically: bare parameter names over the
+        // `=>` spelling and its single expression body (which carries its own
+        // comments). A comment inside the parameter list has no unit here —
+        // like an interior slice-comment it leaves the source untouched
+        // (never lose a comment).
+        return `fn(${expr.params.map((p) => p.name).join(", ")}) => ${formatExpr(ctx, expr.light.body, level)}`;
+      }
       // Formats like a fn declaration header over a block body; the block's
       // statements (and their comments) print on their own lines.
       return `fn(${formatParams(expr.params)}) -> ${formatTypeExpr(expr.returnType)} ${formatBlock(ctx, expr.body, level)}`;
@@ -982,10 +990,12 @@ function formatDestructurePattern(pat: DestructurePattern): string {
 }
 
 /** Columns the `;` of a statement adds to its value's header line: none for a
- * block-bodied value, whose `;` rides the block's last line. */
+ * block-bodied value, whose `;` rides the block's last line. A light closure
+ * is a one-line value, so its `;` counts like every plain expression's. */
 function semiAfter(expr: Expr): number {
   return expr.kind === "IfExpr" || expr.kind === "MatchExpr" ||
-      expr.kind === "BlockExpr" || expr.kind === "ClosureExpr"
+      expr.kind === "BlockExpr" ||
+      (expr.kind === "ClosureExpr" && expr.light === undefined)
     ? 0
     : 1;
 }
@@ -1152,9 +1162,17 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
     span: m.span,
     print: (level: number) => fnText(ctx, m, level),
   }));
+  // The trait header prints its type arguments when written (`From[ParseErr]`
+  // — the `?` conversion impl); other traits carry none.
+  const traitArgs =
+    im.traitTypeArgs !== undefined && im.traitTypeArgs.length > 0
+      ? `[${im.traitTypeArgs.map(formatTypeExpr).join(", ")}]`
+      : "";
+  const header =
+    im.traitName !== undefined ? `impl ${im.traitName}${traitArgs} for ${target} ` : `impl ${target} `;
   return printBraced(
     ctx,
-    im.traitName !== undefined ? `impl ${im.traitName} for ${target} ` : `impl ${target} `,
+    header,
     methods,
     im.targetType.span.end,
     im.span.end,

@@ -275,6 +275,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
   },
   {
+    code: "E0219",
+    phase: "type checker",
+    family: "From conversion impls",
+    summary:
+      "an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — violates its header law: the trait name carries exactly one source type argument (`From[E]`), the target after `for` is a concrete user struct or enum, the block carries exactly one method `fn from(e: E) -> F` (a conversion function with no `self`), the pair is defined once, and the generic-parameter form of a target is refused (each instantiation names its own concrete pair); a user `trait From` declaration is also refused — the name is the compiler's",
+    example:
+      "the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",

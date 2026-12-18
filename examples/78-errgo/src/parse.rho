@@ -1,0 +1,41 @@
+// parse — the inner stage: its own error enum, nothing about the app.
+//
+// A module stays small on purpose: it reports failures in its own
+// vocabulary (`ParseErr`) and lets the caller bridge them with a From
+// impl, so no function here ever spells the app's error type.
+
+/// The number's first character must be a digit and the digit run must
+/// stay at most seven digits; anything else is one of these two failures.
+pub enum ParseErr {
+  BadStart(char),
+  TooLong,
+}
+
+/// The digit run at the head of `s`, or its exact failure: `BadStart`
+/// carries the offending first character when the head is not a digit
+/// (a missing head reads as '?'), and a run longer than seven digits is
+/// `TooLong`.
+pub fn parseHead(s: string) -> Result[i32, ParseErr] {
+  let mut first = '?';
+  if let Some(c) = s.charAt(0) {
+    first = c;
+  }
+  if first < '0' || first > '9' {
+    return Result::Err(ParseErr::BadStart(first));
+  }
+  let mut value = 0;
+  let mut digits = 0;
+  let mut i = 0;
+  while let Some(d) = s.charAt(i) {
+    if d < '0' || d > '9' {
+      break;
+    }
+    value = value * 10 + (d as i32 - '0' as i32);
+    digits += 1;
+    i += 1;
+  }
+  if digits > 7 {
+    return Result::Err(ParseErr::TooLong);
+  }
+  return Result::Ok(value);
+}

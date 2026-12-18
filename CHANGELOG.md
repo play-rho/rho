@@ -2708,6 +2708,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   carries its measured-at date; table cells have no language, the headers
   and notes are bilingual. The nav gains the benchmarks entry on every page,
   and the site tests pin both pages' tables to bench.json cell for cell.
+- **the error-pipeline sugars: variants as functions, `?` with From
+  conversion, light closures** — the three per-line-burden gaps at every
+  cross-error-type call site, each shippable alone, all probe-verified
+  before landing. Variants as functions: a single-payload enum variant
+  spelled where the fn type `(P) -> Enum` is expected IS the constructor —
+  `Result::Err(5).mapErr(E2::A)` compiles `E2::A` as the same zero-capture
+  closure shape a bare fn name produces (a hoisted body allocating the
+  variant around its one argument; built-in generics included, so
+  `Result::Err` names `(E) -> Result[T, E]` under an expectation that pins
+  the type arguments) — while multi-payload variants refuse with the
+  pointed E0205 voice ("has N payloads; call it like a function") and any
+  expectation that misses the payload exactly keeps the existing one.
+  `?` with conversion: `impl From[E] for F { fn from(e: E) -> F { ... } }`
+  (the source type on the trait name, one non-self `from` method, one
+  conversion per pair) is consulted at every `expr?` whose operand's error
+  type differs from the enclosing function's — the lowerer inserts exactly
+  one `from` call on the early-return path, so cross-error pipelines drop
+  their 5–13-line match ladders and heap payloads move through the bridge
+  with the ordinary RC discipline (result-main's failure epilogue prints
+  the converted value) — and the no-impl refusal extends the existing
+  pointed voice to name both types and the bridging header ("no From[E]
+  for F"); the impl header's own law is the new E0219 family
+  (gap-free through E0219; the constants family took E0217 and the
+  mut-self landing E0218), with `trait From` reserved and `impl Trait[X]
+  for T` refused for every other trait. Light closures: `fn(a, b) => expr`
+  in argument position (annotated lets and returns included) takes its
+  parameter types and return type from the expected fn type — the same
+  expected-type flow the literal sugar arities ride — lowers to exactly
+  the closure the annotated spelling names, and refuses without a known
+  expectation with the honest wall "annotate the parameter's fn type (no
+  inference for untyped closures yet)" (E0207; arity mismatches E0208;
+  the typed form's missing colon keeps its exact E0100 voice). Formatter:
+  both new forms print canonically (`impl From[E] for F` headers, the
+  light `=>` form), fmt∘fmt idempotent, and a comment the light form's
+  parameter list cannot place leaves the file untouched (never lose a
+  comment). LSP: hover on a closure's `fn` keyword spells the fn type —
+  for the light form the inference result, the only place its parameter
+  types exist. Pinned end to end: 56 new compiler pins (variants 12,
+  From 22, light closures 22) with exact-message voices, leak counters at
+  zero, `examples/78-errgo` (two modules, distinct error enums, From
+  impls, `?` throughout, a variant-as-constructor fallback table and a
+  light-closure comparator; compiles, runs to its pinned 104492, prints
+  its three pinned lines, leak counter 0, formatter-clean), the
+  `errgo/from-conversion` claimcheck probe through the real pipeline, and
+  the LSP suite green over the new shapes.
 - **`showcase/imgkit` — a layered vector-design program, the second
   showcase, and the landing page's design gallery** — ~3,300 lines of rho
   across seven modules (`color`, `shapes`, `scene`, `paint`, `svgout`,

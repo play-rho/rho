@@ -366,7 +366,14 @@ fn main() -> i32 {
               <code>?</code> to return the error to the caller. <code>?</code> unwraps any payload
               — primitives and aggregates (<code>string</code>, <code>Array</code>, structs,
               <code>Map</code>) alike — exactly once per path: the success binding owns the
-              payload, the error return drops the rest.
+              payload, the error return drops the rest. When the operand's error type differs
+              from the enclosing function's, <code>?</code> converts through the project's
+              <code>From</code> impls: <code>impl From[E] for F { fn from(e: E) -> F { ... } }</code>
+              — the source type on the trait name, one <code>from</code> method taking
+              <code>e: E</code> (no <code>self</code>) and returning <code>F</code>, one
+              conversion per pair — lifts the operand's error into the function's before the
+              early return. Without such an impl the diagnostic names both types and the header
+              that would bridge them.
             </li>
             <li>
               <code>Array[T]</code>: a growable sequence (<code>push</code>, <code>pop</code>,
@@ -941,9 +948,27 @@ fn main() -> i32 {
               expression, with the return type always written, <code>-&gt; unit</code> included.
             </li>
             <li>
+              The light form <code>fn(a, b) =&gt; expr</code> spells bare parameter names and a
+              single expression body, and takes every type from the expected fn type at the site:
+              an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
+              return position. It lowers to exactly the closure the annotated spelling names.
+              Where no fn type is known the compiler refuses with a pointed wall — annotate the
+              parameter's fn type (no inference for untyped closures yet) — and never guesses.
+            </li>
+            <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
               a type appears: parameter and return annotations, struct fields, enum payloads,
               <code>Array</code>/<code>Map</code>/<code>Set</code> element types.
+            </li>
+            <li>
+              Variants are functions: a single-payload enum variant spelled where the fn type
+              <code>(P) -&gt; Enum</code> is expected IS the constructor — <code>E2::A</code>
+              fills a <code>(i32) -&gt; E2</code> parameter exactly as <code>E2::A(v)</code> would
+              build the value, compiling to the same zero-capture closure shape a bare fn name
+              produces (<code>Result::Err</code> included, under an expectation that pins the type
+              arguments). Zero-payload variants keep their ordinary value spelling; a
+              multi-payload variant in value position refuses with the pointed
+              call-it-like-a-function diagnostic.
             </li>
             <li>
               Captures are by value, taken when the closure is built: value types are copied,
@@ -1676,9 +1701,12 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0218</code> (the mutating-methods family; E0217 is the top-level-constant
-              family), and the next checker family takes the next number after the highest
-              allocated one.
+              <code>E0219</code> (E0217 the top-level-constant family, E0218 the
+              mutating-methods family, E0219 the From conversion impls family —
+              the mut-self design's reservation converted to its allocation), and
+              the next checker family takes the next number after the highest
+              allocated one (the designed-not-shipped sections reserve their
+              refusal codes in their own text — design text, not allocations).
             </li>
             <li>
               <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
@@ -1873,6 +1901,10 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>mutating methods (<code>mut self</code>)</td>
                   <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
+                  <th scope="row"><code>E0219</code></th>
+                  <td>type checker</td>
+                  <td>From conversion impls</td>
+                  <td>an <code>impl From[E] for F</code> — the <code>?</code> operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (<code>From[E]</code>), the target after <code>for</code> must be a concrete user struct or enum, the block must carry exactly one method <code>fn from(e: E) -> F</code> with no <code>self</code>, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user <code>trait From</code> declaration is refused — the name is the compiler's</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

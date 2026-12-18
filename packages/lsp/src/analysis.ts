@@ -2404,6 +2404,24 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   const range = spanToRange(doc.text, interp ?? token.span);
   const ctx = findAstContext(doc.module, offset);
 
+  // A variant-as-fn-value path (`E2::A` where the expected type is the fn
+  // type `(P) -> E2`): hover spells the constructor's fn type — the value the
+  // site compiles to, not the enum it came from. Checked before the ordinary
+  // qualified-item hover, which would answer with the variant's call shape.
+  if (doc.analysis !== undefined) {
+    const path = innermostAstNode(doc.module, offset, new Set(["PathExpr"]));
+    const ctorValue =
+      path !== undefined
+        ? doc.analysis.variantCtorValues.get(path as unknown as Compiler.PathExpr)
+        : undefined;
+    if (ctorValue !== undefined) {
+      return {
+        contents: rhoMarkdown(`(constructor) ${formatRhoType(ctorValue.fnType)}`),
+        range,
+      };
+    }
+  }
+
   if (ctx !== undefined) {
     const contextHover = hoverFromContext(doc, ctx, word, range);
     if (contextHover !== null) return contextHover;
@@ -2432,6 +2450,34 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
       if (info !== undefined) {
         return { contents: rhoMarkdown(resolvedVariantSignature(info)), range };
       }
+    }
+  }
+
+  // A closure expression's `fn` keyword: hover spells the closure's function
+  // type — the written annotation for the typed form, the inference result
+  // for the light `fn(a, b) => expr` form (where the checker's expected-type
+  // flow is the only place the parameter types exist at all). A single-
+  // payload variant used as a fn value hovers like the fn value it compiles
+  // to, through the same typeOf entry.
+  if (token.kind === "Fn" && doc.analysis !== undefined) {
+    const closure = innermostAstNode(doc.module, offset, new Set(["ClosureExpr"])) as unknown as
+      | (Compiler.ClosureExpr & { span: Span })
+      | undefined;
+    const closureType = doc.analysis.typeOf.get(closure as unknown as Expr);
+    if (
+      closure !== undefined &&
+      closure.span.start === token.span.start &&
+      closureType !== undefined &&
+      closureType.kind === "fn"
+    ) {
+      const note =
+        closure.light !== undefined
+          ? "a '=>' closure takes its parameter types from the expected fn type at this site — hover spells the inference result"
+          : undefined;
+      return {
+        contents: rhoMarkdown(`(closure) ${formatRhoType(closureType)}`, note),
+        range,
+      };
     }
   }
 

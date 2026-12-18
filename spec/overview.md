@@ -166,7 +166,20 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 - `Option[T]` (`Some(T)` or `None`) and `Result[T, E]` (`Ok(T)` or `Err(E)`), with
   `?` to return the error to the caller. `?` unwraps any payload — primitives and
   aggregates (`string`, `Array`, structs, `Map`) alike — exactly once per path: the
-  success binding owns the payload, the error return drops the rest. Both carry a
+  success binding owns the payload, the error return drops the rest. When the
+  operand's error type differs from the enclosing function's, `?` converts through
+  the project's `From` impls: `impl From[E] for F { fn from(e: E) -> F { ... } }`
+  — the source type on the trait name, one `from` method taking `e: E` (no `self`)
+  and returning `F`, one conversion per pair — lifts the operand's error into the
+  function's before the early return, once per crossing, at the boundary the impl
+  was written for. The impl's method registers, checks and lowers like any other
+  function — its body may use `?` itself, and closures inside it capture as
+  usual; the lowering inserts exactly one `from` call on the error path, so a
+  heap payload moves through the bridge with the ordinary reference-counting
+  discipline. Without a `From[E] for F` impl in scope the `?` diagnostic names
+  both types and the header that would bridge them (`no From[E] for F`). The
+  Option↔Result conversions (`?` on `Option[T]` in a `Result`-returning function
+  and the reverse) are not part of this law. Both carry a
   builtin method surface beside the `match`/`?` vocabulary, resolved like the
   collection methods:
   - `isSome`/`isNone` (Option) and `isOk`/`isErr` (Result) answer `bool` from the
@@ -1049,9 +1062,33 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
 - A closure is `fn(x: i32) -> i32 { ... }` — an anonymous function expression, with the
   return type always written, `-> unit` included.
+- The light form `fn(a, b) => expr` spells bare parameter names and a single
+  expression body, and takes every type from the expected fn type at the site: an
+  argument in a fn-typed parameter's position, an annotated `let`, a return
+  position. The parameter types and the return type are the expectation's — the
+  body checks against the expected return, arity must match exactly, and the
+  form lowers to exactly the closure the fully annotated spelling names (same
+  captures, same call convention, so the two spellings are interchangeable).
+  Where no fn type is known the compiler refuses with a pointed wall —
+  "annotate the parameter's fn type (no inference for untyped closures yet)" —
+  and never guesses: there is no unannotated-position inference in this slice.
+  Written parameter annotations are refused too (the expected fn type is the one
+  spelling the form takes), and the formatter prints the light form canonically.
+  Hover in the language server spells the inference result on the closure's `fn`
+  keyword — the only place the parameter types are written down at all.
 - Function types `(A, B) -> R` and `() -> R` appear wherever a type appears: parameter
   and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
   types.
+- Variants are functions: a single-payload enum variant spelled where the fn type
+  `(P) -> Enum` is expected IS the constructor — `E2::A` fills a `(i32) -> E2`
+  parameter exactly as `E2::A(v)` would build the value, compiling to the same
+  zero-capture closure shape a bare fn name compiles to (a hoisted body that
+  allocates the variant around its one argument; the built-in generics ride the
+  same law, so `Result::Err` names `(E) -> Result[T, E]` under an expectation that
+  pins the type arguments). Zero-payload variants keep their ordinary value
+  spelling; a multi-payload variant in value position refuses with the pointed
+  call-it-like-a-function diagnostic, as does any expectation that does not match
+  the payload exactly (arity, payload type, or return enum).
 - Captures are by value, taken when the closure is built: value types are copied,
   `string`/`Array`/`Map`/`Set`/closures take a second owning reference to the same
   value (both bindings stay usable; for the mutable collections the two names alias
@@ -1600,9 +1637,12 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0218` (the mutating-methods family; E0217 is the
-  top-level-constant family), and the next checker family takes the next
-  number after the highest allocated one.
+  allocated through `E0219` (E0217 the top-level-constant family, E0218 the
+  mutating-methods family, E0219 the From conversion impls family — the
+  mut-self design's reservation converted to its allocation), and the next
+  checker family takes the next number after the highest allocated one (the
+  designed-not-shipped sections reserve their refusal codes in their own
+  text — design text, not allocations).
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
   its code outright, and every raise site carries exactly one family code (or the
@@ -1643,6 +1683,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
+| `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
