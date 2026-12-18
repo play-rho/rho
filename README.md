@@ -960,6 +960,15 @@ crash report — wasm function names, no `file:line:column` — because the fail
 in the module's memory, which wasmtime does not expose after a trap; the located `error:`
 messages are the Node.js engine's.
 
+`rho run` also takes a module `rho build` wrote, so a program compiled once runs again
+without recompiling — `rho run app.wasm`, including the file the playground's Download
+button hands you. The bytes run through the same engine with the same host law (the WASI
+shims, the built-in clock, `--extern` shims, and the `rho.oom` hook bound when the
+module's own imports declare it), and the module's `rho_abi` section is checked first: a
+module another compiler generation built is refused with the mismatch message, and bytes
+that carry no such section are refused as not a rho module. Build flags shape
+compilation, so they refuse beside a `.wasm` — build with them, then pass the module.
+
 A program whose extern declarations reach the host runs too: `rho run <file> --extern
 env=./shim.mjs` loads the ES module at the path and provides its functions under the
 named namespace — the default when none is spelled, `wasi_snapshot_preview1` and `rho`
@@ -1043,7 +1052,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
 | `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
 | `rho check [<file.rho>]` | Type-check without emitting a module |
-| `rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]` | Compile and run `main()`, with host functions for its externs |
+| `rho run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, or run a compiled module as it stands — with host functions for its externs |
 | `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check] [--diff]` | Format `*.rho` files in place, check that they are formatted, or preview the change as a diff |
 | `rho doc [<file.rho>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |

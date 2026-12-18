@@ -16,6 +16,7 @@ npm install -g @play-rho/cli
 rho build program.rho -o program.wasm   # compile to a WebAssembly binary
 rho check program.rho                   # type-check without emitting a module
 rho run program.rho                     # compile and run main()
+rho run program.wasm                    # run a compiled module as it stands, no recompile
 rho run program.rho --wasmtime          # run through an external wasmtime
 rho run program.rho --extern env=shim.mjs  # supply the externs' host functions
 rho test                                # run every *.test.rho under the cwd
@@ -40,7 +41,13 @@ is refused together with `--wasmtime`, which cannot link host functions. A
 built-in `rho_clock` namespace carries the monotonic/wall clock pair
 `std/clock` wraps, so a clock-reading program runs with no flag —
 `--extern rho_clock=<module.mjs>` replaces it, and `--wasmtime` refuses a
-clock-reading module outright.
+clock-reading module outright. A `.wasm` argument skips compilation: the
+module's bytes run as they stand through the same engine and host law, with
+the `rho.oom` hook bound when the module's own imports declare it; its
+`rho_abi` section is checked first, so a module another compiler generation
+built is refused with the mismatch message and bytes that carry no section
+are refused as not a rho module — while the build flags and `--profile`,
+which shape compilation, refuse beside a `.wasm`.
 `rho test` runs `*.test.rho` files and
 checks their `// expect:` and `// expect-print:` headers; `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a

@@ -34,10 +34,12 @@ import {
   instantiateRho,
   locateDiagnostic,
   offsetToLineCol,
+  RhoAbiMismatch,
   RhoOOM,
   RHO_ABI_VERSION,
   RHO_CLOCK_NAMESPACE,
   rhoClockImports,
+  readRhoAbiVersion,
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
@@ -87,7 +89,7 @@ const USAGE_LINES: string[] = [
   "                                             Compile to WebAssembly binary",
   "  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)",
   "  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm",
-  "  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()",
+  "  rho run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — compile a source, or run a compiled module",
   "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
   "  rho doc [<file.rho>] [--builtins] [--out <file>]  Emit the API reference as markdown",
@@ -107,6 +109,9 @@ const HELP_RUN_EXTERN =
 /** The built-in clock paragraph. */
 const HELP_RUN_CLOCK =
   "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.";
+/** The `rho run <module.wasm>` paragraph. */
+const HELP_RUN_WASM =
+  "rho run accepts a compiled module in place of a source file: 'rho run app.wasm' runs the module the way it stands — no compilation, the same in-process engine, the same stdin streaming and byte-exact output, the same exit status. The host law is unchanged: the WASI shims, the built-in rho_clock clock and the --extern shims bind exactly as for a source run, and the rho.oom hook binds when the module's own imports declare it (the file a 'rho build --oom-hook' wrote needs no flag here). The module's rho_abi section is checked before either engine sees the bytes: a version this toolchain did not build is refused with the host's own mismatch message (recompile the module), and bytes carrying no rho_abi section at all are refused as not a rho module. The build flags and --profile shape compilation, so they refuse beside a .wasm — build with them first, then pass the module. --wasmtime runs a prebuilt module the way it runs a freshly compiled one (a hook module still refuses there, and no --extern). 'rho test' stays a source command: tests are compiled from their *.test.rho files every run.";
 /** The `--diagnostics json` paragraph. */
 const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
@@ -191,9 +196,17 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "run",
-    usage: "run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]",
-    summary: "Compile and run main()",
-    details: [HELP_RUN_STDIN, HELP_RUN_EXTERN, HELP_RUN_CLOCK, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS],
+    usage: "run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]",
+    summary: "Run main() — compile a source, or run a compiled module",
+    details: [
+      HELP_RUN_STDIN,
+      HELP_RUN_EXTERN,
+      HELP_RUN_CLOCK,
+      HELP_RUN_WASM,
+      HELP_BUILD_OPTIONS,
+      HELP_PROFILES,
+      HELP_PROJECTS,
+    ],
   },
   {
     name: "test",
@@ -421,6 +434,83 @@ function readSource(input: string): string {
     process.exit(1);
   }
   return source;
+}
+
+/**
+ * Whether the input names a compiled module instead of a rho source: the
+ * `.wasm` extension, case-insensitively — the file `rho build -o` writes and
+ * the playground's Download button hands out.
+ */
+function isWasmPath(input: string): boolean {
+  return extname(input).toLowerCase() === ".wasm";
+}
+
+/**
+ * A compiled module's bytes, read raw — never decoded as text, the way a
+ * source read is. The same clean failure classes a source read reports,
+ * worded for the file kind.
+ */
+function readModuleBytes(input: string): Uint8Array<ArrayBuffer> {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(input);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") {
+      console.error(`error: '${input}' does not exist`);
+    } else if (code === "EISDIR") {
+      console.error(`error: '${input}' is a directory, not a WebAssembly module`);
+    } else {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read '${input}': ${msg}`);
+    }
+    process.exit(1);
+  }
+  // A plain copy onto its own ArrayBuffer: the run paths slice and hand the
+  // bytes to the engine, and a Node Buffer rides a pooled backing buffer.
+  return new Uint8Array(bytes);
+}
+
+/**
+ * The gate a prebuilt module passes before either engine runs it. Every
+ * module this compiler emits carries the `rho_abi` custom section, so its
+ * absence means the bytes are not a rho module at all (another producer's,
+ * or a file that merely ends in .wasm); a version this host does not
+ * implement means the module came from another compiler generation. Both are
+ * clean exit-1 refusals naming the file and the cure — the version mismatch
+ * quotes `RhoAbiMismatch`'s own message, the same one `instantiateRho`
+ * throws a host that skips this gate.
+ */
+function gatePrebuiltModule(input: string, wasm: Uint8Array<ArrayBuffer>): void {
+  const abi = readRhoAbiVersion(wasm);
+  if (abi === undefined) {
+    console.error(
+      `error: '${displayPath(input)}' is not a rho module (its bytes carry no rho_abi section) — 'rho run' runs rho sources and modules the rho compiler built; compile one with 'rho build', or run this file with its own toolchain`,
+    );
+    process.exit(1);
+  }
+  if (abi !== RHO_ABI_VERSION) {
+    console.error(`error: ${new RhoAbiMismatch(abi, RHO_ABI_VERSION).message}`);
+    process.exit(1);
+  }
+}
+
+/**
+ * Whether the module imports the `rho.oom` hook — the import a module built
+ * with oom = "hook" carries. A prebuilt module's shape lives in its bytes,
+ * not in flags: the run binds the hook exactly when the module declares it,
+ * so the file `rho build --oom-hook` wrote runs with no flag at all.
+ */
+function importsRhoOom(wasm: Uint8Array<ArrayBuffer>): boolean {
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm);
+  } catch {
+    return false; // let instantiate report an unreadable module
+  }
+  return WebAssembly.Module.imports(mod).some(
+    (imp) => imp.kind === "function" && imp.module === "rho" && imp.name === "oom",
+  );
 }
 
 /**
@@ -2332,20 +2422,25 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     const overrides = buildFlagOverrides(flags, values);
-    // Single-file mode compiles the named file; project mode builds the
-    // manifest's entry into target/<name>/<name>.wasm and runs that module.
+    // Single-file mode compiles the named source file, or runs a compiled
+    // module's bytes as they stand; project mode builds the manifest's entry
+    // into target/<name>/<name>.wasm and runs that module.
     let wasm: Uint8Array<ArrayBufferLike>;
     let label: string;
-    // The project the module was compiled from: the trap record's source
-    // offset resolves against its composite source for file:line:col reports.
-    let project: ProjectCompileResult;
-    // The resolved build options: hook-mode modules need the oom hook bound
-    // below, and --wasmtime cannot provide it at all.
-    let buildOpts: EmitOptions;
+    // The project the module was compiled from, when this run compiled it:
+    // the trap record's source offset resolves against its composite source
+    // for file:line:col reports. A prebuilt module has none — its runtime
+    // failures report what the record says, without a source position.
+    let project: ProjectCompileResult | undefined;
+    // Whether the run binds the `rho.oom` hook: the resolved build options'
+    // decision for a module this run compiles, the module's own import
+    // section for a prebuilt one. --wasmtime cannot provide the hook at all.
+    let oomHook: boolean;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
-      if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
+      const buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      oomHook = buildOpts.oom === "hook";
+      if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       project = compileManifestEntry(manifest, buildOpts);
       wasm = project.result.wasm!;
       label = displayPath(withManifestErrors(() => entryPath(manifest)));
@@ -2358,9 +2453,29 @@ async function runCommand(): Promise<void> {
         console.error(`error: failed to write '${displayPath(out)}': ${msg}`);
         process.exit(1);
       }
+    } else if (isWasmPath(input)) {
+      // A compiled module runs as it stands: the bytes are the module, so
+      // nothing is compiled and nothing is configured — the oom hook rides
+      // the module's own imports, and a build flag (or --profile, a manifest
+      // concept) could only be a silent no-op, so those refuse by name.
+      for (const flag of ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+        if (flags.has(flag) || values.has(flag)) {
+          console.error(
+            `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
+          );
+          process.exit(1);
+        }
+      }
+      const bytes = readModuleBytes(input);
+      gatePrebuiltModule(input, bytes);
+      wasm = bytes;
+      label = input;
+      oomHook = importsRhoOom(bytes);
+      if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     } else {
-      buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
-      if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
+      const buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      oomHook = buildOpts.oom === "hook";
+      if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
       const runScopes = singleFileScopes(input);
       project = compileProject(source, {
@@ -2446,7 +2561,7 @@ async function runCommand(): Promise<void> {
       wasm.slice(),
       writeRaw,
       stdinSource(),
-      buildOpts.oom === "hook",
+      oomHook,
       externs,
       externSpecs.length > 0,
     );
