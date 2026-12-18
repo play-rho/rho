@@ -69,6 +69,7 @@ describe("rho CLI", () => {
   assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs — the whole enclosing project when the working directory sits inside one/);
   assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);
   assert.match(help.stdout, /A file whose comments the formatter cannot place is left unchanged/);
+  assert.match(help.stdout, /In place such a file fails the run too: the exit status is 1/);
   assert.match(help.stdout, /Exit status: 0 on success, 1 on every refusal/);
 });
 
@@ -661,9 +662,12 @@ describe("rho CLI", () => {
       const file = join(dir, "interior.rho");
       const source = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
       writeFileSync(file, source);
+      // The file is never touched, and the run now fails with the naming
+      // summary — a chained command must see that formatting did not happen.
       const result = rho("fmt", file);
-      assert.equal(result.status, 0);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stderr, /left unchanged, 1 comment\(s\)/);
+      assert.equal(result.stdout, `could not format 1 file: ${file}\n`);
       assert.equal(readFileSync(file, "utf8"), source);
     }));
 
@@ -845,21 +849,60 @@ describe("rho CLI", () => {
       assert.equal(readFileSync(join(dir, "good.rho"), "utf8"), "fn good() -> i32 {\n  1\n}\n");
     }));
 
-  it("fmt: a file with an unplaced comment is skipped with a warning, never rewritten", () =>
+  it("fmt: a file with an unplaced comment is skipped with a warning, never rewritten, and fails the run", () =>
     inScratch((dir) => {
       const interior = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
       writeFileSync(join(dir, "interior.rho"), interior);
       writeFileSync(join(dir, "ok.rho"), "fn ok() -> i32 {\n  1\n}\n");
       const result = rhoIn(dir, "fmt", ".");
-      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stderr, /interior\.rho: left unchanged, 1 comment\(s\)/);
-      assert.equal(result.stdout, ["1 already formatted, 1 warning", ""].join("\n"));
+      // The failure is the signal a chained `rho fmt && rho test` reads: the
+      // summary names the count and the first file left unformatted.
+      assert.equal(
+        result.stdout,
+        ["1 already formatted, could not format 1 file: interior.rho", ""].join("\n"),
+      );
       assert.equal(readFileSync(join(dir, "interior.rho"), "utf8"), interior);
 
-      // Under --check such a file fails the check, named with its reason.
+      // Under --check such a file fails the check, named with its reason, and
+      // the summary keeps the warning count the check modes have always had.
       const checked = rhoIn(dir, "fmt", "--check", ".");
       assert.equal(checked.status, 1);
       assert.match(checked.stdout, /unplaced comments: interior\.rho/);
+      assert.match(checked.stdout, /1 formatted, 1 warning\n$/);
+    }));
+
+  it("fmt: in place, an unplaced-comment file fails a single explicit file run too", () =>
+    inScratch((dir) => {
+      const interior = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
+      writeFileSync(join(dir, "interior.rho"), interior);
+      const result = rho("fmt", join(dir, "interior.rho"));
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /left unchanged, 1 comment\(s\) sit where the formatter would have to move them/);
+      assert.equal(result.stdout, `could not format 1 file: ${join(dir, "interior.rho")}\n`);
+      // The never-lose-a-comment law is untouched: the bytes stay exactly as
+      // they were — only the signal changed.
+      assert.equal(readFileSync(join(dir, "interior.rho"), "utf8"), interior);
+    }));
+
+  it("fmt: several unplaced-comment files fail the run, the summary naming the count and the first", () =>
+    inScratch((dir) => {
+      const interior = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
+      // Sorted order decides who the summary names: a-early sits before z-late.
+      writeFileSync(join(dir, "z-late.rho"), interior);
+      writeFileSync(join(dir, "a-early.rho"), interior);
+      writeFileSync(join(dir, "clean.rho"), "fn ok() -> i32 {\n  1\n}\n");
+      const result = rhoIn(dir, "fmt", ".");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /a-early\.rho: left unchanged, 1 comment\(s\)/);
+      assert.match(result.stderr, /z-late\.rho: left unchanged, 1 comment\(s\)/);
+      assert.equal(
+        result.stdout,
+        ["1 already formatted, could not format 2 files: a-early.rho", ""].join("\n"),
+      );
+      assert.equal(readFileSync(join(dir, "a-early.rho"), "utf8"), interior);
+      assert.equal(readFileSync(join(dir, "z-late.rho"), "utf8"), interior);
     }));
 
   it("fmt --check: an unplaced comment fails a single explicit file too", () =>
@@ -1024,6 +1067,50 @@ describe("rho CLI", () => {
     assert.match(result.stderr, /error: '.*' does not exist/);
     assert.equal(result.stdout, "");
   });
+
+  it("test: a compiled module as a path is refused — 'rho test' stays a source command", () =>
+    inScratch((dir) => {
+      const source = join(dir, "hello.rho");
+      writeFileSync(source, 'fn main() -> i32 {\n  println("hello");\n  0\n}\n');
+      const module = join(dir, "hello.wasm");
+      const built = rho("build", source, "-o", module);
+      assert.equal(built.status, 0, built.stderr || built.stdout);
+
+      // The refusal is the whole story on stderr: the module's bytes never
+      // reach the parser, so no binary noise comes back out. The same gate
+      // stands in front of --list — listing is not reading, either.
+      for (const extra of [[], ["--list"]]) {
+        const result = rhoIn(dir, "test", "hello.wasm", ...extra);
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(
+          result.stderr,
+          "error: 'hello.wasm' is a compiled module — compiled modules are not test sources: " +
+            "'rho test' compiles *.test.rho files every run; run a module with 'rho run'\n",
+        );
+        assert.equal(result.stdout, "");
+        assert.equal(existsSync(module), true, "the refusal leaves the module alone");
+      }
+
+      // The gate is the extension alone, spoken before existence: a .wasm
+      // path that is not even there refuses the same way, not as a read error.
+      const missing = rhoIn(dir, "test", "no-such.wasm");
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /compiled modules are not test sources/);
+      assert.doesNotMatch(missing.stderr, /does not exist/);
+    }));
+
+  it("test: the gate is the extension — a .test.rho file with .wasm content fails as a source parse", () =>
+    inScratch((dir) => {
+      // A file NAMED a source is parsed as one, whatever its bytes are: the
+      // binary garbage fails like any bad source, never through the module
+      // gate.
+      writeFileSync(join(dir, "fake.test.rho"), Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02, 0x03]));
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "✘ fake.test.rho — failed to compile\n0 passed, 1 failed\n");
+      assert.match(result.stderr, /fake\.test\.rho:1:1: error\[E0009\]: unexpected character/);
+      assert.doesNotMatch(result.stderr + result.stdout, /compiled modules are not test sources/);
+    }));
 
   it("test: finding nothing says so and exits 1", () =>
     inScratch((dir) => {
