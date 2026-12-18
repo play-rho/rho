@@ -119,6 +119,12 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     assert.equal(lines.j22, "ERR expected ':' after object key@5");
   });
 
+  it("json rejects a missing comma between object members (the object twin of the array comma)", () => {
+    // `{"a":1 "b":2}`: the whitespace before the second key is skipped,
+    // so the refusal lands on the key's opening quote.
+    assert.equal(lines.j23, "ERR expected ',' or '}' in object@7");
+  });
+
   // --- csv: BOM skipped, raw CRLF keeps \r as data, strictness ----------
   it("csv skips a UTF-8 BOM", () => {
     assert.equal(lines.c1, "ok r=2 [a,b] [1,2]");
@@ -158,6 +164,12 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     assert.equal(lines.c10, "ERR 1:6: unexpected text after closing quote");
   });
 
+  it("csv treats a BOM before a later record as data (only the file head carries the BOM law)", () => {
+    // bomSkip runs once at offset 0; the same three bytes after the first
+    // newline are three ordinary (unprintable) bytes of the field.
+    assert.equal(lines.c11, "ok r=2 [a,b] [\\xef\\xbb\\xbf1,2]");
+  });
+
   // --- ini: CRLF accepted, duplicate keys last-wins, quote discipline ---
   it("ini accepts raw CRLF lines", () => {
     assert.equal(lines.i1, 'ok {"s":{"k":"v"}}\\n');
@@ -184,6 +196,25 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
   it("ini handles a 3000-byte value", () => {
     assert.ok(lines.i8.startsWith("ok {"));
     assert.ok(lines.i8.endsWith('"}}\\n'));
+  });
+
+  it("ini refuses the malformed section headers and key lines, each at its own column", () => {
+    // `[s`: the header must end with ']' — the column is the line's end.
+    assert.equal(lines.i9, "ERR 1:3: section header must end with ']'");
+    // `[]`: the name between the brackets is all whitespace — refused at
+    // the name's own column.
+    assert.equal(lines.i10, "ERR 1:2: empty section name");
+    // `[s] x`: text after the closing bracket, at its column.
+    assert.equal(lines.i11, "ERR 1:5: unexpected text after section header");
+    // `=v`: the key side of the '=' is empty.
+    assert.equal(lines.i12, "ERR 1:1: empty key");
+  });
+
+  it("ini refuses an unterminated quoted value, both quote spellings, at the opening quote", () => {
+    // The value's opening quote never closes on its line — the error is
+    // the opening quote's column, for "..." and for '...'.
+    assert.equal(lines.i13, "ERR 1:3: unterminated quoted value");
+    assert.equal(lines.i14, "ERR 1:3: unterminated quoted value");
   });
 
   // --- wav: every documented refusal on a canonical file ---------------
@@ -214,6 +245,42 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
   it("wav refuses truncated sample data and a missing data chunk", () => {
     assert.equal(lines.w18, "ERR truncated sample data@40");
     assert.equal(lines.w19, "ERR missing data chunk@36");
+  });
+
+  it("wav refuses duplicate and out-of-order chunks, each at its own offset", () => {
+    // Hand-built files: two fmt chunks (the second at 36), two data
+    // chunks (the second at 46), data before fmt (the data chunk at 12),
+    // and a file carrying only a LIST chunk — no fmt ever arrives, so
+    // the walk ends at 24 with the missing-format refusal.
+    assert.equal(lines.w20, "ERR duplicate format chunk@36");
+    assert.equal(lines.w21, "ERR duplicate data chunk@46");
+    assert.equal(lines.w22, "ERR bad chunk order@12");
+    assert.equal(lines.w23, "ERR missing format chunk@24");
+  });
+
+  it("wav refuses trailing material inside the riff container, at its own offset", () => {
+    // Four junk bytes the riff size now covers but no chunk header fits
+    // into: the walk ends at 46 (just past the two sample bytes) with
+    // two bytes left over (w24). A LIST chunk AFTER the data chunk is
+    // the strictness law's own refusal — unknown chunks ride only
+    // before the format chunk (w25).
+    assert.equal(lines.w24, "ERR trailing chunk@46");
+    assert.equal(lines.w25, "ERR trailing chunk@46");
+  });
+
+  it("wav takes the sample rate to 2^31-1 and refuses 2^31 (the documented 1..2^31-1 law)", () => {
+    // The top rate needs the byte rate patched to match, or the
+    // byte-rate refusal fires first.
+    assert.equal(lines.w26, "ok ch=1 rate=2147483647 bits=8 frames=2");
+    // 0x80000000 read through u32At is negative — the < 1 refusal, at
+    // the rate field's own offset.
+    assert.equal(lines.w27, "ERR bad sample rate@24");
+  });
+
+  it("wav refuses bit width 0 (the datum-size law's lower edge)", () => {
+    // w16 refuses 7, the odd value below 8; 0 is the other side of the
+    // accepted 8/16/24/32 set.
+    assert.equal(lines.w28, "ERR unsupported bit width@34");
   });
 });
 

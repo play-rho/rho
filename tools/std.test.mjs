@@ -9719,6 +9719,34 @@ const texEnds = (() => {
 const jsFixed2 = (v) => v.toFixed(2);
 const fmtArr = (a) => "[" + a.join(", ") + "]";
 
+// ------------------------------------------------------ std/hyphen edges --
+//
+// The word-shape laws: what the matcher answers for inputs the pattern
+// battery (tex_api's hyph line) never feeds it — the empty word, runs
+// below the hyphen mins, letter-less words, uppercase spellings, and
+// words a non-letter splits into per-run hyphenation. Every line is
+// recomputed through the generator's own JS oracle.
+
+describe("std/hyphen edges", () => {
+  const hyph = (w) => jsHyphenate(w, texBlob, texEnds, texExcTokens);
+  it("answers the word-shape laws: nothing below the mins, uppercase folds, non-letters split", async () => {
+    const out = await driverLines("hyphen_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      `none empty=${fmtArr(hyph(""))} short=${fmtArr(hyph("a"))} run4=${fmtArr(hyph("algo"))} digits=${fmtArr(hyph("123"))}`,
+      `upper=${fmtArr(hyph("OBLIGATORY"))} lower=${fmtArr(hyph("obligatory"))}`,
+      `hyphen=${fmtArr(hyph("hyphen"))} ation=${fmtArr(hyph("ation"))}`,
+      `split=${fmtArr(hyph("hyphen-ation"))}`,
+      `input-hyphens=${fmtArr(hyph("co-op"))}`,
+      `mixed=${fmtArr(hyph("Web2Assembly"))}`,
+      "offset=true",
+      "",
+    ]);
+    // The offset law the driver checks in rho: "pre-hyphenation" is the
+    // "hyphenation" run found 4 characters later.
+    assert.deepEqual(hyph("pre-hyphenation"), hyph("hyphenation").map((p) => p + 4));
+  });
+});
+
 describe("std/tex", () => {
   // The battery, the driver's own word list: TeX's \\showhyphens
   // answers, the punctuated word included.

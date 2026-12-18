@@ -38,9 +38,11 @@
 /// odd one by winning the max — the file's own odd/even discipline is
 /// what makes the plain maximum behave). Breaks must leave at least
 /// leftMin() letters before and rightMin() after (the source file's own
-/// hyphenmins: 2 and 3). Words with anything beyond a-z/A-Z answer an
-/// empty list — they are unhyphenatable here. Exception words bypass
-/// the patterns entirely.
+/// hyphenmins: 2 and 3). A non-letter splits the word: each maximal
+/// a-z/A-Z run hyphenates on its own (tex.web's collection law, the
+/// uppercased runs lowercased first) and its positions ride the run's
+/// offset into the word; a run shorter than the hyphen mins answers
+/// nothing. Exception words bypass the patterns entirely.
 ///
 /// THE COVERAGE. This build carries the FULL committed set: 4447
 /// patterns from the source file (zeros dropped — a zero never wins the
@@ -303,9 +305,10 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
 
 /// The legal hyphenation points of one word: character offsets p meaning
 /// the word splits word[0 .. p] + "-" + word[p ..] (THE MATCHING LAW in
-/// the module header). A word that is not pure letters, or shorter than
-/// the hyphen mins allow, answers an empty list; exception words answer
-/// their pinned points verbatim.
+/// the module header). Non-letters split the word into maximal letter
+/// runs, each hyphenated on its own at its own offset (one shorter than
+/// the hyphen mins, or with no winning odd gap, contributes nothing);
+/// exception words answer their pinned points verbatim.
 pub fn hyphenate(word: string) -> Array[i32] {
   hyphenateOne(word, blob().chars(), bucketEnds())
 }
