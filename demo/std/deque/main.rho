@@ -1,0 +1,69 @@
+// title: std/deque — FIFO and LIFO through one ring buffer
+// expect: 0
+// expect-print: fifo 1..5 = 1 2 3 4 5
+// expect-print: peek front=1 back=5, len=5
+// expect-print: lifo 1..5 = 5 4 3 2 1
+// expect-print: pop empty = None, front empty = None
+//
+// The std-exercise driver for std/deque.rho: pushBack/popFront as a FIFO,
+// pushFront/popBack as a LIFO, the peeks, and the empty-deque None paths.
+// tools/demo.test.mjs compiles and runs this file and pins the lines above.
+
+import "../../../std/deque.rho";
+
+fn show(o: Option[i32]) -> string {
+  match o {
+    Option::Some(v) => "${v}",
+    Option::None => "None",
+  }
+}
+
+fn main() -> i32 {
+  let mut d = deque::new(0);
+  let mut i = 1;
+  while i <= 5 {
+    d = deque::pushBack(d, i);
+    i += 1;
+  }
+  let mut fifo = "fifo 1..5 =";
+  let mut more = true;
+  while more {
+    let p = deque::popFront(d);
+    match p.v {
+      Option::Some(v) => {
+        fifo = "${fifo} ${v}";
+        d = p.d;
+      },
+      Option::None => {
+        more = false;
+      },
+    }
+  }
+  println(fifo);
+
+  let items: Array[i32] = [1, 2, 3, 4, 5];
+  let e = deque::from(items);
+  println("peek front=${show(deque::front(e))} back=${show(deque::back(e))}, len=${deque::len(e)}");
+
+  let mut b = deque::from(items);
+  let mut lifo = "lifo 1..5 =";
+  more = true;
+  while more {
+    let p = deque::popBack(b);
+    match p.v {
+      Option::Some(v) => {
+        lifo = "${lifo} ${v}";
+        b = p.d;
+      },
+      Option::None => {
+        more = false;
+      },
+    }
+  }
+  println(lifo);
+
+  let empty = deque::new(0);
+  let p = deque::popFront(empty);
+  println("pop empty = ${show(p.v)}, front empty = ${show(deque::front(empty))}");
+  0
+}

@@ -220,7 +220,7 @@ pub fn isAsciiHex(c: char) -> bool {
 // Is `c` one of the FOUR layout whitespace characters — space (0x20),
 // \t (0x09), \n (0x0A), \r (0x0D)? This is the set token grammars skip
 // BETWEEN tokens: RFC 8259's JSON whitespace and the rho language's own
-// lexer (packages/compiler lexer.ts, mirrored by demo/rholex). It is NOT
+// lexer (packages/compiler lexer.ts, mirrored by demo/tools/rholex). It is NOT
 // the trim family's whitespace: trim strips six characters (this rule's
 // four plus \v and \f), because \v and \f are ordinary — invalid — bytes
 // inside a JSON document and ordinary characters to the lexer. The two

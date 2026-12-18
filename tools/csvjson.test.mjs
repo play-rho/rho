@@ -1,9 +1,9 @@
 /**
- * Integration and property tests for `demo/csvjson` — an RFC 4180-ish
+ * Integration and property tests for `demo/tools/csvjson` — an RFC 4180-ish
  * CSV-to-JSON converter written in rho.
  *
  * Covers, in order:
- * 1. `demo/csvjson/main.rho` and `demo/csvjson/csvjson.test.rho`
+ * 1. `demo/tools/csvjson/main.rho` and `demo/tools/csvjson/csvjson.test.rho`
  *    compile as multi-file projects, honor their headers, and leave no
  *    heap objects behind; the tool sources are formatter-clean.
  * 2. THE REFERENCE LAW: a deterministic generator produces CSVs with
@@ -49,7 +49,7 @@ import {
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
-const mainPath = join(demoDir, "csvjson", "main.rho");
+const mainPath = join(demoDir, "tools", "csvjson", "main.rho");
 
 function diskResolver() {
   return (path, importingFile) => {
@@ -246,10 +246,10 @@ function generateCase(random) {
 describe("csvjson programs", () => {
   for (const file of ["main.rho", "csvjson.test.rho"]) {
     it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "csvjson", file), "utf8");
+      const source = readFileSync(join(demoDir, "tools", "csvjson", file), "utf8");
       const header = readHeader(source);
       const project = compileProject(source, {
-        path: join(demoDir, "csvjson", file),
+        path: join(demoDir, "tools", "csvjson", file),
         resolve: diskResolver(),
       });
       assert.equal(project.result.ok, true);
@@ -271,7 +271,7 @@ describe("csvjson programs", () => {
   it("csvjson sources are formatter-clean", () => {
     // csv.rho moved to std/csv.rho; the std suite formatter-checks it.
     for (const file of ["main.rho", "csvjson.test.rho"]) {
-      const source = readFileSync(join(demoDir, "csvjson", file), "utf8");
+      const source = readFileSync(join(demoDir, "tools", "csvjson", file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
     }
   });
@@ -283,7 +283,7 @@ describe("csvjson programs", () => {
     }
     const run = spawnSync(
       "node",
-      [cliPath, "run", join("demo", "csvjson", "main.rho"), "--wasmtime"],
+      [cliPath, "run", join("demo", "tools", "csvjson", "main.rho"), "--wasmtime"],
       { input: "id,name\n1,ada\n2,grace\n", encoding: "utf8" },
     );
     assert.equal(run.status, 0, `wasmtime run failed: ${run.stderr}`);
@@ -440,7 +440,7 @@ describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one cha
     // BOM-led document parses to the clean header below.
     const encoder = new TextEncoder();
     const project = compileProject(
-      readFileSync(join(demoDir, "csvjson", "main.rho"), "utf8"),
+      readFileSync(join(demoDir, "tools", "csvjson", "main.rho"), "utf8"),
       { path: mainPath, resolve: diskResolver() },
     );
     let fed = false;
@@ -473,7 +473,7 @@ describe("csvjson measurements (reported, not asserted hard)", () => {
     const report = [];
     const t0 = performance.now();
     const wasm = await compileTool();
-    report.push(`compile demo/csvjson/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
+    report.push(`compile demo/tools/csvjson/main.rho: ${(performance.now() - t0).toFixed(1)} ms`);
     report.push(`wasm size: ${wasm.length.toLocaleString("en-US")} bytes`);
 
     // ~2 MB of realistic CSV: quoted fields with commas and doubled
@@ -530,7 +530,7 @@ describe("csvjson measurements (reported, not asserted hard)", () => {
         const t = performance.now();
         const proc = spawnSync(
           "node",
-          [cliPath, "run", join("demo", "csvjson", "main.rho"), "--wasmtime"],
+          [cliPath, "run", join("demo", "tools", "csvjson", "main.rho"), "--wasmtime"],
           { input: big, encoding: "utf8", maxBuffer: 1 << 28 },
         );
         walls.push(performance.now() - t);

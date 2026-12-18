@@ -131,7 +131,7 @@ A compiled module becomes a library, not only a program.
 - [x] **Exported functions.** Any top-level function can be exported, with parameters and a
   result, next to today's program entry. Scalars and byte or primitive buffers come first;
   the full type mapping arrives with section 2.
-  *(done — root `pub fn` compiles to a wasm export under its own name; scalars plus `char`, `string`, `Bytes`, `Array[byte]` and the composite kinds cross, and exports root the dead-code walk — pinned in `tools/reliability.test.mjs` and `tools/browser-contract.test.mjs`, driven end to end by `demo/js-caller` and `examples/projects/library`.)*
+  *(done — root `pub fn` compiles to a wasm export under its own name; scalars plus `char`, `string`, `Bytes`, `Array[byte]` and the composite kinds cross, and exports root the dead-code walk — pinned in `tools/reliability.test.mjs` and `tools/browser-contract.test.mjs`, driven end to end by `demo/interop/js-caller` and `examples/projects/library`.)*
 - [x] **Library build.** A build with no entry point, no `_start` and no WASI imports: only
   the exported functions, memory, and what they reach.
   *(done — a no-main library imports nothing and instantiates from the empty import object; `rho build --lib` ships the artifact set — pinned in `tools/reliability.test.mjs` and `tools/wasi-interop.mjs`.)*
@@ -206,7 +206,7 @@ One defined table, documented, with a round-trip test per cell.
 - [ ] **Records and variants.** A struct becomes a plain object, field by field, nested
   included. An enum becomes a tagged object (variant name plus payload), or a string for
   variants without payload. A tuple becomes a fixed-length array.
-  *(partial — structs cross as plain objects field by field and enums as variant-name strings or tagged objects (rho_abi v1 shape records; a round-trip test per cell; `demo/js-caller` under `tsc --strict`); tuples do not cross yet.)*
+  *(partial — structs cross as plain objects field by field and enums as variant-name strings or tagged objects (rho_abi v1 shape records; a round-trip test per cell; `demo/interop/js-caller` under `tsc --strict`); tuples do not cross yet.)*
 - [ ] **Absence and failure.** `Option` becomes `null` or `undefined`, by configuration.
   `Result` either throws a typed error carrying the converted payload or returns a result
   object, by configuration.

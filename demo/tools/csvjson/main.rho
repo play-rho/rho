@@ -1,0 +1,38 @@
+// title: csvjson — CSV to JSON, written in rho
+// expect: 0
+//
+// Run with: rho run demo/tools/csvjson/main.rho < file.csv
+//
+// Reads CSV on stdin and writes one JSON document on stdout:
+// {"header":[...],"rows":[[...],...]}, the first record as the header,
+// every value a string. On malformed input: one
+// `csvjson: LINE:COL: message` line on stderr, exit status 1, and
+// stdout stays empty.
+
+import "../../../std/csv.rho";
+import "../shared/srcin.rho";
+
+fn main() -> i32 {
+  let lines = srcin::readAllLines();
+  let t = srcin::buildSrc(lines);
+  let r = csv::parse(t.src);
+  let mut exit = 0;
+  match r {
+    Result::Ok(plan) => {
+      // The std writer emits the same bytes the cursor printer used to;
+      // the fixtures pin them. from_bytes cannot fail on the writer's
+      // own output (valid UTF-8 by construction).
+      match string::from_bytes(csv::writeJson(t.src, plan)) {
+        Option::Some(doc) => {
+          print(doc);
+        },
+        Option::None => {},
+      }
+    },
+    Result::Err(e) => {
+      eprintln("csvjson: ${e.line}:${e.col}: ${e.msg}");
+      exit = 1;
+    },
+  }
+  exit
+}

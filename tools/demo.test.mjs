@@ -5,9 +5,10 @@
  * programs are its CLI shells.
  *
  * Covers, in order:
- * 1. `demo/main.rho` and `demo/json.test.rho` compile as multi-file
- *    projects (over std/json.rho), honor their `// expect:` /
- *    `// expect-print:` headers and leave no heap objects behind.
+ * 1. `demo/tools/json/main.rho` and `demo/tools/json/json.test.rho`
+ *    compile as multi-file projects (over std/json.rho), honor their
+ *    `// expect:` / `// expect-print:` headers and leave no heap
+ *    objects behind.
  * 2. Every touched `.rho` source (std/json.rho included) is
  *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
@@ -41,21 +42,21 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const jsonSource = () => readFileSync(join(stdDir, "json.rho"), "utf8");
 
 /**
- * The std-exercise drivers (`demo/<unit>/main.rho`): self-contained roots
- * that put the std units with no other demo presence — base64, checked,
- * deque, inflate, parse, time, wav — on the runnable showcase, each pinning
- * its unit's headline laws in its `// expect-print:` header. Same law as
- * the roots below: compile as a multi-file project, run in wasm, honor the
- * headers, end with zero live heap objects.
+ * The std-exercise drivers (`demo/std/<unit>/main.rho`): self-contained
+ * roots that put the std units with no other demo presence — base64,
+ * checked, deque, inflate, parse, time, wav — on the runnable showcase,
+ * each pinning its unit's headline laws in its `// expect-print:` header.
+ * Same law as the roots below: compile as a multi-file project, run in
+ * wasm, honor the headers, end with zero live heap objects.
  */
 const STD_EXERCISE_ROOTS = [
-  "base64/main.rho",
-  "checked/main.rho",
-  "deque/main.rho",
-  "inflate/main.rho",
-  "parse/main.rho",
-  "time/main.rho",
-  "wav/main.rho",
+  "std/base64/main.rho",
+  "std/checked/main.rho",
+  "std/deque/main.rho",
+  "std/inflate/main.rho",
+  "std/parse/main.rho",
+  "std/time/main.rho",
+  "std/wav/main.rho",
 ];
 
 /** A compileProject resolver reading imports from disk, like the CLI. */
@@ -114,8 +115,12 @@ function runCli(args) {
 
 // ------------------------------------------------------------- programs --
 
-describe("demo root programs", () => {
-  for (const file of ["main.rho", "json.test.rho", ...STD_EXERCISE_ROOTS]) {
+describe("demo programs", () => {
+  for (const file of [
+    join("tools", "json", "main.rho"),
+    join("tools", "json", "json.test.rho"),
+    ...STD_EXERCISE_ROOTS,
+  ]) {
     it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
       const source = readFileSync(join(demoDir, file), "utf8");
       const header = readHeader(source);
@@ -140,10 +145,10 @@ describe("demo root programs", () => {
   it("the demo programs and std/json.rho are formatter-clean", () => {
     for (const file of [
       join(stdDir, "json.rho"),
-      join(demoDir, "main.rho"),
-      join(demoDir, "json.test.rho"),
-      join(demoDir, "bench-json.rho"),
-      join(demoDir, "bench-build.rho"),
+      join(demoDir, "tools", "json", "main.rho"),
+      join(demoDir, "tools", "json", "json.test.rho"),
+      join(demoDir, "tools", "json", "bench-json.rho"),
+      join(demoDir, "tools", "json", "bench-build.rho"),
       ...STD_EXERCISE_ROOTS.map((f) => join(demoDir, f)),
     ]) {
       const source = readFileSync(file, "utf8");
@@ -157,7 +162,7 @@ describe("demo root programs", () => {
       return; // skipped: no wasmtime on PATH
     }
     for (const file of ["main.rho", "json.test.rho"]) {
-      const run = runCli(["run", join("demo", file), "--wasmtime"]);
+      const run = runCli(["run", join("demo", "tools", "json", file), "--wasmtime"]);
       assert.equal(run.status, 0, `wasmtime run failed for ${file}`);
     }
   });
@@ -458,14 +463,17 @@ fn main() -> i32 {
     );
 
     const tB0 = performance.now();
-    const bench = compileProject(readFileSync(join(demoDir, "bench-json.rho"), "utf8"), {
-      path: join(demoDir, "bench-json.rho"),
-      resolve: diskResolver(),
-    });
+    const bench = compileProject(
+      readFileSync(join(demoDir, "tools", "json", "bench-json.rho"), "utf8"),
+      {
+        path: join(demoDir, "tools", "json", "bench-json.rho"),
+        resolve: diskResolver(),
+      },
+    );
     const benchCompileMs = performance.now() - tB0;
     assert.equal(bench.result.ok, true);
     report.push(
-      `compile demo/bench-json.rho (+json.rho): ${benchCompileMs.toFixed(1)} ms`,
+      `compile demo/tools/json/bench-json.rho (+json.rho): ${benchCompileMs.toFixed(1)} ms`,
     );
     report.push(
       `wasm size (bench): ${bench.result.wasm.length.toLocaleString("en-US")} bytes`,
@@ -491,9 +499,9 @@ fn main() -> i32 {
 
     // Build-only baseline: same document, no parsing.
     const buildProj = compileProject(
-      readFileSync(join(demoDir, "bench-build.rho"), "utf8"),
+      readFileSync(join(demoDir, "tools", "json", "bench-build.rho"), "utf8"),
       {
-        path: join(demoDir, "bench-build.rho"),
+        path: join(demoDir, "tools", "json", "bench-build.rho"),
         resolve: diskResolver(),
       },
     );
@@ -522,7 +530,11 @@ fn main() -> i32 {
       const walls = [];
       for (let i = 0; i < 3; i++) {
         const t = performance.now();
-        const proc = runCli(["run", join("demo", "bench-json.rho"), "--wasmtime"]);
+        const proc = runCli([
+          "run",
+          join("demo", "tools", "json", "bench-json.rho"),
+          "--wasmtime",
+        ]);
         walls.push(performance.now() - t);
         // The exit status is main()'s return truncated to the low byte: the
         // document size 55301 & 255 is 5, so status 5 IS the success value

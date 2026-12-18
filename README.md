@@ -1000,7 +1000,7 @@ it moves.
 
 ### Run it on your desktop
 
-The same compiler runs as a native desktop program: [demos/electron](demos/electron/README.md)
+The same compiler runs as a native desktop program: [demo/electron](demo/electron/README.md)
 is a minimal Electron app whose window holds an editor, live-streaming stdout/stderr
 panes, a picture pane for PPM output and four built-in programs with their pins intact —
 programs compile in the renderer and execute in a Worker with the site's stop limit,
@@ -1008,15 +1008,15 @@ over a local `rho-demo://` protocol with no HTTP server and no Node APIs in the 
 From a built checkout:
 
 ```sh
-cd demos/electron
+cd demo/electron
 pnpm install && pnpm build
 npx electron .          # the window
 npx electron . --smoke  # the pinned headless proof: runs every built-in, exits 0
 ```
 
-The other ways to see rho run — the web playground, the live `/bench` comparison, the
-examples gallery and the npm-interop demo — are indexed with one-line proofs and exact
-commands in [demos/README.md](demos/README.md).
+The other ways to see rho run — the web playground, the live `/bench` comparison and the
+examples gallery — have their sections above; the runnable program demos are indexed by
+kind, with one-line proofs and exact commands, in [demo/README.md](demo/README.md).
 
 ### From a checkout
 
@@ -1094,8 +1094,8 @@ npm's job). Inside a project:
   are sorted, stored uncompressed with a fixed timestamp, so two runs of the same sources
   produce byte-identical zips.
 
-Beyond the showcased examples, `demo/` carries verified command-line tools written in rho —
-the JSON tool, a rho tokenizer, a CSV-to-JSON converter and an INI parser — covered in
+Beyond the showcased examples, `demo/tools/` carries verified command-line tools written in
+rho — the JSON tool, a rho tokenizer, a CSV-to-JSON converter and an INI parser — covered in
 "Written in rho" below.
 
 `rho fmt` takes any number of paths: each file argument is formatted as given, each directory
@@ -1263,20 +1263,20 @@ fmt-only program pays zero bytes for bigint's unreached functions).
 
 ### The demo tools
 
-`demo/` holds the verified command-line tools: thin roots that import
-the std units, wire them to stdin/stdout and carry the fixtures run by
-`rho test`. They are the units' oldest tests — the JSON, CSV and INI
-engines were promoted from `demo/` into `std/` with their laws
-unchanged, and the tools were rebuilt on top. See
-[demo/README.md](demo/README.md) for the table of tools and run
-commands.
+`demo/tools/` holds the verified command-line tools: thin roots that
+import the std units, wire them to stdin/stdout and carry the fixtures
+run by `rho test`. They are the units' oldest tests — the JSON, CSV and
+INI engines were promoted from the demo roots into `std/` with their
+laws unchanged, and the tools were rebuilt on top. See
+[demo/README.md](demo/README.md) for the kind layout, the table of
+tools and run commands.
 
 | Tool | What it proves | How it is tested |
 | --- | --- | --- |
-| [rholex](demo/rholex/README.md) | ~1,300 lines: a tokenizer for rho itself — the compiler's keyword table, numeric literal rules and maximal-munch operators, string interpolation with nested strings and comments, compiler-style recovery to a complete token stream | Every `.rho` file in the repo tokenizes cleanly; lexemes checked against the file's own bytes; a whitespace-normalized reconstruction re-lexes identically; malformed inputs of every diagnostic shape (`tools/rholex.test.mjs`) |
-| [csvjson](demo/csvjson/README.md) | CSV→JSON over std/csv + std/json | 120 generated documents against an independent parser, byte-exact round trips, every error shape (`tools/csvjson.test.mjs`) |
-| [initool](demo/initool/README.md) | INI↔JSON over std/ini + std/json | 120 generated documents against an independent parser, byte-exact round-trip fixed point, every error shape (`tools/initool.test.mjs`) |
-| [main](demo/README.md) | the JSON showcase over std/json | Fixture suite plus a 235-case number fuzz bit-exact against Node's JSON (`tools/demo.test.mjs`) |
+| [rholex](demo/tools/rholex/README.md) | ~1,300 lines: a tokenizer for rho itself — the compiler's keyword table, numeric literal rules and maximal-munch operators, string interpolation with nested strings and comments, compiler-style recovery to a complete token stream | Every `.rho` file in the repo tokenizes cleanly; lexemes checked against the file's own bytes; a whitespace-normalized reconstruction re-lexes identically; malformed inputs of every diagnostic shape (`tools/rholex.test.mjs`) |
+| [csvjson](demo/tools/csvjson/README.md) | CSV→JSON over std/csv + std/json | 120 generated documents against an independent parser, byte-exact round trips, every error shape (`tools/csvjson.test.mjs`) |
+| [initool](demo/tools/initool/README.md) | INI↔JSON over std/ini + std/json | 120 generated documents against an independent parser, byte-exact round-trip fixed point, every error shape (`tools/initool.test.mjs`) |
+| [json](demo/tools/json/README.md) | the JSON showcase over std/json | Fixture suite plus a 235-case number fuzz bit-exact against Node's JSON (`tools/demo.test.mjs`) |
 
 ## Packages
 
@@ -1333,8 +1333,7 @@ measured-at date and method.
 
 ```
 examples/          Showcased rho programs; multi-file ones live in examples/projects/ (examples/projects/geometry/ is a whole project: manifest, modules, path dependency)
-demo/              Verified command-line tools written in rho (see "Written in rho")
-demos/             Demonstrations of the toolchain itself: the Electron desktop demo and friends (demos/README.md)
+demo/              The runnable demos, by kind: demo/tools/ the verified command-line tools written in rho (see "Written in rho"), demo/std/ the std-exercise drivers, demo/interop/ JS+npm interop, demo/electron/ the desktop demo (demo/README.md)
 std/               The standard library: importable units the toolchain ships as the builtin `std` dependency
 packages/compiler  The compiler
 packages/cli       The rho command
