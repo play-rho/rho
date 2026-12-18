@@ -1,0 +1,21 @@
+// BUG 1 (compiler throw, found by fuzz lane worktree verify pass, 2026-12-19)
+// class: compile-time internal throw (not a diagnostic)
+// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(async ({compile, instantiateRho}) => {
+//          const fs = await import("node:fs");
+//          const src = fs.readFileSync("seeds/bug1-slice-compound-assign.rho", "utf8");
+//          console.log(compile(src).ok, "expect a throw before this line");
+//        })'
+//   or: cd packages/compiler && (build then) run compile() on this file.
+//
+// expected: compiles (compound element assign through a slice view — the
+//   spec's `s[i] = v` write law, `+=` desugars to read+write), returns 101.
+// observed: Error: internal: call to 'rho_array_get_unchecked' has no function index
+// minimal forms: `s[0] += 100;` also throws with no loop at all; works through
+//   Array (`xs[0] += 100`), plain slice write (`s[0] = 100`) is fine; `-=`, and
+//   writes through re-slices, all throw the same way.
+fn main() -> i32 {
+  let xs: Array[i32] = [1, 2, 3];
+  let s = xs[0..3];
+  s[0] += 100;
+  return s[0];
+}

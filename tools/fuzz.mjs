@@ -45,18 +45,36 @@
 //           as call, the copy law under a later base write, the generic
 //           spellings), `c as string` + `s += c` UTF-8 byte laws, and
 //           math::pi()/e() through a std import (comparisons, truncation
-//           folds, exact sqrt/pow)
+//           folds, exact sqrt/pow) — plus the cov8 shapes: interpolation
+//           format specs (`${v:+8.2}` — the knob grammar under
+//           std/fmt::Spec's law, each site's exact bytes pinned by a
+//           differential-validated mirror), the `loop` construct (plain,
+//           labeled, continue-on-label, the diverging tail a checker proves,
+//           nested in a for), slice views beyond the first window (computed
+//           bounds, Bytes roots, re-slice chains, Slice[T] parameters, the
+//           kernel per-iteration re-slice idiom), and the std call surface
+//           (sort::byCmp/sortBy/binarySearch/fill/retain over light
+//           closures, plus the arrays/iter/text combinators — one focused
+//           generator per draw, mirror-checked)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
-//   mut     token-level mutations of examples/ + demo/ sources
+//   mut     token-level mutations of examples/ + demo/ sources — one draw in
+//           six is STRUCTURAL, aimed inside the new constructs (swap slice
+//           or range bounds, drop or junk a format-spec knob, close a brace
+//           after a closure arrow, insert a `break` operand, flip `mut
+//           self`), and the token pool carries the cov8 spellings (.., ..=,
+//           =>, loop/break/continue, spec texts)
 //   stress  deep nesting / wide declarations / long chains, size-bounded —
 //           the if-let shapes included (a deep if-let nest, a wide
-//           else-if-let chain, a labeled while-let nest)
+//           else-if-let chain, a labeled while-let nest) and a labeled
+//           `loop` nest whose innermost breaks the outermost label
 //   multi   generated multi-file import graphs through compileProject —
 //           one project in three carries Option/Result in struct fields and
 //           enum payloads of BOTH units with bare and qualified builtin
 //           ctor spellings mixed (the bare-ctor gate shape, shadow user
-//           variants included)
+//           variants included), and one in five (cov8) is a lib module
+//           importing the new std units (arrays/iter/text/sort) with main
+//           calling the std surface across the module boundary
 //   extern  programs with `extern "env"` declarations plus a matching host
 //           import table, so the module actually instantiates and runs (the
 //           only mode that generates host imports; every other program
@@ -2053,40 +2071,129 @@ function genSimdProgram(r) {
 // picked in range, mut methods only advance counters, the ? chain's error
 // arm is a constant.
 
-/** genSliceProgram: create, index, whole-element write, re-slice, iterate. */
+/**
+ * genSliceProgram: create (literal, computed, annotated and deferred-init
+ * spellings over Array[i32] and Bytes), index, whole-element write,
+ * re-slice (a chain of two), iterate (`for v` and `for i, v`), the
+ * getUnchecked spelling, a Slice[T] parameter fed a re-slice, and the
+ * kernel idiom — one root slice before a loop, a fresh re-slice of it per
+ * iteration. One binding yields exactly ONE root view (the move law); every
+ * further window re-slices. Whole-element writes are plain `t[i] = v`
+ * only — the compound `t[i] += v` shape is the recorded bug-seeds/1 throw
+ * and is never emitted. Every index is in range by construction, so the
+ * program terminates and mirrors exactly.
+ */
 function genSliceProgram(r) {
-  const n = r.int(3, 6);
+  const bytesRoot = r.chance(0.25);
+  const n = r.int(4, 7);
   const vals = [];
-  for (let i = 0; i < n; i++) vals.push(r.int(0, 99));
-  const st = r.int(0, n - 2);
-  const en = r.int(st + 1, n);
+  for (let i = 0; i < n; i++) vals.push(bytesRoot ? r.int(0, 255) : r.int(0, 99));
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
-  main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
-  // Slicing moves xs — the view is the only way back, xs is never read again.
-  main += `  let s = xs[${st}..${en}];\n`;
-  main += `  x0 += s.len() * 100;\n`;
-  let x0 = (en - st) * 100;
-  // s is nonempty by construction (st < en), so the read is trap-free.
-  main += `  x0 += s[0];\n`;
-  x0 += vals[st];
-  // A re-slice: three scalar words, freely copied, nothing moves.
-  const ist = r.int(0, en - st - 1);
-  const ien = r.int(ist + 1, en - st);
-  const tvals = vals.slice(st + ist, st + ien);
+  let x0 = 0;
+  let sName = "s";
+  const read = (name, idx) => (bytesRoot ? `${name}[${idx}] as i32` : `${name}[${idx}]`);
+  const unchecked = (name, idx) => (bytesRoot ? `${name}.getUnchecked(${idx}) as i32` : `${name}.getUnchecked(${idx})`);
+  if (bytesRoot) {
+    main += `  let buf: Bytes = Bytes.new();\n`;
+    for (const v of vals) main += `  buf.push(${v});\n`;
+    main += `  let s = buf[1..${n - 1}];\n`;
+    // buf moved into the view; the window is [1, n-1).
+    vals.shift();
+    vals.pop();
+  } else {
+    main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
+    // The root spelling: plain, annotated, computed bounds, or deferred init.
+    const st = r.int(0, n - 2);
+    const en = r.int(st + 1, n);
+    const shape = r.int(0, 3);
+    if (shape === 0) main += `  let s = xs[${st}..${en}];\n`;
+    else if (shape === 1) main += `  let s: Slice[i32] = xs[${st}..${en}];\n`;
+    else if (shape === 2) {
+      // Computed bounds, evaluated in written order before the move.
+      main += `  let s = xs[${st}..xs.len() - ${n - en}];\n`;
+    } else {
+      main += `  let s: Slice[i32];\n  s = xs[${st}..${en}];\n`;
+    }
+    main += `  x0 += s.len() * 100;\n`;
+    x0 += (en - st) * 100;
+    vals.length = en;
+    vals.splice(0, st);
+  }
+  // s is nonempty by construction (the window is at least one element).
+  main += `  x0 += ${read("s", 0)};\n`;
+  x0 += vals[0];
+  main += `  x0 += ${unchecked("s", vals.length - 1)};\n`;
+  x0 += vals[vals.length - 1];
+  if (vals.length > 1) {
+    // A plain whole-element write through the view lands in the shared
+    // owner: s reads the write back (the alias law). No compound `+=` —
+    // bug-seeds/1.
+    const wv = r.int(100, 199);
+    main += `  s[0] = ${wv};\n`;
+    vals[0] = wv;
+  }
+  // A re-slice chain: three scalar words each, freely copied, nothing moves.
+  const ist = r.int(0, vals.length - 1);
+  const ien = r.int(ist + 1, vals.length);
+  const tvals = vals.slice(ist, ien);
   main += `  let t = s[${ist}..${ien}];\n`;
   main += `  x0 += t.len();\n`;
   x0 += tvals.length;
+  let uvals = null;
+  let uResliceStart = -1;
+  if (tvals.length > 1 && r.chance(0.5)) {
+    // A second hop: re-slice the re-slice.
+    uResliceStart = r.int(0, tvals.length - 1);
+    const uen = r.int(uResliceStart + 1, tvals.length);
+    uvals = tvals.slice(uResliceStart, uen);
+    main += `  let u = t[${uResliceStart}..${uen}];\n  x0 += u.len()${uvals.length > 0 ? ` + ${read("u", 0)}` : ""};\n`;
+    x0 += uvals.length + (uvals.length > 0 ? uvals[0] : 0);
+  }
   if (tvals.length > 0) {
-    // The whole-element write through the view lands in the shared owner:
-    // s reads the write back too (the alias law).
-    const wv = r.int(100, 199);
+    // The write through the second view; the owner sees it (alias law) —
+    // the mirror propagates it into s's elements AND into any u-window
+    // that overlaps the written slot, because views read LIVE memory.
+    const wv = bytesRoot ? r.int(200, 255) : r.int(200, 299); // a byte slot cannot take >255
     main += `  t[0] = ${wv};\n`;
     tvals[0] = wv;
-    main += `  x0 += t[0] + s[${ist}];\n`;
+    vals[ist] = wv;
+    if (uvals !== null && uResliceStart === 0) uvals[0] = wv;
+    main += `  x0 += ${read("t", 0)} + ${read("s", ist)};\n`;
     x0 += tvals[0] + tvals[0];
   }
-  main += `  for i, v in t {\n    x0 += i + v;\n  }\n`;
-  tvals.forEach((v, i) => { x0 += i + v; });
+  const iterTarget = uvals !== null ? ["u", uvals] : ["t", tvals];
+  if (iterTarget[1].length > 0 && r.chance(0.5)) {
+    main += `  for i, v in ${iterTarget[0]} {\n    x0 += i + v;\n  }\n`;
+    iterTarget[1].forEach((v, i) => { x0 += i + v; });
+  } else {
+    main += `  for v in ${iterTarget[0]} {\n    x0 += v;\n  }\n`;
+    iterTarget[1].forEach((v) => { x0 += v; });
+  }
+  // The empty window is legal (start == end); only len() is read from it.
+  if (r.chance(0.4)) {
+    main += `  let none = s[0..0];\n  x0 += none.len();\n`;
+    x0 += 0;
+  }
+  // A Slice[T] parameter fed a fresh re-slice of s (call args never refuse).
+  if (r.chance(0.5)) {
+    const sumVals = vals.slice(0, Math.max(1, Math.min(2, vals.length)));
+    if (bytesRoot) {
+      main = `fn sumB(s: Slice[byte]) -> i32 {\n  let mut t = 0;\n  for b in s {\n    t += b as i32;\n  }\n  t\n}\n` + main;
+      main += `  x0 += sumB(s[0..${sumVals.length}]);\n`;
+    } else {
+      main = `fn sumOf(s: Slice[i32]) -> i32 {\n  let mut t = 0;\n  for v in s {\n    t += v;\n  }\n  t\n}\n` + main;
+      main += `  x0 += sumOf(s[0..${sumVals.length}]);\n`;
+    }
+    x0 += sumVals.reduce((a, v) => a + v, 0);
+  }
+  // The kernel idiom: the root slice lives outside the loop, each iteration
+  // re-slices its own window (per-iteration re-slices of an outer slice are
+  // legal). Reads only — no writes compound or otherwise inside the loop.
+  if (r.chance(0.5) && vals.length >= 4) {
+    const half = Math.floor(vals.length / 2);
+    main += `  let mut acc = 0;\n  for k in 0..2 {\n    let win = s[k * ${half}..k * ${half} + ${half}];\n    for w in win {\n      acc += w;\n    }\n  }\n  x0 += acc;\n`;
+    x0 += vals.slice(0, half).reduce((a, v) => a + v, 0) + vals.slice(half, half * 2).reduce((a, v) => a + v, 0);
+  }
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, main), expect: x0 };
 }
@@ -2276,8 +2383,475 @@ function genPunningProgram(r) {
   return { src: sprinkleComment(r, s + main), expect: x0 };
 }
 
+// ---------- cov8 focused generators (format specs, loop, std calls) ----------
+// Three families for the post-cov7 surfaces nothing generated yet: format
+// specs in interpolation (`${v:+8.2}` — the knob grammar only rode the classic
+// soup's literal pool before), the `loop` construct (labels, divergence
+// typing — the harness never emitted `loop {` at all), and the std call
+// surface (sort::byCmp over light closures plus the arrays/iter/text units
+// the multi and inflate legs touched but gen mode never did). Every shape
+// here was differential-verified against the real compiler before landing:
+// the spec mirror over a 2689-case grid, the loop and std shapes by compile+
+// run of every variant spelling. Known laws respected: light closures take a
+// single expression body (a block body needs the typed form), one binding
+// yields exactly one ROOT slice view (re-slice the view for a second window),
+// compound element assignment through a view is the bug-seeds/ throw case and
+// is never emitted, and specs follow std/fmt's knob order <, +, 0, width,
+// .prec, radix with the snap / signed-radix / zero-after-sign laws below.
+
+/**
+ * Exact JS mirrors of std/fmt's Spec law for the shapes the generator emits,
+// differential-validated against the compiler (every knob combination over
+// an integer/float/string/char/bool grid): core is the signed/plus-prefixed
+// digit string; left pads right, zero pads zeros after the sign, else
+// spaces pad left. The f64 path rounds through toFixed (std/fmt's fixed
+// digits are defined bit-for-bit equal to it) and applies the snap — a
+// rounded zero loses the minus, then `+` puts a plus back.
+ */
+function specPadNum(core, spec) {
+  const width = spec.width ?? 0;
+  if (spec.left) return core.padEnd(width, " ");
+  if (spec.zero && width > core.length) {
+    const sign = core[0] === "-" || core[0] === "+" ? core[0] : "";
+    return sign + "0".repeat(width - core.length) + core.slice(sign.length);
+  }
+  return core.padStart(width, " ");
+}
+
+function specInt(v, spec) {
+  const neg = typeof v === "bigint" ? v < 0n : v < 0;
+  const digits = (typeof v === "bigint" ? (neg ? -v : v) : Math.abs(v)).toString(spec.radix ?? 10);
+  const cased = spec.upper ? digits.toUpperCase() : digits;
+  return specPadNum((neg ? "-" : spec.plus ? "+" : "") + cased, spec);
+}
+
+function specF64(v, spec) {
+  // With a .prec knob the fixed form is toFixed's twin (plus the snap); with
+  // NO precision knob the piece goes through the shortest round-trip string
+  // form (1.0 prints as "1", 9.999 as "9.999") — the generator's grid keeps
+  // every value inside the plain-decimal range both spellings agree on.
+  let s = spec.prec !== undefined ? v.toFixed(spec.prec) : String(v);
+  if (/^-0(?:\.0+)?$/.test(s)) s = s.slice(1); // the snap: rounded zero drops the minus
+  const neg = s.startsWith("-");
+  return specPadNum((neg ? "" : spec.plus ? "+" : "") + s, spec);
+}
+
+function specStr(s, spec) {
+  let core = s;
+  if (spec.prec !== undefined && spec.prec > 0) {
+    // prec 0 on a string means NO truncation (std/fmt's own divergence from
+    // the f64 default), so only a positive precision cuts.
+    const cps = [...core];
+    if (cps.length > spec.prec) core = cps.slice(0, spec.prec).join("");
+  }
+  return core.padEnd(spec.width ?? 0, " "); // strings/bool/char pad right
+}
+
+/** One interpolation site of genFormatSpecProgram: the rho spelling, the expected bytes, the byte length. */
+function formatSpecSite(r, i) {
+  const kinds = ["i32", "i32", "i32", "f64", "str", "byte", "i64", "char", "bool"];
+  const kind = r.pick(kinds);
+  const spec = {};
+  let specText = "";
+  let expr = "";
+  let value;
+  if (kind === "i32") {
+    value = r.int(-300, 300);
+    expr = String(value);
+  } else if (kind === "byte") {
+    value = r.int(0, 255);
+    expr = `${value}byte`;
+  } else if (kind === "i64") {
+    value = BigInt(r.int(-255, 255));
+    expr = `${value}i64`;
+  } else if (kind === "f64") {
+    value = r.pick([0.125, 2.5, -2.5, 3.14159, -0.001, 9.999, 1.5, -1.5, 7, 100.4, -3.7, 0.5, 0, 12.25]);
+    const t = String(value);
+    expr = (t.includes(".") ? t : t + ".0");
+  } else if (kind === "str") {
+    value = r.pick(["hello", "ab", "rho", "toolongstring", "", "héllo"]);
+    expr = JSON.stringify(value);
+  } else if (kind === "char") {
+    value = r.pick(["q", "A", "7"]);
+    expr = `'${value}'`;
+  } else {
+    value = r.chance(0.5);
+    expr = String(value);
+  }
+  // Knobs in the parser's own order: <, +, 0, width, .prec, radix. Widths
+  // stay <= 12 and precisions <= 6, far inside the 1024/27 bounds, so the
+  // expected literal is a table cell, not a page.
+  const numeric = kind === "i32" || kind === "i64" || kind === "byte" || kind === "f64";
+  const left = kind === "str" || kind === "char" || kind === "bool" ? r.chance(0.3) : r.chance(0.2);
+  if (left) specText += "<";
+  spec.left = left;
+  if (numeric && r.chance(0.3)) {
+    specText += "+";
+    spec.plus = true;
+  }
+  if (numeric && !left && r.chance(0.2)) {
+    specText += "0";
+    spec.zero = true;
+  }
+  if (r.chance(0.6)) {
+    const w = r.int(1, 12);
+    specText += w;
+    spec.width = w;
+  }
+  if ((kind === "f64" || kind === "str") && r.chance(0.5)) {
+    const p = r.int(0, 6);
+    specText += "." + p;
+    spec.prec = p;
+  }
+  if ((kind === "i32" || kind === "i64" || kind === "byte") && r.chance(0.5)) {
+    const letter = r.pick(["x", "X", "o", "b", "d"]);
+    specText += letter;
+    spec.radix = letter === "x" ? 16 : letter === "X" ? 16 : letter === "o" ? 8 : letter === "b" ? 2 : 10;
+    spec.upper = letter === "X";
+  }
+  if (specText.length === 0) {
+    const w = r.int(2, 9);
+    specText = String(w);
+    spec.width = w;
+  }
+  if (kind === "i32" || kind === "byte") value = Number(value);
+  let expected;
+  if (kind === "i32" || kind === "byte" || kind === "i64") expected = specInt(value, spec);
+  else if (kind === "f64") expected = specF64(value, spec);
+  else if (kind === "str") expected = specStr(value, spec);
+  else if (kind === "char") expected = value.padEnd(spec.width ?? 0, " ");
+  else expected = String(value).padEnd(spec.width ?? 0, " ");
+  // Wrap the site in literal text half the time, so the text-piece walk is
+  // exercised alongside the spec itself — the wrapper goes on BOTH sides,
+  // the built string and the expected literal.
+  const site = "${" + expr + ":" + specText + "}";
+  const wrapped = r.chance(0.5);
+  const rendered = wrapped ? `v${i}=|${site}|` : site;
+  const expectedFull = wrapped ? `v${i}=|${expected}|` : expected;
+  const rhoEsc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+  return {
+    line: `  let t${i} = "${rendered}";\n  if t${i} != "${rhoEsc(expectedFull)}" {\n    return ${i + 1};\n  }\n  x0 += t${i}.len();\n`,
+    bytes: Buffer.byteLength(expectedFull),
+  };
+}
+
+/**
+ * Format specs in interpolation: every site compares the rendered string
+ * against the mirror's exact bytes (a mismatch returns the site number, so
+ * the failing site is named by main() itself) and folds the byte length into
+ * x0. All spec knob spellings are the parser's own order; malformed specs
+ * are the literal pool's and the mutation corpus's job, never emitted here.
+ */
+function genFormatSpecProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const sites = r.int(3, 6);
+  for (let i = 0; i < sites; i++) {
+    const site = formatSpecSite(r, i);
+    main += site.line;
+    x0 += site.bytes;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/**
+ * The `loop` construct: a plain counter loop with break, a labeled loop with
+ * a nested loop breaking the outer label, continue on the label, a loop as
+ * the diverging tail of a helper (no break anywhere — the checker proves the
+ * divergence and the body owes no tail return), and a loop nested in a for.
+ * Every loop is counter-bounded, so termination is by construction; the JS
+ * mirror folds the same control flow and pins main() exactly.
+ */
+function genLoopProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // (a) counter loop: k increments once per pass, even passes fold 2k.
+  const n = r.int(1, 6);
+  let ka = 0;
+  let accA = 0;
+  for (;;) {
+    ka += 1;
+    if (ka % 2 === 0) accA += ka * 2;
+    if (ka >= n) break;
+  }
+  main += `  let mut k0 = 0;\n  let mut acc0 = 0;\n  loop {\n    k0 += 1;\n    if k0 % 2 == 0 {\n      acc0 += k0 * 2;\n    }\n    if k0 >= ${n} {\n      break;\n    }\n  }\n  x0 += acc0 * 10 + k0;\n`;
+  x0 += accA * 10 + ka;
+  // (b) labeled loop: the inner loop drains j per pass; the outer breaks on
+  // a data-dependent threshold.
+  const per = r.int(2, 4);
+  const passes = r.int(1, 3);
+  let accB = 0;
+  for (let p = 0; p < passes; p++) {
+    for (let j = 1; j <= per; j++) accB += j;
+    accB += 100;
+  }
+  main += `  let mut acc1 = 0;\n  let mut p1 = 0;\n  outer1: loop {\n    let mut j1 = 0;\n    loop {\n      j1 += 1;\n      acc1 += j1;\n      if j1 >= ${per} {\n        break;\n      }\n    }\n    acc1 += 100;\n    p1 += 1;\n    if p1 >= ${passes} {\n      break outer1;\n    }\n  }\n  x0 += acc1;\n`;
+  x0 += accB;
+  // (c) continue on the label skips the fold; the lim pass breaks.
+  const lim = r.int(3, 9);
+  let accC = 0;
+  let ic = 0;
+  for (;;) {
+    ic += 1;
+    if (ic % 2 === 0) continue;
+    if (ic > lim) break;
+    accC += ic;
+  }
+  main += `  let mut i2 = 0;\n  let mut acc2 = 0;\n  top2: loop {\n    i2 += 1;\n    if i2 % 2 == 0 {\n      continue top2;\n    }\n    if i2 > ${lim} {\n      break top2;\n    }\n    acc2 += i2;\n  }\n  x0 += acc2 * 10 + i2;\n`;
+  x0 += accC * 10 + ic;
+  // (d) the diverging tail: no break in the loop, so the checker proves it
+  // never falls out and the helper owes no tail return.
+  const ret = r.int(5, 90);
+  const feed = r.int(0, 8);
+  s += `fn tailRun(n: i32) -> i32 {\n  let mut k = n;\n  loop {\n    if k <= 0 {\n      return ${ret};\n    }\n    k -= 1;\n  }\n}\n`;
+  main += `  x0 += tailRun(${feed});\n`;
+  x0 += ret;
+  // (e) a loop nested in a for: the inner loop breaks itself per pass.
+  const outer = r.int(1, 4);
+  let accE = 0;
+  for (let r0 = 0; r0 < outer; r0++) {
+    let j = 0;
+    for (;;) {
+      j += 1;
+      if (j >= 3) break;
+    }
+    accE += j * 3 + r0;
+  }
+  main += `  let mut acc3 = 0;\n  for r3 in 0..${outer} {\n    let mut j3 = 0;\n    loop {\n      j3 += 1;\n      if j3 >= 3 {\n        break;\n      }\n    }\n    acc3 += j3 * 3 + r3;\n  }\n  x0 += acc3;\n`;
+  x0 += accE;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/**
+ * The exact JS mirror of std/sort's stable bottom-up merge sort — the same
+ * merge law (take from the left run unless the right is strictly less), so
+ * ties keep their input order on both sides and the mirror pins WHICH
+ * permutation the sort returned, not just "sorted".
+ */
+function sortMirror(elems, less) {
+  const out = elems.slice();
+  const n = out.length;
+  if (n < 2) return out;
+  let width = 1;
+  while (width < n) {
+    const src = out.slice();
+    for (let lo = 0; lo < n; lo += 2 * width) {
+      const mid = Math.min(lo + width, n);
+      const hi = Math.min(lo + 2 * width, n);
+      let l = lo;
+      let r = mid;
+      let w = lo;
+      while (l < mid && r < hi) {
+        if (less(src[r], src[l])) out[w++] = src[r++];
+        else out[w++] = src[l++];
+      }
+      while (l < mid) out[w++] = src[l++];
+      while (r < hi) out[w++] = src[r++];
+    }
+    width *= 2;
+  }
+  return out;
+}
+
+/** lowerBound's linear mirror: first i with !less(a[i], v). */
+function lowerBoundMirror(a, v, less) {
+  let i = 0;
+  while (i < a.length && less(a[i], v)) i++;
+  return i;
+}
+
+/**
+ * The std call surface: sort::byCmp / sortBy / reverse / dedupAdjacent /
+ * lowerBound / upperBound / binarySearch / fill / retain over light closures,
+ * plus whichever of arrays / iter / text the draw picked (concat, slice,
+ * repeat, range; map, filter, fold, sum, take, drop, maxBy, position,
+ * forEach; split, join, trim, padStart, padEnd, replaceAll, indexOf,
+ * compare). One root std import per unit, everything foldable into x0.
+ */
+function genStdProgram(r) {
+  const units = r.shuffle(["sort", "arrays", "iter", "text"]).slice(0, r.int(2, 4));
+  let src = "";
+  for (const u of units) src += `import "../${u}.rho";\n`;
+  src += "\n";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // A shared array with duplicates, so every sort consumer sees real ties.
+  const xs = Array.from({ length: r.int(4, 7) }, () => r.int(0, 40));
+  main += `  let xs: Array[i32] = [${xs.join(", ")}];\n`;
+  if (units.includes("sort")) {
+    const asc = sortMirror(xs, (a, b) => a - b < 0);
+    const desc = sortMirror(xs, (a, b) => b - a < 0);
+    const sorted = sortMirror(xs, (a, b) => a < b);
+    main += `  let asc = sort::byCmp(xs, fn(a, b) => a - b);\n  let desc = sort::byCmp(xs, fn(a, b) => b - a);\n`;
+    main += `  x0 += asc[0] * 100 + asc[asc.len() - 1] + desc[0] * 10;\n`;
+    x0 += asc[0] * 100 + asc[asc.length - 1] + desc[0] * 10;
+    main += `  let sorted = sort::sortBy(xs, fn(a, b) => a < b);\n  let ded = sort::dedupAdjacent(sorted, fn(a, b) => a == b);\n`;
+    main += `  x0 += sorted[0] + sorted[sorted.len() - 1] + ded.len();\n`;
+    const uniq = new Set(sorted);
+    x0 += sorted[0] + sorted[sorted.length - 1] + uniq.size;
+    // Bounds over the sorted array: a value in it and one that may miss.
+    const vIn = sorted[r.int(0, sorted.length - 1)];
+    const vAny = r.int(0, 45);
+    const lbIn = lowerBoundMirror(sorted, vIn, (a, b) => a < b);
+    const lbAny = lowerBoundMirror(sorted, vAny, (a, b) => a < b);
+    // upperBound: first i with !less(v, a[i]) — past the run of equals.
+    const ub = (a, v) => {
+      let i = 0;
+      while (i < a.length && !(v < a[i])) i++;
+      return i;
+    };
+    const ubIn = ub(sorted, vIn);
+    const hitIn = lbIn < sorted.length && sorted[lbIn] === vIn ? lbIn : -1;
+    const hitAny = lbAny < sorted.length && sorted[lbAny] === vAny ? lbAny : -1;
+    main += `  let lbIn = sort::lowerBound(sorted, ${vIn}, fn(a, b) => a < b);\n  let ubIn = sort::upperBound(sorted, ${vIn}, fn(a, b) => a < b);\n`;
+    main += `  match sort::binarySearch(sorted, ${vIn}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 1; }\n    None => { x0 += 2; }\n  }\n`;
+    x0 += (hitIn >= 0 ? hitIn * 10 + 1 : 2);
+    main += `  match sort::binarySearch(sorted, ${vAny}, fn(a, b) => a < b) {\n    Some(i) => { x0 += i * 10 + 3; }\n    None => { x0 += 4; }\n  }\n`;
+    x0 += (hitAny >= 0 ? hitAny * 10 + 3 : 4);
+    main += `  x0 += lbIn + ubIn;\n`;
+    x0 += lbIn + ubIn;
+    // reverse is a new array; fill/retain compact a copy in place.
+    const rev = xs.slice().reverse();
+    main += `  let rev = sort::reverse(xs);\n  x0 += rev[0] + rev[rev.len() - 1];\n`;
+    x0 += rev[0] + rev[rev.length - 1];
+    // fill overwrites [1, 3) of a 4-slot copy in place and answers 2.
+    const fv = r.int(1, 9);
+    main += `  let mut filled: Array[i32] = [0, 0, 0, 0];\n  let n = sort::fill(filled, ${fv}, 1, 3);\n  x0 += n + filled[1] + filled[3];\n`;
+    x0 += 2 + fv + 0;
+    const parity = r.chance(0.5) ? 0 : 1;
+    const kept = xs.filter((v) => v % 2 === parity);
+    main += `  let mut toKeep: Array[i32] = [${xs.join(", ")}];\n  let kept = sort::retain(toKeep, fn(x) => x % 2 == ${parity});\n  x0 += kept + toKeep.len();\n`;
+    x0 += kept.length + kept.length;
+    // byCmp over a struct through its field: the sign convention on records.
+    if (r.chance(0.5)) {
+      const pts = Array.from({ length: 3 }, () => ({ x: r.int(0, 9), y: r.int(0, 9) }));
+      src += `struct Pt {\n  x: i32,\n  y: i32,\n}\n`;
+      main += `  let pts: Array[Pt] = [${pts.map((p) => `Pt { x: ${p.x}, y: ${p.y} }`).join(", ")}];\n`;
+      const byX = sortMirror(pts, (a, b) => a.x - b.x < 0);
+      main += `  let byX = sort::byCmp(pts, fn(a, b) => a.x - b.x);\n  x0 += byX[0].x * 10 + byX[2].y;\n`;
+      x0 += byX[0].x * 10 + byX[2].y;
+    }
+  }
+  if (units.includes("arrays")) {
+    const a2 = Array.from({ length: r.int(1, 3) }, () => r.int(0, 9));
+    const b2 = Array.from({ length: r.int(1, 3) }, () => r.int(10, 19));
+    const cat = [...a2, ...b2];
+    main += `  let p2: Array[i32] = [${a2.join(", ")}];\n  let q2: Array[i32] = [${b2.join(", ")}];\n  let cat = arrays::concat(p2, q2);\n`;
+    main += `  x0 += cat.len() + cat[0] + cat[cat.len() - 1];\n`;
+    x0 += cat.length + cat[0] + cat[cat.length - 1];
+    const sl0 = r.int(0, Math.max(0, xs.length - 1));
+    const sl1 = r.int(sl0 + 1, xs.length);
+    const slic = xs.slice(sl0, sl1);
+    main += `  let sl = arrays::slice(xs, ${sl0}, ${sl1});\n  x0 += sl.len()${slic.length > 0 ? " + sl[0]" : ""};\n`;
+    x0 += slic.length + (slic.length > 0 ? slic[0] : 0);
+    const repN = r.int(1, 4);
+    const repV = r.int(1, 9);
+    main += `  let rep = arrays::repeat(${repV}, ${repN});\n  x0 += rep.len() * ${repV};\n`;
+    x0 += repN * repV;
+    const rg0 = r.int(0, 3);
+    const rgStep = r.pick([1, 2, 3]);
+    const rng = [];
+    for (let v = rg0; v < rg0 + 5; v += rgStep) rng.push(v);
+    main += `  let rng = arrays::range(${rg0}, ${rg0 + 5}, ${rgStep});\n  x0 += rng.len()${rng.length > 0 ? " + rng[0]" : ""};\n`;
+    x0 += rng.length + (rng.length > 0 ? rng[0] : 0);
+    const cp = xs.slice();
+    main += `  let cp = arrays::copyOf(xs);\n  x0 += cp.len();\n`;
+    x0 += cp.length;
+  }
+  if (units.includes("iter")) {
+    const k = r.int(2, 5);
+    const mapped = xs.map((v) => v * k + 1);
+    main += `  let doubled = iter::map(xs, fn(x) => x * ${k} + 1);\n  x0 += doubled[0] + doubled[doubled.len() - 1];\n`;
+    x0 += mapped[0] + mapped[mapped.length - 1];
+    const parity = r.chance(0.5) ? 0 : 1;
+    const filtered = xs.filter((v) => v % 2 === parity);
+    main += `  let evens = iter::filter(xs, fn(x) => x % 2 == ${parity});\n  x0 += evens.len() + iter::sum(evens);\n`;
+    x0 += filtered.length + filtered.reduce((s0, v) => s0 + v, 0);
+    const folded = xs.reduce((s0, v) => s0 + v, 0);
+    main += `  x0 += iter::fold(xs, 0, fn(a, x) => a + x) + iter::sum(xs);\n`;
+    x0 += folded + xs.reduce((s0, v) => s0 + v, 0);
+    const cnt = xs.filter((v) => v > 10).length;
+    main += `  x0 += iter::count(xs, fn(x) => x > 10);\n`;
+    x0 += cnt;
+    const anyBig = xs.some((v) => v > 30);
+    main += `  if iter::any(xs, fn(x) => x > 30) == ${anyBig} {\n    x0 += 1;\n  }\n`;
+    x0 += 1;
+    const allPos = xs.every((v) => v >= 0);
+    main += `  if iter::all(xs, fn(x) => x >= 0) == ${allPos} {\n    x0 += 2;\n  }\n`;
+    x0 += 2;
+    const posT = xs.findIndex((v) => v > 25);
+    main += `  match iter::position(xs, fn(x) => x > 25) {\n    Some(i) => { x0 += i + 1; }\n    None => { x0 += 7; }\n  }\n`;
+    x0 += posT >= 0 ? posT + 1 : 7;
+    const takeN = r.int(1, xs.length);
+    const taken = xs.slice(0, takeN);
+    main += `  let taken = iter::take(xs, ${takeN});\n  x0 += taken.len() + taken[taken.len() - 1];\n`;
+    x0 += taken.length + taken[taken.length - 1];
+    const dropN = r.int(0, xs.length - 1);
+    const dropped = xs.slice(dropN);
+    main += `  let dropped = iter::drop(xs, ${dropN});\n  x0 += dropped.len()${dropped.length > 0 ? " + dropped[0]" : ""};\n`;
+    x0 += dropped.length + (dropped.length > 0 ? dropped[0] : 0);
+    const mx = xs.reduce((m, v) => (m === -1 || m < v ? v : m), -1);
+    main += `  match iter::maxBy(xs, fn(a, b) => a < b) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 9; }\n  }\n`;
+    x0 += mx;
+    let side = 0;
+    xs.forEach((v) => { side += v; });
+    main += `  let mut side = 0;\n  iter::forEach(xs, fn(x: i32) -> unit { side += x; });\n  x0 += side;\n`;
+    x0 += side;
+  }
+  if (units.includes("text")) {
+    const word = r.pick(["  padded  ", "Hello Wide", "aXbXc"]);
+    main += `  let s3 = ${JSON.stringify(word)};\n`;
+    const trimmed = word.trim();
+    main += `  x0 += text::trim(s3).len() * 10;\n`;
+    x0 += trimmed.length * 10;
+    const sep = r.pick([",", " "]);
+    const hay = ["ab", "cd", "ef"].join(sep);
+    const parts = hay.split(sep);
+    main += `  let parts = text::split(${JSON.stringify(hay)}, ${JSON.stringify(sep)});\n  x0 += parts.len() + parts[parts.len() - 1].len();\n`;
+    x0 += parts.length + parts[parts.length - 1].length;
+    const joined = parts.join("-");
+    main += `  x0 += text::join(parts, "-").len();\n`;
+    x0 += joined.length;
+    const padW = word.length + r.int(1, 4);
+    const padChar = r.pick([".", "0", " "]);
+    const ps = word.padStart(padW, padChar);
+    const pe = word.padEnd(padW, padChar);
+    main += `  x0 += text::padStart(s3, ${padW}, '${padChar}').len() + text::padEnd(s3, ${padW}, '${padChar}').len();\n`;
+    x0 += ps.length + pe.length;
+    const repN = r.int(1, 3);
+    main += `  x0 += text::repeat("xy", ${repN}).len();\n`;
+    x0 += "xy".repeat(repN).length;
+    // replaceAll over the word's X separator; the mirror is JS split/join.
+    if (word.includes("X")) {
+      const from = r.pick(["zz", "-"]);
+      const replaced = word.split("X").join(from);
+      main += `  x0 += text::replaceAll(s3, "X", ${JSON.stringify(from)}).len();\n`;
+      x0 += replaced.length;
+    }
+    const preOk = word.startsWith(" ");
+    main += `  if text::startsWith(s3, " ") == ${preOk} {\n    x0 += 3;\n  }\n`;
+    x0 += 3;
+    const sufOk = word.endsWith("c");
+    main += `  if text::endsWith(s3, "c") == ${sufOk} {\n    x0 += 5;\n  }\n`;
+    x0 += 5;
+    const needle = r.pick(["l", "Wide", "qq"]);
+    const at = word.indexOf(needle);
+    main += `  match text::indexOf(s3, ${JSON.stringify(needle)}) {\n    Some(i) => { x0 += i; }\n    None => { x0 += 11; }\n  }\n`;
+    x0 += at >= 0 ? at : 11;
+    const cmp = word < "m" ? -1 : word > "m" ? 1 : 0;
+    main += `  x0 += text::compare(s3, "m");\n`;
+    x0 += cmp;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, src + main), expect: x0, std: units };
+}
+
+
 // Weighted dispatch: the classic soup plus one focused shape per surface.
-// Weights are of the gen-mode slice only, out of 121. The 2025-2026 surface
+// Weights are of the gen-mode slice only, out of 129. The 2025-2026 surface
 // generators (if let / while let / Result main / Option-Result methods /
 // struct update / char-string / math, 24 points) are funded by the classic
 // soup (13 -> 9) and the shapes whose law another generator already hammers
@@ -2286,47 +2860,55 @@ function genPunningProgram(r) {
 // run's wall time stays flat. The cov7 families (slices, user-Show println,
 // mut-self methods, From/? chains, light closures, indexed field writes,
 // punning, 22 points) rescale every existing family's share slightly
-// without changing the table's shape.
+// without changing the table's shape. The cov8 families (format specs,
+// `loop`, std calls — sort::byCmp with arrays/iter/text, 11 points) are
+// funded by the classic soup again (9 -> 5), keeping the table's shape and
+// the wall time flat while the newest surfaces each get a focused,
+// mirror-checked family.
 function genProgram(r) {
-  const roll = r.f() * 121;
-  if (roll < 9) return { src: genClassicProgram(r) };
-  if (roll < 12) return genCollectionLiteralProgram(r);
-  if (roll < 17) return genBoundsProgram(r);
-  if (roll < 21) return genBoundsRefusalProgram(r);
-  if (roll < 25) return { src: genMatchProgram(r) };
-  if (roll < 29) return { src: genGenericProgram(r) };
-  if (roll < 33) return { src: genWeakProgram(r) };
-  if (roll < 37) return { src: genBytesProgram(r) };
-  if (roll < 41) return { src: genCaptureProgram(r) };
-  if (roll < 45) return { src: genStringProgram(r) };
-  if (roll < 49) return { src: genCastProgram(r) };
-  if (roll < 54) return { src: genQuestionProgram(r) };
-  if (roll < 58) return { src: genCharProgram(r) };
-  if (roll < 61) return { src: genPubExportProgram(r) };
-  if (roll < 64) return { src: genTupleProgram(r) };
-  if (roll < 67) return genDeferredInitProgram(r);
-  if (roll < 71) return genLabeledLoopProgram(r);
+  const roll = r.f() * 129;
+  if (roll < 5) return { src: genClassicProgram(r) };
+  if (roll < 8) return genCollectionLiteralProgram(r);
+  if (roll < 13) return genBoundsProgram(r);
+  if (roll < 17) return genBoundsRefusalProgram(r);
+  if (roll < 21) return { src: genMatchProgram(r) };
+  if (roll < 25) return { src: genGenericProgram(r) };
+  if (roll < 29) return { src: genWeakProgram(r) };
+  if (roll < 33) return { src: genBytesProgram(r) };
+  if (roll < 37) return { src: genCaptureProgram(r) };
+  if (roll < 41) return { src: genStringProgram(r) };
+  if (roll < 45) return { src: genCastProgram(r) };
+  if (roll < 50) return { src: genQuestionProgram(r) };
+  if (roll < 54) return { src: genCharProgram(r) };
+  if (roll < 57) return { src: genPubExportProgram(r) };
+  if (roll < 60) return { src: genTupleProgram(r) };
+  if (roll < 63) return genDeferredInitProgram(r);
+  if (roll < 67) return genLabeledLoopProgram(r);
   // The deepened new-surface generators: one focused shape each, every
   // program mirror-checked.
-  if (roll < 75) return genIfLetProgram(r);
-  if (roll < 79) return genWhileLetProgram(r);
-  if (roll < 83) return genResultMainProgram(r);
-  if (roll < 87) return genOptMethodsProgram(r);
-  if (roll < 90) return genStructUpdateProgram(r);
-  if (roll < 93) return genCharStringProgram(r);
-  if (roll < 95) return genMathProgram(r);
+  if (roll < 71) return genIfLetProgram(r);
+  if (roll < 75) return genWhileLetProgram(r);
+  if (roll < 79) return genResultMainProgram(r);
+  if (roll < 83) return genOptMethodsProgram(r);
+  if (roll < 86) return genStructUpdateProgram(r);
+  if (roll < 89) return genCharStringProgram(r);
+  if (roll < 91) return genMathProgram(r);
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 98) return genSimdProgram(r);
+  if (roll < 94) return genSimdProgram(r);
   // The cov7 families: the post-12-17 surfaces, three (or two) points each.
-  if (roll < 101) return genSliceProgram(r);
-  if (roll < 104) return genShowUserProgram(r);
-  if (roll < 107) return genMutSelfProgram(r);
-  if (roll < 110) return genFromChainProgram(r);
-  if (roll < 113) return genLightClosureProgram(r);
-  if (roll < 115) return genIndexedWriteProgram(r);
-  if (roll < 118) return genPunningProgram(r);
-  return genOverloadProgram(r);
+  if (roll < 98) return genSliceProgram(r);
+  if (roll < 101) return genShowUserProgram(r);
+  if (roll < 104) return genMutSelfProgram(r);
+  if (roll < 107) return genFromChainProgram(r);
+  if (roll < 110) return genLightClosureProgram(r);
+  if (roll < 112) return genIndexedWriteProgram(r);
+  if (roll < 115) return genPunningProgram(r);
+  if (roll < 118) return genOverloadProgram(r);
+  // The cov8 families: format specs, `loop`, and the std call surface.
+  if (roll < 122) return genFormatSpecProgram(r);
+  if (roll < 125) return genLoopProgram(r);
+  return genStdProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -2611,10 +3193,112 @@ function genI32ExprSafe(r, depth) {
 // ---------- mutation ----------
 const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "else", "match",
   "while", "for", "in", "return", "0", "1", '"s"', "x", "+", "-", "*", "==", "->", ":", "::",
-  "i32", "string", "// c", "/* c */", "${1}", "${1:.2}", "${1:x}", ":", "trait", "impl", "self"];
+  "i32", "string", "// c", "/* c */", "${1}", "${1:.2}", "${1:x}", ":", "trait", "impl", "self",
+  // The cov8 tokens: the new-surface spellings a plain token op would take
+  // ages to stumble onto — range dots (both inclusivities), the light-closure
+  // arrow, the loop keywords, and spec text in the flag/width/knob grammar
+  // (a legal combo, an over-range width, and the unknown letter).
+  "..", "..=", "=>", "loop", "break", "continue", "${1:+8.2}", "${1:08x}", "${1:z}"];
+
+/**
+ * One STRUCTURAL mutation aimed inside the new constructs (a plain token op
+ * lands anywhere; these land where the newest surface lives). Returns the
+ * mutated source, or null when the source has no site for the drawn op (the
+ * caller falls back to a plain token op). Every op produces a program the
+ * oracle can handle: a compile refusal, a parse refusal, or a run that
+ * traps/loops (mut mode abandons those) — never a harness crash.
+ */
+function mutateTargeted(r, src) {
+  const op = r.int(0, 5);
+  const all = (re) => {
+    const sites = [];
+    let m;
+    re.lastIndex = 0;
+    while ((m = re.exec(src)) !== null) {
+      sites.push(m);
+      if (m.index === re.lastIndex) re.lastIndex++;
+    }
+    return sites;
+  };
+  if (op === 0) {
+    // Swap the two numeric bounds of one [a..b] slice or one `in a..b`
+    // range: the bounds law (creation traps on start > end) and the empty
+    // range both get exercised, and the mirror-checked for-ranges flip to
+    // empty or reversed walks.
+    const sites = all(/\[(-?\d+)\.\.(-?\d+)\]|\bin (-?\d+)\.\.=?(-?\d+)\b/g);
+    if (sites.length === 0) return null;
+    const hit = r.pick(sites);
+    const nums = hit[0].match(/-?\d+/g);
+    const marker = "\u0000A\u0000";
+    const swapped = hit[0].replace(nums[0], marker).replace(nums[1], nums[0]).replace(marker, nums[1]);
+    return src.slice(0, hit.index) + swapped + src.slice(hit.index + hit[0].length);
+  }
+  if (op === 1) {
+    // Drop one knob character from one interpolation spec: `<+08` loses its
+    // `+`, `5.2` becomes `.2`, `x` alone — every drop must be a clean
+    // refusal or a still-valid spec, never a throw.
+    const sites = all(/\$\{[^}\n]*:([^}\n]+)\}/g);
+    if (sites.length === 0) return null;
+    const hit = r.pick(sites);
+    const specStart = hit.index + hit[0].indexOf(":") + 1;
+    const at = r.int(0, hit[1].length - 1);
+    return src.slice(0, specStart + at) + src.slice(specStart + at + 1);
+  }
+  if (op === 2) {
+    // Insert one knob-ish character into one spec at a random position:
+    // misplaced flags, unknown letters, doubled dots, out-of-range digit
+    // runs — the E0100/E0200 family with the pointed spans.
+    const sites = all(/\$\{[^}\n]*:([^}\n]*)\}/g);
+    if (sites.length === 0) return null;
+    const hit = r.pick(sites);
+    const specStart = hit.index + hit[0].indexOf(":") + 1;
+    const ch = r.pick(["<", "+", "0", ".", "x", "z", "8", "5"]);
+    const at = r.int(0, hit[1].length);
+    return src.slice(0, specStart + at) + ch + src.slice(specStart + at);
+  }
+  if (op === 3) {
+    // Close a brace (or paren, or both) right after one closure arrow: the
+    // body truncates mid-expression, the block structure breaks — parse
+    // refusals with the arrow's span, plus the occasional still-valid shape.
+    const sites = all(/=>/g);
+    if (sites.length === 0) return null;
+    const hit = r.pick(sites);
+    const tail = r.pick([" }", ") }", " ;", " } else {", "}"]);
+    return src.slice(0, hit.index + 2) + tail + src.slice(hit.index + 2);
+  }
+  if (op === 4) {
+    // A value (or a bare `=`) right after `break`: the no-break-value law
+    // must answer with a refusal, never a throw.
+    const sites = all(/\bbreak\b/g);
+    if (sites.length === 0) return null;
+    const hit = r.pick(sites);
+    const tail = r.pick([" 3", " =", " xs"]);
+    return src.slice(0, hit.index + 5) + tail + src.slice(hit.index + 5);
+  }
+  // Flip `mut self`: drop an existing `mut `, or insert one before a plain
+  // `self` parameter — the mut-self method law's own knob.
+  const drops = all(/\(mut self\b/g);
+  const adds = all(/\((?:self[),]|self \))/g);
+  if (drops.length > 0 && (adds.length === 0 || r.chance(0.5))) {
+    const hit = r.pick(drops);
+    return src.slice(0, hit.index + 1) + src.slice(hit.index + 5);
+  }
+  if (adds.length > 0) {
+    const hit = r.pick(adds);
+    return src.slice(0, hit.index + 1) + "mut " + src.slice(hit.index + 1);
+  }
+  return null;
+}
 
 function collectSources() {
   const out = [];
+  // FUZZ_MUT_SKIP_V128=1 drops the V128-heavy corpus files (examples/53 and
+  // the video drivers) from the mutation corpus. Legitimate for a SECOND mut
+  // leg only: the known compiler throw (seeds/bug2) fires whenever a mutant
+  // of those files touches a SIMD window method's error recovery, and it
+  // would spend the whole campaign's failure slots on one already-recorded
+  // bug. The default corpus stays complete.
+  const skipV128 = process.env.FUZZ_MUT_SKIP_V128 === "1";
   const walk = (dir) => {
     let ents;
     try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -2622,12 +3306,17 @@ function collectSources() {
       const p = join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.name.endsWith(".rho")) {
-        try { out.push(readFileSync(p, "utf8")); } catch { /* skip */ }
+        try {
+          const text = readFileSync(p, "utf8");
+          if (skipV128 && /f32x4|i32x4|V128|v128/.test(text)) continue;
+          out.push(text);
+        } catch { /* skip */ }
       }
     }
   };
   walk(join(repo, "examples"));
   walk(join(repo, "demo"));
+  walk(join(repo, "std", "tests"));
   return out;
 }
 
@@ -2638,7 +3327,14 @@ function mutate(r, src) {
   let m2;
   while ((m2 = re.exec(src)) !== null) tokens.push({ s: m2.index, e: m2.index + m2[0].length });
   if (tokens.length === 0) return src;
-  const kind = r.int(0, 4);
+  // One draw in six is structural (aimed inside the new constructs); the
+  // rest stay the plain token ops, now fed the cov8 token pool too.
+  let kind = r.int(0, 5);
+  if (kind === 5) {
+    const t = mutateTargeted(r, src);
+    if (t !== null) return t;
+    kind = r.int(0, 4); // no site for the targeted op: a plain token op instead
+  }
   const i = r.int(0, tokens.length - 1);
   const t = tokens[i];
   switch (kind) {
@@ -2658,7 +3354,7 @@ function mutate(r, src) {
 
 // ---------- stress ----------
 function genStress(r) {
-  const kind = r.int(0, 8);
+  const kind = r.int(0, 9);
   const n = r.int(20, 300);
   switch (kind) {
     case 0: { // deep paren chain
@@ -2721,24 +3417,122 @@ function genStress(r) {
       s += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";
       return s;
     }
-    default: { // labeled while-let nest: two labeled loops, break/continue
-      // on the outer label from inside the inner while let.
-      const start = r.int(1, 5);
-      const thresh = r.int(50, 400);
+    default: {
+      if (r.chance(0.5)) {
+        // labeled while-let nest: two labeled loops, break/continue on the
+        // outer label from inside the inner while let.
+        const start = r.int(1, 5);
+        const thresh = r.int(50, 400);
+        let s = "fn main() -> i32 {\n  let mut steps = 0;\n";
+        s += `  let mut o0: Option[i32] = Some(${start});\n`;
+        s += "  outer: while let Some(a) = o0 {\n";
+        s += "    let mut o1: Option[i32] = Some(2);\n";
+        s += "    inner: while let Some(b) = o1 {\n";
+        s += "      steps += a * 10 + b;\n";
+        s += "      o1 = if b > 0 { Some(b - 1) } else { None };\n";
+        s += "      if steps > " + thresh + " {\n        break outer;\n      }\n";
+        s += "    }\n";
+        s += "    o0 = if a > 0 { Some(a - 1) } else { None };\n";
+        s += "  }\n  return steps;\n}\n";
+        return s;
+      }
+      // The labeled `loop` nest (cov8): k labeled no-condition loops, the
+      // innermost breaking the OUTERMOST label once a bounded counter passes
+      // — every label resolves across the whole stack, each level's body
+      // carries an exit (the nested break), and the counter terminates.
+      const depth = Math.min(n, 40);
+      const thresh = r.int(10, 60);
       let s = "fn main() -> i32 {\n  let mut steps = 0;\n";
-      s += `  let mut o0: Option[i32] = Some(${start});\n`;
-      s += "  outer: while let Some(a) = o0 {\n";
-      s += "    let mut o1: Option[i32] = Some(2);\n";
-      s += "    inner: while let Some(b) = o1 {\n";
-      s += "      steps += a * 10 + b;\n";
-      s += "      o1 = if b > 0 { Some(b - 1) } else { None };\n";
-      s += "      if steps > " + thresh + " {\n        break outer;\n      }\n";
-      s += "    }\n";
-      s += "    o0 = if a > 0 { Some(a - 1) } else { None };\n";
-      s += "  }\n  return steps;\n}\n";
+      for (let i = 0; i < depth; i++) {
+        s += "  ".repeat(i + 1) + `l${i}: loop {\n`;
+        s += "  ".repeat(i + 2) + "steps += 1;\n";
+        if (i === depth - 1) {
+          s += "  ".repeat(i + 2) + `if steps >= ${thresh} {\n` + "  ".repeat(i + 3) + "break l0;\n" + "  ".repeat(i + 2) + "}\n";
+        }
+      }
+      for (let i = depth - 1; i >= 0; i--) s += "  ".repeat(i + 1) + "}\n";
+      s += "  return steps;\n}\n";
       return s;
     }
   }
+}
+
+/**
+ * The std-units project (cov8): a lib module that imports the new std units
+ * (arrays / iter / text / sort, bare-name spellings served by the resolver's
+ * std map) and builds pub helpers over them, with main.rho importing the lib
+ * and calling every helper. The light closures, the sort order law, the iter
+ * combinators and the text pad/trim laws all cross a module boundary here —
+ * the import graph the gen mode's single-file std program cannot build.
+ * main passes ONE shared value set (an i32 array, a string), and the JS
+ * mirror folds exactly what those helpers must answer.
+ */
+function genStdProject(r) {
+  const units = r.shuffle(["arrays", "iter", "text", "sort"]).slice(0, r.int(2, 3));
+  const vals = Array.from({ length: r.int(3, 6) }, () => r.int(0, 40));
+  const word = r.pick([" hi ", "yo", "  go  ", "Wide"]);
+  const padW = r.int(4, 8);
+  let lib = units.map((u) => `import "${u}.rho";`).join("\n") + "\n\n";
+  const helpers = [];
+  let expect = 0;
+  if (units.includes("sort")) {
+    const sorted = sortMirror(vals, (a, b) => a < b);
+    helpers.push([
+      "pub fn orderer(a: Array[i32]) -> i32 {",
+      "  let sorted = sort::sortBy(a, fn(x, y) => x < y);",
+      "  sorted[0] + sorted[sorted.len() - 1]",
+      "}",
+      "",
+    ].join("\n"));
+    expect += sorted[0] + sorted[sorted.length - 1];
+  }
+  if (units.includes("iter")) {
+    const k = r.int(2, 5);
+    const sum = vals.reduce((s0, v) => s0 + w32(w32(v * k) + 1), 0);
+    helpers.push([
+      "pub fn shifter(a: Array[i32]) -> i32 {",
+      `  let up = iter::map(a, fn(x) => x * ${k} + 1);`,
+      "  iter::sum(up)",
+      "}",
+      "",
+    ].join("\n"));
+    expect += sum;
+  }
+  if (units.includes("arrays")) {
+    helpers.push([
+      "pub fn padded(a: Array[i32]) -> i32 {",
+      "  let rep = arrays::repeat(a[0], 3);",
+      "  rep.len() + arrays::slice(a, 0, 1).len()",
+      "}",
+      "",
+    ].join("\n"));
+    expect += 3 + 1;
+  }
+  if (units.includes("text")) {
+    helpers.push([
+      "pub fn framed(w: string) -> i32 {",
+      `  text::padStart(w, ${padW}, '.').len() + text::trim(w).len()`,
+      "}",
+      "",
+    ].join("\n"));
+    expect += Math.max(padW, word.length) + word.trim().length;
+  }
+  let main = 'import "lib.rho";\n\nfn main() -> i32 {\n';
+  main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
+  main += `  let word = ${JSON.stringify(word)};\n  let mut x0 = 0;\n`;
+  if (units.includes("sort")) main += `  x0 += lib::orderer(xs);\n`;
+  if (units.includes("iter")) main += `  x0 += lib::shifter(xs);\n`;
+  if (units.includes("arrays")) main += `  x0 += lib::padded(xs);\n`;
+  if (units.includes("text")) main += `  x0 += lib::framed(word);\n`;
+  main += `  return x0;\n}\n`;
+  return {
+    files: [
+      ["lib.rho", sprinkleComment(r, lib + helpers.join("\n"))],
+      ["main.rho", sprinkleComment(r, main)],
+    ],
+    expect,
+    stdUnits: units,
+  };
 }
 
 // ---------- multi-file ----------
@@ -2748,10 +3542,13 @@ function genMulti(r) {
   // qualified overload call sites, all against a sibling module. Another
   // third exercises the cross-unit bare-ctor gate: Option/Result in struct
   // fields and enum payloads in BOTH units, bare and qualified builtin ctor
-  // spellings mixed against both units' expected types.
+  // spellings mixed against both units' expected types. One project in five
+  // (cov8) imports the new std units from a lib module and calls the std
+  // surface across the module boundary.
   const roll = r.f();
-  if (roll < 0.34) return genQualifiedProject(r);
-  if (roll < 0.62) return genCrossUnitProject(r);
+  if (roll < 0.32) return genQualifiedProject(r);
+  if (roll < 0.58) return genCrossUnitProject(r);
+  if (roll < 0.78) return genStdProject(r);
   const nFiles = r.int(2, 4);
   const files = [];
   const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
@@ -3242,7 +4039,7 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
  * ("../math.rho"): serves the repo's std file bodies by bare unit name,
  * the same shape the inflate drivers resolve through.
  */
-const STD_GEN_UNITS = ["math"];
+const STD_GEN_UNITS = ["math", "arrays", "iter", "text", "sort"];
 let stdGenCache;
 function stdResolver() {
   if (stdGenCache === undefined) {
@@ -3338,7 +4135,11 @@ function fail(label, seed, mode, src, why) {
   const file = join(failDir, `${mode}-${seed}.rho`);
   writeFileSync(file, typeof src === "string" ? src : JSON.stringify(src, null, 2));
   console.error(`FUZZ FAIL [${mode} seed=${seed} ${label}] ${why}\n  source: ${file}`);
-  if (failures > 10) {
+  // FUZZ_FAIL_CAP raises the stop-at cap for a sweep leg that must keep
+  // going past already-recorded bug classes (the default stays the
+  // historical 10, stopping the campaign as always).
+  const failCap = parseInt(process.env.FUZZ_FAIL_CAP || "10", 10);
+  if (failures > failCap) {
     console.error("too many failures; stopping");
     process.exit(1);
   }
@@ -3392,6 +4193,12 @@ const SURFACE_CHECKS = [
   ["light closure", (s) => /fn\([a-z](?:, [a-z])*\) =>/.test(s)],
   ["indexed field write", (s) => /\[\d+\]\.\w+ = /.test(s)],
   ["punned field", (s) => /\{ \w+, /.test(s)],
+  // The cov8 surfaces: format specs in interpolation, the `loop` construct,
+  // sort::byCmp, and the new std units' imports from a gen program.
+  ["format spec", (s) => /\$\{[^}\n]*:[^}\n]+\}/.test(s)],
+  ["loop", (s) => /\bloop \{/.test(s)],
+  ["sort::byCmp", (s) => /sort::byCmp\(/.test(s)],
+  ["std arrays/iter/text/sort import", (s) => /import "\.\.\/(?:arrays|iter|text|sort)\.rho"/.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
@@ -3430,6 +4237,40 @@ function runEmitRate(n) {
   process.exit(0);
 }
 if (emitRateN > 0) runEmitRate(emitRateN);
+
+// ---------- formatter sweep ----------
+// --fmt-sweep: run the structural formatter contract (parses, fmt∘fmt
+// idempotent, no comment lost, AST equality up to spans) over EVERY corpus
+// source unmutated — examples/, demo/ and std/tests. This is the sweep leg
+// the campaigns only sample (mut mode formats whatever a mutant left
+// parseable); here the whole corpus is the input.
+if (process.argv.includes("--fmt-sweep")) {
+  const sweep = [];
+  const walk = (dir) => {
+    let ents;
+    try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".rho")) sweep.push(p);
+    }
+  };
+  walk(join(repo, "examples"));
+  walk(join(repo, "demo"));
+  walk(join(repo, "std", "tests"));
+  let sweepParse = 0;
+  for (const p of sweep) {
+    let src;
+    try { src = readFileSync(p, "utf8"); } catch { continue; }
+    try {
+      if (checkFormatter(src, p, 0, "fmt-sweep") !== null) sweepParse++;
+    } catch (e) {
+      fail(p, 0, "fmt-sweep", src, `formatter threw: ${e.stack || e}`);
+    }
+  }
+  console.log(`FMT SWEEP ${failures === 0 ? "OK" : "FAILED"} — ${sweep.length} sources, ${sweepParse} parsed and contract-checked, ${failures} failure(s), ${((Date.now() - t0) / 1000) | 0}s`);
+  process.exit(failures === 0 ? 0 : 1);
+}
 
 outer:
 for (let k = 0; k < totalSeeds; k++) {
@@ -3503,11 +4344,17 @@ async function fuzzSeed(r, seed, mode, label) {
     const files = Array.isArray(gen) ? gen : gen.files;
     const expect = Array.isArray(gen) ? undefined : gen.expect;
     const table = new Map(files);
+    // The std-units project imports the new std units by bare name; the
+    // resolver serves them from the repo's std sources, exactly like the
+    // gen mode's stdResolver and the inflate drivers do.
+    const stdTable = gen.stdUnits !== undefined
+      ? new Map(gen.stdUnits.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]))
+      : null;
     const root = table.get("main.rho");
     try {
       const pc = compileProject(root, {
         path: "main.rho",
-        resolve: (p) => table.get(p.replace(/^\.\//, "")) ?? null,
+        resolve: (p) => table.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null),
       });
       const res = pc.result;
       if (res.ok) {
@@ -3538,7 +4385,7 @@ async function fuzzSeed(r, seed, mode, label) {
         } else {
           const fpc = compileProject(fmtTable.get("main.rho"), {
             path: "main.rho",
-            resolve: (p) => fmtTable.get(p.replace(/^\.\//, "")) ?? null,
+            resolve: (p) => fmtTable.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null),
           });
           spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
           if (!fpc.result.ok) {

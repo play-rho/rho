@@ -1,0 +1,25 @@
+// BUG 2 (compiler throw, found by fuzz lane campaign B seed 3298, minimized
+// from a mutation of examples/53-simd.rho, 2026-12-19)
+// class: compile-time internal throw (not a diagnostic) — parser/checker
+//   error-recovery path reads a field of undefined
+// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(({compile}) => {
+//          compile("fn{let xs:Array[f32 n xs.storeF32x4()");
+//        })'  — expect a throw before the compile result is used.
+//
+// expected: a clean parse/type refusal (E0100 family) with pointed spans,
+//   like every other broken-recovery soup the parser answers.
+// observed: TypeError: Cannot read properties of undefined (reading 'kind')
+//   thrown out of compile().
+// the four ingredients are all load-bearing (dropping any one makes the
+//   same text a clean REJECT):
+//   - `fn{` — fn item with no parameter list,
+//   - `Array[f32` — an unterminated generic type annotation on a let,
+//   - `n` — a bare identifier statement after the let,
+//   - `xs.storeF32x4(` — an SIMD WINDOW method name (loadF32x4 throws the
+//     same way; store/load plain methods, f32x4Splat, push and unknown
+//     methods reject cleanly). Array[i32] instead of Array[f32] rejects.
+fn{let xs:Array[f32 n xs.storeF32x4()
+//
+// ADDENDUM (minimized from campaign seed 1285): a SECOND shape throws the
+// same way — a malformed PARAMETER type instead of the let annotation:
+//   fn(b Bytes{b.storeF32x4(
