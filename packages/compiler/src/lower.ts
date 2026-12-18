@@ -3129,14 +3129,16 @@ class Lowerer {
    * `for v in s` over a slice view: the ordinary index-loop shape — one
    * cursor 0..s.len (the window read once at entry, like every collection
    * loop's length), each element read through (owner, start + cursor) with
-   * the view's own check and the existing unchecked helper. The honest cost
-   * statement: the first slice ships with per-access checks everywhere but
-   * the explicit hatch, and the loop is no exception — the check region is
-   * also what keeps the bulk fill/copy recognitions' flat-body law refusing
-   * slice-store loops. `for i, v in s` binds the cursor like the array
-   * loop's index binding does; `for (a, b) in s` needs a tuple view, which
-   * cannot exist (collection elements are refused), so the destructure form
-   * reports through the checker's element law.
+   * the view's own check and the existing unchecked helper. The check
+   * region here is exactly the shape the range analysis's slice law deletes
+   * (the cursor starts at 0, the bound is the view's own len word, and
+   * every element read is the bare pre-step counter), so this loop runs
+   * unchecked after elision; a store loop's compound sites keep the checks
+   * the bulk fill/copy recognitions still refuse (their flat-body law
+   * rejects the address shape). `for i, v in s` binds the cursor like the
+   * array loop's index binding does; `for (a, b) in s` needs a tuple view,
+   * which cannot exist (collection elements are refused), so the
+   * destructure form reports through the checker's element law.
    */
   private lowerForOverSlice(stmt: ForStmt, varType: RhoType): void {
     const iterable = stmt.iterable as { kind: "expr"; expr: Expr };

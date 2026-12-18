@@ -375,6 +375,64 @@ describe("bounds: range-analysis elision", () => {
     assert.ok(allCalls(result.ir!).includes("rho_bytes_set_unchecked_b"));
   });
 
+  it("a site after the counter's step keeps its check in the counting law's own shape", async () => {
+    // The gap-spelled bound (`let n = a.len()` before the loop) is the
+    // counting proof's shape, and its rename gate now shares the interval
+    // analysis's pre-step law: the step write may have executed before the
+    // second get, whose observed value reaches the bound itself. The
+    // pre-step first get still renames.
+    const src = `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut k = 0;
+        while k < 3 { a.push(k * 10); k += 1; }
+        let n = a.len();
+        let mut s = 0;
+        let mut i = 0;
+        while i < n {
+          s += a.get(i);
+          i += 1;
+          s += a.get(i);
+        }
+        s
+      }`;
+    const names = allCalls(compile(src).ir!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the pre-step get elides");
+    assert.ok(names.includes("rho_array_get_b"), "the post-step get keeps its check");
+    const rec = await trapRecord(src);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+  });
+
+  it("a counter step inside a nested while refuses the counting law outright", async () => {
+    // A +1 write at nested-while depth runs several times per outer
+    // iteration, so the counter passes the bound while sites still see the
+    // loop's proof. The whole loop keeps its checks, and the fourth visit
+    // (i = 3, length 3) must trap through the live checked helper.
+    const src = `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut k = 0;
+        while k < 3 { a.push(k * 10); k += 1; }
+        let n = a.len();
+        let mut s = 0;
+        let mut i = 0;
+        let mut j = 0;
+        while i < n {
+          while j < 5 {
+            s += a.get(i);
+            i += 1;
+            j += 1;
+          }
+        }
+        s
+      }`;
+    assert.ok(!allCalls(compile(src).ir!).includes("rho_array_get_unchecked_b"), "nothing elides");
+    const rec = await trapRecord(src);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+  });
+
   it("elided loops still compute the right values, f32 slots included", async () => {
     // The f32 get rides a word slot with a call-boundary reinterpret; the
     // renamed unchecked site must keep exactly that conversion.

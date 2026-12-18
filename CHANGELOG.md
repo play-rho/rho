@@ -61,6 +61,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   i += 1`) was dropped from the grouped loop — rho printed a wrong
   checksum with a green RC verifier; the rewrite now refuses that shape
   instead, with the exact model pinned.
+  checksum with a green RC verifier; the rewrite now refuses that shape
+  instead, with the exact model pinned.
+- **slice loops stop paying the view's bounds check, and the counting
+  law's past-the-bound renames die** — the range analysis now admits a
+  slice view's len word as a loop bound (a view is a value struct: three
+  function-local words no alias can reach, so nothing but a rebinding of
+  the binding can change them) and DELETES the inline check group each
+  `s[i]` lowers to for bare-counter, pre-step sites — `for v in s`
+  included, a view parameter rooting the law like a local, and a foreign
+  call taking the view refusing nothing (value semantics; the heap law's
+  alias rule has no slice counterpart). The check is inline IR, not a
+  runtime call, so the lever is a deletion, gated twice: an
+  external-reader law (constprop's block-local GVN legitimately folds the
+  groups' identical negative-index compares across sites on one view, and
+  a deleted producer may not orphan a shared reader — the shared-compare
+  spelling is matched and its loaded side proven to be the counter's own
+  test) and the counter's pre-step law. That pre-step law is the landing's
+  other half: the counting proof used to rename by index identity alone,
+  so the gap-spelled `let n = a.len(); while i < n { a.get(i); i += 1;
+  a.get(i) }` read `a[n]` unchecked where the language contract — and the
+  interval path's own twin — traps, and a `+1` step hidden inside a nested
+  `while` let the counter pass the bound under live sites; both shapes now
+  keep their checks and trap, pinned by trap twins on both laws. The four
+  lab kernels are byte-identical (their sites were always pre-step); a
+  row-window kernel over byte slices (1080x1920, in-place scale plus sum
+  per row through `s[i]`, plus a `for v in row` pass) measures 0.68x of
+  its before-wall, interleaved same-process (provisional, contended box,
+  quiet re-take owed), module 4648 -> 4537 bytes, checksums bit-identical,
+  leak counter 0; claimcheck 556/0 (+5 probes), compiler suite 3620/0
+  (+15 tests).
 - **std's stateful wrappers grow mut-self methods; the free spellings
   retire** — the ergosurvey's item 8 (W-9, with rows 18/23's in-place
   wishes): `mut self` landed 2026-12-17 and nothing in std used it, so the
