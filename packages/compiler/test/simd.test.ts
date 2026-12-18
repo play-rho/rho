@@ -737,6 +737,117 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
   });
 });
 
+describe("window calls under parser recovery (fuzz bug 2)", () => {
+  // Fuzz campaign B, seed 3298 (minimized 2026-12-19): a broken fn header, an
+  // unterminated `Array[f32` annotation, a bare identifier the recovery
+  // swallows as the let's init, and an SIMD window method with its argument
+  // list cut off by end of file. All four ingredients are load-bearing —
+  // dropping any one makes the same text a clean reject. The recovery hands
+  // the checker a `xs.storeF32x4()` CallExpr with an EMPTY argument list, and
+  // the window path used to index `args[0]` unguarded: `TypeError: Cannot
+  // read properties of undefined (reading 'kind')` thrown out of compile().
+  // The pin: check() terminates, the earned E0100/E0200 soup stays, and the
+  // window path refuses the wrong arity with the same E0206 voice the v128
+  // methods use.
+  function expectWindowArityDiag(source: string, message: string, start: number, end: number) {
+    let result: ReturnType<typeof check> | undefined;
+    assert.doesNotThrow(() => {
+      result = check(source);
+    }, "parser/checker recovery threw instead of reporting");
+    assert.equal(result!.ok, false, `expected '${source}' to fail, it compiled`);
+    const hit = result!.diagnostics.find((d) => d.message === message);
+    assert.ok(
+      hit !== undefined,
+      `expected diagnostic '${message}' in: ${JSON.stringify(
+        result!.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+      )}`,
+    );
+    assert.equal(hit.code, "E0206", `wrong code for '${message}'`);
+    assert.equal(hit.start, start, `wrong span start for '${message}'`);
+    assert.equal(hit.end, end, `wrong span end for '${message}'`);
+    return result!;
+  }
+
+  it("the seed: a recovered zero-arg window store refuses with the arity E0206, not a throw", () => {
+    const seed = "fn{let xs:Array[f32 n xs.storeF32x4()";
+    const result = expectWindowArityDiag(
+      seed,
+      "SIMD method 'storeF32x4' expects 2 argument(s), found 0",
+      22,
+      37,
+    );
+    // The malformed text still earns its parse soup (the recovery is the
+    // point — the fix is about not crashing, not about new messages).
+    const parseErrors = result.diagnostics.filter((d) => d.code === "E0100");
+    assert.ok(parseErrors.length >= 8, `expected the E0100 recovery soup, got ${parseErrors.length}`);
+    assert.ok(
+      result.diagnostics.some((d) => d.message === "undefined variable 'n'"),
+      "the swallowed let init is still reported",
+    );
+  });
+
+  it("the Bytes twin: the same soup over a recovered Bytes parameter", () => {
+    expectWindowArityDiag(
+      "fn(b Bytes{b.storeF32x4(",
+      "SIMD method 'storeF32x4' expects 2 argument(s), found 0",
+      11,
+      24,
+    );
+  });
+
+  it("the load spelling: a zero-arg window load refuses the same way", () => {
+    expectWindowArityDiag(
+      "fn{let xs:Array[f32 n xs.loadF32x4()",
+      "SIMD method 'loadF32x4' expects 1 argument(s), found 0",
+      22,
+      36,
+    );
+  });
+
+  it("near misses reject cleanly and keep doing so", () => {
+    // Array[i32] under the same recovery: the lane-family refusal, not the
+    // arity guard and never a throw.
+    expectWindowArityDiag(
+      "fn{let xs:Array[i32 n xs.storeF32x4()",
+      "SIMD method 'storeF32x4' is only defined on Array[f32], found 'Array[i32]'",
+      22,
+      37,
+    );
+    // A plain method name under the same recovery: the generic no-method
+    // path, untouched by the window guard.
+    expectWindowArityDiag(
+      "fn{let xs:Array[f32 n xs.push()",
+      "type 'Array[f32]' has no method 'push'",
+      25,
+      29,
+    );
+  });
+
+  it("extra arguments on a well-formed window call refuse with the same arity E0206", () => {
+    // The other half of the same hole: the window path used to check the two
+    // shaped arguments and silently ignore the rest. Every sibling method
+    // family (v128, float, int) rejects wrong arity in place.
+    expectWindowArityDiag(
+      'fn main() { let mut xs = Array.new[f32](); xs.storeF32x4(0, (1.0f32).f32x4Splat(), (1.0f32).f32x4Splat()); }',
+      "SIMD method 'storeF32x4' expects 2 argument(s), found 3",
+      43,
+      105,
+    );
+    expectWindowArityDiag(
+      "fn main() { let mut xs = Array.new[f32](); xs.loadF32x4(0, 9); }",
+      "SIMD method 'loadF32x4' expects 1 argument(s), found 2",
+      43,
+      61,
+    );
+    expectWindowArityDiag(
+      "fn main() { let mut b = Bytes.new(); b.storeF32x4(0, (1.0f32).f32x4Splat(), 5); }",
+      "SIMD method 'storeF32x4' expects 2 argument(s), found 3",
+      37,
+      78,
+    );
+  });
+});
+
 describe("std/simd wrappers", () => {
   it("are formatter-clean and flatten to zero runtime calls at call sites", async () => {
     const { readFileSync } = await import("node:fs");

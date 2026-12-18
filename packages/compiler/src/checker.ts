@@ -8733,6 +8733,20 @@ class Checker {
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
+        // Arity before indexing: parser recovery can hand over a call with
+        // fewer arguments than the shape wants (an unterminated argument
+        // list), and the same E0206 voice the v128 methods use keeps the
+        // report graceful instead of reading past the array's end.
+        const wantArgs = shape.store ? 2 : 1;
+        if (expr.args.length !== wantArgs) {
+          this.error(
+            `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Array.${methodName} index`);
         if (shape.store) {
@@ -8807,6 +8821,19 @@ class Checker {
       if (SIMD_BYTES_METHODS.has(methodName)) {
         if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_BYTES_METHODS.get(methodName)!;
+        // Arity before indexing, the Array window's own guard: parser
+        // recovery can produce a call with fewer arguments than the shape
+        // wants, and the v128 methods' E0206 voice keeps the report graceful.
+        const wantArgs = shape.store ? 2 : 1;
+        if (expr.args.length !== wantArgs) {
+          this.error(
+            `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`);
         if (shape.store) {
