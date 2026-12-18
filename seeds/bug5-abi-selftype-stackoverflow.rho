@@ -1,5 +1,10 @@
 // BUG 5 (compiler stack-overflow throw through the ABI validator, found by
 // fuzz lane campaign B2 seed 196702, minimized, 2026-12-19)
+// STATUS: FIXED — both seeds crashed in the boundary walk over recovered
+//   self-referential structs, not in parser recovery (the parser audit found
+//   progress guards everywhere); boundaryAbiValue now carries the active def
+//   set and refuses cycles with E0201/E0202 (lane-recovery, same day). Both
+//   seeds end in diagnostics and exit cleanly, pinned in nesting-limits.test.ts.
 // class: compile-time internal throw — RangeError: Maximum call stack size
 //   exceeded, recursion in boundaryAbiValue (packages/compiler/src/abi.ts,
 //   the rho_abi boundary value walker) over a SELF-REFERENTIAL struct shape
