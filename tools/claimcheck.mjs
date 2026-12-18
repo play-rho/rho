@@ -1788,6 +1788,28 @@ fn main() -> i32 {
   // the bounds check elided at the site.
   ["bounds/array-get-unchecked", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    a.push(i * i);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    total += a.getUnchecked(j);\n    j += 1;\n  }\n  return total;\n}\n', "", 55],
   ["bounds/bytes-get-unchecked", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(200);\n  b.push(3);\n  let mut total = 0;\n  let mut i = 0;\n  while i < b.len() {\n    total += b.getUnchecked(i);\n    i += 1;\n  }\n  return total;\n}\n', "", 213],
+  // The slice law (bounds elision over slice receivers): the view's len word
+  // is a value-struct member no alias can reach, so the counting proof
+  // accepts it as a bound and DELETES the inline check group each s[i]
+  // lowers to. The for-in shape elides its implicit element check and stays
+  // leak-free (the window borrows the owner's storage; the view words are
+  // copies).
+  ["bounds/slice-forin-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  for x in v { s += x; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 30],
+  // The slice law's pre-step gate: the step may have run before the second
+  // s[i], whose observed value reaches the window's own length — the kept
+  // check must fire there with the record naming both (the pre-step first
+  // site still elides, pinned by the IR-shape probe below).
+  ["bounds/slice-poststep-traps", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n    acc += s[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
+  // The counting law's own post-step twin (the gap-spelled bound): the law
+  // used to rename by index identity alone and read a[n] unchecked where the
+  // contract — and the interval path's twin above in this file — traps. The
+  // rename gate now refuses any site a step write may have executed before.
+  ["bounds/counting-poststep-traps", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 3 { a.push(k * 10); k += 1; }\n  let n = a.len();\n  let mut s = 0;\n  let mut i = 0;\n  while i < n {\n    s += a.get(i);\n    i += 1;\n    s += a.get(i);\n  }\n  s\n}\n', "TRAP-OOB", [3, 3]],
+  // The counting law's nested-step twin: a +1 write at nested-while depth
+  // runs several times per outer iteration, so the counter passes the bound
+  // while sites still see the loop's proof. The law now refuses the loop
+  // outright and the fourth visit traps through the live checked helper.
+  ["bounds/counting-nested-step-traps", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 3 { a.push(k * 10); k += 1; }\n  let n = a.len();\n  let mut s = 0;\n  let mut i = 0;\n  let mut j = 0;\n  while i < n {\n    while j < 5 {\n      s += a.get(i);\n      i += 1;\n      j += 1;\n    }\n  }\n  s\n}\n', "TRAP-OOB", [3, 3]],
 
   // ---- interval analysis (plain-local bounds, build-law lengths) ----
   // The fir-shaped loop: plain-local bounds (taps, total), the receiver
@@ -4206,6 +4228,38 @@ fn main() -> i32 {
   // per group reading an UNINITIALIZED temp, ~56 dead wasm ops per 4 bytes
   // in luma and fir's fills). A red means the clone shape regressed to
   // aliased temps (silent perf rot) or the dead step chain returned.
+  // The slice bounds elision's firing shape (bounds.ts's slice law): the
+  // gap-spelled `let n = s.len(); while i < n` loop over a view DELETES the
+  // inline check group — the module's ONLY __rho_trap call left is the
+  // view creation's bounds check, no trap sits inside any while body, and
+  // the unchecked element read survives. A red means either the recognizer
+  // stopped firing (the check groups came back: silent perf rot) or it
+  // deletes beyond its proof (the creation check vanished: a miscompile).
+  // The kept-check twin's live trap is bounds/slice-poststep-traps above.
+  ["opt/slicebounds-irshape",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  acc * 10 + s.len()\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let loopTraps = 0;
+        let totalTraps = 0;
+        let uncheckedGets = 0;
+        const walk = (instrs, inLoop) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") {
+              if (ins.func === "__rho_trap") { totalTraps++; if (inLoop) loopTraps++; }
+              if (String(ins.func).startsWith("rho_array_get_unchecked")) uncheckedGets++;
+            } else if (ins.k === "if") { walk(ins.then, inLoop); walk(ins.else, inLoop); }
+            else if (ins.k === "while") { walk(ins.condInstrs, true); walk(ins.body, true); }
+            else if (ins.k === "blockScope") walk(ins.body, inLoop);
+          }
+        };
+        walk(main.body, false);
+        expect(loopTraps, 0, "no check group inside any while body");
+        expect(uncheckedGets >= 1, true, "the unchecked element read remains");
+        expect(totalTraps, 1, "exactly the view creation's bounds check remains");
+      } }],
   ["opt/lcg-coalesced-irshape",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",

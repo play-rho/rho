@@ -639,19 +639,22 @@ Slice[T]) -> T` instantiates per use like any composite). Lowering adds
 one optional IR field — `loadLocal borrow` for the owner word — and no
 new shapes or runtime functions.
 
-What does not change, and what waits: the pass inventory is untouched in
-the first slice — bounds elision keys on named helper calls, so slice
-accesses keep their checks (elision learning slice receivers is named
-follow-up), the pre-sizing pass never meets a slice (it fills fresh arrays
-by push), and the bulk fill/copy recognitions refuse slice-store loops
-silently (their flat-body law rejects the check region; fill/copy over a
-slice window using the helpers' runtime offsets is named follow-up).
-`for v in s` rides the ordinary index-loop lowering with the view's own
-check per access. The honest cost statement: the first slice ships with
-per-access checks everywhere except the explicit `*Unchecked` hatch;
-closing that gap for proven loops is follow-up work with its own tests.
-SIMD windows over slices and scope-end un-move are out of scope for 0.1.x
-too: named follow-ups, not commitments.
+What changed after the first slice, and what waits: the range analysis
+now keys on slice receivers too — a view's len word is a value-struct
+member no alias can reach, so the counting-loop proof accepts it as a
+bound and DELETES the inline check group for bare-counter, pre-step sites
+(`for v in s` included); the same landing shared the counting law's
+pre-step gate with the interval analysis, closing the post-step and
+nested-step renames that could read one past the bound (trap twins pin
+both laws). Still waiting: the interval analysis does not yet rename or
+delete over slice receivers (a condition-spelled `while i < s.len()`
+keeps its checks), the pre-sizing pass never meets a slice (it fills
+fresh arrays by push), and the bulk fill/copy recognitions still refuse
+slice-store loops (their flat-body law rejects the address shape;
+fill/copy over a slice window is named follow-up). Outside a proven loop
+every slice access keeps its check, and the explicit `*Unchecked` hatch
+is unchanged. SIMD windows over slices and scope-end un-move are out of
+scope for 0.1.x too: named follow-ups, not commitments.
 
 ### Mutating methods: `mut self`
 

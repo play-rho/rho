@@ -52,14 +52,30 @@
  *
  * Those refusals are exactly where the second half of the pass picks up: the
  * interval analysis below the counting-loop proof handles affine indexes over
- * induction variables (`xs.get(idx - k2)` over two nested inductions,
+ * inductions (`xs.get(idx - k2)` over two nested inductions,
  * `buf.get(base + 1)` over an offset local), plain-local bounds, and receiver
  * lengths known from a build loop instead of a snapshot. It runs only on
  * loops the counting-loop proof rejected, so every shape above keeps the
  * historical law — and the tests pinning it — untouched.
+ *
+ * The counting-loop law also admits a second BOUND shape: the len word of a
+ * `Slice[T]` view (`groupGet` of member 2). A slice is an anonymous value
+ * struct — three function-local words with no alias — so its length cannot
+ * change under a call the way a heap collection's can; the scans refuse only
+ * a rebinding or an in-place word write of the view binding. On such loops
+ * the pass deletes the inline check group each `s[i]` lowers to (the compare
+ * chain plus the trap branch) instead of renaming a call, for bare-counter
+ * indexes. And both laws now share the pre-step gate the interval analysis
+ * always had: a site a counter +1 step may have executed before observes
+ * values up to the bound itself, so it keeps its check, and a step hidden
+ * inside a nested `while` (which runs several times per outer iteration)
+ * refuses the loop outright. Before that gate the counting proof renamed by
+ * index identity alone and the post-step spelling
+ * `while i < n { s += a.get(i); i += 1; s += a.get(i) }` read a[n] unchecked
+ * where the language contract traps.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { IrFunc, IrInstr, IrModule, TRAP_KIND_INDEX_OOB } from "./ir.js";
 
 /** Element-access helpers the pass may rename to their `_unchecked` twins. */
 const ELIDABLE: ReadonlySet<string> = new Set([
@@ -183,6 +199,111 @@ function writerOf(instr: IrInstr): number | undefined {
   }
 }
 
+/**
+ * Every local slot the instruction reads (any operand field naming a value
+ * it consumes). Deliberately generous — a slot counted as a read that is
+ * really only a container (a storeField's target local) merely makes the
+ * external-reader guard below more conservative — because a missed read is
+ * the dangerous direction: a deleted producer whose value someone still
+ * reads leaves a garbage-fed check.
+ */
+function readOperandsOf(instr: IrInstr): number[] {
+  switch (instr.k) {
+    case "loadLocal":
+    case "storeLocal":
+    case "dup":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "simdSplat":
+    case "simdExtractLane":
+      return [instr.src];
+    case "simdReplaceLane":
+      return [instr.src, instr.value];
+    case "declareLocal":
+      return instr.init !== undefined ? [instr.init] : [];
+    case "binop":
+      return [instr.lhs, instr.rhs];
+    case "call":
+      return [...instr.args];
+    case "callIndirect":
+      return [instr.callee, instr.slot, ...instr.args];
+    case "if":
+      return [instr.cond];
+    case "while":
+      return [instr.cond];
+    case "groupGet":
+      return [instr.src];
+    case "groupSet":
+      return [instr.dst, instr.src];
+    case "groupInit":
+      return instr.fields.map((f) => f.src);
+    case "allocStruct":
+      return instr.fields.map((f) => f.src);
+    case "allocEnum":
+      return instr.payloads.map((p) => p.src);
+    case "allocClosure":
+      return instr.captures.map((c) => c.src);
+    case "allocDyn":
+      return [instr.payload];
+    case "concatN":
+      return [...instr.pieces];
+    case "storeField":
+      return [instr.local, instr.src];
+    case "loadField":
+    case "loadPayload":
+    case "enumTag":
+      return [instr.local];
+    case "drop":
+      return [instr.local];
+    case "dropField":
+      return [instr.local];
+    case "dupReg":
+      return [instr.reg];
+    case "return":
+      return instr.src !== undefined ? [instr.src] : [];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether any slot in `dsts` is read outside `[start, end]` of `list`,
+ * anywhere in the instruction tree rooted at `root`. Reads inside the run —
+ * the run's own `if` branch reading its compares — are the run consuming
+ * itself and do not count. A deleted run must pass this gate: the run's
+ * results may only feed the run (the lowering's own shape) or feed nothing.
+ */
+function readOutside(
+  root: IrInstr[],
+  list: IrInstr[],
+  start: number,
+  end: number,
+  dsts: Set<number>,
+): boolean {
+  const visit = (instrs: IrInstr[], isRunList: boolean, inside: boolean): boolean => {
+    for (let p = 0; p < instrs.length; p++) {
+      const ins = instrs[p]!;
+      const inRun = inside || (isRunList && p >= start && p <= end);
+      if (!inRun) {
+        for (const r of readOperandsOf(ins)) {
+          if (dsts.has(r)) return true;
+        }
+      }
+      if (ins.k === "if") {
+        if (visit(ins.then, ins.then === list, inRun) || visit(ins.else, ins.else === list, inRun)) return true;
+      } else if (ins.k === "while") {
+        if (visit(ins.condInstrs, ins.condInstrs === list, inRun) || visit(ins.body, ins.body === list, inRun)) return true;
+      } else if (ins.k === "blockScope") {
+        if (visit(ins.body, ins.body === list, inRun)) return true;
+      }
+    }
+    return false;
+  };
+  return visit(root, root === list, false);
+}
+
 function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr) => void): void {
   const stack: IrInstr[][] = [instrs];
   while (stack.length > 0) {
@@ -267,6 +388,120 @@ function buildMap(instrs: IrInstr[]): Frame["map"] {
     if (dst !== undefined) map.set(dst, { pos, instr: instrs[pos]! });
   }
   return map;
+}
+
+/**
+ * The i32 constant the local's single producer in `map` holds, or undefined.
+ * The operands checked here are the lowering's own temporaries in the same
+ * instruction list — single-write by construction — so the flat map is the
+ * whole story.
+ */
+function constProducerOf(local: number, map: Frame["map"]): number | undefined {
+  const ins = map.get(local)?.instr;
+  if (ins === undefined || ins.k !== "const" || ins.wasm !== "i32") return undefined;
+  const v = Number(ins.value);
+  return Number.isInteger(v) ? v : undefined;
+}
+
+/**
+ * Match the checked slice access's check group at `start`: the exact run the
+ * lowerer's `emitSliceAccessParts(checked = true)` emits, from the view's len
+ * word read through the trap branch —
+ *
+ *   groupGet lenT <- s.member 2
+ *   const 0
+ *   binop neg  = lt(idx, 0)
+ *   binop over = ge(idx, lenT)
+ *   binop bad  = or(neg, over)
+ *   const TRAP_KIND_INDEX_OOB, const spanOffset, const 0, const 0
+ *   if bad { call __rho_trap(kind, idx, lenT, spanOffset, 0, 0) }  (else empty)
+ *
+ * Everything else between the head and the `if` must be one of the listed
+ * shapes with the listed operand identities (any other instruction — another
+ * compare, a call — refuses), so the run is the element check and nothing
+ * else: the view creation's bounds law spells seven comparisons and a
+ * different operand set, the assert builtins use other trap kinds and no len
+ * word read, and a division check has no groupGet at its head. One deviation
+ * from the lowering's own shape is accepted: constprop's block-local GVN may
+ * have folded this group's negative-index compare into an earlier group's
+ * (several sites on one view lower identical `lt(counter, 0)` compares),
+ * leaving a plain `loadLocal` of the shared result where the compare stood.
+ * The match returns that load so the caller can prove it names the counter's
+ * own test (its producer must chase to `binop lt(_, 0)` with the loaded side
+ * tracing to the loop counter — the same value the proof bounds, so the
+ * shared compare is exactly `counter < 0` and false at every pre-step site).
+ * Whether the run may DELETE is a separate gate — nothing outside the run
+ * may read anything the run writes (a shared compare result is exactly such
+ * an external read, and it holds the earliest group back until the sharing
+ * groups are gone). Two checks never overlap: a second groupGet inside a run
+ * would refuse the outer match.
+ */
+function matchSliceCheckGroup(
+  instrs: IrInstr[],
+  start: number,
+  map: Frame["map"],
+): { end: number; idx: number; sharedNeg?: { dst: number; src: number } } | undefined {
+  const head = instrs[start]!;
+  if (head.k !== "groupGet" || head.member !== 2 || head.wasm !== "i32") return undefined;
+  const lenT = head.dst;
+  let idx: number | undefined;
+  let neg = -1;
+  let negRhs = -1;
+  let over = -1;
+  let bad = -1;
+  let orLhs = -1;
+  let orRhs = -1;
+  let sharedNeg: { dst: number; src: number } | undefined;
+  for (let j = start + 1; j < instrs.length && j - start <= 12; j++) {
+    const ins = instrs[j]!;
+    if (ins.k === "const") continue;
+    if (ins.k === "loadLocal") {
+      // The GVN-shared negative compare (see above): at most one, and only
+      // when the group has no `lt` of its own.
+      if (sharedNeg !== undefined || neg !== -1) return undefined;
+      sharedNeg = { dst: ins.dst, src: ins.src };
+      continue;
+    }
+    if (ins.k === "binop" && ins.wasm === "i32") {
+      if (ins.op === "lt") {
+        if (idx !== undefined) return undefined;
+        idx = ins.lhs;
+        neg = ins.dst;
+        negRhs = ins.rhs;
+        continue;
+      }
+      if (ins.op === "ge") {
+        if (idx !== undefined && ins.lhs !== idx) return undefined;
+        idx = ins.lhs;
+        if (ins.rhs !== lenT) return undefined;
+        over = ins.dst;
+        continue;
+      }
+      if (ins.op === "or") {
+        if (bad !== -1) return undefined;
+        bad = ins.dst;
+        orLhs = ins.lhs;
+        orRhs = ins.rhs;
+        continue;
+      }
+      return undefined;
+    }
+    if (ins.k !== "if") return undefined;
+    if (idx === undefined || over === -1 || bad === -1) return undefined;
+    if (neg === -1 && sharedNeg === undefined) return undefined;
+    const negSide = neg !== -1 ? neg : sharedNeg!.dst;
+    if ((orLhs !== negSide || orRhs !== over) && (orLhs !== over || orRhs !== negSide)) return undefined;
+    if (ins.else.length !== 0 || ins.then.length !== 1) return undefined;
+    const t = ins.then[0]!;
+    if (t.k !== "call" || t.func !== "__rho_trap" || t.args.length !== 6) return undefined;
+    if (constProducerOf(t.args[0]!, map) !== TRAP_KIND_INDEX_OOB) return undefined;
+    if (t.args[1] !== idx || t.args[2] !== lenT) return undefined;
+    if (map.get(t.args[3]!) === undefined || map.get(t.args[3]!)!.instr.k !== "const") return undefined;
+    if (constProducerOf(t.args[4]!, map) !== 0 || constProducerOf(t.args[5]!, map) !== 0) return undefined;
+    if (neg !== -1 && constProducerOf(negRhs, map) !== 0) return undefined;
+    return sharedNeg !== undefined ? { end: j, idx, sharedNeg } : { end: j, idx };
+  }
+  return undefined;
 }
 
 export function elideBoundsChecks(module: IrModule): void {
@@ -490,23 +725,95 @@ function analyzeLoop(
   const init = trace(counter, loopCtx, undefined, undefined).producer?.instr;
   if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) return false;
 
-  // -- the bound is a length call in the loop's own list, before the loop. ---
+  // -- the bound names the accessed receiver's length, in the loop's own ----
+  //    list, before the loop. Two shapes:
+  //
+  //    heap (the historical law): `rho_array_len` / `rho_bytes_len` on the
+  //    receiver X. The length lives in the heap object's header, so the scans
+  //    below must also prove nothing can change it (pushes, aliases).
+  //
+  //    slice: `groupGet` of member 2 — the len word of a `Slice[T]` view.
+  //    Slice[T] is an anonymous VALUE struct: its three words are
+  //    function-local copies with no alias (parameters and arguments carry
+  //    copies; returns and fields are refused by the checker), so a call
+  //    cannot change them and the only writers are a rebinding of the view
+  //    binding (`groupInit`/`storeLocal` into the slot) or an in-place word
+  //    write (`groupSet` into the slot). The slice scans refuse exactly
+  //    those; every other instruction is length-neutral for a view. This is
+  //    the slice half of "bounds elision over slice receivers" (the slices
+  //    row's named follow-up): the check group each access lowers to is
+  //    deleted outright for counter-proven indexes instead of a call rename
+  //    — the slice check is inline IR, not a runtime helper.
   const endTrace = trace(endLocal, { counts, top: entryTop }, undefined, undefined);
   const endProd = endTrace.producer;
-  const lenCall = endProd?.instr;
+  const endIns = endProd?.instr;
+  let sliceMode = false;
+  let x: number;
+  let boundPos: number;
   if (
-    lenCall?.k !== "call" ||
-    (lenCall.func !== "rho_array_len" && lenCall.func !== "rho_bytes_len") ||
-    lenCall.args.length !== 1 ||
+    endIns?.k === "call" &&
+    (endIns.func === "rho_array_len" || endIns.func === "rho_bytes_len") &&
+    endIns.args.length === 1 &&
     // The producer's frame must be the innermost node itself: a length call
     // in an enclosing list has a foreign gap this pass does not scan.
-    endProd!.frame !== entryTop
+    endProd!.frame === entryTop
   ) {
-    return false;
+    x = trace(endIns.args[0]!, { counts, top: entryTop }, undefined, undefined).node;
+    boundPos = endProd!.pos;
+  } else {
+    // Slice bound. The write-once chase stops AT the len word's slot: the
+    // group shapes are not writerOf-tracked (their results are value-struct
+    // words, invisible to every other law here), so `trace` returns the
+    // first node whose producer it cannot find — the groupGet's result —
+    // with no producer. Look that slot up in an entry-list map of the group
+    // reads. The same untracked-ness is the guard: the slot must be
+    // unwritten by anything the pass tracks (counts 0), and written by at
+    // most one groupGet (a repeat poisons it).
+    const groupReads = new Map<number, { pos: number; instr: Extract<IrInstr, { k: "groupGet" }> }>();
+    for (let pos = 0; pos < entryList.length && pos < whilePos; pos++) {
+      const ins = entryList[pos]!;
+      if (ins.k === "groupGet" && ins.wasm === "i32" && ins.dst !== undefined) {
+        const prev = groupReads.get(ins.dst);
+        // A second read into the same slot makes the entry value ambiguous:
+        // poison the slot (position -1 refuses below).
+        groupReads.set(ins.dst, prev !== undefined ? { pos: -1, instr: prev.instr } : { pos, instr: ins });
+      }
+    }
+    const gprod = endProd === undefined ? groupReads.get(endTrace.node) : undefined;
+    if (gprod !== undefined && gprod.pos >= 0 && gprod.instr.member === 2) {
+      sliceMode = true;
+      x = trace(gprod.instr.src, { counts, top: entryTop }, undefined, undefined).node;
+      boundPos = gprod.pos;
+    } else {
+      return false;
+    }
   }
-  const x = trace(lenCall.args[0]!, { counts, top: entryTop }, undefined, undefined).node;
   let unsafe = false;
-  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame }[] = [];
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; top: Frame; path: number[] }[] = [];
+  /**
+   * Slice check groups eligible for deletion, collected during the body scan.
+   * Each names its list, the [start, end] instruction run (the groupGet of
+   * the len word through the trap `if`), the index operand, and the site's
+   * instruction path for the pre-step gate below.
+   */
+  const sliceSites: { list: IrInstr[]; start: number; end: number; idx: number; path: number[]; top: Frame; map: Frame["map"] }[] = [];
+  /**
+   * Every counter +1 write's instruction path, recorded during the body
+   * scan. The proof "counter < end at every body point" holds at body ENTRY
+   * only: after a step the value can reach `end` (the last iteration's
+   * post-step value), and a step inside a nested `while` runs more than once
+   * per outer iteration, pushing the counter past `end` everywhere it has
+   * visited. The rename/deletion gate therefore refuses any site a step
+   * write may have executed before (lexicographic path order — the same law
+   * the interval analysis states in inductionIntervalAt), and the scan
+   * refuses a step write that sits inside a nested `while` outright. Before
+   * this clause the gate renamed purely by index identity and these two
+   * shapes could rename an out-of-range access — the post-step spelling
+   * `while i < n { s += a.get(i); i += 1; s += a.get(i) }` reads a[end]
+   * unchecked where the language contract (and the interval path's own twin)
+   * traps.
+   */
+  const stepPaths: number[][] = [];
 
   /**
    * The exclusiveness scan, shared by the gap and the body: no rebinding of X,
@@ -530,7 +837,19 @@ function analyzeLoop(
       base: Frame | undefined;
       /** This list's trace context head: its map, everything visible. */
       top: Frame;
+      /** The frame this one spawned from; undefined at the scan root. */
+      parent: ScanFrame | undefined;
+      /** This frame's spawn position in the parent's list. */
+      pos: number;
+      /** Enclosing `while` nests: a counter step at depth > 0 refuses. */
+      whileDepth: number;
     }
+    /** The scan frame's instruction path, mirroring scanStepWrite's pathOf. */
+    const pathOf = (fr: ScanFrame, localPos: number): number[] => {
+      const parts = [localPos];
+      for (let f = fr.parent; f !== undefined; f = f.parent) parts.push(f.pos);
+      return parts.reverse();
+    };
     const rootMap = buildMap(rootInstrs);
     const stack: ScanFrame[] = [
       {
@@ -539,6 +858,9 @@ function analyzeLoop(
         map: rootMap,
         base: rootBase,
         top: { map: rootMap, limit: Infinity, parent: rootBase },
+        parent: undefined,
+        pos: -1,
+        whileDepth: 0,
       },
     ];
     drive: while (stack.length > 0 && !unsafe) {
@@ -553,29 +875,64 @@ function analyzeLoop(
       const ctx: TraceCtx = { counts, top: fr.top };
       if (instr.k === "storeLocal" && instr.dst === x) unsafe = true;
       else if (instr.k === "declareLocal" && instr.local === x) unsafe = true;
-      else if (instr.k === "call") {
+      else if (
+        sliceMode &&
+        (instr.k === "groupInit" || instr.k === "groupSet") &&
+        tracesTo(instr.dst, x, ctx)
+      ) {
+        // A write into a view's words: the rebind spelling (`s = t[a..b]`
+        // lowers to `groupInit` into the binding slot) or an in-place member
+        // write. `tracesTo` chases the write-once copy chain from the
+        // written slot to the loop's root — the bound read bottoms out at
+        // the view's group temp, and the binding the sites copy from is one
+        // declareLocal below it, so exact-slot equality would miss the
+        // rebind. A copy whose chain to the root is broken (a multi-write
+        // intermediate) refuses here — and its sites refuse the same way in
+        // the collection gate, so no elision ever rides it.
+        unsafe = true;
+      }
+      else if (sliceMode && instr.k === "groupGet" && instr.member === 2 && instr.wasm === "i32" && rootInBody) {
+        // A slice check group's head: the len word read. When the receiver
+        // traces to the loop's view and the following run matches the
+        // lowering's check shape, this is an elision candidate — the gate
+        // below decides by index identity and step position.
+        if (tracesTo(instr.src, x, ctx)) {
+          const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+          if (m !== undefined) {
+            sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, path: pathOf(fr, pos), top: fr.top, map: fr.map });
+          }
+        }
+      } else if (!sliceMode && instr.k === "call") {
         // A safe read only when its receiver traces to X itself; such a call
         // is also a candidate site when it is an element access.
         if (rootInBody && SAFE_CALLS.has(instr.func) && tracesTo(instr.args[0]!, x, ctx)) {
           if (ELIDABLE.has(instr.func) && instr.args.length >= 2) {
-            sites.push({ instr, top: fr.top });
+            sites.push({ instr, top: fr.top, path: pathOf(fr, pos) });
           }
         } else {
           unsafe = true;
         }
       } else if (
-        instr.k === "callIndirect" ||
-        instr.k === "allocClosure" ||
-        instr.k === "allocDyn" ||
-        instr.k === "allocStruct" ||
-        instr.k === "allocEnum" ||
-        instr.k === "concatN" ||
-        instr.k === "storeField"
+        !sliceMode &&
+        (instr.k === "callIndirect" ||
+          instr.k === "allocClosure" ||
+          instr.k === "allocDyn" ||
+          instr.k === "allocStruct" ||
+          instr.k === "allocEnum" ||
+          instr.k === "concatN" ||
+          instr.k === "storeField")
       ) {
         unsafe = true;
       } else if (instr.k === "storeLocal" && instr.dst === counter) {
         // Every write to the counter is the +1 step (the `continue` paths
-        // duplicate it, so any position inside the body is fine).
+        // duplicate it, so any position inside the body is fine) — and it
+        // must sit directly in the loop body's own list or an `if` under it,
+        // never inside a nested `while`: there it runs several times per
+        // outer iteration and the counter passes `end` (the stepPaths record
+        // below then keeps every site the step may have reached). Only
+        // body-scan writes are recorded: the gap cannot hold a step write
+        // (the init law already refuses the loop when the counter is
+        // written after its initialization).
         const bin = fr.map.get(instr.src)?.instr;
         if (bin?.k !== "binop" || bin.op !== "add" || bin.wasm !== "i32") {
           unsafe = true;
@@ -586,6 +943,10 @@ function analyzeLoop(
           )
         ) {
           unsafe = true;
+        } else if (fr.whileDepth > 0) {
+          unsafe = true;
+        } else if (rootInBody) {
+          stepPaths.push(pathOf(fr, pos));
         }
       }
       if (instr.k === "if") {
@@ -599,6 +960,9 @@ function analyzeLoop(
             map: elseMap,
             base,
             top: { map: elseMap, limit: Infinity, parent: base },
+            parent: fr,
+            pos,
+            whileDepth: fr.whileDepth,
           },
           {
             instrs: instr.then,
@@ -606,6 +970,9 @@ function analyzeLoop(
             map: thenMap,
             base,
             top: { map: thenMap, limit: Infinity, parent: base },
+            parent: fr,
+            pos,
+            whileDepth: fr.whileDepth,
           },
         );
       } else if (instr.k === "while") {
@@ -619,6 +986,9 @@ function analyzeLoop(
             map: bodyMap,
             base,
             top: { map: bodyMap, limit: Infinity, parent: base },
+            parent: fr,
+            pos,
+            whileDepth: fr.whileDepth + 1,
           },
           {
             instrs: instr.condInstrs,
@@ -626,6 +996,9 @@ function analyzeLoop(
             map: condMap,
             base,
             top: { map: condMap, limit: Infinity, parent: base },
+            parent: fr,
+            pos,
+            whileDepth: fr.whileDepth + 1,
           },
         );
       } else if (instr.k === "blockScope") {
@@ -637,24 +1010,97 @@ function analyzeLoop(
           map: bodyMap,
           base,
           top: { map: bodyMap, limit: Infinity, parent: base },
+          parent: fr,
+          pos,
+          whileDepth: fr.whileDepth,
         });
       }
       continue drive;
     }
   };
 
-  // -- the gap: nothing between the length call and the loop may touch X. ----
-  scan(entryList.slice(endProd!.pos + 1, whilePos), undefined, false);
+  // -- the gap: nothing between the length read and the loop may touch X. ----
+  scan(entryList.slice(boundPos + 1, whilePos), undefined, false);
   if (unsafe) return false;
 
   // -- the body: pure computation, safe reads, +1 counter steps. -------------
   scan(loop.body, entryTop, true);
   if (unsafe) return false;
 
-  for (const { instr, top } of sites) {
+  if (sliceMode) {
+    // Delete every proven slice check group. The gates mirror the heap
+    // rename loop exactly: the index must be the bare counter, and the site
+    // must precede every counter step (the pre-step clause above — a
+    // post-step site observes counter values up to `end`, where the check
+    // MUST still fire). Deletion runs after both scans finished. One further
+    // gate is slice-specific: a run deletes only when NOTHING outside it
+    // reads anything it writes — constprop's block-local GVN legitimately
+    // shares a check group's compare results with a later group's (three
+    // sites on one view lower three checks whose identical
+    // negative-index compares fold into one), and deleting the producer
+    // would orphan the shared reader. Such sites keep their checks this
+    // round; deleting the LATER groups first releases the shared results,
+    // so the worklist iterates to a fixpoint and the earliest group goes in
+    // a second pass. Positions of same-list sites adjust on each splice, so
+    // every re-match reads the live list. This pass returns `true` — the
+    // rename phase ran — and the loop's own induction stays unrecognized
+    // (resolveLocal cannot interpret a groupGet bound), so the interval
+    // analysis is skipped for slice-bound loops exactly as it was before
+    // this law existed.
+    const gated: typeof sliceSites = [];
+    for (const site of sliceSites) {
+      if (!tracesTo(site.idx, counter, { counts, top: site.top })) continue;
+      if (stepPaths.some((sp) => lexLess(sp, site.path))) continue;
+      gated.push(site);
+    }
+    const runDstOf = (ins: IrInstr): number | undefined =>
+      ins.k === "groupGet" ? ins.dst : writerOf(ins);
+    const pending = gated.slice();
+    let progressed = true;
+    while (progressed && pending.length > 0) {
+      progressed = false;
+      for (let k = pending.length - 1; k >= 0; k--) {
+        const site = pending[k]!;
+        const m = matchSliceCheckGroup(site.list, site.start, site.map);
+        if (m === undefined) continue;
+        // The GVN-shared negative compare: prove it names the counter's own
+        // test — its producer chases to `lt(counter-value, 0)`, false at
+        // every pre-step site exactly like the group's own compare would be.
+        if (m.sharedNeg !== undefined) {
+          const negProd = site.map.get(m.sharedNeg.src)?.instr;
+          if (negProd?.k !== "binop" || negProd.op !== "lt" || negProd.wasm !== "i32") continue;
+          if (constProducerOf(negProd.rhs, site.map) !== 0) continue;
+          if (!tracesTo(negProd.lhs, counter, { counts, top: site.top })) continue;
+        }
+        const end = m.end;
+        const dsts = new Set<number>();
+        for (let p = site.start; p <= end; p++) {
+          const d = runDstOf(site.list[p]!);
+          if (d !== undefined) dsts.add(d);
+        }
+        if (readOutside(loop.body, site.list, site.start, end, dsts)) continue;
+        const count = end - site.start + 1;
+        site.list.splice(site.start, count);
+        for (const other of pending) {
+          if (other.list === site.list && other.start > site.start) {
+            other.start -= count;
+          }
+        }
+        pending.splice(k, 1);
+        progressed = true;
+      }
+    }
+    return true;
+  }
+
+  for (const { instr, top, path } of sites) {
     const ctx: TraceCtx = { counts, top };
     if (!tracesTo(instr.args[0]!, x, ctx)) continue;
     if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
+    // The pre-step gate: a site a step write may have executed before
+    // observes counter values up to `end` (the last iteration's post-step
+    // value), where the check must still fire — it keeps its check.
+    if (stepPaths.some((sp) => lexLess(sp, path))) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
     instr.func = `${instr.func}_unchecked`;
     instr.elided = true;
