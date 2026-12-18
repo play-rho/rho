@@ -1365,6 +1365,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the refusals are spelled in spec: condition-spelled loops
   (`while i < s.len()`) keep their checks, and shapes the proof cannot
   read refuse to elide.
+- **the slice bounds elision covers the condition-spelled bound** — the
+  interval analysis now runs over slice receivers: a `while i < s.len()`
+  walk treats the view's len word as a condition snapshot (the condition
+  re-derives it every iteration; the body walk refuses the one mutator a
+  view has — a rebind — and every other instruction, foreign calls
+  included, is length-neutral for a value struct), so sites whose index
+  interval stays inside `[0, len)` lose their inline check groups under
+  the same external-reader fixpoint the counting law's slice deletion
+  runs, with the pre-step law inside the interval itself (a site the step
+  may have run before observes the counter shifted onto the bound, where
+  the slack folds to 0 and the check stays). Write sites and fills take
+  the same proof; the shared-negative-compare shape carries the
+  induction's own identity clause. The scope is exact: a loop whose every
+  tracked receiver is a view keeps the view's body law, while a heap law
+  beside a slice bound stays strict (the foreign-call refusal survives
+  wherever an alias could reach the array), a descending walk keeps its
+  checks (an entry-list len word is not a condition snapshot), and the
+  bulk byte copy/fill rewrite still refuses slice windows (its receiver
+  chase is keyed on collections, not views — named follow-up). The shape
+  the first slice landing documented as a refusal now carries nine
+  positive pins and six refusal pins (slice-bounds 26 total), and
+  claimcheck grows 557 → 558 with bounds/slice-condlen-elided (the
+  condition-spelled window walk, run + leak-checked).
 - **The playground fills the viewport** — the page's layout becomes a
   full-height app frame: the document never scrolls on the playground route,
   the editor takes the remaining height with a 140px floor and the panels

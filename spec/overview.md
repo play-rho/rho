@@ -643,18 +643,24 @@ What changed after the first slice, and what waits: the range analysis
 now keys on slice receivers too — a view's len word is a value-struct
 member no alias can reach, so the counting-loop proof accepts it as a
 bound and DELETES the inline check group for bare-counter, pre-step sites
-(`for v in s` included); the same landing shared the counting law's
-pre-step gate with the interval analysis, closing the post-step and
-nested-step renames that could read one past the bound (trap twins pin
-both laws). Still waiting: the interval analysis does not yet rename or
-delete over slice receivers (a condition-spelled `while i < s.len()`
-keeps its checks), the pre-sizing pass never meets a slice (it fills
-fresh arrays by push), and the bulk fill/copy recognitions still refuse
-slice-store loops (their flat-body law rejects the address shape;
-fill/copy over a slice window is named follow-up). Outside a proven loop
-every slice access keeps its check, and the explicit `*Unchecked` hatch
-is unchanged. SIMD windows over slices and scope-end un-move are out of
-scope for 0.1.x too: named follow-ups, not commitments.
+(`for v in s` included), and the interval analysis runs on the same
+terms: a condition-spelled `while i < s.len()` treats the len word as a
+condition snapshot whose re-derivation the body walk protects (a view's
+words can only change by a rebind, and every other instruction — calls
+included, since a callee receives copies — is length-neutral for it), so
+sites whose index interval stays inside `[0, len)` lose their check
+groups under the same deletion fixpoint, and a loop whose every tracked
+receiver is a view keeps the view's own body law (a heap law beside a
+slice bound stays strict: a foreign call could reach the array). Still
+waiting: the pre-sizing pass never meets a slice (it fills fresh arrays
+by push), and the bulk fill/copy recognitions still refuse slice-store
+loops (their flat-body law and receiver chase are keyed on collections,
+not views, and a rewrite would need to materialize the view words the
+loop splice removes; fill/copy over a slice window is named follow-up).
+Outside a proven loop every slice access keeps its check, and the
+explicit `*Unchecked` hatch is unchanged. SIMD windows over slices and
+scope-end un-move are out of scope for 0.1.x too: named follow-ups, not
+commitments.
 
 ### Mutating methods: `mut self`
 
