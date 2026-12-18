@@ -4448,7 +4448,9 @@ describe("LSP completion by position", () => {
     // A prefix typed in a value position filters out everything it does not
     // match — the trait's name included, so a misspelled name offers nothing.
     assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = Pay|;\n  x\n}"), []);
-    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = wh|;\n  x\n}"), ["while"]);
+    // `wh` matches the keyword AND std/color's `white()` (the std tier
+    // ranks above the keywords — the relevance law's own order).
+    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = wh|;\n  x\n}"), ["white", "while"]);
   });
 
   it("offers a cast only the types a cast can name", () => {

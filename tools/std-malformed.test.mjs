@@ -547,3 +547,74 @@ it("a seeded mutation sweep of the fixture never traps and leaks nothing", async
   }
   assert.ok(kinds.has("refused") || kinds.has("partial"), "the sweep never actually hit anything");
 });
+
+// --- std/color: the hex parser's hostile spellings ----------------------
+// Every refusal rides the documented ColorErr voices at their documented
+// positions (module header's THE HEX), driven through the REAL compiler
+// and wasm, leaks zero. The hostile set: prefix-less, wrong lengths,
+// non-hex digits, whitespace and controls, a fullwidth `#` and fullwidth
+// digits, a non-ASCII letter, an emoji, and a 3000-digit run — every
+// character index counts CHARACTERS (the '#'-bearing input's code
+// points), never bytes, never a trap.
+
+describe("std/color hostile input (the hex parser's hostile-spelling law)", () => {
+  let lines;
+  it("the driver compiles, runs and leaks nothing", async () => {
+    const driverPath = join(root, "std", "tests", "color_hostile.rho");
+    const out = await runDriver(readFileSync(driverPath, "utf8"), driverPath);
+    lines = Object.fromEntries(
+      out.split("\n").filter((l) => l !== "").map((l) => {
+        const eq = l.indexOf("=");
+        return [l.slice(0, eq), l.slice(eq + 1)];
+      }),
+    );
+  });
+
+  it("the empty, prefix-less and wrong-length spellings refuse at their lengths", () => {
+    assert.equal(lines.f0, "missing '#'@0");
+    assert.equal(lines.f1, "bad hex length@1");
+    assert.equal(lines.f2, "missing '#'@0");
+    assert.equal(lines.f3, "bad hex length@5");
+    assert.equal(lines.f4, "bad hex length@8");
+    assert.equal(lines.f5, "bad hex length@10");
+    assert.equal(lines.f10, "bad hex length@8", "trailing space");
+    assert.equal(lines.f11, "bad hex length@8", "doubled '#'");
+    assert.equal(lines.f12, "bad hex length@8", "trailing '#'");
+    assert.equal(lines.f13, "bad hex length@12", "text after the digits");
+    assert.equal(lines.f15, "bad hex length@8", "a fullwidth '#' is not the prefix");
+    assert.equal(lines.f19, "invalid hex digit@2", "a non-ASCII letter at a digit position");
+    assert.equal(lines.f20, "invalid hex digit@1", "an emoji at a digit position");
+    assert.equal(lines.f21, "bad hex length@3001", "the 3000-digit run");
+  });
+
+  it("every non-hex digit refuses at its own character index", () => {
+    assert.equal(lines.f6, "invalid hex digit@1", "'z' opens the digits");
+    assert.equal(lines.f7, "invalid hex digit@5", "'g' at the last pair");
+    assert.equal(lines.f8, "bad hex length@8", "a space after the '#' makes the wrong length");
+    assert.equal(lines.f9, "invalid hex digit@3", "a space inside the digits");
+    assert.equal(lines.f14, "invalid hex digit@1", "tab and newline are not hex");
+    assert.equal(lines.f16, "bad hex length@2", "an emoji alone makes the wrong length");
+    assert.equal(lines.f17, "invalid hex digit@1", "fullwidth digits are not hex");
+    assert.equal(lines.f18, "bad hex length@5", "a non-ASCII letter, five characters");
+  });
+
+  it("the constructor refuses the i32 extremes by name, never wrapped into range", () => {
+    assert.equal(lines["r-min"], "red outside 0..255@0");
+    assert.equal(lines["r-max"], "red outside 0..255@0");
+  });
+
+  it("the total functions answer their clamped laws at the extremes, no traps", () => {
+    // mix clamps t: i32::MIN reads as 0 (the color bit for bit), i32::MAX
+    // as 255.
+    assert.equal(lines["t-min"], "#ff0000");
+    assert.equal(lines["t-max"], "#0000ff");
+    // fromHsl wraps h modulo 360 and clamps s/l: the extremes spell black
+    // (s, l clamped to 0) and white (h 127, s and l clamped to 255).
+    assert.equal(lines["h-min"], "#000000");
+    assert.equal(lines["h-max"], "#ffffff");
+    // The transparent struct: contrast clamps the out-of-range channels
+    // into its table's domain (Color(0, 255, 128) vs white) — the one
+    // place out-of-range bytes could trap a lookup.
+    assert.equal(lines["c-hostile"], "134");
+  });
+});

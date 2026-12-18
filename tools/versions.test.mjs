@@ -194,6 +194,7 @@ const STD_UNIT_VERSIONS = {
   case: ["1.0.0", "landed version (bfb40969); nothing after"],
   checked: ["1.2.0", "minor: 22 functions went pub (1201868f)"],
   clock: ["1.0.0", "docs-only since 628eba0e"],
+  color: ["1.0.0", "fresh unit (the stdcolor lane); nothing after"],
   csv: ["1.0.0", "docs/layout/showcase only"],
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],

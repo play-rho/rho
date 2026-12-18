@@ -918,6 +918,8 @@ describe("createLanguageService receiver methods", () => {
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));
+    // The stditer lane's method surface (insert/removeAt/contains/indexOf/
+    // first/last/clear/truncate) rides Array[T] beside the original six.
     assert.deepEqual(arrayItems.map((item) => item.label), [
       "push",
       "pop",
@@ -925,6 +927,14 @@ describe("createLanguageService receiver methods", () => {
       "getUnchecked",
       "set",
       "setUnchecked",
+      "insert",
+      "removeAt",
+      "contains",
+      "indexOf",
+      "first",
+      "last",
+      "clear",
+      "truncate",
       "len",
     ]);
     assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");

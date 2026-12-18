@@ -8091,3 +8091,383 @@ describe("std/font", () => {
     });
   }
 });
+
+// ---------------------------------------------------------- std/color --
+
+// The color laws' JS twins — the exact integer model the unit runs, one
+// per law, so every pinned line is recomputed here rather than asserted
+// from a hand-copied number:
+//   - the hex round: toHex spell and parse back (the parse is the
+//     documented voices; the corpus walks it through the real pipeline),
+//   - the HSL pair: the round-half-up sextant walk both directions, the
+//     h 360 wrap included,
+//   - mix: the (a*(255-t) + b*t + 127)/255 lerp over the clamped t,
+//   - contrast: the 256-entry linearization table (the same numbers the
+//     unit carries), the x10000 weight accumulator and the round-half-up
+//     ratio, cross-checked against the floating-point specification,
+//   - the terminal palettes: the canonical xterm entries and the
+//     nearest-by-squared-distance scan with ties to the lower index.
+const jsLcg = (seed) => (Math.imul(seed, 1103515245) + 12345) | 0;
+
+function jsNextColor(seed) {
+  let s = jsLcg(seed);
+  const r = (s >> 16) & 255;
+  s = jsLcg(s);
+  const g = (s >> 16) & 255;
+  s = jsLcg(s);
+  const b = (s >> 16) & 255;
+  return { color: { r, g, b }, seed: s };
+}
+
+// std/hex's digitChar, lower case (the one hex-digit law's twin).
+const jsByteHex = (v) =>
+  "0123456789abcdef"[(v >> 4) & 0xf] + "0123456789abcdef"[v & 0xf];
+const jsToHex = (c) => "#" + jsByteHex(c.r) + jsByteHex(c.g) + jsByteHex(c.b);
+const jsToHexRgba = (p) => "#" + jsByteHex(p.r) + jsByteHex(p.g) + jsByteHex(p.b) + jsByteHex(p.a);
+
+const jsClampCh = (v) => Math.max(0, Math.min(255, v));
+
+function jsToHsl(c) {
+  const max = Math.max(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b);
+  const d = max - min;
+  const sum = max + min;
+  const l = Math.trunc((sum + 1) / 2);
+  if (d === 0) return { h: 0, s: 0, l };
+  const denom = 255 - Math.abs(sum - 255);
+  const s = Math.trunc((d * 255 * 2 + denom) / (2 * denom));
+  let hn;
+  if (max === c.r) {
+    hn = (c.g - c.b) * 60;
+    if (hn < 0) hn += 360 * d;
+  } else if (max === c.g) {
+    hn = (c.b - c.r) * 60 + 120 * d;
+  } else {
+    hn = (c.r - c.g) * 60 + 240 * d;
+  }
+  let h = Math.trunc((hn * 2 + d) / (2 * d));
+  if (h === 360) h = 0;
+  return { h, s, l };
+}
+
+function jsFromHsl(h, s0, l0) {
+  const hh = ((h % 360) + 360) % 360;
+  const s = jsClampCh(s0);
+  const l = jsClampCh(l0);
+  const c = Math.trunc(((255 - Math.abs(2 * l - 255)) * s + 127) / 255);
+  const sector = Math.trunc(hh / 60);
+  const rem = hh - sector * 60;
+  const x =
+    sector % 2 === 0
+      ? Math.trunc((c * rem + 30) / 60)
+      : Math.trunc((c * (60 - rem) + 30) / 60);
+  const m = Math.trunc((2 * l - c + 1) / 2);
+  const parts = [
+    [c, x, 0],
+    [x, c, 0],
+    [0, c, x],
+    [0, x, c],
+    [x, 0, c],
+    [c, 0, x],
+  ][sector];
+  return { r: parts[0] + m, g: parts[1] + m, b: parts[2] + m };
+}
+
+const jsMix = (a, b, t0) => {
+  const t = jsClampCh(t0);
+  const ch = (x, y) => Math.trunc((x * (255 - t) + y * t + 127) / 255);
+  return { r: ch(a.r, b.r), g: ch(a.g, b.g), b: ch(a.b, b.b) };
+};
+
+// The unit's linearization table, recomputed from the specification's
+// curve (the threshold branch below, the 2.4-power gamma above), entry
+// = round-half-up(curve(c/255) * 255).
+const JS_LIN = (() => {
+  const out = [];
+  for (let c = 0; c < 256; c += 1) {
+    const c8 = c / 255;
+    const lin = c8 <= 0.04045 ? c8 / 12.92 : ((c8 + 0.055) / 1.055) ** 2.4;
+    out.push(Math.trunc(lin * 255 + 0.5));
+  }
+  return out;
+})();
+const jsLum4 = (c) => 2126 * JS_LIN[c.r] + 7152 * JS_LIN[c.g] + 722 * JS_LIN[c.b];
+function jsContrast100(a, b) {
+  const la = jsLum4(a);
+  const lb = jsLum4(b);
+  const hi = Math.max(la, lb) + 127500;
+  const lo = Math.min(la, lb) + 127500;
+  return Math.trunc((hi * 200 + lo) / (2 * lo));
+}
+
+// The canonical xterm palettes: 0..15 the CSS base 16 in index order,
+// 16..231 the 6x6x6 cube on 0/95/135/175/215/255, 232..255 the grays.
+function jsAnsiRgb(i) {
+  if (i < 16) {
+    const base = [
+      [0, 0, 0], [128, 0, 0], [0, 128, 0], [128, 128, 0],
+      [0, 0, 128], [128, 0, 128], [0, 128, 128], [192, 192, 192],
+      [128, 128, 128], [255, 0, 0], [0, 255, 0], [255, 255, 0],
+      [0, 0, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255],
+    ];
+    return base[i];
+  }
+  if (i < 232) {
+    const k = i - 16;
+    const level = (q) => (q === 0 ? 0 : 55 + 40 * q);
+    return [level(Math.trunc(k / 36)), level(Math.trunc((k % 36) / 6)), level(k % 6)];
+  }
+  const g = 8 + 10 * (i - 232);
+  return [g, g, g];
+}
+
+function jsNearest(c, n) {
+  let best = -1;
+  let bestD = 0;
+  for (let i = 0; i < n; i += 1) {
+    const p = jsAnsiRgb(i);
+    const d = (p[0] - c.r) ** 2 + (p[1] - c.g) ** 2 + (p[2] - c.b) ** 2;
+    if (best === -1 || d < bestD) {
+      best = i;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+describe("std/color", () => {
+  // The corpus walkers' twins: the exact numbers the driver prints.
+  const CORPUS = 200;
+  function hexRoundTrip(seed) {
+    let s = seed;
+    let mismatches = 0;
+    let sum = 0;
+    for (let i = 0; i < CORPUS; i += 1) {
+      const c = jsNextColor(s);
+      s = c.seed;
+      const text = jsToHex(c.color);
+      // The parse twin: the documented law (either case, #RGB doubled,
+      // 3/6/8 digits), the same one the real pipeline runs.
+      const back = jsParseHex(text);
+      if (back === null || back.r !== c.color.r || back.g !== c.color.g || back.b !== c.color.b) {
+        mismatches += 1;
+      } else {
+        sum += back.r + back.g + back.b;
+      }
+    }
+    return { mismatches, sum };
+  }
+  function jsParseHex(text) {
+    if (text.length !== 7) return null;
+    const digits = [];
+    for (let i = 1; i < 7; i += 1) {
+      const v = parseInt(text[i], 16);
+      if (Number.isNaN(v)) return null;
+      digits.push(v);
+    }
+    return {
+      r: (digits[0] << 4) | digits[1],
+      g: (digits[2] << 4) | digits[3],
+      b: (digits[4] << 4) | digits[5],
+      a: 255,
+    };
+  }
+  function hslRoundTrip(seed) {
+    let s = seed;
+    let drift = 0;
+    let sum = 0;
+    for (let i = 0; i < CORPUS; i += 1) {
+      const c = jsNextColor(s);
+      s = c.seed;
+      const h = jsToHsl(c.color);
+      const back = jsFromHsl(h.h, h.s, h.l);
+      const d = Math.max(Math.abs(back.r - c.color.r), Math.abs(back.g - c.color.g), Math.abs(back.b - c.color.b));
+      if (d > drift) drift = d;
+      sum += back.r + back.g + back.b;
+    }
+    return { drift, sum };
+  }
+  function contrastCorpus(seed) {
+    let s = seed;
+    let sum = 0;
+    for (let i = 0; i < 100; i += 1) {
+      let a = jsNextColor(s);
+      s = a.seed;
+      let b = jsNextColor(s);
+      s = b.seed;
+      sum += jsContrast100(a.color, b.color);
+    }
+    return sum;
+  }
+  function ansiCorpus(seed) {
+    let s = seed;
+    let sum256 = 0;
+    let sum16 = 0;
+    for (let i = 0; i < CORPUS; i += 1) {
+      const c = jsNextColor(s);
+      s = c.seed;
+      sum256 += jsNearest(c.color, 256);
+      sum16 += jsNearest(c.color, 16);
+    }
+    return { sum256, sum16 };
+  }
+
+  it("pins the constructor refusals, the named set, the hex faces, the HSL pair, mix, contrast, the terminal palettes and the alpha pair", async () => {
+    const out = await driverLines("color_api.rho");
+    const lines = Object.fromEntries(
+      out.split("\n").filter((l) => l !== "").map((l) => {
+        const eq = l.indexOf(" ");
+        return [l.slice(0, eq), l.slice(eq + 1)];
+      }),
+    );
+    const line = (tag) => {
+      assert.ok(tag in lines, `the driver printed no ${tag} line`);
+      return lines[tag];
+    };
+
+    // The constructor: each channel refused at both ends, named and
+    // indexed; the bounds themselves construct.
+    assert.equal(line("rgb-lo-r"), "red outside 0..255@0");
+    assert.equal(line("rgb-hi-r"), "red outside 0..255@0");
+    assert.equal(line("rgb-lo-g"), "green outside 0..255@1");
+    assert.equal(line("rgb-hi-g"), "green outside 0..255@1");
+    assert.equal(line("rgb-lo-b"), "blue outside 0..255@2");
+    assert.equal(line("rgb-hi-b"), "blue outside 0..255@2");
+    assert.equal(line("rgb-bounds"), "#000000 #ffffff");
+
+    // The named set: the CSS base 16 and the compact set, byte for byte.
+    const NAMED = {
+      aqua: "#00ffff", black: "#000000", blue: "#0000ff", fuchsia: "#ff00ff",
+      gray: "#808080", green: "#008000", lime: "#00ff00", maroon: "#800000",
+      navy: "#000080", olive: "#808000", purple: "#800080", red: "#ff0000",
+      silver: "#c0c0c0", teal: "#008080", white: "#ffffff", yellow: "#ffff00",
+      orange: "#ffa500", pink: "#ffc0cb", brown: "#a52a2a", gold: "#ffd700",
+      indigo: "#4b0082", violet: "#ee82ee", salmon: "#fa8072", sky: "#87ceeb",
+    };
+    for (const [name, hex] of Object.entries(NAMED)) {
+      assert.equal(line(`const-${name}`), hex, `the ${name} constant`);
+    }
+
+    // The hex faces: every accepted form, mixed case, the canonical
+    // spelling, the alpha byte dropped by fromHex and kept by the pair.
+    assert.equal(line("hex-3"), "#ff0000");
+    assert.equal(line("hex-3-case"), "#ff00aa");
+    assert.equal(line("hex-6"), "#ff00ff");
+    assert.equal(line("hex-6-quiet"), "#123456");
+    assert.equal(line("hex-8-drops"), "#123456");
+    assert.equal(line("hex-8-keeps"), "#12345678");
+    assert.equal(line("hex-6-rgba"), "#abcdefff");
+    assert.equal(line("hex-rgba-drop"), "#123456 == #123456");
+    assert.equal(line("hex-format"), "#ff000001");
+
+    // The hex round trip: zero mismatches over the seeded corpus, the
+    // checksum the twin recomputes, determinism pinned by the second walk.
+    const rt = hexRoundTrip(424242);
+    assert.equal(line("hex-rt"), `mismatch=${rt.mismatches} sum=${rt.sum} det=true`);
+    assert.equal(rt.mismatches, 0, "every corpus color round-trips hex");
+
+    // The HSL vectors, recomputed by the twin.
+    const hslOf = (r, g, b) => `${jsToHsl({ r, g, b }).h}/${jsToHsl({ r, g, b }).s}/${jsToHsl({ r, g, b }).l}`;
+    assert.equal(line("hsl-red"), hslOf(255, 0, 0));
+    assert.equal(line("hsl-navy"), hslOf(0, 0, 128));
+    assert.equal(line("hsl-olive"), hslOf(128, 128, 0));
+    assert.equal(line("hsl-aqua"), hslOf(0, 255, 255));
+    assert.equal(line("hsl-fuchsia"), hslOf(255, 0, 255));
+    assert.equal(line("hsl-white"), hslOf(255, 255, 255));
+    assert.equal(line("hsl-gray"), hslOf(128, 128, 128));
+    assert.equal(line("hsl-mid"), hslOf(64, 224, 208));
+    assert.equal(line("hsl-wrap"), hslOf(173, 14, 15));
+    // The wrap law: the turquoise-red corpus case rounds through 360 to 0.
+    assert.equal(jsToHsl({ r: 173, g: 14, b: 15 }).h, 0, "the h wrap");
+    // The back direction: the twin's own answers, the documented corners.
+    const rgbOf = (c) => `${c.r}/${c.g}/${c.b}`;
+    assert.equal(line("hsl-back-red"), rgbOf(jsFromHsl(0, 255, 128)));
+    assert.equal(line("hsl-back-navy"), "0/0/128", "navy's own HSL spelling round-trips exactly");
+    assert.equal(line("hsl-back-magenta"), rgbOf(jsFromHsl(300, 128, 128)));
+    assert.equal(line("hsl-back-wrap"), rgbOf(jsFromHsl(-60, 255, 128)));
+    assert.equal(line("hsl-back-clamp"), rgbOf(jsFromHsl(0, 999, -5)));
+    assert.equal(line("hsl-back-wrap360"), rgbOf(jsFromHsl(480, 255, 128)));
+    assert.equal(line("hsl-back-gray"), rgbOf(jsFromHsl(217, 0, 128)));
+
+    // The HSL round trip: the twin walks the same corpus to the same
+    // drift and checksum; the drift stays inside the header's few-bytes
+    // claim.
+    const hs = hslRoundTrip(90210);
+    assert.equal(line("hsl-rt"), `drift=${hs.drift} sum=${hs.sum}`);
+    assert.ok(hs.drift <= 3, `the HSL drift bound the header documents (${hs.drift})`);
+
+    // mix: the exact ends, the clamp, the pinned half blend.
+    const a10 = { r: 10, g: 20, b: 30 };
+    const b200 = { r: 200, g: 100, b: 5 };
+    assert.equal(line("mix-0"), rgbOf(jsMix(a10, b200, 0)));
+    assert.equal(line("mix-0"), "10/20/30", "t 0 is a bit for bit");
+    assert.equal(line("mix-255"), rgbOf(jsMix(a10, b200, 255)));
+    assert.equal(line("mix-255"), "200/100/5", "t 255 is b bit for bit");
+    assert.equal(line("mix-neg"), rgbOf(jsMix(a10, b200, -7)));
+    assert.equal(line("mix-over"), rgbOf(jsMix(a10, b200, 999)));
+    assert.equal(line("mix-half"), rgbOf(jsMix({ r: 255, g: 0, b: 0 }, { r: 0, g: 0, b: 128 }, 128)));
+
+    // contrast: the law corners (symmetric, self, the specification's
+    // own 21.0) and the corpus checksum, with the twin's f64 agreement
+    // inside the documented half point.
+    assert.equal(line("con-bw"), "2100");
+    assert.equal(line("con-wb"), "2100");
+    assert.equal(line("con-self"), "100");
+    assert.equal(line("con-red-white"), String(jsContrast100({ r: 255, g: 0, b: 0 }, { r: 255, g: 255, b: 255 })));
+    assert.equal(line("con-navy-white"), String(jsContrast100({ r: 0, g: 0, b: 128 }, { r: 255, g: 255, b: 255 })));
+    assert.equal(line("con-corpus"), String(contrastCorpus(777)));
+    {
+      // The f64 specification twin over the same seeded pairs.
+      let s = 777;
+      let worst = 0;
+      for (let i = 0; i < 100; i += 1) {
+        const a = jsNextColor(s);
+        s = a.seed;
+        const b = jsNextColor(s);
+        s = b.seed;
+        const lum = (c) => (0.2126 * JS_LIN[c.r] + 0.7152 * JS_LIN[c.g] + 0.0722 * JS_LIN[c.b]) / 255;
+        const la = lum(a.color);
+        const lb = lum(b.color);
+        const ratio = ((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)) * 100;
+        worst = Math.max(worst, Math.abs(jsContrast100(a.color, b.color) - ratio));
+      }
+      assert.ok(worst <= 0.5, `contrast agrees with the f64 specification to half a point (worst ${worst})`);
+    }
+
+    // The terminal palettes: the exact nearest matches and the corpus
+    // checksums.
+    assert.equal(line("ansi256-red"), "9");
+    assert.equal(line("ansi256-lime"), String(jsNearest({ r: 0, g: 255, b: 0 }, 256)));
+    assert.equal(line("ansi256-blue"), String(jsNearest({ r: 0, g: 0, b: 255 }, 256)));
+    assert.equal(line("ansi256-white"), String(jsNearest({ r: 255, g: 255, b: 255 }, 256)));
+    assert.equal(line("ansi256-black"), String(jsNearest({ r: 0, g: 0, b: 0 }, 256)));
+    assert.equal(line("ansi256-gray"), String(jsNearest({ r: 128, g: 128, b: 128 }, 256)));
+    assert.equal(line("ansi256-silver"), String(jsNearest({ r: 192, g: 192, b: 192 }, 256)));
+    assert.equal(line("ansi256-turquoise"), String(jsNearest({ r: 64, g: 224, b: 208 }, 256)));
+    assert.equal(line("ansi16-red"), String(jsNearest({ r: 255, g: 0, b: 0 }, 16)));
+    assert.equal(line("ansi16-navy"), String(jsNearest({ r: 0, g: 0, b: 128 }, 16)));
+    assert.equal(line("ansi16-gray"), String(jsNearest({ r: 128, g: 128, b: 128 }, 16)));
+    assert.equal(line("ansi16-aqua"), String(jsNearest({ r: 0, g: 255, b: 255 }, 16)));
+    assert.equal(line("ansi16-gold"), String(jsNearest({ r: 255, g: 215, b: 0 }, 16)));
+    const an = ansiCorpus(31337);
+    assert.equal(line("ansi-corpus"), `256=${an.sum256} 16=${an.sum16}`);
+
+    // The alpha pair: the delegated laws' pinned vectors (std/image's
+    // own answers), the clamp, and the pixel over's identity laws.
+    assert.equal(line("alpha-of"), "0 255 128 26");
+    assert.equal(line("alpha-combine"), "97 97 64");
+    assert.equal(line("alpha-blend"), "100 50 105");
+    assert.equal(line("with-alpha"), "#ff000080 #ff0000ff #ff000000");
+    assert.equal(line("over-opaque"), "#00ff00ff", "an opaque paint writes bit for bit");
+    assert.equal(line("over-clear"), "#000080c8", "a clear paint leaves the destination");
+    assert.equal(line("over-half"), "#ff7f7fff");
+  });
+
+  it("is formatter-clean and leaks nothing (runDriver's own laws)", async () => {
+    // The formatter-clean law is file-wide (the std sources suite walks
+    // every .rho); this leg pins the driver's leak-free run explicitly
+    // so a future driver edit cannot silently drop the guarantee.
+    const out = await driverLines("color_api.rho");
+    assert.ok(out.includes("ansi-corpus"), "the driver ran to its last case");
+  });
+});

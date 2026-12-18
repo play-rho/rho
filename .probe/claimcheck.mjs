@@ -1859,6 +1859,82 @@ fn main() -> i32 {
 }
 `, "", 0],
 
+  // color/hex-mix-law — the image-design pipeline's spine through the
+  // real pipeline, leak free: fromHex's three forms (the shorthand
+  // doubling, the alpha byte's drop), toHex's canonical spelling, the
+  // fixed-point mix, the WCAG contrast corners (the 2100 law), the
+  // terminal nearest-match mappings, and the alpha pair over the
+  // delegated std/image laws (the exact identities at both ends of the
+  // effective alpha).
+  ["color/hex-mix-law", "STDDEP " + `import "std/color";
+
+fn main() -> i32 {
+  // fromHex: the shorthand doubles its digits; toHex spells the
+  // canonical lower-case form back.
+  match color::fromHex("#f0a") {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(c) => {
+      if color::toHex(c) != "#ff00aa" { return 2; }
+    },
+  }
+  // The 9-digit form keeps the alpha through the pair and drops it
+  // through fromHex — the documented law.
+  match color::fromHex("#12345678") {
+    Result::Err(_) => {
+      return 3;
+    },
+    Result::Ok(c) => {
+      if color::toHex(c) != "#123456" { return 4; }
+    },
+  }
+  match color::fromHexRgba("#12345678") {
+    Result::Err(_) => {
+      return 5;
+    },
+    Result::Ok(p) => {
+      if color::toHexRgba(p) != "#12345678" { return 6; }
+      if color::toHex(color::toColor(p)) != "#123456" { return 7; }
+    },
+  }
+  // The strict constructor refuses, names and indexes.
+  match color::rgb(0, 256, 0) {
+    Result::Ok(_) => {
+      return 8;
+    },
+    Result::Err(e) => {
+      if e.msg != "green outside 0..255" || e.pos != 1 { return 9; }
+    },
+  }
+  // mix at the fixed point: red halfway onto navy, the exact bytes.
+  let half = color::mix(color::red(), color::navy(), 128);
+  if half.r != 127 || half.g != 0 || half.b != 64 { return 10; }
+  if color::mix(color::red(), color::navy(), 0).r != 255 { return 11; }
+  if color::mix(color::red(), color::navy(), 255).b != 128 { return 12; }
+  // The WCAG corners: symmetric, self, the specification's 21.0.
+  if color::contrast(color::black(), color::white()) != 2100 { return 13; }
+  if color::contrast(color::white(), color::black()) != 2100 { return 14; }
+  if color::contrast(color::gray(), color::gray()) != 100 { return 15; }
+  // The terminal mappings: the exact nearest matches.
+  if color::ansi256(color::red()) != 9 || color::ansi256(color::silver()) != 7 { return 16; }
+  if color::ansi16(color::navy()) != 4 || color::ansi16(color::gray()) != 8 { return 17; }
+  // The alpha pair over the delegated laws: an opaque paint writes bit
+  // for bit, a clear one leaves the destination, the half blend is the
+  // pinned composite.
+  let opaque = color::overPx(color::withAlpha(color::lime(), 255), color::withAlpha(color::navy(), 200));
+  if opaque.r != 0 || opaque.g != 255 || opaque.b != 0 || opaque.a != 255 { return 18; }
+  let clear = color::overPx(color::withAlpha(color::lime(), 0), color::withAlpha(color::navy(), 200));
+  if clear.r != 0 || clear.g != 0 || clear.b != 128 || clear.a != 200 { return 19; }
+  let halfPx = color::overPx(color::withAlpha(color::red(), 128), color::withAlpha(color::white(), 255));
+  if halfPx.r != 255 || halfPx.g != 127 || halfPx.b != 127 || halfPx.a != 255 { return 20; }
+  // The delegated quantize: the exact boundaries.
+  if color::alphaOf(0.5) != 128 || color::alphaOf(0.4) != 102 { return 21; }
+  if color::combineAlpha(255, 97) != 97 || color::blendChannel(200, 10, 128) != 105 { return 22; }
+  0
+}
+`, "", 0],
+
   // geom/mask-coverage-exact — the coverage fill's exact bytes through
   // the real pipeline: the seam-law rectangle's quarter/half/full grid
   // byte for byte, the hole law through the coverage path (the reversed
@@ -7280,6 +7356,16 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     const hit = bad.diagnostics.find((d) => d.message.includes("no From[ParseErr] for NetErr"));
     if (!hit) why.push("the refusal did not name the missing pair: " + JSON.stringify(bad.diagnostics.map((d) => d.message)));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the ? crossing error enums converts through impl From[E] for F, the early return carries the converted value, the variant constructor and light closure compose, leak counter 0 (346); the no-impl shape refuses naming both types");
+  }
+}
+
 // MUTATING METHODS (mut self): the receiver rides the borrowed ABI — the
 // callee reads the caller's own pointer (no retain at the site, no drop in
 // the callee), writes fields through it, and the caller's binding stays
