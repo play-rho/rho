@@ -138,7 +138,9 @@
   `sort::reverse`，还有调研自己抓出来的 `color::alphaOf/combineAlpha/
   blendChannel` → `image::*`（imgkit 里一个断言两种拼法相等的测试就是
   坏味道）。`regex::split/replaceAll` 判定不是别名——它们吃的是模式，
-  正是 regex 该留的操作——接缝写在单元头部。版本按破坏随小版本法则：
+  正是 regex 该留的操作——接缝写在两个单元头部（regex 的 THE TEXT SEAM
+  段落，text 侧镜像补上 THE PATTERN SEAM），README 的 `regex`/`text`
+  两行也各自点名对方，表格不会再暗示重复。版本按破坏随小版本法则：
   sort 1.4.0、iter 1.1.0、color 1.1.0。
 - **调用点显式类型实参：`id[i32](5)`、`Map.new[K, V]()`、
   `Result::Err[T, E](e)`** —— gapsurvey 里点名缺的那颗人机工学阀门落地
