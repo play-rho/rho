@@ -925,6 +925,14 @@ describe("createLanguageService receiver methods", () => {
       "getUnchecked",
       "set",
       "setUnchecked",
+      "insert",
+      "removeAt",
+      "contains",
+      "indexOf",
+      "first",
+      "last",
+      "clear",
+      "truncate",
       "len",
     ]);
     assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");

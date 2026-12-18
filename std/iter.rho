@@ -1,42 +1,64 @@
-// iter — eager combinators over Array[T], written in rho.
-//
-// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
-// allocates its answer array and walks the whole input before answering;
-// there are no lazy iterators, no views, no per-step machinery — the
-// allocation per combinator is the design, and rho's deterministic
-// reference counting releases each intermediate array exactly when its
-// last reference dies (the driver's leak check pins zero live objects
-// through chained pipelines). A pipeline `iter::map(iter::filter(xs, p),
-// f)` costs one intermediate array; when a hand-rolled single loop would
-// beat that, write the loop — the combinators buy clarity, not magic.
-//
-// FUNCTIONS, not functors. The per-element logic rides a first-class fn
-// parameter (typed closures `fn(x: T) -> U { ... }` and named fns both
-// fit the parameter's fn type), std/sort's `less` convention carried one
-// step further: orderings that min/maxBy need take the same
-// strict-weak-ordering predicate std/sort spells (`less(a, b)` true
-// exactly when `a` orders strictly before `b`), so one closure serves
-// sort, min and max.
-//
-// ORDER LAWS. map/filter/take/drop/reverse/forEach preserve the input
-// order (reverse deliberately inverts it); fold combines left to right;
-// position answers the FIRST matching index; min/maxBy answer the first
-// of equal elements (the walk keeps a strictly-better test). Every
-// function returns a NEW array or a scalar; no input is ever mutated.
-// Empty in, empty (or false / zero / None) out — no combinator traps.
-//
-// SUM, scoped honestly: rho's numeric towers have no shared trait for a
-// generic `sum[T]` to require, so the unit ships the three concrete
-// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
-// type folds by hand: fold(xs, 0.0, fn(acc: f64, v: f64) -> f64 { acc +
-// v }).
 // version: 1.0.0
+/// iter — eager combinators over Array[T], written in rho.
+///
+/// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
+/// allocates its answer array and walks the whole input before answering;
+/// there are no lazy iterators, no views, no per-step machinery — the
+/// allocation per combinator is the design, and rho's deterministic
+/// reference counting releases each intermediate array exactly when its
+/// last reference dies (the driver's leak check pins zero live objects
+/// through chained pipelines). A pipeline `iter::map(iter::filter(xs, p),
+/// f)` costs one intermediate array; when a hand-rolled single loop would
+/// beat that, write the loop — the combinators buy clarity, not magic.
+///
+/// FUNCTIONS, not functors. The per-element logic rides a first-class fn
+/// parameter (typed closures `fn(x: T) -> U { ... }` and named fns both
+/// fit the parameter's fn type), std/sort's `less` convention carried one
+/// step further: orderings that min/maxBy need take the same
+/// strict-weak-ordering predicate std/sort spells (`less(a, b)` true
+/// exactly when `a` orders strictly before `b`), so one closure serves
+/// sort, min and max.
+///
+/// ORDER LAWS. map/filter/take/drop/reverse/forEach preserve the input
+/// order (reverse deliberately inverts it); fold combines left to right;
+/// position answers the FIRST matching index; min/maxBy answer the first
+/// of equal elements (the walk keeps a strictly-better test). Every
+/// function returns a NEW array or a scalar; no input is ever mutated.
+/// Empty in, empty (or false / zero / None) out — no combinator traps.
+///
+/// SUM, scoped honestly: rho's numeric towers have no shared trait for a
+/// generic `sum[T]` to require, so the unit ships the three concrete
+/// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
+/// type folds by hand: fold(xs, 0.0, fn(acc: f64, v: f64) -> f64 { acc +
+/// v }).
 
 import "sort.rho";
 
 /// Each element of `xs` through `f`, in input order, as a NEW array.
 /// map(empty, f) is empty. The input is never mutated; the answer array is
 /// freshly allocated (the unit header states the eager-shape law).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 4
+/// // expect-print: 16
+/// // expect-print: 20
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // Eager combinators: map allocates its answer, filter compacts
+///   // stably, and a chained pipeline costs one intermediate array —
+///   // released exactly when its last reference dies.
+///   let squares = iter::map([1, 2, 3, 4], fn(x: i32) -> i32 { x * x });
+///   let even = iter::filter(squares, fn(v: i32) -> bool { v % 2 == 0 });
+///   for v in even {
+///     println(v);
+///   }
+///   println(iter::sum(even));
+///   0
+/// }
+/// ```
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
   let out: Array[U] = Array.new();
   let n = xs.len();
@@ -70,6 +92,23 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 /// that with element 1, and so on — fold([a, b, c], init, f) spells
 /// f(f(f(init, a), b), c). fold(empty, init, f) is init, and `combine` is
 /// never called.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 60
+/// // expect-print: 0
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // Left to right across the elements; the empty array answers init
+///   // with combine never called.
+///   println(iter::fold([10, 20, 30], 0, fn(acc: i32, v: i32) -> i32 { acc + v }));
+///   let none: Array[i32] = Array.new();
+///   println(iter::fold(none, 0, fn(acc: i32, v: i32) -> i32 { acc + v }));
+///   0
+/// }
+/// ```
 pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
   let mut acc = init;
   let n = xs.len();
@@ -129,6 +168,35 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
 /// maxima is the answer (the walk moves only on a strictly-greater test).
 /// `less` must be a strict weak ordering; anything else makes the answer
 /// meaningless but never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: aa
+/// // expect-print: none
+/// import "std/iter";
+///
+/// // std/sort's `less` convention: true exactly when `a` orders strictly
+/// // before `b` — one predicate serves sort, min and max.
+/// fn shorter(a: string, b: string) -> bool {
+///   a.charsCount() < b.charsCount()
+/// }
+///
+/// fn main() -> i32 {
+///   // The FIRST of equal maxima keeps the seat: "aa" and "bb" tie on
+///   // length, and the walk moves only on a strictly-greater test.
+///   let words: Array[string] = ["aa", "bb", "c"];
+///   if let Option::Some(longest) = iter::maxBy(words, shorter) {
+///     println(longest);
+///   }
+///   let none: Array[string] = Array.new();
+///   match iter::maxBy(none, shorter) {
+///     Option::Some(_) => println("some"),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
 pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {

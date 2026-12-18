@@ -1,33 +1,63 @@
-// arrays — array construction and combination helpers, written in rho.
-//
-// The array-shaped half of the everyday vocabulary: building arrays
-// (repeat, range), combining them (concat), windowing them (slice,
-// copyOf), and turning character arrays into the strings they spell
-// (joinChars). The element walks these need are the language's builtin
-// method surface (push/get/len); every function here is an exact walk
-// with no probabilistic shortcut.
-//
-// WHERE THE REST LIVES. The permutation-and-search half of the same
-// surface is std/sort (sortBy, binary searches, dedup, fill/retain, and
-// reverse); joining an Array[string] into one string is std/text::join —
-// this unit's joinChars is the Array[char] twin of that spelling, kept
-// here because its input comes from `s.chars()`, an array-shaped value.
-// Equality is the language's own: `==` on two Array[T] compares
-// element-wise (the builtin law), so this unit ships no `equal` helper.
-//
-// Deterministic behavior (stated once, holds for every function):
-// - Every function returns a NEW array; no input is ever mutated.
-// - Counts and bounds clamp, they never trap: repeat and range answer
-//   the empty array for impossible counts, slice clamps both bounds
-//   into 0..len, and an empty or inverted window is empty.
-// - range pins its step law: step 0 answers the empty array (there is
-//   no infinite walk), a positive step walks up from start toward end,
-//   a negative step walks down, and a step whose direction does not
-//   match the interval answers empty.
 // version: 1.0.0
+/// arrays — array construction and combination helpers, written in rho.
+///
+/// The array-shaped half of the everyday vocabulary: building arrays
+/// (repeat, range), combining them (concat), windowing them (slice,
+/// copyOf), and turning character arrays into the strings they spell
+/// (joinChars). The element walks these need are the language's builtin
+/// method surface (push/get/len); every function here is an exact walk
+/// with no probabilistic shortcut.
+///
+/// WHERE THE REST LIVES. The permutation-and-search half of the same
+/// surface is std/sort (sortBy, binary searches, dedup, fill/retain, and
+/// reverse); joining an Array[string] into one string is std/text::join —
+/// this unit's joinChars is the Array[char] twin of that spelling, kept
+/// here because its input comes from `s.chars()`, an array-shaped value.
+/// Equality is the language's own: `==` on two Array[T] compares
+/// element-wise (the builtin law), so this unit ships no `equal` helper.
+///
+/// Deterministic behavior (stated once, holds for every function):
+/// - Every function returns a NEW array; no input is ever mutated.
+/// - Counts and bounds clamp, they never trap: repeat and range answer
+///   the empty array for impossible counts, slice clamps both bounds
+///   into 0..len, and an empty or inverted window is empty.
+/// - range pins its step law: step 0 answers the empty array (there is
+///   no infinite walk), a positive step walks up from start toward end,
+///   a negative step walks down, and a step whose direction does not
+///   match the interval answers empty.
 
 /// The elements of `a` followed by the elements of `b`, as a NEW array
 /// (neither argument is touched). concat(empty, empty) is empty. Exact.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1 2 3
+/// // expect-print: 2 + 1
+/// import "std/arrays";
+///
+/// fn show(a: Array[i32]) -> string {
+///   let mut out = "";
+///   let mut i = 0;
+///   while i < a.len() {
+///     if i > 0 {
+///       out += " ";
+///     }
+///     out += "${a[i]}";
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // Both arguments survive whole; the result is a new array.
+///   let a = arrays::range(1, 3, 1);
+///   let b = arrays::range(3, 4, 1);
+///   println(show(arrays::concat(a, b)));
+///   println("${a.len()} + ${b.len()}");
+///   0
+/// }
+/// ```
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
   let out: Array[T] = Array.new();
   let mut i = 0;
@@ -48,6 +78,24 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
 /// indices. Both bounds are clamped into 0..len(a), a start at or past the
 /// end (or an inverted range) yields the empty array, and the input is never
 /// touched.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 3
+/// // expect-print: 0
+/// import "std/arrays";
+///
+/// fn main() -> i32 {
+///   // Both bounds clamp into 0..len; a start at or past the end is
+///   // empty by law, never a trap.
+///   let a = arrays::range(1, 6, 1);
+///   let s = arrays::slice(a, 1, 3);
+///   println("${s[0]} ${s[1]}");
+///   println(arrays::slice(a, 9, 12).len());
+///   0
+/// }
+/// ```
 pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
   let n = a.len();
   let lo = if start < 0 {
@@ -117,6 +165,37 @@ pub fn repeat[T](v: T, n: i32) -> Array[T] {
 /// answer's length is exactly the number of steps that stay on the start
 /// side of end, computed before any push, so a huge interval cannot grow
 /// the array past the walk's own answer.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0 3 6 9
+/// // expect-print: 5 4 3 2 1
+/// // expect-print: 0
+/// import "std/arrays";
+///
+/// fn show(a: Array[i32]) -> string {
+///   let mut out = "";
+///   let mut i = 0;
+///   while i < a.len() {
+///     if i > 0 {
+///       out += " ";
+///     }
+///     out += "${a[i]}";
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // The step law: a positive step walks up, a negative one walks
+///   // down, and step 0 has no direction — refused as empty, never spun.
+///   println(show(arrays::range(0, 10, 3)));
+///   println(show(arrays::range(5, 0, -1)));
+///   println("${arrays::range(0, 9, 0).len()}");
+///   0
+/// }
+/// ```
 pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
   let out: Array[i32] = Array.new();
   if step == 0 {
@@ -156,6 +235,22 @@ pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
 /// Array[string] spelling of the same shape is std/text::join — this is its
 /// char twin, kept beside the array builders because the char array comes
 /// from str.chars(). An empty array joins to the empty string.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: a.b.c
+/// // expect-print: rho
+/// import "std/arrays";
+///
+/// fn main() -> i32 {
+///   // The char array spells back: with "" as the separator, joinChars
+///   // is the inverse of the chars() decomposition.
+///   println(arrays::joinChars(['a', 'b', 'c'], "."));
+///   println(arrays::joinChars("rho".chars(), ""));
+///   0
+/// }
+/// ```
 pub fn joinChars(xs: Array[char], sep: string) -> string {
   let mut out = "";
   let n = xs.len();

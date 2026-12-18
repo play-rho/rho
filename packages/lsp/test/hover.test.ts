@@ -512,6 +512,9 @@ describe("hover: closures and the new fn-value shapes", () => {
 
   it("a variant pattern and a ctor call keep their variant-signature hover", () => {
     assert.equal(hoverAt("A(x)", "match "), "E2::A(i32)");
+  });
+});
+
 describe("LSP hover: a doc run renders the doc-text conventions", () => {
   const h = createHarness();
   const SOURCE = [

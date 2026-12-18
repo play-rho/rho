@@ -1,40 +1,61 @@
-// checked — Option-returning integer arithmetic for i32 and i64, the
-// "explicit overflow forms" of the language plan, next to the language's
-// silent wrap. Written in rho on top of the ordinary operators: the wrap of
-// `+`/`-`/`*` is exactly what makes the overflow tests computable, and every
-// function here answers Some of the mathematical result when it fits the
-// width, None when it does not.
-//
-// The i64 forms are NAMES, not overloads: rho's overload resolution would
-// make every literal call site ambiguous (an unsuffixed literal fits both
-// widths), so a checked-arithmetic module wants the width spelled at the
-// call site.
-// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
-// compiles this module through the real pipeline and leak-checks every run;
-// the laws match Rust's checked_* family and the wasm instruction set):
-// - add / add64: None when the sum leaves the width's range. The test is the
-//   branchless two's-complement trick: the sum overflowed iff BOTH operands'
-//   signs differ from the sum's sign, i.e. (a^t) & (b^t) < 0.
-// - sub / sub64: the same shape with (a^b) & (a^t).
-// - mul: None unless the product fits. The i32 form widens both operands to
-//   i64 and compares the exact product against the i32 range (no division,
-//   no traps); the i64 form wraps first, then answers None when b is not
-//   zero and the wrapped product divided by b disagrees with a — the
-//   division is trap-free because its divisor is neither 0 nor -1, so the
-//   MIN / -1 corner the raw operator traps on cannot be reached.
-// - div / div64: None for a zero divisor AND for MIN / -1 (that corner is
-//   the one division the raw `/` traps on); every other pair answers Some of
-//   the quotient.
-// - rem / rem64: None ONLY for a zero divisor — MIN % -1 is defined here as
-//   0, exactly what the wasm rem_s instruction computes and Rust's
-//   checked_rem answers.
-//
-// Byte arithmetic stays as-is (silent wrap): these are the demanding-code
-// forms for the wide integers.
-//
 // version: 1.2.0
+/// checked — Option-returning integer arithmetic for i32 and i64, the
+/// "explicit overflow forms" of the language plan, next to the language's
+/// silent wrap. Written in rho on top of the ordinary operators: the wrap of
+/// `+`/`-`/`*` is exactly what makes the overflow tests computable, and every
+/// function here answers Some of the mathematical result when it fits the
+/// width, None when it does not.
+///
+/// The i64 forms are NAMES, not overloads: rho's overload resolution would
+/// make every literal call site ambiguous (an unsuffixed literal fits both
+/// widths), so a checked-arithmetic module wants the width spelled at the
+/// call site.
+/// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
+/// compiles this module through the real pipeline and leak-checks every run;
+/// the laws match Rust's checked_* family and the wasm instruction set):
+/// - add / add64: None when the sum leaves the width's range. The test is the
+///   branchless two's-complement trick: the sum overflowed iff BOTH operands'
+///   signs differ from the sum's sign, i.e. (a^t) & (b^t) < 0.
+/// - sub / sub64: the same shape with (a^b) & (a^t).
+/// - mul: None unless the product fits. The i32 form widens both operands to
+///   i64 and compares the exact product against the i32 range (no division,
+///   no traps); the i64 form wraps first, then answers None when b is not
+///   zero and the wrapped product divided by b disagrees with a — the
+///   division is trap-free because its divisor is neither 0 nor -1, so the
+///   MIN / -1 corner the raw operator traps on cannot be reached.
+/// - div / div64: None for a zero divisor AND for MIN / -1 (that corner is
+///   the one division the raw `/` traps on); every other pair answers Some of
+///   the quotient.
+/// - rem / rem64: None ONLY for a zero divisor — MIN % -1 is defined here as
+///   0, exactly what the wasm rem_s instruction computes and Rust's
+///   checked_rem answers.
+///
+/// Byte arithmetic stays as-is (silent wrap): these are the demanding-code
+/// forms for the wide integers.
 
 /// a + b as Option[i32]: None when the sum leaves the i32 range.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2147483647
+/// // expect-print: none
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // Some of the mathematical result when it fits the width, None when
+///   // it does not — the language's `+` wraps silently, these forms make
+///   // the overflow an explicit value.
+///   if let Option::Some(sum) = checked::add(2147483646, 1) {
+///     println(sum);
+///   }
+///   match checked::add(2147483647, 1) {
+///     Option::Some(v) => println(v),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
 pub fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0;
@@ -68,6 +89,33 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
 
 /// The quotient as Option[i32]: None for a zero divisor AND for
 /// `MIN / -1` — the one division the raw `/` traps on.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 7
+/// // expect-print: none
+/// // expect-print: none
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // The zero divisor and the MIN / -1 corner are explicit Nones;
+///   // every other pair answers the quotient.
+///   if let Option::Some(q) = checked::div(-21, -3) {
+///     println(q);
+///   }
+///   match checked::div(1, 0) {
+///     Option::Some(v) => println(v),
+///     Option::None => println("none"),
+///   }
+///   let min = -2147483647 - 1;
+///   match checked::div(min, -1) {
+///     Option::Some(v) => println(v),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
 pub fn div(a: i32, b: i32) -> Option[i32] {
   if b == 0 || a == -2147483647 - 1 && b == -1 {
     Option::None
@@ -201,6 +249,23 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 
 /// a + b clamped to the i32 range: on overflow the edge follows the
 /// operands' shared sign (MAX above, MIN below); in range, the sum itself.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2147483647
+/// // expect-print: -2147483648
+/// import "std/checked";
+///
+/// fn main() -> i32 {
+///   // Overflow clamps to the nearest edge of the width instead of
+///   // wrapping: above to MAX, below to MIN. In range, the sum itself.
+///   println(checked::saturatingAdd(2147483647, 1));
+///   let min = -2147483647 - 1;
+///   println(checked::saturatingAdd(min, min));
+///   0
+/// }
+/// ```
 pub fn saturatingAdd(a: i32, b: i32) -> i32 {
   match add(a, b) {
     Some(v) => v,

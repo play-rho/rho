@@ -1,59 +1,59 @@
-// time — durations, civil wall-clock date/time conversion and RFC 3339
-// formatting and parsing, written in rho with no host clock.
-//
-// NO CLOCK. Everything here is arithmetic over explicit values: Unix-epoch
-// seconds, milliseconds inside a second, and day counts. There is no way
-// to read the current time (a host clock needs the extern feature, which
-// is deliberately not used here); when that feature lands, a monotonic
-// clock and a wall-clock "now" plug in ABOVE this module — every function
-// below stays a pure conversion and the tests keep pinning them.
-//
-// THE EPOCH. Timestamps are i64 Unix seconds; days are i64 days since
-// 1970-01-01; a civil date is year/month/day with month 1..12 in the
-// proleptic Gregorian calendar (the Unix convention): leap years are
-// divisible by 4, except centuries not divisible by 400 — 2000 and 2400
-// leap, 1900 and 2100 not. The day conversions are Howard Hinnant's
-// era-based algorithms, exact for every i64 day count, not just
-// 1900..2100.
-//
-// DURATION. `Duration` is (seconds: i64, nanos: i32) kept canonical by
-// every constructor and operation: 0 <= nanos < 1e9, any sign carried by
-// the seconds field alone. Checked arithmetic returns Option — None
-// exactly when the result would leave the i64 range — and saturating
-// arithmetic clamps at the range ends. `mulChecked` accepts multipliers
-// with |k| <= 1e9 (the documented bound; larger multipliers are None).
-// `divModBy` splits a duration into whole unit-sized pieces plus the
-// remainder with FLOOR semantics (the remainder is always in [0, unit)
-// for unit > 0); unit 0 gives (0, d), never a trap.
-//
-// TIME OF DAY. `dayAndWall` splits seconds-since-epoch into a day count
-// and a wall time 0..86399 with floor semantics, so negative instants
-// land on the previous day's late times, exactly like Unix timestamps
-// everywhere. `civilFromDays`/`daysFromCivil` convert day counts and
-// civil Y/M/D in both directions; `civilUtc` and `fromCivil` lift those
-// to whole seconds.
-//
-// RFC 3339. `formatRfc3339(seconds, millis)` renders the UTC form:
-// "2026-12-13T10:11:12Z", plus ".500" exactly when millis is nonzero
-// (always three fraction digits). `formatRfc3339Offset` takes an explicit
-// offset that must be a whole number of minutes within -24h..24h (else
-// the empty string — the documented rejection) and renders local time =
-// instant - offset with the zone appended. `parseRfc3339` is the strict
-// inverse: YYYY-MM-DD (real calendar validation, including the leap
-// rules), 'T' or 't', HH:MM:SS (leap second 60 REFUSED), an optional '.'
-// or ',' fraction of one or more digits (exactly one or two are padded to
-// milliseconds; three or more take the first three and require the rest
-// to be digits), then 'Z'/'z' or +/-HH:MM. Every malformed spelling —
-// wrong widths, month 13, Feb 30, hour 24, minute 60, a bare sign, extra
-// characters — is `TimeErr` with a short tag and the CHARACTER offset
-// where the problem sits. Round-trip law: parse(format(t, m)) == (t, m)
-// for every instant and millisecond count, and the zone form round-trips
-// through its offset.
-//
-// Deterministic behavior: every function is a pure function of its input;
-// no function traps; the same input always yields the same value, text or
-// error.
 // version: 1.1.0
+/// time — durations, civil wall-clock date/time conversion and RFC 3339
+/// formatting and parsing, written in rho with no host clock.
+///
+/// NO CLOCK. Everything here is arithmetic over explicit values: Unix-epoch
+/// seconds, milliseconds inside a second, and day counts. There is no way
+/// to read the current time (a host clock needs the extern feature, which
+/// is deliberately not used here); when that feature lands, a monotonic
+/// clock and a wall-clock "now" plug in ABOVE this module — every function
+/// below stays a pure conversion and the tests keep pinning them.
+///
+/// THE EPOCH. Timestamps are i64 Unix seconds; days are i64 days since
+/// 1970-01-01; a civil date is year/month/day with month 1..12 in the
+/// proleptic Gregorian calendar (the Unix convention): leap years are
+/// divisible by 4, except centuries not divisible by 400 — 2000 and 2400
+/// leap, 1900 and 2100 not. The day conversions are Howard Hinnant's
+/// era-based algorithms, exact for every i64 day count, not just
+/// 1900..2100.
+///
+/// DURATION. `Duration` is (seconds: i64, nanos: i32) kept canonical by
+/// every constructor and operation: 0 <= nanos < 1e9, any sign carried by
+/// the seconds field alone. Checked arithmetic returns Option — None
+/// exactly when the result would leave the i64 range — and saturating
+/// arithmetic clamps at the range ends. `mulChecked` accepts multipliers
+/// with |k| <= 1e9 (the documented bound; larger multipliers are None).
+/// `divModBy` splits a duration into whole unit-sized pieces plus the
+/// remainder with FLOOR semantics (the remainder is always in [0, unit)
+/// for unit > 0); unit 0 gives (0, d), never a trap.
+///
+/// TIME OF DAY. `dayAndWall` splits seconds-since-epoch into a day count
+/// and a wall time 0..86399 with floor semantics, so negative instants
+/// land on the previous day's late times, exactly like Unix timestamps
+/// everywhere. `civilFromDays`/`daysFromCivil` convert day counts and
+/// civil Y/M/D in both directions; `civilUtc` and `fromCivil` lift those
+/// to whole seconds.
+///
+/// RFC 3339. `formatRfc3339(seconds, millis)` renders the UTC form:
+/// "2026-12-13T10:11:12Z", plus ".500" exactly when millis is nonzero
+/// (always three fraction digits). `formatRfc3339Offset` takes an explicit
+/// offset that must be a whole number of minutes within -24h..24h (else
+/// the empty string — the documented rejection) and renders local time =
+/// instant - offset with the zone appended. `parseRfc3339` is the strict
+/// inverse: YYYY-MM-DD (real calendar validation, including the leap
+/// rules), 'T' or 't', HH:MM:SS (leap second 60 REFUSED), an optional '.'
+/// or ',' fraction of one or more digits (exactly one or two are padded to
+/// milliseconds; three or more take the first three and require the rest
+/// to be digits), then 'Z'/'z' or +/-HH:MM. Every malformed spelling —
+/// wrong widths, month 13, Feb 30, hour 24, minute 60, a bare sign, extra
+/// characters — is `TimeErr` with a short tag and the CHARACTER offset
+/// where the problem sits. Round-trip law: parse(format(t, m)) == (t, m)
+/// for every instant and millisecond count, and the zone form round-trips
+/// through its offset.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// no function traps; the same input always yields the same value, text or
+/// error.
 
 // ---------------------------------------------------------------- types --
 
@@ -169,6 +169,23 @@ pub fn dayAndWall(seconds: i64) -> (i64, i32) {
 }
 
 /// The UTC wall-clock view of a Unix instant.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2026-12-13 10:11:12
+/// // expect-print: 1797156672
+/// import "std/time";
+///
+/// fn main() -> i32 {
+///   // Civil conversion is exact in both directions (Howard Hinnant's
+///   // era-based algorithms, every i64 day count, not just 1900..2100).
+///   let c = time::civilUtc(1797156672);
+///   println("${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}");
+///   println(time::fromCivil(c));
+///   0
+/// }
+/// ```
 pub fn civilUtc(seconds: i64) -> Civil {
   let parts = dayAndWall(seconds);
   let ymd = civilFromDays(parts.0);
@@ -220,6 +237,26 @@ pub fn ofDays(d: i64) -> Duration {
 
 /// Whole pieces of size `unit` plus the remainder, floor semantics. Unit 0
 /// gives (0, d), never a trap.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: -2 500000000
+/// // expect-print: -1 0 500000000
+/// import "std/time";
+///
+/// fn main() -> i32 {
+///   // The canonical form keeps the sign in seconds alone: -1500 ms is
+///   // -2 s + 5e8 ns. divModBy splits with FLOOR semantics — the
+///   // remainder is always in [0, unit) — so -1.5 s is one 2 s piece
+///   // short, plus half a second.
+///   let d = time::ofMillis(0 - 1500);
+///   println("${d.seconds} ${d.nanos}");
+///   let parts = time::divModBy(d, 2);
+///   println("${parts.0} ${parts.1.seconds} ${parts.1.nanos}");
+///   0
+/// }
+/// ```
 pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   if unit == 0 {
     return (0, d);
@@ -347,6 +384,33 @@ fn fracMillis(millis: i32) -> string {
 
 /// The UTC RFC 3339 form of `seconds`, with the millisecond fraction only
 /// when it is nonzero.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2026-12-13T10:11:12Z
+/// // expect-print: 2026-12-13T10:11:12.500Z
+/// // expect-print: 1797156672 500
+/// // expect-print: err at 8: bad day
+/// import "std/time";
+///
+/// fn main() -> i32 {
+///   // The fraction renders exactly when millis is nonzero, always
+///   // three digits; parse is the strict inverse — real calendar
+///   // validation (Feb 30 refused), one-digit fractions padded to ms.
+///   println(time::formatRfc3339(1797156672, 0));
+///   println(time::formatRfc3339(1797156672, 500));
+///   match time::parseRfc3339("2026-12-13T10:11:12.5Z") {
+///     Result::Ok((s, ms)) => println("${s} ${ms}"),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match time::parseRfc3339("2026-02-30T00:00:00Z") {
+///     Result::Ok(_) => println("ok"),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn formatRfc3339(seconds: i64, millis: i32) -> string {
   let base = stampBody(civilUtc(seconds));
   if millis != 0 {

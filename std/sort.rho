@@ -1,34 +1,34 @@
-// sort — stable merge sort and ordered-array helpers, written in rho.
-//
-// Everything here is an EXACT algorithm: no probabilistic shortcuts, and the
-// test suite asserts exact output orderings, including stability proofs
-// (records sharing a sort key must come out in their input order).
-//
-// The comparison is always caller-supplied as a predicate closure
-// `less(a, b)` returning true exactly when `a` orders strictly before `b`
-// ("a < b" in the caller's ordering). One predicate expresses ascending,
-// descending, key-based and multi-key orderings, so there is no separate
-// key-extraction form.
-//
-// Deterministic behavior (stated once, holds for every function):
-// - Every function that returns an array returns a NEW array; the input is
-//   never mutated. The TWO exceptions mutate in place and are documented as
-//   such at their definitions: `fill` overwrites a range, `retain` compacts
-//   (both return the count of touched slots; both count on rho's shared-
-//   storage collection aliasing — a copied array value sees the change).
-// - `less` must be a strict weak ordering; passing something else makes the
-//   ordering guarantees meaningless but never traps.
-// - Empty inputs and out-of-range indices never trap: empty in, empty out;
-//   binary searches on empty input return 0; `fill`, `retain` and the
-//   array-windowing helpers clamp, the copying helpers copy what is there.
-//
-// RELATION TO std/arrays. The construction-and-combination half of the
-// array surface (concat, slice, copyOf, repeat, range, joinChars) lives in
-// std/arrays; the `sort::concat`/`sort::slice`/`sort::copyOf` spellings
-// remain as delegating aliases so no caller breaks. New code names
-// `arrays::` for those three and `iter::` for the eager combinators
-// (map/filter/fold and friends).
 // version: 1.3.0
+/// sort — stable merge sort and ordered-array helpers, written in rho.
+///
+/// Everything here is an EXACT algorithm: no probabilistic shortcuts, and the
+/// test suite asserts exact output orderings, including stability proofs
+/// (records sharing a sort key must come out in their input order).
+///
+/// The comparison is always caller-supplied as a predicate closure
+/// `less(a, b)` returning true exactly when `a` orders strictly before `b`
+/// ("a < b" in the caller's ordering). One predicate expresses ascending,
+/// descending, key-based and multi-key orderings, so there is no separate
+/// key-extraction form.
+///
+/// Deterministic behavior (stated once, holds for every function):
+/// - Every function that returns an array returns a NEW array; the input is
+///   never mutated. The TWO exceptions mutate in place and are documented as
+///   such at their definitions: `fill` overwrites a range, `retain` compacts
+///   (both return the count of touched slots; both count on rho's shared-
+///   storage collection aliasing — a copied array value sees the change).
+/// - `less` must be a strict weak ordering; passing something else makes the
+///   ordering guarantees meaningless but never traps.
+/// - Empty inputs and out-of-range indices never trap: empty in, empty out;
+///   binary searches on empty input return 0; `fill`, `retain` and the
+///   array-windowing helpers clamp, the copying helpers copy what is there.
+///
+/// RELATION TO std/arrays. The construction-and-combination half of the
+/// array surface (concat, slice, copyOf, repeat, range, joinChars) lives in
+/// std/arrays; the `sort::concat`/`sort::slice`/`sort::copyOf` spellings
+/// remain as delegating aliases so no caller breaks. New code names
+/// `arrays::` for those three and `iter::` for the eager combinators
+/// (map/filter/fold and friends).
 
 import "arrays.rho";
 
@@ -41,6 +41,29 @@ import "arrays.rho";
 /// Sort `a` into a NEW array, ordered by `less`, with the stable bottom-up
 /// merge sort. Stability law: on ties the left half's element goes first,
 /// so equal elements keep their relative input order.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1 b
+/// // expect-print: 2 a
+/// // expect-print: 2 c
+/// import "std/sort";
+///
+/// fn byKey(a: (i32, string), b: (i32, string)) -> bool {
+///   a.0 < b.0
+/// }
+///
+/// fn main() -> i32 {
+///   // Stability: the two records keyed 2 keep their input order —
+///   // (2, "a") stays before (2, "c").
+///   let xs: Array[(i32, string)] = [(2, "a"), (1, "b"), (2, "c")];
+///   for p in sort::sortBy(xs, byKey) {
+///     println("${p.0} ${p.1}");
+///   }
+///   0
+/// }
+/// ```
 pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   let n = a.len();
   // Both fills below push exactly n entries, so the reservation serves each
@@ -114,6 +137,33 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
 /// `!less(a.get(i), v)` — the position where `v` could be inserted keeping
 /// the array sorted, before any equal elements. Binary search over
 /// [lo, hi); returns 0 for an empty array. O(log n) comparisons, exact.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1
+/// // expect-print: 3
+/// // expect-print: none
+/// import "std/sort";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // lowerBound: the first slot not-less-than v (the insertion point,
+///   // before any equals); upperBound: just past the last equal one.
+///   // binarySearch answers the hit itself — None when absent.
+///   let a: Array[i32] = [1, 3, 3, 7];
+///   println(sort::lowerBound(a, 3, lessInt));
+///   println(sort::upperBound(a, 3, lessInt));
+///   match sort::binarySearch(a, 5, lessInt) {
+///     Option::Some(_) => println("some"),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
 pub fn lowerBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
   let n = a.len();
   let mut lo = 0;
@@ -211,6 +261,32 @@ pub fn reverse[T](a: Array[T]) -> Array[T] {
 /// functions in this module; documented as such). Returns the number of slots
 /// written so the call doubles as a length check. Indices outside 0..len(a) in
 /// the range [start, end) are clamped; an empty or inverted range writes nothing.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: 0 9 9 4
+/// // expect-print: 6 8 (kept 2)
+/// import "std/sort";
+///
+/// fn even(v: i32) -> bool {
+///   v % 2 == 0
+/// }
+///
+/// fn main() -> i32 {
+///   // The two documented exceptions to "returns a NEW array": fill
+///   // overwrites the range in place, retain compacts the keepers to
+///   // the front in place — both return the touched count.
+///   let a: Array[i32] = [0, 1, 2, 4];
+///   println(sort::fill(a, 9, 1, 3));
+///   println("${a[0]} ${a[1]} ${a[2]} ${a[3]}");
+///   let b: Array[i32] = [3, 6, 5, 8];
+///   let kept = sort::retain(b, even);
+///   println("${b[0]} ${b[1]} (kept ${kept})");
+///   0
+/// }
+/// ```
 pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
   let n = a.len();
   let mut lo = if start < 0 {

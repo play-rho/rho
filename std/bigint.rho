@@ -1,47 +1,73 @@
-// bigint — arbitrary-precision non-negative integers as 30-bit limbs,
-// written in rho. This is the engine std/fmt's exact fixed-point float
-// rounding runs on (and the same shape std/parse's float parser carries).
-//
-// REPRESENTATION. A bignum is a plain `Array[i64]`, LITTLE-ENDIAN: limb 0
-// holds bits 0..29, limb i holds bits 30i..30i+29 — every limb is masked
-// into 0..2^30 - 1, so each element fits comfortably in i64 and every
-// intermediate product below stays under 2^62. THE VALUE ZERO IS THE
-// EMPTY ARRAY, and trailing zero limbs are trimmed away on every
-// construction, so the representation of a value is unique (two arrays
-// are equal iff `compare` says 0, and an empty array IS zero — `Eq` on
-// the raw arrays holds only after trimming, which every function here
-// guarantees for its outputs).
-//
-// MAGNITUDES ONLY. These are non-negative magnitudes; a SIGN is the
-// caller's business (exactly how std/fmt uses them: it tracks the float's
-// sign separately and rounds magnitudes). The functions below therefore
-// never produce or consume a sign, and the potentially surprising cases
-// are laws, not traps:
-// - `sub(a, b)` with a < b returns the ZERO magnitude (magnitudes cannot
-//   go negative; compare first if you need to know).
-// - `fromI64` of a negative i64 returns the zero magnitude (the value is
-//   unreachable in a magnitude; callers negate first).
-// - `divmodSmall` out of its divisor domain returns (zero, 0).
-//
-// NO TRAPS. No function ever traps: every out-of-domain argument has a
-// documented result above, and every array this module builds is
-// well-formed (limbs masked, no leading zero limbs).
-//
-// DETERMINISM. Pure integer arithmetic, exact by construction: add, sub,
-// mul, compare, shifts and the decimal conversions are bit-exact at any
-// size, and the seeded grid in tools/std.test.mjs checks them against
-// JS BigInt on magnitudes far past 2^64.
-//
-// The tree-shaking note: std/fmt reaches only some of these functions,
-// and each one below only references what it needs, so a program that
-// formats but never parses decimal bignums pays nothing for the parser
-// (and vice versa).
 // version: 1.0.0
+/// bigint — arbitrary-precision non-negative integers as 30-bit limbs,
+/// written in rho. This is the engine std/fmt's exact fixed-point float
+/// rounding runs on (and the same shape std/parse's float parser carries).
+///
+/// REPRESENTATION. A bignum is a plain `Array[i64]`, LITTLE-ENDIAN: limb 0
+/// holds bits 0..29, limb i holds bits 30i..30i+29 — every limb is masked
+/// into 0..2^30 - 1, so each element fits comfortably in i64 and every
+/// intermediate product below stays under 2^62. THE VALUE ZERO IS THE
+/// EMPTY ARRAY, and trailing zero limbs are trimmed away on every
+/// construction, so the representation of a value is unique (two arrays
+/// are equal iff `compare` says 0, and an empty array IS zero — `Eq` on
+/// the raw arrays holds only after trimming, which every function here
+/// guarantees for its outputs).
+///
+/// MAGNITUDES ONLY. These are non-negative magnitudes; a SIGN is the
+/// caller's business (exactly how std/fmt uses them: it tracks the float's
+/// sign separately and rounds magnitudes). The functions below therefore
+/// never produce or consume a sign, and the potentially surprising cases
+/// are laws, not traps:
+/// - `sub(a, b)` with a < b returns the ZERO magnitude (magnitudes cannot
+///   go negative; compare first if you need to know).
+/// - `fromI64` of a negative i64 returns the zero magnitude (the value is
+///   unreachable in a magnitude; callers negate first).
+/// - `divmodSmall` out of its divisor domain returns (zero, 0).
+///
+/// NO TRAPS. No function ever traps: every out-of-domain argument has a
+/// documented result above, and every array this module builds is
+/// well-formed (limbs masked, no leading zero limbs).
+///
+/// DETERMINISM. Pure integer arithmetic, exact by construction: add, sub,
+/// mul, compare, shifts and the decimal conversions are bit-exact at any
+/// size, and the seeded grid in tools/std.test.mjs checks them against
+/// JS BigInt on magnitudes far past 2^64.
+///
+/// The tree-shaking note: std/fmt reaches only some of these functions,
+/// and each one below only references what it needs, so a program that
+/// formats but never parses decimal bignums pays nothing for the parser
+/// (and vice versa).
 
 // ---------------------------------------------- construction and output --
 
 /// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
 /// magnitude (magnitudes only — see the module header).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1267650600228229401496703205376
+/// // expect-print: -1
+/// // expect-print: 51090942171709440000
+/// import "std/bigint";
+///
+/// fn main() -> i32 {
+///   // Exact at any size: 2^100 as one shift — a value no i64 can hold;
+///   // compare orders by VALUE (the shifted one is larger, not the
+///   // longer-limbed one); and the factorial product carries every bit.
+///   let big = bigint::shl(bigint::fromI64(1i64), 100);
+///   println(bigint::toDecimalString(big));
+///   println(bigint::compare(bigint::fromI64(1i64), big));
+///   let mut f = bigint::fromI64(1i64);
+///   let mut k = 2;
+///   while k <= 21 {
+///     f = bigint::mul(f, bigint::fromI64(k as i64));
+///     k += 1;
+///   }
+///   println(bigint::toDecimalString(f));
+///   0
+/// }
+/// ```
 pub fn fromI64(v: i64) -> Array[i64] {
   let a: Array[i64] = Array.new();
   let mut rest = v;
@@ -168,6 +194,22 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
 
 /// a - b as a NEW bignum. When a < b the result is the ZERO magnitude
 /// (magnitudes cannot be negative — the module header has the law).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0
+/// // expect-print: 2
+/// import "std/bigint";
+///
+/// fn main() -> i32 {
+///   // The underflow clamp: 3 - 5 is the ZERO magnitude — and zero is
+///   // the EMPTY array (trailing limbs trimmed), so len is the answer.
+///   println(bigint::sub(bigint::fromI64(3i64), bigint::fromI64(5i64)).len());
+///   println(bigint::toDecimalString(bigint::sub(bigint::fromI64(5i64), bigint::fromI64(3i64))));
+///   0
+/// }
+/// ```
 pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if compare(a, b) < 0 {
     return Array.new();

@@ -1,64 +1,64 @@
-// font — TrueType (sfnt) outline fonts: the table walk, the character map,
-// the quadratic glyph outlines, the metrics and the pair kerning, written
-// in rho on top of std/bytesio's big-endian reads.
-//
-// THE SUBSET. sfnt version 0x00010000 (the classic TrueType directory)
-// with these tables: `head` (unitsPerEm, indexToLocFormat), `hhea` (the
-// ascender/descender/lineGap line and numberOfHMetrics), `maxp` (numGlyphs),
-// `hmtx` (advance widths), `cmap` formats 4 AND 12 (the two Unicode
-// subtables real fonts ship — a format 12 subtable wins when both are
-// present), `loca` in BOTH forms (short offsets halved, long offsets raw),
-// `glyf` (quadratic outlines: on/off-curve points, implied on-curve
-// midpoints between adjacent off-curve points, composite glyphs carrying
-// component xy offsets and F2Dot14 transforms), and `kern` format 0 (the
-// horizontal pair table). NOTHING ELSE, and nothing silently: GPOS
-// kerning is outside v1 (a font kerning only through GPOS reads as
-// un-kerned), 'OTTO' (CFF outlines) refuses with `CffOutlines` naming the
-// v2 boundary, Apple's 'true' sfnt version and 'ttcf' collections refuse
-// with their own variants, and a kern subtable whose format is not 0
-// refuses the face.
-//
-// THE HOSTILE-INPUT LAW. Font bytes are untrusted input: EVERY read is
-// bounds-checked against the span it belongs to (the directory validates
-// each table against the whole file at `faceNew`, and the glyph walk
-// checks every field read against the glyph's own loca span), so a
-// truncated or hand-corrupted table answers a pointed `FontErr` — never
-// a wasm trap, never a silently wrong number, never a neighbor table's
-// bytes. The composite walk refuses a component cycle by carrying the
-// chain's visited set down the recursion (a diamond — one component
-// shared by two components of one glyph — stays legal; a loop refuses),
-// with a depth cap as the backstop.
-//
-// THE PATH. `glyphPath` answers a `Path` in the GLYPH's own coordinate
-// system — font units, y-up, the origin at the baseline — unscaled. A
-// `Path` is std/geom's own shape vocabulary: quadratic segments, six f64s
-// each (p0, control, p1) in `segs`, with `ringEnds` carrying each
-// contour's cumulative END segment index. A LINE is spelled as the
-// degenerate quad whose control point sits on the chord's midpoint, so
-// every segment flattens through `geom::flattenQuad` unchanged — lines
-// are exactly their chords under the flattener's own distance law.
-// `pathPoly` walks a whole `Path` through that flattener at a caller
-// tolerance into a `geom::Poly`, which `geom::fillRings` paints straight
-// onto a std/image canvas: outline, then flattened polygon, then fill,
-// with no glue between the units (the chain the showcases need). Scaling
-// to a canvas stays the caller's `geom::Mat2d` (the y-down flip is
-// `matScale(s, -s)` — the same law std/svg renders under).
-//
-// THE METRICS. `metrics(face, size)` scales `hhea`'s line into pixels:
-// `asc` the ascender, `desc` the descender (typically negative), `adv`
-// the baseline-to-baseline line advance (ascender - descender +
-// lineGap), all multiplied by size / unitsPerEm. `advance` and `kern`
-// answer FONT UNITS — the raw `hmtx`/`kern` values — so a typesetter
-// scales them by the same size / unitsPerEm it handed `metrics` (the
-// scale is the unit's one honest answer; `Face.unitsPerEm` carries it).
-// A codepoint outside the cmap advances 0 and kerns 0 — the documented
-// total-behavior law for the Result-free signatures; `advance(face, 0)`
-// reads .notdef's width through the cmap like any other codepoint.
-//
-// Deterministic behavior: every function is a pure function of its input,
-// the same bytes always yield the same face, path, metrics or the same
-// error, no input traps, and every run is leak-free.
 // version: 1.0.0
+/// font — TrueType (sfnt) outline fonts: the table walk, the character map,
+/// the quadratic glyph outlines, the metrics and the pair kerning, written
+/// in rho on top of std/bytesio's big-endian reads.
+///
+/// THE SUBSET. sfnt version 0x00010000 (the classic TrueType directory)
+/// with these tables: `head` (unitsPerEm, indexToLocFormat), `hhea` (the
+/// ascender/descender/lineGap line and numberOfHMetrics), `maxp` (numGlyphs),
+/// `hmtx` (advance widths), `cmap` formats 4 AND 12 (the two Unicode
+/// subtables real fonts ship — a format 12 subtable wins when both are
+/// present), `loca` in BOTH forms (short offsets halved, long offsets raw),
+/// `glyf` (quadratic outlines: on/off-curve points, implied on-curve
+/// midpoints between adjacent off-curve points, composite glyphs carrying
+/// component xy offsets and F2Dot14 transforms), and `kern` format 0 (the
+/// horizontal pair table). NOTHING ELSE, and nothing silently: GPOS
+/// kerning is outside v1 (a font kerning only through GPOS reads as
+/// un-kerned), 'OTTO' (CFF outlines) refuses with `CffOutlines` naming the
+/// v2 boundary, Apple's 'true' sfnt version and 'ttcf' collections refuse
+/// with their own variants, and a kern subtable whose format is not 0
+/// refuses the face.
+///
+/// THE HOSTILE-INPUT LAW. Font bytes are untrusted input: EVERY read is
+/// bounds-checked against the span it belongs to (the directory validates
+/// each table against the whole file at `faceNew`, and the glyph walk
+/// checks every field read against the glyph's own loca span), so a
+/// truncated or hand-corrupted table answers a pointed `FontErr` — never
+/// a wasm trap, never a silently wrong number, never a neighbor table's
+/// bytes. The composite walk refuses a component cycle by carrying the
+/// chain's visited set down the recursion (a diamond — one component
+/// shared by two components of one glyph — stays legal; a loop refuses),
+/// with a depth cap as the backstop.
+///
+/// THE PATH. `glyphPath` answers a `Path` in the GLYPH's own coordinate
+/// system — font units, y-up, the origin at the baseline — unscaled. A
+/// `Path` is std/geom's own shape vocabulary: quadratic segments, six f64s
+/// each (p0, control, p1) in `segs`, with `ringEnds` carrying each
+/// contour's cumulative END segment index. A LINE is spelled as the
+/// degenerate quad whose control point sits on the chord's midpoint, so
+/// every segment flattens through `geom::flattenQuad` unchanged — lines
+/// are exactly their chords under the flattener's own distance law.
+/// `pathPoly` walks a whole `Path` through that flattener at a caller
+/// tolerance into a `geom::Poly`, which `geom::fillRings` paints straight
+/// onto a std/image canvas: outline, then flattened polygon, then fill,
+/// with no glue between the units (the chain the showcases need). Scaling
+/// to a canvas stays the caller's `geom::Mat2d` (the y-down flip is
+/// `matScale(s, -s)` — the same law std/svg renders under).
+///
+/// THE METRICS. `metrics(face, size)` scales `hhea`'s line into pixels:
+/// `asc` the ascender, `desc` the descender (typically negative), `adv`
+/// the baseline-to-baseline line advance (ascender - descender +
+/// lineGap), all multiplied by size / unitsPerEm. `advance` and `kern`
+/// answer FONT UNITS — the raw `hmtx`/`kern` values — so a typesetter
+/// scales them by the same size / unitsPerEm it handed `metrics` (the
+/// scale is the unit's one honest answer; `Face.unitsPerEm` carries it).
+/// A codepoint outside the cmap advances 0 and kerns 0 — the documented
+/// total-behavior law for the Result-free signatures; `advance(face, 0)`
+/// reads .notdef's width through the cmap like any other codepoint.
+///
+/// Deterministic behavior: every function is a pure function of its input,
+/// the same bytes always yield the same face, path, metrics or the same
+/// error, no input traps, and every run is leak-free.
 
 import "bytesio.rho";
 import "geom.rho";
@@ -731,6 +731,36 @@ pub struct Metrics {
 /// The scale is size / unitsPerEm, applied multiplicatively to each raw
 /// value; a non-finite size propagates like the arithmetic it came from
 /// (the geometry units' THE NUMBERS law).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 12.8 -3.2 17.6
+/// // expect-print: 600
+/// // expect-print: -100
+/// import "std/base64";
+/// import "std/font";
+///
+/// // The std suite's built fixture font (tools/mkfont.mjs's exact
+/// // output, carried inline so the example runs): unitsPerEm 1000,
+/// // ascender 800, descender -200, lineGap 100, four glyphs.
+/// fn fixtureB64() -> string {
+///   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // faceNew bounds-checks every table against the whole file before
+///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
+///   // advance and kern answer FONT UNITS — scale at the call site.
+///   let data = base64::decode(fixtureB64()).mapErr(fn(e: base64::Base64Err) -> string { e.msg })?;
+///   let face = font::faceNew(data).mapErr(fn(e: font::FontErr) -> string { font::errMsg(e) })?;
+///   let m = font::metrics(face, 16.0);
+///   println("${m.asc} ${m.desc} ${m.adv}");
+///   println(font::advance(face, 65));
+///   println(font::kern(face, 65, 66));
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn metrics(face: Face, size: f64) -> Metrics {
   let scale = size / face.unitsPerEm as f64;
   Metrics {

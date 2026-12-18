@@ -1,129 +1,129 @@
-// text — string helpers, written in rho on top of the language's built-in
-// string access (`len`, `chars`, `charAt`, `charsCount`).
-//
-// Units of measurement: every index this module takes or returns is a
-// CHARACTER index (the positions `chars()` yields), not a byte offset —
-// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
-// passes through every function untouched, because the work happens on
-// Unicode scalar values: a well-formed string comes back well-formed, and a
-// byte that was already ill-formed UTF-8 reaches this code as the language's
-// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
-//
-// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
-// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
-// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
-// never trimmed.
-//
-// Case rule (toUpper / toLower): ASCII takes the fast path, and the
-// LATIN-1 Supplement's accented letters take the one-delta path —
-// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
-// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
-// gain 32 going back; both moves stay inside the byte range, so the
-// byte-cast can name them and the mapping costs no table. Every other
-// character passes through untouched: the rest of Unicode's simple case
-// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
-// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
-// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
-// sigma) are out of scope everywhere.
-//
-// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
-// point by code point, shorter-prefix first. For well-formed UTF-8 that is
-// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
-// preserves code-point order in the byte sequence, so `compare` is the
-// byte order of the encoded text. (It is NOT always JavaScript's `<`,
-// which compares UTF-16 code units: an astral character such as U+1F600
-// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
-// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
-// byte, see above), so the comparison is over the decoded scalars.
-//
-// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
-// characters come back in last-to-first order and the result is again
-// well-formed text (a byte-level reversal would shred every multibyte
-// character). Grapheme clusters are out of scope: a combining sequence
-// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
-// attached to the following character, same as code-point reversal
-// everywhere else (JS `[...s].reverse().join("")`).
-//
-// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
-// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
-// continuation masks (80..BF everywhere), and the special second-byte
-// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
-// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
-// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
-// end of the buffer are rejected. The empty buffer is valid.
-//
-// Encoding rule (utf8Push): the encoder half of the same grammar — one
-// code point onto a `Bytes`, 1..4 bytes by the width table above, the
-// width returned so a caller walking byte offsets per character counts
-// as it appends. The bytes are exactly the ones `.chars()` carries for
-// the same code point. `utf8Width` is the same table as a pure query:
-// the width utf8Push answers is utf8Width's answer for the same code
-// point, and the drivers pin the two side by side so they cannot drift.
-//
-// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
-// isAsciiWhitespace): the character tests the token grammars share
-// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
-// takes a `char` — the character shape is the point, and a caller
-// holding a string's characters hands them over cast-free (`cs[i]`).
-// The one i32 spelling the module keeps is a caller's own: a BYTE-level
-// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
-// -1) converts at the interpretation point with `c as byte as char` —
-// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
-// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
-// so every documented answer survives the conversion. `std/hex::digitVal`
-// is the deliberately-kept i32 spelling: it is not a predicate but a
-// DECIMAL-VALUE table lookup (a character code in, a number out), the
-// shape bytes flow through naturally. The whitespace law is the FOUR
-// layout characters — space, \t, \n, \r — the set RFC 8259 and the
-// language's own lexer skip between tokens; it is deliberately NOT the
-// trim family's six-character rule above (\v and \f are ordinary bytes
-// to those grammars).
-//
-// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
-// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
-// socket, a file chunk, a serial line), shaped like random.rho's state
-// threading — the feed is an ordinary value, every push takes it in and
-// returns the advanced feed alongside its result. The push law: bytes are
-// consumed in order; every COMPLETE code point is appended to the push's
-// `cps` output; the first byte sequence that violates RFC 3629 stops the
-// push with `err = Option::Some(...)` (mirroring `Result::Err`, an errored
-// push carries NO code points — the error is the whole story), positioned at the
-// FIRST byte of the offending sequence. The offending byte itself counts as
-// consumed (the feed's offset moves past it and the interrupted sequence is
-// abandoned), so a caller that wants to resynchronize keeps feeding from the
-// next byte; bytes of the SAME push after the violation are not fed.
-// Reaching the end of the stream with bytes still pending is the one error
-// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
-// first byte); finish on a clean feed succeeds and never changes state.
-// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
-// sequence and decodes to U+FEFF wherever it appears — first or middle —
-// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
-// decoder cannot know whether a leading BOM is a mark or content, and this
-// module refuses to guess (the one offset-dependent rule a strip-at-start
-// law would add is not worth it; callers that want the mark gone can drop a
-// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
-// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
-// "bare continuation" (80..BF where a sequence could start), "overlong
-// encoding" (an E0/F0 second byte under its special bound), "surrogate
-// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
-// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
-// byte that cannot continue it, or pending bytes at end of stream). `pos`
-// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
-// offending sequence's first byte.
-//
-// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
-// program already has — `as char` is defined only from `byte` (Latin-1),
-// so no pure-rho code can synthesize a character above U+00FF, and a
-// decoder cannot hand back multibyte text as a `string`. The push therefore
-// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
-// whose text stays Latin-1 builds the string with `"${cp as byte as
-// char}"` — the exact law `toUpper` and friends use in reverse.
-//
-// Deterministic behavior (stated once, holds for every function):
-// - No function ever traps. Empty inputs, empty separators and out-of-range
-//   indices each have a documented result below.
-// - Every function returns a NEW string; strings are immutable in rho.
 // version: 1.5.0
+/// text — string helpers, written in rho on top of the language's built-in
+/// string access (`len`, `chars`, `charAt`, `charsCount`).
+///
+/// Units of measurement: every index this module takes or returns is a
+/// CHARACTER index (the positions `chars()` yields), not a byte offset —
+/// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
+/// passes through every function untouched, because the work happens on
+/// Unicode scalar values: a well-formed string comes back well-formed, and a
+/// byte that was already ill-formed UTF-8 reaches this code as the language's
+/// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
+///
+/// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
+/// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
+/// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
+/// never trimmed.
+///
+/// Case rule (toUpper / toLower): ASCII takes the fast path, and the
+/// LATIN-1 Supplement's accented letters take the one-delta path —
+/// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
+/// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
+/// gain 32 going back; both moves stay inside the byte range, so the
+/// byte-cast can name them and the mapping costs no table. Every other
+/// character passes through untouched: the rest of Unicode's simple case
+/// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
+/// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
+/// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
+/// sigma) are out of scope everywhere.
+///
+/// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
+/// point by code point, shorter-prefix first. For well-formed UTF-8 that is
+/// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
+/// preserves code-point order in the byte sequence, so `compare` is the
+/// byte order of the encoded text. (It is NOT always JavaScript's `<`,
+/// which compares UTF-16 code units: an astral character such as U+1F600
+/// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
+/// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
+/// byte, see above), so the comparison is over the decoded scalars.
+///
+/// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
+/// characters come back in last-to-first order and the result is again
+/// well-formed text (a byte-level reversal would shred every multibyte
+/// character). Grapheme clusters are out of scope: a combining sequence
+/// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
+/// attached to the following character, same as code-point reversal
+/// everywhere else (JS `[...s].reverse().join("")`).
+///
+/// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
+/// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
+/// continuation masks (80..BF everywhere), and the special second-byte
+/// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
+/// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
+/// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
+/// end of the buffer are rejected. The empty buffer is valid.
+///
+/// Encoding rule (utf8Push): the encoder half of the same grammar — one
+/// code point onto a `Bytes`, 1..4 bytes by the width table above, the
+/// width returned so a caller walking byte offsets per character counts
+/// as it appends. The bytes are exactly the ones `.chars()` carries for
+/// the same code point. `utf8Width` is the same table as a pure query:
+/// the width utf8Push answers is utf8Width's answer for the same code
+/// point, and the drivers pin the two side by side so they cannot drift.
+///
+/// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
+/// isAsciiWhitespace): the character tests the token grammars share
+/// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
+/// takes a `char` — the character shape is the point, and a caller
+/// holding a string's characters hands them over cast-free (`cs[i]`).
+/// The one i32 spelling the module keeps is a caller's own: a BYTE-level
+/// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
+/// -1) converts at the interpretation point with `c as byte as char` —
+/// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
+/// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
+/// so every documented answer survives the conversion. `std/hex::digitVal`
+/// is the deliberately-kept i32 spelling: it is not a predicate but a
+/// DECIMAL-VALUE table lookup (a character code in, a number out), the
+/// shape bytes flow through naturally. The whitespace law is the FOUR
+/// layout characters — space, \t, \n, \r — the set RFC 8259 and the
+/// language's own lexer skip between tokens; it is deliberately NOT the
+/// trim family's six-character rule above (\v and \f are ordinary bytes
+/// to those grammars).
+///
+/// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
+/// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
+/// socket, a file chunk, a serial line), shaped like random.rho's state
+/// threading — the feed is an ordinary value, every push takes it in and
+/// returns the advanced feed alongside its result. The push law: bytes are
+/// consumed in order; every COMPLETE code point is appended to the push's
+/// `cps` output; the first byte sequence that violates RFC 3629 stops the
+/// push with `err = Option::Some(...)` (mirroring `Result::Err`, an errored
+/// push carries NO code points — the error is the whole story), positioned at the
+/// FIRST byte of the offending sequence. The offending byte itself counts as
+/// consumed (the feed's offset moves past it and the interrupted sequence is
+/// abandoned), so a caller that wants to resynchronize keeps feeding from the
+/// next byte; bytes of the SAME push after the violation are not fed.
+/// Reaching the end of the stream with bytes still pending is the one error
+/// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
+/// first byte); finish on a clean feed succeeds and never changes state.
+/// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
+/// sequence and decodes to U+FEFF wherever it appears — first or middle —
+/// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
+/// decoder cannot know whether a leading BOM is a mark or content, and this
+/// module refuses to guess (the one offset-dependent rule a strip-at-start
+/// law would add is not worth it; callers that want the mark gone can drop a
+/// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
+/// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
+/// "bare continuation" (80..BF where a sequence could start), "overlong
+/// encoding" (an E0/F0 second byte under its special bound), "surrogate
+/// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
+/// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
+/// byte that cannot continue it, or pending bytes at end of stream). `pos`
+/// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
+/// offending sequence's first byte.
+///
+/// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
+/// program already has — `as char` is defined only from `byte` (Latin-1),
+/// so no pure-rho code can synthesize a character above U+00FF, and a
+/// decoder cannot hand back multibyte text as a `string`. The push therefore
+/// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
+/// whose text stays Latin-1 builds the string with `"${cp as byte as
+/// char}"` — the exact law `toUpper` and friends use in reverse.
+///
+/// Deterministic behavior (stated once, holds for every function):
+/// - No function ever traps. Empty inputs, empty separators and out-of-range
+///   indices each have a documented result below.
+/// - Every function returns a NEW string; strings are immutable in rho.
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -203,6 +203,24 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 /// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
 /// as a NEW string. Both bounds are clamped into 0..charsCount(s); a start
 /// at or past the end yields the empty string.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: éllo
+/// // expect-print: é
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // Indices are CHARACTER indices, not byte offsets: "héllo" holds
+///   // five characters (six bytes), so 'é' sits at index 1 and a slice
+///   // never splits a code point.
+///   let s = "héllo";
+///   println(text::substring(s, 1, s.charsCount()));
+///   println(text::substring(s, 1, 2));
+///   0
+/// }
+/// ```
 pub fn substring(s: string, start: i32, end: i32) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -238,6 +256,26 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 /// Split `s` on every occurrence of `sep`, empty pieces included:
 /// "a,,b" gives ["a", "", "b"]. An EMPTY separator yields [s] — this
 /// module refuses to guess a per-character split. Never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: alpha|beta
+/// // expect-print: x-y-z
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // split keeps empty pieces; trim removes the six ASCII whitespace
+///   // characters at both ends (spaces here are data, not separators);
+///   // join is the inverse with its own separator.
+///   let parts = text::split(" alpha , beta ", ",");
+///   println(parts.len());
+///   println(text::trim(parts[0]) + "|" + text::trim(parts[1]));
+///   println(text::join(["x", "y", "z"], "-"));
+///   0
+/// }
+/// ```
 pub fn split(s: string, sep: string) -> Array[string] {
   let out: Array[string] = Array.new();
   let cs = s.chars();
@@ -539,6 +577,23 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
 /// Greek, Cyrillic) is returned untouched; the module header's case rule
 /// carries the law, and std/case answers the rest of Unicode's simple
 /// mappings for callers that opt in.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: HÉLLO
+/// // expect-print: ω ж
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // The one-delta path: Latin-1 accented letters upper-case here
+///   // (à..þ, the division sign excepted). Greek and Cyrillic are
+///   // beyond the byte range and pass through — std/case answers them.
+///   println(text::toUpper("héllo"));
+///   println(text::toUpper("ω ж"));
+///   0
+/// }
+/// ```
 pub fn toUpper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";

@@ -1,78 +1,78 @@
-// test — a recording test suite for rho programs, written in rho.
-//
-// THE SHAPE. A `Suite` accumulates checks. The suite is an ordinary value
-// threaded through every call (random.rho's state-passing style): take the
-// suite in, get the advanced suite back, assign to advance it.
-//
-//   let s = test::suiteNew();
-//   let s = test::eqI32(s, "add small", 4, add(2, 2));
-//   let s = test::approxF64(s, "norm", 1.0, x, 4, 1e-12);
-//   if test::failed(s) {
-//     println(test::report(s));
-//   }
-//   return test::exitCode(s);   // main's result is the process exit status
-//
-// Every check records its failures into the suite and answers the advanced
-// value; a check NEVER traps and NEVER stops the run, so one program run can
-// count every failure instead of just the first. The failures array is shared
-// between the suite values a program threads through its checks (the
-// documented collection-aliasing law: one storage, every view sees it), and
-// each check rebuilds the struct's `checks` counter exactly the way
-// utf8FeedPush rebuilds the feed.
-//
-// THE RELATIONSHIP TO THE LANGUAGE'S ASSERT. The language builtin
-// `assert(cond, msg)` is the opposite tool: it stops the program at the first
-// false condition with a located trap (and its message must be a string
-// literal). The language's assert is the right shape for invariants inside a
-// running program; THIS unit is the shape for test runs that must continue
-// past a failure, report every one of them, and end with a meaningful exit
-// status. The two compose: use assert for "this cannot happen here", use a
-// Suite for "check these forty cases and tell me all that broke".
-//
-// LOCATIONS. rho 0.1 has no source-location reflection (no __LINE__), so the
-// `label` parameter is where the location comes from: the caller spells the
-// site into the label ("parse_f64 hard ties", "row 17"), and the label opens
-// every failure line the check may record.
-//
-// THE F64 LAWS.
-// - `eqF64` is IEEE equality plus the NaN clause: the two doubles are equal
-//   when `==` holds (so +0.0 and -0.0 are equal, as IEEE says) OR when both
-//   are NaN (any payloads — the two NaN spellings a computation can produce
-//   must not fail an equality check). Infinity equals itself, not the other
-//   infinity.
-// - `ulpDiff64` is the sign-magnitude ulp distance, the standard testing
-//   metric: read each double's IEEE bits (the language's `toBits()`, one
-//   instruction — nothing here reimplements bit plumbing), strip the sign,
-//   and the distance is |magA - magB| for equal signs and magA + magB
-//   across the sign boundary (+0/-0 are 0 apart, -min-subnormal/+min-
-//   subnormal are 2 apart). NaN in, `None` out: NaN has no distance to
-//   anything. A cross-sign distance at or past 2^63 - 1 (only pairs near
-//   -max/+max) saturates to the i64 maximum — every sane threshold behaves
-//   identically there, and the wrapping i64 sum is never returned.
-// - `approxF64(a, b, maxUlps, absTol)` passes when either operand is NaN
-//   (never), when `a == b`, when |a - b| <= absTol (the near-zero escape a
-//   pure ulp law cannot give, since every subnormal is a handful of ulps
-//   from zero; a NaN absTol just disables the escape), or when the ulp
-//   distance is within maxUlps. Opposite infinities are never close.
-//
-// MESSAGE LAW (pinned character-for-character by the suite's driver): every
-// failure is one line, `label` first, then what was wanted and what arrived.
-//   isTrue/eqBool:  "label: want true, got false"
-//   eqI32/eqI64:    "label: want 3, got 4"
-//   eqF64:          "label: want 2.5, got 2.75"
-//   eqStr:          "label: want \"ab\", got \"cd\""   (the strings quoted)
-//   eqBytes:        "label: want 2 bytes, got 3 bytes" (lengths, not bytes)
-//   approxF64:      "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
-//                   count always appears when both values are non-NaN (it is
-//                   computable then), never otherwise.
-// Values print in rho's ordinary shortest forms ("nan", "inf", "-0" and all),
-// so every message is a deterministic function of its arguments.
-//
-// Deterministic behavior: every function is a pure function of its arguments
-// (the checks' purity excludes the documented append to the suite's shared
-// failures array); no function traps; the same checks always produce the same
-// report, verdict and exit code.
 // version: 1.0.0
+/// test — a recording test suite for rho programs, written in rho.
+///
+/// THE SHAPE. A `Suite` accumulates checks. The suite is an ordinary value
+/// threaded through every call (random.rho's state-passing style): take the
+/// suite in, get the advanced suite back, assign to advance it.
+///
+///   let s = test::suiteNew();
+///   let s = test::eqI32(s, "add small", 4, add(2, 2));
+///   let s = test::approxF64(s, "norm", 1.0, x, 4, 1e-12);
+///   if test::failed(s) {
+///     println(test::report(s));
+///   }
+///   return test::exitCode(s);   // main's result is the process exit status
+///
+/// Every check records its failures into the suite and answers the advanced
+/// value; a check NEVER traps and NEVER stops the run, so one program run can
+/// count every failure instead of just the first. The failures array is shared
+/// between the suite values a program threads through its checks (the
+/// documented collection-aliasing law: one storage, every view sees it), and
+/// each check rebuilds the struct's `checks` counter exactly the way
+/// utf8FeedPush rebuilds the feed.
+///
+/// THE RELATIONSHIP TO THE LANGUAGE'S ASSERT. The language builtin
+/// `assert(cond, msg)` is the opposite tool: it stops the program at the first
+/// false condition with a located trap (and its message must be a string
+/// literal). The language's assert is the right shape for invariants inside a
+/// running program; THIS unit is the shape for test runs that must continue
+/// past a failure, report every one of them, and end with a meaningful exit
+/// status. The two compose: use assert for "this cannot happen here", use a
+/// Suite for "check these forty cases and tell me all that broke".
+///
+/// LOCATIONS. rho 0.1 has no source-location reflection (no __LINE__), so the
+/// `label` parameter is where the location comes from: the caller spells the
+/// site into the label ("parse_f64 hard ties", "row 17"), and the label opens
+/// every failure line the check may record.
+///
+/// THE F64 LAWS.
+/// - `eqF64` is IEEE equality plus the NaN clause: the two doubles are equal
+///   when `==` holds (so +0.0 and -0.0 are equal, as IEEE says) OR when both
+///   are NaN (any payloads — the two NaN spellings a computation can produce
+///   must not fail an equality check). Infinity equals itself, not the other
+///   infinity.
+/// - `ulpDiff64` is the sign-magnitude ulp distance, the standard testing
+///   metric: read each double's IEEE bits (the language's `toBits()`, one
+///   instruction — nothing here reimplements bit plumbing), strip the sign,
+///   and the distance is |magA - magB| for equal signs and magA + magB
+///   across the sign boundary (+0/-0 are 0 apart, -min-subnormal/+min-
+///   subnormal are 2 apart). NaN in, `None` out: NaN has no distance to
+///   anything. A cross-sign distance at or past 2^63 - 1 (only pairs near
+///   -max/+max) saturates to the i64 maximum — every sane threshold behaves
+///   identically there, and the wrapping i64 sum is never returned.
+/// - `approxF64(a, b, maxUlps, absTol)` passes when either operand is NaN
+///   (never), when `a == b`, when |a - b| <= absTol (the near-zero escape a
+///   pure ulp law cannot give, since every subnormal is a handful of ulps
+///   from zero; a NaN absTol just disables the escape), or when the ulp
+///   distance is within maxUlps. Opposite infinities are never close.
+///
+/// MESSAGE LAW (pinned character-for-character by the suite's driver): every
+/// failure is one line, `label` first, then what was wanted and what arrived.
+///   isTrue/eqBool:  "label: want true, got false"
+///   eqI32/eqI64:    "label: want 3, got 4"
+///   eqF64:          "label: want 2.5, got 2.75"
+///   eqStr:          "label: want \"ab\", got \"cd\""   (the strings quoted)
+///   eqBytes:        "label: want 2 bytes, got 3 bytes" (lengths, not bytes)
+///   approxF64:      "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp
+///                   count always appears when both values are non-NaN (it is
+///                   computable then), never otherwise.
+/// Values print in rho's ordinary shortest forms ("nan", "inf", "-0" and all),
+/// so every message is a deterministic function of its arguments.
+///
+/// Deterministic behavior: every function is a pure function of its arguments
+/// (the checks' purity excludes the documented append to the suite's shared
+/// failures array); no function traps; the same checks always produce the same
+/// report, verdict and exit code.
 
 /// The accumulating suite: one line per failure so far and the number of
 /// checks run. Build one with suiteNew; advance it only through the checks.
@@ -154,6 +154,30 @@ pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
 }
 
 /// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: add: want 3, got 4
+/// // expect-print: 2
+/// // expect-print: true
+/// // expect-print: 1
+/// import "std/test";
+///
+/// fn main() -> i32 {
+///   // A check records and CONTINUES — one program run counts every
+///   // failure, not just the first — and main returns the suite's exit
+///   // status as its own.
+///   let s = test::suiteNew();
+///   let s = test::eqI32(s, "add", 3, 4);
+///   let s = test::eqI32(s, "add ok", 2, 2);
+///   println(test::report(s));
+///   println(test::checked(s));
+///   println(test::failed(s));
+///   println(test::exitCode(s));
+///   0
+/// }
+/// ```
 pub fn eqI32(s: Suite, label: string, want: i32, got: i32) -> Suite {
   decide(s, want == got, "${label}: want ${want}, got ${got}")
 }
@@ -274,6 +298,25 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
 /// "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp count appears
 /// exactly when both values are non-NaN (the only case it is computable);
 /// the NaN case records eqF64's plain message instead.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: true
+/// // expect-print: false
+/// // expect-print: near: want 1, got 1.0000000000000002 (off by 1 ulp)
+/// import "std/test";
+///
+/// fn main() -> i32 {
+///   // The ulp budget passes one neighbor double and refuses a tighter
+///   // one; the recorded failure line carries the ulp count.
+///   println(test::approxF64(1.0, 1.0000000000000002, 4, 0.0));
+///   println(test::approxF64(1.0, 1.0000000000000002, 0, 0.0));
+///   let s = test::approx(test::suiteNew(), "near", 1.0, 1.0000000000000002, 0, 0.0);
+///   println(test::report(s));
+///   0
+/// }
+/// ```
 pub fn approx(s: Suite, label: string, want: f64, got: f64, maxUlps: i64, absTol: f64) -> Suite {
   let ok = approxF64(want, got, maxUlps, absTol);
   if ok {

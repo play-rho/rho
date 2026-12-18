@@ -1,58 +1,58 @@
-// bits — bit-level readers and writers over `Bytes`, written in rho.
-//
-// Two bit orders, both over the same bytes:
-// - MSB-first: within a byte, bit 7 (the 0x80 bit) is read and written
-//   first — the order of RFC 4108-style codecs and of Huffman tables.
-// - LSB-first: within a byte, bit 0 (the 0x01 bit) comes first — the order
-//   of DEFLATE, PNG and most file formats that pack flags.
-// The order never changes byte boundaries: both orders pack bits into bytes
-// in ascending byte index, so a buffer written MSB-first reads back
-// identically LSB-first only if every field width adds up to whole bytes.
-//
-// READER. The cursor is an explicit `bitPos: i32` (the bit index from the
-// start of the buffer; bit 0 is the first bit of byte 0), the same
-// caller-carries law as std/bytesio. Every read returns the value AND the
-// position after it (`Result[(i64, i32), BioErr]` tuples; the i32-narrow
-// readers are `Result[(i32, i32), BioErr]`), errors reuse bytesio's
-// `BioErr { msg, pos }` with `pos` = the bitPos the failed read was asked
-// at. No function traps: a read that would touch a bit at or past
-// `8 * len(buf)` — or a negative width, or a negative cursor — fails with
-// "exhausted". Because the cursor arithmetic runs in i32, the validated
-// domain is buffers under 2^28 bytes (8 * len must fit i32).
-//
-// WRITER. `Bytes` can only append, so a writer is a small value struct
-// `BitW` holding the output buffer plus a pending-bit register; every
-// `put` takes the writer BY VALUE and returns the new one, and the output
-// `Bytes` is shared under the hood (each put appends whole bytes to it as
-// the register fills). `flushBits` zero-pads the final partial byte —
-// MSB-first pads the LOW bits of the last byte, LSB-first pads the HIGH
-// bits — and hands back the buffer. Widths up to 64 bits per put; widths
-// above 8 spill whole bytes out of a 56-bit register, chunk by chunk, so
-// a put of any width produces exactly the same byte sequence as one-bit-
-// at-a-time writing (the round-trip tests pin this).
-//
-// Value laws, both orders: readBits(n) of what putBits(n) wrote returns
-// the same value; the value written is `v` masked to its low `n` bits
-// (n = 0 writes nothing and reads 0). Reads of n = 32 return the full
-// 32-bit pattern as a two's-complement i32; readBits64 handles 33..64.
-//
-// UNSIGNED VIEWS. The compiler's integer surface grew the unsigned bit
-// views (methods on i32/i64: `udiv`/`urem`, `shr_u`, and the bit intrinsics
-// rotl/rotr/clz/ctz/popcount/byteswap), but signed `<`/`<=`/`>`/`>=` stay
-// the ONLY comparison operators — a value read as a bit pattern (a CRC, a
-// hash, a length word) orders differently signed than unsigned, and the
-// unsigned comparisons are not builtins yet (registered in todo.md). This
-// module ships the exact branchless emulation as the blessed spelling
-// (`cmpU32`/`cmpU64`, the XOR-bias trick) until the intrinsics land, plus
-// the unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a
-// bit pattern as its 2^32/2^64 complement value — the pair std/hash's
-// preamble describes as missing when every emulation was inlined by hand.
-//
-// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
-// must not contain direct calls to module-level functions — the import
-// flattener does not rewrite tuple elements — so such values are bound to
-// locals first.
 // version: 1.1.0
+/// bits — bit-level readers and writers over `Bytes`, written in rho.
+///
+/// Two bit orders, both over the same bytes:
+/// - MSB-first: within a byte, bit 7 (the 0x80 bit) is read and written
+///   first — the order of RFC 4108-style codecs and of Huffman tables.
+/// - LSB-first: within a byte, bit 0 (the 0x01 bit) comes first — the order
+///   of DEFLATE, PNG and most file formats that pack flags.
+/// The order never changes byte boundaries: both orders pack bits into bytes
+/// in ascending byte index, so a buffer written MSB-first reads back
+/// identically LSB-first only if every field width adds up to whole bytes.
+///
+/// READER. The cursor is an explicit `bitPos: i32` (the bit index from the
+/// start of the buffer; bit 0 is the first bit of byte 0), the same
+/// caller-carries law as std/bytesio. Every read returns the value AND the
+/// position after it (`Result[(i64, i32), BioErr]` tuples; the i32-narrow
+/// readers are `Result[(i32, i32), BioErr]`), errors reuse bytesio's
+/// `BioErr { msg, pos }` with `pos` = the bitPos the failed read was asked
+/// at. No function traps: a read that would touch a bit at or past
+/// `8 * len(buf)` — or a negative width, or a negative cursor — fails with
+/// "exhausted". Because the cursor arithmetic runs in i32, the validated
+/// domain is buffers under 2^28 bytes (8 * len must fit i32).
+///
+/// WRITER. `Bytes` can only append, so a writer is a small value struct
+/// `BitW` holding the output buffer plus a pending-bit register; every
+/// `put` takes the writer BY VALUE and returns the new one, and the output
+/// `Bytes` is shared under the hood (each put appends whole bytes to it as
+/// the register fills). `flushBits` zero-pads the final partial byte —
+/// MSB-first pads the LOW bits of the last byte, LSB-first pads the HIGH
+/// bits — and hands back the buffer. Widths up to 64 bits per put; widths
+/// above 8 spill whole bytes out of a 56-bit register, chunk by chunk, so
+/// a put of any width produces exactly the same byte sequence as one-bit-
+/// at-a-time writing (the round-trip tests pin this).
+///
+/// Value laws, both orders: readBits(n) of what putBits(n) wrote returns
+/// the same value; the value written is `v` masked to its low `n` bits
+/// (n = 0 writes nothing and reads 0). Reads of n = 32 return the full
+/// 32-bit pattern as a two's-complement i32; readBits64 handles 33..64.
+///
+/// UNSIGNED VIEWS. The compiler's integer surface grew the unsigned bit
+/// views (methods on i32/i64: `udiv`/`urem`, `shr_u`, and the bit intrinsics
+/// rotl/rotr/clz/ctz/popcount/byteswap), but signed `<`/`<=`/`>`/`>=` stay
+/// the ONLY comparison operators — a value read as a bit pattern (a CRC, a
+/// hash, a length word) orders differently signed than unsigned, and the
+/// unsigned comparisons are not builtins yet (registered in todo.md). This
+/// module ships the exact branchless emulation as the blessed spelling
+/// (`cmpU32`/`cmpU64`, the XOR-bias trick) until the intrinsics land, plus
+/// the unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a
+/// bit pattern as its 2^32/2^64 complement value — the pair std/hash's
+/// preamble describes as missing when every emulation was inlined by hand.
+///
+/// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
+/// must not contain direct calls to module-level functions — the import
+/// flattener does not rewrite tuple elements — so such values are bound to
+/// locals first.
 
 import "bytesio.rho";
 
@@ -99,6 +99,26 @@ pub fn spillBits(w: BitW) -> i32 {
 /// The output so far, with the pending partial byte emitted and zero-padded
 /// on the pad side (MSB- or LSB-first). The LAST step: flushing mid-stream
 /// would misalign every later put, so the writer is dropped afterwards.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 8
+/// // expect-print: 251
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // LSB-first packs bit 0 first — the DEFLATE order: 3 in three bits,
+///   // then 31 in five, fills exactly one byte (3 | 31 << 3 = 251).
+///   // bitTell counts pending bits too; flushBits pads the rest out to
+///   // the byte edge.
+///   let w = bits::putBitsLSB(bits::putBitsLSB(bits::writerLSB(), 3, 3), 31, 5);
+///   println(bits::bitTell(w));
+///   let b = bits::flushBits(w);
+///   println(b[0]);
+///   0
+/// }
+/// ```
 pub fn flushBits(w: BitW) -> Bytes {
   if w.n > 0 {
     let mut byte = w.acc & 0xFFi64;
@@ -259,6 +279,33 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 /// of the window, so the returned i32 holds the bits as a big-endian field
 /// value (two's complement when n = 32). Advances the cursor to
 /// bitPos + n on success; fails without touching it otherwise.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 5 at 3
+/// // expect-print: 20 at 8
+/// // expect-print: exhausted at 5
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // 0xB4 is 1011 0100: the first three bits read 5 and leave the
+///   // cursor on bit 3, the next five read the remaining 10100 = 20. A
+///   // read past the end fails with "exhausted" at the asked position.
+///   let b = Bytes.new();
+///   b.push(0xB4);
+///   if let Result::Ok((v, next)) = bits::readBitsMSB(b, 0, 3) {
+///     println("${v} at ${next}");
+///     if let Result::Ok((v2, next2)) = bits::readBitsMSB(b, next, 5) {
+///       println("${v2} at ${next2}");
+///     }
+///   }
+///   if let Result::Err(e) = bits::readBitsMSB(b, 5, 4) {
+///     println("${e.msg} at ${e.pos}");
+///   }
+///   0
+/// }
+/// ```
 pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
   if n < 0 || n > 32 {
     return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
@@ -361,6 +408,24 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
 /// answer. `cmpU32(0-1, 0)` is 1 (4294967295 > 0) where the bare `<` says
 /// -1 < 0; sort keys, CRCs and hash words order through this, not through
 /// the signed operators.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1
+/// // expect-print: 4294967295
+/// // expect-print: 18446744073709551615
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // The same bits, ordered and printed as the unsigned values they
+///   // hold: the signed `<` cannot see 2^32 - 1 in -1.
+///   println(bits::cmpU32(0 - 1, 0));
+///   println(bits::u32Decimal(0 - 1));
+///   println(bits::u64Decimal(0 - 1i64));
+///   0
+/// }
+/// ```
 pub fn cmpU32(a: i32, b: i32) -> i32 {
   let sa = a ^ 0x80000000i32;
   let sb = b ^ 0x80000000i32;

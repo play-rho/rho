@@ -1,55 +1,55 @@
-// omap — an ordered map: a key-to-value table kept in key order, written in
-// rho on top of std/sort's binary searches.
-//
-// ORDER. The ordering is the caller's predicate closure `less(a, b)` (true
-// exactly when `a` orders strictly before `b`), std/sort's and std/pqueue's
-// convention; it is stored in the map value at construction, so every later
-// operation uses the same ordering. `less` must be a STRICT WEAK ORDERING
-// (irreflexive, transitive, with a transitive equivalence): anything else
-// makes the guarantees below meaningless — the binary searches may land
-// anywhere among keys that compare equivalent under a broken `less`, the
-// iteration order may not be sorted — but nothing ever traps.
-//
-// SHAPE. Two parallel arrays, `ks` (the keys, always sorted by `less`) and
-// `vs` (the values, same slot). Lookup is std/sort's `lowerBound`, O(log n)
-// comparisons; a key is PRESENT exactly when the lower-bound slot is inside
-// the array and its key is equivalent to the search key (neither `less`
-// direction holds — the only equality a closure ordering can express).
-// `lowerBound` and `upperBound` coincide for a map (keys are unique), so
-// both give the key's slot when present and the insertion slot when absent.
-//
-// VALUE LAWS. rho struct fields are immutable, so a state-changing
-// operation returns the updated map value, deque/pqueue style. The storage
-// law has two halves, both the established std convention:
-// - an insert of a key ALREADY present replaces its value IN PLACE in the
-//   shared array — one storage, two views — so a map value copied before
-//   the call sees the replacement too, exactly like a copied deque;
-// - an insert of a NEW key and a remove copy the arrays around the slot
-//   (there is no splice for a flat array), so the old map value keeps its
-//   old content — the honest snapshot cost of a sorted flat array.
-// Either way the returned map is the value to keep using:
-//     let m = omap::omapInsert(m, k, v);
-// Duplicate-key insert REPLACES the value and keeps the entry's POSITION
-// (and its stored key — equivalent keys are indistinguishable by `less`).
-// Removing an ABSENT key returns the map unchanged. No function ever traps.
-//
-// COMPLEXITY. get and the bounds are O(log n) comparisons; insert and
-// remove are O(n) element copies on the fresh-key path; keys, values,
-// pairs and the snapshots are O(n) with NEW arrays returned (the map's
-// storage is never aliased into a snapshot). An ordered map over binary
-// search is the honest choice for n up to a few thousand; beyond that the
-// per-insert copy dominates.
-//
-// THE WITNESS. `omapNew` takes a `sample` value: rho 0.1 rejects a type
-// parameter that appears in no parameter type (there are no type arguments
-// at call sites), and `V` appears only in the map's value type, so the
-// value type rides in on a value — `omapNew("", less)` is an
-// `Omap[i32, string]`, exactly `deque::new`'s law.
-//
-// Deterministic behavior: every operation is exact and deterministic;
-// iteration order is always key order (sorted by `less`); empty in, empty
-// out (len 0, `None` from get/min/max, 0 from the bounds, empty snapshots).
 // version: 1.0.0
+/// omap — an ordered map: a key-to-value table kept in key order, written in
+/// rho on top of std/sort's binary searches.
+///
+/// ORDER. The ordering is the caller's predicate closure `less(a, b)` (true
+/// exactly when `a` orders strictly before `b`), std/sort's and std/pqueue's
+/// convention; it is stored in the map value at construction, so every later
+/// operation uses the same ordering. `less` must be a STRICT WEAK ORDERING
+/// (irreflexive, transitive, with a transitive equivalence): anything else
+/// makes the guarantees below meaningless — the binary searches may land
+/// anywhere among keys that compare equivalent under a broken `less`, the
+/// iteration order may not be sorted — but nothing ever traps.
+///
+/// SHAPE. Two parallel arrays, `ks` (the keys, always sorted by `less`) and
+/// `vs` (the values, same slot). Lookup is std/sort's `lowerBound`, O(log n)
+/// comparisons; a key is PRESENT exactly when the lower-bound slot is inside
+/// the array and its key is equivalent to the search key (neither `less`
+/// direction holds — the only equality a closure ordering can express).
+/// `lowerBound` and `upperBound` coincide for a map (keys are unique), so
+/// both give the key's slot when present and the insertion slot when absent.
+///
+/// VALUE LAWS. rho struct fields are immutable, so a state-changing
+/// operation returns the updated map value, deque/pqueue style. The storage
+/// law has two halves, both the established std convention:
+/// - an insert of a key ALREADY present replaces its value IN PLACE in the
+///   shared array — one storage, two views — so a map value copied before
+///   the call sees the replacement too, exactly like a copied deque;
+/// - an insert of a NEW key and a remove copy the arrays around the slot
+///   (there is no splice for a flat array), so the old map value keeps its
+///   old content — the honest snapshot cost of a sorted flat array.
+/// Either way the returned map is the value to keep using:
+///     let m = omap::omapInsert(m, k, v);
+/// Duplicate-key insert REPLACES the value and keeps the entry's POSITION
+/// (and its stored key — equivalent keys are indistinguishable by `less`).
+/// Removing an ABSENT key returns the map unchanged. No function ever traps.
+///
+/// COMPLEXITY. get and the bounds are O(log n) comparisons; insert and
+/// remove are O(n) element copies on the fresh-key path; keys, values,
+/// pairs and the snapshots are O(n) with NEW arrays returned (the map's
+/// storage is never aliased into a snapshot). An ordered map over binary
+/// search is the honest choice for n up to a few thousand; beyond that the
+/// per-insert copy dominates.
+///
+/// THE WITNESS. `omapNew` takes a `sample` value: rho 0.1 rejects a type
+/// parameter that appears in no parameter type (there are no type arguments
+/// at call sites), and `V` appears only in the map's value type, so the
+/// value type rides in on a value — `omapNew("", less)` is an
+/// `Omap[i32, string]`, exactly `deque::new`'s law.
+///
+/// Deterministic behavior: every operation is exact and deterministic;
+/// iteration order is always key order (sorted by `less`); empty in, empty
+/// out (len 0, `None` from get/min/max, 0 from the bounds, empty snapshots).
 
 import "sort.rho";
 
@@ -90,6 +90,32 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
 /// its ordering gives it (O(log n) search, O(n) copy); an equivalent key
 /// replaces the value IN PLACE at its existing position (module header has
 /// the storage law). Returns the map to keep using.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 pear
+/// // expect-print: 5 apple
+/// // expect-print: min 2
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The snapshot pairs iterate in KEY order, whatever the insert
+///   // order was; min answers the first pair under the same ordering.
+///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 5, "apple"), 2, "pear");
+///   for (k, v) in omap::omapPairs(m) {
+///     println("${k} ${v}");
+///   }
+///   if let Option::Some((minK, _)) = omap::omapMin(m) {
+///     println("min ${minK}");
+///   }
+///   0
+/// }
+/// ```
 pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if omapHas(m, idx, k) {
@@ -129,6 +155,31 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 /// Remove `k`: the map without its entry, or the map unchanged when `k` is
 /// absent (documented no-op, never a trap). The remaining entries keep their
 /// relative order, so the result is still sorted.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1
+/// // expect-print: none
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // Removing an absent key is the documented no-op; removing a
+///   // present one keeps the rest in key order.
+///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 3, "c"), 7, "g");
+///   let gone = omap::omapRemove(omap::omapRemove(m, 3), 99);
+///   println(omap::omapLen(gone));
+///   match omap::omapGet(gone, 3) {
+///     Option::Some(_) => println("some"),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
 pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if !omapHas(m, idx, k) {

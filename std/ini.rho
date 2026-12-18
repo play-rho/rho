@@ -1,67 +1,67 @@
-// ini — an INI parser and writers (JSON document, normalized INI),
-// written in rho. The engine demo/initool pinned, promoted unchanged.
-//
-// GRAMMAR. Line-based. A record is one line; callers that read text
-// lines normalize CRLF, and the parser also accepts a `\r` before the
-// line end for callers that hand it raw bytes. Blank lines separate
-// nothing and are skipped. Comments are whole-line only: a line whose
-// first non-space byte is `;` or `#`. A `;` or `#` inside a key or value
-// is data, which is why values that START with `;`, `#` or `[` must be
-// quoted on output to survive the round trip.
-//
-// SECTIONS. `[name]` alone on its line; the name is trimmed and must be
-// non-empty; nothing may follow the `]`. Reopening a section merges into
-// it, keeping its first position.
-//
-// KEYS. Text up to the first `=`, trimmed, non-empty. A line with no `=`
-// is an error. Duplicate keys within a section: the LAST value wins and
-// the FIRST position is kept — the same canonical law std/json applies
-// to object members.
-//
-// VALUES, after trimming leading spaces: a `"..."` form where the
-// escapes \n, \t, \r, \" and \\ unescape and any OTHER backslash
-// sequence is literal data (so Windows-style paths in quotes survive), a
-// `'...'` form with no escape processing at all, or raw text to the end
-// of the line with trailing spaces trimmed (leading spaces were already
-// consumed). `key=` is the empty value. Nothing after a closing quote
-// but spaces is an error. Keys before any section header land under the
-// section name "" (always first, since they can only precede other
-// sections).
-//
-// ERRORS. Malformed input never traps: `parse` returns
-// `Result[IniPlan, IniErr]`, where `IniErr` carries the message and the
-// 1-based line and byte column of the offending byte. A caller that
-// prints only on `Ok` writes a complete document or nothing.
-//
-// THE PLAN. Byte ranges into the source, not copies: rho strings are
-// opaque (no constructor from bytes), so materializing a key or value is
-// an explicit `keyBytes` / `valueBytes` call. Keys are (start, end)
-// ranges; values are segs entry lists — (start, end) ranges of
-// contiguous source text, or the marker pair (-2, cp) meaning one
-// character with scalar value cp (the unescaping of \n, \t, \r, \", \\).
-// Items are parallel arrays; sections carry their items as index lists,
-// which is what lets a reopened section append and a duplicate key
-// update its value in place (the replaced value's old segments stay in
-// segs, unreferenced). Every range boundary is an ASCII byte (space,
-// tab, `=`, quote, line end), so byte ranges never cut a multi-byte
-// UTF-8 character.
-//
-// WRITERS. `writeJson` emits the document the initool tool prints:
-// section name to object of key to value, sections in first-seen order,
-// "" first, one line ending in a newline, with std/json's escaping law.
-// `writeIni` emits the normalized INI form: keys and section names raw
-// (they were trimmed at parse), one blank-free `key = value` per line,
-// sections in first-seen order. A value is written raw when provably
-// safe — printable, no `"`, `\`, `;`, `#`, `[`, no leading/trailing
-// space — and quoted otherwise, with `"` and `\` escaped and the five
-// escaped characters written as their escapes. The writer is a ROUND-
-// TRIP FIXED POINT: parse(writeIni(src, p)) yields the same document,
-// and writeIni of that parse is byte-identical.
-//
-// Deterministic behavior: every function is a pure function of its
-// input; the same bytes always yield the same Result or output; no
-// input traps, and every run is leak-free.
 // version: 1.1.0
+/// ini — an INI parser and writers (JSON document, normalized INI),
+/// written in rho. The engine demo/initool pinned, promoted unchanged.
+///
+/// GRAMMAR. Line-based. A record is one line; callers that read text
+/// lines normalize CRLF, and the parser also accepts a `\r` before the
+/// line end for callers that hand it raw bytes. Blank lines separate
+/// nothing and are skipped. Comments are whole-line only: a line whose
+/// first non-space byte is `;` or `#`. A `;` or `#` inside a key or value
+/// is data, which is why values that START with `;`, `#` or `[` must be
+/// quoted on output to survive the round trip.
+///
+/// SECTIONS. `[name]` alone on its line; the name is trimmed and must be
+/// non-empty; nothing may follow the `]`. Reopening a section merges into
+/// it, keeping its first position.
+///
+/// KEYS. Text up to the first `=`, trimmed, non-empty. A line with no `=`
+/// is an error. Duplicate keys within a section: the LAST value wins and
+/// the FIRST position is kept — the same canonical law std/json applies
+/// to object members.
+///
+/// VALUES, after trimming leading spaces: a `"..."` form where the
+/// escapes \n, \t, \r, \" and \\ unescape and any OTHER backslash
+/// sequence is literal data (so Windows-style paths in quotes survive), a
+/// `'...'` form with no escape processing at all, or raw text to the end
+/// of the line with trailing spaces trimmed (leading spaces were already
+/// consumed). `key=` is the empty value. Nothing after a closing quote
+/// but spaces is an error. Keys before any section header land under the
+/// section name "" (always first, since they can only precede other
+/// sections).
+///
+/// ERRORS. Malformed input never traps: `parse` returns
+/// `Result[IniPlan, IniErr]`, where `IniErr` carries the message and the
+/// 1-based line and byte column of the offending byte. A caller that
+/// prints only on `Ok` writes a complete document or nothing.
+///
+/// THE PLAN. Byte ranges into the source, not copies: rho strings are
+/// opaque (no constructor from bytes), so materializing a key or value is
+/// an explicit `keyBytes` / `valueBytes` call. Keys are (start, end)
+/// ranges; values are segs entry lists — (start, end) ranges of
+/// contiguous source text, or the marker pair (-2, cp) meaning one
+/// character with scalar value cp (the unescaping of \n, \t, \r, \", \\).
+/// Items are parallel arrays; sections carry their items as index lists,
+/// which is what lets a reopened section append and a duplicate key
+/// update its value in place (the replaced value's old segments stay in
+/// segs, unreferenced). Every range boundary is an ASCII byte (space,
+/// tab, `=`, quote, line end), so byte ranges never cut a multi-byte
+/// UTF-8 character.
+///
+/// WRITERS. `writeJson` emits the document the initool tool prints:
+/// section name to object of key to value, sections in first-seen order,
+/// "" first, one line ending in a newline, with std/json's escaping law.
+/// `writeIni` emits the normalized INI form: keys and section names raw
+/// (they were trimmed at parse), one blank-free `key = value` per line,
+/// sections in first-seen order. A value is written raw when provably
+/// safe — printable, no `"`, `\`, `;`, `#`, `[`, no leading/trailing
+/// space — and quoted otherwise, with `"` and `\` escaped and the five
+/// escaped characters written as their escapes. The writer is a ROUND-
+/// TRIP FIXED POINT: parse(writeIni(src, p)) yields the same document,
+/// and writeIni of that parse is byte-identical.
+///
+/// Deterministic behavior: every function is a pure function of its
+/// input; the same bytes always yield the same Result or output; no
+/// input traps, and every run is leak-free.
 
 import "bytesio.rho";
 import "hex.rho";
@@ -160,6 +160,38 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// items, whole-line `;`/`#` comments, keys before any header under the ""
 /// section. `Result::Err(IniErr)` carries the message and the 1-based line
 /// and byte column of the offending byte; nothing traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 sections
+/// // expect-print: C:\temp
+/// import "std/ini";
+///
+/// fn show(b: Bytes) -> string {
+///   if let Option::Some(s) = string::from_bytes(b) {
+///     s
+///   } else {
+///     "?"
+///   }
+/// }
+///
+/// fn main() -> i32 {
+///   // A quoted value unescapes \n, \t, \r, \" and \\ — any OTHER
+///   // backslash sequence is literal data, so a Windows path survives.
+///   // Comments and blank lines are skipped; a reopened section merges
+///   // into its first position.
+///   let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
+///   match ini::parse(doc) {
+///     Result::Ok(p) => {
+///       println("${p.secItems.len()} sections");
+///       println(show(ini::valueBytes(doc, p, 0, 0)));
+///     },
+///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   let mut plan = IniPlan {
     segs: Array.new(),
@@ -793,6 +825,34 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 /// and its items, sections in first-seen order, values raw when provably
 /// safe and quoted otherwise. A round-trip fixed point; an empty document
 /// writes zero bytes.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: [a]
+/// // expect-print: x = 1
+/// // expect-print: [b]
+/// // expect-print: y = 2
+/// import "std/ini";
+///
+/// fn main() -> i32 {
+///   // Comments and blank lines are structure, not content: the
+///   // normalized form keeps sections in first-seen order, one blank-free
+///   // `key = value` per line. Parsing its output yields the same
+///   // document, and writing that parse is byte-identical.
+///   let doc = "; comment\n[a]\nx = 1\n\n[b]\ny = 2\n".intoBytes();
+///   match ini::parse(doc) {
+///     Result::Ok(p) => {
+///       let out = ini::writeIni(doc, p);
+///       if let Option::Some(s) = string::from_bytes(out) {
+///         print(s);
+///       }
+///     },
+///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
   let out = Bytes.new();
   let sections = p.secNameStart.len();

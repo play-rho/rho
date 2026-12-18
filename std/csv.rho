@@ -1,57 +1,57 @@
-// csv — an RFC 4180-shaped CSV parser and writers, written in rho.
-//
-// GRAMMAR (the law demo/csvjson pinned, promoted unchanged). Records end
-// at LF; fields end at a comma; a field may be quoted with `"`, and a
-// quoted field may contain commas, newlines and `""` (an escaped quote).
-// Whitespace is data, everywhere. A UTF-8 BOM at the very start is
-// skipped (the byte offset positions of line 1 count from the document
-// start regardless). Callers that read text lines normalize CRLF before
-// parsing, and a lone `\r` is ordinary data.
-//
-// STRICTNESS. Strict where RFC 4180 is silent: a `"` inside an unquoted
-// field is an error, and any byte other than `,` or a record end after a
-// closing quote is an error.
-//
-// RECORDS. A trailing newline adds no record; a blank line between
-// records is a record with one empty field; a trailing comma ends a
-// record with an empty final field; empty input parses to zero records.
-// The first record of a document is conventionally the header, but the
-// parser does not care: every record must have the field count the first
-// record established, and a deviating record is an error naming its row.
-//
-// ERRORS. Malformed input never traps: `parse` returns
-// `Result[CsvPlan, CsvErr]`, where `CsvErr` carries the message and the
-// 1-based line and byte column of the offending byte (of the opening
-// quote, for a field that never closed). `parse` is complete-document-
-// or-nothing: a caller that prints the document only on `Ok` therefore
-// writes a complete document or nothing at all.
-//
-// THE PLAN. `CsvPlan` holds byte ranges into the source, not copies: rho
-// strings are opaque (no constructor from bytes), so materializing a
-// field is an explicit `fieldBytes` call, and printing walks the ranges.
-// `segs` is flat and read in pairs: (start, end) byte ranges of
-// contiguous source text, or the pair (-1, -1) marking one literal `"`
-// (the unescaping of `""` inside a quoted field). fieldOff[i] is where
-// field i's entry list starts in segs, fieldOff[i + 1] where it ends;
-// rowField[r] is the index of record r's first field, with one sentinel
-// past the last record, so record r spans [rowField[r], rowField[r + 1]).
-// Every range boundary is an ASCII byte (comma, quote, LF), so byte
-// ranges never cut a multi-byte UTF-8 character.
-//
-// WRITERS. `writeJson` emits the document the csvjson tool prints: the
-// first record as "header", the rest as rows of "rows", one line ending
-// in a newline — the same escaping law as std/json's serializer (`"`,
-// `\` and control characters escaped, everything else raw). `writeCsv`
-// emits RFC 4180 text: a field is quoted exactly when it contains a
-// quote, comma, LF or CR (leading and trailing spaces are data and do
-// not force quoting), quotes double inside quoted fields, records end
-// with LF. Both are deterministic functions of (src, plan), and both
-// round-trip: parsing their output yields the same document.
-//
-// Deterministic behavior: every function is a pure function of its
-// input; the same bytes always yield the same Result or output; no
-// input traps, and every run is leak-free.
 // version: 1.0.0
+/// csv — an RFC 4180-shaped CSV parser and writers, written in rho.
+///
+/// GRAMMAR (the law demo/csvjson pinned, promoted unchanged). Records end
+/// at LF; fields end at a comma; a field may be quoted with `"`, and a
+/// quoted field may contain commas, newlines and `""` (an escaped quote).
+/// Whitespace is data, everywhere. A UTF-8 BOM at the very start is
+/// skipped (the byte offset positions of line 1 count from the document
+/// start regardless). Callers that read text lines normalize CRLF before
+/// parsing, and a lone `\r` is ordinary data.
+///
+/// STRICTNESS. Strict where RFC 4180 is silent: a `"` inside an unquoted
+/// field is an error, and any byte other than `,` or a record end after a
+/// closing quote is an error.
+///
+/// RECORDS. A trailing newline adds no record; a blank line between
+/// records is a record with one empty field; a trailing comma ends a
+/// record with an empty final field; empty input parses to zero records.
+/// The first record of a document is conventionally the header, but the
+/// parser does not care: every record must have the field count the first
+/// record established, and a deviating record is an error naming its row.
+///
+/// ERRORS. Malformed input never traps: `parse` returns
+/// `Result[CsvPlan, CsvErr]`, where `CsvErr` carries the message and the
+/// 1-based line and byte column of the offending byte (of the opening
+/// quote, for a field that never closed). `parse` is complete-document-
+/// or-nothing: a caller that prints the document only on `Ok` therefore
+/// writes a complete document or nothing at all.
+///
+/// THE PLAN. `CsvPlan` holds byte ranges into the source, not copies: rho
+/// strings are opaque (no constructor from bytes), so materializing a
+/// field is an explicit `fieldBytes` call, and printing walks the ranges.
+/// `segs` is flat and read in pairs: (start, end) byte ranges of
+/// contiguous source text, or the pair (-1, -1) marking one literal `"`
+/// (the unescaping of `""` inside a quoted field). fieldOff[i] is where
+/// field i's entry list starts in segs, fieldOff[i + 1] where it ends;
+/// rowField[r] is the index of record r's first field, with one sentinel
+/// past the last record, so record r spans [rowField[r], rowField[r + 1]).
+/// Every range boundary is an ASCII byte (comma, quote, LF), so byte
+/// ranges never cut a multi-byte UTF-8 character.
+///
+/// WRITERS. `writeJson` emits the document the csvjson tool prints: the
+/// first record as "header", the rest as rows of "rows", one line ending
+/// in a newline — the same escaping law as std/json's serializer (`"`,
+/// `\\` and control characters escaped, everything else raw). `writeCsv`
+/// emits RFC 4180 text: a field is quoted exactly when it contains a
+/// quote, comma, LF or CR (leading and trailing spaces are data and do
+/// not force quoting), quotes double inside quoted fields, records end
+/// with LF. Both are deterministic functions of (src, plan), and both
+/// round-trip: parsing their output yields the same document.
+///
+/// Deterministic behavior: every function is a pure function of its
+/// input; the same bytes always yield the same Result or output; no
+/// input traps, and every run is leak-free.
 
 import "bytesio.rho";
 import "hex.rho";
@@ -100,6 +100,32 @@ fn closeUnquotedField(
 /// Parse the source into a `CsvPlan`: RFC 4180 records, quoted fields with
 /// doubled-quote escapes, `\r\n` or `\n` rows. `Result::Err(CsvErr)` carries
 /// the message and the 1-based line and byte column of the offending byte.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 records
+/// // expect-print: name=Ada lang=rho, "wasm"
+/// import "std/csv";
+///
+/// fn show(b: Bytes) -> string {
+///   if let Option::Some(s) = string::from_bytes(b) {
+///     s
+///   } else {
+///     "?"
+///   }
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // A quoted field carries commas as data, and "" inside it is one
+///   // escaped quote; fieldBytes hands the unescaped bytes back.
+///   let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
+///   let p = csv::parse(doc).mapErr(fn(e: csv::CsvErr) -> string { e.msg })?;
+///   println("${csv::recordCount(p)} records");
+///   println("name=${show(csv::fieldBytes(doc, p, 1, 0))} lang=${show(csv::fieldBytes(doc, p, 1, 1))}");
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let segs: Array[i32] = Array.new();
   let fieldOff: Array[i32] = Array.new();
@@ -551,6 +577,27 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 /// comma-separated, every record ended with LF (which parse treats as "no
 /// extra record"). An empty document writes zero bytes. The output
 /// reparses to the same records: parse(writeCsv(src, p)) == p in content.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: x,"y,z","q""q"
+/// import "std/csv";
+///
+/// fn main() -> Result[i32, string] {
+///   // A field is quoted exactly when it carries a quote, comma, LF or
+///   // CR (spaces are data, not a reason), doubling the quotes; the
+///   // output reparses to the same document. The writer ends the record
+///   // with LF, which the print below shows raw.
+///   let doc = "x,\"y,z\",\"q\"\"q\"\n".intoBytes();
+///   let p = csv::parse(doc).mapErr(fn(e: csv::CsvErr) -> string { e.msg })?;
+///   let out = csv::writeCsv(doc, p);
+///   if let Option::Some(s) = string::from_bytes(out) {
+///     print(s);
+///   }
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   let out = Bytes.new();
   let records = recordCount(p);
