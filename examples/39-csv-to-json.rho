@@ -44,11 +44,12 @@ fn rowJson(
   let tempB = csv::fieldBytes(src, plan, r, 2);
 
   // Only the number needs a string, for the parser. mapErr re-renders the
-  // parse unit's error with the field in hand; the ok side rides through.
+  // parse unit's error with the field in hand — the light closure lets the
+  // expected fn type spell every annotation; the ok side rides through.
   let temp = bytesText(tempB)?;
-  let parsed: Result[f64, string] = parse::parseF64(temp).mapErr(fn(e: parse::ParseErr) -> string {
-    "'${temp}' at ${e.pos}: ${e.msg}"
-  });
+  let parsed: Result[f64, string] = parse::parseF64(temp).mapErr(
+    fn(e) => "'${temp}' at ${e.pos}: ${e.msg}",
+  );
   let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
   let members: Array[json::Member] = [
     json::Member { key: "time".intoBytes(), val: json::Json::Str(timeB) },
@@ -65,9 +66,9 @@ fn rowJson(
 // The Ok value carries the document, the record count (header excluded)
 // and the number of distinct stations.
 fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
-  let plan: Result[csv::CsvPlan, string] = csv::parse(src).mapErr(fn(e: csv::CsvErr) -> string {
-    "line ${e.line}, col ${e.col}: ${e.msg}"
-  });
+  let plan: Result[csv::CsvPlan, string] = csv::parse(src).mapErr(
+    fn(e) => "line ${e.line}, col ${e.col}: ${e.msg}",
+  );
   let p = plan?;
 
   let records = csv::recordCount(p);
