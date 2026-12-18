@@ -2864,6 +2864,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rounding away before the snap, the unsigned zeros, the carry, the
   cutoff-free 1e21 form, the clamped 27-decimal top, and the bare
   specials — leak-free.
+- **field punning in struct literals** — `P { x, y }` is a language form
+  now: inside a struct literal (and a struct update's listed fields), a
+  bare identifier field means `field: field`, the field name bound to the
+  in-scope value of the same name, so a constructor reads like the locals
+  it gathers (`Vec3 { x, y, z }` where every writer spelled
+  `Vec3 { x: x, y: y, z: z }` — both showcases do it hundreds of times).
+  The parser accepts the bare-identifier field form exactly where a struct
+  literal is unambiguous (the same head positions the longhand spelling
+  takes: `P { x }`, `P { x, ..base }`, statement position, arguments), and
+  desugars each pun to the longhand ident at the name's own span, so the
+  checker's field type-check and the ordinary "no such field" and
+  type-mismatch voices, the RC pass and the lowering all see
+  byte-for-byte the expression the pun abbreviates — the pun is exactly
+  the longhand copy, no new ownership semantics, and the claimcheck probe
+  pins the punned IR equal to its longhand twin's. The scope law: a pun
+  needs the name to resolve as a binding in scope; the one diagnostic
+  extension is the bare identifier that is NEITHER a field of the struct
+  NOR a binding in scope — `'z' is not a field of struct 'P' and there is
+  no binding 'z' to pun`, one pointed error instead of the longhand pair
+  (no such field + an undefined variable), while a bare identifier that is
+  a real field with no binding gets the ordinary undefined-variable voice
+  and a punned name that IS a binding gets the ordinary no-such-field
+  voice. Struct patterns keep their own shorthand (a bare field binds a
+  NEW local), so the two bare-identifier forms never meet. The formatter's
+  canonical form: punned and longhand are both accepted input and the
+  written form is preserved — a punned field prints punned, and longhand
+  `x: x` does NOT normalize to `x` (matching rustfmt; pinned both ways,
+  fmt∘fmt idempotent, the never-lose-a-comment law untouched). The LSP
+  keeps punned fields on the longhand field's class: semantic tokens color
+  a punned field `property` (a use, not a declaration) with the `..base`
+  expression still a variable, hover on a punned field is the field hover
+  (`(field) P.x: i32`), go-to-definition lands on the field declaration,
+  and field-name completions count a punned field as provided
+  (`P { x, ` stops offering `x`) while a longhand value (`P { x: y, `)
+  does not. `examples/79-struct-punning.rho` showcases the form with
+  pinned output, and `spec/overview.md`'s composite-types bullet carries
+  the syntax, the scope law and the canonical-form decision. Pins: a
+  21-test punning suite (parser heads, the desugared shape, written-order
+  through punned inits, generic and value-struct bodies, the extended and
+  ordinary diagnostic voices, refusal paths unchanged, formatter laws),
+  the LSP surfaces suite, and the claimcheck probe
+  `structlit/field-punning-law` — punning-heavy construction through the
+  real pipeline, IR-equal to the longhand, leak-check 0.
 
 - **the collection-ergonomics landing: builtin Array equality, the eight
   Array methods, and std/arrays + std/iter** — the capability survey's rows
