@@ -197,9 +197,9 @@ export const GUIDE_COPY: Copy = {
     "guide.flow.body2":
       "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
     "guide.flow.body3":
-      "循环能带标签：<code>outer: while ...</code> 给循环命名，<code>break outer; / continue outer;</code> 从任意深度直指它——标签在外层循环中必须唯一，也绝不跨进闭包。<code>for i, v in items</code> 把位置和元素一并绑定，计数器是每轮全新的不可变 <code>i32</code>——只走集合：区间的计数器本来就是循环变量。",
+      "循环能带标签：<code>outer: while ...</code> 给循环命名，<code>break outer; / continue outer;</code> 从任意深度都能到达它——标签在包住它的各层循环中必须唯一，也绝不跨进闭包。<code>for i, v in items</code> 把位置和元素一并绑定，计数器是每轮全新的不可变 <code>i32</code>——只走集合：范围的计数器本来就是循环变量。",
     "guide.flow.body4":
-      "<code>if let 模式 = 表达式</code> 与 <code>while let 模式 = 表达式</code> 是平铺成两行的双臂 <code>match</code>：模式必须可反驳（不可反驳会被拒绝，并指出诚实的拼法），绑定只活在赢得它的那个分支里，<code>else if let</code> 链条读起来是平的，而 <code>while let</code> 的不匹配就是循环的正常出口——无需 <code>break</code>。",
+      "<code>if let 模式 = 表达式</code> 与 <code>while let 模式 = 表达式</code> 是把双臂 <code>match</code> 平铺开来的写法：模式必须可反驳（不可反驳的会被拒绝，并点名诚实的拼法），绑定只活在产生它的那个分支里，<code>else if let</code> 链条读起来是平的，而 <code>while let</code> 的不匹配就是循环的正常出口——无需 <code>break</code>。",
 
     "guide.patterns.title": "模式匹配",
     "guide.patterns.body":
@@ -209,19 +209,19 @@ export const GUIDE_COPY: Copy = {
     "guide.enums.body":
       "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape::Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
     "guide.enums.body2":
-      "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>?</code> 把失败原样交还调用方：在 <code>Result</code> 上错误提前返回（两个错误类型不同时，经作用域里的 <code>From[E] for F</code> impl 转换）；在返回 <code>Option</code> 的函数里的 <code>Option</code> 上，<code>Some(v)</code> 解出 <code>v</code>，<code>None</code> 则返回 <code>None</code>。",
+      "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>?</code> 把失败直接交还调用方：在 <code>Result</code> 上错误提前返回（两个错误类型不同时，经作用域里的 <code>From[E] for F</code> impl 转换）；对返回 <code>Option</code> 的函数里的 <code>Option</code> 操作数，同一个运算符按同种搭乘：<code>Some(v)</code> 解包为 <code>v</code>，<code>None</code> 则返回 <code>None</code>。",
 
     "guide.traits.title": "结构体、trait 与 dyn",
     "guide.traits.body":
-      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——只读，绝不消费。字面量里的裸标识符字段是双关：<code>Vec3 { x, y, z }</code> 拼的就是 <code>field: field</code>，与长写和更新列出的字段自由混用。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
+      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——<code>base</code> 只读，绝不被消费。在字面量里，裸标识符字段写成双关：<code>Vec3 { x, y, z }</code> 拼出的正是 <code>field: field</code>，与长写和结构体更新列出的字段自由混用。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
-      "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。方法按值接收 <code>self</code>；<code>mut self</code> 标记会改写的方法——调用就地借用调用方的对象，其绑定在每次调用之后仍然完全可用，而可变调用的接收者必须是可变位置：<code>let mut</code> 绑定，或其上的字段链。",
+      "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。方法按值接收 <code>self</code>；<code>mut self</code> 标记出可变方法——调用就地借用调用方的对象，其绑定在每次调用之后仍完全可用，而可变调用的接收者必须是一个可变位置：<code>let mut</code> 绑定，或其上的字段链。",
 
     "guide.valuestructs.title": "值结构体",
     "guide.valuestructs.body":
       "<code>value struct</code> 是内联存储的结构体——没有堆对象、没有引用计数、泄漏计数器看不见任何东西。一个值每个标量字段占一个 wasm 局部变量，每一次复制——赋值、实参传递、方法接收者——都是那些字段的普通复制，因此改写副本绝不碰原件。字段自身必须非堆——数字、<code>bool</code>、<code>byte</code>、<code>char</code>，或其他值结构体——泛型值结构体在实例化到堆实参时拒绝并点名该字段。",
     "guide.valuestructs.body2":
-      "内联组去不了的位置都是编译错误，且各自指明出路：函数返回（wasm ABI 是单结果）、闭包捕获、<code>dyn</code> 装箱、集合元素、枚举载荷、<code>weak</code>，以及导出/extern 边界。堆结构体可以内联地持有值结构体；方法不能返回值结构体，因此结果以标量或经 <code>let mut</code> 绑定带回。",
+      "内联组去不了的位置都是编译错误，并各自点名变通：函数返回（wasm ABI 是单结果）、闭包捕获、<code>dyn</code> 装箱、集合元素、枚举载荷、<code>weak</code>，以及导出/extern 边界。堆结构体可以内联地持有值结构体；方法不能返回值结构体，因此结果以标量或经 <code>let mut</code> 绑定带回。",
 
     "guide.tuples.title": "元组",
     "guide.tuples.body":
@@ -233,21 +233,21 @@ export const GUIDE_COPY: Copy = {
 
     "guide.closures.title": "闭包与函数值",
     "guide.closures.body":
-      "函数的名字就是值，参数可以写成 <code>(i32, i32) -> i32</code>，而 <code>fn(x: i32) -> i32 { ... }</code> 是闭包表达式——可以传、可以返回、可以存起来。轻量形式 <code>fn(a, b) => a * b</code> 只拼参数名与函数体，全部类型取自调用点所期望的 fn 类型——fn 类型参数位置上的实参、带注解的 <code>let</code>、返回位置皆可。捕获的 <code>let mut</code> 变成同一个共享堆格子：闭包里写的，外面看得见；外面写的，闭包里也看得见。",
+      "函数的名字就是值，参数可以写成 <code>(i32, i32) -> i32</code>，而 <code>fn(x: i32) -> i32 { ... }</code> 是闭包表达式——可以传、可以返回、可以存起来。轻量形式 <code>fn(a, b) => a * b</code> 只拼写参数名与函数体，全部类型取自调用点处期望的 fn 类型——fn 类型参数位置上的实参、带注解的 <code>let</code>、返回位置皆可。捕获的 <code>let mut</code> 变成同一个共享堆格子：闭包里写的，外面看得见；外面写的，闭包里也看得见。",
 
     "guide.collections.title": "集合",
     "guide.collections.body":
-      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其它值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 都是哈希实现：迭代顺序不指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
+      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
     "guide.collections.body2":
-      "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——和 <code>.get(i) / .set(i, v)</code> 同一次边界检查与陷阱记录。Bytes 写入存值的低 8 位，复合写按字节边界回绕。无需 <code>mut</code>。",
+      "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
 
     "guide.slices.title": "切片",
     "guide.slices.body":
-      "切片是 <code>Array[T]</code> 或 <code>Bytes</code> 一段区间上的借用视图：<code>xs[start..end]</code> 产出一个 <code>Slice[T]</code>——三个标量词（所有者、起点、长度），没有堆对象，没有引用计数。视图读写的是活着的内存，经其它别名看到的增长同样可见，<code>s[i]</code> 尊重窗口边界——越界即带着定位记录陷阱，绝不收缩。安全靠移动法则而非借用检查器：切片一个绑定会移动它，一个数组只产出一个根视图，之后的每个视图都是它的再切片（<code>s[a..b]</code>）；视图绝不活得比所有者的作用域更久，而穿越参数是免费的——<code>fn sum(v: Slice[i32])</code> 无复制地借用。",
+      "切片是对 <code>Array[T]</code> 或 <code>Bytes</code> 一段区域的借用视图：<code>xs[start..end]</code> 给出一个 <code>Slice[T]</code>——三个标量词（owner、start、len），没有堆对象，没有引用计数。视图读写的是活内存，因此经由另一个别名发生的增长同样可见，<code>s[i]</code> 遵守视图自己的窗口——越界即以一条带位置的记录陷入陷阱，绝不钳制。安全靠的是移动法则，而不是借用检查器：对绑定做切片即移动它，于是一个数组只给出一个根视图，之后的每个视图都是它的再切片（<code>s[a..b]</code>）；视图绝不活得比所有者的作用域更久，而以参数身份跨越是免费的——<code>fn sum(v: Slice[i32])</code> 不复制地借用。",
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
-      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败原样交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>Option</code> 的 <code>None</code> 返回 <code>None</code>——主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败直接交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>Option</code> 的 <code>None</code> 返回 <code>None</code>——成功路径因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
     "guide.errors.body2":
       "单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
@@ -255,9 +255,9 @@ export const GUIDE_COPY: Copy = {
     "guide.strings.body":
       "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。",
     "guide.strings.body2":
-      "打印经 <code>Show</code> 走——语言唯一的打印契约：<code>println</code> 与其它打印内建、以及 <code>${...}</code> 插值，都渲染任何带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就用用户的 impl，否则用编译器提供的默认打印机（struct 打成 <code>P { x: 1 }</code>，enum 变体打成 <code>Fork(a, b)</code>，数组打成 <code>[1, 2, 3]</code>）。字符串直接打印保持原样；嵌在复合值里则带引号打印。",
+      "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
-      "插值表达式后的冒号开启格式说明符：<code>${pi:5.2}</code> 钉住浮点精确的固定位数，<code>${code:08}</code> 按宽度补零，<code>${mask:x}</code> 拼十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左向右读；写错位置的旋钮或表达式类型吃不了的格式说明符是编译错误，绝不是运行时的意外。",
+      "插值中表达式之后的冒号开启一份格式说明：<code>${pi:5.2}</code> 把浮点数钉在精确的固定位数上，<code>${code:08}</code> 补零到宽度，<code>${mask:x}</code> 拼出十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左到右读；放错位置的旋钮、不适用于表达式类型的说明，都是编译错误——绝不是运行时的意外。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":
@@ -265,13 +265,13 @@ export const GUIDE_COPY: Copy = {
 
     "guide.memory.title": "没有回收器的内存管理",
     "guide.memory.body":
-      "对象按引用计数管理，最后一个所有者离开的那一刻立即释放——没有追踪，没有停顿。<code>weak[T]</code> 能观察而不延长寿命：最后一个强引用放下时，对象就地销毁，<code>upgrade()</code> 看到的便是 <code>None</code>。运行结束的程序不留任何存活对象——本站每张卡片运行时都会验证这一点。",
+      "对象按引用计数管理，最后一个所有者离开的那一刻立即释放——没有追踪，没有停顿。<code>weak[T]</code> 能观察而不延长寿命：最后一个强引用消失时，对象就地销毁，<code>upgrade()</code> 看到的便是 <code>None</code>。运行结束的程序不留任何存活对象——本站每张卡片运行时都会验证这一点。",
     "guide.memory.body2":
       "访问是受检查的：每个索引在触碰内存之前都与长度比较，而编译器能证明在范围内的循环会自行去掉这些检查。<code>getUnchecked</code> 是显式的逃生门，边界检查那个示例把两个世界都演了一遍。",
 
     "guide.io.title": "输入与输出",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的就是输入结束。",
+      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地读 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的就是输入结束。",
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
@@ -279,7 +279,7 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body2":
       "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主（CLI、语言服务器、vite 构建）都会注册的内建依赖。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
     "guide.modules.body3":
-      "唯一有意的例外是 <code>std/clock</code>：它通过 <code>rho_clock</code> 命名空间里的两个 extern 读取宿主，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可整体替换）——没有它们的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
+      "唯一有意的例外是 <code>std/clock</code>：它通过 <code>rho_clock</code> 命名空间里的两个 extern 读取宿主，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可将其替换）——没有它们的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
 
     "guide.testing.title": "测试",
     "guide.testing.body":
@@ -295,7 +295,7 @@ export const GUIDE_COPY: Copy = {
     // above (same key set, same table markup law).
     "guide.profiles.title": "构建配置档",
     "guide.profiles.body":
-      "一次构建不只是源代码：内存上限、内存耗尽时的报告方式、特性开关。rho.toml 可以把这一整套形状一次命名——一张 <code>[profiles.release]</code> 表，键与 <code>[build]</code> 完全相同——命令再用 <code>rho build --profile release</code> 选中它。优先级是一条链，每层覆盖前一层：编译器默认值，然后是 <code>[build]</code>，然后是选中的配置档（只有它明确写出的键生效），最后是命令行旗标。不带 <code>--profile</code> 时，<code>[build]</code> 一节原样生效。",
+      "一次构建不只是源代码：内存上限、内存耗尽时的报告方式、特性开关。<code>rho.toml</code> 可以把这一整套形状一次命名——一张 <code>[profiles.release]</code> 表，键与 <code>[build]</code> 完全相同——命令再用 <code>rho build --profile release</code> 选中它。优先级是一条链，每层覆盖前一层：编译器默认值，然后是 <code>[build]</code>，然后是选中的配置档（只有它明确写出的键生效），最后是命令行旗标。不带 <code>--profile</code> 时，<code>[build]</code> 一节原样生效。",
     "guide.profiles.body2":
       "并非所有特性组合都能安全地一起打开，兼容性矩阵会在能被看见的地方拒绝不安全的组合：<code>fixed-memory</code> 对上显式的 <code>max-pages</code>（同一张表内，或横跨 <code>[build]</code> 与某个配置档）；<code>oom = \"hook\"</code> 对上无法提供宿主钩子的 <code>--wasmtime</code>；以及 <code>simd = false</code> 对上调用了 SIMD 内建的程序——每个调用点都以 <code>E0213</code> 指行报错。",
     "guide.profiles.body3":
@@ -324,9 +324,9 @@ export const GUIDE_COPY: Copy = {
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
     "tooling.cli.body":
-      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会以 <code>--help</code>（或 <code>rho help</code>）给出自己的手册。格式化器绝不丢弃注释：放不下注释时就保持原样，并如实告知。",
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
     "tooling.lsp.title": "语言服务器",
-    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它基于 stdio 使用 JSON-RPC 通信，没有任何运行时依赖。",
+    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它经 stdio 走 JSON-RPC，没有任何运行时依赖。",
     "tooling.recover.title": "能从错误中恢复的解析器",
     "tooling.recover.body": "一个语法错误不会掩盖下一个。编译器在一趟里报告它能找到的所有问题，每个错误都带着行号和源码下方的插入符。",
     "tooling.pg.title": "Playground",
@@ -334,7 +334,7 @@ export const GUIDE_COPY: Copy = {
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
     "tooling.std.title": "标准库",
     "tooling.std.body":
-      "<code>std/</code> 之下用 rho 写成的生产级单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块；<a href=\"../../std/\">参考页</a>直接由源码生成。",
-    "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
+      "<code>std/</code> 之下的生产级单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块；<a href=\"../../std/\">参考页</a>直接由源码生成。",
+    "tooling.vscode": "仓库里还有一个带语法高亮与语言服务器客户端的 VS Code 扩展。",
   },
 };
