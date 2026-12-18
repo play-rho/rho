@@ -1707,12 +1707,12 @@ describe("built website", () => {
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 480: the stddocs lane's module /// docs and # Example blocks
-    // join every unit's embedded source (468.29 measured for the 40-unit
-    // total — the docs ARE the payload these pages render; recorded, not
-    // chased).
+    // 420 -> 490: the stddocs lane's module /// docs and # Example blocks
+    // join every unit's embedded source — the docs ARE the payload these
+    // pages render — and std/color joins the count (487.07 measured for the
+    // 41-unit total on the merged tree; recorded, not chased).
     assert.ok(
-      unitChunkTotal < 480,
+      unitChunkTotal < 490,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1893,10 +1893,10 @@ describe("built website", () => {
     // control feeds), as do 52-function-overloads and 53-simd with the
     // rewrite pass's prose settles (26.3 measured on lane-examples with
     // all of it).
-    // 54 -> 109: remeasured 54.4 KB on the merged tree (the example set
-    // grew past the 26.3-era ceiling before this lane started); the
-    // tripwire's law is twice the measured value, not byte golfing.
-    assert.ok(gzipKb("playground-examples") < 109, "playground-examples grew past its budget");
+    // 54 -> 60 -> 58: the errgo and showtrait showcases joined (56.13
+    // measured on the merged tree with both); the margin stays a few
+    // percent over the measurement, not byte golfing.
+    assert.ok(gzipKb("playground-examples") < 58, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -1962,11 +1962,12 @@ describe("built website", () => {
     // 16 -> 20: the 34 std units' generated pages join (a page entry and
     // its section entries each — a unit's name lands on the unit's own
     // page now, not the std index's section anchor), 19.49 measured.
-    // 20 -> 32 -> 64: one entry per documented item joins — every pub fn,
-    // type and impl block of all 36 units is searchable by name and lands
-    // on its own anchor (51.63 measured with them).
+    // 20 -> 32 -> 64 -> 68: one entry per documented item joins — every
+    // pub fn, type and impl block of all 41 units is searchable by name and
+    // lands on its own anchor — and the stddocs landing makes every unit's
+    // prose searchable too (65.13 measured on the merged tree).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 64, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 68, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
