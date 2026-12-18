@@ -1053,13 +1053,12 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           } else {
             "invalid lead byte"
           };
-          let err = Utf8Err { msg: msg, pos: pos };
           pos += 1;
           utf8PendClear(pend);
           return Utf8Fed {
             feed: Utf8Feed { pend: pend, start: start, pos: pos },
             cps: cps,
-            err: Option::Some(err),
+            err: Option::Some(Utf8Err { msg: msg, pos: pos - 1 }),
           };
         }
         start = pos;
@@ -1091,13 +1090,12 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
         } else {
           "truncated sequence"
         };
-        let err = Utf8Err { msg: msg, pos: start };
         pos += 1;
         utf8PendClear(pend);
         return Utf8Fed {
           feed: Utf8Feed { pend: pend, start: start, pos: pos },
           cps: cps,
-          err: Option::Some(err),
+          err: Option::Some(Utf8Err { msg: msg, pos: start }),
         };
       }
     }
@@ -1113,12 +1111,13 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
 pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
   let cps: Array[i32] = Array.new();
   if feed.pend.len() > 0 {
-    let err = Utf8Err { msg: "truncated sequence", pos: feed.start };
-    let some: Option[Utf8Err] = Option::Some(err);
-    Utf8Fed { feed: feed, cps: cps, err: some }
+    Utf8Fed {
+      feed: feed,
+      cps: cps,
+      err: Option::Some(Utf8Err { msg: "truncated sequence", pos: feed.start }),
+    }
   } else {
-    let none: Option[Utf8Err] = Option::None;
-    Utf8Fed { feed: feed, cps: cps, err: none }
+    Utf8Fed { feed: feed, cps: cps, err: Option::None }
   }
 }
 
