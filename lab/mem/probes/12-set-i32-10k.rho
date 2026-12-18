@@ -1,0 +1,14 @@
+// expect: 10000
+
+// ONE Set[i32] grown to 10k live members. Isolates: set table cost per
+// member (16 B slots, same load factor as maps).
+fn main() -> i32 {
+  let mut s: Set[i32] = Set.new();
+  let mut i = 0;
+  while i < 10000 {
+    s.add(i);
+    i += 1;
+  }
+  let present = if s.has(0) && s.has(9999) { 0 } else { -10000 };
+  s.len() - 10000 + present + 10000
+}

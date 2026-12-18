@@ -1,0 +1,23 @@
+// expect: 0
+
+// ONE Map[i32, i32] grown to 10k live entries. Isolates: hash-table cost per
+// entry — 16 B slots at the 0.75 load factor (16384 slots x 16 B for 10k
+// entries = 21.3 B/entry live) plus the retired slot-chain bump visible only
+// as peak.
+fn main() -> i32 {
+  let mut m: Map[i32, i32] = Map.new();
+  let mut i = 0;
+  while i < 10000 {
+    m.set(i, i);
+    i += 1;
+  }
+  let first = match m.get(0) {
+    Some(v) => v,
+    None => -1,
+  };
+  let last = match m.get(9999) {
+    Some(v) => v,
+    None => -1,
+  };
+  first + last - 9999
+}

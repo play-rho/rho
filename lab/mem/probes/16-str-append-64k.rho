@@ -1,0 +1,17 @@
+// expect: 0
+
+// ONE string grown by `+=` one byte at a time past 64 KiB (65537 iterations
+// of a 1-byte append). Isolates: the pow2-class x cap-doubling interaction
+// ABOVE the fine band — a cap that lands on a power-of-two boundary rounds
+// `align8(20 + cap)` into a class twice the size (lab/notes/mem-survey.md
+// measured x12 overshoot vs ideal at 32769 B on master; the fine band does
+// not reach past 224 B, so the shape should persist).
+fn main() -> i32 {
+  let mut s = "a";
+  let mut i = 0;
+  while i < 65537 {
+    s += "b";
+    i += 1;
+  }
+  (s.len() - 65538) + (s.len() - s.len())
+}

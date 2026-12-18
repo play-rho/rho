@@ -1,0 +1,21 @@
+// expect: 0
+
+// 50k LIVE closures, each capturing two i32s by value. Layout law: header 12
+// + fn slot 4 + captures 8 = 24 -> the 24 B class. Isolates: per-closure
+// object cost — every closure is a heap object even when its captures are
+// scalars.
+fn makeFn(a: i32, b: i32) -> (i32) -> i32 {
+  fn(x: i32) -> i32 {
+    a + b * x - b * x
+  }
+}
+
+fn main() -> i32 {
+  let mut keep: Array[(i32) -> i32] = Array.new();
+  let mut i = 0;
+  while i < 50000 {
+    keep.push(makeFn(i, 1));
+    i += 1;
+  }
+  keep.get(0)(0) - keep.get(0)(1) + keep.get(49999)(0) - keep.get(49999)(1)
+}

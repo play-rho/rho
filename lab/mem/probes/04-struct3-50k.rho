@@ -1,0 +1,22 @@
+// expect: 0
+
+// 50k LIVE three-i32-field heap structs. Layout law: 12 + 12 = 24 B -> the
+// 24 B class exactly under the fine band. Continuity probe with
+// lab/notes/mem-levers.md (sawtooth-swallowed there; byte-level arithmetic
+// in the README). Isolates: steady-state boxed-struct cost, incl. the
+// pointer-per-element boxing of Array[S3] (4 B/slot data buffer on top).
+fn main() -> i32 {
+  let mut keep: Array[S3] = Array.new();
+  let mut i = 0;
+  while i < 50000 {
+    keep.push(S3 { a: i, b: i, c: i });
+    i += 1;
+  }
+  keep.get(0).a - keep.get(0).a + keep.get(49999).a - keep.get(49999).a
+}
+
+struct S3 {
+  a: i32,
+  b: i32,
+  c: i32,
+}

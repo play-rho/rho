@@ -1,0 +1,23 @@
+// expect: 0
+
+// ONE Map[string, i32] grown to 10k live entries with DISTINCT string keys
+// built per iteration ("key-0".."key-9999"). Isolates: the table cost plus
+// the per-key string objects (header 12 + len/cap 8 + bytes, class-rounded)
+// that heap-keyed tables keep alive.
+fn main() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  let mut i = 0;
+  while i < 10000 {
+    m.set("key-${i}", i);
+    i += 1;
+  }
+  let first = match m.get("key-0") {
+    Some(v) => v,
+    None => -1,
+  };
+  let last = match m.get("key-9999") {
+    Some(v) => v,
+    None => -1,
+  };
+  first + last - 9999
+}
