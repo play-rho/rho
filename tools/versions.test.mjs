@@ -35,7 +35,7 @@ function compilerVersion() {
   return match[1];
 }
 
-const PACKAGES = ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode", "site"];
+const PACKAGES = ["compiler", "cli", "lsp", "playground", "vite-plugin", "std", "vscode", "site"];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
@@ -51,7 +51,7 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "std"]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
       assert.equal(manifest_.license, "MIT", `packages/${pkg}: license`);
@@ -65,11 +65,16 @@ describe("release metadata", () => {
       // dist/src ships. The CLI and the vite plugin build src only, so their
       // whole dist ships — and the CLI carries the std units its builtin
       // `std` dependency resolves to.
-      const expectedDist = ["cli", "vite-plugin"].includes(pkg)
-        ? pkg === "cli"
+      const expectedDist =
+        pkg === "cli"
           ? ["dist", "std", "README.md", "LICENSE"]
-          : ["dist", "README.md", "LICENSE"]
-        : ["dist/src", "README.md", "LICENSE"];
+          : pkg === "vite-plugin"
+            ? ["dist", "README.md", "LICENSE"]
+            : pkg === "std"
+              ? // The std package ships sources, not a build: the units
+                // directory scripts/copy-std.mjs lays down.
+                ["std", "README.md", "LICENSE"]
+              : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
       assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);
     }
@@ -95,13 +100,13 @@ describe("release metadata", () => {
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
     // packages/site is owned by the website lane and carries no LICENSE copy.
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "std", "vscode"]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
 
   it("each publishable package has a README", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "std"]) {
       const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
       assert.ok(readme.startsWith(`# @play-rho/${pkg === "cli" ? "cli" : pkg}`), `packages/${pkg}`);
     }

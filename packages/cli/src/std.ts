@@ -12,11 +12,20 @@
  * unless the project's own rho.toml declares a `[dependencies] std = …`
  * entry — an explicit manifest entry wins, so a project can pin or replace
  * the toolchain's std with a vendored copy.
+ *
+ * The bundled directory is the DEFAULT leg, not the only one: a project
+ * that npm-installed `@play-rho/std` (a pinned older version, say) gets
+ * that copy — `resolvedStdDependency` prefers the nearest
+ * `node_modules/@play-rho/std/std` walking up from the project (see
+ * `@play-rho/compiler/node`) and falls back to what this package ships.
+ * The full order, top to bottom: an explicit `[dependencies] std = …`
+ * entry, the npm-installed package, the bundled std.
  */
 
 import { statSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
+import { installedStdRoot } from "@play-rho/compiler/node";
 
 /** The dependency name std imports route through. */
 export const BUILTIN_STD_NAME = "std";
@@ -56,6 +65,19 @@ export function builtinStdRoot(real = false): string | null {
 /** The builtin dependency entry, or null when this package ships no std. */
 export function builtinStdDependency(real = false): ProjectDependency | null {
   const root = builtinStdRoot(real);
+  return root === null ? null : { name: BUILTIN_STD_NAME, root, builtin: true };
+}
+
+/**
+ * The std dependency a host registers for a project at `fromDir`, by the
+ * full resolution order: the npm-installed `@play-rho/std` when one sits in
+ * a node_modules above the project (the version the project pinned), else
+ * the std this package bundles. Null when neither exists. An explicit
+ * `[dependencies] std = …` manifest entry outranks both — `withBuiltinStd`
+ * already keeps that law by stepping aside for any declared entry.
+ */
+export function resolvedStdDependency(fromDir: string, real = false): ProjectDependency | null {
+  const root = installedStdRoot(fromDir, real) ?? builtinStdRoot(real);
   return root === null ? null : { name: BUILTIN_STD_NAME, root, builtin: true };
 }
 

@@ -11,20 +11,27 @@
  * key that is misspelled or badly typed is a hard, positioned error, never a
  * silent fallback.
  *
- * The optional `[dependencies]` table declares PATH dependencies: a name maps
- * to a bare relative path (`geom = "vendor/geom"`), resolved against the
- * manifest's directory. There is no registry, no git resolution and no
- * lockfile — path dependencies only. Every dependency must stay strictly
- * inside its declaring project (no absolute paths, no `..`, not the project
- * directory itself), which keeps the dependency graph acyclic by
- * construction; `loadDependencyScopes` walks the graph — each dependency may
- * declare its own rho.toml with its own table — and hands the compiler one
- * scope per project.
+ * The optional `[dependencies]` table declares dependencies in two
+ * spellings: a name maps to a bare relative path (`geom = "vendor/geom"`),
+ * resolved against the manifest's directory — or to an inline table
+ * (`words = { npm = "^4.0.0" }`) naming an npm package the project installed
+ * (or will install with `npm install`; the compiler never fetches). Path
+ * dependencies must stay strictly inside their declaring project (no
+ * absolute paths, no `..`, not the project directory itself), which keeps
+ * the path-dependency graph acyclic by construction; an npm dependency
+ * resolves to the nearest `node_modules/<name>` walking up from the project
+ * (npm decides where that sits — inside the project, or in a parent
+ * workspace). There is no registry resolution, no git resolution and no
+ * lockfile here: installing is npm's job, and the manifest only routes
+ * imports onto what the install laid down. `loadDependencyScopes` walks the
+ * graph — each dependency may declare its own rho.toml with its own table —
+ * and hands the compiler one scope per project.
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProjectDependency } from "@play-rho/compiler";
+import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
 
 /**
@@ -122,12 +129,22 @@ export interface WebConfig {
 
 /**
  * One entry of the `[dependencies]` table, resolved: the dependency NAME (the
- * leading segment of the imports that reach into it), the path exactly as
- * written (for messages), and the absolute root directory it resolves to.
+ * leading segment of the imports that reach into it), which of the two
+ * spellings declared it, the spelling's text as written (the relative path,
+ * or the npm version range, for messages), and — for a path dependency — the
+ * absolute root directory it resolves to. An npm dependency's root is not
+ * known until the scope walk finds the installed package under node_modules
+ * (`loadDependencyScopes`); it stays "" here.
  */
 export interface ManifestDependency {
   name: string;
+  /** `"path"` (a bare relative path) or `"npm"` (`{ npm = "…" }`). */
+  kind: "path" | "npm";
+  /** The path exactly as written, for a `"path"` dependency; "" for npm. */
   path: string;
+  /** The version range exactly as written, for an `"npm"` dependency; "" for path. */
+  range: string;
+  /** The absolute root, for a `"path"` dependency; "" for npm until resolved. */
   root: string;
 }
 
@@ -189,8 +206,8 @@ export function findManifest(from: string): string | null {
  * a complete, user-facing message for every malformed case: bad TOML syntax
  * (with line and column), an unknown table or key, a value of the wrong type,
  * a name/version that cannot be used in file names, an entry that escapes
- * the project directory, or a `[dependencies]` entry that is not a bare
- * relative path strictly inside the project.
+ * the project directory, or a `[dependencies]` entry that is neither a bare
+ * relative path strictly inside the project nor an `{ npm = "…" }` table.
  */
 export function loadManifest(filePath: string): Manifest {
   let text: string;
@@ -316,13 +333,21 @@ export function loadManifest(filePath: string): Manifest {
 }
 
 /**
- * The `[dependencies]` table: PATH dependencies only — a name maps to a bare
- * relative path (`geom = "vendor/geom"`), resolved against the manifest's
- * directory. There is no registry, no git resolution and no lockfile, and a
- * `path:` or `file:` prefix is called out as such rather than silently read
- * as a directory name. Shape and lexical laws are checked here (relative, no
- * `..`, strictly inside the declaring project, never the project itself); the
- * filesystem laws (the directory exists and is one) are `loadDependencyScopes`'s.
+ * The `[dependencies]` table: two spellings. A name maps to a bare relative
+ * path (`geom = "vendor/geom"`), resolved against the manifest's directory —
+ * or to an inline table (`words = { npm = "^4.0.0" }`) declaring an npm
+ * dependency: the package installed under `node_modules/<name>` answers the
+ * name's imports, the range documents the intent, and INSTALLING is npm's
+ * job (the compiler never fetches; a package that is not installed is a
+ * manifest error telling the reader so, raised by `loadDependencyScopes`).
+ * A `path:` or `file:` prefix on the string spelling is called out as such
+ * rather than silently read as a directory name.
+ *
+ * Shape and lexical laws are checked here (relative, no `..`, strictly
+ * inside the declaring project, never the project itself; the npm table
+ * carries exactly the one `npm` key with a non-empty range string); the
+ * filesystem laws (the path directory exists and is one, the npm package is
+ * installed) are `loadDependencyScopes`'s.
  */
 function parseDependenciesSection(
   filePath: string,
@@ -337,41 +362,66 @@ function parseDependenciesSection(
         `${filePath}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
       );
     }
-    if (typeof value !== "string") {
+    if (typeof value === "string") {
+      if (value.length === 0) {
+        throw new ManifestError(`${filePath}: dependency '${name}' has an empty path`);
+      }
+      if (value.startsWith("path:") || value.startsWith("file:")) {
+        throw new ManifestError(
+          `${filePath}: dependency '${name}' '${value}' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, '${name}' = { npm = "..." }`,
+        );
+      }
+      if (isAbsolute(value)) {
+        throw new ManifestError(
+          `${filePath}: dependency '${name}' '${value}' must be a relative path, relative to rho.toml`,
+        );
+      }
+      if (value.split(/[\\/]/).includes("..")) {
+        throw new ManifestError(
+          `${filePath}: dependency '${name}' '${value}' must not climb out of the project with '..'`,
+        );
+      }
+      const root = resolve(dir, value);
+      if (root === dir) {
+        throw new ManifestError(
+          `${filePath}: dependency '${name}' must not point at the project itself`,
+        );
+      }
+      // Relative with no `..` segment and not the project itself: the root is
+      // strictly inside the declaring project. That containment is
+      // load-bearing — the archive mirrors dependency sources at their
+      // project-relative paths, and every dependency edge points strictly
+      // down the directory tree, so the path-dependency graph cannot cycle.
+      deps.push({ name, kind: "path", path: value, range: "", root });
+      continue;
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}' must be a quoted string path, found ${typeName(value)}`,
+        `${filePath}: dependency '${name}' must be a quoted relative path or an { npm = "..." } table, found ${typeName(value)}`,
       );
     }
-    if (value.length === 0) {
-      throw new ManifestError(`${filePath}: dependency '${name}' has an empty path`);
+    // The npm spelling: exactly one key, `npm`, a non-empty range string.
+    // The range's grammar is npm's business (the compiler never resolves
+    // it) — any non-empty quoted string is accepted as the author's note.
+    for (const key of Object.keys(value)) {
+      if (key !== "npm") {
+        throw new ManifestError(
+          `${filePath}: dependency '${name}' accepts only the 'npm' key ({ npm = "..." }), found '${key}'`,
+        );
+      }
     }
-    if (value.startsWith("path:") || value.startsWith("file:")) {
+    const range = value["npm"];
+    if (range === undefined) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}' '${value}' — rho path dependencies are a bare relative path like "vendor/geom"; registry and git dependencies do not exist`,
+        `${filePath}: dependency '${name}' must spell a range: '${name}' = { npm = "..." }`,
       );
     }
-    if (isAbsolute(value)) {
+    if (typeof range !== "string" || range.length === 0) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}' '${value}' must be a relative path, relative to rho.toml`,
+        `${filePath}: dependency '${name}': 'npm' must be a non-empty quoted version range, found ${typeName(range)}`,
       );
     }
-    if (value.split(/[\\/]/).includes("..")) {
-      throw new ManifestError(
-        `${filePath}: dependency '${name}' '${value}' must not climb out of the project with '..'`,
-      );
-    }
-    const root = resolve(dir, value);
-    if (root === dir) {
-      throw new ManifestError(
-        `${filePath}: dependency '${name}' must not point at the project itself`,
-      );
-    }
-    // Relative with no `..` segment and not the project itself: the root is
-    // strictly inside the declaring project. That containment is
-    // load-bearing — the archive mirrors dependency sources at their
-    // project-relative paths, and every dependency edge points strictly
-    // down the directory tree, so the dependency graph cannot cycle.
-    deps.push({ name, path: value, root });
+    deps.push({ name, kind: "npm", path: "", range, root: "" });
   }
   return deps;
 }
@@ -631,17 +681,25 @@ export interface DependencyScope {
 
 /**
  * Walk the dependency graph of `manifest`: the project itself first, then
- * each dependency depth-first in manifest order. A dependency root must
- * exist and be a directory; when it holds a rho.toml of its own, that
- * manifest is loaded and validated like any other (its table, its lexical
- * laws), which is how transitive path dependencies resolve. A dependency
- * without one is a plain source directory with an empty table.
+ * each dependency depth-first in manifest order. A path dependency's root
+ * must exist and be a directory; an npm dependency must be INSTALLED — the
+ * nearest `node_modules/<name>` walking up from the declaring project
+ * answers (npm put it there; the compiler never fetches), and a missing
+ * install is a manifest error naming the `npm install` command. When a
+ * dependency holds a rho.toml of its own, that manifest is loaded and
+ * validated like any other (its table, its lexical laws), which is how
+ * transitive dependencies resolve; without one it is a plain source
+ * directory with an empty table.
  *
- * Containment (every dependency root lies strictly inside its declaring
- * project) makes the graph acyclic by construction; the visited-set guard
- * turns a violation of that invariant into a `circular dependency` error
- * naming the chain instead of a loop, and keeps one scope per project
- * however many names reach it.
+ * Containment (every path dependency root lies strictly inside its
+ * declaring project) keeps the path-dependency graph acyclic by
+ * construction; an npm dependency legitimately escapes the declaring
+ * project (npm decides where node_modules sits), but an npm tree is acyclic
+ * in the same direction — a package's own dependencies install under
+ * node_modules again, never around it. The visited-set guard turns any
+ * violation of the invariant into a `circular dependency` error naming the
+ * chain instead of a loop, and keeps one scope per project however many
+ * names reach it.
  */
 export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
   const scopes: DependencyScope[] = [];
@@ -654,27 +712,37 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
     if (seen.has(m.dir)) return;
     seen.add(m.dir);
     visiting.add(m.dir);
-    scopes.push({
-      dir: m.dir,
-      manifestPath: m.filePath,
-      dependencies: m.dependencies.map((d) => ({ name: d.name, root: d.root })),
-    });
-    for (const dep of m.dependencies) {
-      let stats;
-      try {
-        stats = statSync(dep.root);
-      } catch {
-        throw new ManifestError(
-          `${m.filePath}: dependency '${dep.name}' path '${dep.path}' does not exist`,
-        );
+    // Each dependency's root, resolved once: a path dep's parsed root, or
+    // the npm dep's installed package (which may throw the install hint).
+    const roots = m.dependencies.map((d) => ({
+      name: d.name,
+      root: d.kind === "path" ? d.root : rootOfNpmDependency(m, d),
+    }));
+    scopes.push({ dir: m.dir, manifestPath: m.filePath, dependencies: roots });
+    for (const dep of roots) {
+      const root = dep.root;
+      // A path dependency's root must exist and be a directory — the
+      // manifest-shaped mistakes the walk names precisely. An npm
+      // dependency's root is the walk's own answer: it only ever returns a
+      // directory that exists.
+      const declared = m.dependencies.find((d) => d.name === dep.name)!;
+      if (declared.kind === "path") {
+        let stats;
+        try {
+          stats = statSync(root);
+        } catch {
+          throw new ManifestError(
+            `${m.filePath}: dependency '${dep.name}' path '${declared.path}' does not exist`,
+          );
+        }
+        if (!stats.isDirectory()) {
+          throw new ManifestError(
+            `${m.filePath}: dependency '${dep.name}' path '${declared.path}' is not a directory`,
+          );
+        }
       }
-      if (!stats.isDirectory()) {
-        throw new ManifestError(
-          `${m.filePath}: dependency '${dep.name}' path '${dep.path}' is not a directory`,
-        );
-      }
-      if (visiting.has(dep.root)) {
-        const chain = [...visiting, dep.root]
+      if (visiting.has(root)) {
+        const chain = [...visiting, root]
           .map((dir) =>
             dir === manifest.dir ? "." : relative(manifest.dir, dir).split(sep).join("/"),
           )
@@ -685,7 +753,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       // validate that manifest like any other (a bad table surfaces as the
       // positioned error naming the dependency's manifest) and recurse into
       // its own table. A dependency without one is a plain source directory.
-      const depManifestPath = join(dep.root, "rho.toml");
+      const depManifestPath = join(root, "rho.toml");
       let depHasManifest = false;
       try {
         depHasManifest = statSync(depManifestPath).isFile();
@@ -694,17 +762,34 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
       }
       if (depHasManifest) {
         visit(loadManifest(depManifestPath));
-      } else if (!seen.has(dep.root)) {
-        seen.add(dep.root);
-        scopes.push({ dir: dep.root, manifestPath: null, dependencies: [] });
+      } else if (!seen.has(root)) {
+        seen.add(root);
+        scopes.push({ dir: root, manifestPath: null, dependencies: [] });
       }
       // Backtrack: the guard set mirrors the current path only.
-      visiting.delete(dep.root);
+      visiting.delete(root);
     }
   };
 
   visit(manifest);
   return scopes;
+}
+
+/**
+ * The installed root of an npm dependency: the nearest
+ * `node_modules/<name>` walking up from the declaring project's directory,
+ * or a manifest error when the package is not installed — the message names
+ * the install command, because installing is npm's job and the compiler
+ * never fetches.
+ */
+function rootOfNpmDependency(m: Manifest, dep: ManifestDependency): string {
+  const found = nodeModulesPackageRoot(m.dir, dep.name);
+  if (found === null) {
+    throw new ManifestError(
+      `${m.filePath}: dependency '${dep.name}' ({ npm = "${dep.range}" }) is not installed — run 'npm install ${dep.name}' (rho never fetches; installing is npm's job)`,
+    );
+  }
+  return found;
 }
 
 /** Where a project's build output lives: `target/<name>/<name>.wasm`. */
@@ -790,15 +875,18 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# [web.chars]",
       '# ord = "string"',
       "",
-      "# Path dependencies (optional): a name maps to a directory inside the",
-      '# project, and `import "name/file.rho";` resolves file.rho under it.',
-      "# A dependency may carry its own rho.toml with its own [dependencies].",
-      "# There is no registry, no git resolution and no lockfile: paths only.",
-      "# The toolchain's std is a builtin dependency: `import \"std/fmt\";`",
-      "# resolves without any table entry — an explicit `std = ...` here would",
-      "# override the builtin with your own directory.",
+      "# Dependencies (optional): a name maps either to a directory inside the",
+      '# project — `import "name/file.rho";` resolves file.rho under it — or,',
+      '# with the { npm = "..." } spelling, to an npm package you installed',
+      "# with `npm install <name>`; `import \"name/module\";` then resolves",
+      "# module.rho under the installed package. The compiler never fetches:",
+      "# installing is npm's job. A dependency may carry its own rho.toml with",
+      "# its own [dependencies]. The toolchain's std is a builtin dependency:",
+      '# `import "std/fmt";` resolves without any table entry — an explicit',
+      "# `std = ...` here would override the builtin with your own directory.",
       "# [dependencies]",
       '# geom = "vendor/geom"',
+      '# words = { npm = "^4.0.0" }',
       "",
     ].join("\n"),
     "README.md": [

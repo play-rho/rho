@@ -313,9 +313,10 @@ The law:
   input file. The playground and the website stay single-file: they compile one source
   string, and an `import` there is a diagnostic.
 
-Inside a project, imports can also reach into **path dependencies** declared in the
-manifest. A `[dependencies]` table maps a name to a directory inside the project, and
-an import names that dependency explicitly as its first path segment:
+Inside a project, imports can also reach into **dependencies** declared in the
+manifest. A `[dependencies]` table maps a name to a directory inside the project —
+or, spelled `{ npm = "..." }`, to the npm package installed under node_modules —
+and an import names that dependency explicitly as its first path segment:
 
 ```toml
 # rho.toml
@@ -335,28 +336,37 @@ fn main() -> i32 {
 
 The law:
 
-- The value is a **bare relative path**, resolved against the manifest's directory. A
-  dependency may carry its own `rho.toml` with its own `[dependencies]` — transitive
-  path dependencies — and each project's table routes only its own files' imports.
+- A string value is a **bare relative path**, resolved against the manifest's
+  directory. A table value — `words = { npm = "^4.0.0" }` — is an **npm
+  dependency**: the name's imports resolve under the package npm installed
+  (the nearest `node_modules/<name>` walking up from the project, `.rho` files
+  at the package root, subdirectories as qualified sub-imports), and a missing
+  install is a manifest error naming the `npm install` command — installing is
+  npm's job, the compiler never fetches. There is no registry resolution, no
+  git resolution and no lockfile here: the manifest routes imports onto what
+  the install laid down.
+- A dependency may carry its own `rho.toml` with its own `[dependencies]` —
+  transitive dependencies, npm packages included — and each project's table
+  routes only its own files' imports.
 - The importing file's directory answers **first**; the named dependency's root
   answers second; at each location the exact path answers first, then the path with
   `.rho` appended, so `import "geom/vec";` and `import "geom/vec.rho";` name the same
   file. An import **more than one** candidate could answer is a compile error naming
   them all: an import must resolve to exactly one file. A bare `import "vec.rho";`
   never reaches into a dependency.
-- Every dependency stays **strictly inside its declaring project** (no absolute paths,
-  no `..`, not the project itself), so the dependency graph cannot cycle; the
+- A path dependency stays **strictly inside its declaring project** (no absolute
+  paths, no `..`, not the project itself), so the path-dependency graph cannot
+  cycle; an npm dependency legitimately escapes it — npm decides where
+  node_modules sits — and npm's tree cannot point back up at the consumer. The
   remaining cycles are import cycles, and `circular import: …` names the chain.
 - Module names stay file stems in the one project-wide namespace, so a dependency's
   `vec.rho` is reached as `vec::` — and two dependencies cannot both ship a `vec.rho`
   under that name.
 - `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and
   `rho package` honor the table, and `rho package` ships the used dependency sources at
-  their project-relative paths, so the archive mirrors `vendor/…` and unpacks into a
-  project that rebuilds; unused dependency files are left out.
-- This is **path dependencies only**: there is no registry, no git resolution and no
-  lockfile, and no version keys to pin — versioned dependencies are future work
-  (todo.md section 10).
+  their project-relative paths, so the archive mirrors `vendor/…` (and
+  `node_modules/…` for npm dependencies) and unpacks into a project that
+  rebuilds; unused dependency files are left out.
 
 ### The standard library is a builtin dependency
 
@@ -396,11 +406,15 @@ fn main() -> i32 {
 
 The law:
 
-- `std/json` names the `json` unit of the std directory the installed toolchain ships;
+- `std/json` names the `json` unit of whichever std the resolution order selects;
   the `.rho` spelling (`import "std/json.rho";`) names the same file, and the file's
   stem (`json`) is the module name as always.
-- A project that declares its own `[dependencies] std = ...` overrides the builtin:
-  an explicit manifest entry wins, so a project can pin or vendor its std.
+- The resolution order, top to bottom: an explicit `[dependencies] std = ...`
+  entry (a vendored directory you declared) wins over everything; then the
+  npm-installed `@play-rho/std` — `npm install @play-rho/std@<version>` pins the
+  project's std, the nearest `node_modules/@play-rho/std/std` walking up from the
+  project answers; and last, the std the installed toolchain bundles, the default
+  leg. The CLI, the language server and the vite plugin all follow it.
 - Relative imports stay yours: they resolve against the importing file's directory,
   which is your project's code. The std units' own imports are relative too
   (`std/json.rho` imports its siblings by bare name) — the units are siblings of one
@@ -814,8 +828,9 @@ Works today:
   with qualified access (`vector::Item`, `vector::fn(...)`), resolved relative to the
   importing file by the CLI and the language server. The std library is a builtin
   dependency: `import "std/json";` resolves the unit the installed toolchain ships
-- Path dependencies in a project: a `[dependencies]` table in `rho.toml` maps a name to a
-  directory inside the project, `import "geom/vec.rho";` routes on that first segment
+- Dependencies in a project: a `[dependencies]` table in `rho.toml` maps a name to a
+  directory inside the project (or, `{ npm = "..." }`, to an npm-installed package
+  under node_modules), `import "geom/vec.rho";` routes on that first segment
   (the importing file's directory answers first, the dependency second, and an import
   more than one candidate could answer is an error naming them all), a dependency may
   carry its own `rho.toml` with its own table (transitive, acyclic by construction), and
@@ -1057,10 +1072,12 @@ version = "0.1.0"
 `rho init <dir>` (or `rho init .` for the current directory, `rho new` as an alias)
 scaffolds a hello-world project — `rho.toml`, `src/main.rho`, a `.gitignore` for `/target` —
 refusing a non-empty directory without `--force`, and even `--force` only ever adds the
-missing scaffold files. An optional `[dependencies]` table declares path dependencies
-(the law is in "Imports" above: bare relative paths inside the project, an explicit
-`name/…` first segment in the import, transitive through a dependency's own manifest —
-and no registry, git, or lockfile; paths only). Inside a project:
+missing scaffold files. An optional `[dependencies]` table declares dependencies
+(the law is in "Imports" above: a string value is a bare relative path inside the
+project, a `{ npm = "..." }` table is an npm-installed package, an explicit
+`name/…` first segment in the import, transitive through a dependency's own
+manifest — and no registry resolution, git resolution, or lockfile; installing is
+npm's job). Inside a project:
 
 - `rho check` (with no file argument) checks the manifest's entry; `rho build` writes the
   module to `target/<name>/<name>.wasm` (`-o` overrides the path), and with `--dts` (or
@@ -1263,10 +1280,31 @@ commands.
 
 ## Packages
 
+The npm story splits the project in two, on purpose: **`@play-rho/compiler`
+is the toolchain** (browser-safe, zero Node-only APIs in its main entry, no
+sources attached — everything a program needs to COMPILE), and
+**`@play-rho/std` is the library** (the `.rho` units as npm-packageable
+sources at their `std/<unit>.rho` paths — everything a program needs to
+IMPORT). A monolithic `@play-rho/core` would conflate the two: it would drag
+the std sources into every browser bundle that only wants the compiler, and
+couple a std unit's doc-comment edit to a toolchain release. Kept separate,
+each consumer type depends on exactly what it uses:
+
+| npm consumer | depends on | how std resolves |
+| --- | --- | --- |
+| a TypeScript/JS app embedding the compiler (a custom build tool, a host) | `@play-rho/compiler` alone | none — the host hands the compiler its own dependency tables (`options.scopes`); the std units are whatever the host provides |
+| the website / playground | `@play-rho/compiler` (esbuild-bundled), `@play-rho/lsp`'s Node-free analysis | std sources are read from the checkout at site build time — no npm std in the browser |
+| a rho project compiled by the `rho` CLI or served by the language server | `@play-rho/cli` (or the LSP), plus `@play-rho/std` installed to PIN a std version | the resolution order: an explicit `[dependencies] std = …` override, then the npm-installed `@play-rho/std`, then the toolchain's bundled std |
+| a rho library for JS consumers | its own `rho build --lib` artifact set — no runtime dependency on this repo's packages | n/a — the wasm and glue travel inside the package |
+
+`packages/std` is what `npm pack` turns into `@play-rho/std`; its README
+carries the pinned pack-and-install recipe.
+
 | Package | Path | What it is | Status |
 | --- | --- | --- | --- |
 | `@play-rho/compiler` | `packages/compiler` | Lexer, error-recovering parser, type checker, IR, reference-counting pass, WebAssembly emitter | Tested |
 | `@play-rho/cli` | `packages/cli` | The `rho` command | Tested, each test starting the real command |
+| `@play-rho/std` | `packages/std` | The standard library as npm-packageable `.rho` sources; installing it pins a project's std version | Tested (copy freshness + the `npm pack` payload) |
 | `@play-rho/lsp` | `packages/lsp` | The language server, plus the Node-free analysis the playground shares | Tested |
 | `@play-rho/playground` | `packages/playground` | Runner, highlighter, editor, share links and the language services (completions, hover, outline) for the playground | Tested |
 | `@play-rho/vite-plugin` | `packages/vite-plugin` | Import `.rho` files directly in a vite app: compiled at build time, emitted as a wasm asset, typed by a generated `.d.ts` | Tested |
@@ -1300,6 +1338,7 @@ demos/             Demonstrations of the toolchain itself: the Electron desktop 
 std/               The standard library: importable units the toolchain ships as the builtin `std` dependency
 packages/compiler  The compiler
 packages/cli       The rho command
+packages/std       The standard library as npm-packageable .rho sources (@play-rho/std)
 packages/lsp       The language server
 packages/playground  Playground building blocks
 packages/vite-plugin  vite plugin: compile `.rho` imports at build time

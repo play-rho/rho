@@ -1,0 +1,9 @@
+{
+  "name": "cipher-report",
+  "private": true,
+  "type": "module",
+  "description": "a rho project consuming the rho-demo-cipher source package through npm (the packed tarball beside this project)",
+  "dependencies": {
+    "rho-demo-cipher": "file:../tarballs/rho-demo-cipher-1.0.0.tgz"
+  }
+}

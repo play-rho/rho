@@ -1,0 +1,15 @@
+# cipher-report — the third leg of the npm-interop demo: a rho project
+# consuming a rho SOURCE package through npm. The [dependencies] entry
+# names the npm package and its range; `npm install` (see package.json,
+# which installs the packed tarball beside this project) lays the
+# package's .rho files under node_modules, and `import
+# "rho-demo-cipher/caesar";` resolves there — the compiler resolves,
+# npm installs, nothing fetches.
+[package]
+name = "cipher-report"
+version = "0.1.0"
+
+entry = "src/main.rho"
+
+[dependencies]
+rho-demo-cipher = { npm = "^1.0.0" }

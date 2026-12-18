@@ -1485,8 +1485,9 @@ geom = "vendor/geom"
 ```
 
 The value is a bare relative path, resolved against the manifest's directory; a `path:`
-or `file:` prefix is rejected by name rather than silently read as a directory name.
-Every dependency must stay strictly inside its declaring project — no absolute paths, no
+or `file:` prefix is rejected by name rather than silently read as a directory name
+(the npm spelling lives in the next section). Every path dependency must stay strictly
+inside its declaring project — no absolute paths, no
 `..`, not the project directory itself — which points every dependency edge strictly
 down the directory tree and makes the dependency graph acyclic by construction.
 
@@ -1516,19 +1517,59 @@ The law:
   their project-relative paths, each reached dependency's `rho.toml` beside them, so
   the archive unpacks into a project that rebuilds; unused dependency files are left
   out — reachability decides.
-- This is **path dependencies only**: there is no registry, no git resolution and no
-  lockfile, and no version keys to pin.
+- This section is the **path spelling only**: there is no registry resolution, no git
+  resolution and no lockfile — and the npm spelling is the next section's subject.
+
+### npm dependencies
+
+A dependency declared with the inline-table spelling is an npm package the project
+installed:
+
+```toml
+[dependencies]
+words = { npm = "^4.0.0" }
+```
+
+Installing is npm's job — `npm install words` lays the package's `.rho` sources under
+`node_modules`, and the compiler never fetches. A project whose declared npm
+dependency is not installed fails with a manifest error naming that command, and the
+range string is the author's note: npm's package.json pins the truth, so the compiler
+accepts any non-empty range and resolves none of their grammar.
+
+The convention a rho npm package follows is the simplest one that mirrors how
+JavaScript imports resolve: **the package ships `.rho` files under its package
+root**. `import "words/case";` resolves `node_modules/words/case.rho`, and
+subdirectories give qualified sub-imports — `import "pkg/sub/mod";` finds
+`node_modules/pkg/sub/mod.rho`. No manifest key declares anything: the files are the
+declaration. (A compiled rho package — the `rho build --lib` artifact set, its
+package.json carrying a `rho` field that names the module — is the other kind of npm
+rho package: it serves JavaScript consumers through its glue, not rho sources through
+the compiler.)
+
+The resolution law is the walk Node itself uses: the nearest
+`node_modules/<name>` walking up from the declaring project's directory answers, so a
+project shadows anything a parent workspace installed, and a nested install shadows a
+flat one. An npm dependency may carry its own `rho.toml`; its table — path and npm
+entries alike — routes its own files' imports, transitively. Where a path dependency
+must stay strictly inside its declaring project, an npm dependency legitimately
+escapes it — npm decides where node_modules sits, inside the project or in a parent —
+but npm's tree still points strictly down, so the dependency graph stays acyclic, and
+`rho package` ships the used npm sources at their `node_modules/...` project-relative
+paths like any other dependency: the archive unpacks into a project that rebuilds.
 
 The toolchain's standard library is a builtin dependency of the same shape. Every host
 (the CLI, the language server, the browser hosts) registers the std directory it ships
 under the dependency name `std`, so `import "std/json";` — or the `.rho` spelling —
 resolves there with no manifest entry at all; the compiler has no std-specific code,
-only the host's registration. A project that declares its own
-`[dependencies] std = ...` overrides the builtin: an explicit manifest entry wins, so a
-project can pin or vendor its std. The std units' own imports stay relative
-(`std/json.rho` imports its siblings by bare name) — the units are siblings of one
-toolchain version, while a relative import in your own files always means your
-project.
+only the host's registration. The registration follows one resolution order, top to
+bottom: an explicit `[dependencies] std = ...` entry wins (a vendored directory the
+project declared); then the npm-installed `@play-rho/std` — the nearest
+`node_modules/@play-rho/std/std` walking up from the project, the units directory the
+package ships — so `npm install @play-rho/std@<version>` pins the project's std even
+when the toolchain bundles another; and last the bundled std itself, the default. The
+std units' own imports stay relative (`std/json.rho` imports its siblings by bare
+name) — the units are siblings of one toolchain version, while a relative import in
+your own files always means your project.
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 and unbounded recursion overflows the embedder's stack. Allocating past the linear

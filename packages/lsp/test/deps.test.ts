@@ -264,11 +264,12 @@ describe("LSP path dependencies", () => {
     }
   });
 
-  it("keeps serving a manifest beyond the reader's subset: imports fail loudly, no crash", () => {
+  it("keeps serving a manifest with a shape-broken dependency: imports fail loudly, no crash", () => {
     const project = depProject();
     try {
-      // An inline table is beyond the reader's subset; the CLI reports it,
-      // the server just loses resolution for that dependency.
+      // An inline table without the npm key breaks the dependency's shape
+      // law; the CLI reports it, the server just loses resolution for that
+      // dependency (the entry is dropped, the rest keeps resolving).
       put(
         project.dir,
         "rho.toml",

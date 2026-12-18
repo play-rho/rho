@@ -1,6 +1,6 @@
-# npm interop — the demo in both directions
+# npm interop — the demo in both directions, and the third leg
 
-Two small projects, run for real, prove the npm story end to end:
+Three small projects, run for real, prove the npm story end to end:
 
 - **rho → npm** (`b32/` → `b32-pkg/` → `b32-consumer/`): a rho library —
   base32 encoding and decoding, RFC 4648 and Crockford, a genuine gap in
@@ -13,12 +13,21 @@ Two small projects, run for real, prove the npm story end to end:
   consumer wires `pluralize` and `leven` — two real, tiny, single-purpose
   npm packages, neither covered by std — into the wasm imports, and the
   rho code assembles the answers into its report.
+- **rho → npm → rho** (`third-party/`): a rho project consuming a rho
+  SOURCE npm package. `rho-demo-cipher` is two `.rho` files and a
+  package.json — npm packs them, npm installs them, and the consumer's
+  rho.toml routes `import "rho-demo-cipher/caesar";` into the installed
+  sources. The compiler resolves; npm installs; nothing fetches.
 
-Neither direction needed a compiler or CLI change: everything below is
-the packaging and extern machinery that already landed (the `rho build
---lib` artifact set, the module-prefixed `--web` glue, ABI v1's boundary
-value table). Each consumer run pins its own output with `node:assert`,
-so what the README quotes is what the run enforces.
+The first two directions needed no compiler or CLI change when they
+landed: everything there is the packaging and extern machinery that
+already existed (the `rho build --lib` artifact set, the module-prefixed
+`--web` glue, ABI v1's boundary value table). The third leg rides the
+npm dependency law the toolchain has now: a `[dependencies]` entry
+spelled `{ npm = "..." }`, resolved under the nearest node_modules. Each
+consumer run pins its own output with `node:assert`, so what the README
+quotes is what the run enforces; `third-party/test.mjs` is the runnable
+form of this section.
 
 ## Layout
 
@@ -30,6 +39,7 @@ demos/npm-interop/
   words/            the rho program project (rho.toml + two src/ units + build.mjs)
   words/build/      build/app.wasm + app.js + app.d.ts (generated)
   words-consumer/   a plain Node project; deps: pluralize 8.0.0, leven 4.0.0
+  third-party/      the rho → npm → rho leg (see its own section below)
 ```
 
 The only prerequisite is the `rho` CLI: `npm install @play-rho/cli`
@@ -226,6 +236,86 @@ meaning — `pluralize`'s rule table decides that `cactus` pluralizes to
 missing one npm function fails the LOAD with a TypeError naming the
 exact pair, before any call can run half-wired.
 
+## rho → npm → rho: `third-party`, a rho source package through npm
+
+The first two legs moved CODE across the boundary — a compiled artifact
+set one way, host functions the other. The third leg moves SOURCES: a
+npm package whose payload is `.rho` files, consumed by a rho project the
+way any language consumes an npm library.
+
+### 1. The package: sources only
+
+`pkg/` is the whole story — a package.json and two modules:
+
+```rho
+// pkg/caesar.rho
+pub fn encode(s: string, shift: i32) -> string { /* letters shift, rest passes */ }
+pub fn decode(s: string, shift: i32) -> string { encode(s, 26 - ...) }
+```
+
+The convention is deliberately boring, the way JS imports resolve: **a
+rho npm package ships `.rho` files under its package root**, and
+`import "name/module";` resolves `node_modules/name/module.rho` —
+subdirectories give qualified sub-imports, and nothing else is declared.
+No manifest key, no build, no glue; `npm pack` emits exactly the
+`files` list (`*.rho`), and that tarball IS the package
+(`tarballs/rho-demo-cipher-1.0.0.tgz`, committed beside the consumer).
+Compiled wasm packages — the `rho build --lib` artifact sets of the
+b32 leg — are the other kind; a `rho` field naming a module is their
+marker, sources need none.
+
+### 2. The consumer: declare, install, run
+
+`consumer/rho.toml` declares the dependency the npm way:
+
+```toml
+[dependencies]
+rho-demo-cipher = { npm = "^1.0.0" }
+```
+
+and its package.json installs the tarball the npm way
+(`"rho-demo-cipher": "file:../tarballs/rho-demo-cipher-1.0.0.tgz"` — a
+registry name works identically once published). Then:
+
+```sh
+cd third-party
+node test.mjs      # or, by hand: (cd consumer && npm install && rho run)
+```
+
+Output (pinned by `test.mjs`, which runs `npm install` into a fresh
+node_modules and `rho run` through the real CLI):
+
+```
+== rho-demo-cipher: a rho project importing an npm rho source package ==
+caesar::encode("attack at dawn", 3) = dwwdfn dw gdzq
+caesar::decode(that, 3) = attack at dawn
+caesar round trip = rho to the rescue
+roman::toRoman(2026) = MMXXVI
+roman::fromRoman("XLII") = 42
+fromRoman(toRoman(41)) = 41
+```
+
+The law in motion: the compiler resolves `rho-demo-cipher/caesar` by the
+same first-segment rule as a vendored path — the npm spelling only
+changes WHERE the root comes from (the nearest node_modules walking up,
+npm deciding where that sits). A missing install is a compile-time
+manifest error naming the command — `rho run` without node_modules says
+`dependency 'rho-demo-cipher' ({ npm = "^1.0.0" }) is not installed —
+run 'npm install rho-demo-cipher' (rho never fetches; installing is
+npm's job)` — and the test pins that refusal too. Transitive
+dependencies work the same law down: an installed package may carry its
+own rho.toml, and its own table (path or npm entries) routes its files'
+imports.
+
+Two boundaries worth stating, both the existing dependency law and not
+accidents: a dependency's files route against the DEPENDENCY's own
+table, so a package that wants std units declares its own std path (the
+toolchain's builtin std routes the project's files only); and an npm
+package's project-relative archive path is `node_modules/...`, so
+`rho package` ships used npm sources inside the archive the same way it
+ships vendored ones — the unpacked archive is a project that rebuilds,
+node_modules and all.
+
 ## The glue contract, as this demo exercises it
 
 - **Values**: i32/byte/f32/f64 as numbers, i64 as `bigint`, `bool` as
@@ -272,15 +362,24 @@ re-run regenerates the whole set — sources stay the only hand-written
 truth — and `rho fmt --check b32/src words/src` confirms the sources
 stay in formatted form.
 
-## What was NOT needed
+## What was NOT needed (and what was)
 
-No compiler or CLI change: the artifact set, the glue, the extern
-wrapping and the composite error payloads are exactly the landed
-packaging machinery. Gaps worth noting (demonstration gaps, not bugs):
-the CLI's glue does not expose a program's `main` as a method (by
-design — the demo follows the `demo/js-caller` shape instead, a `pub
-fn` as the callable surface), and `rho run --extern` shims see raw
-wasm pointers, so rich-typed externs are only comfortable to host
-through the glue (or a runner that uses the compiler's
-`instantiateRho`) — both documented behaviors, quoted here so the next
-reader does not mistake them for surprises.
+The first two directions needed no compiler or CLI change when they
+landed: the artifact set, the glue, the extern wrapping and the composite
+error payloads are exactly the machinery that already stood. The third
+leg is the one that moved the toolchain: the `{ npm = "..." }`
+dependency spelling, the node_modules legs (the general package walk and
+the installed-`@play-rho/std` leg of the std order), and the inline
+tables the vendored TOML subset gained to carry the spelling — each
+proven by the suites that pin it (`packages/compiler/test` over a real
+npm pack + install, `packages/cli/test` through the real command,
+`tools/deps-drift.test.mjs` between the two manifest readers).
+
+Gaps worth noting (demonstration gaps, not bugs): the CLI's glue does
+not expose a program's `main` as a method (by design — the demo follows
+the `demo/js-caller` shape instead, a `pub fn` as the callable
+surface), and `rho run --extern` shims see raw wasm pointers, so
+rich-typed externs are only comfortable to host through the glue (or a
+runner that uses the compiler's `instantiateRho`) — both documented
+behaviors, quoted here so the next reader does not mistake them for
+surprises.
