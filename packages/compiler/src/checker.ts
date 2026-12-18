@@ -540,6 +540,12 @@ export interface CheckResult {
   /** The types whose Show impl is a compiler-provided default printer. */
   showDefaults: Set<string>;
   /**
+   * The `show` function a Result main's Err diagnostic renders its payload
+   * through, when the error type carries Show (see `Checker.mainErrShow`);
+   * unset when the payload renders without Show or no printer can serve it.
+   */
+  mainErrShow: string | undefined;
+  /**
    * Compound assignments (`x += y`, `x <<= y`) whose place type is a user
    * struct/enum with the matching operator-trait impl: statement -> the
    * mangled impl method to call. The lowerer lowers the statement to that
@@ -2207,6 +2213,17 @@ class Checker {
    * reachability is the truth the set mirrors.
    */
   readonly showDefaults = new Set<string>();
+  /**
+   * The `show` function a `Result` main's Err diagnostic renders its payload
+   * through, when the error type carries a Show impl (a user impl, or the
+   * compiler-provided default `ensureShowDefault` materialized for exactly
+   * this need). The lowerer's Result-main epilogue calls it so the failure
+   * line renders the payload the way `print` renders the same value; unset
+   * for scalar/string error types (they render without Show) and for enum
+   * shapes no printer can serve (an unprintable member), which keep the
+   * matched variant's name.
+   */
+  mainErrShow: string | undefined = undefined;
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
   /**
@@ -4935,13 +4952,13 @@ class Checker {
       // parameters, returning an integer status (i32) or a wider i64 value, or
       // unit — or a `Result[T, E]` over one of those statuses, which lowers to
       // the same scalar entry point: `Ok(v)` behaves exactly like a `v`-typed
-      // main, and an `Err(e)` prints one diagnostic line to stderr (the
-      // payload if E is printable, the matched variant's name if E is an enum)
-      // with the source site of the return that produced it, then fails the
-      // run. A module without a `main` at all stays allowed (rho check and
-      // rho build accept libraries); a present `main` with another shape is
-      // one clear error. i64 is admitted because the showcased benchmark
-      // programs return their i64 totals from main.
+      // main, and an `Err(e)` prints one diagnostic line to stderr rendering
+      // the payload exactly the way `print` renders the same value (the Show
+      // source shape for an enum) with the source site of the return that
+      // produced it, then fails the run. A module without a `main` at all
+      // stays allowed (rho check and rho build accept libraries); a present
+      // `main` with another shape is one clear error. i64 is admitted because
+      // the showcased benchmark programs return their i64 totals from main.
       if (decl.name === 'main') {
         const returnsStatus =
           returnType.kind === 'error' || mainStatusShape(returnType) !== undefined;
@@ -6614,6 +6631,47 @@ class Checker {
       depth: this.instanceDepth + 1,
     });
     return sig;
+  }
+
+  /**
+   * The Result-main epilogue's Show reachability: when `main` returns a
+   * `Result[T, E]` whose error type carries a Show printer, resolve (or
+   * materialize) it and record the function's name in `mainErrShow`, so the
+   * failure line renders the payload exactly the way `print` renders the
+   * same value. Resolution mirrors a `.show()` call on E — a user impl wins,
+   * a generic trait impl materializes per the concrete type, and only then
+   * does the compiler-provided default synthesize — run at the end of
+   * checking, after every user impl has registered, so declaration order
+   * never matters. Scalar/string error types need no printer, and an enum
+   * whose members cannot render (no default, no impl) keeps `mainErrShow`
+   * unset: the epilogue falls back to the matched variant's name. Called by
+   * `checkModule` after the body checks, like `processPendingInstances`.
+   */
+  ensureMainErrShow(): void {
+    const sig = this.functions.get("main");
+    if (sig === undefined) return;
+    const shape = resultMainShape(sig.returnType);
+    if (shape === undefined) return;
+    const errType = shape[1]!;
+    if (
+      errType.kind !== "enum" &&
+      errType.kind !== "struct" &&
+      errType.kind !== "array" &&
+      errType.kind !== "map" &&
+      errType.kind !== "set" &&
+      errType.kind !== "bytes"
+    ) {
+      return;
+    }
+    const tName = typeName(errType);
+    let show = this.methods.get(tName)?.get("show");
+    if (show === undefined && (errType.kind === "struct" || errType.kind === "enum")) {
+      show =
+        this.instantiateGenericMethod(errType, "show", sig.nameSpan) ??
+        this.instantiateGenericTraitMethod(errType, "show", sig.nameSpan, "Show");
+    }
+    if (show === undefined) show = this.ensureShowDefault(errType, sig.nameSpan);
+    this.mainErrShow = show?.name;
   }
 
   /** The `self: T` parameter expression of a synthesized printer. */
@@ -14061,6 +14119,10 @@ export function checkModule(
       checker.checkFnBody(decl, sig);
     }
   }
+  // The Result-main epilogue's Show need fires last (a user impl registered
+  // anywhere in the file must win over the synthesized default), and the
+  // printer bodies it queued check with everything else in this drain.
+  checker.ensureMainErrShow();
   checker.processPendingInstances();
 
   if (
@@ -14107,6 +14169,7 @@ export function checkModule(
     operatorCalls: checker.operatorCalls,
     showCalls: checker.showCalls,
     showDefaults: checker.showDefaults,
+    mainErrShow: checker.mainErrShow,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
     collectionEqs: checker.collectionEqs,

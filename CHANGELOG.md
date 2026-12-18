@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **a `Result` main's `Err` renders the payload's value, not just the
+  variant** — the failure line's payload now renders exactly the way `print`
+  renders the same value: a printable scalar or a `string` as before (raw
+  text, `error: disk full at …`), and an enum error type in the Show source
+  shape the printing section defines — `NotFound` bare, `NotFound(3)`,
+  `NotFound("gone")` under the quoted-nested law, `Bad(3, "x")` for
+  multi-payload variants, struct payloads riding the default printer
+  recursively (`Wrap(P { x: 1 })`) — through the error type's own
+  `impl Show` when the program writes one, else through the compiler-provided
+  default the epilogue materializes for exactly this need (a module whose
+  error enum is never printed still grows by only that printer); an enum no
+  printer can serve keeps the matched variant's name, the honest fallback.
+  The survey's "the error message lied by omission" wall (W-11): a newcomer
+  whose program failed at runtime no longer re-runs with a hand-written
+  `match` to learn why. Exit codes, the one-line stderr shape, the `?` site
+  position and the kind-7 record contract are unchanged; the playground and
+  every other host relay the module's own line, so the one renderer carries
+  all surfaces. The epilogue's printer is exempt from inlining (`noInline`
+  on the IR function): its splice into main's trap path is the one shape the
+  RC balance verifier cannot prove, and the plain call it keeps is trivially
+  balanced.
 - **the cov7 coverage-audit fixes** — the interpolation format-spec knobs
   are bounded and honest: a width digit run past 1024 or a precision run
   past 27 (std/fmt's fixed-form domain) is refused at parse with a pointed

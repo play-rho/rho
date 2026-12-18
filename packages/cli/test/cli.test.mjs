@@ -507,6 +507,39 @@ describe("rho CLI", () => {
       assert.equal(result.stdout, "");
     }));
 
+  it("run: a Result main's Err renders the enum payload the way print renders it", () =>
+    inScratch((dir) => {
+      // One law, one shape per file: the Err line shows the payload's VALUE,
+      // not just the variant — each rendering exactly what `print` gives the
+      // same value (the Show source shape for an enum), each exit 1.
+      const cases = [
+        // A string payload renders raw, like println: the error message reads
+        // as text, not as a quoted literal.
+        ['str.rho', 'enum IoErr { Lost(string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost("gone"))\n}\n', 'error: Lost("gone") at ', "3:3"],
+        // A scalar payload renders through its formatter.
+        ["scalar.rho", "enum IoErr { Code(i32) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Code(3))\n}\n", "error: Code(3) at ", "3:3"],
+        // A multi-payload variant renders in the Show source shape.
+        ["multi.rho", 'enum IoErr { Bad(i32, string) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Bad(3, "x"))\n}\n', 'error: Bad(3, "x") at ', "3:3"],
+        // A payloadless variant keeps the bare variant name.
+        ["none.rho", "enum IoErr { Lost }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost)\n}\n", "error: Lost at ", "3:3"],
+        // A struct payload rides the default printer recursively.
+        ["struct.rho", "struct P { x: i32 }\nenum IoErr { Wrap(P) }\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Wrap(P { x: 1 }))\n}\n", "error: Wrap(P { x: 1 }) at ", "4:3"],
+        // A user impl Show for the error enum replaces the default, exactly
+        // as it would at a print site.
+        ["userimpl.rho", 'enum IoErr { Lost }\nimpl Show for IoErr {\n  fn show(self) -> string {\n    "io refused"\n  }\n}\nfn main() -> Result[i32, IoErr] {\n  Err(IoErr::Lost)\n}\n', "error: io refused at ", "8:3"],
+        // A printable-scalar error type keeps its plain print rendering.
+        ["i32err.rho", "fn main() -> Result[i32, i32] {\n  Err(42)\n}\n", "error: 42 at ", "2:3"],
+      ];
+      for (const [name, source, line, site] of cases) {
+        const file = join(dir, name);
+        writeFileSync(file, source);
+        const result = rho("run", file);
+        assert.equal(result.status, 1, `${name}: stdout ${result.stdout}`);
+        assert.equal(result.stdout, "", `${name}: the run stays quiet on stdout`);
+        assert.match(result.stderr, new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}.*${name}:${site}\\n$`), `${name}: ${result.stderr}`);
+      }
+    }));
+
   it("run --wasmtime: a Result Ok relays the status, a Result Err fails nonzero", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
       const ok = join(dir, "ok.rho");

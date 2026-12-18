@@ -174,7 +174,7 @@ describe("Result main: the Err law", () => {
     assert.equal(stderr, "error: no input at test-result-main.rho:2:9\n");
   });
 
-  it("an enum error renders the matched variant's name; the record names it for hosts", async () => {
+  it("an enum error renders the payload in the Show source shape; the record stays address-free", async () => {
     const { stderr, trapped } = await run(
       `enum Load { Fine, Over(i32) }
       fn main() -> Result[unit, Load] {
@@ -182,7 +182,80 @@ describe("Result main: the Err law", () => {
       }`,
     );
     assert.equal(trapped, true);
-    assert.equal(stderr, "error: Over at test-result-main.rho:3:9\n");
+    // The single-scalar payload renders: `Over(3)`, exactly what `print`
+    // gives the same value — not the bare variant name.
+    assert.equal(stderr, "error: Over(3) at test-result-main.rho:3:9\n");
+  });
+
+  it("an enum error with a string payload renders it quoted, in Show's nested law", async () => {
+    const { stderr, trapped } = await run(
+      `enum Load { Lost(string) }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Lost("gone"))
+      }`,
+    );
+    assert.equal(trapped, true);
+    // Quoted-nested: the string sits inside the variant's `Name(...)` shape,
+    // the same rendering a print of the value gives; a TOP-LEVEL string
+    // payload stays raw (the law's other arm, pinned above).
+    assert.equal(stderr, 'error: Lost("gone") at test-result-main.rho:3:9\n');
+  });
+
+  it("a multi-payload variant renders every payload in the Show source shape", async () => {
+    const { stderr, trapped } = await run(
+      `enum Load { Bad(i32, string) }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Bad(3, "x"))
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, 'error: Bad(3, "x") at test-result-main.rho:3:9\n');
+  });
+
+  it("a payloadless variant keeps the bare variant name", async () => {
+    const { stderr, trapped } = await run(
+      `enum Load { Fine }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Fine)
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, "error: Fine at test-result-main.rho:3:9\n");
+  });
+
+  it("a struct payload rides the default printer recursively; a user impl wins", async () => {
+    const wrapped = await run(
+      `struct P { x: i32 }
+      enum Load { Wrap(P) }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Wrap(P { x: 1 }))
+      }`,
+    );
+    assert.equal(wrapped.stderr, "error: Wrap(P { x: 1 }) at test-result-main.rho:4:9\n");
+    const user = await run(
+      `enum Load { Fine }
+      impl Show for Load {
+        fn show(self) -> string { "load refused" }
+      }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Fine)
+      }`,
+    );
+    assert.equal(user.stderr, "error: load refused at test-result-main.rho:6:9\n");
+  });
+
+  it("an enum no printer can serve keeps the matched variant's name", async () => {
+    // `unit` is no Show member, so the error enum has no default printer and
+    // no user impl — the honest fallback renders the variant name alone
+    // rather than pretending the payload is there.
+    const { stderr, trapped } = await run(
+      `enum Load { Done(unit) }
+      fn main() -> Result[unit, Load] {
+        Result::Err(Load::Done(()))
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, "error: Done at test-result-main.rho:3:9\n");
   });
 
   it("the trap record carries kind 7, the payload string and the site offset", async () => {
@@ -267,18 +340,72 @@ describe("Result main: error-type edges", () => {
     assert.equal(f.stderr, "error: -0.5 at test-result-main.rho:1:34\n");
   });
 
-  it("a builtin generic enum counts as an enum: Option[E] renders the variant's name", async () => {
+  it("a builtin generic enum renders its payload too: Option[E] is an enum like any other", async () => {
     // The boundary of the "an enum" arm: Option[..] IS an enum (a builtin
     // instantiation), so the gate admits it and the rendering law gives the
-    // matched variant's name — `Some`, not the payload. The spec's
-    // "deeper debug formatting is a registered gap" sentence covers this
-    // honestly: the payload is not rendered.
+    // payload in the Show source shape — `Some("deep")`, what a print of the
+    // same value shows.
     const { stderr, trapped } = await run(
       `fn main() -> Result[unit, Option[string]] {
         Result::Err(Some("deep"))
       }`,
     );
     assert.equal(trapped, true);
-    assert.equal(stderr, "error: Some at test-result-main.rho:2:9\n");
+    assert.equal(stderr, 'error: Some("deep") at test-result-main.rho:2:9\n');
+  });
+
+  it("a generic enum error type renders through its per-instantiation printer", async () => {
+    const { stderr, trapped } = await run(
+      `enum Wrap[T] { Of(T) }
+      fn main() -> Result[unit, Wrap[string]] {
+        Result::Err(Wrap::Of("boom"))
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, 'error: Of("boom") at test-result-main.rho:3:9\n');
+  });
+});
+
+describe("Result main: the epilogue's Show resolution (mainErrShow)", () => {
+  it("resolves the synthesized default for an enum error type", () => {
+    const result = check(
+      `enum Load { Fine, Over(i32) }
+      fn main() -> Result[unit, Load] { Result::Err(Load::Over(3)) }`,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.mainErrShow, "Load__show");
+    assert.ok(result.functions.has("Load__show"), "the printer is registered like any fn");
+  });
+
+  it("a user impl wins and is the resolved function", () => {
+    const result = check(
+      `enum Load { Fine }
+      impl Show for Load {
+        fn show(self) -> string { "load refused" }
+      }
+      fn main() -> Result[unit, Load] { Result::Err(Load::Fine) }`,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.mainErrShow, "Load__show");
+  });
+
+  it("unset for the scalar and string error types (they render without Show)", () => {
+    assert.equal(check(`fn main() -> Result[i32, string] { Result::Err("x") }`).mainErrShow, undefined);
+    assert.equal(check(`fn main() -> Result[i32, i32] { Result::Err(1) }`).mainErrShow, undefined);
+  });
+
+  it("unset when the enum has no Show member (the fallback renders the variant name)", () => {
+    const result = check(
+      `enum Load { Done(unit) }
+      fn main() -> Result[unit, Load] { Result::Err(Load::Done(())) }`,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.mainErrShow, undefined);
+  });
+
+  it("unset for a library module without main", () => {
+    const result = check(`enum Load { Fine }\nfn work() -> Result[unit, Load] { Result::Err(Load::Fine) }`);
+    assert.equal(result.ok, true);
+    assert.equal(result.mainErrShow, undefined);
   });
 });
