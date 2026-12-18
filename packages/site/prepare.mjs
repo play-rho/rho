@@ -61,6 +61,16 @@ import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
 import { SHARED_COPY } from "./src/assets/i18n.ts";
+import { LANDING_COPY } from "./src/assets/landing-copy.ts";
+import { PG_COPY } from "./src/assets/pg-copy.ts";
+import { INTEROP_COPY } from "./src/assets/interop-copy.ts";
+import { GUIDE_COPY } from "./src/assets/guide-copy.ts";
+import { EXAMPLES_COPY } from "./src/assets/examples-copy.ts";
+import { SPEC_COPY } from "./src/assets/spec-copy.ts";
+import { STYLE_COPY } from "./src/assets/style-copy.ts";
+import { CHANGELOG_COPY } from "./src/assets/changelog-copy.ts";
+import { DOCS_COPY } from "./src/assets/docs-copy.ts";
+import { LABELS } from "./app/chrome/labels.ts";
 
 const SITE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -1292,6 +1302,12 @@ function stdUnitBodyHtml(unit, info, linkTable) {
       : "");
 
   return (
+    // The generated pages' breadcrumb (the rewrite plan's IA): the Lib
+    // section root is a nav destination without a page of its own, so its
+    // crumb is plain text; Std links the index, and the unit — the page
+    // the reader is on — carries aria-current="location".
+    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.std", href: "../" }, { text: unit }]) +
+    `\n` +
     `<section class="page-head">\n` +
     `      <div class="wrap">\n` +
     `        <p class="eyebrow" data-i18n="std-unit.eyebrow">${esc(STD_UNIT_COPY.en["std-unit.eyebrow"])}</p>\n` +
@@ -1576,6 +1592,156 @@ async function buildVitePluginProbe() {
 }
 
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* The docs section's shared chrome: the sidebar TOC entries, the      */
+/* breadcrumbs and the prev/next pager (the rewrite plan's Docs IA).   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The Docs section's pages in reading order — the order the hub's cards,
+ * the sidebar TOCs' neighbor links and the prev/next pager all agree on.
+ * `pager` names the copy key and the link href pair each page's pager
+ * offers; the hrefs are the docs-internal spellings FROM that page (the
+ * canonical depth), and the spec alias's payload rewrites them per its
+ * own depth (see the alias rewrite table below).
+ */
+const DOCS_ORDER = [
+  { page: "guide", key: "nav.guide", prev: undefined, next: { key: "nav.spec", href: "../spec/" } },
+  {
+    page: "spec",
+    key: "nav.spec",
+    prev: { key: "nav.guide", href: "../guide/" },
+    next: { key: "nav.style", href: "style/" },
+  },
+  {
+    page: "spec/style",
+    key: "nav.style",
+    // The style page sits three deep (docs/spec/style/): its spec crumb
+    // and pager cell climb one level to /docs/spec/, its section
+    // neighbors two.
+    prev: { key: "nav.spec", href: "../" },
+    next: { key: "nav.interop", href: "../../interop/" },
+  },
+  {
+    page: "interop",
+    key: "nav.interop",
+    prev: { key: "nav.style", href: "../spec/style/" },
+    next: { key: "nav.examples", href: "../examples/" },
+  },
+  { page: "examples", key: "nav.examples", prev: { key: "nav.interop", href: "../interop/" }, next: undefined },
+];
+
+/**
+ * The sidebar TOC's entries, generated from a page's own sections: one
+ * link per `<section class="…stop|group|section…" id="…">` whose first
+ * heading carries a `data-i18n` key (the TOC link wears the same key, so
+ * the language switch translates the TOC and the headings from one
+ * dictionary — a TOC entry cannot drift from its section's name).
+ */
+function tocEntriesFromSections(html, sectionClass, { keyed = true } = {}) {
+  const sections = [...html.matchAll(new RegExp(`<section class="${sectionClass}" id="([a-z0-9-]+)"`, "g"))];
+  const entries = [];
+  for (const [at, match] of sections.entries()) {
+    const end = sections[at + 1]?.index ?? html.length;
+    const body = html.slice(match.index, end);
+    // Copy-keyed pages: the TOC link wears its section heading's data-i18n
+    // key, so the switch translates both from one dictionary. Plain pages
+    // (the style guide's rendered markdown): the heading text rides as
+    // written — the style body swaps wholesale between languages, TOC
+    // included, so each language's TOC is generated from its own render.
+    const heading = keyed
+      ? new RegExp(`<h2 data-i18n="([a-z0-9.-]+)">([\\s\\S]*?)</h2>`).exec(body)
+      : /<h2>([\s\S]*?)<\/h2>/.exec(body);
+    if (heading === null) {
+      throw new Error(`a '${sectionClass}' section (id ${match[1]}) carries no h2 for the docs TOC`);
+    }
+    if (keyed) {
+      entries.push(
+        `<a href="#${match[1]}" data-i18n="${heading[1]}">${heading[2].replace(/<[^>]+>/g, "").trim()}</a>`,
+      );
+    } else {
+      entries.push(`<a href="#${match[1]}">${heading[1].replace(/<[^>]+>/g, "").trim()}</a>`);
+    }
+  }
+  if (entries.length === 0) {
+    throw new Error(`the docs TOC found no '${sectionClass}' sections to list`);
+  }
+  return entries.join("\n          ");
+}
+
+/**
+ * The breadcrumb trail: one crumb per ancestor plus the current page.
+ * Ancestors link (the Docs crumb reaches the hub, the Std crumb the std
+ * index); the last crumb is plain text with `aria-current="location"` (a
+ * page linking to itself is noise, and the plan's a11y law names the
+ * attribute). A crumb is `{ key }` (copy-keyed, bilingual) or `{ text }`
+ * (a generated name — a std unit's identifier — that stays as written).
+ */
+function breadcrumbHtml(crumbs) {
+  if (crumbs.length < 2) {
+    throw new Error("a breadcrumb names at least a section and the current page");
+  }
+  const renderCrumb = (crumb) =>
+    "key" in crumb
+      ? crumb.href !== undefined
+        ? `<a href="${crumb.href}" data-i18n="${crumb.key}">${esc(SHARED_COPY.en[crumb.key])}</a>`
+        : `<span aria-current="location" data-i18n="${crumb.key}">${esc(SHARED_COPY.en[crumb.key])}</span>`
+      : `<span aria-current="location">${esc(crumb.text)}</span>`;
+  return (
+    `<nav class="breadcrumb" aria-label="Breadcrumb" data-i18n-attr="aria-label:crumb.aria">` +
+    `<ol>` +
+    crumbs.map((crumb) => `<li>${renderCrumb(crumb)}</li>`).join("") +
+    `</ol>` +
+    `</nav>`
+  );
+}
+
+/**
+ * The docs pager: the section's prev/next cells, from DOCS_ORDER. Each
+ * cell names its direction (bilingual) and the page it opens (the shared
+ * nav key); an absent side renders a placeholder so the two-cell layout
+ * holds on the ends of the section.
+ */
+function docsPagerHtml(prev, next) {
+  const cell = (direction, target) =>
+    target === undefined
+      ? `<span class="pager-cell is-empty" aria-hidden="true"></span>`
+      : `<a class="pager-cell" href="${target.href}" aria-label="${esc(SHARED_COPY.en[`docs.pager.${direction}`])}" data-i18n-attr="aria-label:docs.pager.${direction}">` +
+        `<span class="pager-dir" data-i18n="docs.pager.${direction}">${esc(SHARED_COPY.en[`docs.pager.${direction}`])}</span>` +
+        `<span class="pager-name" data-i18n="${target.key}">${esc(SHARED_COPY.en[target.key])}</span>` +
+        `</a>`;
+  return (
+    `<div class="wrap">` +
+    `<nav class="docs-pager" aria-label="More in the docs" data-i18n-attr="aria-label:docs.pager.aria">` +
+    cell("prev", prev) +
+    cell("next", next) +
+    `</nav>` +
+    `</div>`
+  );
+}
+
+/**
+ * The docs pages' chrome, applied to a decorated body: the breadcrumb
+ * goes ahead of the page head, the pager behind the body. The docs pages
+ * that carry a sidebar TOC already author the nav shell in their fragment
+ * (with a `<!-- @toc:<page> -->` marker inside), so only the entries ride
+ * the build.
+ */
+function applyDocsChrome(body, { crumbs, pager, toc } = {}) {
+  let withChrome = body;
+  if (toc !== undefined) {
+    const marker = `<!-- @toc:${toc.page} -->`;
+    if (!withChrome.includes(marker)) {
+      throw new Error(`the ${toc.page} page's TOC shell lost its ${marker} marker`);
+    }
+    withChrome = withChrome.replace(marker, () => toc.entries);
+  }
+  if (crumbs !== undefined) withChrome = `${breadcrumbHtml(crumbs)}\n${withChrome}`;
+  if (pager !== undefined) withChrome = `${withChrome}\n${docsPagerHtml(pager.prev, pager.next)}`;
+  return withChrome;
+}
+
+/* ------------------------------------------------------------------ */
 /* The page pipeline                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -1584,6 +1750,7 @@ const pages = new Map(
   [
     "index",
     "playground",
+    "docs",
     "guide",
     "spec",
     "interop",
@@ -1596,13 +1763,48 @@ const pages = new Map(
 );
 
 const inlineSources = new Map();
+// The docs section's pages: two directories under the site root
+// (/docs/<page>/), so their affordances reach the playground through
+// ../../. (The hub carries no cards; the depth is uniform across the
+// section, the way the std pages' pgBase is.)
+const DOCS_PAGES = new Set(["docs", "guide", "spec", "interop", "examples"]);
 for (const [page, data] of pages) {
   checkStdCards(data.body, page);
   // The page's relative depth to /playground/: the landing lives at the
-  // root, every other page one directory under it. (The site's relative-URL
-  // law: the href ships exactly as written here.)
-  const playgroundBase = page === "index" ? "playground/" : "../playground/";
+  // root, every other page one or two directories under it. (The site's
+  // relative-URL law: the href ships exactly as written here.)
+  const playgroundBase =
+    page === "index" ? "playground/" : DOCS_PAGES.has(page) ? "../../playground/" : "../playground/";
   pages.set(page, { ...data, body: decorate(data.body, inlineSources, playgroundBase) });
+}
+
+/* The docs pages' TOC entries, from their own sections; the fragments
+   carry the nav shells. (The spec page ships its hand-authored outline;
+   the style guide's TOC is generated with its body further below.) The
+   same pass hangs the section chrome — breadcrumb ahead of the page head,
+   the pager behind the body — on the fragment pages; the hub is the
+   section's root and carries neither. */
+// The Docs crumb reaches the hub one level up from the section's pages
+// (/docs/<page>/ -> ../), exactly the prefix the alias's rewrite table
+// spells for /spec/ as ../docs/. The style page (three deep) names its
+// own crumb below.
+const DOCS_CRUMBS_ROOT = { key: "nav.group.docs", href: "../" };
+for (const [page, sectionClass] of [
+  ["guide", "guide-stop"],
+  ["examples", "examples-group"],
+  ["interop", "section"],
+]) {
+  const data = pages.get(page);
+  const order = DOCS_ORDER.find((entry) => entry.page === page);
+  if (order === undefined) throw new Error(`${page} renders in the docs section but has no DOCS_ORDER row`);
+  pages.set(page, {
+    ...data,
+    body: applyDocsChrome(data.body, {
+      toc: { page, entries: tocEntriesFromSections(data.body, sectionClass) },
+      crumbs: [DOCS_CRUMBS_ROOT, { key: order.key }],
+      pager: { prev: order.prev, next: order.next },
+    }),
+  });
 }
 
 /* The examples gallery: every example's heading carries its own anchor
@@ -2045,14 +2247,21 @@ function benchEngineRows() {
       throw new Error(`the bench page does not render the copy for '${key}'`);
     }
   }
-  pages.set("bench", { ...data, body });
+  // The generated pages' breadcrumb: Lib (the section's plain-text root
+  // crumb) / Bench (the current page). The chrome'd body is what the
+  // route renders — bench.json carries it, so the pages-map row (which
+  // the generic write loop skips for bench) agrees with it by
+  // construction.
+  const benchPageBody =
+    breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.bench" }]) + "\n" + body;
+  pages.set("bench", { ...data, body: benchPageBody });
 
   // The data module both the page and the tests read.
   writeFileSync(
     join(GENERATED, "bench.json"),
     `${JSON.stringify({
       mainClass: data.mainClass,
-      body,
+      body: benchPageBody,
       date: baseline.date,
       machine: baseline.machine,
       method: baseline.method,
@@ -2154,7 +2363,7 @@ function benchEngineRows() {
     code: sourceFile.code,
   }));
   const probeAnchor =
-    `<a class="btn btn-small btn-card-pg" href="${playgroundHref("../playground/", probePanes)}"` +
+    `<a class="btn btn-small btn-card-pg" href="${playgroundHref("../../playground/", probePanes)}"` +
     ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
     ` title="Open this program in the playground">Run in playground</a>`;
 
@@ -2235,10 +2444,15 @@ const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit
     // Replacer functions, not replacement strings: the generated doc HTML
     // carries `$` sequences (`$$` in a regex doc fence is a literal
     // dollar), which a replacement string would collapse.
-    body: data.body
-      .replace("<!-- @api-toc -->", () => api.toc)
-      .replace("<!-- @api-builtins -->", () => api.builtinsHtml)
-      .replace("<!-- @api-units -->", () => api.unitSections),
+    body:
+      // The generated pages' breadcrumb: Lib (the section's plain-text
+      // root crumb) / API (the current page).
+      breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.api" }]) +
+      "\n" +
+      data.body
+        .replace("<!-- @api-toc -->", () => api.toc)
+        .replace("<!-- @api-builtins -->", () => api.builtinsHtml)
+        .replace("<!-- @api-units -->", () => api.unitSections),
   });
 }
 
@@ -2253,35 +2467,64 @@ const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit
   const unitsHtml = stdIndexHtml(unitDocs);
   pages.set("std", {
     ...data,
-    body: data.body.replace("<!-- @std-units -->", () => unitsHtml),
+    body:
+      // The generated pages' breadcrumb: the Lib section root has no page
+      // of its own (plain-text crumb); the index is the section's current
+      // page.
+      breadcrumbHtml([{ key: "nav.group.lib" }, { key: "nav.std" }]) +
+      "\n" +
+      data.body.replace("<!-- @std-units -->", () => unitsHtml),
   });
   writeStdUnitPages(unitDocs, docLinkTable);
 }
 
-/* The style guide page (/spec/style): spec/style.md rendered into the
+/* The style guide page (/docs/spec/style): spec/style.md rendered into the
    page's body, headed by the same page-head shape the other docs pages
    use. The head's copy (eyebrow, title, lede) is bilingual — the keys
    live in STYLE_COPY — and the body is bilingual too: the Chinese variant
    renders spec/zh/style.md (the parallel translation, whose headings pin
    the English anchors with explicit `{#slug}` markers) into the page's
-   language-swap region. */
+   language-swap region. The docs section's chrome rides the page as
+   everywhere in the section: breadcrumb ahead of the head, prev/next
+   pager behind the body, and a sidebar TOC generated from the rendered
+   sections — inside the swap region, so each language's TOC is generated
+   from its own markdown and the swap replaces both together. */
 const STYLE_LEDE_EN =
   'The project\'s one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository\'s <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.';
+const styleOrder = DOCS_ORDER.find((entry) => entry.page === "spec/style");
+const styleRenderedEn = renderStyleMd(readFileSync(join(REPO, "spec", "style.md"), "utf8"));
+const styleRenderedZh = renderStyleMd(readFileSync(join(REPO, "spec", "zh", "style.md"), "utf8"));
+const styleTocEn = tocEntriesFromSections(styleRenderedEn, "spec-section", { keyed: false });
+const styleTocZh = tocEntriesFromSections(styleRenderedZh, "spec-section", { keyed: false });
+const styleRegionOf = (toc) =>
+  `    <div class="wrap docs-layout" data-lang-region="style">\n` +
+  `      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">\n` +
+  `          ${toc}\n` +
+  `      </nav>\n` +
+  `      <div class="docs-body">\n`;
 const styleBody =
+  breadcrumbHtml([
+    { key: "nav.group.docs", href: "../../" },
+    { key: "nav.spec", href: "../" },
+    { key: styleOrder.key },
+  ]) +
+  `\n` +
   `    <section class="page-head">\n` +
   `      <div class="wrap">\n` +
   `        <p class="eyebrow" data-i18n="style.eyebrow">The style guide</p>\n` +
   `        <h1 data-i18n-html="style.head">One voice, <em>rule by rule</em></h1>\n` +
   `        <p class="lede" data-i18n-html="style.lede">${STYLE_LEDE_EN}</p>\n` +
   `        <div class="actions">\n` +
-  `          <a class="btn" href="./" data-i18n="style.back">The language overview →</a>\n` +
+  `          <a class="btn" href="../" data-i18n="style.back">The language overview →</a>\n` +
   `        </div>\n` +
   `      </div>\n` +
   `    </section>\n` +
   `\n` +
-  `    <div class="wrap" data-lang-region="style">\n` +
-  renderStyleMd(readFileSync(join(REPO, "spec", "style.md"), "utf8")) +
-  `\n    </div>`;
+  styleRegionOf(styleTocEn) +
+  styleRenderedEn +
+  `\n      </div>\n    </div>\n` +
+  `\n` +
+  docsPagerHtml(styleOrder.prev, styleOrder.next);
 
 writeFileSync(
   join(GENERATED, "spec-style.json"),
@@ -2290,8 +2533,67 @@ writeFileSync(
 writeFileSync(
   join(GENERATED, "spec-style-zh.json"),
   `${JSON.stringify({
-    body: renderStyleMd(readFileSync(join(REPO, "spec", "zh", "style.md"), "utf8")),
+    body: styleRegionOf(styleTocZh) + styleRenderedZh + `\n      </div>`,
   })}\n`,
+);
+
+/* The spec overview page: the canonical payload (/docs/spec/, the pages
+   map's "spec" row, written by the generic loop with the docs chrome at
+   the section's canonical depth) and the /spec alias payload the plan's
+   URL map keeps alive — alias, not redirect. Both render from the one
+   fragment; the alias body is the canonical body with its relative
+   prefixes rewritten for the one-directory-higher depth it serves at
+   (its payload module pages/spec-alias.tsx imports this JSON). */
+const specOrder = DOCS_ORDER.find((entry) => entry.page === "spec");
+const specData = pages.get("spec");
+const specRawBody = specData.body;
+pages.set("spec", {
+  ...specData,
+  body: applyDocsChrome(specRawBody, {
+    crumbs: [DOCS_CRUMBS_ROOT, { key: specOrder.key }],
+    pager: { prev: specOrder.prev, next: specOrder.next },
+  }),
+});
+
+/**
+ * The alias's relative-prefix rewrite table: the authored strings are the
+ * canonical depth's spellings (the fragment sits at /docs/spec/'s depth);
+ * the alias serves one directory higher, so doc siblings gain the `docs/`
+ * segment and the playground loses one `../`. The playground row rewrites
+ * the prefix without the closing quote — the head button's href ends
+ * there, and every card's generated link continues into `?code=…` — and
+ * it is asserted, because a rewrite that silently matched nothing would
+ * strand the alias page's affordances at the wrong depth.
+ */
+const SPEC_ALIAS_REWRITES = [
+  ['href="../../playground/', 'href="../playground/'],
+  ['href="../guide/"', 'href="../docs/guide/"'],
+  ['href="./style/"', 'href="../docs/spec/style/"'],
+  ['href="../examples/"', 'href="../docs/examples/"'],
+];
+function rewriteForSpecAlias(html) {
+  if (!html.includes('href="../../playground/')) {
+    throw new Error("the spec page's body lost its ../../playground/ links");
+  }
+  let out = html;
+  for (const [authored, alias] of SPEC_ALIAS_REWRITES) {
+    out = out.replaceAll(authored, alias);
+  }
+  return out;
+}
+const specAliasBody = applyDocsChrome(rewriteForSpecAlias(specRawBody), {
+  // The alias sits one directory deep: the docs section's pages are one
+  // `docs/` segment away (the breadcrumb's Docs crumb, the pager's cells),
+  // exactly the prefixes the body rewrite produced.
+  crumbs: [{ key: "nav.group.docs", href: "../docs/" }, { key: specOrder.key }],
+  pager: {
+    prev: { key: "nav.guide", href: "../docs/guide/" },
+    next: { key: "nav.style", href: "../docs/spec/style/" },
+  },
+});
+writeFileSync(
+  join(GENERATED, "spec-alias.json"),
+  `${JSON.stringify({ mainClass: specData.mainClass, body: specAliasBody })}\n`,
 );
 
 /* The spec overview page's Chinese body: packages/site/src/spec/index.zh.html,
@@ -2300,15 +2602,16 @@ writeFileSync(
    verbatim (programs are never translated). It goes through the same
    checkStdCards + decorate pass as the English fragment, so its cards
    compile and run in the browser exactly like the English ones, and its
-   region inner HTML rides a lazily imported data module (spec-zh.json)
-   the language switch swaps into the page's [data-lang-region] wrapper. */
+   region inner HTML rides a lazily imported data module (spec-zh.json for
+   the canonical page, spec-zh-alias.json rewritten for the alias) the
+   language switch swaps into the page's [data-lang-region] wrapper. */
 const zhSpecFragment = readFileSync(join(SRC, "spec", "index.zh.html"), "utf8");
 checkStdCards(zhSpecFragment, "spec (zh)");
-// The zh region rides the spec page (one directory deep), so its cards'
+// The zh region rides the spec page at /docs/spec/'s depth, so its cards'
 // playground links take the same relative base the English page's do —
 // bilingual parity covers the affordances, not only the prose — and they
 // ship the zh label the way the fragment's other card controls do.
-const zhSpecDecorated = decorate(zhSpecFragment, undefined, "../playground/", true);
+const zhSpecDecorated = decorate(zhSpecFragment, undefined, "../../playground/", true);
 const zhSpecOpen = /<div\b[^>]*data-lang-region="spec"[^>]*>/.exec(zhSpecDecorated);
 if (zhSpecOpen === null) {
   throw new Error("spec/index.zh.html has no data-lang-region=\"spec\" wrapper");
@@ -2318,9 +2621,11 @@ const zhSpecEnd = zhSpecDecorated.lastIndexOf("</div>");
 if (zhSpecEnd <= zhSpecStart) {
   throw new Error("spec/index.zh.html's language region closes too early");
 }
+const zhSpecRegion = zhSpecDecorated.slice(zhSpecStart, zhSpecEnd);
+writeFileSync(join(GENERATED, "spec-zh.json"), `${JSON.stringify({ body: zhSpecRegion })}\n`);
 writeFileSync(
-  join(GENERATED, "spec-zh.json"),
-  `${JSON.stringify({ body: zhSpecDecorated.slice(zhSpecStart, zhSpecEnd) })}\n`,
+  join(GENERATED, "spec-zh-alias.json"),
+  `${JSON.stringify({ body: rewriteForSpecAlias(zhSpecRegion) })}\n`,
 );
 
 /* The playground's example payload: the dropdown's entries, the same files
@@ -2399,5 +2704,49 @@ writeFileSync(
     `export const SITE_VERSION = ${JSON.stringify(rootPkg.version)};\n` +
     `export const SITE_VERSION_TAG = ${JSON.stringify(versionTag)};\n`,
 );
+
+/* ------------------------------------------------------------------ */
+/* The copy key-lint: parity is build-caught, not test-caught. Every   */
+/* hand-written copy layer (and the chrome's own labels) must carry    */
+/* exactly the same keys in EN and zh, none empty — the rewrite plan's */
+/* zh-parity mechanism names this check as prepare's, so an EN key     */
+/* without its zh twin fails the build instead of shipping an English  */
+/* fallback into the switched page. (The generated layers derive from  */
+/* these checked sources; the tests pin the rendered result.)          */
+/* ------------------------------------------------------------------ */
+const COPY_LAYERS = {
+  SHARED_COPY,
+  LANDING_COPY,
+  PG_COPY,
+  INTEROP_COPY,
+  GUIDE_COPY,
+  EXAMPLES_COPY,
+  STD_COPY,
+  STD_UNIT_COPY,
+  SPEC_COPY,
+  STYLE_COPY,
+  CHANGELOG_COPY,
+  API_COPY,
+  BENCH_COPY,
+  DOCS_COPY,
+  "chrome.LABELS": { en: LABELS.en, zh: LABELS.zh },
+};
+for (const [name, layer] of Object.entries(COPY_LAYERS)) {
+  const enKeys = Object.keys(layer.en);
+  const zhKeys = Object.keys(layer.zh);
+  const missingZh = enKeys.filter((key) => !(key in layer.zh));
+  const missingEn = zhKeys.filter((key) => !(key in layer.en));
+  const empty = enKeys.filter(
+    (key) => String(layer.en[key]).trim() === "" || String(layer.zh[key] ?? "").trim() === "",
+  );
+  if (missingZh.length > 0 || missingEn.length > 0 || empty.length > 0) {
+    throw new Error(
+      `copy layer '${name}' fails the parity lint — ` +
+        (missingZh.length > 0 ? `EN keys with no zh twin: ${missingZh.join(", ")}; ` : "") +
+        (missingEn.length > 0 ? `zh keys with no EN twin: ${missingEn.join(", ")}; ` : "") +
+        (empty.length > 0 ? `empty strings: ${empty.join(", ")}` : ""),
+    );
+  }
+}
 
 console.log(`prepare: ${pages.size + 8} data modules under app/data/generated/`);

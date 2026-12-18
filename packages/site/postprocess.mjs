@@ -54,16 +54,19 @@ rmSync(join(DIST, "__spa-fallback.html"), { force: true });
 /* 2. Per-page-depth asset URLs. */
 // The pages process in the site's own order, not readdir's: the search
 // index ranks by entry order, and the pages' canonical order is the one
-// the nav teaches (landing, playground, guide, spec, spec/style, interop,
-// examples, std, the std units' generated pages, api, bench, changelog).
+// the nav teaches (landing, playground, the docs hub and its five pages,
+// the /spec alias, std, the std units' generated pages, api, bench,
+// changelog).
 const PAGE_ORDER = [
   "index.html",
   "playground/index.html",
-  "guide/index.html",
-  "spec/index.html",
-  "spec/style/index.html",
-  "interop/index.html",
-  "examples/index.html",
+  "docs/index.html",
+  "docs/guide/index.html",
+  "docs/spec/index.html",
+  "docs/spec/style/index.html",
+  "docs/interop/index.html",
+  "docs/examples/index.html",
+  "spec/index.html", // the /docs/spec alias (the plan's URL map); not in the search index
   "std/index.html",
   ...STD_UNITS.map((unit) => `std/${unit}/index.html`),
   "api/index.html",
@@ -79,6 +82,65 @@ for (const page of pages) {
     // import statements the prerender wrote, all carrying the same prefix.
     html = html.replaceAll('"./assets/', `"${"../".repeat(depth)}assets/`);
   }
+  writeFileSync(page, html);
+}
+
+/* 2b. The redirect layer (the rewrite plan's REDIRECTS convention). One
+   static page per moved route: `dist/<from>/index.html` carrying a
+   canonical link, a `meta refresh 0`, and a visible moved link — the only
+   redirect static hosting can serve. Relative URLs resolve from the old
+   route's depth, keeping the relative-path law; the `data-redirect` mark
+   tells the reference check these pages carry no assets. The table is the
+   one place a future URL move touches (add a row; the plan's
+   anchor-mapping column stays empty while section ids are kept stable). */
+const REDIRECTS = [
+  { from: "guide/", to: "docs/guide/" },
+  { from: "spec/style/", to: "docs/spec/style/" },
+  { from: "interop/", to: "docs/interop/" },
+  { from: "examples/", to: "docs/examples/" },
+];
+for (const { from, to } of REDIRECTS) {
+  if (PAGE_ORDER.includes(`${from}index.html`)) {
+    throw new Error(`redirect row ${from} -> ${to}: '${from}' is still a prerendered page`);
+  }
+  if (!PAGE_ORDER.includes(`${to}index.html`)) {
+    throw new Error(`redirect row ${from} -> ${to}: '${to}' is not a built page`);
+  }
+  const fromDepth = from.split("/").filter((segment) => segment !== "").length;
+  const prefix = "../".repeat(fromDepth);
+  const href = `${prefix}${to}`;
+  const page = join(DIST, from, "index.html");
+  mkdirSync(join(DIST, from), { recursive: true });
+  writeFileSync(
+    page,
+    `<!doctype html>
+<html lang="en" data-redirect>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rho — this page has moved</title>
+    <link rel="canonical" href="${href}" />
+    <meta http-equiv="refresh" content="0; url=${href}" />
+    <style>body{font-family:system-ui,sans-serif;margin:4rem auto;max-width:36rem;padding:0 1.5rem;line-height:1.6}code{font-family:ui-monospace,monospace}</style>
+  </head>
+  <body>
+    <p>This page has moved. 本页面已移动到 <a href="${href}" rel="nofollow"><code>${to}</code></a>.</p>
+    <p><a href="${href}">${to}</a> should open automatically; if it does not, follow the link.</p>
+  </body>
+</html>
+`,
+  );
+}
+const redirectPages = REDIRECTS.map(({ from }) => join(DIST, from, "index.html"));
+
+/* 2c. aria-live on every run output (the rewrite plan's a11y debt): the
+   run results arrive asynchronously, so screen readers need the strip to
+   announce them. One pass over every built page — the law holds for the
+   markup the fragments author and for anything a future generated page
+   renders, wherever authored. */
+for (const page of [...pages, ...redirectPages]) {
+  let html = readFileSync(page, "utf8");
+  html = html.replace(/class="run-output"/g, `class="run-output" aria-live="polite"`);
   writeFileSync(page, html);
 }
 
@@ -170,23 +232,29 @@ for (const page of [...pages, join(DIST, "404.html")]) {
   const PAGE_LABELS = new Map([
     ["", "Home"],
     ["playground", "Playground"],
-    ["guide", "Guide"],
-    ["spec", "Spec"],
-    ["spec/style", "Style"],
-    ["interop", "Interop"],
-    ["examples", "Examples"],
+    ["docs", "Docs"],
+    ["docs/guide", "Guide"],
+    ["docs/spec", "Spec"],
+    ["docs/spec/style", "Style"],
+    ["docs/interop", "Interop"],
+    ["docs/examples", "Examples"],
     ["std", "Std"],
     ...STD_UNITS.map((unit) => [`std/${unit}`, "Std"]),
     ["api", "API"],
     ["bench", "Bench"],
     ["changelog", "Changelog"],
   ]);
+  // The alias ships for already-published links and carries the canonical
+  // pointer; the index lists canonical pages only, so a query never
+  // returns the same section twice.
+  const SEARCH_SKIPPED = new Set(["spec"]);
   const entries = [];
   for (const page of pages) {
     const html = readFileSync(page, "utf8");
     const route = page
       .slice(DIST.length + 1, -"/index.html".length)
       .replaceAll("\\", "/");
+    if (SEARCH_SKIPPED.has(route)) continue;
     const label = PAGE_LABELS.get(route) ?? route;
     const url = `${route}/`;
     const title = stripTags(/<title>([\s\S]*?)<\/title>/.exec(html)[1]).replace(/^rho — /, "");
@@ -266,9 +334,16 @@ for (const page of [...pages, join(DIST, "404.html")]) {
   writeFileSync(join(DIST, "search-index.json"), `${JSON.stringify(entries)}\n`);
 }
 
-/* 6. Every relative src/href must resolve; no absolute paths anywhere. */
-for (const page of pages) {
+/* 6. Every relative src/href must resolve; no absolute paths anywhere.
+   The redirect pages join the walk: they carry no assets (the
+   `data-redirect` mark the emitter sets), but their canonical, refresh
+   and visible links must resolve like everyone else's. The same walk
+   holds the section anchors honest: a same-page href="#…" must name an id
+   the page ships (the plan's #anchors stability check — a section id that
+   dies while links or the search index still name it fails the build). */
+for (const page of [...pages, ...redirectPages]) {
   const html = readFileSync(page, "utf8");
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
   for (const [, url] of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
     if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(url)) continue;
     if (url.startsWith("/")) {
@@ -276,6 +351,13 @@ for (const page of pages) {
     }
     if (!existsSync(join(dirname(page), url.split(/[?#]/)[0]))) {
       throw new Error(`${page} refers to '${url}', which the build did not produce`);
+    }
+  }
+  if (!html.includes("data-redirect")) {
+    for (const [, anchor] of html.matchAll(/\bhref="#([^"]+)"/g)) {
+      if (!ids.has(anchor)) {
+        throw new Error(`${page} links '#${anchor}', which the page does not render`);
+      }
     }
   }
 }
@@ -288,7 +370,9 @@ const describe = (file) => {
   return `${kb(bytes.length)}  (${kb(gzipSync(bytes).length)} gzip)`;
 };
 console.log("site built:");
-console.log(`  ${"pages".padEnd(26)} ${pages.length} prerendered + search-index.json`);
+console.log(
+  `  ${"pages".padEnd(26)} ${pages.length} prerendered + ${redirectPages.length} redirect pages + search-index.json`,
+);
 for (const name of readdirSync(join(DIST, "assets")).sort()) {
   if (name.endsWith(".js") || name.endsWith(".css")) {
     console.log(`  assets/${name.padEnd(19)} ${describe(join(DIST, "assets", name))}`);

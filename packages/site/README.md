@@ -41,11 +41,35 @@ pnpm --filter @play-rho/site typecheck # react-router typegen + tsc
    asset URLs to each page's relative depth, bundles `assets/compiler.js`
    with esbuild (the one entry outside the router build, loaded on demand),
    copies every std unit to `assets/std/` (the docs pages' card imports),
-   writes `search-index.json` from the final pages, and checks that every
-   relative reference resolves. The playground needs none of those copies:
-   prepare.mjs embeds every unit's source in a generated module
-   (`app/data/generated/std-sources.ts`) that the page loads as its own
-   lazy chunk and resolves a visitor-typed `import "std/<name>";` against.
+   emits the static redirect pages for the routes the URL map moved (its
+   one `REDIRECTS` table), stamps `aria-live="polite"` on every run-output
+   strip, writes `search-index.json` from the final pages, and checks that
+   every relative reference — and every in-page anchor — resolves. The
+   playground needs none of those copies: prepare.mjs embeds every unit's
+   source in a generated module (`app/data/generated/std-sources.ts`) that
+   the page loads as its own lazy chunk and resolves a visitor-typed
+   `import "std/<name>";` against.
+
+### Adding a page: the five-point checklist
+
+A new page joins by touching exactly five places (the generated-data
+contract: routes render `{mainClass, body}` payloads and nothing else):
+
+1. **a `src/<page>/index.html` fragment** — the `<main>` body the build
+   decorates;
+2. **a route entry** in `app/routes.ts` (plus the prerender list in
+   `react-router.config.ts`);
+3. **a copy layer** (`src/assets/<page>-copy.ts`, EN + zh — prepare's
+   key-lint fails the build if a key misses its twin);
+4. **a `PAGES` row** in `test/site.test.mjs` (the copy-layer pins run over
+   it);
+5. **a `PAGE_ORDER` row** in `postprocess.mjs` (depth rewrite, reference
+   check, search index — add the page to `PAGE_LABELS` too, or to
+   `SEARCH_SKIPPED` if it is an alias).
+
+A page the URL map moves also gains a `REDIRECTS` row in `postprocess.mjs`;
+a docs-section page hangs its breadcrumb, TOC and pager through
+`prepare.mjs`'s `DOCS_ORDER` + `applyDocsChrome`.
 
 The rho code shown anywhere comes from the real sources:
 

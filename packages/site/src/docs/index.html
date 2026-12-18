@@ -1,0 +1,58 @@
+<!--
+  the docs hub page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards (there are
+  none — the hub is pure links) and hands it to the page route. The
+  English text ships with data-i18n attributes so the language switch can
+  translate it, exactly as before. The card grid reuses the std index's
+  card classes; the five cards are the Docs section's pages in the order
+  the section's pager reads them (guide, spec, style, interop, examples),
+  so the hub and the pager tell one story.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="docs.eyebrow">The docs</p>
+        <h1 data-i18n-html="docs.head">The docs, <em>one path through</em></h1>
+        <p class="lede" data-i18n-html="docs.lede">
+          Five pages teach and specify the language: a runnable guide, the rule-by-rule
+          overview, the style conventions, the JavaScript boundary and the whole example
+          gallery — every card on every page compiles right here in your browser.
+        </p>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <section class="std-unit-group">
+        <h3 class="std-group-label" data-i18n="docs.group.label">The five docs pages</h3>
+        <div class="std-units-index docs-index">
+        <a class="std-unit-card" href="guide/">
+          <span class="std-unit-card-name" data-i18n="nav.guide">Guide</span>
+          <span class="std-unit-card-path">docs/guide</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.guide">The language, one runnable step at a time — twenty short sections, every card live.</span>
+        </a>
+        <a class="std-unit-card" href="spec/">
+          <span class="std-unit-card-name" data-i18n="nav.spec">Spec</span>
+          <span class="std-unit-card-path">docs/spec</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.spec">The complete overview of what rho implements today, ported rule by rule from the spec.</span>
+        </a>
+        <a class="std-unit-card" href="spec/style/">
+          <span class="std-unit-card-name" data-i18n="nav.style">Style</span>
+          <span class="std-unit-card-path">docs/spec/style</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.style">The project's one-voice conventions — naming, files, errors, docs, tests, formatting.</span>
+        </a>
+        <a class="std-unit-card" href="interop/">
+          <span class="std-unit-card-name" data-i18n="nav.interop">Interop</span>
+          <span class="std-unit-card-path">docs/interop</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.interop">The typed JavaScript boundary: rho_abi, generated glue and a live editable demo.</span>
+        </a>
+        <a class="std-unit-card" href="examples/">
+          <span class="std-unit-card-name" data-i18n="nav.examples">Examples</span>
+          <span class="std-unit-card-path">docs/examples</span>
+          <span class="std-unit-card-desc" data-i18n="docs.card.examples">Every file in the repository's examples/ directory, grouped and all runnable.</span>
+        </a>
+        </div>
+      </section>
+    </div>
+  </main>

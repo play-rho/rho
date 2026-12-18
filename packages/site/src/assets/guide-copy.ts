@@ -144,7 +144,7 @@ export const GUIDE_COPY: Copy = {
 
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's
-    // href is the guide's own depth (../std/), not the landing's.
+    // href is the guide's own docs depth (../../std/), not the landing's.
     "tooling.title": "Tooling built on the same compiler",
     "tooling.lede":
       "Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.",
@@ -162,7 +162,7 @@ export const GUIDE_COPY: Copy = {
       "Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.",
     "tooling.std.title": "The standard library",
     "tooling.std.body":
-      "The production units under <code>std/</code> — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it; the <a href=\"../std/\">reference page</a> is generated from the sources.",
+      "The production units under <code>std/</code> — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it; the <a href=\"../../std/\">reference page</a> is generated from the sources.",
     "tooling.vscode":
       "A VS Code extension with syntax highlighting and a language-server client lives in the repository.",
   },
@@ -303,7 +303,7 @@ export const GUIDE_COPY: Copy = {
 
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's
-    // href is the guide's own depth (../std/), not the landing's.
+    // href is the guide's own docs depth (../../std/), not the landing's.
     "tooling.title": "建立在同一个编译器上的工具",
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
@@ -318,7 +318,7 @@ export const GUIDE_COPY: Copy = {
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
     "tooling.std.title": "标准库",
     "tooling.std.body":
-      "<code>std/</code> 之下用 rho 写成的生产级单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块；<a href=\"../std/\">参考页</a>直接由源码生成。",
+      "<code>std/</code> 之下用 rho 写成的生产级单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块；<a href=\"../../std/\">参考页</a>直接由源码生成。",
     "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
   },
 };

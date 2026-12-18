@@ -12,10 +12,15 @@ import { STD_UNIT_ROUTES } from "./app/data/generated/std-routes";
  * - `prerender` lists every route explicitly: the build renders each one to
  *   `dist/<route>/index.html`, so every page is its own static HTML file
  *   and the search index and the site tests read the real markup back.
- *   `/spec/style` is the style-guide page, rendered from spec/style.md;
- *   the `/std/<unit>` routes are the std units' generated reference pages
- *   (the route list comes from prepare.mjs, which generates the pages the
- *   same way — the router can only prerender pages this build produced).
+ *   The Docs section's routes carry the hub and its five pages; `/spec`
+ *   stays prerendered as the alias of the canonical `/docs/spec/` (the
+ *   rewrite plan's URL map: alias, not redirect); the `/std/<unit>` routes
+ *   are the std units' generated reference pages (the route list comes
+ *   from prepare.mjs, which generates the pages the same way — the router
+ *   can only prerender pages this build produced). The routes the map
+ *   moved (/guide, /spec/style, /interop, /examples) are NOT prerendered
+ *   here — postprocess.mjs emits their static redirect pages from its
+ *   REDIRECTS table.
  */
 export default {
   ssr: false,
@@ -23,11 +28,13 @@ export default {
   prerender: [
     "/",
     "/playground",
-    "/guide",
+    "/docs",
+    "/docs/guide",
+    "/docs/spec",
+    "/docs/spec/style",
+    "/docs/interop",
+    "/docs/examples",
     "/spec",
-    "/spec/style",
-    "/interop",
-    "/examples",
     "/std",
     ...STD_UNIT_ROUTES.map(([path]) => `/${path}`),
     "/api",

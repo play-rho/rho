@@ -147,9 +147,9 @@ async function moduleSnippetOf(pagePath, cards, name) {
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
-  { path: "guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
-  { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
-  { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
+  { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
+  { path: "docs/examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
   // The std units' generated reference pages: same honesty pins as the
   // other generated pages, one per unit. The unit pages register the
@@ -227,7 +227,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the interop page's generated files are what rho build --web writes for the demo module", async () => {
-    const page = pages.get("interop/index.html");
+    const page = pages.get("docs/interop/index.html");
     const textarea = /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
     assert.ok(textarea, "the demo module textarea");
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
@@ -269,7 +269,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the interop page's usage example works against the real generated glue", async () => {
-    const page = pages.get("interop/index.html");
+    const page = pages.get("docs/interop/index.html");
     const textarea = /<textarea id="demo-source"[^>]*>([\s\S]*?)<\/textarea>/.exec(page);
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
     const compiled = compile(source);
@@ -315,7 +315,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the vite section shows the plugin story: install line, config, externs host, app calls", () => {
-    const page = pages.get("interop/index.html");
+    const page = pages.get("docs/interop/index.html");
     assert.match(page, /npm install -D @play-rho\/vite-plugin/, "the install line");
 
     const cards = cardsOf(page);
@@ -352,7 +352,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the vite section's declarations card is what the plugin writes beside the section's module", () => {
-    const page = pages.get("interop/index.html");
+    const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
     const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
     assert.ok(appCard, "the section's module card");
@@ -377,7 +377,7 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the vite section's no-bundler card runs against the real compiler runtime", () => {
-    const page = pages.get("interop/index.html");
+    const page = pages.get("docs/interop/index.html");
     const cards = cardsOf(page);
     const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
     const nodeCard = cards.find((card) => card.body.includes("app.mjs — no bundler"));

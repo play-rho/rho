@@ -5,15 +5,17 @@
  * same ids, same data-i18n attributes, same visual design — so the
  * stylesheet and the site tests read them exactly as before.
  *
- * The nav is one chrome-level data structure (NAV_GROUPS): four stable
- * categories whose membership is identical on every page, replacing the
- * per-page link lists each page used to author by hand. Desktop, a group
- * is a disclosure button whose dropdown panel lists its pages (hover or
- * click opens, one panel at a time, Escape or an outside interaction
- * closes); the group holding the current page is marked, and the page's
- * own link keeps aria-current. At phone width the same structure folds
- * into the drawer: each group becomes a collapsible row, and opening the
- * drawer pre-expands the current page's group.
+ * The nav is one chrome-level data structure (NAV_ITEMS): the rewrite
+ * plan's five destinations + repo, identical on every page. Two of them
+ * are disclosure groups (Docs: the hub section's five pages; Lib: the
+ * reference's three), three are direct links (Playground, Changelog,
+ * the external Repo). Desktop, a group is a disclosure button whose
+ * dropdown panel lists its pages (hover or click opens, one panel at a
+ * time, Escape or an outside interaction closes); the group holding the
+ * current page is marked, and the page's own link keeps aria-current.
+ * At phone width the same structure folds into the drawer: groups become
+ * collapsible rows, links plain rows, and opening the drawer pre-expands
+ * the current page's group.
  *
  * The drawer is React state: it toggles the `nav-open` class on the
  * topbar, Escape closes it and hands focus back to the menu button, and
@@ -34,11 +36,12 @@ import { SITE_VERSION_TAG } from "../data/generated/site-version";
 export type PageId =
   | "landing"
   | "playground"
-  | "guide"
-  | "spec"
-  | "spec-style"
-  | "interop"
-  | "examples"
+  | "docs"
+  | "docs-guide"
+  | "docs-spec"
+  | "docs-spec-style"
+  | "docs-interop"
+  | "docs-examples"
   | "std"
   | "std-unit"
   | "api"
@@ -56,69 +59,78 @@ interface NavEntry {
 
 /** One stable nav category: a label and the pages it holds. */
 interface NavGroup {
+  kind: "group";
   id: string;
   labelKey: string;
   entries: NavEntry[];
 }
 
+/** One top-bar destination that is a link in its own right. */
+interface NavLink {
+  kind: "link";
+  key: string;
+  path: string;
+  external?: boolean;
+}
+
+/** The top bar's items, in order: groups open dropdowns, links navigate. */
+type NavItem = NavGroup | NavLink;
+
 /**
- * The site's one navigation, chrome-level: four stable categories whose
- * members and order are identical on every page (the site tests pin both).
- * 学习 Learn teaches the language; 参考 Reference carries the generated
- * references; 生态 Ecosystem is where the language runs; 项目 Project is
- * the repository itself.
+ * The site's one navigation, chrome-level, in the rewrite plan's five
+ * destinations + repo form: Docs opens the hub section's dropdown (guide,
+ * spec, style, interop, examples), Playground and Changelog are direct
+ * links, Lib opens the reference dropdown (std, api, bench), Repo is the
+ * external GitHub link. Members and order are identical on every page
+ * (the site tests pin both).
  */
-const NAV_GROUPS: NavGroup[] = [
+const NAV_ITEMS: NavItem[] = [
   {
-    id: "learn",
-    labelKey: "nav.group.learn",
+    kind: "group",
+    id: "docs",
+    labelKey: "nav.group.docs",
     entries: [
-      { key: "nav.guide", path: "guide/" },
-      { key: "nav.spec", path: "spec/" },
-      { key: "nav.examples", path: "examples/" },
+      { key: "nav.guide", path: "docs/guide/" },
+      { key: "nav.spec", path: "docs/spec/" },
+      { key: "nav.style", path: "docs/spec/style/" },
+      { key: "nav.interop", path: "docs/interop/" },
+      { key: "nav.examples", path: "docs/examples/" },
     ],
   },
+  { kind: "link", key: "nav.playground", path: "playground/" },
   {
-    id: "reference",
-    labelKey: "nav.group.reference",
+    kind: "group",
+    id: "lib",
+    labelKey: "nav.group.lib",
     entries: [
       { key: "nav.std", path: "std/" },
       { key: "nav.api", path: "api/" },
       { key: "nav.bench", path: "bench/" },
     ],
   },
-  {
-    id: "ecosystem",
-    labelKey: "nav.group.ecosystem",
-    entries: [
-      { key: "nav.interop", path: "interop/" },
-      { key: "nav.playground", path: "playground/" },
-    ],
-  },
-  {
-    id: "project",
-    labelKey: "nav.group.project",
-    entries: [
-      { key: "nav.changelog", path: "changelog/" },
-      { key: "nav.github", path: "https://github.com/play-rho/rho", external: true },
-    ],
-  },
+  { kind: "link", key: "nav.changelog", path: "changelog/" },
+  { kind: "link", key: "nav.github", path: "https://github.com/play-rho/rho", external: true },
 ];
 
+/** The nav groups (the disclosure items), in the top bar's order. */
+const NAV_GROUPS: NavGroup[] = NAV_ITEMS.filter((item): item is NavGroup => item.kind === "group");
+
 /**
- * The nav key each page marks current (the style guide is the spec's own
- * companion route and marks Spec, exactly as the per-page lists did; a
- * unit's generated page is the std reference's companion and marks Std).
- * The landing and the playground mark nothing.
+ * The nav key each page marks current (the style guide is the docs hub's
+ * own page and marks Style; a unit's generated page is the std reference's
+ * companion and marks Std; the /spec alias renders the same route module
+ * as /docs/spec and marks Spec like its canonical URL). The landing and
+ * the playground mark nothing.
  */
 const CURRENT_KEY: Record<PageId, string | undefined> = {
   landing: undefined,
   playground: undefined,
-  guide: "nav.guide",
-  spec: "nav.spec",
-  "spec-style": "nav.spec",
-  interop: "nav.interop",
-  examples: "nav.examples",
+  docs: undefined,
+  "docs-guide": "nav.guide",
+  "docs-spec": "nav.spec",
+  "docs-spec-style": "nav.style",
+  "docs-interop": "nav.interop",
+  "docs-examples": "nav.examples",
   std: "nav.std",
   "std-unit": "nav.std",
   api: "nav.api",
@@ -281,42 +293,62 @@ export function Topbar({ page }: { page: PageId }) {
         </a>
         {isPlayground ? undefined : (
           <nav id="site-nav" aria-label={t("nav.sections")} data-i18n-attr="aria-label:nav.sections">
-            {NAV_GROUPS.map((group) => {
-              const open = panelOpen(group.id);
-              const isCurrent = currentGroupId === group.id;
+            {NAV_ITEMS.map((item) => {
+              if (item.kind === "link") {
+                // A direct destination: plain row in the drawer, plain link
+                // in the top bar (no panel to open, one Tab stop).
+                return (
+                  <a
+                    key={item.key}
+                    className={`nav-link${item.external ? " nav-link-ext" : ""}`}
+                    href={item.external ? item.path : `${prefix}${item.path}`}
+                    aria-current={item.key === currentKey ? "page" : undefined}
+                    data-i18n={item.key}
+                    onClick={() => {
+                      setOpenGroup(null);
+                      setDrawerOpenGroups([]);
+                      setNavOpen(false);
+                    }}
+                  >
+                    {t(item.key)}
+                  </a>
+                );
+              }
+              const open = panelOpen(item.id);
+              const isCurrent = currentGroupId === item.id;
               return (
                 <div
-                  key={group.id}
+                  key={item.id}
                   className={`nav-group${open ? " open" : ""}${isCurrent ? " current" : ""}`}
-                  data-nav-group={group.id}
+                  data-nav-group={item.id}
                   onPointerEnter={() => {
-                    if (!navOpen && hoverDevice()) setOpenGroup(group.id);
+                    if (!navOpen && hoverDevice()) setOpenGroup(item.id);
                   }}
                   onPointerLeave={() => {
-                    if (!navOpen && hoverDevice()) setOpenGroup((id) => (id === group.id ? null : id));
+                    if (!navOpen && hoverDevice()) setOpenGroup((id) => (id === item.id ? null : id));
                   }}
                 >
                   <button
                     type="button"
                     className="nav-group-btn"
                     aria-expanded={open ? "true" : "false"}
-                    aria-controls={`nav-panel-${group.id}`}
-                    data-i18n={group.labelKey}
+                    aria-controls={`nav-panel-${item.id}`}
+                    data-i18n={item.labelKey}
                     onClick={() => {
                       if (navOpen) {
                         // Drawer row: groups expand independently.
                         setDrawerOpenGroups((ids) =>
-                          ids.includes(group.id) ? ids.filter((id) => id !== group.id) : [...ids, group.id],
+                          ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id],
                         );
                       } else {
-                        setOpenGroup((id) => (id === group.id ? null : group.id));
+                        setOpenGroup((id) => (id === item.id ? null : item.id));
                       }
                     }}
                   >
-                    {t(group.labelKey)}
+                    {t(item.labelKey)}
                   </button>
-                  <div className="nav-panel" id={`nav-panel-${group.id}`}>
-                    {group.entries.map((entry) => (
+                  <div className="nav-panel" id={`nav-panel-${item.id}`}>
+                    {item.entries.map((entry) => (
                       <a
                         key={entry.key}
                         href={entry.external ? entry.path : `${prefix}${entry.path}`}
@@ -373,8 +405,11 @@ export function Footer() {
           <a href={`${prefix}changelog/`} data-i18n="footer.changelog">
             {t("footer.changelog")}
           </a>
-          <a href={`${prefix}spec/`} data-i18n="footer.overview">
+          <a href={`${prefix}docs/spec/`} data-i18n="footer.overview">
             {t("footer.overview")}
+          </a>
+          <a href={`${prefix}docs/`} data-i18n="footer.docs">
+            {t("footer.docs")}
           </a>
         </nav>
       </div>

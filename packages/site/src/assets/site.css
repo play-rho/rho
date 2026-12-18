@@ -611,16 +611,53 @@ textarea:focus-visible {
   text-decoration: none;
 }
 
-/* ---------- The grouped nav (NAV2): four stable categories, one chrome-level
-   structure on every page. Desktop, a group is a disclosure button with a
-   dropdown panel of its pages — hover or click opens, one panel at a time,
-   Escape or an outside interaction closes, and the group holding the current
-   page is marked. At phone width the same structure becomes the drawer's
-   collapsible rows (the responsive rules at the bottom). ---------- */
+/* ---------- The grouped nav (NAV2): the rewrite plan's five destinations
+   + repo, one chrome-level structure on every page. Two of them are
+   disclosure groups with a dropdown panel of their pages (Docs, Lib) —
+   hover or click opens, one panel at a time, Escape or an outside
+   interaction closes, and the group holding the current page is marked;
+   the direct links (Playground, Changelog, Repo) render beside them.
+   At phone width the same structure becomes the drawer's collapsible rows
+   (the responsive rules at the bottom). ---------- */
 
 .nav-group {
   position: relative;
   display: inline-flex;
+}
+
+/* The top bar's direct links: dressed like a group button minus the
+   caret, so the bar reads as one row of destinations. */
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border-radius: 7px;
+  color: var(--ink-soft);
+  font-size: 0.94rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--speed) ease, background-color var(--speed) ease;
+}
+
+.nav-link:hover {
+  color: var(--ink);
+  background: var(--panel-soft);
+  text-decoration: none;
+}
+
+/* The current page among the direct links: the same brand dot the
+   disclosure groups wear before their label. */
+.nav-link[aria-current="page"] {
+  color: var(--ink);
+}
+
+.nav-link[aria-current="page"]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex: none;
 }
 
 .nav-group-btn {
@@ -1763,6 +1800,19 @@ footer a:hover {
   color: var(--faint);
   font-family: var(--mono);
   font-size: 0.82rem;
+}
+
+/* The editor's status strip: caret, indent, version, last run — one quiet
+   mono line above the result panel (the rewrite plan's editor deltas). */
+.pg-info {
+  margin: 0;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pg-main {
@@ -3361,6 +3411,185 @@ body:has(.pg-main) .pg-side .panel > :last-child {
 
 /* ---------- 17b. The spec page: outline beside the ported overview ---------- */
 
+/* ---------- 17c. The docs section's chrome (the rewrite plan's Docs IA):
+   the skip-to-content link, the breadcrumbs, the sidebar-TOC layout the
+   guide/examples/interop/style pages share (the spec/std pattern
+   generalized — same grid, same sticky sidebar), and the prev/next
+   pager. ---------- */
+
+/* The skip link: the first Tab stop on every page, hidden until focused,
+   then a raised surface at the top edge. */
+.skip-link {
+  position: fixed;
+  top: -100%;
+  left: var(--space-4);
+  z-index: calc(var(--z-topbar) + 1);
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: var(--space-2);
+}
+
+.skip-link:focus:hover {
+  text-decoration: none;
+}
+
+/* The breadcrumb trail: muted names, the current segment in ink with
+   aria-current="location" (set in the markup). Sits ahead of the page
+   head on the section's pages. */
+.breadcrumb {
+  padding: var(--space-5) 0 0;
+  font-size: 0.84rem;
+}
+
+.breadcrumb ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  color: var(--muted);
+}
+
+.breadcrumb li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.breadcrumb li + li::before {
+  content: "/";
+  color: var(--faint);
+}
+
+.breadcrumb a {
+  color: var(--muted);
+}
+
+.breadcrumb a:hover {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.breadcrumb [aria-current="location"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The docs layout: the spec/std grid pattern generalized for the docs
+   section's pages (the sidebar TOC is the spec-outline's dress). */
+.docs-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+  padding: 30px 0 0;
+}
+
+/* The interop page's demo grids need the room: its docs body drops the
+   docs column's width cap (the sections' own wraps center within). */
+.docs-layout-wide {
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.docs-body {
+  min-width: 0;
+}
+
+/* The sidebar TOC: the spec-outline's sticky panel, generalized. */
+.docs-toc {
+  position: sticky;
+  top: 84px;
+  display: grid;
+  gap: 1px;
+  align-content: start;
+  max-height: calc(100vh - 108px);
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  font-size: 0.88rem;
+}
+
+.docs-toc a {
+  display: block;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docs-toc a:hover {
+  color: var(--ink);
+  background: var(--panel-soft);
+  text-decoration: none;
+}
+
+/* The prev/next pager: the docs section's reading flow, two cells under
+   the body. The direction word rides small caps; the page's name carries
+   the weight. */
+.docs-pager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-8);
+  padding: 0;
+}
+
+.pager-cell {
+  display: grid;
+  gap: 3px;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-decoration: none;
+  transition: border-color var(--speed) ease, background-color var(--speed) ease;
+}
+
+.pager-cell:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-soft);
+  text-decoration: none;
+}
+
+.pager-cell.is-empty {
+  border-style: dashed;
+  background: none;
+}
+
+.pager-cell .pager-dir {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pager-cell .pager-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pager-cell:last-child {
+  text-align: right;
+}
+
 /* A one-line note the spec and changelog pages carry under their ledes: the
    body follows the repository's English source document. */
 .page-note {
@@ -4228,6 +4457,23 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     max-height: 340px;
   }
 
+  /* The docs section's sidebar joins the flow too: a capped block above
+     the body (the spec pattern), the pager's cells stack under it. */
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding-top: 24px;
+  }
+
+  .docs-toc {
+    position: static;
+    max-height: 300px;
+  }
+
+  .docs-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .hero {
     padding-top: var(--space-7);
   }
@@ -4297,7 +4543,8 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   }
 
   /* The groups become the drawer's collapsible rows: the button is the
-     full-width row, its panel an indented list only an open group shows. */
+     full-width row, its panel an indented list only an open group shows.
+     The direct links become full-width rows in the same dress. */
   .nav-group {
     display: flex;
     flex-direction: column;
@@ -4306,6 +4553,11 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   .nav-group-btn {
     width: 100%;
     justify-content: space-between;
+    padding: 10px 12px;
+    font-size: 1rem;
+  }
+
+  .nav-link {
     padding: 10px 12px;
     font-size: 1rem;
   }
