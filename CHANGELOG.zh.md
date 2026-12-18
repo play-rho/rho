@@ -8,6 +8,20 @@
 
 ### 新增
 
+- **npm 打包落地：`@play-rho/std` 与 rho.toml 里的 npm 依赖** ——
+  打包决策已成文（compiler 是工具链，std 是库；不做混二的 "core"），
+  `packages/std` 以 `std/<unit>.rho` 路径把单元发布为 `@play-rho/std`
+  （版本与其余包同法同步；pack 配方钉在其 README 里）；`import
+  "std/x"` 长出 node_modules 一腿——声明覆盖，其次安装的
+  `@play-rho/std`，再次捆绑的 std；`[dependencies]` 长出 npm 拼法
+  `words = { npm = "^4.0.0" }`：`import "words/mod";` 在最近的
+  `node_modules/words` 下解析（约定：rho npm 包把 `.rho` 文件放在包
+  根；安装是 npm 的事，编译器从不抓取，缺安装即清单错误并指名命令）。
+  内置 TOML 子集为承载该拼法加入内联表；LSP 扫描器以漂移钉死的方式
+  镜像；demos/npm-interop 长出第三条腿（`third-party/test.mjs`：打包
+  tarball、npm 安装、真 CLI 运行，输出与拒绝均钉死）；编译器套件在
+  临时项目上以真实 npm pack + 安装证明两条腿。
+
 
 - **每个 std 单元都会说文档系统了** —— 其余 37 个单元全部迁到文档注释
   面（/// 模块文档 run、# 小节、围栏示例）：40 个单元共 89 个文档块，每一

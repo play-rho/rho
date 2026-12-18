@@ -387,13 +387,13 @@ describe("rho path dependencies", () => {
       assert.match(run.stderr, /dependency 'geom' '\.\.\/outside' must not climb out of the project with '\.\.'/);
     }));
 
-  it("names the registry-less spelling when a path: or file: prefix is used", () =>
+  it("names the npm table spelling when a path: or file: prefix is used", () =>
     inScratch(async (dir) => {
       const { run, dir: inner } = await manifestFault('geom = "path:vendor/geom"');
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: ${join(inner, "rho.toml")}: dependency 'geom' 'path:vendor/geom' — rho path dependencies are a bare relative path like "vendor/geom"; registry and git dependencies do not exist\n`,
+        `error: ${join(inner, "rho.toml")}: dependency 'geom' 'path:vendor/geom' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, 'geom' = { npm = "..." }\n`,
       );
     }));
 
@@ -401,7 +401,7 @@ describe("rho path dependencies", () => {
     inScratch(async (dir) => {
       const { run: typed } = await manifestFault("geom = 3");
       assert.equal(typed.status, 1);
-      assert.match(typed.stderr, /dependency 'geom' must be a quoted string path, found integer/);
+      assert.match(typed.stderr, /dependency 'geom' must be a quoted relative path or an \{ npm = "\.\.\." \} table, found integer/);
 
       const { run: named } = await manifestFault('_geom = "vendor/geom"');
       assert.equal(named.status, 1);
@@ -520,5 +520,260 @@ describe("rho path dependencies", () => {
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 0, run.stderr);
       assert.equal(run.stdout, "7\n");
+    }));
+});
+
+/**
+ * The npm spelling of `[dependencies]`: `words = { npm = "^1.0.0" }` routes
+ * the name's imports into the package npm installed under node_modules —
+ * the compiler resolves, npm installs, and a missing install is a manifest
+ * error naming the command. Every test here runs npm for real (pack from a
+ * package directory, install from the tarball, offline) and the CLI as a
+ * new process, the way a user meets both.
+ */
+describe("rho npm dependencies ({ npm = ... })", () => {
+  const WORDS_CASE = [
+    "pub fn shout(s: string) -> string {",
+    '  s + "!"',
+    "}",
+    "",
+    "pub fn bang(s: string, marks: i32) -> string {",
+    "  let mut out = s;",
+    "  let mut i = 0;",
+    "  while i < marks {",
+    '    out += "!";',
+    "    i += 1;",
+    "  }",
+    "  out",
+    "}",
+    "",
+  ].join("\n");
+
+  /** npm pack `pkgDir` and npm install the tarball into `consumer` (no save, offline flags). */
+  /** npm pack `pkgDir` into `consumer`, returning the tarball's path. */
+  function npmPack(pkgDir, consumer, name, version) {
+    const packed = spawnSync("npm", ["pack", "--pack-destination", consumer], {
+      cwd: pkgDir,
+      encoding: "utf8",
+    });
+    assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
+    return join(consumer, `${name}-${version}.tgz`);
+  }
+
+  /**
+   * One npm install of every tarball at once — npm prunes extraneous
+   * packages on a second install, so separate installs would clobber each
+   * other (the arborist's law the test has to respect, like any user).
+   */
+  function npmInstall(consumer, tarballs) {
+    const installed = spawnSync(
+      "npm",
+      ["install", "--no-save", "--no-audit", "--no-fund", "--loglevel=error", ...tarballs],
+      { cwd: consumer, encoding: "utf8" },
+    );
+    assert.equal(installed.status, 0, `npm install failed: ${installed.stderr}`);
+  }
+
+  /** A consumer project declaring `words` as an npm dependency. */
+  function writeConsumer(dir, depLine = 'words = { npm = "^1.0.0" }') {
+    put(
+      dir,
+      "rho.toml",
+      [
+        "[package]",
+        'name = "app"',
+        'version = "0.1.0"',
+        "",
+        "[dependencies]",
+        depLine,
+        "",
+        "",
+      ].join("\n"),
+    );
+    put(
+      dir,
+      "src/main.rho",
+      [
+        'import "words/case";',
+        "",
+        "fn main() -> i32 {",
+        '  println(case::bang(case::shout("rho"), 1));',
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  }
+
+  /** The words package directory: package.json + one .rho module. */
+  function writeWordsPackage(dir) {
+    const pkg = join(dir, "words-src");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify(
+        {
+          name: "words",
+          version: "1.0.0",
+          description: "word shaping, as .rho sources",
+          license: "MIT",
+          files: ["*.rho"],
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    put(pkg, "case.rho", WORDS_CASE);
+    return pkg;
+  }
+
+  it("an installed npm package resolves pkg/module and runs", () =>
+    inScratch((dir) => {
+      const pkg = writeWordsPackage(dir);
+      const consumer = join(dir, "app");
+      mkdirSync(consumer, { recursive: true });
+      writeConsumer(consumer);
+      npmInstall(consumer, [npmPack(pkg, consumer, "words", "1.0.0")]);
+      const run = rhoIn(consumer, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "rho!!\n");
+    }));
+
+  it("a missing install names the npm install command", () =>
+    inScratch((dir) => {
+      writeConsumer(dir);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        `error: ${join(realpathSync(dir), "rho.toml")}: dependency 'words' ({ npm = "^1.0.0" }) is not installed — run 'npm install words' (rho never fetches; installing is npm's job)\n`,
+      );
+    }));
+
+  it("the npm table accepts only the one npm key with a non-empty range", () =>
+    inScratch(async (dir) => {
+      writeConsumer(dir, 'words = { npm = "^1.0.0", path = "x" }');
+      const extra = rhoIn(dir, "run");
+      assert.equal(extra.status, 1);
+      assert.match(extra.stderr, /dependency 'words' accepts only the 'npm' key \(\{ npm = "\.\.\." \}\), found 'path'/);
+
+      writeConsumer(dir, 'words = { npm = "" }');
+      const empty = rhoIn(dir, "run");
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /dependency 'words': 'npm' must be a non-empty quoted version range, found string/);
+
+      writeConsumer(dir, "words = { npm = 1 }");
+      const typed = rhoIn(dir, "run");
+      assert.equal(typed.status, 1);
+      assert.match(typed.stderr, /dependency 'words': 'npm' must be a non-empty quoted version range, found integer/);
+
+      writeConsumer(dir, "words = {}");
+      const bare = rhoIn(dir, "run");
+      assert.equal(bare.status, 1);
+      assert.match(bare.stderr, /dependency 'words' must spell a range: 'words' = \{ npm = "\.\.\." \}/);
+    }));
+
+  it("a transitive npm dependency resolves through the package's own rho.toml", () =>
+    inScratch((dir) => {
+      // beta: a plain .rho module, no manifest.
+      const beta = join(dir, "beta-src");
+      mkdirSync(beta, { recursive: true });
+      writeFileSync(
+        join(beta, "package.json"),
+        JSON.stringify({ name: "beta", version: "1.0.0", files: ["*.rho"] }, null, 2) + "\n",
+      );
+      put(beta, "beta.rho", "pub fn three() -> i32 { return 3; }\n");
+      // alpha: carries its own rho.toml declaring beta the npm way, and a
+      // module that reaches through it.
+      const alpha = join(dir, "alpha-src");
+      mkdirSync(alpha, { recursive: true });
+      writeFileSync(
+        join(alpha, "package.json"),
+        JSON.stringify({ name: "alpha", version: "1.0.0", files: ["*.rho", "rho.toml"] }, null, 2) + "\n",
+      );
+      put(
+        alpha,
+        "rho.toml",
+        [
+          "[package]",
+          'name = "alpha"',
+          'version = "1.0.0"',
+          "",
+          "[dependencies]",
+          'beta = { npm = "^1.0.0" }',
+          "",
+          "",
+        ].join("\n"),
+      );
+      put(
+        alpha,
+        "alpha.rho",
+        ['import "beta/beta";', "", "pub fn twelve() -> i32 {", "  beta::three() * 4", "}", "",].join("\n"),
+      );
+
+      const consumer = join(dir, "app");
+      mkdirSync(consumer, { recursive: true });
+      writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "app", private: true }, null, 2) + "\n");
+      put(
+        consumer,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'alpha = { npm = "^1.0.0" }', "", ""].join("\n"),
+      );
+      put(
+        consumer,
+        "src/main.rho",
+        ['import "alpha/alpha";', "", "fn main() -> i32 {", "  println(alpha::twelve());", "  0", "}", ""].join("\n"),
+      );
+      npmInstall(consumer, [npmPack(beta, consumer, "beta", "1.0.0"), npmPack(alpha, consumer, "alpha", "1.0.0")]);
+      const run = rhoIn(consumer, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "12\n");
+    }));
+
+  it("package ships the used npm sources at their node_modules paths and rebuilds from extraction", () =>
+    inScratch((dir) => {
+      const pkg = writeWordsPackage(dir);
+      const consumer = join(dir, "app");
+      mkdirSync(consumer, { recursive: true });
+      writeConsumer(consumer);
+      npmInstall(consumer, [npmPack(pkg, consumer, "words", "1.0.0")]);
+
+      const pack = rhoIn(consumer, "package");
+      assert.equal(pack.status, 0, pack.stderr);
+      const archivePath = join(consumer, "target", "package", "app-0.1.0.zip");
+      const entries = readZip(new Uint8Array(readFileSync(archivePath)));
+      const names = entries.map((e) => e.name).sort();
+      assert.deepEqual(names, ["app.wasm", "node_modules/words/case.rho", "rho.toml", "src/main.rho"]);
+      // Round trip: the unpacked archive carries its own node_modules copy,
+      // a valid install location, so the npm leg answers inside it too.
+      const unpacked = join(consumer, "unpacked");
+      const decoder = new TextDecoder();
+      for (const e of entries) {
+        put(unpacked, e.name, decoder.decode(e.data));
+      }
+      const run = rhoIn(unpacked, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "rho!!\n");
+    }));
+});
+
+/**
+ * The std node_modules leg: an npm-installed `@play-rho/std` answers
+ * `import "std/x";` in preference to the std this CLI package bundles —
+ * the pinned-version law, proven where a user would meet it, with a unit
+ * the bundled std does not have (nothing else could answer).
+ */
+describe("the std npm leg", () => {
+  it("a single-file compile resolves std/x from an installed @play-rho/std", () =>
+    inScratch((dir) => {
+      put(dir, join("node_modules", "@play-rho", "std", "std", "tiny.rho"), "pub fn five() -> i32 { return 6; }\n");
+      put(
+        dir,
+        "main.rho",
+        ['import "std/tiny";', "", "fn main() -> i32 {", "  println(tiny::five());", "  0", "}", ""].join("\n"),
+      );
+      const run = rhoIn(dir, "run", "main.rho");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "6\n");
     }));
 });

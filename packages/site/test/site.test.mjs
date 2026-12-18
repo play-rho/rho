@@ -751,14 +751,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 0367b96fc460bc13 is the 45-heading pin: d647dce312e99f59 (44)
-      // carried the tailrec2 rename; the constprop landing adds the
-      // "Constant folding and propagation" subsection in §5 (45), and
-      // the zh twin mirrors it 1:1 together with the pipeline diagram's
-      // pass lines (parity 45=45 over the union). When the English
-      // headings change, this fails with the full list below — update
-      // spec/zh/overview.md to match, then re-pin the hash.
-      "0367b96fc460bc13",
+      // ed62c9fd46ae478b is the 46-heading pin: 0367b96fc460bc13 (45)
+      // carried the constprop subsection; the npm-packaging landing adds
+      // the "npm dependencies" subsection after "Path dependencies" in §6
+      // (46), and the zh twin mirrors it 1:1 (parity 46=46 over the
+      // union). When the English headings change, this fails with the
+      // full list below — update spec/zh/overview.md to match, then
+      // re-pin the hash.
+      "ed62c9fd46ae478b",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2972,15 +2972,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the interp-format-specs landing: the
-      // format-specs twin prepends itself at the top, mirror of the EN
-      // lead; the tailrec2 lead it displaced keeps its coverage in the
-      // region checks below.)
+      // (Leading Added entry as of the npm-packaging landing: the npm lead
+      // prepends itself at the top, mirror of the EN lead; the doc-system
+      // lead it displaced keeps its coverage in the region checks below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /每个 std 单元都会说文档系统了/,        "the Unreleased lead entry renders in Chinese",
+        /npm 打包落地/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /每个 std 单元都会说文档系统了/, "the doc-system entry renders in Chinese");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       // The mut-self pin reads the RENDERED region text: markdown backticks
@@ -3012,11 +3012,12 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /every std unit speaks the doc system/,
-        "the English body is restored (the lead entry as of the stdcolor landing)",
+        /npm packaging lands/,
+        "the English body is restored (the lead entry as of the npm-packaging landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
+      assert.match(enRegion, /every std unit speaks the doc system/, "the doc-system entry is present");
       assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
       assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");

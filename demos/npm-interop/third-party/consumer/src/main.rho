@@ -1,0 +1,20 @@
+// cipher-report — the consumer program of the demo's third leg. The two
+// imports name the installed npm package's modules; everything else is
+// the ordinary qualified law (`caesar::`, `roman::`), and the compile
+// would refuse the program with the install hint if node_modules were
+// missing — the demo's test pins that refusal too.
+
+import "rho-demo-cipher/caesar";
+import "rho-demo-cipher/roman";
+
+fn main() -> i32 {
+  let secret = caesar::encode("attack at dawn", 3);
+  println("== rho-demo-cipher: a rho project importing an npm rho source package ==");
+  println("caesar::encode(\"attack at dawn\", 3) = ${secret}");
+  println("caesar::decode(that, 3) = ${caesar::decode(secret, 3)}");
+  println("caesar round trip = ${caesar::decode(caesar::encode("rho to the rescue", 7), 7)}");
+  println("roman::toRoman(2026) = ${roman::toRoman(2026)}");
+  println("roman::fromRoman(\"XLII\") = ${roman::fromRoman("XLII")}");
+  println("fromRoman(toRoman(41)) = ${roman::fromRoman(roman::toRoman(41))}");
+  0
+}

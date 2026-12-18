@@ -75,7 +75,8 @@ import {
   Manifest,
   WebConfig,
 } from "./manifest.js";
-import { builtinStdDependency, builtinStdRoot, withBuiltinStd } from "./std.js";
+import { builtinStdRoot, resolvedStdDependency, withBuiltinStd } from "./std.js";
+import { installedStdRoot } from "@play-rho/compiler/node";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
 
@@ -290,16 +291,18 @@ function displayPath(path: string): string {
  * filesystem first: the command that searches for files through
  * `realpathSync` (`rho test`) needs the same spelling, or a test file inside
  * a dependency would not prefix-match its own project's table. The builtin
- * `std` dependency (the toolchain's own std directory, shipped with this
- * package) rides on the root scope's table unless the manifest declares a
- * `std` entry of its own.
+ * `std` dependency rides on the root scope's table unless the manifest
+ * declares a `std` entry of its own; its root follows the std resolution
+ * order — an npm-installed `@play-rho/std` above the project when one
+ * exists (the version the project pinned), else the std directory shipped
+ * with this package.
  */
 function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
   return withBuiltinStd(
     withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
       toCompilerScope(scope, realpath),
     ),
-    builtinStdDependency(realpath)?.root ?? null,
+    resolvedStdDependency(manifest.dir, realpath)?.root ?? null,
   );
 }
 
@@ -307,11 +310,13 @@ function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
  * The scopes for a single-file compile (no manifest in play): one root scope
  * over the file's directory with no dependencies of its own, plus the
  * builtin `std` dependency every host registers — so `import "std/json";`
- * compiles the same way it does inside a manifest project.
+ * compiles the same way it does inside a manifest project. The std root
+ * follows the same resolution order as a manifest project's: an installed
+ * `@play-rho/std` above the file's directory wins over the bundled one.
  */
 function singleFileScopes(input: string): ProjectScope[] {
   const dir = dirname(input).split(sep).join("/");
-  return withBuiltinStd([{ dir, dependencies: [] }]);
+  return withBuiltinStd([{ dir, dependencies: [] }], resolvedStdDependency(dir)?.root ?? null);
 }
 
 /**
@@ -2646,15 +2651,20 @@ async function runCommand(): Promise<void> {
     // and only loaded modules are emitted.
     const walked = withManifestErrors(() => loadDependencyScopes(manifest));
     // The builtin std dependency's units are toolchain-provided: whatever rho
-    // rebuilds the archive resolves `std/…` imports from its own shipped std,
-    // so they are not project sources and stay out of it. An explicit
-    // `[dependencies] std = ...` root lies inside the project and ships
-    // normally.
-    const stdRoot = builtinStdRoot();
+    // rebuilds the archive resolves `std/…` imports from its own std (the
+    // bundled one, or an `@play-rho/std` its own project installed), so the
+    // std units this build loaded are not project sources and stay out of
+    // the archive. An explicit `[dependencies] std = ...` root lies inside
+    // the project and ships normally.
+    const stdRoots = [builtinStdRoot(), installedStdRoot(manifest.dir)].filter(
+      (root): root is string => root !== null,
+    );
+    const underStd = (absolute: string): boolean =>
+      stdRoots.some((root) => absolute === root || absolute.startsWith(root + sep));
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);
-      if (stdRoot !== null && (absolute === stdRoot || absolute.startsWith(stdRoot + sep))) {
+      if (underStd(absolute)) {
         continue;
       }
       let owner: DependencyScope | undefined;
@@ -2679,7 +2689,7 @@ async function runCommand(): Promise<void> {
     }
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);
-      if (stdRoot !== null && (absolute === stdRoot || absolute.startsWith(stdRoot + sep))) {
+      if (underStd(absolute)) {
         continue;
       }
       const archivePath = relative(manifest.dir, absolute).split(sep).join("/");

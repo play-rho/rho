@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **npm packaging lands: `@play-rho/std` and npm dependencies in
+  rho.toml** — the packaging decision is written down (the compiler is
+  the toolchain, std is the library; no conflating "core"), `packages/std`
+  ships the units as `@play-rho/std` at their `std/<unit>.rho` paths
+  (version synced like every package; pack recipe pinned in its README),
+  `import "std/x"` gains a node_modules leg — declared override, then
+  installed `@play-rho/std`, then the bundled std — and `[dependencies]`
+  gains the npm spelling `words = { npm = "^4.0.0" }`: `import
+  "words/mod";` resolves under the nearest `node_modules/words` (the
+  convention: a rho npm package ships `.rho` files at its package root;
+  installing is npm's job, the compiler never fetches, a missing install
+  is a manifest error naming the command). Inline tables land in the
+  vendored TOML subset to carry the spelling; the LSP scanner mirrors it
+  drift-pinned, demos/npm-interop gains the third leg
+  (`third-party/test.mjs`: packed tarball, npm install, real-CLI run,
+  output and refusal pinned), and the compiler suite proves both legs on
+  a temp project with a real npm pack + install.
 - **every std unit speaks the doc system** — all 37 remaining units
   migrate to the doc-comment surface (/// module doc runs, # sections,
   fenced examples): 89 doc blocks across the 40 units, every one compiled,

@@ -564,10 +564,16 @@ function loadOne(
       // which spellings were tried, and where. A dependency named by the
       // path's first segment is worth mentioning by name — a missing file
       // under a declared dependency root is a common manifest-shaped mistake.
+      // When no dependency answers to the leading segment at all, the hint
+      // names the declaration law: `name/module` imports route only through
+      // [dependencies], a path inside the project or an installed npm
+      // package — the compiler never fetches one on its own.
       const where =
-        dep === undefined
-          ? "imports resolve against the importing file's directory"
-          : `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`;
+        dep !== undefined
+          ? `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`
+          : decl.path.includes("/")
+            ? `imports resolve against the importing file's directory; '${decl.path.slice(0, decl.path.indexOf("/"))}/...' routes only through [dependencies] — declare '${decl.path.slice(0, decl.path.indexOf("/"))}' with a path inside the project, or { npm = "..." } for an npm-installed package`
+            : "imports resolve against the importing file's directory";
       errorAt(
         state.diagnostics,
         `cannot resolve import '${decl.path}'; tried '${importCandidates(

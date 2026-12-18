@@ -1,0 +1,39 @@
+{
+  "name": "@play-rho/std",
+  "version": "0.1.0",
+  "description": "The rho standard library as npm-packageable .rho sources: the units the toolchain's builtin `std` dependency resolves, shipped at std/<unit>.rho so `import \"std/<unit>\"` resolves from an npm install.",
+  "keywords": [
+    "rho",
+    "standard-library",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/std"
+  },
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./std/*": "./std/*"
+  },
+  "files": [
+    "std",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/copy-std.mjs",
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf std"
+  }
+}

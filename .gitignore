@@ -1,6 +1,7 @@
 node_modules/
 dist/
 packages/cli/std/
+packages/std/std/
 build/
 coverage/
 *.tsbuildinfo

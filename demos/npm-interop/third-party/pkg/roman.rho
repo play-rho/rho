@@ -1,0 +1,65 @@
+// roman — Roman numerals, the second module of the demo's npm source
+// package `rho-demo-cipher`. `toRoman` walks the classic value/glyph
+// table (subtractive pairs included, range 1..3999); `fromRoman` reads
+// the additive/subtractive law off the characters themselves — a glyph
+// smaller than its right-hand neighbor was written to be subtracted.
+// Neither imports anything: an installed package's files route their
+// imports against the package's own table, and this package is exactly
+// its two .rho files.
+
+pub fn toRoman(n: i32) -> string {
+  let values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+  let glyphs = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
+  let mut rest = n;
+  let mut out = "";
+  let mut i = 0;
+  while i < values.len() {
+    while rest >= values[i] {
+      out += glyphs[i];
+      rest -= values[i];
+    }
+    i += 1;
+  }
+  out
+}
+
+/// The reading direction: value per glyph, subtractive when a glyph
+/// sits before a bigger one. Letters outside I/V/X/L/C/D/M count as 0,
+/// so the function always answers — validating input is the caller's
+/// law, like any `from*` in this language.
+pub fn fromRoman(s: string) -> i32 {
+  let cs = s.chars();
+  let mut total = 0;
+  let mut i = 0;
+  while i < cs.len() {
+    let v = glyphValue(cs[i] as i32);
+    let next = if i + 1 < cs.len() { glyphValue(cs[i + 1] as i32) } else { 0 };
+    if v < next {
+      total -= v;
+    } else {
+      total += v;
+    }
+    i += 1;
+  }
+  total
+}
+
+fn glyphValue(c: i32) -> i32 {
+  if c == 73 {
+    1
+  } else if c == 86 {
+    5
+  } else if c == 88 {
+    10
+  } else if c == 76 {
+    50
+  } else if c == 67 {
+    100
+  } else if c == 68 {
+    500
+  } else if c == 77 {
+    1000
+  } else {
+    0
+  }
+}

@@ -91,6 +91,7 @@ import type { Diagnostic, ProjectModuleInfo, RhoAbiValueType } from "@play-rho/c
 import { generateGlue } from "@play-rho/cli/glue";
 import type { ModuleImport } from "@play-rho/cli/glue";
 import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
+import { installedStdRoot } from "@play-rho/compiler/node";
 import { browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
 import type { ProjectScope } from "@play-rho/compiler";
 import type { Plugin, ResolvedConfig } from "vite";
@@ -446,14 +447,18 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   // and the project's browserslist in `configResolved` (see the `simd`
   // option's doc comment for the three states). Undefined until then.
   let simdDecision: boolean | undefined;
-  // The std root the builtin dependency routes into, resolved once from the
-  // option (see its doc comment for the three spellings).
+  // The std root the builtin dependency routes into, from the option (see
+  // its doc comment for the three spellings). Unset, each compile follows
+  // the std resolution order at the source file: an npm-installed
+  // `@play-rho/std` above the file wins over the std the CLI package
+  // bundles (the fallback `stdRootFrom` lands on when no install exists).
   const stdRoot =
     options.stdRoot === undefined
-      ? builtinStdRoot()
+      ? null
       : options.stdRoot === null
         ? null
         : displayDir(options.stdRoot);
+  const bundledStdRoot = builtinStdRoot();
 
   /**
    * The dependency scopes one compile runs with: a root scope over the
@@ -463,7 +468,17 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
    * std root registers nothing).
    */
   function projectScopes(file: string): ProjectScope[] {
-    return withBuiltinStd([{ dir: displayDir(path.dirname(file)), dependencies: [] }], stdRoot);
+    const fileDir = displayDir(path.dirname(file));
+    // The option's three spellings: null turns the builtin off entirely; a
+    // path pins the std root; undefined follows the std resolution order at
+    // the source file — an installed @play-rho/std wins over the bundled one.
+    const root =
+      options.stdRoot === null
+        ? null
+        : stdRoot !== null
+          ? stdRoot
+          : (installedStdRoot(fileDir) ?? bundledStdRoot);
+    return withBuiltinStd([{ dir: fileDir, dependencies: [] }], root);
   }
 
   /** Write (or refresh) the `.d.ts` beside one .rho source. */

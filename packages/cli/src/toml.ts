@@ -9,9 +9,11 @@
  *   basic strings "…" with \\ \" \n \r \t \uXXXX escapes
  *   literal strings '…' (no escapes)
  *   integers (with _ separators) and the booleans true/false
+ *   single-line inline tables `{ key = value }` (what `[dependencies]`
+ *   uses for its npm spelling, `{ npm = "…" }`)
  *   # comments to end of line
  *
- * Everything else — arrays, inline tables, multi-line strings, dates, floats —
+ * Everything else — arrays, multi-line strings, dates, floats —
  * is a positioned error, not a silent misread: a manifest is hand-written and
  * a typo should be named where it sits (`rho.toml:3:10: …`).
  */
@@ -183,11 +185,65 @@ export function parseToml(text: string): TomlResult {
       for (let k = 0; k < digits.length; k++) advance();
       return { ok: true, value: parseInt(digits.replace(/_/g, ""), 10) };
     }
-    if (ch === "[" || ch === "{") {
-      return fail("arrays and inline tables are not supported in rho.toml");
+    if (ch === "[") {
+      return fail("arrays are not supported in rho.toml");
     }
+    if (ch === "{") return parseInlineTable();
     const shown = ch === "" ? "end of file" : ch === "\n" ? "end of line" : ch;
     return fail(`expected a value, found '${shown}'`);
+  };
+
+  /**
+   * One single-line inline table `{ key = value, … }` — TOML keeps them on
+   * one line with no trailing comma, and so does this parser: a newline
+   * inside one is a positioned error, not a recovered guess. Values are any
+   * supported value (an inline table may nest); keys are bare keys with the
+   * same set-twice law as everything else.
+   */
+  const parseInlineTable = (): { ok: false; error: TomlError } | { ok: true; value: TomlTable } => {
+    advance(); // the '{'
+    const table: TomlTable = {};
+    skipInlineSpace();
+    if (here() === "}") {
+      advance();
+      return { ok: true, value: table };
+    }
+    for (;;) {
+      skipInlineSpace();
+      if (here() === "" || here() === "\n") {
+        return fail("an inline table stays on one line");
+      }
+      const keyLine = line;
+      const keyColumn = column;
+      const key = parseBareKey();
+      if (!key.ok) return key;
+      skipInlineSpace();
+      if (here() !== "=") return fail(`expected '=' after key '${key.key}'`);
+      advance();
+      skipInlineSpace();
+      const value = parseValue();
+      if (!value.ok) return value;
+      if (key.key in table) {
+        return {
+          ok: false,
+          error: { line: keyLine, column: keyColumn, message: `key '${key.key}' is set twice` },
+        };
+      }
+      table[key.key] = value.value;
+      skipInlineSpace();
+      if (here() === ",") {
+        advance();
+        continue;
+      }
+      if (here() === "}") {
+        advance();
+        return { ok: true, value: table };
+      }
+      if (here() === "" || here() === "\n") {
+        return fail("an inline table stays on one line");
+      }
+      return fail(`expected ',' or '}' in the inline table, found '${here()}'`);
+    }
   };
 
   for (;;) {

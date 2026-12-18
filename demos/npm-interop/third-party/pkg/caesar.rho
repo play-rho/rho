@@ -1,0 +1,38 @@
+// caesar — the shift cipher, one of the two modules of the demo's npm
+// source package `rho-demo-cipher`. The package is SOURCES ONLY: its
+// package.json lists the .rho files, the consumer's rho.toml declares
+// `rho-demo-cipher = { npm = "^1.0.0" }`, and `import
+// "rho-demo-cipher/caesar";` resolves this file under the installed
+// package — node_modules/rho-demo-cipher/caesar.rho. No build step, no
+// glue: npm ships the language's own format, and the compiler resolves
+// the import the same first-segment law it applies to any dependency.
+//
+// Letters shift within their case; everything else passes through.
+// The shift wraps modulo 26 in both directions, so decode is encode
+// with the mirrored shift and a shift of 0 (or 260) changes nothing.
+
+pub fn encode(s: string, shift: i32) -> string {
+  let k = (shift % 26 + 26) % 26;
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs[i] as i32;
+    if v >= 65 && v <= 90 {
+      out += "${(((v - 65 + k) % 26) + 65) as byte as char}";
+    } else {
+      if v >= 97 && v <= 122 {
+        out += "${(((v - 97 + k) % 26) + 97) as byte as char}";
+      } else {
+        out += "${cs[i]}";
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+/// The mirror image: shifting back is shifting forward by 26 - k.
+pub fn decode(s: string, shift: i32) -> string {
+  encode(s, 26 - (shift % 26 + 26) % 26)
+}

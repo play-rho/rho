@@ -5,30 +5,35 @@
  * When an open document lives inside a rho.toml project that declares a
  * `[dependencies]` table, its imports resolve through the same law the CLI
  * enforces: a dependency maps a name to a bare relative path
- * (`geom = "vendor/geom"`) strictly inside its declaring project, an import
- * whose first path segment names a dependency routes into it, each project's
- * own table routes its own files (a dependency may carry its own rho.toml —
- * transitive path dependencies), and containment keeps the graph acyclic.
- * The scopes feed the compiler's project driver, so go-to-definition, hover
- * and diagnostics cross the dependency boundary exactly as the build sees it.
+ * (`geom = "vendor/geom"`) strictly inside its declaring project, or to the
+ * npm spelling (`words = { npm = "^4.0.0" }`) routing into the package npm
+ * installed under node_modules; an import whose first path segment names a
+ * dependency routes into it, each project's own table routes its own files
+ * (a dependency may carry its own rho.toml — transitive dependencies), and
+ * containment keeps the path-dependency graph acyclic. The scopes feed the
+ * compiler's project driver, so go-to-definition, hover and diagnostics
+ * cross the dependency boundary exactly as the build sees it.
  *
  * The `[dependencies]` reader is a strict line scanner for that one table's
  * subset of TOML, kept deliberately conservative in one direction only: it
  * never accepts what the CLI would reject. Syntax beyond the subset (dotted
- * sub-tables, arrays, inline tables, unknown escapes) returns no scopes at
- * all, and a dependency entry that breaks a shape law is dropped — the CLI
- * stays the authority that reports a bad manifest precisely, and the editor
- * merely loses resolution for that dependency. `tools/deps-drift.test.mjs`
- * keeps the two readers honest against each other.
+ * sub-tables, arrays, multi-key inline tables, unknown escapes) returns no
+ * scopes at all, and a dependency entry that breaks a shape law is dropped —
+ * the CLI stays the authority that reports a bad manifest precisely, and
+ * the editor merely loses resolution for that dependency.
+ * `tools/deps-drift.test.mjs` keeps the two readers honest against each
+ * other.
  *
- * There is no registry, no git resolution and no lockfile: path dependencies
- * only, everywhere.
+ * Installing is npm's job on both sides: the compiler never fetches, and an
+ * npm dependency whose package is not installed is dropped here (the build
+ * reports it) rather than guessed at.
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { builtinStdDependency, withBuiltinStd } from "@play-rho/cli/std";
+import { resolvedStdDependency, withBuiltinStd } from "@play-rho/cli/std";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
+import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 
 /** The name a dependency may carry (the leading segment of the imports that reach into it). */
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -37,15 +42,17 @@ const BARE_KEY = /^[A-Za-z0-9_-]+$/;
 
 /**
  * The `[dependencies]` table of a rho.toml, as written: name to relative
- * path. Null when the text uses syntax beyond the scanner's subset or breaks
- * TOML itself (a key or table set twice, an unterminated string) — the CLI
- * reports those precisely, so the editor resolving nothing is the safe side.
- * Entries that break a shape law (absolute, `..`, `path:`/`file:` prefix, a
- * name that is not usable in an import) are dropped here, not failed: the
- * table's remaining dependencies keep resolving.
+ * path (a string) or npm range (an `{ npm }` object). Null when the text
+ * uses syntax beyond the scanner's subset or breaks TOML itself (a key or
+ * table set twice, an unterminated string) — the CLI reports those
+ * precisely, so the editor resolving nothing is the safe side. Entries that
+ * break a shape law (absolute, `..`, `path:`/`file:` prefix, an inline
+ * table without exactly the npm key, a name that is not usable in an
+ * import) are dropped here, not failed: the table's remaining dependencies
+ * keep resolving.
  */
-export function dependenciesFromToml(text: string): Record<string, string> | null {
-  const deps: Record<string, string> = {};
+export function dependenciesFromToml(text: string): Record<string, string | { npm: string } | { junk: true }> | null {
+  const deps: Record<string, string | { npm: string } | { junk: true }> = {};
   const tables = new Set<string>([""]);
   let current = "";
   for (const rawLine of text.split(/\r?\n/)) {
@@ -84,74 +91,116 @@ function trimComment(rawLine: string): string {
 }
 
 /**
- * One dependency value: a basic or literal string, then nothing but spaces
- * and an optional comment. The escapes are exactly the CLI subset's
- * (`\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`, `\uXXXX`); anything else —
- * arrays, inline tables, numbers, booleans, unknown escapes — is null.
+ * One dependency value: a basic or literal string, a single-key inline
+ * table, then nothing but spaces and an optional comment. The escapes are
+ * exactly the CLI subset's (`\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`,
+ * `\uXXXX`); anything else — arrays, numbers, booleans, multi-key or
+ * non-string inline tables, unknown escapes — is null (the scanner bails;
+ * the CLI reports it). An inline table is scanned as syntax only when it
+ * holds exactly one `key = "string"` pair: key `npm` answers as the npm
+ * spelling, any other key is the shape violation the `{ junk }` marker
+ * carries (the entry is dropped, not fatal).
  */
-function parseDepValue(rest: string): string | null {
-  if (rest.startsWith('"')) {
-    let value = "";
-    let i = 1;
-    for (;;) {
-      if (i >= rest.length) return null; // unterminated
-      const ch = rest[i]!;
-      if (ch === '"') {
-        i += 1;
-        break;
-      }
-      if (ch === "\\") {
-        const esc = rest[i + 1];
-        if (esc === undefined) return null;
-        if (esc === "u") {
-          const hex = rest.slice(i + 2, i + 6);
-          if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return null;
-          value += String.fromCharCode(parseInt(hex, 16));
-          i += 6;
-          continue;
-        }
-        const known: Record<string, string> = {
-          '"': '"',
-          "\\": "\\",
-          n: "\n",
-          r: "\r",
-          t: "\t",
-          b: "\b",
-          f: "\f",
-        };
-        if (!(esc in known)) return null;
-        value += known[esc]!;
-        i += 2;
-        continue;
-      }
-      value += ch;
-      i += 1;
-    }
-    const tail = rest.slice(i).trim();
-    return tail === "" || tail.startsWith("#") ? value : null;
+function parseDepValue(rest: string): string | { npm: string } | { junk: true } | null {
+  if (rest.startsWith('"') || rest.startsWith("'")) {
+    const scanned = scanString(rest);
+    if (scanned === null) return null;
+    return scanned.tail === "" || scanned.tail.startsWith("#") ? scanned.value : null;
   }
-  if (rest.startsWith("'")) {
-    const end = rest.indexOf("'", 1);
-    if (end === -1) return null;
-    const tail = rest.slice(end + 1).trim();
-    return tail === "" || tail.startsWith("#") ? rest.slice(1, end) : null;
+  if (rest.startsWith("{")) {
+    // The one shape that scans: `{ key = "string" }`, spaces optional. A
+    // second pair inside the braces fails the string scan's tail check and
+    // bails; a key other than `npm` scans but marks the entry junk.
+    const close = rest.lastIndexOf("}");
+    if (close === -1) return null;
+    const tail = rest.slice(close + 1).trim();
+    if (tail !== "" && !tail.startsWith("#")) return null;
+    const inner = rest.slice(1, close).trim();
+    const eq = inner.indexOf("=");
+    if (eq === -1) return null;
+    const key = inner.slice(0, eq).trim();
+    if (!BARE_KEY.test(key)) return null;
+    const stringified = scanString(inner.slice(eq + 1).trim());
+    if (stringified === null || stringified.tail !== "") return null;
+    return key === "npm" ? { npm: stringified.value } : { junk: true };
   }
   return null;
 }
 
 /**
- * Whether one dependency entry (as written) satisfies the shape laws the
- * CLI enforces: relative, no `..`, no `path:`/`file:` prefix, a usable name.
- * The filesystem laws (the directory exists and is one) and self-pointing
- * are the walk's.
+ * One string at the start of `rest` — basic (`"…"`, the CLI subset's
+ * escapes) or literal (`'…'`, raw) — as the value plus the unscanned tail.
+ * Anything malformed is null.
  */
-function shapeLawViolation(name: string, path: string): boolean {
+function scanString(rest: string): { value: string; tail: string } | null {
+  const quote = rest[0];
+  if (quote === "'") {
+    const end = rest.indexOf("'", 1);
+    if (end === -1) return null;
+    return { value: rest.slice(1, end), tail: rest.slice(end + 1).trim() };
+  }
+  if (quote !== '"') return null;
+  let value = "";
+  let i = 1;
+  for (;;) {
+    if (i >= rest.length) return null; // unterminated
+    const ch = rest[i]!;
+    if (ch === '"') {
+      i += 1;
+      break;
+    }
+    if (ch === "\\") {
+      const esc = rest[i + 1];
+      if (esc === undefined) return null;
+      if (esc === "u") {
+        const hex = rest.slice(i + 2, i + 6);
+        if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return null;
+        value += String.fromCharCode(parseInt(hex, 16));
+        i += 6;
+        continue;
+      }
+      const known: Record<string, string> = {
+        '"': '"',
+        "\\": "\\",
+        n: "\n",
+        r: "\r",
+        t: "\t",
+        b: "\b",
+        f: "\f",
+      };
+      if (!(esc in known)) return null;
+      value += known[esc]!;
+      i += 2;
+      continue;
+    }
+    value += ch;
+    i += 1;
+  }
+  return { value, tail: rest.slice(i).trim() };
+}
+
+/**
+ * Whether one dependency entry (as written) satisfies the shape laws the
+ * CLI enforces: a string is a path — relative, no `..`, no
+ * `path:`/`file:` prefix; an inline table carries exactly the npm key with
+ * a non-empty range. A usable name is both entries' law. The filesystem
+ * laws (the path directory exists and is one, the npm package is
+ * installed) and self-pointing are the walk's.
+ */
+function shapeLawViolation(
+  name: string,
+  value: string | { npm: string } | { junk: true },
+): boolean {
   if (!NAME_PATTERN.test(name)) return true;
-  if (path.length === 0) return true;
-  if (path.startsWith("path:") || path.startsWith("file:")) return true;
-  if (isAbsolute(path)) return true;
-  if (path.split(/[\\/]/).includes("..")) return true;
-  return false;
+  if (typeof value === "string") {
+    if (value.length === 0) return true;
+    if (value.startsWith("path:") || value.startsWith("file:")) return true;
+    if (isAbsolute(value)) return true;
+    if (value.split(/[\\/]/).includes("..")) return true;
+    return false;
+  }
+  if ("junk" in value) return true;
+  return value.npm.length === 0;
 }
 
 /**
@@ -198,18 +247,32 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
   const visiting = new Set<string>();
   const seen = new Set<string>();
 
-  const scopeOfTable = (projectDir: string, table: Record<string, string>): ProjectScope => {
+  const scopeOfTable = (
+    projectDir: string,
+    table: Record<string, string | { npm: string } | { junk: true }>,
+  ): ProjectScope => {
     const dependencies: ProjectDependency[] = [];
-    for (const [name, path] of Object.entries(table)) {
-      if (shapeLawViolation(name, path)) continue;
-      const rootDir = resolve(projectDir, path);
-      if (rootDir === projectDir) continue; // a dep pointing at the project itself
-      dependencies.push({ name, root: rootDir.split("\\").join("/") });
+    for (const [name, value] of Object.entries(table)) {
+      if (shapeLawViolation(name, value)) continue;
+      if (typeof value === "string") {
+        const rootDir = resolve(projectDir, value);
+        if (rootDir === projectDir) continue; // a dep pointing at the project itself
+        dependencies.push({ name, root: rootDir.split("\\").join("/") });
+      } else {
+        // The npm spelling: the installed package answers, or the entry is
+        // dropped (the build reports a missing install).
+        const installed = nodeModulesPackageRoot(projectDir, name);
+        if (installed === null) continue;
+        dependencies.push({ name, root: installed });
+      }
     }
     return { dir: projectDir.split("\\").join("/"), dependencies };
   };
 
-  const visit = (projectDir: string, table: Record<string, string>): void => {
+  const visit = (
+    projectDir: string,
+    table: Record<string, string | { npm: string } | { junk: true }>,
+  ): void => {
     if (seen.has(projectDir)) return;
     seen.add(projectDir);
     visiting.add(projectDir);
@@ -260,8 +323,8 @@ export function projectScopesFor(filePath: string): ProjectScope[] {
   const walked = dependencyScopesFor(filePath);
   if (walked === null) {
     const dir = dirname(filePath).split("\\").join("/");
-    const dep = builtinStdDependency();
+    const dep = resolvedStdDependency(dir);
     return [{ dir, dependencies: dep === null ? [] : [dep] }];
   }
-  return withBuiltinStd(walked);
+  return withBuiltinStd(walked, resolvedStdDependency(walked[0]!.dir)?.root ?? null);
 }

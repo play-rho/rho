@@ -19,7 +19,8 @@
  * error precisely, and the editor resolves nothing rather than guessing.
  *
  * There is no registry, no git resolution and no lockfile on either side:
- * path dependencies only.
+ * a string dependency is a path, an `{ npm = ... }` table is an installed
+ * npm package, and installing is npm's job on both sides.
  */
 
 import { describe, it } from "node:test";
@@ -45,7 +46,10 @@ function cliRead(text) {
       const manifest = loadManifest(manifestPath);
       return {
         ok: true,
-        deps: manifest.dependencies.map((d) => [d.name, d.path]),
+        deps: manifest.dependencies.map((d) => [
+          d.name,
+          d.kind === "npm" ? { npm: d.range } : d.path,
+        ]),
       };
     } catch (err) {
       if (err instanceof ManifestError) return { ok: false, error: err.message };
@@ -96,6 +100,24 @@ const AGREED = [
     `${HEADER}[dependencies]\ngeom = "vendor/geom"\n\n[build]\noom = "hook"\n`,
     [["geom", "vendor/geom"]],
   ],
+  [
+    "the npm spelling",
+    `${HEADER}[dependencies]\nwords = { npm = "^4.0.0" }\n`,
+    [["words", { npm: "^4.0.0" }]],
+  ],
+  [
+    "path and npm entries in order",
+    `${HEADER}[dependencies]\ngeom = "vendor/geom"\nwords = { npm = "^4.0.0" }\n`,
+    [
+      ["geom", "vendor/geom"],
+      ["words", { npm: "^4.0.0" }],
+    ],
+  ],
+  [
+    "the npm spelling with spaces and a comment",
+    `${HEADER}[dependencies]\nwords = {  npm = '^4.0.0' }  # pinned\n`,
+    [["words", { npm: "^4.0.0" }]],
+  ],
 ];
 
 /** Fixtures the CLI rejects; the LSP must resolve nothing for the bad entry. */
@@ -106,6 +128,8 @@ const REJECTED_DEPS = [
   ["a file: prefix", `${HEADER}[dependencies]\ngeom = "file:vendor/geom"\n`, "geom"],
   ["an empty path", `${HEADER}[dependencies]\ngeom = ""\n`, "geom"],
   ["an unusable name", `${HEADER}[dependencies]\n_geom = "vendor/geom"\n`, "_geom"],
+  ["an inline table without the npm key", `${HEADER}[dependencies]\ngeom = { path = "vendor/geom" }\n`, "geom"],
+  ["an empty npm range", `${HEADER}[dependencies]\ngeom = { npm = "" }\n`, "geom"],
 ];
 
 /** Fixtures that break TOML or the scanner's subset: the scanner bails to null. */
@@ -114,7 +138,9 @@ const BAILS = [
   ["a non-string value", `${HEADER}[dependencies]\ngeom = 3\n`],
   ["a boolean value", `${HEADER}[dependencies]\ngeom = true\n`],
   ["a table value (dotted sub-table)", `${HEADER}[dependencies.geom]\npath = "vendor/geom"\n`],
-  ["an inline table value", `${HEADER}[dependencies]\ngeom = { path = "vendor/geom" }\n`],
+  ["a multi-key inline table", `${HEADER}[dependencies]\ngeom = { npm = "1.0", path = "x" }\n`],
+  ["a non-string value in an inline table", `${HEADER}[dependencies]\ngeom = { npm = 3 }\n`],
+  ["an empty inline table", `${HEADER}[dependencies]\ngeom = {}\n`],
   ["text after a header", `${HEADER}[dependencies] junk\ngeom = "vendor/geom"\n`],
   ["a key set twice", `${HEADER}[dependencies]\ngeom = "a"\ngeom = "b"\n`],
   ["an unterminated string", `${HEADER}[dependencies]\ngeom = "vendor/geom\n`],
