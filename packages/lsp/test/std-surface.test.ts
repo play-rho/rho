@@ -580,3 +580,358 @@ describe("the preferred code action", () => {
     assert.equal(actions.filter((a) => a.isPreferred === true).length, 1);
   });
 });
+
+/**
+ * Hover and dot completion over imported units: a qualified fn's hover
+ * carries the declaring file's doc comment (a std unit's `///` block, a
+ * project module's `//` run) above its signature, and a dot on a value
+ * offers — beneath the receiver's own methods — the imported modules' free
+ * functions whose first parameter accepts the receiver, spelled as the full
+ * callable form with the receiver as the first argument. The discovery
+ * surface for the method-style call law: picking `text::split` after `s.`
+ * writes `text::split(s, sep)` with the separator selected.
+ */
+describe("qualified hovers carry the declaring file's doc comment", () => {
+  function hoverFence(value: string, label: string): string {
+    const fence = /```rho\r?\n([^]*?)\r?\n```/.exec(value);
+    assert.ok(fence !== null, `hover has a rho fence for ${label}: ${value}`);
+    return fence[1]!;
+  }
+
+  it("a std fn's hover shows the unit's doc comment above the signature", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-stddoc-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "std/text";',
+        "",
+        "fn main() -> i32 {",
+        '  let parts = text::split("a,b", ",");',
+        "  println(parts[0]);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const resp = h.request("textDocument/hover", {
+        textDocument: { uri },
+        position: after(source, "text::split"),
+      }) as { contents: { value: string } } | null;
+      assert.ok(resp !== null, "the qualified std fn hovers");
+      assert.match(
+        hoverFence(resp.contents.value, "text::split"),
+        /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+      );
+      assert.match(
+        resp.contents.value,
+        /Split `s` on every occurrence/,
+        "the unit's /// doc comment renders under the signature",
+      );
+      assert.match(resp.contents.value, /\*\*Example\*\*/, "the doc's sections render as bold headings");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a project module's doc-commented fn hovers with its doc; an undocumented one stays bare", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-doclib-"));
+    try {
+      writeFileSync(
+        join(dir, "lib.rho"),
+        [
+          "/// Adds two numbers, the project way.",
+          "pub fn add(a: i32, b: i32) -> i32 {",
+          "  a + b",
+          "}",
+          "pub fn plain(a: i32, b: i32) -> i32 {",
+          "  a - b",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "lib.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let a = lib::add(1, 2);",
+        "  let b = lib::plain(1, 2);",
+        "  println(a + b);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const addHover = h.request("textDocument/hover", {
+        textDocument: { uri },
+        position: after(source, "lib::add"),
+      }) as { contents: { value: string } } | null;
+      assert.ok(addHover !== null);
+      assert.match(addHover.contents.value, /Adds two numbers, the project way\./);
+      const plainHover = h.request("textDocument/hover", {
+        textDocument: { uri },
+        position: after(source, "lib::plain"),
+      }) as { contents: { value: string } } | null;
+      assert.ok(plainHover !== null);
+      assert.match(
+        hoverFence(plainHover.contents.value, "lib::plain"),
+        /fn lib::plain\(a: i32, b: i32\) -> i32/,
+      );
+      assert.doesNotMatch(
+        plainHover.contents.value,
+        /the project way/,
+        "a fn without a doc comment invents none",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("dot completion offers the imported units' callable fns", () => {
+  it("a string receiver lists text:: fns below its methods, inserted as the full call", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotstd-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "std/text";',
+        "",
+        "fn main() -> i32 {",
+        '  let s = "a,b";',
+        "  let parts = s.",
+        "  println(parts);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "s."),
+      }) as CompletionItem[];
+
+      const labels = items.map((item) => item.label);
+      assert.ok(labels.includes("text::split"), `the callable std fns surface: ${labels.join(", ")}`);
+      assert.ok(labels.includes("len"), "the receiver's own methods stay");
+      assert.ok(
+        labels.indexOf("len") < labels.indexOf("text::split"),
+        "the receiver's methods list before the callable fns",
+      );
+      assert.ok(
+        items.every((item) => !item.label.startsWith("text::") || (item.sortText ?? "").startsWith("~")),
+        "the std fns rank after every plain-labeled method",
+      );
+      const split = items.find((item) => item.label === "text::split")!;
+      assert.equal(split.kind, 3 /* Function */);
+      assert.equal(split.filterText, "split", "the bare name matches the typed prefix");
+      assert.match(
+        split.detail ?? "",
+        /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+        `the fn's own signature: ${split.detail}`,
+      );
+      assert.equal(split.insertTextFormat, 2 /* snippet */);
+      assert.equal(
+        split.insertText,
+        "text::split(s, ${1:sep})$0",
+        "the receiver is the written first argument, the rest are tab stops",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the typed prefix filters the callable fns by their bare names", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotfilter-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "std/text";',
+        "",
+        "fn main() -> i32 {",
+        '  let s = "a,b";',
+        "  let parts = s.sp",
+        "  println(parts);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "s.sp"),
+      }) as CompletionItem[];
+      assert.deepEqual(items.map((item) => item.label), ["text::split"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an array receiver gets the iter fns with its element substituted; wrong first params stay out", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotarr-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "std/iter";',
+        "",
+        "fn main() -> i32 {",
+        "  let xs = Array.new[string]();",
+        "  let n = xs.",
+        "  println(n);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "xs."),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      assert.ok(labels.includes("iter::map"), `the generic iter fns surface: ${labels.join(", ")}`);
+      const map = items.find((item) => item.label === "iter::map")!;
+      assert.match(
+        map.detail ?? "",
+        /xs: Array\[string\]/,
+        `the receiver's element substitutes into the shown signature: ${map.detail}`,
+      );
+      assert.ok(
+        !labels.includes("iter::sum"),
+        "a fn whose first parameter is Array[i32] refuses an Array[string] receiver",
+      );
+      assert.ok(
+        !labels.some((label) => label.startsWith("math::")),
+        "an unimported unit's fns stay out",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a fn whose first parameter cannot take the receiver never surfaces", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotrefuse-"));
+    try {
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "std/math";',
+        'import "std/text";',
+        "",
+        "fn main() -> i32 {",
+        '  let s = "a,b";',
+        "  let n = s.",
+        "  println(n);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "s."),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      assert.ok(
+        !labels.some((label) => label.startsWith("math::")),
+        `the f64-taking math fns refuse a string receiver: ${labels.join(", ")}`,
+      );
+      assert.ok(
+        !labels.includes("text::isAsciiDigit"),
+        "a char-taking fn refuses a string receiver",
+      );
+      assert.ok(labels.includes("len"), "the string methods are the whole typed surface");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a project module's fn taking the type surfaces after a dot on that type", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotproj-"));
+    try {
+      writeFileSync(
+        join(dir, "lib.rho"),
+        [
+          "pub struct Vec3 { x: i32, y: i32, z: i32 }",
+          "pub struct Meters { n: i32 }",
+          "",
+          "/// The vector's length, the free-function spelling.",
+          "pub fn length(v: Vec3) -> i32 {",
+          "  v.x + v.y + v.z",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const mainPath = join(dir, "main.rho");
+      const source = [
+        'import "lib.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  let v = lib::Vec3 { x: 1, y: 2, z: 3 };",
+        "  let n = v.le",
+        "  println(n);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(mainPath, source);
+      const uri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.open(uri, source);
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "v.le"),
+      }) as CompletionItem[];
+      const length = items.find((item) => item.label === "lib::length");
+      assert.ok(length !== undefined, `the fn taking Vec3 first surfaces: ${items.map((i) => i.label).join(", ")}`);
+      assert.match(length.detail ?? "", /fn lib::length\(v: lib::Vec3\) -> i32/);
+      assert.equal(length.insertText, "lib::length(v)$0", "the receiver fills the first argument");
+      const others = items.filter((item) => item.label.startsWith("lib::") && item.label !== "lib::length");
+      assert.deepEqual(others, [], "a fn taking another type stays out");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

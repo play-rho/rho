@@ -698,3 +698,166 @@ describe("LSP builtin std dependency", () => {
     }
   });
 });
+
+/**
+ * The per-file diagnostic publish: a problem inside an imported file surfaces
+ * on the import line of the open document (the pinned law above) AND, in the
+ * imported file's own coordinates, under that file's own URI — an editor's
+ * problem panel lists the broken file under itself. The publishes obey the
+ * open-document ownership law: a file that is itself open is never written
+ * by the root's project walk (its own analysis owns the panel entry), and
+ * every URI the root published goes dark when the finding disappears — the
+ * fix lands, the import is removed, or the document closes.
+ */
+describe("LSP per-file diagnostics for imported files", () => {
+  interface BrokenProject {
+    dir: string;
+    mainUri: string;
+    libUri: string;
+    writeLib: (text: string) => void;
+    close: () => void;
+  }
+
+  /** A project whose imported lib.rho carries one type error on line 1. */
+  function brokenProject(): BrokenProject {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-perfile-"));
+    const libPath = put(
+      dir,
+      "lib.rho",
+      ['pub fn greet(name: string) -> string {', '  let x: i32 = name;', '  "hi"', "}", ""].join("\n"),
+    );
+    const main = [
+      'import "lib.rho";',
+      "",
+      "fn main() -> i32 {",
+      '  let v = greet("x");',
+      "  println(v);",
+      "  0",
+      "}",
+    ].join("\n");
+    const mainPath = put(dir, "main.rho", `${main}\n`);
+    return {
+      dir,
+      mainUri: pathToFileURL(mainPath).href,
+      libUri: pathToFileURL(libPath).href,
+      writeLib: (text: string) => writeFileSync(libPath, text),
+      close: () => rmSync(dir, { recursive: true, force: true }),
+    };
+  }
+
+  it("publishes an imported file's error under the file's own URI, at its own position", () => {
+    const project = brokenProject();
+    try {
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: {
+          uri: project.mainUri,
+          languageId: "rho",
+          version: 1,
+          text: readFileSync(project.mainUri.replace("file://", ""), "utf8"),
+        },
+      });
+      const published = h.lastDiagnostics(project.libUri);
+      assert.ok(published !== undefined, "the imported file's own diagnostics publish");
+      assert.equal(published.diagnostics.length, 1);
+      const diag = published.diagnostics[0]!;
+      assert.equal(diag.range.start.line, 1, "the error sits at its own line in the file");
+      assert.match(diag.message, /initializing 'x'/);
+      assert.doesNotMatch(diag.message, /lib\.rho:/, "no import-line path prefix on the file's own entry");
+      assert.ok(
+        h.lastDiagnostics(project.mainUri)!.diagnostics.some((d) => /lib\.rho:/.test(d.message)),
+        "the open document keeps its import-line marker",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("clears the imported file's diagnostics when the fix lands on disk", () => {
+    const project = brokenProject();
+    try {
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.mainUri, languageId: "rho", version: 1, text: readFileSync(project.mainUri.replace("file://", ""), "utf8") },
+      });
+      assert.ok(h.lastDiagnostics(project.libUri)!.diagnostics.length >= 1);
+      project.writeLib("pub fn greet(name: string) -> string {\n  let x: i32 = 3;\n  \"hi\"\n}\n");
+      h.notify("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: project.libUri, type: 2 }],
+      });
+      const published = h.lastDiagnostics(project.libUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+    } finally {
+      project.close();
+    }
+  });
+
+  it("clears the imported file's diagnostics when the import is removed", () => {
+    const project = brokenProject();
+    try {
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.mainUri, languageId: "rho", version: 1, text: readFileSync(project.mainUri.replace("file://", ""), "utf8") },
+      });
+      assert.ok(h.lastDiagnostics(project.libUri)!.diagnostics.length >= 1);
+      h.notify("textDocument/didChange", {
+        textDocument: { uri: project.mainUri, version: 2 },
+        contentChanges: [
+          { text: readFileSync(project.mainUri.replace("file://", ""), "utf8").replace('import "lib.rho";\n', "") },
+        ],
+      });
+      const published = h.lastDiagnostics(project.libUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+    } finally {
+      project.close();
+    }
+  });
+
+  it("clears the imported file's diagnostics when the open document closes", () => {
+    const project = brokenProject();
+    try {
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.mainUri, languageId: "rho", version: 1, text: readFileSync(project.mainUri.replace("file://", ""), "utf8") },
+      });
+      assert.ok(h.lastDiagnostics(project.libUri)!.diagnostics.length >= 1);
+      h.notify("textDocument/didClose", { textDocument: { uri: project.mainUri } });
+      const published = h.lastDiagnostics(project.libUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+    } finally {
+      project.close();
+    }
+  });
+
+  it("never writes over an imported file that is itself open: its own analysis owns the panel", () => {
+    const project = brokenProject();
+    try {
+      const h = createHarness();
+      const libText = readFileSync(project.libUri.replace("file://", ""), "utf8");
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.libUri, languageId: "rho", version: 1, text: libText },
+      });
+      const libPublishesBefore = h.notifications.filter(
+        (n) => n.method === "textDocument/publishDiagnostics" && (n.params as PublishDiagnosticsParams).uri === project.libUri,
+      ).length;
+      // Opening the importer must not republish the open file's diagnostics
+      // from the disk-reading project walk.
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: project.mainUri, languageId: "rho", version: 1, text: readFileSync(project.mainUri.replace("file://", ""), "utf8") },
+      });
+      const libPublishesAfter = h.notifications.filter(
+        (n) => n.method === "textDocument/publishDiagnostics" && (n.params as PublishDiagnosticsParams).uri === project.libUri,
+      ).length;
+      assert.equal(libPublishesAfter, libPublishesBefore, "the root's walk does not touch an open file's publish");
+      // And closing the importer leaves the open file's own publish standing.
+      h.notify("textDocument/didClose", { textDocument: { uri: project.mainUri } });
+      const published = h.lastDiagnostics(project.libUri);
+      assert.ok(published !== undefined && published.diagnostics.length >= 1, "the open file keeps its own diagnostics");
+    } finally {
+      project.close();
+    }
+  });
+});

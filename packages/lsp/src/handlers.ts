@@ -425,7 +425,19 @@ interface AnalyzedSnapshot {
   scopesKey: string;
   snapshot: Map<string, number>;
   published: Diagnostic[];
+  importedPublished: ImportedPublished[];
   state: DocumentState;
+}
+
+/**
+ * The diagnostics of one imported file, in that file's own coordinates under
+ * its own URI — the per-file publish that lets an editor's problem panel
+ * list a broken import under the broken file, beside the import-line marker
+ * the open document itself carries.
+ */
+interface ImportedPublished {
+  uri: string;
+  diagnostics: LspDiagnostic[];
 }
 
 /**
@@ -593,6 +605,13 @@ export class LspServer {
   private readonly analysisGenerations = new Map<string, number>();
   /** Per-document analysis memo; see `analyzeAndPublish`. */
   private readonly analysisMemo = new Map<string, AnalyzedSnapshot>();
+  /**
+   * The imported-file URIs each root document last published diagnostics
+   * for (see `publishAnalyzed`): the record a dropped import or a root
+   * close clears against, so a closed or fixed import leaves no stale
+   * panel entry behind.
+   */
+  private readonly importedPublishers = new Map<string, string[]>();
   /** Per-candidate-importer project check memo; see `reverseProjectReferences`. */
   private readonly candidateChecks = new Map<string, CandidateCheck>();
   private readonly sendNotification: (method: string, params?: unknown) => void;
@@ -945,6 +964,7 @@ export class LspServer {
         generation,
         text,
         memo.published,
+        memo.importedPublished,
         { ...memo.state, version },
       );
       return;
@@ -965,6 +985,7 @@ export class LspServer {
     };
 
     let published: Diagnostic[];
+    let importedPublished: ImportedPublished[] = [];
     let memoizable = true;
 
     // Multi-file analysis, best-effort: when the document is a real file,
@@ -974,8 +995,10 @@ export class LspServer {
     // manifest beyond the reader's
     // subset resolves nothing extra — the build reports it). The open file's
     // own diagnostics publish here; a problem inside an imported module
-    // surfaces on the import line that pulled it in. A missing import file
-    // is already a diagnostic on its import line.
+    // surfaces on the import line that pulled it in — and, in that module's
+    // own coordinates, under the module file's own URI, so an editor's
+    // problem panel lists the broken file under itself. A missing import
+    // file is already a diagnostic on its import line.
     let project: ProjectTables | undefined;
     if (filePath !== null) {
       try {
@@ -995,18 +1018,40 @@ export class LspServer {
         const imported = projectCheck.diagnostics.filter(
           (d) => d.file !== undefined && d.file !== filePath,
         );
+        // Per-imported-file groups, in the owning module's own coordinates:
+        // locateDiagnostic maps the composite span back into the module's
+        // file, and the group publishes under that file's own URI.
+        const importedByUri = new Map<string, { source: string; diagnostics: LspDiagnostic[] }>();
         for (const d of imported) {
-          const { module } = locateDiagnostic(d, projectCheck.modules);
-          if (module.rootImportSpan === undefined) continue;
-          const remapped: Diagnostic = {
-            severity: d.severity,
-            message: `${module.path}: ${d.message}`,
-            start: module.rootImportSpan.start,
-            end: module.rootImportSpan.end,
-          };
-          if (d.code !== undefined) remapped.code = d.code;
-          published.push(remapped);
+          const { module, local } = locateDiagnostic(d, projectCheck.modules);
+          if (module.rootImportSpan !== undefined) {
+            const remapped: Diagnostic = {
+              severity: d.severity,
+              message: `${module.path}: ${d.message}`,
+              start: module.rootImportSpan.start,
+              end: module.rootImportSpan.end,
+            };
+            if (d.code !== undefined) remapped.code = d.code;
+            published.push(remapped);
+          }
+          if (module === projectCheck.modules[0]) continue;
+          const uri = filePathToUri(module.path);
+          const group = importedByUri.get(uri);
+          if (group !== undefined) {
+            group.diagnostics.push(diagnosticToLsp(module.source, local));
+          } else {
+            importedByUri.set(uri, {
+              source: module.source,
+              diagnostics: [diagnosticToLsp(module.source, local)],
+            });
+          }
         }
+        importedPublished = [...importedByUri].map(([uri, group]) => ({
+          uri,
+          diagnostics: group.diagnostics.sort(
+            (a, b) => a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character,
+          ),
+        }));
         project = {
           modules: projectCheck.modules,
           functions: projectCheck.check.functions,
@@ -1018,6 +1063,7 @@ export class LspServer {
         // A check that threw is not memoized: the fresh path reruns it
         // until the compiler stops throwing.
         published = [];
+        importedPublished = [];
         memoizable = false;
       }
     } else {
@@ -1073,14 +1119,14 @@ export class LspServer {
       ...state.diagnostics.filter((d) => isLintDiagnostic(d.code) && ownText(d)),
     ];
     if (memoizable) {
-      this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, state });
+      this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, importedPublished, state });
       if (this.analysisMemo.size > 256) {
         // Bound the memo: drop the oldest entries when a big session blew past it.
         const oldest = this.analysisMemo.keys().next();
         if (!oldest.done) this.analysisMemo.delete(oldest.value);
       }
     }
-    this.publishAnalyzed(uri, generation, text, published, state);
+    this.publishAnalyzed(uri, generation, text, published, importedPublished, state);
   }
 
   /** Store the newest analysis and publish its diagnostics, if still newest. */
@@ -1089,6 +1135,7 @@ export class LspServer {
     generation: number,
     text: string,
     published: Diagnostic[],
+    importedPublished: ImportedPublished[],
     state: DocumentState,
   ): void {
     this.documents.set(uri, state);
@@ -1101,6 +1148,33 @@ export class LspServer {
       diagnostics: published.map((d) => diagnosticToLsp(text, d)),
     };
     this.sendNotification("textDocument/publishDiagnostics", params);
+    // The imported files' own diagnostics, under their own URIs. A file that
+    // is itself open is skipped — its own didOpen/didChange analysis owns its
+    // publish (the project check reads disk, which trails an unsaved edit) —
+    // and only the URIs actually published here are remembered, so a later
+    // clear can never wipe an open file's own diagnostics.
+    const previous = this.importedPublishers.get(uri) ?? [];
+    const current = new Set<string>();
+    for (const entry of importedPublished) {
+      if (this.documents.has(entry.uri)) continue;
+      current.add(entry.uri);
+      this.sendNotification("textDocument/publishDiagnostics", {
+        uri: entry.uri,
+        diagnostics: entry.diagnostics,
+      } satisfies PublishDiagnosticsParams);
+    }
+    // A URI this root published before but no longer groups (the import was
+    // removed, the file was fixed) clears — unless the file is open now, in
+    // which case its own analysis already owns the panel entry.
+    for (const stale of previous) {
+      if (current.has(stale) || this.documents.has(stale)) continue;
+      this.sendNotification("textDocument/publishDiagnostics", {
+        uri: stale,
+        diagnostics: [],
+      } satisfies PublishDiagnosticsParams);
+    }
+    if (current.size > 0) this.importedPublishers.set(uri, [...current]);
+    else this.importedPublishers.delete(uri);
   }
 
   private onDidOpen(params: DidOpenTextDocumentParams | undefined): void {
@@ -1160,6 +1234,22 @@ export class LspServer {
     // The analysis memo lives exactly as long as the document is open: a
     // reopened document re-analyzes once, and no closed file's AST lingers.
     this.analysisMemo.delete(uri);
+    // The imported files this document published diagnostics for go dark
+    // with it: their findings came from this document's project walk, and
+    // no open analysis holds them anymore. A file that is itself open keeps
+    // its own publish.
+    const importedUris = this.importedPublishers.get(uri);
+    if (importedUris !== undefined) {
+      this.importedPublishers.delete(uri);
+      for (const importedUri of importedUris) {
+        if (!this.documents.has(importedUri)) {
+          this.sendNotification("textDocument/publishDiagnostics", {
+            uri: importedUri,
+            diagnostics: [],
+          } satisfies PublishDiagnosticsParams);
+        }
+      }
+    }
     const clearParams: PublishDiagnosticsParams = { uri, diagnostics: [] };
     this.sendNotification("textDocument/publishDiagnostics", clearParams);
   }
