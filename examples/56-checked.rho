@@ -16,13 +16,12 @@ import "std/checked";
 
 fn main() -> i32 {
   let min = -2147483647 - 1;
-  match checked::add(2147483647, 1) {
-    Option::Some(_) => {
-      println("MAX + 1 came back Some?!");
-      return -1;
-    },
-    Option::None => println("2147483647 + 1 = None (the raw + wraps to -2147483648)"),
+  // The refutation shape: a Some here would mean the overflow law broke.
+  if checked::add(2147483647, 1).isSome() {
+    println("MAX + 1 came back Some?!");
+    return -1;
   }
+  println("2147483647 + 1 = None (the raw + wraps to -2147483648)");
 
   // A growth loop the checked form guards: keep multiplying by 13 while
   // the product stays representable, and stop the moment it is not.
@@ -30,11 +29,11 @@ fn main() -> i32 {
   let mut steps = 0;
   while steps < 64 {
     match checked::mul(p, 13) {
-      Option::Some(next) => {
+      Some(next) => {
         p = next;
         steps += 1;
       },
-      Option::None => {
+      None => {
         break;
       },
     }
@@ -52,25 +51,20 @@ fn main() -> i32 {
   // quotient (+2147483648) that does not fit, the same division the raw
   // / operator traps on. The remainder has only the zero divisor case:
   // MIN % -1 is 0, wasm's rem_s answer.
-  let divOk = match checked::div(min, -1) {
-    Option::Some(_) => false,
-    Option::None => true,
-  };
+  let divOk = checked::div(min, -1).isNone();
   let remOk = match checked::rem(min, -1) {
-    Option::Some(r) => r == 0,
-    Option::None => false,
+    Some(r) => r == 0,
+    None => false,
   };
   println("MIN / -1 answered None: ${divOk} (the raw / would trap)");
   println("MIN % -1 answered 0: ${remOk}, the wasm rem_s answer");
 
   // The i64 forms carry the same laws one width up.
-  match checked::add64(9223372036854775807, 1) {
-    Option::Some(_) => {
-      println("i64 MAX + 1 came back Some?!");
-      return -1;
-    },
-    Option::None => println("i64 MAX + 1 = None"),
+  if checked::add64(9223372036854775807, 1).isSome() {
+    println("i64 MAX + 1 came back Some?!");
+    return -1;
   }
+  println("i64 MAX + 1 = None");
 
   // Eight multiplies survived; the ninth said None. Pin the laws too:
   // any drift in wrap or clamp fails the run.

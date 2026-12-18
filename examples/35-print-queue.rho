@@ -41,23 +41,19 @@ fn before(a: Job, b: Job) -> bool {
 }
 
 fn label(name: string) -> string {
-  text::padEnd(name, 8, ' ')
+  name.padEnd(8, ' ')
 }
 
 // File every arrival into the heap, logging each as it lands. A deque and
 // a heap are shared objects: the pops through `cur` and the pushes through
-// `h` land in the one queue the caller holds — nothing travels back.
+// `h` land in the one queue the caller holds — nothing travels back. The
+// while-let drain ends by itself: the pop answers the job or ends the loop.
 fn fileAll(line: deque::Deque[Job], q: pqueue::Heap[Job]) {
   let mut cur = line;
   let mut h = q;
-  while !cur.isEmpty() {
-    match cur.popFront() {
-      Some(j) => {
-        h.push(j);
-        println("queued : ${label(j.name)}prio ${j.prio}");
-      },
-      None => {},
-    }
+  while let Some(j) = cur.popFront() {
+    h.push(j);
+    println("queued : ${label(j.name)}prio ${j.prio}");
   }
 }
 
@@ -86,12 +82,10 @@ fn main() -> i32 {
   let lateHead = Job { seq: 6, prio: 8, name: "hotfix" };
   line.pushBack(lateTail);
   line.pushFront(lateHead);
-  match line.front() {
-    Some(head) => match line.back() {
-      Some(tail) => println("late   : ${head.name} cuts ahead of ${tail.name}"),
-      None => {},
-    },
-    None => {},
+  if let Some(head) = line.front() {
+    if let Some(tail) = line.back() {
+      println("late   : ${head.name} cuts ahead of ${tail.name}");
+    }
   }
 
   fileAll(line, q);
