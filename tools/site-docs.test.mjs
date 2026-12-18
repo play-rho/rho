@@ -28,7 +28,7 @@ const EXAMPLES = join(ROOT, "examples");
 const STD = join(ROOT, "std");
 
 const examples = new Map(
-  [...listExamples(EXAMPLES), ...listExamples(join(EXAMPLES, "bench"))].map((example) => [
+  [...listExamples(EXAMPLES), ...listExamples(join(ROOT, "lab", "kernels", "bench"))].map((example) => [
     example.file,
     example,
   ]),

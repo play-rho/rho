@@ -2,7 +2,7 @@
 
 All five new probes (`interop/instance-reentry-rich`, `interop/trap-then-reuse-usable`,
 `interop/two-instances-independent`, `interop/library-empty-imports`,
-`interop/memory-config`) are GREEN: `node .probe/claimcheck.mjs` reports
+`interop/memory-config`) are GREEN: `node tools/claimcheck.mjs` reports
 GREEN=335 RED=0 (baseline 330). The headline contract measured below is the
 trap-then-reuse one; the lane's only red-worthy candidate turned out to be a
 documented, bounded cost, not corruption.

@@ -4,7 +4,7 @@ import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
 
 /**
- * A cheap compile-time scaling guard, wired from `.probe/compile-scaling.mjs`.
+ * A cheap compile-time scaling guard, wired from `tools/compile-scaling.mjs`.
  * The probe measures shapes precisely; this test only asserts the cadence:
  * compiling a shape at size 4N must stay within a generous factor of size N,
  * so an accidental O(n^2) pass regression fails loudly in CI, while a shared

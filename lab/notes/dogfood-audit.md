@@ -144,7 +144,7 @@ let out: Bytes = Bytes.new(body.len() + 18);
 let out: Bytes = Bytes.new(44 + dataSize + pad);
 ```
 
-Measurement (the `bytes/new-cap-page-claim` PAGES pattern from .probe/claimcheck.mjs, run on
+Measurement (the `bytes/new-cap-page-claim` PAGES pattern from tools/claimcheck.mjs, run on
 `deflateStoreRaw` over an 8 MiB input, wasm memory high-water after `main`):
 
 ```
@@ -554,5 +554,5 @@ ceremony found had an (a) fix or an existing-feature fix.
   (the readI8 one-liner form the formatter reshapes — the report proposes the `let sv =`
   form the formatter accepts).
 - Compile probes used `packages/cli/dist/cli.js` (the repo's own CLI build) against copies
-  under /tmp/rhoaudit/, mirroring .probe/claimcheck.mjs's compile-and-run pattern.
+  under /tmp/rhoaudit/, mirroring tools/claimcheck.mjs's compile-and-run pattern.
 - Wall time: start 00:12, report written 00:33 (≈21 minutes total).

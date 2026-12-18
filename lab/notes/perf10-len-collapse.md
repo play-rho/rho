@@ -101,12 +101,12 @@ process start. fir/luma parity confirms no kernel regression (one first-round
 - `pnpm build`: exit 0. `pnpm test`: full workspace — see the lane report for
   the exact exit codes (the baseline run's site browser search test flaked
   under a load spike and passed on re-run and standalone, same as perf9 saw).
-- `node .probe/claimcheck.mjs`: **GREEN=404 RED=0** — +3 probes
+- `node tools/claimcheck.mjs`: **GREEN=404 RED=0** — +3 probes
   (`opt/condlen-collapse-irshape`, `opt/condlen-push-keeps-call`,
   `opt/condlen-strlen-run`); `rc/len-borrow-shape` carries a never-taken
   guarded rebind now, because a plain len loop collapses to zero call sites
   and the borrowed-variant law needs a surviving site to pin.
-- `node .probe/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 9 programs
+- `node tools/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 9 programs
   executed, 5 cleanly rejected, 1 mirror-checked, formatter invariant green,
   0 abandoned.
 - compiler.js gzip 131.19 KB against the site's `< 132` pin (+0.11 KB over
@@ -124,3 +124,5 @@ process start. fir/luma parity confirms no kernel regression (one first-round
 - `lab/scratch/perf10/wasmtime-ab.mjs` — the wasmtime CLI A/B with the null
   kernel floor.
 - `lab/results/lane-perf10.json` — the recorded numbers.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

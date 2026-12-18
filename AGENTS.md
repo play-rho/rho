@@ -4,16 +4,17 @@
 
 - **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is deferred to 0.2.x.
 - **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `readLine`. No native backends in 0.1.x.
-- **Runtime**: Tests execute compiled modules in-process via `WebAssembly.instantiate` in Node.js; `bench/run.mjs` and `rho run --wasmtime` also use an external `wasmtime` when it is on `PATH`.
+- **Runtime**: Tests execute compiled modules in-process via `WebAssembly.instantiate` in Node.js; `lab/bench-run.mjs` and `rho run --wasmtime` also use an external `wasmtime` when it is on `PATH`.
 - **Memory Model**: Linear memory with deterministic RC inserted by a dedicated IR pass, verified by an IR balance checker. Heap object headers carry both the strong and the weak count.
 - **Browser Compatibility**: `@play-rho/compiler` must stay free of Node-only APIs (`fs`, `path`, `child_process`). The website bundles it with esbuild into one lazily loaded `assets/compiler.js`; `@play-rho/playground` is the framework-free library the website's pages are built from.
 - **Website Deployment**: `@play-rho/site` builds static files into `packages/site/dist`. Every URL in the pages must be relative (no leading `/`), because the site is published under GitHub Pages' `/rho/` sub-path.
 
 ## Repo Conventions
 
-- Default branch is `master`. Previous exploration lines are archived at `backup/first-pass` and `backup/second-pass`.
+- Default branch is `master`. Previous exploration lines are archived at `backup/first-pass` and `backup/second-pass`; the retired scratch measurement tree (removed from the tracked tree 2026-12-18) is archived at `backup/lab-scratch-2026-12`.
 - Write all commit messages, code comments, and documentation in English.
-- Keep build and unit test feedback loops short: `pnpm build && pnpm test` should finish well under a minute on a developer machine (the browser tests take most of it).
+- Keep the default feedback loop fast and make the slow legs explicit scripts. `pnpm build && pnpm test` is the fast suite: every `tools/*.test.mjs` except the Chrome leg (`tools/browser-contract.test.mjs`, excluded by filename in the root `test` script), and every package's suite except the compiler's soak pins (its `test:fast` filters `stack-safety`) and the site's Chrome page test (its `test:fast` filters `site.test`). Measured 2026-12-18 on an M4 Pro: ~20 s build, ~80 s test. The line this replaces claimed "well under a minute"; it was never true — the compiler suite alone ran ~200 s, because the three compile-scaling pins in `packages/compiler/test/stack-safety.test.ts` own roughly 180 s of it. Each package's own `test` script still runs its full suite; when a pin or a machine moves these numbers, re-measure and update this line instead of letting it drift.
+- The slow legs have their own commands: `pnpm test:browser` — the headless-Chrome legs (`tools/browser-contract.test.mjs` and the site's page test; minutes; needs a Chrome or Chromium, `RHO_BROWSER` if it is not found; run `pnpm build` first) — and `pnpm test:soak` — the compiler's compile-scaling soak pins alone (~3 minutes). `pnpm test:all` composes the three and is what the release gate's `suite` gate runs (spec/release-gates.md).
 
 ## Showing the Language
 
@@ -26,9 +27,9 @@
 
 ## Measurement tools
 
-- `node .probe/claimcheck.mjs` — one probe per language claim through the real pipeline (compile + run + leak check via `__rho_live_objects()`). Every probe must report OK; a red probe means the claim broke.
+- `node tools/claimcheck.mjs` — one probe per language claim through the real pipeline (compile + run + leak check via `__rho_live_objects()`). Every probe must report OK; a red probe means the claim broke.
 - `pnpm coverage` — line coverage for the compiler/CLI/LSP suites, remapped onto the TypeScript sources (`tools/coverage.mjs --help` for flags). Measurement only; no thresholds, not a CI gate.
-- `.probe/fuzz.mjs` — seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) plus the formatter invariant check (`fmt∘fmt` idempotence, never lose a comment). Any throw, span-law violation or hang is a bug with the minimized seed reported.
+- `tools/fuzz.mjs` — seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) plus the formatter invariant check (`fmt∘fmt` idempotence, never lose a comment). Any throw, span-law violation or hang is a bug with the minimized seed reported.
 
 ## Working on the Website
 

@@ -114,17 +114,17 @@ owner's standing law that bundle size is not a quality axis.
   trap kind, the operand law and the stranding count are unchanged — this
   is the perf10-surveyed boundary realized under the landed perf9 family
   law, now pinned instead of implied.
-- `.probe/claimcheck.mjs` — 426 green / 0 red, including the new
+- `tools/claimcheck.mjs` — 426 green / 0 red, including the new
   `opt/presize-fires` probe (firing vs refused twin, identical checksums,
   zero leaks, body-count pin). `opt/bulkfill-fires`' twin is now presized
   (it IS the computed-fill family) — its pins re-taken (body delta 0, twin
   bytes ≥ 20, measured 32). `opt/walker-share-irshape` scopes its count to
   the tap loop (the fill loop now carries its own strength-reduced site).
-- Pre-existing red found and NOT caused by this lane: `.probe/oom-sim.mjs`
+- Pre-existing red found and NOT caused by this lane: `tools/oom-sim.mjs`
   fails identically on the base dist (patch-A hit count 6 vs expected 4 —
   some earlier landed helper added `memory.size` sites; the probe predates
   it and is not part of `pnpm test`). Left untouched: out of lane scope.
-- `.probe/fuzz.mjs` — see the run below.
+- `tools/fuzz.mjs` — see the run below.
 - Full `pnpm build && pnpm test` green.
 
 ## Refused / reported
@@ -144,7 +144,7 @@ re-verified from scratch, no implementation change was needed:
 
 - `pnpm build` green. Compiler suite **2763 pass / 0 fail** (the 17
   presize tests included); `tools/reliability.test.mjs` **31 pass /
-  0 fail**; `.probe/claimcheck.mjs` **GREEN=426 RED=0** (`opt/presize-fires`
+  0 fail**; `tools/claimcheck.mjs` **GREEN=426 RED=0** (`opt/presize-fires`
   -> 39600, bodies 13/14; `opt/bulkfill-fires` re-taken pins hold at
   bodies 13/13, bytes 2866/2898 = 32 >= 20; `opt/walker-share-irshape`
   scoped to the tap loop, "shape pinned").
@@ -177,7 +177,7 @@ re-verified from scratch, no implementation change was needed:
   under-size or negative bound degrades to the ordinary grow path and
   can never truncate; the pass's length store (offset 12) matches the
   fill-new body's layout (len 12 / cap 16 / data 20).
-- Pre-existing red re-confirmed NOT lane-caused: `.probe/oom-sim.mjs`
+- Pre-existing red re-confirmed NOT lane-caused: `tools/oom-sim.mjs`
   throws `patch A hit 6 times, expected 4` identically on a fresh
   c02e1f95 base build and on the lane build (probe not part of
   `pnpm test`; left untouched).
@@ -199,3 +199,5 @@ re-verified from scratch, no implementation change was needed:
   mode-wide cost. Every mode is FUZZ OK on the lane build; on a quiet
   box the full default all-modes run remains part of the quiet
   re-take that is OWED.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

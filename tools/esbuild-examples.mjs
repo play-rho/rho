@@ -2,7 +2,7 @@
  * esbuild plugin exposing the showcased programs as data.
  *
  * `import examples from "examples:playground"` -> `examples/*.rho`
- * `import benchmarks from "examples:bench"`   -> `examples/bench/*.rho`
+ * `import benchmarks from "examples:bench"`   -> `lab/kernels/bench/*.rho`
  * `import examples from "examples:landing"`   -> the examples the landing
  *                                                page's tour cards name
  *
@@ -21,7 +21,7 @@ import { listExamples } from "./examples.mjs";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SETS = {
   "examples:playground": "examples",
-  "examples:bench": "examples/bench",
+  "examples:bench": "lab/kernels/bench",
 };
 
 /** The examples the landing page's `data-example` cards name. */

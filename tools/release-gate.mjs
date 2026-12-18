@@ -66,7 +66,7 @@ const GATES = [
   {
     id: "probes",
     title: "one probe per language claim, all green through the real pipeline",
-    cmd: "node .probe/claimcheck.mjs",
+    cmd: "node tools/claimcheck.mjs",
     slow: false,
     record: false,
     // claimcheck prints its tally and exits 0 even when a probe is red, so
@@ -89,15 +89,15 @@ const GATES = [
   },
   {
     id: "bench-programs",
-    title: "every benchmark program in examples/bench compiles, runs, and leaves zero live objects",
-    cmd: "node bench/run.mjs",
+    title: "every benchmark program in lab/kernels/bench compiles, runs, and leaves zero live objects",
+    cmd: "node lab/bench-run.mjs",
     slow: false,
     record: false,
   },
   {
     id: "suite",
-    title: "the whole test corpus: compiler, CLI, LSP, playground, vite plugin, std, examples, README blocks, demo tools, reliability contracts (browser legs included when a Chrome is present)",
-    cmd: "pnpm test",
+    title: "the whole test corpus: compiler, CLI, LSP, playground, vite plugin, std, examples, README blocks, demo tools, reliability contracts, the browser legs (skip cleanly without a Chrome) and the compile-scaling soak pins",
+    cmd: "pnpm test:all",
     slow: true,
     record: false,
   },
@@ -125,7 +125,7 @@ const GATES = [
   {
     id: "fuzz",
     title: "seeded compiler fuzz plus the formatter invariants (fmt idempotence, never lose a comment)",
-    cmd: "node .probe/fuzz.mjs --quiet",
+    cmd: "node tools/fuzz.mjs --quiet",
     slow: true,
     record: false,
   },

@@ -97,3 +97,5 @@ The one big, measured waste source is **class rounding on small objects**
 that attacks it, its measured wins, and why it is REFUSED today are in
 `lab/notes/mem-levers.md`. The guard that keeps the eventual fix honest is the
 `mem/reentry-reuse` claimcheck probe (added by this lane).
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

@@ -14,6 +14,7 @@ import { VERSION, instantiateRho } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
+const BENCH_KERNELS = fileURLToPath(new URL("../../../lab/kernels/bench/", import.meta.url));
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
@@ -216,7 +217,7 @@ describe("rho CLI", () => {
     const result = rho("run", join(EXAMPLES, "01-fibonacci.rho"));
     assert.equal(result.status, 55);
     assert.equal(result.stdout, "55\n");
-    assert.equal(rho("run", join(EXAMPLES, "bench", "sum-loop.rho")).stdout, "500000500000\n");
+    assert.equal(rho("run", join(BENCH_KERNELS, "sum-loop.rho")).stdout, "500000500000\n");
   });
 
   it("run: prints what the program writes, stdout and stderr apart", () =>

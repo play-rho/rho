@@ -118,12 +118,12 @@ wasmtime fir 35.39 ms (contended), startup 2.8 / 0.15 / 28.69 ms, module
 - `pnpm build && pnpm test`: compiler 2593 pass / 0 fail, std 384, cli 249,
   lsp 297, vscode 104, vite-plugin 12, playground 164, site 40 — all green
   including the site's budget assert.
-- `node .probe/claimcheck.mjs`: GREEN=363 RED=0 (+2 probes,
+- `node tools/claimcheck.mjs`: GREEN=363 RED=0 (+2 probes,
   `opt/signfix-fires` and `opt/walker-share-irshape` through the new IRSHAPE
   kind; the sign-fix twin refuses the fold via the value-identical
   `bits <= -1` spelling and must be the larger module; the IR-shape probe
   pins four sites on two walkers with offsets exactly [0,0,4,4]).
-- `.probe/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 9 programs executed,
+- `tools/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 9 programs executed,
   5 cleanly rejected, 1 mirror-checked, formatter invariant green
   (9 structural checks), semantic oracle 3 compared, 0 failures. Seed 2
   alone stalls on this commit AND on a zero-diff master checkout (1beab74e
@@ -144,3 +144,5 @@ wasmtime fir 35.39 ms (contended), startup 2.8 / 0.15 / 28.69 ms, module
 - `lab/scratch/perf8/irdump-full.mjs` — IR dump after the FULL pipeline
   (the existing lab/scratch/irdump.mjs stops before unroll/strength/coalesce).
 - `lab/scratch/perf8/results-perf8-provisional.json` — the lane run.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

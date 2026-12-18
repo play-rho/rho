@@ -7,8 +7,8 @@ a skipped repro, reported below, NOT fixed.
 ## Verification status (end of lane)
 
 - `pnpm build` exit 0; `pnpm test` exit 0.
-- `node .probe/claimcheck.mjs`: GREEN=342 RED=0 (baseline GREEN=330; +12 COV2 probes).
-- `node .probe/fuzz.mjs` (default seeds): FUZZ OK — 4000 seeds, mirror-checked 207
+- `node tools/claimcheck.mjs`: GREEN=342 RED=0 (baseline GREEN=330; +12 COV2 probes).
+- `node tools/fuzz.mjs` (default seeds): FUZZ OK — 4000 seeds, mirror-checked 207
   (baseline 107), formatter structural 4335 (baseline 2701), semantic oracle 1932
   compared / 969 skipped (baseline 1536 compared / 1354 skipped).
 
@@ -16,7 +16,7 @@ a skipped repro, reported below, NOT fixed.
 
 ### 1. Fuzz grammar breadth — PARTIALLY already-fixed, three forms missing, now added
 
-Already generated at baseline (verified against `.probe/fuzz.mjs`): collection
+Already generated at baseline (verified against `tools/fuzz.mjs`): collection
 literals incl. `Bytes.new(n)` and `Type.new()` sugar (`genCollectionLiteralProgram`,
 previous lane), indexing sugar `a[i]`/`a[i] = v` (`genBoundsProgram`), `b.set`,
 compound assignment (`+=`, `-=` in the classic soup, `p1 += p2` with an `Add`
@@ -234,8 +234,8 @@ references together.
 | cli | 230 | 230 | 0 | — |
 | site | 35 | 35 | 0 | — |
 
-Probe/tool changes: `.probe/fuzz.mjs` (3 generators + multi-file formatter
-oracle), `.probe/claimcheck.mjs` (12 `cov2/*` probes; GREEN 330 → 342).
+Probe/tool changes: `tools/fuzz.mjs` (3 generators + multi-file formatter
+oracle), `tools/claimcheck.mjs` (12 `cov2/*` probes; GREEN 330 → 342).
 
 ## Verification log
 

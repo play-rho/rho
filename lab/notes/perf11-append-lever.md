@@ -91,14 +91,14 @@ Driver: `lab/scratch/perf11/ab-append.mjs` (rerunnable against any two dists).
 
 ## Gates
 
-- `node .probe/claimcheck.mjs`: **GREEN=421 RED=0** — +3 probes:
+- `node tools/claimcheck.mjs`: **GREEN=421 RED=0** — +3 probes:
   `opt/scalarappend-fires` (value-identical vs the generic `+` twin, firing
   side carries no MORE runtime bodies; code bytes are NOT the pin — the char
   helper's UTF-8 ladder is bigger than the formatter body it replaces, while
   doing strictly less work per append), `opt/scalarappend-irshape` (one
   concat_char call, zero formatter calls), `opt/scalarappend-digit-fires`
   (the i32 twin, twin 68 code bytes larger).
-- `node .probe/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 8 programs
+- `node tools/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 8 programs
   executed, 6 cleanly rejected, 1 mirror-checked, formatter invariant green
   (seed 2 skipped per the perf8 note: pre-existing compile-scaling stall on
   master).
@@ -169,3 +169,5 @@ Driver: `lab/scratch/perf11/ab-append.mjs` (rerunnable against any two dists).
 - `lab/scratch/perf11/ab-append-results.json` — the recorded numbers.
 - `lab/scratch/perf11/splice-ctx.mjs` — the one-shot extraction edit (kept
   for the record).
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

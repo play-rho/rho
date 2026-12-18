@@ -20,7 +20,7 @@ import { listExamples, parseExample } from "./examples.mjs";
 const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
 const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 const playground = listExamples(EXAMPLES_DIR);
-const bench = listExamples(fileURLToPath(new URL("../examples/bench/", import.meta.url)));
+const bench = listExamples(fileURLToPath(new URL("../lab/kernels/bench/", import.meta.url)));
 
 /**
  * The host-side extern tables: one function group per namespace an example

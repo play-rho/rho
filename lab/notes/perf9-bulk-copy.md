@@ -154,14 +154,14 @@ under the worst measured window.
   real exits; the first gate run's site browser test — the search
   dialog — timed out under a load spike, unrelated to this lane's
   changes, and passed on the rerun and in the standalone runs).
-- `node .probe/claimcheck.mjs`: GREEN=386 RED=0 — +3 probes:
+- `node tools/claimcheck.mjs`: GREEN=386 RED=0 — +3 probes:
   `opt/bytecopy-fires` (OPT byte comparison: firing side vs param-bound
   twin, same value, zero leaks, twin >= 40 bytes larger),
   `opt/bytecopy-overlap` (the smear-direction self-copy fires and must
   equal the scalar twin's accumulator — the memmove-would-hide
   miscompile), `opt/bytecopy-irshape` (one `borrowArgs` call, 5 args,
   no scalar byte access left).
-- `.probe/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 9
+- `tools/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 12 seeds, 9
   programs executed, 5 cleanly rejected, 1 mirror-checked, formatter
   invariant green. Seed 2 skipped per the perf8 note (pre-existing
   stall on master, unchanged).
@@ -185,3 +185,5 @@ under the worst measured window.
   mapped bounds.ts's proven-shape boundary before the pass was written,
   the real std/image driver check, and the claim pin measurements.
 - `lab/results/lane-perf9-before.json`, `lane-perf9-after.json`.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

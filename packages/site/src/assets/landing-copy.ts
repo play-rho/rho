@@ -82,7 +82,7 @@ export const LANDING_COPY: Copy = {
     "bench.caption":
       "“Objects alive” counts heap objects after <code>main()</code> returns. Reference counting frees them deterministically, so a finished program leaves none.",
     "bench.noscript":
-      "The benchmarks need JavaScript. The same programs run with <code>node bench/run.mjs</code> in a checkout.",
+      "The benchmarks need JavaScript. The same programs run with <code>node lab/bench-run.mjs</code> in a checkout.",
     "bench.working": "Compiling and running…",
     "bench.measured": "Measured just now in this browser, on this device.",
     "bench.missing": "program missing",
@@ -174,7 +174,7 @@ export const LANDING_COPY: Copy = {
     "bench.th.alive": "存活对象",
     "bench.caption":
       "“存活对象”统计 <code>main()</code> 返回之后堆上的对象。引用计数确定性地释放它们，运行结束的程序一个也不剩。",
-    "bench.noscript": "基准测试需要 JavaScript。同样的程序也可以在检出后用 <code>node bench/run.mjs</code> 运行。",
+    "bench.noscript": "基准测试需要 JavaScript。同样的程序也可以在检出后用 <code>node lab/bench-run.mjs</code> 运行。",
     "bench.working": "编译并运行中…",
     "bench.measured": "刚刚在这台设备、这个浏览器里测得。",
     "bench.missing": "找不到程序",

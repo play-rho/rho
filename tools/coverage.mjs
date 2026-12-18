@@ -17,7 +17,7 @@
  *                    them (site needs a browser and stays with its own tests).
  *   --top <n>        How many worst files to print per package (default 12).
  *   --json <path>    Also write the full per-file machine-readable report here.
- *   --keep           Keep the raw V8 coverage JSON dirs under .probe/coverage-v8/
+ *   --keep           Keep the raw V8 coverage JSON dirs under tools/coverage-v8/
  *                    instead of deleting them (for debugging the tool itself).
  *   --help           Print this help.
  *
@@ -294,7 +294,7 @@ function pct(covered, total) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const covRoot = path.join(ROOT, ".probe", "coverage-v8");
+  const covRoot = path.join(ROOT, "tools", "coverage-v8");
   fs.rmSync(covRoot, { recursive: true, force: true });
 
   const report = { generatedAt: new Date().toISOString(), suites: {} };

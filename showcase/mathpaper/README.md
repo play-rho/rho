@@ -58,7 +58,7 @@ node --test tools/showcase.test.mjs        # the pinned suite (see below)
 - **Font coverage** — every command the parser accepts lays out with
   real ink (the whole inventory compiled into a driver).
 
-The claimcheck suite (`.probe/claimcheck.mjs`) carries `mathpaper/*`
+The claimcheck suite (`tools/claimcheck.mjs`) carries `mathpaper/*`
 probes that re-run the same drivers leak-free.
 
 ## The website

@@ -7,7 +7,7 @@
  * lever for the luma kernel (lab/results/perf-attribution.json): the fill
  * loop's `state = state * 1664525 + 1013904223` is one serial imul per byte,
  * and the rewrite leaves one serial multiply per FOUR bytes with the other
- * three independent. The source-level experiment (probes/perf-attribution/
+ * three independent. The source-level experiment (lab/probes-archive/perf-attribution/
  * luma-lcg4.rho) measured -34% on luma with the golden checksum bit-exact;
  * this pass lands the same transform in the IR.
  *

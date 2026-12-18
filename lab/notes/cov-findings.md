@@ -12,7 +12,7 @@ tests, 1 playground test, 4 CLI doc tests and 19 claimcheck probes were
 added and are green; every mismatch encountered during the sweep traced to
 a wrong premise in the drafted test (documented below), not to compiler
 behavior. The suite totals after the sweep: compiler 2486, lsp 242,
-playground 134, cli 230, all passing; `node .probe/claimcheck.mjs`
+playground 134, cli 230, all passing; `node tools/claimcheck.mjs`
 GREEN=326 RED=0.
 
 ## Verified non-bugs (stale premises, classified)
@@ -122,7 +122,7 @@ Laws from the CHANGELOG that the new tests/probes confirm hold exactly:
 
 ## Fuzz grammar addition
 
-`.probe/fuzz.mjs` gained `genCollectionLiteralProgram` (gen-mode weight
+`tools/fuzz.mjs` gained `genCollectionLiteralProgram` (gen-mode weight
 0.15–0.20, taken from the classic soup): annotated/unannotated array
 literals, nested rows, `[]` under an annotation, map literals over one
 legal key type with last-wins duplicate keys, set literals with dedup and
@@ -143,7 +143,7 @@ not a compiler bug).
 - packages/lsp/test/literal-edges.test.ts (8 tests)
 - packages/playground/test/fixes.test.ts (+1 test)
 - packages/cli/test/doc.test.mjs (+4 tests)
-- .probe/claimcheck.mjs (+19 `cov/*` probes, plus the `scanSrc` helper)
-- .probe/fuzz.mjs (+genCollectionLiteralProgram, dispatch weight, header)
+- tools/claimcheck.mjs (+19 `cov/*` probes, plus the `scanSrc` helper)
+- tools/fuzz.mjs (+genCollectionLiteralProgram, dispatch weight, header)
 
 Nothing was committed; the worktree stays uncommitted on `lane-cov`.

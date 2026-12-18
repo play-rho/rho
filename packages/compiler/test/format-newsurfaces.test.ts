@@ -4,7 +4,7 @@ import { formatResult } from "../src/index.js";
 
 /**
  * Formatter pins for the deepened new-surface AST shapes the fuzzer now
- * generates (.probe/fuzz.mjs lane fuzzdeep) that no other format test
+ * generates (tools/fuzz.mjs lane fuzzdeep) that no other format test
  * reaches: labeled `while let`, the statement-position no-else `if let`,
  * the deep if-let nest and wide else-if-let chain the width-memo stress
  * shapes walk, the Option/Result builtin method chains, a `Result` main's

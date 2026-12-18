@@ -99,7 +99,7 @@ function importsOf(source) {
 }
 
 const examples = new Map(
-  [...listExamples(join(REPO, "examples")), ...listExamples(join(REPO, "examples", "bench"))].map(
+  [...listExamples(join(REPO, "examples")), ...listExamples(join(REPO, "lab", "kernels", "bench"))].map(
     (example) => [example.file, example],
   ),
 );
@@ -1587,7 +1587,7 @@ for (const [page, data] of pages) {
    bench examples, whose sources ride the page data. (The old interop
    teaser went back to the interop page, which carries the same story
    live — the landing keeps no `data-inline` card of its own.) */
-const benchExamples = [...listExamples(join(REPO, "examples", "bench"))].map((example) => ({
+const benchExamples = [...listExamples(join(REPO, "lab", "kernels", "bench"))].map((example) => ({
   file: example.file,
   program: example.program,
 }));
