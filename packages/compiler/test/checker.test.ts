@@ -1689,7 +1689,7 @@ describe("checker: every trait and impl method takes self", () => {
   // The dispatch model passes the receiver as params[0]; a method without
   // `self` used to register a parameter-less signature whose argument-count
   // arithmetic went negative and crashed the checker on the first call.
-  // Found by .probe/fuzz.mjs (seed 1578, mutation of examples/13).
+  // Found by tools/fuzz.mjs (seed 1578, mutation of examples/13).
   it("rejects a self-less trait method, at declaration", () => {
     const result = compile("trait A { fn m() -> i32; }\nfn main() -> i32 { return 0; }");
     assert.equal(result.ok, false);
@@ -1749,7 +1749,7 @@ describe("checker: every trait and impl method takes self", () => {
   });
 
   it("the fuzz-found recovery shape stays a diagnostic, never a throw", () => {
-    // Minimal form of .probe/fuzz-fail/mut-1578.rho: a mangled impl method
+    // Minimal form of tools/fuzz-fail/mut-1578.rho: a mangled impl method
     // (`fn area}self)`) recovered without parameters, plus a truncated call.
     const src = [
       "struct Square {",

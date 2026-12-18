@@ -72,7 +72,7 @@ node --test tools/imgkit.test.mjs          # the pinned suite (see below)
   alpha intact — the exact quarter-grid coverage bytes and the exact
   blends, hand-recomputed and pinned.
 
-The claimcheck suite (`.probe/claimcheck.mjs`) carries `imgkit/*`
+The claimcheck suite (`tools/claimcheck.mjs`) carries `imgkit/*`
 probes that re-run the same drivers leak-free.
 
 ## The website

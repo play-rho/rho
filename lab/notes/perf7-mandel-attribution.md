@@ -90,3 +90,5 @@ that is the PERF6-candidate theory this lane disproved, pinned as a law.
   (all checksums asserted by lab/run.mjs).
 - `lab/scratch/perf7/wat/old.mandel_checksum.txt`,
   `lab/scratch/perf7/wat/new.mandel_checksum.txt` — the emitted-body diff.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

@@ -73,7 +73,7 @@ classes. The repro is deterministic per module bytes (compiled output hashes
 identical across processes), so a fixer can bisect it with the ABI microscope
 (`lab/scratch/memabi.mjs`) plus a double-run loop.
 
-**Guard landed.** `.probe/claimcheck.mjs` gained the `mem/reentry-reuse` claim
+**Guard landed.** `tools/claimcheck.mjs` gained the `mem/reentry-reuse` claim
 (TWICE kind): `main()` runs twice on one instance; both runs must return the
 same value, end leak-free, and NOT grow linear memory by one page. This is red
 on the refused lever's state and green on master — the eventual fine-class fix
@@ -155,8 +155,8 @@ for the two new helper bodies, comments updated. Byte-exact staircase verified t
 109–129 land in 24/32/40/48/56/64/80/96/112/128/160 B blocks, and every reuse/no-split/
 zeroing/alignment check stays green.
 
-**State:** `pnpm build && pnpm test` green in every suite; `node .probe/claimcheck.mjs`
-all green (331 OK including the new probe); `node .probe/fuzz.mjs` OK on the default
+**State:** `pnpm build && pnpm test` green in every suite; `node tools/claimcheck.mjs`
+all green (331 OK including the new probe); `node tools/fuzz.mjs` OK on the default
 seeds; every std test passes the double-`main()` re-entry shape on one instance.
 
 ## REFUSED: empty-collection trims (array starter data, lazy map table) — no beneficiary
@@ -206,3 +206,5 @@ second pass (churn probes sit at +0 pages). Numbers above; not pursued.
   (`lab/results/lane-mem-before.json`, `lane-mem-after.json` — the "after" is
   the refused lever's state, kept as the fixer's target numbers).
 - No compiler changes landed: `packages/compiler` is exactly master a6581e6e.
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

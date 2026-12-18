@@ -1990,8 +1990,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   externs as plain host imports), the browser recipe (`instantiateRho`'s
   used-surface shim, not a WASI polyfill), the native recipes (plain
   wasmtime, plain node:wasi, a minimal-shim host calling pub exports), and
-  the library-author guidance. `.probe/wasi-interop.mjs` (with the
-  `.probe/wasi-app/` fixture) pins it through the real CLI in one run:
+  the library-author guidance. `tools/wasi-interop.mjs` (with the
+  `tools/wasi-app/` fixture) pins it through the real CLI in one run:
   shape, both wasmtime paths, node:wasi, host-called exports with leak
   checks, the extern refusal/round-trip law, the empty-import library
   build, and a `rho package` archive that rebuilds byte-identically.
@@ -2272,7 +2272,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RHO_SOAK_LONG=1` scales it to 2,000,000 calls and 40 full program runs for a
   minutes-scale local run, with a wall-clock budget that stops the loop early
   and reports honestly on a slow machine. A seeded boundary fuzzer
-  (`tools/boundary-fuzz.test.mjs`, the argument-path twin of `.probe/fuzz.mjs`)
+  (`tools/boundary-fuzz.test.mjs`, the argument-path twin of `tools/fuzz.mjs`)
   hammers every export of a per-kind module through the `rho build --web` glue
   — garbage types, out-of-range and huge bigints, NaN/±Infinity and their
   string spellings, surrogate-laden strings, view-like objects, shadowed
@@ -2780,7 +2780,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The claimcheck probe suite grows with the surfaces it guards — a TRAP
   expectation mode, an out-of-bounds sentinel, inlining probes, and an
   EXTERN-RUN mode running programs against real JS host imports — and counts
-  230 probes, all green, in the 2026-12-13 run of `node .probe/claimcheck.mjs`.
+  230 probes, all green, in the 2026-12-13 run of `node tools/claimcheck.mjs`.
 - The editors present floats and decode runtime failures. After-dot completion
   on f64/f32 receivers lists the thirteen methods and `toBits` with
   width-correct signatures and the wasm laws in their docs; the two
@@ -3198,7 +3198,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   units, up from a drifted ~20,470 — 24 of the 34 cells had drifted,
   `nn` worst at roughly double its printed size) now carry the counts
   `wc -l std/*.rho` gives at this tree, each cell to the nearest ten,
-  and the repository-layout table lists `probes/` — the earlier one-off
+  and the repository-layout table lists the probes directory (today
+  `lab/probes-archive/`) — the earlier one-off
   measurement harnesses and the perf-attribution sources the compiler
   comments cite — which was tracked but invisible in the layout.
 - Computed-fill pre-sizing: a fresh array plus a counting push loop storing
@@ -4424,7 +4425,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   1.32–1.35x Rust, where the pre-attribution era measured 2.35x.
 - The WASI interop probe's `rho_abi` pin still named format version 4 after
   the composite-boundary bump moved the format to version 5, so
-  `.probe/wasi-interop.mjs` exited red — 43 of 44 checks green, the one
+  `tools/wasi-interop.mjs` exited red — 43 of 44 checks green, the one
   failure the stale claim itself — since that change landed. The pin now
   reads the version the compiler actually emits, and the probe reports all
   green again.
@@ -4986,8 +4987,9 @@ and the rest — with a pack-level release gate proving the installed flow end t
   checked against its `// expect:` header like every example).
 
 - A full diagnostic census and quality pass over the compiler's error reporting
-  (the machine-generated table lives in the untracked `.probe/` scratch area; the spec
-  appendix below is the committed documentation): every diagnostic site in
+  (the machine-generated table lives in an untracked scratch area beside the
+  probe harnesses — `tools/` today; the spec appendix below is the committed
+  documentation): every diagnostic site in
   lexer, parser, type checker, project driver and the runtime/CLI layer is now
   enumerated, and every distinct message is exercised and pinned by a test — negative
   tests were added for the ~120 messages nothing pinned (signature and receiver-type
@@ -5103,7 +5105,7 @@ and the rest — with a pack-level release gate proving the installed flow end t
   argument-count arithmetic on the parameter-less signature went negative).
   Trait declarations, concrete impls and generic impls now reject such
   methods with a pointed diagnostic. Found by the seeded fuzz
-  (`.probe/fuzz.mjs`), which this release also adds: grammar generation,
+  (`tools/fuzz.mjs`), which this release also adds: grammar generation,
   an exact i32 expression oracle, mutation of the repository's own sources,
   stress shapes, multi-file projects, and the formatter invariants, all
   seeded and reproducible.

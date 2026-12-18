@@ -11,7 +11,7 @@
   "method": {
     "timing": "3 warm-ups, best of 5 wall-clock (performance.now), same as lab/run.mjs; timed unit is the whole main()/export call including input generation and checksum",
     "disassembly": "wasm2wat --enable-all over the rho modules (compiled by @play-rho/compiler at this commit) and lab/rust built cargo --release --offline --target wasm32-unknown-unknown (the same build lab/run.mjs uses)",
-    "probes": "probes/perf-attribution.mjs rebuilds every number below from probes/perf-attribution/*.rho plus probes/perf-attribution/rust-probe (a std-only crate with the same loop shapes); probe checksums are verified against the lab goldens where the mutation must be semantics-preserving",
+    "probes": "lab/probes-archive/perf-attribution.mjs rebuilds every number below from lab/probes-archive/perf-attribution/*.rho plus lab/probes-archive/perf-attribution/rust-probe (a std-only crate with the same loop shapes); probe checksums are verified against the lab goldens where the mutation must be semantics-preserving",
     "slope_technique": "per-tap costs come from timing the tap loop at taps=8 vs taps=32 (fill sizes differ by 24 samples, negligible); fill costs are the intercept of that line"
   },
   "headline": {

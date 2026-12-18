@@ -1,2 +1,0 @@
-FUZZ OK — 2000 seeds, 7034 programs executed, 0 cleanly rejected, 0 mirror-checked, 0 non-terminating runs abandoned, formatter: 6075 structural, semantic oracle 1517 compared / 483 skipped (unchanged 483, no runnable main 0, worker-isolated 0, multi-file 0), 9s
-multi exit: 0

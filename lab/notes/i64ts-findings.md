@@ -168,3 +168,5 @@ Number(y) : y` is free when already a number) or stay in bigint when the
 value can grow past 2^53 — wasm i64 arithmetic wraps mod 2^64, and bigint
 is the only JS type that shows that wrap exactly (`add64(2^62, 2^62)` is
 −2^63, not the silently-rounded 9223372036854776000).
+
+Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

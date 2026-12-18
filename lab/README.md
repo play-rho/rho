@@ -13,9 +13,11 @@ the committed numbers in `results/baseline.json`.
 | `kernels/<name>.rho` | Self-contained rho programs that print one line `checksum <integer>` |
 | `kernels/<name>.mjs` | Plain JavaScript functions returning the checksum |
 | `kernels/fir-simd.rho` | The fir kernel's four-lane SIMD companion — outside the registry (the lab does not time it); the website's live bench embeds and gates it |
+| `kernels/bench/` | The benchmark-suite trio (fib30, sum-loop, struct-churn) that `bench-run.mjs` compiles, runs and times — outside the registry (the lab times only the four kernels above); the landing page's benchmark table embeds the same three sources |
 | `rust/` | One cargo workspace (std only, zero crates, builds `--offline`) exporting a `*_checksum` function per kernel |
 | `common.mjs` | The kernel registry: DEFAULT and SMALL parameter sets, the rho size rewriting, shared helpers |
 | `run.mjs` | The measurement runner; writes `results/baseline.json` and prints the table |
+| `bench-run.mjs` | The benchmark-suite runner: compiles every `kernels/bench/*.rho` with the built compiler, runs each module in Node and, with `wasmtime` on PATH, there too, checking each result and the leak count |
 | `results/baseline.json` | The committed baseline: date, machine line, method, per-kernel timings, startup, module bytes, goldens |
 | `rust/prebuilt/lab-kernels.wasm` | The built Rust module, refreshed by `run.mjs`; the regression test rebuilds from source when cargo is available and falls back to this copy when it is not |
 

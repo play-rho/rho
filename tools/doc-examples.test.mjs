@@ -45,10 +45,10 @@ const STD_UNITS = readdirSync(STD_DIR).filter((f) => f.endsWith(".rho")).sort().
 /** The showcased examples, exactly the set tools/examples.test.mjs compiles. */
 const EXAMPLE_FILES = [
   ...readdirSync(EXAMPLES_DIR).filter((f) => f.endsWith(".rho")).sort().map((f) => join("examples", f)),
-  ...readdirSync(join(EXAMPLES_DIR, "bench"))
+  ...readdirSync(join(ROOT, "lab", "kernels", "bench"))
     .filter((f) => f.endsWith(".rho"))
     .sort()
-    .map((f) => join("examples", "bench", f)),
+    .map((f) => join("lab", "kernels", "bench", f)),
 ];
 
 /** One compile+run of a doc block, exactly the bar the example harness holds. */
@@ -119,7 +119,7 @@ describe("doc examples compile (std)", () => {
   });
 });
 
-describe("doc examples compile (examples/)", () => {
+describe("doc examples compile (examples/ and the lab bench kernels)", () => {
   for (const rel of EXAMPLE_FILES) {
     const source = readFileSync(join(ROOT, rel), "utf8");
     const blocks = docBlocksOf(source);

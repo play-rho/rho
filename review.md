@@ -96,6 +96,18 @@ one home per function before publication; delete the aliases in the same commit.
 
 ## 2. The repository layout
 
+> **Executed note (2026-12-18, branch `lane-layout1`).** Steps 1-3 below are done
+> on this branch: the 555 scratch files are archived on `backup/lab-scratch-2026-12`
+> (branch point `ec75d7b3`, notes carry provenance lines), the hidden probe harnesses
+> moved into `tools/` (`tools/claimcheck.mjs`, `tools/fuzz.mjs`, `tools/wasi-app/`,
+> ...), the stale visible archive moved to `lab/probes-archive/`, the benchmark
+> runner is now `lab/bench-run.mjs`, and the benchmark trio moved to
+> `lab/kernels/bench/`. The tables in 2.1-2.2 and the reference counts in 2.5 are
+> the pre-move survey, left as measured: path strings below that name the old homes
+> are historical citations of that survey, and every live reference was updated
+> with the moves. Steps 4-6 (demo/demos, examples project dirs, tools test
+> relocation) are still open.
+
 ### 2.1 The numbers
 
 | Fact | Value |

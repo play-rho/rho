@@ -57,6 +57,7 @@
     "build": "tsc -b && node scripts/copy-std.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build && pnpm test",
     "clean": "rm -rf dist std tsconfig.tsbuildinfo"
   }

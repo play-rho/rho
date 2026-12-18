@@ -1,6 +1,6 @@
 /**
  * Seeded boundary fuzzer for the web glue's argument validation (todo.md
- * §8 "Boundary fuzzing") — the argument-path twin of .probe/fuzz.mjs's
+ * §8 "Boundary fuzzing") — the argument-path twin of tools/fuzz.mjs's
  * compiler fuzz, in the same style: one seeded PRNG (mulberry32), a fixed
  * seed range run in full, a wall-clock budget that stops the run early and
  * reports honestly when a machine is pathologically slow.
@@ -39,7 +39,7 @@
  *     bit-identical results, and a string with unpaired surrogates crosses
  *     under the stated replacement law (U+FFFD), never as an error.
  *
- * The worker-isolation law of .probe/fuzz.mjs (mutated programs may not
+ * The worker-isolation law of tools/fuzz.mjs (mutated programs may not
  * terminate, so they run in a fresh worker) does not apply here: this
  * harness drives one fixed module whose exports are total for every VALID
  * input — no division by a host-supplied integer, no unchecked indexing —
@@ -301,7 +301,7 @@ function makeDetached() {
   return view;
 }
 
-// ---------- seeded PRNG (the .probe/fuzz.mjs style) ----------
+// ---------- seeded PRNG (the tools/fuzz.mjs style) ----------
 function mulberry32(seed) {
   let a = seed | 0;
   return () => {

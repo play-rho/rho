@@ -41,7 +41,7 @@ const EXAMPLES = join(SITE, "..", "..", "examples");
 
 const playgroundExamples = listExamples(EXAMPLES);
 const examples = new Map(
-  [...playgroundExamples, ...listExamples(join(EXAMPLES, "bench"))].map((example) => [
+  [...playgroundExamples, ...listExamples(join(SITE, "..", "..", "lab", "kernels", "bench"))].map((example) => [
     example.file,
     example,
   ]),
@@ -106,7 +106,7 @@ describe("built website", () => {
       assert.equal(plainCode(code), examples.get(file).program);
     }
     for (const [, file] of html.matchAll(/\bdata-benchmark="([^"]+)"/g)) {
-      assert.ok(examples.has(file), `the benchmark table lists '${file}', which is not in examples/bench/`);
+      assert.ok(examples.has(file), `the benchmark table lists '${file}', which is not in lab/kernels/bench/`);
     }
   });
 

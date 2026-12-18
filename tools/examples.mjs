@@ -16,7 +16,7 @@
  * host-side function table before instantiating.
  *
  * `examples/*.rho` feed the playground, the website and the README;
- * `examples/bench/*.rho` feed the benchmark suite and the live benchmark on
+ * `lab/kernels/bench/*.rho` feed the benchmark suite and the live benchmark on
  * the website. `tools/examples.test.mjs` compiles and runs every one of them.
  */
 

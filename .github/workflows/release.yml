@@ -2,7 +2,7 @@
 # =========================================
 #
 #  1. Make sure master is green: `pnpm build && pnpm test` locally, CI green,
-#     and every probe OK (`node .probe/claimcheck.mjs`).
+#     and every probe OK (`node tools/claimcheck.mjs`).
 #
 #  2. Update the CHANGELOG: move the [Unreleased] entries into a
 #     `## [0.1.0] - YYYY-MM-DD` section (Keep a Changelog format) and start a
@@ -68,7 +68,7 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
-      - run: node .probe/claimcheck.mjs
+      - run: node tools/claimcheck.mjs
 
   publish:
     name: Publish npm packages and create the release

@@ -9,7 +9,10 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "test": "node --test tools/*.test.mjs && pnpm -r test",
+    "test": "node --test $(ls tools/*.test.mjs | grep -v browser-contract) && pnpm -r test:fast",
+    "test:browser": "node --test tools/browser-contract.test.mjs && pnpm --filter @play-rho/site test:browser",
+    "test:soak": "pnpm --filter @play-rho/compiler test:soak",
+    "test:all": "pnpm test && pnpm test:browser && pnpm test:soak",
     "coverage": "node tools/coverage.mjs",
     "typecheck": "pnpm -r typecheck",
     "bench": "node lab/run.mjs",

@@ -2102,7 +2102,7 @@ describe("std/math", () => {
     // std/math's header states the laws: pi is the correctly rounded double
     // (bit-equal to acos(-1.0), which the module computes itself) and e is
     // its own exact decimal literal. Until now the only pins lived in
-    // .probe/claimcheck.mjs — a drifted literal would pass every suite.
+    // tools/claimcheck.mjs — a drifted literal would pass every suite.
     // The f32 narrowing of the pi double is the nearest f32 (0x40490FDB).
     const src = `import "../math.rho";
 

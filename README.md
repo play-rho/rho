@@ -887,7 +887,7 @@ What is guaranteed — each claim pinned by tests that fail if it stops holding:
   operands, source offset — that an in-process host reads after the trap, and a
   program that ends normally owns zero live objects, short run or long churn.
   Pinned by the trap-record tests, the soak tests in `tools/reliability.test.mjs`,
-  and the fuzzer's leak oracle in `.probe/fuzz.mjs`.
+  and the fuzzer's leak oracle in `tools/fuzz.mjs`.
 - **Builds are reproducible.** The same sources compile to byte-identical wasm,
   metadata included. Pinned by the reproducible-builds tests in
   `tools/reliability.test.mjs` and the byte-identity tests in the compiler's own
@@ -1274,10 +1274,10 @@ commands.
 
 ```bash
 pnpm build
-node bench/run.mjs
+node lab/bench-run.mjs
 ```
 
-The programs live in `examples/bench/`. For each one the runner reports the compile time,
+The programs live in `lab/kernels/bench/`. For each one the runner reports the compile time,
 the module size, the time to instantiate and run it in Node.js, the value `main()` returned
 and the number of heap objects still alive afterwards, which is always 0. With `wasmtime` on
 your `PATH` it also times each module there.
@@ -1291,7 +1291,7 @@ measured-at date and method.
 ## Repository layout
 
 ```
-examples/          Showcased rho programs; examples/bench/ holds the benchmarks, examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
+examples/          Showcased rho programs; examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
 demo/              Verified command-line tools written in rho (see "Written in rho")
 demos/             Demonstrations of the toolchain itself: the Electron desktop demo and friends (demos/README.md)
 std/               The standard library: importable units the toolchain ships as the builtin `std` dependency
@@ -1302,9 +1302,8 @@ packages/playground  Playground building blocks
 packages/vite-plugin  vite plugin: compile `.rho` imports at build time
 packages/vscode    VS Code extension
 packages/site      Website, published to GitHub Pages
-bench/             Benchmark runner
-lab/               The performance lab: the kernel suite in rho/Rust/JavaScript, `pnpm bench`, results in lab/results/
-probes/            The earlier one-off measurement harnesses (wasm size, time, peak memory per program) and the perf-attribution sources the compiler comments cite
+lab/               The performance lab: the kernel suite in rho/Rust/JavaScript, the benchmark runner (`lab/bench-run.mjs` over lab/kernels/bench/), `pnpm bench`, results in lab/results/
+lab/probes-archive/  The earlier one-off measurement harnesses (wasm size, time, peak memory per program) and the perf-attribution sources the compiler comments cite
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              Language overview
 ```

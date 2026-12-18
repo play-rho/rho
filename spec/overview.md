@@ -1936,7 +1936,7 @@ carries `rho_clock.*`); the table below states the walk.
 Because every import — std included — resolves at compile time, a std-using
 program is not a special case downstream: its import section names only the
 WASI calls its own shape needs, and the same bytes run in every engine below
-with the same output and exit status. `.probe/wasi-interop.mjs` builds such a
+with the same output and exit status. `tools/wasi-interop.mjs` builds such a
 program with the real CLI and pins it under `rho run --wasmtime`, plain
 `wasmtime run`, node:wasi and the browser shim; the CLI suite pins the same
 flow through `rho run`/`rho test --wasmtime` on std-importing sources.
@@ -2051,7 +2051,7 @@ build — pinned in the plugin's suite, default and both options, dev included.
 
 ### The native recipe
 
-The same artifact runs natively three ways (`.probe/wasi-interop.mjs` proves
+The same artifact runs natively three ways (`tools/wasi-interop.mjs` proves
 all three end to end, through the real CLI — a std-importing program included,
 each engine pinned to the same stdout line and exit status):
 

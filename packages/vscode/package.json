@@ -228,6 +228,7 @@
     "build": "tsc -b",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
     "smoke": "RHO_VSCODE_SMOKE=1 node --test test/smoke.test.mjs",
     "clean": "rm -rf dist tsconfig.tsbuildinfo"
   },

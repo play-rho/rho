@@ -24,6 +24,8 @@
     "typecheck": "react-router typegen && tsc --noEmit",
     "preview": "node serve.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test $(ls test/*.test.mjs | grep -v site.test)",
+    "test:browser": "node --test test/site.test.mjs",
     "clean": "rm -rf dist"
   }
 }

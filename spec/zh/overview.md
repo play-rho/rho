@@ -1603,7 +1603,7 @@ extern 的 pub fn 恰好带来它需要的那一个导入（探针的跨宿主�
 因为每个导入——std 包括在内——都在编译期解析，使用 std 的程序在
 下游不是特例：其导入节只命名它自身形状所需的 WASI 调用，同样的
 字节在下面的每个引擎中以相同的输出与退出状态运行。
-`.probe/wasi-interop.mjs` 用真实 CLI 构建这样的程序，并在
+`tools/wasi-interop.mjs` 用真实 CLI 构建这样的程序，并在
 `rho run --wasmtime`、裸 `wasmtime run`、node:wasi 与浏览器垫片之下
 钉住它；CLI 套件经 `rho run`/`rho test --wasmtime` 在导入 std 的源上
 钉住同一条流。
@@ -1704,7 +1704,7 @@ std 目录），其 `stdRoot` 选项把该内建指向内嵌的 std 或将其关
 
 ### 原生方案
 
-同一产物以三种方式原生运行（`.probe/wasi-interop.mjs` 经真实 CLI
+同一产物以三种方式原生运行（`tools/wasi-interop.mjs` 经真实 CLI
 端到端证明这三种——包括一个导入 std 的程序，每个引擎都钉住相同的
 stdout 行与退出状态）：
 
