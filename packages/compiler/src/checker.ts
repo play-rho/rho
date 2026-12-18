@@ -7766,8 +7766,11 @@ class Checker {
    *   (the type each literal takes by its own defaults), then accept a
    *   candidate when every argument type EQUALS its parameter type, or the
    *   argument is a type-less literal form that can re-infer under the
-   *   parameter (see `overloadArgAccepts`). Exactly one accepted candidate
-   *   wins; none, or more than one, is an error.
+   *   parameter (see `overloadArgAccepts`). A light `=>` closure argument
+   *   is one such form: it defers the context-free check (which could only
+   *   fire the E0207 wall) and accepts a member whose fn parameter takes
+   *   its arity, then checks under the winning member's fn type. Exactly
+   *   one accepted candidate wins; none, or more than one, is an error.
    *
    * The winner is recorded in `overloadCalls` (node -> mangled member name) so
    * the lowerer emits a direct call of that one function.
@@ -7792,24 +7795,57 @@ class Checker {
     // expectation. A literal that mixes its own defaults with explicit types
     // reports the mismatch here, exactly as it would as a generic call's
     // argument (`[1, 2i64]` pins its element type from the first element).
-    const argTypes: RhoType[] = [];
-    for (const arg of expr.args) {
+    // A LIGHT closure argument defers instead — the same two-pass shape the
+    // generic call path uses: checked context-free it could only hit the
+    // E0207 wall, and that error type would refuse every candidate outright,
+    // even when the other arguments (a suffixed literal, a typed closure)
+    // leave exactly one member whose fn parameter takes the closure's arity.
+    // The closure accepts such a member on shape alone; its real check runs
+    // afterwards, under the winner's full fn type (or, when no member wins,
+    // a parameters-only reading of the first arity match — the exactly-once
+    // law holds on every path and the shape errors stay pointed).
+    const argTypes: (RhoType | undefined)[] = [];
+    const deferred: number[] = [];
+    for (let i = 0; i < expr.args.length; i++) {
+      const arg = expr.args[i]!;
+      if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
+        deferred.push(i);
+        argTypes.push(undefined);
+        continue;
+      }
       argTypes.push(this.checkExpr(arg, undefined));
     }
-    if (argTypes.some((t) => t.kind === "error")) {
-      return { kind: "error" }; // already reported at the argument
+    if (argTypes.some((t) => t !== undefined && t.kind === "error")) {
+      // Already reported at the argument; the deferred closures still check
+      // exactly once, against a real member's shape.
+      for (const i of deferred) {
+        this.checkDeferredOverloadClosure(expr.args[i]!, arityMatches[0]!.sig.params[i]!.type);
+      }
+      return { kind: "error" };
     }
     const accepted = arityMatches.filter((m) =>
-      m.sig.params.every((p, i) => this.overloadArgAccepts(expr.args[i]!, argTypes[i]!, p.type)),
+      m.sig.params.every((p, i) => {
+        const arg = expr.args[i]!;
+        if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
+          // A shape-only acceptance: the member's fn parameter must take the
+          // closure's arity (the body's types decide nothing here — they
+          // check under the winner, or the ambiguity valve names the fix).
+          return p.type.kind === "fn" && p.type.params.length === arg.params.length;
+        }
+        return this.overloadArgAccepts(arg, argTypes[i]!, p.type);
+      }),
     );
     if (accepted.length === 0) {
       this.error(
         `no overload of '${set.name}' matches the argument types (${argTypes
-          .map(typeName)
+          .map((t) => (t === undefined ? "a '=>' closure" : typeName(t)))
           .join(", ")}); declared as ${declared}`,
         expr.span,
         "E0205",
       );
+      for (const i of deferred) {
+        this.checkDeferredOverloadClosure(expr.args[i]!, arityMatches[0]!.sig.params[i]!.type);
+      }
       return { kind: "error" };
     }
     if (accepted.length > 1) {
@@ -7819,14 +7855,40 @@ class Checker {
         expr.span,
         "E0205",
       );
+      for (const i of deferred) {
+        this.checkDeferredOverloadClosure(expr.args[i]!, accepted[0]!.sig.params[i]!.type);
+      }
       return { kind: "error" };
     }
     const winner = accepted[0]!;
     for (let i = 0; i < expr.args.length; i++) {
-      this.adaptOverloadArg(expr.args[i]!, winner.sig.params[i]!.type);
+      const arg = expr.args[i]!;
+      if (arg.kind === "ClosureExpr" && arg.light !== undefined) {
+        const paramType = winner.sig.params[i]!.type;
+        const argType = this.checkExpr(arg, paramType);
+        this.unify(argType, paramType, arg.span, `argument ${i + 1} of '${set.name}'`);
+        continue;
+      }
+      this.adaptOverloadArg(arg, winner.sig.params[i]!.type);
     }
     this.overloadCalls.set(expr, winner.mangled);
     return winner.sig.returnType;
+  }
+
+  /**
+   * Check a deferred light closure argument of a multi-candidate overload
+   * call that did NOT resolve (another argument reported, or no member / more
+   * than one matched). The expectation is one candidate's parameters-only
+   * reading of the slot: the pinned parameter list decides the real shape
+   * errors (E0208) against a member that actually exists, while the open
+   * return never invents a body-type error against a member the call did not
+   * choose. Every argument checks exactly once, on every path.
+   */
+  private checkDeferredOverloadClosure(arg: Expr, param: RhoType): void {
+    this.checkExpr(
+      arg,
+      param.kind === "fn" ? { kind: "fn", params: param.params, ret: { kind: "error" } } : param,
+    );
   }
 
   /** Check an overload call whose winning member was decided by arity alone. */

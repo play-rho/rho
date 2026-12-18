@@ -1238,7 +1238,14 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   re-infers under the parameter: an unsuffixed integer literal
   (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely), an
   unsuffixed float, a collection or tuple literal whose elements re-infer
-  likewise, and a bare `None` (any `Option[_]`). Exactly one accepted candidate
+  likewise, and a bare `None` (any `Option[_]`). A light `=>` closure argument
+  is one such form: it accepts a member whose fn parameter takes its arity, and
+  reads its parameter types (and return type) from that winning member — so
+  another argument can be what picks (`run(fn(x) => x * 2, 21i64)` calls the
+  i64 member with `x` an i64). A closure that fits two members is ambiguous
+  like any literal that fits two candidates; one whose arity fits no member's
+  fn parameter refuses the call, naming the parameter list. Exactly one accepted
+  candidate
   wins; none, or more than one, is an error. Two ambiguity consequences: an
   unsuffixed literal that fits two numeric candidates is ambiguous (`f(1)` over
   `f(i32)` and `f(i64)` — write `1i32`, or annotate a binding first), and so is

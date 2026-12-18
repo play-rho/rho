@@ -1,5 +1,5 @@
 // title: Function overloads
-// expect: 9360
+// expect: 46360
 
 // Several `fn` declarations sharing a name in one module form an
 // overload set. A call resolves at compile time: candidates with the
@@ -37,6 +37,17 @@ fn label(cents: i32, detailed: bool) -> string {
   }
 }
 
+// An fn-typed parameter distinguishes members the same way: the argument
+// that fits names the member, and a `=>` closure reads its parameter
+// types from that member's fn type — no annotations on the closure.
+fn twice(f: (i32) -> i32, v: i32) -> i32 {
+  f(f(v))
+}
+
+fn twice(f: (i64) -> i64, v: i64) -> i64 {
+  f(v)
+}
+
 fn main() -> i32 {
   // Both one-argument `volume`s fit a plain `3`, so each call names its
   // member with a suffix: 27 + 64.
@@ -46,6 +57,10 @@ fn main() -> i32 {
   // The label set splits on argument count: "45c" and "total 45 cents".
   let short = label(45);
   let long = label(45, true);
+  // The `twice` set splits on its fn parameter: the suffixed `5i32` fits
+  // only the i32 member (so the closure's x is an i32, applied twice),
+  // the `3i64` only the i64 one: 5 -> 6 -> 7, and 3 * 10.
+  let applied = twice(fn(x) => x + 1, 5i32) + twice(fn(x) => x * 10, 3i64) as i32;
 
-  cube * 100 + pack * 10 + short.len() * 2 + long.len()
+  cube * 100 + pack * 10 + short.len() * 2 + long.len() + applied * 1000
 }

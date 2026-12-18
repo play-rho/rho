@@ -4501,6 +4501,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A light `=>` closure now reads its parameter types at a multi-candidate
+  overload call.** The closure argument of an overload set was checked
+  context-free before any candidate was considered, so it always hit the
+  E0207 wall ("annotate the parameter's fn type") and its error type refused
+  every member — even when the other arguments left exactly one that fits:
+  `run(fn(x) => x * 2, 21i64)` over `run((i32) -> i32, i32)` /
+  `run((i64) -> i64, i64)` could not resolve. The closure argument now defers
+  (the same two-pass shape generic call sites already use), accepts a member
+  whose fn parameter takes its arity, and checks under the winning member's
+  fn type — parameters and return both, so a body that disagrees with the
+  winner reports at the body (E0200), an arity that fits no member names the
+  parameter list (E0208), and a call no argument disambiguates keeps the
+  ambiguity valve (E0205) instead of the inference wall. Every argument still
+  checks exactly once on every path.
+
 - **The formatter no longer rewrites escape spellings into raw control bytes.**
   A source that spelled the documented `'\0'` escape was formatter-clean until
   the first `rho fmt` run, which re-emitted the CHARACTER itself — the file

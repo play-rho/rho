@@ -14,7 +14,9 @@
  *
  * The std programs run against the toolchain's real std units (parse, iter,
  * sort) through the project driver, so a run-pin is the shipped library's
- * answer, not a trimmed copy.
+ * answer, not a trimmed copy. The overload-call sites live here too: a light
+ * closure at a multi-candidate call defers its check and reads its parameter
+ * types from the member the other arguments pick.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -316,6 +318,145 @@ describe("light closures at generic call sites (user generics)", () => {
       }
     `);
     assert.equal(value, 6000000000000n);
+  });
+});
+
+describe("light closures at overload calls", () => {
+  /**
+   * Overloads are intra-module free functions, so these ride the plain
+   * single-file driver. `check` expects the source to type-check; the
+   * negative helper asserts one error carrying `text` and `code`.
+   */
+  function expectError(source: string, text: string, code: string): void {
+    const result = check(source);
+    assert.equal(result.ok, false, "expected a compile error");
+    const hit = result.diagnostics.find(
+      (d) => d.severity === "error" && d.message.includes(text) && d.code === code,
+    );
+    assert.ok(
+      hit !== undefined,
+      `expected an error mentioning '${text}' with code ${code}, got: ${JSON.stringify(
+        result.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code}: ${d.message}`),
+      )}`,
+    );
+  }
+
+  const RUN_OVERLOADS = `
+    fn run(f: (i32) -> i32, v: i32) -> i32 {
+      f(v)
+    }
+
+    fn run(f: (i64) -> i64, v: i64) -> i64 {
+      f(v)
+    }
+  `;
+
+  it("a suffixed literal picks the member; the closure reads its fn type, run-pinned", async () => {
+    const value = await runMain(`${RUN_OVERLOADS}
+      fn main() -> i32 {
+        run(fn(x) => x * 2, 21i64) as i32
+      }
+    `);
+    assert.equal(value, 42, "the (i64) -> i64 member applied the light closure");
+  });
+
+  it("a typed sibling argument can pin the member for a light closure", async () => {
+    const value = await runMain(`
+      fn show(f: (i32) -> i32, v: i32) -> i32 {
+        f(v)
+      }
+
+      fn show(f: (string) -> i32, s: string) -> i32 {
+        f(s)
+      }
+
+      fn main() -> i32 {
+        show(fn(w) => w.len(), "mellow") + show(fn(x) => x + 1, 9)
+      }
+    `);
+    assert.equal(value, 16, "the string literal pinned the (string) -> i32 member; 6 + 10");
+  });
+
+  it("two light closures in one call both check under the winning member", async () => {
+    const value = await runMain(`${RUN_OVERLOADS}
+      fn main() -> i32 {
+        run(fn(x) => x + 8, run(fn(y) => y * 1, 34i64)) as i32
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("a lone-arity member passes its fn type straight through (the resolved path)", async () => {
+    const value = await runMain(`
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        f(v)
+      }
+
+      fn apply(f: (i64) -> i64, v: i64, step: i64) -> i64 {
+        f(v) + step
+      }
+
+      fn main() -> i32 {
+        apply(fn(x) => x * 6, 7)
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("an arity that matches no member's fn parameter list: the call refuses and the closure names the shape, E0208", () => {
+    expectError(
+      `${RUN_OVERLOADS}
+      fn main() -> i32 {
+        run(fn(a, b) => a, 21i64) as i32
+      }
+      `,
+      "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
+      "E0208",
+    );
+  });
+
+  it("a body type the winning member's return refuses reports at the body", () => {
+    expectError(
+      `${RUN_OVERLOADS}
+      fn main() -> i32 {
+        run(fn(x) => "str", 21i64) as i32
+      }
+      `,
+      "expected 'i64', found 'string'",
+      "E0200",
+    );
+  });
+
+  it("a call no argument disambiguates stays the ambiguity valve, not the wall", () => {
+    expectError(
+      `${RUN_OVERLOADS}
+      fn main() -> i32 {
+        run(fn(x) => x, 21) as i32
+      }
+      `,
+      "call to 'run' is ambiguous between 'run((i32) -> i32, i32) -> i32' and 'run((i64) -> i64, i64) -> i64'",
+      "E0205",
+    );
+  });
+
+  it("a member whose slot is no fn type at all still refuses the closure by name", () => {
+    expectError(
+      `
+      fn pick(f: (i32) -> i32, flag: bool) -> i32 {
+        f(if flag { 1 } else { 0 })
+      }
+
+      fn pick(flag: bool, v: i32) -> i32 {
+        v
+      }
+
+      fn main() -> i32 {
+        pick(true, fn(x) => x)
+      }
+      `,
+      "no overload of 'pick' matches the argument types",
+      "E0205",
+    );
   });
 });
 
