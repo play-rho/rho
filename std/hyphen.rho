@@ -2,7 +2,6 @@
 /// hyphen — Liang's English hyphenation patterns: TeX's own en-US
 /// pattern set as ONE bucketed string with the exact tex.web matcher,
 /// the answer std/tex builds its discretionary breaks from.
-/// discretionary breaks from what this unit answers.
 ///
 /// THE SOURCE. DE Knuth's plain-TeX set (the file hyphen.tex; the classic Unix
 /// distributions ship the same patterns as hyphen.us), read by
