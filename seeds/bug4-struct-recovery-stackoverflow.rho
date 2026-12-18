@@ -1,0 +1,19 @@
+// BUG 4 (compiler stack-overflow throw, found by fuzz lane campaign B2 seed
+// 89070, minimized from a mutation of examples/30-collection-literals.rho's
+// sibling corpus sources, 2026-12-19)
+// class: compile-time internal throw — unbounded parser error recovery
+//   (RangeError: Maximum call stack size exceeded), NOT the documented
+//   nesting-depth diagnostic (E0100's 600-level guard never fires)
+// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(({compile}) => {
+//          compile("struct Vec2 b Vec2\npub fn(a Vec2");
+//        })'  — expect the RangeError, not a diagnostic.
+//
+// expected: a clean refusal naming the malformed struct field list and the
+//   malformed parameter list (E0100 family), like every other broken
+//   declaration the parser answers.
+// observed: RangeError: Maximum call stack size exceeded thrown out of
+//   compile().
+// both lines are load-bearing: the struct alone, the pub fn alone, and the
+//   well-formed spellings of either all reject cleanly.
+struct Vec2 b Vec2
+pub fn(a Vec2
