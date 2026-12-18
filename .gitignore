@@ -15,3 +15,6 @@ tools/coverage-v8/
 *.vsix
 release-artifacts/
 target/
+
+# screenshot evidence stays on disk, out of the tree
+packages/site/test/out-site-rewrite/

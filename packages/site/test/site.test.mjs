@@ -434,11 +434,16 @@ describe("built website", () => {
       }
     }
 
-    // The api page's nine doc fences round-trip with the depth-1 base (the
+    // The api page's doc fences round-trip with the depth-1 base (the
     // loop above checked payloads; here the base and the count).
+    // 9 -> 89: stale at master ec75d7b3 — the stddocs merge renders every
+    // pub item's /// run on the api page (the fences stopped being the nine
+    // example blocks and became the whole reference's doc examples) and
+    // re-pinned the per-unit ceilings, but this count. 89 measured on the
+    // merged tree; the tripwire keeps the exact count.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 9, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 89, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1919,7 +1924,15 @@ describe("built website", () => {
     // labels and the no-exports fallback now carry data-i18n attributes
     // in the page data (39.26 measured on lane-sitei18n before the doc
     // fill landed).
-    assert.ok(gzipKb("api") < 86, "api grew past its budget");
+    // 86 -> 104: stale at master ec75d7b3 — the stddocs merge's doc-fence
+    // playground links ride every api page section (89 fences, each with
+    // its percent-encoded ?code= href in the body the chunk carries), and
+    // the merge re-pinned the per-unit ceilings but missed this one.
+    // 101.95 measured on the merged tree (post the marker-splice $ fix,
+    // which restored the fence texts' `$$` literally); the ceiling sits
+    // just above it, the same just-above-measured form the recent lanes
+    // use — sizes are not the goal, the budget tracks the honest cost.
+    assert.ok(gzipKb("api") < 104, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
@@ -2151,6 +2164,11 @@ describe("built website", () => {
     // status/spread cells, the capability line and the method disclosure —
     // wrapping at phone width (the phone pin below holds). 17.86 measured
     // on lane-benchlive; the ceiling keeps the twice-measured margin.
+    // 19.84 -> 21.76 (lane-siterewrite): the design system's token layer —
+    // the type and spacing scales, the semantic aliases, and the light
+    // palette defined once as --lw-* primitives (the duplicated light block
+    // became two one-line mappings) — plus the chrome and landing restyle.
+    // No ceiling move: the tripwire margin holds.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
   assert.ok(css < 36, `site.css grew past its budget (${css.toFixed(2)})`);
   });
