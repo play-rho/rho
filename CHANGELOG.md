@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **method-call sugar resolves over imported std** — a call `recv.name(args)` the
+  receiver's own surface cannot answer (built-in, impl and trait methods, the enum
+  vocabulary) resolves to an imported unit's free function `name` whose first
+  parameter takes the receiver: with `import "std/text";` in scope,
+  `s.contains(needle)` calls `text::contains(s, needle)`, and over std/iter
+  `xs.map(fn(x) => x * 2)` infers the generic instance from the receiver like any
+  call. The receiver's own surfaces always win, a root-file fn is never a candidate,
+  overload sets resolve per call site through their existing machinery, and two units
+  offering a name the receiver fits are an ambiguity (E0205) naming both signatures.
+  A receiver the sugar handles directly — a binding, literal, field or index chain,
+  call result, collection literal — resolves; other receiver shapes (a slice view's
+  creation included — its re-check would report the view's own move) and receivers
+  nothing takes keep the E0206 no-method error, which now names the qualified call
+  when an imported unit ships the name. The same fall-through gives an
+  Option/Result receiver its missing surfaces: a name outside the builtin enum
+  vocabulary (`isSome`, `unwrapOr`, `map`, ...) now walks the user impl surface and
+  the sugar before the plain no-method error, so a user method or an imported unit's
+  fn of the name resolves where the error used to fire at the vocabulary gate.
 - **std's boilerplate killers land** — fifteen additive conveniences the
   callers kept re-spelling: text 1.7 (`lastIndexOf`, `stripPrefix` /
   `stripSuffix`, `splitWhitespace`, `lines`, `eqIgnoreCase`), iter 1.2

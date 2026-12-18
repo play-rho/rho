@@ -729,6 +729,17 @@ Works today:
 - `trait`, `impl Trait for Type` for concrete types and for generic types
   (`impl Draw for Wrap[T]`), inherent `impl` including generic `impl Pair[T] { ... }`, and
   method calls resolved at compile time
+- Method-call sugar over imported units: a call the receiver's type has no method for
+  resolves to an imported unit's free function whose first parameter takes the
+  receiver — with `import "std/text";` in scope, `s.contains("ell")` calls
+  `text::contains(s, "ell")`, and generics infer from the receiver like any call
+  (`xs.map(fn(x) => x * 2)` over std/iter). The receiver's own surfaces (built-in
+  methods, impl and trait methods, the enum vocabulary) always win, and two units
+  offering the same name are an ambiguity naming both candidates. A receiver the
+  sugar handles directly (a binding, a literal, a field or index chain, a call
+  result, a collection literal) resolves; any other receiver shape, and any receiver
+  nothing takes, keeps the no-method error — now hinting the qualified call when an
+  imported unit ships the name
 - Operator overloading through the predefined traits `Add`, `Sub`, `Mul`, `Div`, `Rem`,
   `Neg`, `BitAnd`, `BitOr`, `BitXor`, `Shl`, `Shr`, `Eq` and `Cmp`:
   `impl Add for Vec2 { fn add(self, other: Vec2) -> Vec2 { ... } }` makes `+` (and each
