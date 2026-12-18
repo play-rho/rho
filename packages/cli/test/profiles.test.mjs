@@ -198,6 +198,42 @@ describe("build profiles", () => {
       assert.ok(existsSyncFor(join(project, "target", "typed", "typed.d.ts")), "declarations written");
     }));
 
+  it("the whole precedence chain composes in one build: defaults < [build] < profile < flags", () =>
+    inScratch(async (dir) => {
+      // One project where every layer wins a different key, observed from
+      // one artifact: initial-pages lands at the FLAG (8), max-pages at
+      // the PROFILE (16, over [build]'s 32), the declarations at [build]
+      // (dts = true), and the declarations' module name at the profile
+      // ('chain'). The compiler defaults show in what is ABSENT — no
+      // key anywhere spells oom, so the module keeps the trap law.
+      const project = makeProject(
+        dir,
+        "chain",
+        [
+          "[build]",
+          "initial-pages = 2",
+          "max-pages = 32",
+          "dts = true",
+          "",
+          "[profiles.chain]",
+          "initial-pages = 4",
+          "max-pages = 16",
+          'module-name = "chained"',
+          "",
+        ].join("\n"),
+        EXPORTING,
+      );
+      const result = rhoIn(project, "build", "--profile", "chain", "--initial-pages", "8");
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(
+        memoryLimits(readFileSync(join(project, "target", "chain", "chain.wasm"))),
+        { min: 8, max: 16 },
+        "the flag wins initial-pages; the profile wins max-pages",
+      );
+      const dts = readFileSync(join(project, "target", "chain", "chain.d.ts"), "utf8");
+      assert.match(dts, /Module: chained\./, "[build]'s dts stands, the profile names the module");
+    }));
+
   it("module-name in a profile names the generated declarations' types", () =>
     inScratch(async (dir) => {
       const project = makeProject(

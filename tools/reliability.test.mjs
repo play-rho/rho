@@ -1346,7 +1346,7 @@ function hostileLebs(n) {
  * 1-page memory and a `main` of type () -> i32 whose body makes the call and
  * RETURNS THE SHIM'S ANSWER (so a test reads the errno straight off
  * `main()`). `data` is a list of [offset, bytes] active segments; offsets
- * stay below 64 so the i32.const encodes in one byte.
+ * encode as LEB128 (any in-memory address works).
  */
 function buildHostileWasiModule(field, body, data = []) {
   const section = (id, contents) => [id, ...hostileLebu(contents.length), ...contents];
@@ -1366,7 +1366,7 @@ function buildHostileWasiModule(field, body, data = []) {
   const fullBody = [0x00, ...body, 0x0b]; // no local groups, the body, end
   const code = vec([[...hostileLebu(fullBody.length), ...fullBody]]);
   const dataSec = vec(data.map(([offset, payload]) => [
-    0x00, 0x41, offset, 0x0b, ...hostileLebu(payload.length), ...payload,
+    0x00, 0x41, ...hostileLebu(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
   ]));
   const parts = [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -1445,6 +1445,122 @@ describe("reliability: the boundary shim's iovec law", () => {
     assert.equal(instance.exports.main(), HOSTILE_EBADF);
   });
 
+  it("fd_write refuses the F4 amplification probe before decoding anything", async () => {
+    // The security review's F4 probe in full: 8000 iovecs (a 64,000-byte
+    // table, still inside the 64 KiB memory) each claiming an over-long
+    // span. Before the span law this call decoded ~500 MiB of host string
+    // out of 64 KiB of module; now the FIRST span check refuses, so the
+    // whole call must cost no decode work at all — pinned with a bound,
+    // like the version walk's refusal above.
+    const entries = [];
+    for (let i = 0; i < 8000; i += 1) entries.push(hostileIovec(0, 0xfffffff0));
+    // The 64,000-byte table sits at 0..64000; the result cell at 64500 is
+    // past it (inside the 1-page memory) so the table and the cell cannot
+    // overlap.
+    const wasm = buildHostileWasiModule("fd_write",
+      hostileCall(0, 1, 0, 8000, 64500), [[0, entries.flat()]]);
+    const seen = [];
+    const t0 = Date.now();
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    assert.ok(Date.now() - t0 < 1000, "the 8000-span refusal must be bounded");
+    assert.deepEqual(seen, [], "zero characters decoded");
+  });
+
+  it("fd_write refuses a table whose second span lies, writing nothing", async () => {
+    // One honest span and then a lie: every span is checked before the
+    // shim exposes anything, so an honest first span must not leak its
+    // bytes when a later entry fails the walk.
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 2, 32), [
+      [16, [...hostileIovec(40, 3), ...hostileIovec(40, 0xfffffff0)]],
+      [40, [..."rho"].map((c) => c.charCodeAt(0))],
+    ]);
+    const seen = [];
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    assert.deepEqual(seen, [], "the honest first span's bytes never reach the sink");
+  });
+
+  it("aliased honest iovecs write every span and count every byte", async () => {
+    // The accepted residual risk, pinned as semantics: 64 iovecs all
+    // pointing at the same 3 bytes do 64 spans of honest work (bounded by
+    // the table the module itself built) — the sink can meter, and the
+    // nwritten count is exact. The body drops the errno and returns the
+    // nwritten cell instead, so the count is read off main(). Layout: the
+    // 512-byte table at 0, the result cell at 520 and the payload at 528 —
+    // all three disjoint.
+    const drop = 0x1a;
+    const loadNwritten = [0x41, 0x88, 0x04, 0x28, 0x00, 0x00]; // i32.const 520; i32.load
+    const entries = [];
+    for (let i = 0; i < 64; i += 1) entries.push(hostileIovec(528, 3));
+    const table = entries.flat();
+    const payload = [..."rho"].map((c) => c.charCodeAt(0));
+    const wasm = buildHostileWasiModule("fd_write",
+      [...hostileCall(0, 1, 0, 64, 520), drop, ...loadNwritten],
+      [[0, table], [528, payload]]);
+    const seen = [];
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    assert.equal(instance.exports.main(), 64 * 3, "nwritten counts aliased bytes");
+    assert.deepEqual(seen, ["rho".repeat(64)], "one write call carrying all 64 spans");
+    // The CLI's byte shim mirrors the same table honestly — and because
+    // aliased spans are not CONTIGUOUS, each span is its own write call
+    // (the byte shim never builds one host allocation for the whole call,
+    // which is the review's reason this residual is acceptable).
+    const { wasiByteImports } = await import("../packages/cli/dist/wasi.js");
+    const byteWasm = buildHostileWasiModule("fd_write",
+      [...hostileCall(0, 1, 0, 64, 520), drop, ...loadNwritten],
+      [[0, table], [528, payload]]);
+    const chunks = [];
+    const host = wasiByteImports((bytes) => chunks.push(bytes), () => null);
+    const { instance: byteInstance } = await WebAssembly.instantiate(byteWasm, host.imports);
+    host.attach(byteInstance);
+    assert.equal(byteInstance.exports.main(), 64 * 3);
+    assert.equal(chunks.length, 64, "one write per span, never one big allocation");
+    for (const chunk of chunks) assert.deepEqual([...chunk], [..."rho"].map((c) => c.charCodeAt(0)));
+  });
+
+  it("fd_read refuses a table whose second span lies after consuming the honest one", async () => {
+    // fd_read's fill is STREAMING: spans are checked as the walk reaches
+    // them, so a lie in a later entry is seen only after the honest
+    // earlier spans pulled their bytes (and their input) — pinned as it
+    // behaves, including the write-only-on-success law for the nread
+    // cell (the EBADF return skips it, so the sentinel survives).
+    const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 2, 32), [
+      [16, [...hostileIovec(40, 8), ...hostileIovec(40, 0xfffffff0)]],
+      [32, [0xaa, 0xbb, 0xcc, 0xdd]], // the nread sentinel, never overwritten
+      [40, new Array(8).fill(0)],
+    ]);
+    let consulted = 0;
+    const instance = await instantiateRho(wasm, () => {}, () => {
+      consulted += 1;
+      return new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    assert.equal(consulted, 1, "the honest span's single pull happened");
+    const bytes = new Uint8Array(instance.exports.memory.buffer);
+    assert.deepEqual([...bytes.subarray(40, 48)], [1, 2, 3, 4, 5, 6, 7, 8], "the honest span's bytes landed");
+    assert.deepEqual([...bytes.subarray(32, 36)], [0xaa, 0xbb, 0xcc, 0xdd], "nread is written only on success");
+  });
+
+  it("the CLI's byte-mode fd_read refuses the same lies the same way", async () => {
+    // The byte shim's fd_read mirror: the text shim's refusal above is
+    // pinned for the compiler shim, so the byte shim pins its own fd_read
+    // too — a lying span never consults the source.
+    const { wasiByteImports } = await import("../packages/cli/dist/wasi.js");
+    const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 1, 32), [
+      [16, hostileIovec(40, 0xfffffff0)],
+    ]);
+    let consulted = 0;
+    const host = wasiByteImports(() => {}, () => {
+      consulted += 1;
+      return new Uint8Array(8);
+    });
+    const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+    host.attach(instance);
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    assert.equal(consulted, 0, "no byte moves before the refusal");
+  });
+
   it("fd_read refuses a lying span with EBADF and never consults the input source", async () => {
     const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 1, 32), [
       [16, hostileIovec(40, 0xfffffff0)],
@@ -1497,6 +1613,32 @@ describe("reliability: the ABI version walk on hostile bytes", () => {
     const t0 = Date.now();
     assert.equal(readRhoAbiVersion(evil), undefined, "a header the bytes cannot back is no section");
     assert.ok(Date.now() - t0 < 1000, "the refusal must be bounded");
+  });
+
+  it("accumulates name-length LEBs exactly at the name site too (the F2 twin)", () => {
+    // F2's pin above covers the SIZE LEB the old int32 accumulation read
+    // negative; this is the same hostile encoding at the NAME-LENGTH
+    // site: five LEB bytes claiming 2^32-1 — a value `|=`-into-int32
+    // turned negative (a negative claim would sneak past `p + len`).
+    // Exact accumulation reads 4294967295, the claim cannot fit the
+    // module, and the walk answers no section in bounded time.
+    const nameLeb = [0xff, 0xff, 0xff, 0xff, 0x0f]; // 2^32-1, five bytes
+    const evil = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x00, ...hostileLebu(nameLeb.length + 3), ...nameLeb, 0x61, 0x62, 0x63,
+    ]);
+    const t0 = Date.now();
+    assert.equal(readRhoAbiVersion(evil), undefined, "the exact claim 2^32-1 fits no module");
+    assert.ok(Date.now() - t0 < 1000, "the refusal must be bounded");
+    // And the honest twin: the same site spelled with a padded-but-legal
+    // encoding (0 in five bytes) still reads EXACTLY zero — the walk then
+    // simply sees a custom section whose (empty) name is not rho_abi.
+    const zeroLeb = [0x80, 0x80, 0x80, 0x80, 0x00]; // 0, five bytes (legal)
+    const padded = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x00, 0x08, ...zeroLeb, 0x61, 0x62, 0x63,
+    ]);
+    assert.equal(readRhoAbiVersion(padded), undefined, "an empty name is no rho_abi section, and the walk did not derail");
   });
 
   it("refuses a section size that leaves the module or rewinds the walk", () => {

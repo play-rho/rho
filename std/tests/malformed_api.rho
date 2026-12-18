@@ -238,6 +238,25 @@ fn main() -> i32 {
   // A missing comma between object members: the object twin of j3/j20
   // (the array comma refusals), pointed at the second member's key.
   println("j23=${jrep(doc("{\"a\":1 \"b\":2}"))}");
+  // Huge inputs: a 3000-digit integer (the i64-overflow path falls to the
+  // exact-float one, and 10^3000 is beyond f64's range, so the j9 1e999
+  // spelling carries it) and a 3000-character string (the csv/ini
+  // 3000-byte pins' json twin).
+  println("j24=${jrep(doc(repeat("9", 3000)))}");
+  println("j25=${jrep(doc("\"" + repeat("z", 3000) + "\""))}");
+  // The lowest control byte, raw inside a string and raw inside a key:
+  // the j19 law's \x01 twin at \x00, each at its own offset.
+  println("j26=${jrep(doc("\"a\x00b\""))}");
+  println("j27=${jrep(doc("{\"a\x00b\":1}"))}");
+  // The ESCAPED null is legal JSON and round-trips: the serializer's
+  // other-control-bytes-as-\u00xx law spells it back as \u0000.
+  println("j28=${jrep(doc("\"\\u0000\""))}");
+  // 0x7F sits above the control band the grammar refuses, so DEL passes
+  // through raw (the < 0x20 refusal's upper edge).
+  println("j29=${jrep(doc("\"a\x7fb\""))}");
+  // "-0" is the negative-zero fixed point: parsed to Float(-0.0) and
+  // spelled back as "-0" (parseNumber's own comment law).
+  println("j30=${jrep(doc("-0"))}");
 
   // --- csv: BOM, raw CRLF (a lone \r is data), strictness, counts -------
   println("c1=${crep(cat(hx("efbbbf"), doc("a,b\n1,2\n")))}");
@@ -253,6 +272,16 @@ fn main() -> i32 {
   // A BOM before a LATER record is data: only the file head carries the
   // BOM law (bomSkip runs once, at offset 0).
   println("c11=${crep(cat(doc("a,b\n"), cat(hx("efbbbf"), doc("1,2\n"))))}");
+  // A quoted field spanning newlines is ONE record: the record count
+  // counts RECORDS (the malformed row is row 3) while the error's line
+  // number counts PHYSICAL lines (5 — both embedded newlines included),
+  // so a multi-line record cannot hide a later row's refusal.
+  println("c12=${crep(doc("a,b\n\"line1\nline2\nline3\",z\n1\n"))}");
+  // A NUL byte in an unquoted field is ordinary data (the c2 \r-as-data
+  // law's lowest-byte twin), so is a lone \r inside a QUOTED field —
+  // quoting is what makes a raw CR stay (c2 keeps it unquoted too).
+  println("c13=${crep(doc("a\x00b,2\n"))}");
+  println("c14=${crep(doc("a,\"x\ry\"\n1,2\n"))}");
 
   // --- ini: CRLF, duplicate keys, missing '=', quote discipline, BOM ----
   println("i1=${irep(doc("[s]\r\nk=v\r\n"))}");
@@ -272,6 +301,12 @@ fn main() -> i32 {
   println("i12=${irep(doc("=v\n"))}");
   println("i13=${irep(doc("k=\"v\n"))}");
   println("i14=${irep(doc("k='v\n"))}");
+  // A final line with no trailing newline still parses (the trailing \n
+  // in the written JSON is writeJson's own record separator).
+  println("i15=${irep(doc("[s]\nk=v"))}");
+  // A NUL byte in a value is data, escaped \u0000 in the written JSON
+  // (the json serializer's control-byte law, reached through ini's writer).
+  println("i16=${irep(doc("[s]\nk=a\x00b\n"))}");
 
   // --- wav: every documented refusal, on a canonical file ---------------
   let w = baseWav();
