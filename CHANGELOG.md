@@ -189,7 +189,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `color::alphaOf/combineAlpha/blendChannel` → `image::*` (an imgkit test
   asserting two spellings agree was the smell). `regex::split/replaceAll`
   were judged not aliases — they take a pattern, exactly the ops regex
-  keeps — and the seams are documented in the unit headers. Version bumps
+  keeps — and the seams are documented in BOTH unit headers (regex's THE
+  TEXT SEAM paragraph, mirrored by text's THE PATTERN SEAM one) and in the
+  README's `regex`/`text` rows, so the table cannot imply duplication.
+  Version bumps
   per the break-rides-minor law: sort 1.4.0, iter 1.1.0, color 1.1.0.
 - **explicit type arguments at call sites: `id[i32](5)`, `Map.new[K, V]()`,
   `Result::Err[T, E](e)`** — the gapsurvey's missing ergonomic valve lands: a

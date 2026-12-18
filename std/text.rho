@@ -170,6 +170,16 @@
 /// chunk walk terminates for every input: a chunk wider than maxWidth
 /// gets its own line (the honest greedy overflow), never a loop.
 ///
+/// THE PATTERN SEAM (split / replaceAll). One home per operation, the
+/// text-side half of std/regex's TEXT SEAM paragraph: the literal-string
+/// spellings live HERE — `split` cuts `s` on a literal `sep` substring,
+/// `replaceAll` splices a literal `to` over every occurrence of a literal
+/// `from` — while the pattern-taking spellings of the same names live in
+/// std/regex, because they need the engine: the pieces BETWEEN matches of
+/// a compiled Regex, `$n`-expanded replacements, a positioned RegexErr.
+/// The Regex-typed first argument keeps the two signatures unconfusable,
+/// and neither unit re-exports the other's spelling.
+///
 /// Deterministic behavior (stated once, holds for every function):
 /// - No function ever traps. Empty inputs, empty separators and out-of-range
 ///   indices each have a documented result below.
