@@ -1637,15 +1637,12 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0218` (the mutating-methods family; E0217 is the
-  top-level-constant family), and the next checker family takes the next
-  number after the highest allocated one.
-  allocated through `E0217`, and the next checker family takes the next number
-  after the highest allocated one (the designed-not-shipped sections reserve
-  their refusal codes in their own text — design text, not allocations). When
-  the From conversion impls family lands it allocates E0219 — the mut-self
-  design's reserved E0218 allocates first (the reservation converts to the
-  allocation), and the next family takes E0220.
+  allocated through `E0219` (E0217 the top-level-constant family, E0218 the
+  mutating-methods family, E0219 the From conversion impls family — the
+  mut-self design's reservation converted to its allocation), and the next
+  checker family takes the next number after the highest allocated one (the
+  designed-not-shipped sections reserve their refusal codes in their own
+  text — design text, not allocations).
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
   its code outright, and every raise site carries exactly one family code (or the
