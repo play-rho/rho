@@ -1797,6 +1797,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the playground's code pane is the protagonist again** — the two output
+  panels took their content height FIRST (flex `0 1 auto`, no cap), so a
+  chatty run's result and diagnostics squeezed the editor to 225px of an
+  811px column at 1440×900 and to its 140px floor on a laptop window; the
+  panels now cap at 24% of the column each (long output scrolls its own
+  body in place), the editor's floor is 280px, and the app frame widens to
+  1360px. Re-measured in headless Chrome at desktop, laptop and phone
+  sizes: 280×842, 280×673, 440×358, frame centered.
 - **the formatter no longer fuses a numeral field access into a float** —
   printing `1 . 0` (tuple-element access on a literal) emitted `obj.field`
   unconditionally, so the two tokens re-lexed as the single float `1.0` and
