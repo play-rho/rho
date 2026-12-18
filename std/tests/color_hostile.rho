@@ -1,0 +1,94 @@
+// std/color hostile-input driver: the hex parser's refusal voices over
+// hostile spellings (empty, prefix-less, wrong lengths, non-hex digits,
+// whitespace, controls, fullwidth and non-ASCII characters, a 3000-digit
+// run), the constructor's extreme channels, and the total functions'
+// extreme scales — every line `tag=msg@pos` (or `tag=ok ...`), the JS
+// side pinning each exactly (tools/std-malformed.test.mjs). Zero live
+// objects on exit.
+import "../color.rho";
+
+// One refusal line for a fromHex/fromHexRgba result: msg@pos or ok-hex.
+fn hexLine(r: Result[color::Rgba, color::ColorErr]) -> string {
+  match r {
+    Result::Err(e) => {
+      let out = "${e.msg}@${e.pos}";
+      out
+    },
+    Result::Ok(p) => {
+      let out = "ok ${color::toHexRgba(p)}";
+      out
+    },
+  }
+}
+
+// One refusal line for an rgb result: msg@pos or ok-hex.
+fn rgbLine(r: Result[color::Color, color::ColorErr]) -> string {
+  match r {
+    Result::Err(e) => {
+      let out = "${e.msg}@${e.pos}";
+      out
+    },
+    Result::Ok(c) => {
+      let out = "ok ${color::toHex(c)}";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // The hostile spellings, in order; each f<i> line is the parse's
+  // verdict (the one parse law under both faces, driven through the
+  // alpha-preserving face).
+  let cases: Array[string] = Array.new();
+  cases.push("");
+  cases.push("#");
+  cases.push("ff00ff");
+  cases.push("#ff0f");
+  cases.push("#ff00ff0");
+  cases.push("#ff00ff000");
+  cases.push("#zz00ff");
+  cases.push("#ff00gg");
+  cases.push("# ff00ff");
+  cases.push("#ff 0ff");
+  cases.push("#ff00ff ");
+  cases.push("##ff00ff");
+  cases.push("#ff00ff#");
+  cases.push("#FFFFFF FIRE");
+  cases.push("#\t\n00ff");
+  cases.push("#＃ff00ff");
+  cases.push("#🔥");
+  cases.push("#１２３４５６");
+  cases.push("#éfff");
+  cases.push("#féf00f");
+  cases.push("#🔥f00ff11");
+  let mut big = "#";
+  let mut k = 0;
+  while k < 3000 {
+    big += "f";
+    k += 1;
+  }
+  cases.push(big);
+  let mut i = 0;
+  while i < cases.len() {
+    println("f${i}=${hexLine(color::fromHexRgba(cases[i]))}");
+    i += 1;
+  }
+
+  // The strict constructor at the i32 extremes: refused by the range
+  // law, never wrapped into range, never a trap.
+  println("r-min=${rgbLine(color::rgb(0 - 2147483647 - 1, 0, 0))}");
+  println("r-max=${rgbLine(color::rgb(2147483647, 2147483647, 2147483647))}");
+
+  // The total functions at their extremes: clamps and wraps, no traps.
+  println("t-min=${color::toHex(color::mix(color::red(), color::blue(), 0 - 2147483647 - 1))}");
+  println("t-max=${color::toHex(color::mix(color::red(), color::blue(), 2147483647))}");
+  println("h-min=${color::toHex(color::fromHsl(0 - 2147483647 - 1, 0 - 2147483647 - 1, 0 - 2147483647 - 1))}");
+  println("h-max=${color::toHex(color::fromHsl(2147483647, 2147483647, 2147483647))}");
+  // The struct is transparent (module header's THE ERROR LAW): a Color
+  // written directly with out-of-range channels is outside the range
+  // law, and contrast answers the clamped bytes' ratio — the one place
+  // out-of-range bytes could trap a lookup.
+  let hostileLo = color::Color { r: 0 - 2147483647 - 1, g: 2147483647, b: 128 };
+  println("c-hostile=${color::contrast(hostileLo, color::white())}");
+  0
+}

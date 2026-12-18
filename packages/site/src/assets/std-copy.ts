@@ -68,6 +68,8 @@ export const STD_COPY: Copy = {
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
+    "std.unit.color":
+      "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
@@ -159,6 +161,12 @@ export const STD_COPY: Copy = {
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
     "std.unit.clock":
       "经 extern 读取的宿主时钟：测量时长的单调即时点、标记时刻的墙上纪元，以及“现在”的 RFC 3339 戳记——恰以 std/time 头注预言的方式插到它上面，用 rho 写成。",
+    // TODO(lead): the zh twin of std.unit.color — lanes don't write zh.
+    // The English strapline sits here verbatim so the key exists; replace
+    // with the Chinese tagline at the mirror (the browser pin
+    // "a unit tagline stayed English" holds the slot until then).
+    "std.unit.color":
+      "RGB8 colors: the named constructor and the CSS named set, hex parse and format with exact refusals, integer HSL, fixed-point mixing, the WCAG contrast ratio and the terminal palettes, written in rho.",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
