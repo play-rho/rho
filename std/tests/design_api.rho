@@ -1,0 +1,705 @@
+// std/design test driver: the blend modes pinned on known pixels (the
+// five steps through the whole paint law, the ea 0/255 identity laws,
+// the step function's endpoints), the layer stack (opacity quantize,
+// visibility, the mismatch refusal's voice), the transform (identity
+// bit-for-bit, the quarter-turn's exact permutation, the singular
+// refusal, the clip), the gradients (the stops' endpoint exactness, the
+// segment lerps, the alpha ramp, the radial endpoints, every
+// constructor refusal's voice), the shapes/strokes (the coverage
+// counts, the cap choice, the geometry refusals), the text (the
+// fixture face's painted counts, the kerned width, the unmapped
+// codepoints), and the mask/region shader paints — every number
+// recomputed on the JS side (tools/std.test.mjs and .probe/
+// claimcheck.mjs), one line per case. Zero live objects on exit.
+import "../base64.rho";
+import "../color.rho";
+import "../design.rho";
+import "../font.rho";
+import "../geom.rho";
+import "../image.rho";
+
+// The suite's built fixture font (tools/mkfont.mjs's exact output, the
+// same bytes the std/font driver embeds).
+fn fontB64() -> string {
+  "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
+}
+
+fn col(r: i32, g: i32, b: i32, a: i32) -> color::Rgba {
+  color::Rgba { r: r, g: g, b: b, a: a }
+}
+
+// One blendPx answer, comma-joined.
+fn px(p: color::Rgba) -> string {
+  "${p.r},${p.g},${p.b},${p.a}"
+}
+
+// The blend modes on known pixels (THE BLENDS + THE PAINT LAW).
+fn blendLines() -> i32 {
+  let dst = col(10, 50, 60, 255);
+  let src = col(200, 10, 10, 128);
+  // Normal at 128: the source-over law per channel — r =
+  // blendChannel(200, 10, 128) = 105, g = blendChannel(10, 50, 128) =
+  // 30, b = blendChannel(10, 60, 128) = 35, a = 255.
+  println("B.normal ${px(design::blendPx(design::BlendMode::Normal, src, dst))}");
+  // The modes at full alpha answer the step exactly (ea 255 is the
+  // identity on B): multiply floors the byte product, screen runs
+  // 255's complement, overlay pegs on the backdrop, difference takes
+  // the absolute distance.
+  let opq = col(200, 10, 10, 255);
+  println("B.multiply ${px(design::blendPx(design::BlendMode::Multiply, opq, dst))}");
+  println("B.screen ${px(design::blendPx(design::BlendMode::Screen, opq, dst))}");
+  println("B.overlay-dark ${px(design::blendPx(design::BlendMode::Overlay, opq, dst))}");
+  println("B.difference ${px(design::blendPx(design::BlendMode::Difference, opq, dst))}");
+  // Overlay's light half: the backdrop 200 pegs the step on screen.
+  let light = col(100, 0, 255, 255);
+  let bright = col(200, 200, 200, 255);
+  println("B.overlay-light ${px(design::blendPx(design::BlendMode::Overlay, light, bright))}");
+  // The ea identity laws: a fully transparent paint leaves the
+  // destination's bytes untouched, an opaque Normal paint replaces
+  // them bit for bit.
+  let clear = col(255, 255, 255, 0);
+  let kept = design::blendPx(design::BlendMode::Normal, clear, dst);
+  let full = design::blendPx(design::BlendMode::Normal, col(9, 8, 7, 255), dst);
+  let ok = kept.r == 10 && kept.g == 50 && kept.b == 60 && kept.a == 255 && full.r == 9 &&
+    full.g == 8 &&
+    full.b == 7 &&
+    full.a == 255;
+  println("B.identity ${ok}");
+  // The step function's endpoint laws: multiply keeps either 255 side,
+  // screen lifts 0 to the backdrop and 255 to white, overlay's byte
+  // midpoint clamps exactly onto the source, difference is symmetric.
+  let m = design::BlendMode::Multiply;
+  let s = design::BlendMode::Screen;
+  let o = design::BlendMode::Overlay;
+  let d = design::BlendMode::Difference;
+  let ok2 = design::blendChannelMode(m, 255, 200) == 200 &&
+    design::blendChannelMode(m, 200, 255) == 200 &&
+    design::blendChannelMode(m, 200, 0) == 0 &&
+    design::blendChannelMode(s, 0, 200) == 200 &&
+    design::blendChannelMode(s, 255, 200) == 255 &&
+    design::blendChannelMode(s, 200, 0) == 200 &&
+    design::blendChannelMode(o, 255, 128) == 255 &&
+    design::blendChannelMode(o, 0, 128) == 0 &&
+    design::blendChannelMode(o, 255, 129) == 255 &&
+    design::blendChannelMode(o, 0, 129) == 3 &&
+    design::blendChannelMode(d, 200, 100) == 100 &&
+    design::blendChannelMode(d, 100, 200) == 100;
+  println("B.step ${ok2}");
+  0
+}
+
+// The layer stack: opacity quantize, visibility, the shape refusal.
+fn layerLines() -> Result[i32, string] {
+  // A half-opaque layer pixel over the transparent base: la =
+  // alphaOf(0.5) = 128, ea = combineAlpha(255, 128) = 128 — r =
+  // blendChannel(200, 0, 128) = 100, g/b = blendChannel(10, 0, 128) =
+  // 5, a = blendChannel(255, 0, 128) = 128.
+  let mut top = design::layerNew(1, 1);
+  top.opacity = 0.5;
+  top.canvas.pixels[0] = 200;
+  top.canvas.pixels[1] = 10;
+  top.canvas.pixels[2] = 10;
+  top.canvas.pixels[3] = 255;
+  let base = design::layerNew(1, 1);
+  match design::composite([base, top], 1, 1) {
+    Result::Err(e) => {
+      return Result::Err("the opacity composite refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(surface) => {
+      println(
+        "L.op ${surface.pixels[0]} ${surface.pixels[1]} ${surface.pixels[2]} ${surface.pixels[3]}",
+      );
+    },
+  }
+  // A hidden layer paints nothing; an opacity that quantizes to 0
+  // paints nothing; the visible flag is the only difference.
+  top.visible = false;
+  let mut bg = design::layerNew(1, 1);
+  bg.canvas.pixels[0] = 40;
+  bg.canvas.pixels[1] = 40;
+  bg.canvas.pixels[2] = 40;
+  bg.canvas.pixels[3] = 255;
+  let mut faint = design::layerNew(1, 1);
+  faint.opacity = 0.001;
+  faint.canvas.pixels[3] = 255;
+  match design::composite([bg, top, faint], 1, 1) {
+    Result::Err(e) => {
+      return Result::Err("the hidden composite refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(surface) => {
+      println("L.hidden ${surface.pixels[0]} ${surface.pixels[3]}");
+    },
+  }
+  // The stack's shape refusal, named by the layer's index.
+  let odd = design::layerNew(2, 2);
+  match design::composite([bg, odd], 1, 1) {
+    Result::Ok(_) => {
+      return Result::Err("a mismatched stack must refuse");
+    },
+    Result::Err(e) => {
+      println("L.mismatch ${design::errMsg(e)}");
+    },
+  }
+  Result::Ok(0)
+}
+
+// The transform: identity bit for bit, the quarter-turn permutation,
+// the singular refusal, the integer-translate placement.
+fn transformLines() -> Result[i32, string] {
+  let src = image::rgbaNew(2, 2);
+  let vals: Array[i32] = [10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 110, 120, 130, 255];
+  let mut i = 0;
+  while i < 16 {
+    src.pixels[i] = vals[i];
+    i += 1;
+  }
+  let dst = image::rgbaNew(2, 2);
+  match design::drawImage(dst, src, geom::matIdentity()) {
+    Result::Err(_) => {
+      return Result::Err("the identity draw refused");
+    },
+    Result::Ok(n) => {
+      println("T.id ${n} ${image::rgbaPixelsEqual(dst, src)}");
+    },
+  }
+  // The quarter-turn about the center: every destination center lands
+  // on an exact texel (the snap law), so the draw permutes the four
+  // pixels byte for byte.
+  let m = geom::matCompose(
+    geom::matTranslate(1.0, 1.0),
+    geom::matCompose(design::rotateDeg(90.0), geom::matTranslate(-1.0, -1.0)),
+  );
+  let rot = image::rgbaNew(2, 2);
+  match design::drawImage(rot, src, m) {
+    Result::Err(_) => {
+      return Result::Err("the quarter-turn refused");
+    },
+    Result::Ok(n) => {
+      let want: Array[i32] = [
+        70,
+        80,
+        90,
+        255,
+        10,
+        20,
+        30,
+        255,
+        110,
+        120,
+        130,
+        255,
+        40,
+        50,
+        60,
+        255,
+      ];
+      let mut ok = n == 4;
+      let mut j = 0;
+      while j < 16 {
+        if rot.pixels[j] != want[j] {
+          ok = false;
+        }
+        j += 1;
+      }
+      println("T.rot90 ${ok}");
+    },
+  }
+  // The zero matrix is singular: the positioned BadArgs.
+  match design::drawImage(
+    image::rgbaNew(2, 2),
+    src,
+    geom::Mat2d { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 },
+  ) {
+    Result::Ok(_) => {
+      return Result::Err("a singular transform must refuse");
+    },
+    Result::Err(e) => {
+      println("T.singular ${design::errMsg(e)}");
+    },
+  }
+  // The integer translate places the surface exactly; the untouched
+  // border stays transparent.
+  let big = image::rgbaNew(4, 4);
+  match design::drawImage(big, src, geom::matTranslate(2.0, 1.0)) {
+    Result::Err(_) => {
+      return Result::Err("the translate draw refused");
+    },
+    Result::Ok(n) => {
+      let mut ok = n == 4;
+      let mut y = 0;
+      while y < 4 {
+        let mut x = 0;
+        while x < 4 {
+          let at = (y * 4 + x) * 4;
+          let inside = x >= 2 && y >= 1 && x < 4 && y < 3;
+          if inside {
+            let sAt = ((y - 1) * 2 + (x - 2)) * 4;
+            let mut c = 0;
+            while c < 4 {
+              if big.pixels[at + c] != src.pixels[sAt + c] {
+                ok = false;
+              }
+              c += 1;
+            }
+          } else {
+            if big.pixels[at + 3] != 0 {
+              ok = false;
+            }
+          }
+          x += 1;
+        }
+        y += 1;
+      }
+      println("T.place ${ok}");
+    },
+  }
+  Result::Ok(0)
+}
+
+// The gradients: the stops' endpoint exactness, the segment lerps, the
+// alpha ramp, the radial endpoints, the constructor refusals. (Every
+// shader hoists its binding out of the match with an early return —
+// the flat shape the driver's other Result helpers run.)
+fn gradientLines() -> Result[i32, string] {
+  // Endpoint exactness: the axis runs center-to-center, so pixel 0's
+  // parameter is exactly 0 and pixel 1's exactly 1 — the first and
+  // last stops' bytes answer bit for bit.
+  let line1: Array[design::GradStop] = [
+    design::stop(0.0, col(0, 0, 0, 255)),
+    design::stop(1.0, col(255, 255, 255, 255)),
+  ];
+  let surf1 = image::rgbaNew(2, 1);
+  let g1 = match design::gradLinear(0.5, 0.0, 1.5, 0.0, line1) {
+    Result::Err(e) => {
+      return Result::Err("the endpoint gradient refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(v) => v,
+  };
+  let n = design::fillRegion(surf1, 0, 0, 2, 1, g1);
+  println(
+    "G.ends ${n} ${surf1.pixels[0]} ${surf1.pixels[3]} ${surf1.pixels[4]} ${surf1.pixels[7]}",
+  );
+  // The clamp: an axis shorter than the region pushes the outer
+  // centers past 1 — the last stop's bytes answer there too.
+  let surf2 = image::rgbaNew(3, 1);
+  let g2 = match design::gradLinear(0.5, 0.0, 1.5, 0.0, line1) {
+    Result::Err(_) => {
+      return Result::Err("the clamp gradient refused");
+    },
+    Result::Ok(v) => v,
+  };
+  design::fillRegion(surf2, 0, 0, 3, 1, g2);
+  println("G.clamp ${surf2.pixels[8]} ${surf2.pixels[11]}");
+  // The middle stop and the segment lerps: stops at 0, 0.5, 1 over
+  // four pixels — the centers hit t 0, 1/3, 2/3, 1, so the run pins
+  // the middle stop's exact bytes at t = 1/3..? the first center is
+  // the first stop, the last center the last stop, and the two middle
+  // centers ride the black->red and red->white segments.
+  let ramp: Array[design::GradStop] = [
+    design::stop(0.0, col(0, 0, 0, 255)),
+    design::stop(0.5, col(255, 0, 0, 255)),
+    design::stop(1.0, col(255, 255, 255, 255)),
+  ];
+  let surf3 = image::rgbaNew(4, 1);
+  let g3 = match design::gradLinear(0.5, 0.0, 3.5, 0.0, ramp) {
+    Result::Err(_) => {
+      return Result::Err("the ramp refused");
+    },
+    Result::Ok(v) => v,
+  };
+  design::fillRegion(surf3, 0, 0, 4, 1, g3);
+  println("G.ramp ${surf3.pixels[0]} ${surf3.pixels[4]} ${surf3.pixels[8]} ${surf3.pixels[12]}");
+  println("G.rampG ${surf3.pixels[1]} ${surf3.pixels[5]} ${surf3.pixels[9]} ${surf3.pixels[13]}");
+  // The alpha ramp: opaque black fading to transparent white — every
+  // channel including the alpha lerps and rounds; the two centers hit
+  // t = 0 (opaque) and t = 1 (gone), so the count pins the ea > 0 law.
+  let fade: Array[design::GradStop] = [
+    design::stop(0.0, col(0, 0, 0, 255)),
+    design::stop(1.0, col(255, 255, 255, 0)),
+  ];
+  let surf4 = image::rgbaNew(2, 1);
+  let g4 = match design::gradLinear(0.5, 0.0, 1.5, 0.0, fade) {
+    Result::Err(_) => {
+      return Result::Err("the fade refused");
+    },
+    Result::Ok(v) => v,
+  };
+  let nf = design::fillRegion(surf4, 0, 0, 2, 1, g4);
+  println("G.alpha ${nf} ${surf4.pixels[3]} ${surf4.pixels[7]}");
+  // The radial: center on pixel 0's center, radius 1 — the first
+  // stop's bytes at the center, the last stop's exactly one radius out.
+  let ring: Array[design::GradStop] = [
+    design::stop(0.0, col(17, 0, 0, 255)),
+    design::stop(1.0, col(0, 0, 255, 255)),
+  ];
+  let surf5 = image::rgbaNew(2, 1);
+  let g5 = match design::gradRadial(0.5, 0.5, 1.0, ring) {
+    Result::Err(_) => {
+      return Result::Err("the radial refused");
+    },
+    Result::Ok(v) => v,
+  };
+  design::fillRegion(surf5, 0, 0, 2, 1, g5);
+  println("G.radial ${surf5.pixels[0]} ${surf5.pixels[6]}");
+  // The refusals: every constructor voice, positioned by index.
+  match design::gradLinear(0.0, 0.0, 1.0, 0.0, []) {
+    Result::Ok(_) => {
+      return Result::Err("an empty stop list must refuse");
+    },
+    Result::Err(e) => {
+      println("G.err ${design::errMsg(e)}");
+    },
+  }
+  let bad1: Array[design::GradStop] = [
+    design::stop(0.5, col(0, 0, 0, 255)),
+    design::stop(0.4, col(255, 255, 255, 255)),
+  ];
+  match design::gradLinear(0.0, 0.0, 1.0, 0.0, bad1) {
+    Result::Ok(_) => {
+      return Result::Err("a descending stop list must refuse");
+    },
+    Result::Err(e) => {
+      println("G.err ${design::errMsg(e)}");
+    },
+  }
+  let bad2: Array[design::GradStop] = [design::stop(1.5, col(0, 0, 0, 255))];
+  match design::gradRadial(0.0, 0.0, 1.0, bad2) {
+    Result::Ok(_) => {
+      return Result::Err("an out-of-range stop must refuse");
+    },
+    Result::Err(e) => {
+      println("G.err ${design::errMsg(e)}");
+    },
+  }
+  match design::gradLinear(2.0, 0.0, 2.0, 0.0, line1) {
+    Result::Ok(_) => {
+      return Result::Err("a degenerate axis must refuse");
+    },
+    Result::Err(e) => {
+      println("G.err ${design::errMsg(e)}");
+    },
+  }
+  match design::gradRadial(0.0, 0.0, 0.0, line1) {
+    Result::Ok(_) => {
+      return Result::Err("a zero radius must refuse");
+    },
+    Result::Err(e) => {
+      println("G.err ${design::errMsg(e)}");
+    },
+  }
+  Result::Ok(0)
+}
+
+// The shapes and strokes: coverage counts, the cap choice, the
+// geometry refusals.
+fn shapeLines() -> Result[i32, string] {
+  // The seam square (0.5, 0.5)-(2.5, 2.5): nine pixels carry coverage
+  // (the geom coverage probe's own grid), so the paint answers 9.
+  let surf = image::rgbaNew(4, 4);
+  match design::rectPoly(0.5, 0.5, 2.0, 2.0) {
+    Result::Err(e) => {
+      return Result::Err("rectPoly refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(rect) => {
+      match design::fillPolyOnto(surf, rect, geom::FillRule::Nonzero, col(255, 0, 0, 255)) {
+        Result::Err(e) => {
+          return Result::Err("the rect fill refused: ${design::errMsg(e)}");
+        },
+        Result::Ok(n) => {
+          println("S.rect ${n}");
+        },
+      }
+    },
+  }
+  // The full-coverage pixel (1, 1) writes the color bit for bit; the
+  // quarter corner (2, 2) composes at ea 64 — r = blendChannel(255, 0,
+  // 64) = 64 over the transparent base, alpha 64.
+  let c2 = (2 * 4 + 2) * 4;
+  let c1 = (1 * 4 + 1) * 4;
+  println(
+    "S.bytes ${surf.pixels[c2]} ${surf.pixels[c2 + 3]} ${surf.pixels[c1]} ${surf.pixels[c1 + 3]}",
+  );
+  // The ellipse: the kappa ring, flattened at 0.25 — the painted count
+  // and the ring's point count.
+  let surf2 = image::rgbaNew(20, 20);
+  match design::ellipsePoly(10.0, 10.0, 5.0, 5.0, 0.25) {
+    Result::Err(e) => {
+      return Result::Err("ellipsePoly refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(ell) => {
+      match design::fillPolyOnto(surf2, ell, geom::FillRule::Nonzero, col(0, 200, 0, 255)) {
+        Result::Err(e) => {
+          return Result::Err("the ellipse fill refused: ${design::errMsg(e)}");
+        },
+        Result::Ok(n) => {
+          println("S.ellipse ${n} ${ell.xy.len() / 2}");
+        },
+      }
+    },
+  }
+  // The stroke: the same diagonal answers the same count under round
+  // and butt caps' join-free path? No — the caps differ at the ends.
+  let surf3 = image::rgbaNew(10, 10);
+  let line: Array[f64] = [1.0, 1.0, 8.0, 8.0];
+  let mut round = design::penNew(2.0);
+  round.cap = geom::LineCap::Round;
+  match design::strokeOnto(surf3, round, line, false, col(0, 0, 255, 255)) {
+    Result::Err(e) => {
+      return Result::Err("the round stroke refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(n) => {
+      let surf4 = image::rgbaNew(10, 10);
+      let butt = design::penNew(2.0);
+      match design::strokeOnto(surf4, butt, line, false, col(0, 0, 255, 255)) {
+        Result::Err(e) => {
+          return Result::Err("the butt stroke refused: ${design::errMsg(e)}");
+        },
+        Result::Ok(nb) => {
+          println("S.stroke ${n} ${nb}");
+        },
+      }
+    },
+  }
+  // The refusals ride std/geom's own voices.
+  let bad: Array[f64] = [1.0, 1.0, 8.0, 8.0];
+  match design::strokeOnto(
+    image::rgbaNew(4, 4),
+    design::penNew(0.0),
+    bad,
+    false,
+    col(0, 0, 255, 255),
+  ) {
+    Result::Ok(_) => {
+      return Result::Err("a zero width must refuse");
+    },
+    Result::Err(e) => {
+      println("S.err ${design::errMsg(e)}");
+    },
+  }
+  // The odd-length fill run refuses through the coverage machinery's
+  // own voice (a stroke's odd run is not a refusal — the zero-length
+  // law paints the cap dot — but a FILL refuses up front).
+  let odd: Array[f64] = [1.0, 1.0, 8.0];
+  let oddPoly = geom::Poly { xy: odd, ringEnds: [1] };
+  match design::fillPolyOnto(
+    image::rgbaNew(4, 4),
+    oddPoly,
+    geom::FillRule::Nonzero,
+    col(0, 0, 255, 255),
+  ) {
+    Result::Ok(_) => {
+      return Result::Err("an odd point run must refuse");
+    },
+    Result::Err(e) => {
+      println("S.err ${design::errMsg(e)}");
+    },
+  }
+  match design::rectPoly(0.0, 0.0, 0.0, 1.0) {
+    Result::Ok(_) => {
+      return Result::Err("a zero side must refuse");
+    },
+    Result::Err(e) => {
+      println("S.err ${design::errMsg(e)}");
+    },
+  }
+  Result::Ok(0)
+}
+
+// The text: the fixture face's painted counts, the kerned width, the
+// unmapped codepoints, the refusals.
+fn textLines() -> Result[i32, string] {
+  let data = match base64::decode(fontB64()) {
+    Result::Err(_) => {
+      return Result::Err("the fixture font did not decode");
+    },
+    Result::Ok(d) => d,
+  };
+  let face = match font::faceNew(data) {
+    Result::Err(e) => {
+      return Result::Err("the fixture face refused: ${font::errMsg(e)}");
+    },
+    Result::Ok(f) => f,
+  };
+  // ABC at 24 px: the pen walks advance 600/800/600 scaled by 0.024
+  // with the A-B kern -100 scaled — painted counts and widths.
+  let surf = image::rgbaNew(80, 40);
+  let lay = design::textLayout(4.0, 32.0, 24.0);
+  match design::textOnto(surf, face, "ABC", lay, col(255, 0, 0, 255)) {
+    Result::Err(e) => {
+      return Result::Err("the text refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(n) => {
+      println("X.count ${n}");
+    },
+  }
+  match design::textWidth(face, "ABC", 24.0) {
+    Result::Err(e) => {
+      return Result::Err("textWidth refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(w) => {
+      println("X.width ${w}");
+    },
+  }
+  // The kerned pair: A then B — advance 600 + kern(-100) + advance 800
+  // = 1300 font units = 31.2 px at 24.
+  match design::textWidth(face, "AB", 24.0) {
+    Result::Err(_) => {
+      return Result::Err("the pair width refused");
+    },
+    Result::Ok(w) => {
+      println("X.kern ${w}");
+    },
+  }
+  // Unmapped codepoints draw nothing and advance by the face's answer.
+  let surf2 = image::rgbaNew(20, 20);
+  match design::textOnto(
+    surf2,
+    face,
+    "ZZ",
+    design::textLayout(2.0, 15.0, 12.0),
+    col(0, 0, 255, 255),
+  ) {
+    Result::Err(e) => {
+      return Result::Err("unmapped text refused: ${design::errMsg(e)}");
+    },
+    Result::Ok(n) => {
+      match design::textWidth(face, "ZZ", 12.0) {
+        Result::Err(_) => {
+          return Result::Err("unmapped width refused");
+        },
+        Result::Ok(w) => {
+          println("X.unmapped ${n} ${w}");
+        },
+      }
+    },
+  }
+  // The refusals: the size and the tolerance.
+  match design::textOnto(
+    surf2,
+    face,
+    "A",
+    design::textLayout(2.0, 15.0, 0.0),
+    col(0, 0, 255, 255),
+  ) {
+    Result::Ok(_) => {
+      return Result::Err("a zero size must refuse");
+    },
+    Result::Err(e) => {
+      println("X.err ${design::errMsg(e)}");
+    },
+  }
+  match design::textOnto(
+    surf2,
+    face,
+    "A",
+    design::textLayout(2.0, 15.0, 12.0),
+    col(0, 0, 255, 255),
+  ) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      return Result::Err("the default tolerance must be accepted");
+    },
+  }
+  Result::Ok(0)
+}
+
+// The shader paints: fillRegion's clip, the transparent no-op, the
+// masked paint (maskOntoShader) and the error voices.
+fn shaderLines() -> Result[i32, string] {
+  let surf = image::rgbaNew(4, 4);
+  // The region clips: a rect hanging off the surface paints only the
+  // intersection (2x2 here), an empty region paints nothing.
+  let n = design::fillRegion(surf, -2, -2, 4, 4, design::solidShader(col(255, 0, 0, 255)));
+  let none = design::fillRegion(surf, 4, 4, 2, 2, design::solidShader(col(255, 0, 0, 255)));
+  println("F.clip ${n} ${none}");
+  // A fully transparent paint writes nothing; the surface keeps the
+  // bytes it had.
+  let n2 = design::fillRegion(surf, 0, 0, 4, 4, design::solidShader(col(9, 9, 9, 0)));
+  println("F.alpha0 ${n2}");
+  // The masked paint: two coverage bytes, 255 and 128 — the full one
+  // writes the color exactly, the half one composes, the count is the
+  // written pixels.
+  let mask = image::maskClear(2, 1);
+  image::maskSet(mask, 0, 0, 255);
+  image::maskSet(mask, 1, 0, 128);
+  let surf2 = image::rgbaNew(3, 1);
+  let painted = design::maskOntoShader(
+    surf2,
+    mask,
+    1,
+    0,
+    design::solidShader(col(200, 10, 10, 255)),
+  );
+  // pixel (1, 0): ea 255 -> exact bytes; pixel (2, 0): ea 128 ->
+  // r = blendChannel(200, 0, 128) = 100, g = 5, b = 5, a = 128.
+  let ok = painted == 2 && surf2.pixels[0] == 0 && surf2.pixels[4] == 200 &&
+    surf2.pixels[5] == 10 &&
+    surf2.pixels[6] == 10 &&
+    surf2.pixels[7] == 255 &&
+    surf2.pixels[8] == 100 &&
+    surf2.pixels[9] == 5 &&
+    surf2.pixels[10] == 5 &&
+    surf2.pixels[11] == 128;
+  println("F.mask ${ok}");
+  // The error voices, one per variant.
+  println(
+    "E.err ${design::errMsg(design::DesignErr::BadArgs("a"))} ${design::errMsg(design::DesignErr::GeomErr("b"))} ${design::errMsg(design::DesignErr::FontErr("c"))}",
+  );
+  // The empty-size refusal.
+  match design::composite([], 0, 4) {
+    Result::Ok(_) => {
+      return Result::Err("a zero width must refuse");
+    },
+    Result::Err(e) => {
+      println("E.err ${design::errMsg(e)}");
+    },
+  }
+  Result::Ok(0)
+}
+
+fn main() -> i32 {
+  blendLines();
+  match layerLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  match transformLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  match gradientLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  match shapeLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  match textLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  match shaderLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("FAIL ${msg}");
+      return 1;
+    },
+  }
+  0
+}

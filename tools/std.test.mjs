@@ -8877,3 +8877,115 @@ describe("std/pdf", () => {
     }
   });
 });
+// The std/design pin: the unit's whole law driver pinned line for line
+// (the same stdout the claimcheck design probes pin), with the blend
+// triple recomputed on the JS side — the same integer model the image
+// pin's twins run. THE PAINT LAW: color = blendChannel(B(dst, src),
+// dst.c, ea), alpha = blendChannel(255, dst.a, ea); the mode steps are
+// the unit's THE BLENDS table (multiply floors the byte product,
+// screen runs 255's complement, overlay pegs on the backdrop with the
+// midpoint clamp, difference the absolute distance).
+describe("std/design", () => {
+  const jsBlendChannel = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
+  const jsCombineAlpha = (a, b) => Math.floor((a * b + 127) / 255);
+  const jsModeStep = (mode, s, d) => {
+    if (mode === "multiply") return Math.floor((s * d) / 255);
+    if (mode === "screen") return s + d - Math.floor((s * d) / 255);
+    if (mode === "overlay") {
+      if (d <= 128) return Math.min(255, Math.floor((2 * s * d) / 255));
+      const x = 2 * d - 255;
+      return Math.min(255, s + x - Math.floor((x * s) / 255));
+    }
+    if (mode === "difference") return Math.abs(s - d);
+    return s;
+  };
+  const jsPx = (mode, src, dst) => {
+    const ea = jsCombineAlpha(src[3], 255);
+    return [
+      jsBlendChannel(jsModeStep(mode, src[0], dst[0]), dst[0], ea),
+      jsBlendChannel(jsModeStep(mode, src[1], dst[1]), dst[1], ea),
+      jsBlendChannel(jsModeStep(mode, src[2], dst[2]), dst[2], ea),
+      jsBlendChannel(255, dst[3], ea),
+    ].join(",");
+  };
+
+  it("pins the blend law, the layers, the transform, the gradients, the shapes, the strokes and the text", async () => {
+    const out = await driverLines("design_api.rho");
+    // The JS oracle states the blend vectors first; the pinned lines
+    // below must agree with it.
+    const dst = [10, 50, 60, 255];
+    const src = [200, 10, 10, 128];
+    const opaque = [200, 10, 10, 255];
+    const light = [100, 0, 255, 255];
+    const bright = [200, 200, 200, 255];
+    assert.equal(jsPx("normal", src, dst), "105,30,35,255");
+    assert.equal(jsPx("multiply", opaque, dst), "7,1,2,255");
+    assert.equal(jsPx("screen", opaque, dst), "203,59,68,255");
+    assert.equal(jsPx("overlay", opaque, dst), "15,3,4,255");
+    assert.equal(jsPx("difference", opaque, dst), "190,40,50,255");
+    assert.equal(jsPx("overlay", light, bright), "189,145,255,255");
+    // The half-opaque layer over the transparent base (L.op): ea =
+    // combineAlpha(255, alphaOf(0.5) = 128) = 128.
+    const eaHalf = jsCombineAlpha(255, 128);
+    assert.equal(
+      [
+        jsBlendChannel(200, 0, eaHalf),
+        jsBlendChannel(10, 0, eaHalf),
+        jsBlendChannel(10, 0, eaHalf),
+        jsBlendChannel(255, 0, eaHalf),
+      ].join(" "),
+      "100 5 5 128",
+    );
+    assert.deepEqual(out.split("\n"), [
+      "B.normal 105,30,35,255",
+      "B.multiply 7,1,2,255",
+      "B.screen 203,59,68,255",
+      "B.overlay-dark 15,3,4,255",
+      "B.difference 190,40,50,255",
+      "B.overlay-light 189,145,255,255",
+      "B.identity true",
+      "B.step true",
+      "L.op 100 5 5 128",
+      "L.hidden 40 255",
+      "L.mismatch layer 1 is 2x2, the stack composites 1x1",
+      "T.id 4 true",
+      "T.rot90 true",
+      "T.singular drawImage needs an invertible transform",
+      "T.place true",
+      "G.ends 2 0 255 255 255",
+      "G.clamp 255 255",
+      "G.ramp 0 170 255 255",
+      "G.rampG 0 0 85 255",
+      "G.alpha 1 255 0",
+      "G.radial 17 255",
+      "G.err a gradient needs at least one stop",
+      "G.err stop 1's t descends below stop 0's",
+      "G.err stop 0's t sits outside 0..1",
+      "G.err the gradient axis is degenerate (p0 == p1)",
+      "G.err the gradient radius must be positive",
+      "S.rect 9",
+      "S.bytes 64 64 255 255",
+      "S.ellipse 88 17",
+      "S.stroke 39 37",
+      "S.err width must be positive and finite",
+      "S.err odd-length point run",
+      "S.err the rectangle's sides must be positive",
+      "X.count 204",
+      "X.width 45.6",
+      "X.kern 31.2",
+      "X.unmapped 0 0",
+      "X.err the text size must be positive and finite",
+      "F.clip 4 0",
+      "F.alpha0 0",
+      "F.mask true",
+      "E.err a b c",
+      "E.err composite needs a non-empty canvas size",
+      "",
+    ]);
+  });
+
+  it("is formatter-clean and leaks nothing (runDriver's own laws)", async () => {
+    const out = await driverLines("design_api.rho");
+    assert.ok(out.includes("E.err"), "the driver ran to its last case");
+  });
+});

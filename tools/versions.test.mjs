@@ -186,6 +186,11 @@ describe("release metadata", () => {
  * color::alphaOf/combineAlpha/blendChannel) are gone — one home per
  * function (arrays/sort/image own the laws), a break riding the minor
  * pre-publication, the same clause ini/props/time rode.
+ * design 1.0.0 is the image-design toolkit lane's landing: the whole
+ * unit is new surface (the blend modes and the layer stack, the affine
+ * drawImage, the multi-stop gradients, the coverage strokes and fills,
+ * the outline-set text), built on std/image's alpha laws and
+ * std/geom's Mat2d/coverage machinery with neither touched.
  */
 const STD_UNIT_VERSIONS = {
   arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; still their only home (the stdalias lane deleted the sort:: spellings, docs-only here)"],
@@ -200,6 +205,7 @@ const STD_UNIT_VERSIONS = {
   checked: ["1.2.0", "minor: 22 functions went pub (1201868f)"],
   clock: ["1.0.0", "docs-only since 628eba0e"],
   color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 (the stdalias lane) — the alpha laws' one home is std/image, which overPx now calls directly"],
+  design: ["1.0.0", "landed today (the image-design toolkit lane): the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],
   csv: ["1.0.0", "docs/layout/showcase only"],
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
