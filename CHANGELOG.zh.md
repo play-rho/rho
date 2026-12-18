@@ -9,6 +9,32 @@
 ### 新增
 
 
+- **每个 std 单元都会说文档系统了** —— 其余 37 个单元全部迁到文档注释
+  面（/// 模块文档 run、# 小节、围栏示例）：40 个单元共 89 个文档块，每一
+  块都经 tools/doc-examples 真实编译、运行、泄漏检查，输出从真实运行钉死
+  ——harness 修正了几处凭空预测（random 的流值、wav 的左对齐 i32 归一化、
+  geom 的 6 点展平、svg 的 3 像素单位方块填充）；font 的示例内嵌套件的
+  mkfont 夹具，faceNew/metrics/advance/kern 真跑。对每个单元都是纯注释
+  改动（以去注释源码逐文件 diff 验证）；每个 /std/<unit> 页现在渲染模块
+  引言、小节与带复制按钮的高亮围栏；搜索索引收下每个单元的散文。发现并
+  立案一处文档-行为漂移：std/parse 的 ParseErr.pos 法则与整数溢出报位置
+  0（由专门 lane 修）。
+- **桌面 demo：rho 在 Electron 里跑** —— demos/electron 是真正的桌面
+  应用：一窗、纯等宽编辑器带对着真实 std 单元的去抖逐键类型检查、Run/Stop
+  带网站的 5 秒 worker 限制、流式 stdout/stderr 面板、PPM 输出渲染成图。
+  编译器骑 esbuild 预打包，经特权 rho-demo:// scheme 服务（让模块 Worker
+  能导入 bundle 的同源技巧）；烟雾证明经 Run 按钮自己的路径编译并运行四
+  个钉死示例、断言每条钉与泄漏计数、截图并以 0 退出。demos/README.md
+  编成 demo 故事索引。
+- **npm，双向，跑通才算数** —— demos/npm-interop：一个 rho 库（RFC 4648
+  base32 + Crockford，std 真缺的那块）经 `rho build --lib` 构建、打包成
+  带生成胶水与类型声明的 npm 模块，由纯 Node 项目经 `file:` 安装消费，
+  每行输出断言（RFC 自带测试向量通过；拒绝以带位置的 RhoError 作答）；一
+  个 rho 程序经 extern 调真 npm 包（pluralize、leven）——npm 包名即导入
+  模块、单元限定名即导入字段，rho 逻辑从宿主算出的距离里挑纠错结果，缺
+  函数的拒绝在加载时失败并点名那一对。无需任何编译器或 CLI 改动：已落地
+  的打包机制扛住了两个方向。
+
 - **经索引位置的成员写：`items[0].n = 5` 可编译** —— 对可变、可寻址基础
   （`let mut` 绑定、mut 结构体的字段、嵌套索引）的索引表达式下降为成员步，
   对可放主体的元素（普通结构体或另一 Array；元组走它自己的不可变法则作答，

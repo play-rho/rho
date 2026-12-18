@@ -7,6 +7,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **every std unit speaks the doc system** — all 37 remaining units
+  migrate to the doc-comment surface (/// module doc runs, # sections,
+  fenced examples): 89 doc blocks across the 40 units, every one compiled,
+  executed and leak-checked by tools/doc-examples with its output pinned
+  from a real run — the harness corrected several invented predictions
+  (random's stream values, wav's left-aligned i32 normalization, geom's
+  6-point flatten, svg's 3-pixel unit-square fill), and font's example
+  embeds the suite's mkfont fixture so faceNew/metrics/advance/kern run
+  for real. Comment-only change to every unit (verified by diffing
+  comment-stripped sources); every /std/<unit> page now renders the
+  module intro, sections and highlighted fences with copy buttons; the
+  search index carries every unit's prose. One docs-vs-behavior drift
+  found and filed: std/parse's ParseErr.pos law vs integer overflow
+  reporting position 0 (a lane owns the fix).
+- **the desktop demo: rho runs in Electron** — demos/electron is a real
+  desktop app: one window, a plain monospace editor with debounced
+  typecheck-on-keystroke against the real std units, Run/Stop with the
+  site's 5 s worker limit, streaming stdout/stderr panes, and PPM output
+  rendered as a picture. The compiler rides an esbuild prebundle served
+  over the privileged rho-demo:// scheme (the same-origin trick that lets
+  a module Worker import the bundle); the smoke proof compiles and runs
+  four pinned examples through the Run button's own path, asserts every
+  pin and leak count, captures a screenshot and exits 0. demos/README.md
+  indexes the demos story.
+- **npm, both directions, proven by running** — demos/npm-interop: a
+  rho library (RFC 4648 base32 + Crockford, a gap std really has) built
+  with `rho build --lib`, packaged as an npm module with the generated
+  glue and typed declarations, consumed by a plain Node project through a
+  `file:` install with every output line asserted (the RFC's own test
+  vectors pass; the refusals answer positioned RhoErrors); and a rho
+  program calling real npm packages (pluralize, leven) through its
+  externs — the npm name is the import module, the unit-qualified name
+  the import field, rho logic picks the spell-check correction from
+  host-computed distances, and the missing-function refusal fails the
+  load naming the pair. No compiler or CLI change was needed: the landed
+  packaging carried both directions.
+
 - **field writes through indexed places: `items[0].n = 5` compiles** — an
   index expression over a mutable, place-addressable base (a `let mut`
   Array-of-struct binding, a field chain over one, a nested index) yields a

@@ -2817,7 +2817,7 @@ describe("website in a real browser", () => {
       // region checks below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /经索引位置的成员写：items\[0\].n = 5 可编译/,        "the Unreleased lead entry renders in Chinese",
+        /每个 std 单元都会说文档系统了/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
@@ -2851,7 +2851,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /field writes through indexed places/,
+        /every std unit speaks the doc system/,
         "the English body is restored (the lead entry as of the stdcolor landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
