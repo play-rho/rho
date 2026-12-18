@@ -7,6 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std/pdf — rho writes PDFs** — the document builder (pages, vector ops
+  with 3-decimal spelling and pointed refusals), `drawText` (base-14
+  Helvetica quick text with the Latin-1/WinAnsi mapping law) and
+  `drawTextGlyphs` (honest text through `font::glyphPath` with advance+kern
+  pen movement), `writePdf`'s deterministic byte-exact xref layout. The
+  oracle proves it for real: qpdf `--check` clean, pdftotext extracts the
+  quick-text strings and not the glyph-outline ones, and every pinned
+  emission is compared byte-exact against an independent twin writer.
+- **the website's rewrite plan, and the first proof of it** —
+  docs/site-plan.md lays out the go.dev-inspired information architecture
+  (Docs / Lib / Playground / Changelog / Repo), the old→new URL map with
+  static redirect pages, the CodeMirror 6 verdict (already the shipped
+  editor; the remaining deltas are specced: lint gutter, status line,
+  command palette, share UX), and the in-place migration order behind a
+  shared design system. The proof rides the same landing: design tokens
+  (light+dark), a new chrome (topbar, grouped nav, drawer, footer), and the
+  landing page rewritten in the new system with every pinned structure and
+  the zh surface intact. Three latent master reds fixed with it: the build
+  splice that collapsed `$$` to `$` in shown code (replacement-string
+  semantics; replacer functions now), and two stale api-page pins re-taken
+  from measurements.
+- **one home per std function** — the compat-alias layer is deleted before
+  npm publication can freeze it: `sort::concat/slice/copyOf` → `arrays::*`,
+  `iter::reverse` → `sort::reverse`, and the survey's own find
+  `color::alphaOf/combineAlpha/blendChannel` → `image::*` (an imgkit test
+  asserting two spellings agree was the smell). `regex::split/replaceAll`
+  were judged not aliases — they take a pattern, exactly the ops regex
+  keeps — and the seams are documented in the unit headers. Version bumps
+  per the break-rides-minor law: sort 1.4.0, iter 1.1.0, color 1.1.0.
 - **explicit type arguments at call sites: `id[i32](5)`, `Map.new[K, V]()`,
   `Result::Err[T, E](e)`** — the gapsurvey's missing ergonomic valve lands: a
   named callee (a bare `f`, a module path `mod::f`, an enum's variant
@@ -49,6 +78,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   claimcheck probes, and `examples/82-typed-args.rho`. Spec §3's generics
   section and the constructor-sugar bullet state the law (EN + zh twins).
 
+- **std's own code dogfoods its own sugar** — the dogfood audit's remaining
+  findings land: 13 bare-`None`/temp-tail ceremony sites flattened across
+  pqueue/deque/random/math (each output-identical against an unedited twin),
+  and seven new runnable std demo drivers (base64, checked, deque, inflate,
+  parse, time, wav) so the units a visitor hears about are units the tree
+  actually runs — the demo suite pins every one.
+- **ParseErr.pos names the crossing digit** — an integer out of range now
+  reports the first digit whose consumption left no representable value
+  ("2147483648" stops at index 9, "-2147483649" at 10), verified by a
+  3788-input differential sweep against an independent BigInt reference
+  with zero mismatches; the doc example pins healed with it.
 - **std/text learns to break lines** — `text::breakPoints` answers the raw
   break-before positions under a curated UAX #14 subset (one opportunity per
   space run at its end, every pair inside a Han/Hiragana/Katakana stretch,

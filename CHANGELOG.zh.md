@@ -8,6 +8,28 @@
 
 ### 新增
 
+- **std/pdf —— rho 会写 PDF 了** —— 文档构造器（页、矢量操作、三位小数
+  拼写、在参数序号处拒绝），`drawText`（base-14 Helvetica 快路径文本，
+  Latin-1/WinAnsi 映射法则）与 `drawTextGlyphs`（走 `font::glyphPath` 的
+  诚实文本，advance+kern 笔距推进），`writePdf` 的确定性字节精确 xref
+  布局。验证是真的：qpdf `--check` 干净，pdftotext 提取快路径文本而提不
+  出字形轮廓文本，每个钉住的输出都与独立的孪生写入器逐字节对过。
+- **网站重写的规划，连同第一份实证** —— docs/site-plan.md 给出
+  go.dev 式的信息架构（Docs / Lib / Playground / Changelog / Repo）、
+  旧到新的 URL 映射与静态重定向页、CodeMirror 6 的判定（已是站内编辑
+  器；剩余差距已列出规格：lint 槽、状态栏、命令面板、分享交互），以及
+  共享设计系统下的原位迁移顺序。实证同次落地：设计令牌（明暗双主题）、
+  新外壳（顶栏、分组导航、抽屉、页脚），落地页按新系统重写，所有钉住
+  的结构与中文面原样保留。随行修好三个 master 潜伏红：把展示代码里的
+  `$$` 塌成 `$` 的构建拼接（替换字符串语义；现已全部改用 replacer
+  函数），以及两个从测量重新钉回的 api 页预算。
+- **每个 std 函数只留一个家** —— 兼容别名层在 npm 发布冻结它之前删除：
+  `sort::concat/slice/copyOf` → `arrays::*`，`iter::reverse` →
+  `sort::reverse`，还有调研自己抓出来的 `color::alphaOf/combineAlpha/
+  blendChannel` → `image::*`（imgkit 里一个断言两种拼法相等的测试就是
+  坏味道）。`regex::split/replaceAll` 判定不是别名——它们吃的是模式，
+  正是 regex 该留的操作——接缝写在单元头部。版本按破坏随小版本法则：
+  sort 1.4.0、iter 1.1.0、color 1.1.0。
 - **调用点显式类型实参：`id[i32](5)`、`Map.new[K, V]()`、
   `Result::Err[T, E](e)`** —— gapsurvey 里点名缺的那颗人机工学阀门落地
   了：具名被调者（裸 `f`、模块路径 `mod::f`、枚举变体构造器、内建构造
@@ -19,6 +41,15 @@
   方括号会指出正确拼法）。变体构造器与 `Map.new[K,V]()` / `Array.new[T]()`
   / `Set.new[T]()` 糖都覆盖；示例重编号到 82（79 已被 struct-punning
   占用）。编译器 3367/0、fuzz 4000 OK、claimcheck 514/0 + 2 个新探针。
+- **std 自己的代码也在吃自己的糖** —— dogfood 审计剩下的结论落地：
+  pqueue/deque/random/math 里 13 处裸 `None`/临时尾变量仪式展平（每处
+  都与未编辑的孪生跑出逐字节相同的输出），外加七个新的可运行 std demo
+  驱动（base64、checked、deque、inflate、parse、time、wav），访客听说
+  的单元就是这棵树真的会跑的单元——demo 套件把每一个都钉住。
+- **ParseErr.pos 会说出越界的那个数字** —— 整数越界现在报告第一个让
+  值变得不可表示的数字（"2147483648" 停在 9，"-2147483649" 停在 10），
+  用 3788 个输入对独立 BigInt 参照实现做差分扫描，零失配；文档示例的
+  钉子一并修好。
 - **std/text 学会断行了** —— `text::breakPoints` 在一个精选的 UAX #14
   子集下给出原始的"可在此位置前断行"坐标（每个空格 run 只在末尾给一个
   机会，Han/平假名/片假名段落内每一对相邻字符都可断，CJK 与拉丁文在语
