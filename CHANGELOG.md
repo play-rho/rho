@@ -31,6 +31,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   From/? chains, light closures, indexed field writes, field punning),
   each mirror-checked, with the emission-rate yardstick tracking all of
   them by name.
+- **doc comments become powerful** — a backtick span in any doc comment
+  that names a real item cross-links to its page anchor (three reference
+  shapes: `std/<unit>`, `unit::item`, bare same-unit names; 426 references
+  resolve across the units, and the new link-integrity test fails the
+  build for any span that does not resolve — fabricated refs are its
+  teeth), `# Params` / `# Returns` / `# Errors` / `# Panics` sections
+  render as definition lists on item entries while staying readable
+  bullets in `rho doc` and the LSP hovers, and the search index gains
+  per-item entries led by name and signature, so searching "fixed" lands
+  on `std/fmt/#fn-fixed`. Four units migrate to the full convention
+  (omap, bitset, csv, ini — eleven new item examples; every doc block
+  still compiles, runs and pins its output).
 - **npm packaging lands: `@play-rho/std` and npm dependencies in
   rho.toml** — the packaging decision is written down (the compiler is
   the toolchain, std is the library; no conflating "core"), `packages/std`
