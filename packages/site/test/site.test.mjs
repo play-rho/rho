@@ -1869,7 +1869,10 @@ describe("built website", () => {
     // control feeds), as do 52-function-overloads and 53-simd with the
     // rewrite pass's prose settles (26.3 measured on lane-examples with
     // all of it).
-    assert.ok(gzipKb("playground-examples") < 54, "playground-examples grew past its budget");
+    // 54 -> 60: the lead's honest re-pin (d7d32413) after the 78-errgo
+    // showcase joined the embedded sources; the lane base predates it and
+    // measures 54.36.
+    assert.ok(gzipKb("playground-examples") < 60, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,

@@ -1,0 +1,359 @@
+/*
+ * The desktop demo's look: one dark theme, hand-rolled, no framework. The
+ * editor and the panes share one monospace stack; the picture canvas renders
+ * nearest-neighbor so a small PPM stays a crisp raster.
+ */
+
+:root {
+  --bg: #0f141a;
+  --panel: #151c24;
+  --panel-2: #10161d;
+  --border: #2a3441;
+  --text: #d9e2ec;
+  --muted: #8798ab;
+  --accent: #4ea1ff;
+  --accent-dim: #1d3a5c;
+  --ok: #46c07d;
+  --error: #e5646a;
+  --warning: #d9a04a;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* ---- header ---- */
+
+#top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+#wordmark {
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+}
+
+#tagline {
+  color: var(--muted);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#demo-select {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 240px;
+}
+
+#demo-select:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+/* ---- main split ---- */
+
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr);
+  min-height: 0;
+}
+
+#editor-side {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
+}
+
+#editor-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  min-height: 34px;
+}
+
+#demo-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#demo-blurb {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#editor {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  padding: 10px 12px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+
+#editor::selection {
+  background: var(--accent-dim);
+}
+
+/* ---- output side ---- */
+
+#output-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+button {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  padding: 4px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #08131f;
+  font-weight: 700;
+}
+
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#limit-note {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+#status {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#status[data-state="idle"] {
+  color: var(--muted);
+}
+
+#status[data-state="busy"] {
+  color: var(--accent);
+}
+
+#status[data-state="ok"] {
+  color: var(--ok);
+}
+
+#status[data-state="error"] {
+  color: var(--error);
+}
+
+/* ---- diagnostics ---- */
+
+#diagnostics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 132px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+#diagnostics:empty {
+  display: none;
+}
+
+#diagnostics li {
+  display: flex;
+  gap: 10px;
+  padding: 3px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+#diagnostics li .at {
+  color: var(--muted);
+  min-width: 44px;
+}
+
+#diagnostics li .code {
+  color: var(--warning);
+  min-width: 48px;
+}
+
+#diagnostics li .message {
+  white-space: pre-wrap;
+}
+
+#diagnostics li.error .message {
+  color: var(--error);
+}
+
+#diagnostics li.warning .message {
+  color: var(--warning);
+}
+
+/* ---- panes ---- */
+
+#panes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pane {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+.pane-head {
+  padding: 4px 12px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--panel-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+}
+
+.pane-body {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+#stderr-box {
+  flex: 0 1 auto;
+}
+
+#stderr-box .pane-body {
+  max-height: 180px;
+  color: var(--error);
+}
+
+#stderr-box .pane-body:empty {
+  color: var(--muted);
+}
+
+#stderr-box .pane-body:empty::after {
+  content: "(empty)";
+}
+
+#picture-pane {
+  padding-bottom: 8px;
+}
+
+#picture-canvas {
+  margin: 10px auto 4px;
+  display: block;
+  image-rendering: pixelated;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  max-width: min(360px, calc(100% - 24px));
+  max-height: 220px;
+  background: #000;
+}
+
+#picture-caption {
+  text-align: center;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* ---- footer ---- */
+
+#status-detail {
+  padding: 5px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

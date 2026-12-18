@@ -1,0 +1,11 @@
+# The desktop demo is a standalone package on purpose: it is NOT a member of
+# the repository's pnpm workspace (which lists only `packages/*`), so Electron
+# — a heavyweight devDependency nothing in the toolchain needs — never lands in
+# the workspace's dependency graph or its build. This file stops pnpm from
+# walking up to the repo root when you run `pnpm install` inside this
+# directory, making the package self-contained.
+packages:
+  - "."
+onlyBuiltDependencies:
+  - electron
+  - esbuild
