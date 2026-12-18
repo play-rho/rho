@@ -220,7 +220,7 @@ const STD_UNIT_VERSIONS = {
   sort: ["1.3.0", "minor: concat/slice/copyOf moved to std/arrays, the three sort:: spellings remain as delegating aliases (no signature changed)"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
-  text: ["1.5.0", "break->minor: the ASCII predicates take char (was i32); isAsciiAlpha added"],
+  text: ["1.6.0", "minor: breakPoints/lineBreaks/isCjkChar added (the line-breaking lane, the curated UAX #14 subset)"],
   time: ["1.1.0", "break->minor: wholeSeconds removed (1201868f)"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
   wav: ["1.0.0", "output-identical dogfood + docs only"],

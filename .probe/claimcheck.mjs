@@ -4842,6 +4842,29 @@ fn main() -> i32 {
 }
 `, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
 
+  // std/text 1.6's line breaker end to end: a mixed-script paragraph —
+  // Latin words, a CJK stretch, the spaces between — through the real
+  // pipeline with a LAMBDA measurer (the light `fn(s) =>` form filling
+  // the `(string) -> i32` parameter; the unit itself carries no font
+  // dependency, the caller's measure is the law). Width 10 breaks the
+  // CJK stretch mid-run while "rho" and "wasm" stay whole; width 3 is
+  // the termination law answered live — smaller than one CJK character,
+  // every chunk its own line (the honest greedy overflow), no loop.
+  // Each line answers trailing-space-free, and the leak counter reads
+  // zero after main().
+  ["std-law/text-linebreak-mixed-script", "STDDEP " + `import "std/text";
+
+fn main() -> i32 {
+  let paragraph = "rho はコンパイラで wasm を出力する";
+  // One column per character, the caller's measurer spelled inline.
+  println(text::join(text::lineBreaks(paragraph, 10, fn(s) => s.charsCount()), "|"));
+  // The termination law: a width smaller than one CJK character answers
+  // the characters, never an infinite loop, chunks may exceed maxWidth.
+  println(text::join(text::lineBreaks(paragraph, 3, fn(s) => s.charsCount()), "|"));
+  0
+}
+`, "rho はコンパイラ|で wasm を出力|する\nrho|はコン|パイラ|で|wasm|を出力|する\n", 0],
+
   // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics landing, end
   // to end through the real multi-file pipeline (PROJECT probes run the
   // drivers under std/tests/ with the on-disk std root). The drivers pin

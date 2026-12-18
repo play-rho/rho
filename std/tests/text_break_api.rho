@@ -1,0 +1,166 @@
+// std/text line-breaking test driver: the curated UAX #14 subset —
+// breakPoints per script and per no-break guard, lineBreaks' greedy
+// first-fit with caller-supplied measurers, the termination/overflow
+// laws, empty and whitespace-only inputs, trailing-space trimming, and
+// determinism. One line per case; tools/std.test.mjs recomputes every
+// answer in JS from the documented rule set.
+import "../text.rho";
+
+fn showArr(a: Array[string]) -> string {
+  let mut out = "[";
+  let mut i = 0;
+  while i < a.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += a[i];
+    i += 1;
+  }
+  out + "]"
+}
+
+// The opportunity positions as one comma-joined line; empty for none.
+fn showPts(a: Array[i32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < a.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${a[i]}";
+    i += 1;
+  }
+  out
+}
+
+// "1"/"0" spelling of a bool, so the predicate table prints one compact
+// digit per case; tools/std.test.mjs pins the digits.
+fn flag01(v: bool) -> string {
+  if v {
+    "1"
+  } else {
+    "0"
+  }
+}
+
+// The character-grid measurer: one column per character.
+fn widthChars(s: string) -> i32 {
+  s.charsCount()
+}
+
+// Spaces cost double: the measurer is the caller's, and a different
+// answer for the same text and width proves lineBreaks honors it.
+fn widthSpacesHeavy(s: string) -> i32 {
+  let cs = s.chars();
+  let mut n = 0;
+  let mut i = 0;
+  while i < cs.len() {
+    let v = cs[i] as i32;
+    if v == 0x20 {
+      n += 2;
+    } else {
+      n += 1;
+    }
+    i += 1;
+  }
+  n
+}
+
+// A measurer built by a closure factory: the captured scale rides in by
+// value, the documented capture law, and both callers observe it.
+fn makeScale(scale: i32) -> (string) -> i32 {
+  fn(s: string) -> i32 {
+    scale * s.charsCount()
+  }
+}
+
+// The lines of the first fit, |-joined: the compact pinning shape.
+fn joined(text: string, maxWidth: i32, measure: (string) -> i32) -> string {
+  text::join(text::lineBreaks(text, maxWidth, measure), "|")
+}
+
+fn main() -> i32 {
+  // breakPoints per script: Latin breaks at space-run ends only, CJK
+  // runs break between characters, mixed text breaks at the script
+  // boundary both ways (1-6); the no-break guards (7-9); never a point
+  // inside a Latin word, an empty answer for empty and 1-char inputs
+  // (10-13); the close-then-resume law (14); CJK punctuation alone
+  // creates no opportunities (15); the whole Katakana block is script
+  // (16); apostrophes are ordinary (17); one long mixed run (18).
+  println("1=${showPts(text::breakPoints("aa bb cc"))}");
+  println("2=${showPts(text::breakPoints("aa   bb"))}");
+  println("3=${showPts(text::breakPoints("漢字テスト"))}");
+  println("4=${showPts(text::breakPoints("ひらがなカタカナ"))}");
+  println("5=${showPts(text::breakPoints("hello漢字world"))}");
+  println("6=${showPts(text::breakPoints("漢字 test"))}");
+  println("7=${showPts(text::breakPoints("漢字、 テスト"))}");
+  println("8=${showPts(text::breakPoints("（漢字）です"))}");
+  println("9=${showPts(text::breakPoints("x (y) z"))}");
+  println("10=${showPts(text::breakPoints("hello"))}");
+  println("11=${showPts(text::breakPoints("ab😀漢"))}");
+  println("12=${showPts(text::breakPoints(""))}");
+  println("13=${showPts(text::breakPoints("x"))}");
+  println("14=${showPts(text::breakPoints("漢。次"))}");
+  println("15=${showPts(text::breakPoints("x，y"))}");
+  println("16=${showPts(text::breakPoints("テー"))}");
+  println("17=${showPts(text::breakPoints("don't stop"))}");
+  println("18=${showPts(text::breakPoints("漢字テストは、言葉です。"))}");
+
+  // lineBreaks: the greedy first-fit (19-22); mid-CJK breaks forced by
+  // the width while no Latin word ever splits (23, 26); the termination
+  // law — maxWidth smaller than one CJK char answers the characters,
+  // zero and negative widths included, never a loop (24, 25); trailing
+  // spaces ride their chunk and never survive a flush (27); the empty
+  // text answers one empty line, whitespace-only collapses to it (28,
+  // 29); leading spaces are content (30); a space run alone overflowing
+  // leaves an empty line (31).
+  println("19=${joined("The quick brown fox jumps", 10, widthChars)}");
+  println("20=${joined("aa bb cc", 5, widthChars)}");
+  println("21=${joined("aa bb cc", 2, widthChars)}");
+  println("22=${joined("aa   bb", 4, widthChars)}");
+  println("23=${joined("漢字テスト", 2, widthChars)}");
+  println("24=${joined("漢字テスト", 0, widthChars)}");
+  println("25=${joined("漢字テスト", -3, widthChars)}");
+  println("26=${joined("hello", 2, widthChars)}");
+  println("27=${joined("aa bb ", 3, widthChars)}");
+  println("28=${showArr(text::lineBreaks("", 10, widthChars))}");
+  println("29=${showArr(text::lineBreaks("   ", 2, widthChars))}");
+  println("30=${joined("  x y", 3, widthChars)}");
+  println("31=${joined("  ab", 1, widthChars)}");
+
+  // The measurer is the caller's: spaces-cost-double answers a
+  // different layout from the character grid at the same width (32),
+  // and a factory-built capturing closure carries its scale in by
+  // value (33).
+  println(
+    "32=chars=${joined("aa bb", 5, widthChars)} heavy=${joined("aa bb", 5, widthSpacesHeavy)}",
+  );
+  println("33=s2=${joined("aa bb", 9, makeScale(2))} s1=${joined("aa bb", 9, makeScale(1))}");
+
+  // Determinism: the same inputs answer the same lines and the same
+  // points, run twice (34 pins the verdict, 35-36 the values).
+  let once = joined("漢字 テスト です", 5, widthChars);
+  let again = joined("漢字 テスト です", 5, widthChars);
+  let bpOnce = showPts(text::breakPoints("漢字 テスト です"));
+  let bpAgain = showPts(text::breakPoints("漢字 テスト です"));
+  let same = if once == again && bpOnce == bpAgain {
+    1
+  } else {
+    0
+  };
+  println("34=${same}");
+  println("35=${once}");
+  println("36=${bpOnce}");
+
+  // isCjkChar: the three blocks whole (Han, Hiragana, Katakana, the
+  // prolonged mark ー included), CJK punctuation and everything else on
+  // the ordinary side — 、 。 fullwidth Ａ, ASCII, é, Hangul, the emoji.
+  println("37=${flag01(text::isCjkChar('漢'))}${flag01(text::isCjkChar('ひ'))}${flag01(text::isCjkChar('テ'))}${flag01(text::isCjkChar('ー'))}${flag01(text::isCjkChar('、'))}${flag01(text::isCjkChar('。'))}${flag01(text::isCjkChar('Ａ'))}${flag01(text::isCjkChar('A'))}${flag01(text::isCjkChar('é'))}${flag01(text::isCjkChar('한'))}${flag01(text::isCjkChar('😀'))}");
+
+  // The whole pipeline on one mixed paragraph: the raw points, then the
+  // lines at a width that forces mid-CJK breaks and keeps "rho" and
+  // "wasm" whole (the driver's shape is the claimcheck probe's too).
+  println("38=${joined("rho はコンパイラで wasm を出力する", 10, widthChars)}");
+  println("39=${showPts(text::breakPoints("rho はコンパイラで wasm を出力する"))}");
+  0
+}

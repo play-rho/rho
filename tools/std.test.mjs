@@ -560,6 +560,157 @@ describe("std/text", () => {
   });
 });
 
+// --------------------------------------------------- text: line breaking --
+
+// std/text 1.6's line breaker: the curated UAX #14 subset recomputed here
+// from the module header's LINE BREAKING RULE, so the driver's pins cannot
+// drift from the documented law. The mirror spells the whole rule set: the
+// three CJK blocks, the OPEN/CLOSE guard inventories, the two base rules
+// (space-run end, CJK adjacency), and the greedy first-fit over the chunks
+// the raw list cuts (raw-candidate measures, trailing-space trims).
+
+describe("std/text line breaking", () => {
+  const cjkV = (v) => (v >= 0x4e00 && v <= 0x9fff) || (v >= 0x3041 && v <= 0x309f) || (v >= 0x30a1 && v <= 0x30ff);
+  const noBreakAfter = new Set([
+    0x28, 0x5b, 0x7b, 0xff08, 0xff3b, 0xff5b, 0xff5f,
+    0x3008, 0x300a, 0x300c, 0x300e, 0x3010, 0x3014,
+  ]);
+  const noBreakBefore = new Set([
+    0x29, 0x5d, 0x7d, 0x2c, 0x2e, 0x3a, 0x3b, 0x21, 0x3f,
+    0xff09, 0xff3d, 0xff5d, 0xff0c, 0xff0e, 0xff1a, 0xff1b, 0xff01, 0xff1f, 0xff60,
+    0x3001, 0x3002, 0x3009, 0x300b, 0x300d, 0x300f, 0x3011, 0x3015,
+  ]);
+  const breakable = (l, r) => {
+    if (noBreakAfter.has(l) || noBreakBefore.has(r)) return false;
+    if (l === 0x20 && r !== 0x20) return true;
+    return l !== 0x20 && r !== 0x20 && (cjkV(l) || cjkV(r));
+  };
+  const codePoints = (text) => [...text];
+  const breakPointsJs = (text) => {
+    const cs = codePoints(text);
+    const pts = [];
+    for (let i = 1; i < cs.length; i++) {
+      if (breakable(cs[i - 1].codePointAt(0), cs[i].codePointAt(0))) pts.push(i);
+    }
+    return pts;
+  };
+  const trimEndJs = (s) => s.replace(/[ \t\n\x0b\f\r]+$/, "");
+  const lineBreaksJs = (text, maxWidth, measure) => {
+    const cs = codePoints(text);
+    const pts = breakPointsJs(text);
+    const lines = [];
+    let start = 0;
+    let cur = "";
+    for (const p of pts) {
+      const cand = cur + cs.slice(start, p).join("");
+      if (measure(cand) <= maxWidth) {
+        cur = cand;
+      } else {
+        if (cur !== "") lines.push(trimEndJs(cur));
+        cur = cs.slice(start, p).join("");
+      }
+      start = p;
+    }
+    const tail = cs.slice(start).join("");
+    const cand = cur + tail;
+    if (measure(cand) <= maxWidth) {
+      cur = cand;
+    } else {
+      if (cur !== "") lines.push(trimEndJs(cur));
+      cur = tail;
+    }
+    lines.push(trimEndJs(cur));
+    return lines;
+  };
+  const widthChars = (s) => codePoints(s).length;
+  const widthSpacesHeavy = (s) => codePoints(s).reduce((n, c) => (c === " " ? n + 2 : n + 1), 0);
+  const makeScale = (scale) => (s) => scale * codePoints(s).length;
+  const joined = (t, w, m) => lineBreaksJs(t, w, m).join("|");
+  const ptsStr = (t) => breakPointsJs(t).join(",");
+  const cjkFlag = (s) => (cjkV(codePoints(s)[0].codePointAt(0)) ? "1" : "0");
+
+  it("pins breakPoints per script and lineBreaks' greedy first-fit against the JS rule mirror", async () => {
+    const out = await driverLines("text_break_api.rho");
+    const lines = out.split("\n");
+    assert.deepEqual(lines, [
+      // breakPoints per script: space-run ends in Latin, every interior
+      // pair of a CJK run, script boundaries both ways.
+      `1=${ptsStr("aa bb cc")}`,
+      `2=${ptsStr("aa   bb")}`, // one opportunity per run, at its end
+      `3=${ptsStr("漢字テスト")}`,
+      `4=${ptsStr("ひらがなカタカナ")}`,
+      `5=${ptsStr("hello漢字world")}`,
+      `6=${ptsStr("漢字 test")}`,
+      // The no-break guards: no break before 、 nor after （, none before
+      // ）; a line may start with ( and may follow a close.
+      `7=${ptsStr("漢字、 テスト")}`,
+      `8=${ptsStr("（漢字）です")}`,
+      `9=${ptsStr("x (y) z")}`,
+      // Never a point inside a Latin word; empty and 1-char inputs.
+      `10=${ptsStr("hello")}`,
+      `11=${ptsStr("ab😀漢")}`,
+      `12=${ptsStr("")}`,
+      `13=${ptsStr("x")}`,
+      // Break-after-close: 。 keeps only its before-guard.
+      `14=${ptsStr("漢。次")}`,
+      // CJK punctuation alone creates no opportunities.
+      `15=${ptsStr("x，y")}`,
+      // The whole Katakana block is script: ー is plain Katakana here.
+      `16=${ptsStr("テー")}`,
+      // Apostrophes are ordinary characters.
+      `17=${ptsStr("don't stop")}`,
+      // One long mixed run: katakana, han, hiragana, 、 and 。.
+      `18=${ptsStr("漢字テストは、言葉です。")}`,
+      // lineBreaks: the greedy first-fit, raw-candidate measures.
+      `19=${joined("The quick brown fox jumps", 10, widthChars)}`,
+      `20=${joined("aa bb cc", 5, widthChars)}`,
+      `21=${joined("aa bb cc", 2, widthChars)}`,
+      `22=${joined("aa   bb", 4, widthChars)}`,
+      // Mid-CJK breaks forced by the width; no Latin word ever splits.
+      `23=${joined("漢字テスト", 2, widthChars)}`,
+      // The termination law: maxWidth smaller than one CJK char answers
+      // the characters — zero and negative widths included, no loop.
+      `24=${joined("漢字テスト", 0, widthChars)}`,
+      `25=${joined("漢字テスト", -3, widthChars)}`,
+      `26=${joined("hello", 2, widthChars)}`,
+      // Trailing spaces ride their chunk and never survive a flush.
+      `27=${joined("aa bb ", 3, widthChars)}`,
+      // The empty text answers one empty line; whitespace-only text
+      // collapses to the same answer.
+      `28=[${lineBreaksJs("", 10, widthChars).join(",")}]`,
+      `29=[${lineBreaksJs("   ", 2, widthChars).join(",")}]`,
+      // Leading spaces are content; a space run alone overflowing
+      // leaves an empty line.
+      `30=${joined("  x y", 3, widthChars)}`,
+      `31=${joined("  ab", 1, widthChars)}`,
+      // The measurer is the caller's: spaces-cost-double answers a
+      // different layout from the character grid at the same width,
+      // and a factory-built capturing closure carries its scale in.
+      `32=chars=${joined("aa bb", 5, widthChars)} heavy=${joined("aa bb", 5, widthSpacesHeavy)}`,
+      `33=s2=${joined("aa bb", 9, makeScale(2))} s1=${joined("aa bb", 9, makeScale(1))}`,
+      // Determinism: same inputs, same lines and points, run twice.
+      "34=1",
+      `35=${joined("漢字 テスト です", 5, widthChars)}`,
+      `36=${ptsStr("漢字 テスト です")}`,
+      // isCjkChar: 漢 ひ テ ー | 、 。 Ａ A é 한 😀
+      `37=${["漢", "ひ", "テ", "ー", "、", "。", "Ａ", "A", "é", "한", "😀"].map(cjkFlag).join("")}`,
+      // The whole pipeline on one mixed paragraph.
+      `38=${joined("rho はコンパイラで wasm を出力する", 10, widthChars)}`,
+      `39=${ptsStr("rho はコンパイラで wasm を出力する")}`,
+      "",
+    ]);
+    // The headline laws, readable without the mirror: a Latin word is
+    // never a break site and never splits under a tight width; the CJK
+    // run flows character by character; the mixed paragraph keeps
+    // "rho" and "wasm" whole while the CJK stretch breaks inside.
+    assert.equal(lines[9], "10=", "no opportunity inside or around a lone Latin word");
+    assert.equal(lines[25], "26=hello", "the overflow law: the chunk answers whole");
+    assert.equal(lines[22], "23=漢字|テス|ト", "mid-CJK breaks at width 2");
+    assert.ok(lines[37].includes("で wasm を出力"), "wasm stays whole");
+    assert.ok(!/rho.*\|/.test(lines[37].split("|")[0].replace("38=", "")), "rho stays whole");
+  });
+});
+
 // ----------------------------------------------------------------- hash --
 
 describe("std/hash", () => {
