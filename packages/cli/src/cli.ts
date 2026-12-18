@@ -120,7 +120,7 @@ const HELP_TEST =
   "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.";
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
-  "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped.";
+  "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
 /** The `rho doc` paragraph. */
 const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
@@ -153,7 +153,7 @@ const HELP_IMPORTS =
   'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
 /** The exit-status contract every command keeps. */
 const HELP_EXIT =
-  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compile or check failure, failing tests, a scaffold refused for a non-empty target, and rho fmt --check or --diff over a file that would change or whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
+  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, and rho fmt over a file whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
 /** The `rho init`/`rho new` paragraph (the scaffold's shape). */
 const HELP_INIT =
   "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. A non-empty directory refuses without --force; with it, an existing file is never rewritten and only the missing scaffold files are added. 'rho run' inside the directory builds and runs the program.";
@@ -2631,6 +2631,20 @@ async function runCommand(): Promise<void> {
     }
     const overrides = buildFlagOverrides(flags, values);
 
+    // 'rho test' stays a source command: a compiled module named as a path is
+    // refused here, by its extension alone and before any file is read — the
+    // module's bytes must never reach the parser and come back out as a
+    // diagnostic full of binary noise. The gate is the same one 'rho run'
+    // speaks, and the cure is the command built for modules.
+    for (const input of inputs) {
+      if (isWasmPath(input)) {
+        console.error(
+          `error: '${displayPath(input)}' is a compiled module — compiled modules are not test sources: 'rho test' compiles *.test.rho files every run; run a module with 'rho run'`,
+        );
+        process.exit(1);
+      }
+    }
+
     // With no paths, what to search: the enclosing project (the manifest is
     // found by walking up from the working directory) when there is one, the
     // working directory otherwise. Each path given is one file to run as it
@@ -2824,8 +2838,12 @@ async function runCommand(): Promise<void> {
           `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
         );
         // Such a file is not a verified-formatted file, so --check and --diff
-        // fail on it exactly alike.
-        process.exit(checkOnly || diffOnly ? 1 : 0);
+        // fail on it exactly alike — and in place the run fails too, or a
+        // chained `rho fmt && rho test` would never learn the formatting did
+        // not happen. The summary line names the count and the file.
+        if (checkOnly || diffOnly) process.exit(1);
+        console.log(`could not format 1 file: ${input}`);
+        process.exit(1);
       }
       if (checkOnly || diffOnly) {
         if (result.changed) {
@@ -2851,6 +2869,7 @@ async function runCommand(): Promise<void> {
     let unformatted = 0; // --check: formatting it would change it
     let checked = 0; // --check: verified formatted
     let warnings = 0; // left alone: a comment the formatter cannot place
+    let firstUnplaced: string | undefined; // the first such file, named by the summary
     let failed = 0; // unreadable or unparseable
     for (const file of ordered) {
       const label = relative(process.cwd(), file);
@@ -2871,6 +2890,7 @@ async function runCommand(): Promise<void> {
       }
       if (result.unplacedComments > 0) {
         warnings += 1;
+        if (firstUnplaced === undefined) firstUnplaced = label;
         if (checkOnly || diffOnly) {
           console.log(`unplaced comments: ${label}`);
         } else {
@@ -2919,12 +2939,22 @@ async function runCommand(): Promise<void> {
       if (formatted > 0) parts.push(`${formatted} formatted`);
       if (already > 0) parts.push(`${already} already formatted`);
     }
-    if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? "" : "s"}`);
+    if (warnings > 0) {
+      // The check modes keep the warning count; in place the count comes with
+      // the first file's name — the run's failure must say where the
+      // formatting did not happen.
+      parts.push(
+        checkOnly || diffOnly
+          ? `${warnings} warning${warnings === 1 ? "" : "s"}`
+          : `could not format ${warnings} file${warnings === 1 ? "" : "s"}: ${firstUnplaced}`,
+      );
+    }
     if (failed > 0) parts.push(`${failed} failed`);
     console.log(parts.join(", "));
-    process.exit(
-      failed > 0 || ((checkOnly || diffOnly) && (unformatted > 0 || warnings > 0)) ? 1 : 0,
-    );
+    // An unplaced-comment file fails every mode: in place its bytes needed
+    // reformatting and the run left them alone, so a chained command must
+    // see 1 — the same signal --check and --diff have always given.
+    process.exit(failed > 0 || unformatted > 0 || warnings > 0 ? 1 : 0);
   }
 
   if (cmd === "init" || cmd === "new") {
