@@ -16,6 +16,7 @@ export type TokenKind =
   | "If"
   | "Else"
   | "While"
+  | "Loop"
   | "Return"
   | "Break"
   | "Continue"
@@ -23,6 +24,7 @@ export type TokenKind =
   | "False"
   | "Pub"
   | "Import"
+  | "Const"
   | "Trait"
   | "Impl"
   | "For"
@@ -115,6 +117,7 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = {
   if: "If",
   else: "Else",
   while: "While",
+  loop: "Loop",
   return: "Return",
   break: "Break",
   continue: "Continue",
@@ -122,6 +125,7 @@ export const KEYWORDS: Readonly<Record<string, TokenKind>> = {
   false: "False",
   pub: "Pub",
   import: "Import",
+  const: "Const",
   trait: "Trait",
   impl: "Impl",
   for: "For",

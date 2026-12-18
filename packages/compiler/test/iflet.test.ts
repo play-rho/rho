@@ -380,7 +380,11 @@ describe("if let / while let: the formatter", () => {
     assert.equal(two.unplacedComments, 0);
   });
 
-  it("normalizes a cramped one-line if let; never loses a comment", () => {
+  it("keeps a written one-line if let; never loses a comment", () => {
+    // The single-line preservation law: the if-let chain was written on one
+    // line and fits the width, so it stays on one line (a multi-line if let
+    // is never merged into one). The comments around it still place, and a
+    // second pass is idempotent.
     const src = `fn main() -> i32 {
   let m: Map[string, i32] = { "k": 5 };
   // the lookup decides
@@ -395,7 +399,14 @@ describe("if let / while let: the formatter", () => {
     assert.equal(two.text, one.text, "fmt∘fmt idempotent");
     assert.ok(one.text.includes("// the lookup decides"));
     assert.ok(one.text.includes("// trailing"));
-    assert.ok(!one.text.includes("{ n += v; }"), "the cramped form opens the block");
+    assert.ok(
+      one.text.includes("if let Some(v) = m.get(\"k\") { n += v; } else { n += 1; }"),
+      "the written one-line if let stays one line",
+    );
+    assert.ok(
+      one.text.includes("while let Some(v) = m.get(\"k\") {"),
+      "the written one-line while let opens the block (the law is about if)",
+    );
   });
 });
 

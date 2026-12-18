@@ -1,0 +1,293 @@
+// iter — eager combinators over Array[T], written in rho.
+//
+// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
+// allocates its answer array and walks the whole input before answering;
+// there are no lazy iterators, no views, no per-step machinery — the
+// allocation per combinator is the design, and rho's deterministic
+// reference counting releases each intermediate array exactly when its
+// last reference dies (the driver's leak check pins zero live objects
+// through chained pipelines). A pipeline `iter::map(iter::filter(xs, p),
+// f)` costs one intermediate array; when a hand-rolled single loop would
+// beat that, write the loop — the combinators buy clarity, not magic.
+//
+// FUNCTIONS, not functors. The per-element logic rides a first-class fn
+// parameter (typed closures `fn(x: T) -> U { ... }` and named fns both
+// fit the parameter's fn type), std/sort's `less` convention carried one
+// step further: orderings that min/maxBy need take the same
+// strict-weak-ordering predicate std/sort spells (`less(a, b)` true
+// exactly when `a` orders strictly before `b`), so one closure serves
+// sort, min and max.
+//
+// ORDER LAWS. map/filter/take/drop/reverse/forEach preserve the input
+// order (reverse deliberately inverts it); fold combines left to right;
+// position answers the FIRST matching index; min/maxBy answer the first
+// of equal elements (the walk keeps a strictly-better test). Every
+// function returns a NEW array or a scalar; no input is ever mutated.
+// Empty in, empty (or false / zero / None) out — no combinator traps.
+//
+// SUM, scoped honestly: rho's numeric towers have no shared trait for a
+// generic `sum[T]` to require, so the unit ships the three concrete
+// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
+// type folds by hand: fold(xs, 0.0, fn(acc: f64, v: f64) -> f64 { acc +
+// v }).
+// version: 1.0.0
+
+import "sort.rho";
+
+/// Each element of `xs` through `f`, in input order, as a NEW array.
+/// map(empty, f) is empty. The input is never mutated; the answer array is
+/// freshly allocated (the unit header states the eager-shape law).
+pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
+  let out: Array[U] = Array.new();
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    out.push(f(xs[i]));
+    i += 1;
+  }
+  out
+}
+
+/// The elements of `xs` that `keep` accepts, in input order, as a NEW array.
+/// `keep` is called exactly len(xs) times, in index order; filter(empty, p)
+/// is empty. The stable-compaction twin that mutates in place is
+/// std/sort::retain.
+pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    let v = xs[i];
+    if keep(v) {
+      out.push(v);
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Left-to-right fold: the answer of combining `init` with element 0, then
+/// that with element 1, and so on — fold([a, b, c], init, f) spells
+/// f(f(f(init, a), b), c). fold(empty, init, f) is init, and `combine` is
+/// never called.
+pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
+  let mut acc = init;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    acc = combine(acc, xs[i]);
+    i += 1;
+  }
+  acc
+}
+
+/// The elements' sum, i32 spelling. Empty in, 0 out. sumI64 and sumF64 are
+/// the wide and floating spellings; any other numeric element type folds by
+/// hand (the unit header shows the shape).
+pub fn sum(xs: Array[i32]) -> i32 {
+  let mut total = 0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+/// The elements' sum, i64 spelling (the i32 walk's exact wide twin; the
+/// additions wrap like i64 arithmetic wraps, silently, per the language's
+/// integer law). Empty in, 0 out.
+pub fn sumI64(xs: Array[i64]) -> i64 {
+  let mut total = 0i64;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+/// The elements' sum, f64 spelling — plain left-to-right `+`, so the
+/// rounding is the language's own float law (not pairwise summation). Empty
+/// in, 0.0 out.
+pub fn sumF64(xs: Array[f64]) -> f64 {
+  let mut total = 0.0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+/// The element of `xs` that orders strictly after every other, under the
+/// caller's strict weak ordering `less` (std/sort's convention), as a NEW
+/// reference in an Option — None for an empty array. The FIRST of equal
+/// maxima is the answer (the walk moves only on a strictly-greater test).
+/// `less` must be a strict weak ordering; anything else makes the answer
+/// meaningless but never traps.
+pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    // `best < v` strictly: on ties the earlier element keeps the seat.
+    if less(best, v) {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The element of `xs` that orders strictly before every other, under the
+/// caller's strict weak ordering `less`, as a NEW reference in an Option —
+/// None for an empty array. The FIRST of equal minima is the answer.
+pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    // `v < best` strictly: on ties the earlier element keeps the seat.
+    if less(v, best) {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// How many elements of `xs` satisfy `keep` — contains's walk with a
+/// predicate. `keep` is called exactly len(xs) times, in index order; an
+/// empty array counts 0.
+pub fn count[T](xs: Array[T], keep: (T) -> bool) -> i32 {
+  let mut seen = 0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if keep(xs[i]) {
+      seen += 1;
+    }
+    i += 1;
+  }
+  seen
+}
+
+/// True when at least one element satisfies `pred` (short-circuiting: the
+/// walk stops at the first hit). False for an empty array.
+pub fn any[T](xs: Array[T], pred: (T) -> bool) -> bool {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if pred(xs[i]) {
+      return true;
+    }
+    i += 1;
+  }
+  false
+}
+
+/// True when every element satisfies `pred` (short-circuiting: the walk
+/// stops at the first miss). TRUE for an empty array — the vacuous law, the
+/// same shape any/all arithmetic spells.
+pub fn all[T](xs: Array[T], pred: (T) -> bool) -> bool {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if !pred(xs[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// The index of the FIRST element satisfying `pred`, in an Option; None when
+/// nothing matches (an empty array included). For a value search (the
+/// element itself, not a predicate) the language builtin a.indexOf(v)
+/// answers the same shape as -1.
+pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if pred(xs[i]) {
+      return Option::Some(i);
+    }
+    i += 1;
+  }
+  Option::None
+}
+
+/// The first `n` elements of `xs`, as a NEW array — arrays::slice(xs, 0, n)
+/// with the same clamp law: a negative n answers empty, an n past the end
+/// answers a copy of everything. The input is never touched.
+pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let count = if n < 0 {
+    0
+  } else {
+    n
+  };
+  let total = xs.len();
+  let mut i = 0;
+  while i < count && i < total {
+    out.push(xs[i]);
+    i += 1;
+  }
+  out
+}
+
+/// `xs` without its first `n` elements, as a NEW array — the clamp law
+/// take spells, from the other end: a negative n answers a copy of
+/// everything, an n past the end answers the empty array. The input is
+/// never touched.
+pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let count = if n < 0 {
+    0
+  } else {
+    n
+  };
+  let total = xs.len();
+  let mut i = if count > total {
+    total
+  } else {
+    count
+  };
+  while i < total {
+    out.push(xs[i]);
+    i += 1;
+  }
+  out
+}
+
+/// The elements of `xs` in reverse order, as a NEW array. The exact
+/// spelling std/sort::reverse has carried since its landing; this alias
+/// keeps the combinator set complete in one place (the unit header points
+/// at sort for the permutation-and-search half of the surface).
+pub fn reverse[T](xs: Array[T]) -> Array[T] {
+  sort::reverse(xs)
+}
+
+/// Run `f` on every element, in input order, for the side effects; answers
+/// unit. map's shape with the answer discarded — the honest spelling of a
+/// walk that exists to print, push or mutate rather than to build a value.
+pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    f(xs[i]);
+    i += 1;
+  }
+}

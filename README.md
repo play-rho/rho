@@ -1165,7 +1165,7 @@ line.
 
 ### The standard library
 
-`std/` is 37 units of verified rho — ~24,500 lines, every public
+`std/` is 39 units of verified rho — ~26,200 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1176,14 +1176,15 @@ ends its header with a `// version:` line and a determinism statement.
 | Unit | Lines | What it is |
 | --- | --- | --- |
 | `inflate` | ~1,810 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
-| `image` | ~1,030 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), `readPpm`/`writePpm`, and the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3` |
-| `geom` | ~1,035 | 2D vector geometry over f64: affine `Mat2d` transforms (compose, exact inverse refusing the exactly-singular determinant), quadratic/cubic Bezier evaluators and adaptive flattening, bounding boxes, line clipping against a frame, and a scanline polygon fill (nonzero and even-odd winding) onto a std/image Image — every failure a `Result[_, GeomErr]`, nothing traps |
+| `image` | ~1,680 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), the alpha-preserving twins `decodeRgba` (palette tRNS honored) and `encodePngRgba`, `readPpm`/`writePpm`, the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3`, and the compositing surface: the exact integer alpha laws (`alphaOf`/`combineAlpha`/`blendChannel`), the `Mask` coverage type (`maskClear`/`maskGet`/`maskSet`/`maskOver`/`maskFromAlpha`, filled by std/geom's `fillRingsCov`), and `Rgba` with `over`/`plus`/`erase`/`maskOnto`/`rgbaFromImage`/`imageFromRgba` — RGB8 stays the canonical opaque exchange format, and color management and float premultiplied alpha are honestly out |
+| `geom` | ~1,880 | 2D vector geometry over f64: affine `Mat2d` transforms (compose, exact inverse refusing the exactly-singular determinant), quadratic/cubic Bezier evaluators and adaptive flattening, bounding boxes, line clipping against a frame, polyline stroking (`strokeOutline`/`strokePath`, caps and joins, the SVG miter-limit law), the scanline polygon fill (nonzero and even-odd winding) onto a std/image Image, and its coverage twin `fillRingsCov` — the same ring walk painting exact per-pixel coverage bytes (4x vertical supersampling, exact horizontal integral) into a std/image Mask — every failure a `Result[_, GeomErr]`, nothing traps |
 | `svg` | ~876 | the fill half of SVG path data: the `d`-attribute subset (M L H V C S Q T Z and their relative twins) parsed with SVG's exact number syntax, walked into std/geom rings under the S/T reflection and implicit-close laws, and scanline-filled onto a std/image Image — any other command refused as a positioned `Unsupported`, never guessed |
 | `json` | ~2,040 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
 | `math` | ~1,480 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, pi and e, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
 | `parse` | ~910 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~820 | INI parser and writers, last-value-wins, round-trip fixed point |
+| `iter` | ~290 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, clamping `take`/`drop`, `reverse` (an alias of sort's), and `forEach`. No lazy iterators: each combinator allocates its answer and the RC releases it, pinned leak-free through a chained pipeline |
 | `csv` | ~570 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
 | `text` | ~1,130 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
 | `bigint` | ~450 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
@@ -1196,7 +1197,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `base64` | ~250 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
 | `random` | ~380 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
-| `sort` | ~320 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
+| `sort` | ~300 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf moved to std/arrays and the three `sort::` spellings remain as delegating aliases |
 | `pqueue` | ~150 | binary heap over a caller ordering |
 | `omap` | ~220 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
@@ -1206,6 +1207,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `bench` | ~130 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
 | `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
 | `wav` | ~350 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `arrays` | ~170 | the array construction-and-combination half of the everyday surface: `concat`/`slice`/`copyOf` (moved here from std/sort, whose three spellings now delegate), `repeat`, `range` with its pinned step law (step 0 answers empty, direction mismatches answer empty, end exclusive), and `joinChars` for the char arrays `str.chars()` hands over |
 | `audio` | ~890 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
 | `video` | ~570 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, the global frame-difference motion score, and the canonical writer — the header line in ffmpeg's own parameter order (verified byte for byte against ffmpeg-generated files), bare FRAME lines, exact planar bytes over bytesio's accumulator; the reader parses the writer's output back |

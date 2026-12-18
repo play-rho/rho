@@ -211,7 +211,7 @@ describe("corpus: assignment and control flow", () => {
   it("a mistyped loop label names the label and how labels are declared", () => {
     expectMessage("fn main() -> i32 {\n  outer: for i in 0..3 {\n    for j in 0..3 {\n      if i == j { break outter; }\n    }\n  }\n  0\n}", [
       "'break' label 'outter' names no enclosing loop",
-      "write the label before a 'while' or 'for'",
+      "write the label before a 'while', 'loop' or 'for'",
     ]);
   });
 

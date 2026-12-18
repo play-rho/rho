@@ -171,12 +171,19 @@ describe("release metadata", () => {
  * fmt 1.2.0 is the survey row-8 landing: `fixed(v, decimals)`, the
  * emitter's fixed-decimal form with the -0 snap, added over the exact
  * fixed path (additive; f64's toFixed bit-for-bit law untouched).
+ * image 1.1.0 is the alpha lane's landing: the RGBA surface, the Mask,
+ * decodeRgba/encodePngRgba and the three moved alpha laws, all additive —
+ * the RGB8 API untouched, its pins byte-identical. geom 1.2.0 is the same
+ * lane's fillRingsCov, the coverage twin sharing the fill's machinery
+ * (the hard fill's own pins byte-identical through the shared-helper
+ * refactor).
  * video 1.1.0 is the changelog-recorded y4m writer bump ("The unit moves
  * to 1.1.0."); geom and svg landed at 1.0.0 (cf76b528) and took their
  * first minors when the round-2 lane joined the arcs to the svg subset and
  * the stroking surface to both units; regex landed today at 1.0.0.
  */
 const STD_UNIT_VERSIONS = {
+  arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; the sort spellings delegate"],
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
   bench: ["1.0.0", "docs-only since 628eba0e"],
@@ -191,10 +198,12 @@ const STD_UNIT_VERSIONS = {
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
-  geom: ["1.1.0", "minor: strokeOutline/strokePath + LineCap/LineJoin landed after 1.0.0 (the geom round-2 lane)"],
+  font: ["1.0.0", "fresh unit (the stdfont lane); nothing after"],
+  iter: ["1.0.0", "landed today (the array-surface lane): the eager Array[T] combinators (map/filter/fold/sum/maxBy/minBy/count/any/all/position/take/drop/reverse/forEach)"],
+  geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, landed after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the alpha lane; the hard fill's bytes pinned unchanged)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],
-  image: ["1.0.1", "patch: encodePng real DEFLATE + PPM guards (bfb40969, c16b80dc)"],
+  image: ["1.1.0", "minor: the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws landed after 1.0.1 (the alpha lane; the RGB8 API and its pins untouched)"],
   inflate: ["1.1.0", "set by the DEFLATE lane (bfb40969); docs/exact spelling after"],
   ini: ["1.1.0", "break->minor: three pub functions removed (1201868f)"],
   json: ["1.0.0", "idiom/perf rewrites, output-identical"],
@@ -207,7 +216,7 @@ const STD_UNIT_VERSIONS = {
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.2.0", "internal prealloc adoption only since 1b7c0746"],
+  sort: ["1.3.0", "minor: concat/slice/copyOf moved to std/arrays, the three sort:: spellings remain as delegating aliases (no signature changed)"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
   text: ["1.5.0", "break->minor: the ASCII predicates take char (was i32); isAsciiAlpha added"],

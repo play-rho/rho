@@ -104,14 +104,15 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     name: "Array",
     category: "builtin",
     detail: "builtin type",
-    documentation: "Growable contiguous heap-allocated array `Array[T]`.",
+    documentation:
+      "Growable contiguous heap-allocated array `Array[T]`. Two arrays compare equal with `==` element-wise (lengths equal, every element pair equal) when T itself supports equality — primitives (string by its bytes), Bytes bytewise, tuples and nested arrays recursively; struct/enum elements are refused, the tuple equality law's own boundary.",
   },
   {
     name: "[T; N]",
     category: "builtin",
     detail: "builtin type",
     documentation:
-      "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order.",
+      "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).",
   },
   {
     name: "Slice",
@@ -136,7 +137,8 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     name: "Bytes",
     category: "builtin",
     detail: "builtin type",
-    documentation: "Mutable or immutable byte buffer.",
+    documentation:
+      "Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator.",
   },
   {
     name: "weak",
@@ -431,6 +433,54 @@ export const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
     signature: "fn setUnchecked(index: i32, value: T) -> unit",
     documentation:
       "Overwrite the element at `index` with no bounds check emitted. Out of range the write is undefined within the sandbox — it may corrupt the heap or trap; use it only where a proof the analysis cannot see holds.",
+  },
+  {
+    name: "insert",
+    signature: "fn insert(at: i32, value: T) -> unit",
+    documentation:
+      "Slide `value` into the index: elements at or after `at` shift up one slot and the array grows by one. `at == len` appends; an index outside 0..len traps at run time with the element access bounds record (the record's length word is the post-shift length the failed store saw).",
+  },
+  {
+    name: "removeAt",
+    signature: "fn removeAt(at: i32) -> T",
+    documentation:
+      "Remove and return the element at `at`; the tail slides down one slot and the array shrinks by one. An index outside 0..len-1 traps with the element access bounds record — an empty array included, the same family pop's empty law rides, spelling the index the call named.",
+  },
+  {
+    name: "contains",
+    signature: "fn contains(value: T) -> bool",
+    documentation:
+      "True when an element equals `value`, false otherwise — one linear walk using the builtin element equality (`==` on Array[T]: element-wise, string elements by their bytes, Bytes bytewise, nested arrays recursively; struct/enum elements do not support it and are refused at compile time, the tuple law's own boundary).",
+  },
+  {
+    name: "indexOf",
+    signature: "fn indexOf(value: T) -> i32",
+    documentation:
+      "The first index of an element equal to `value`, or -1 when nothing matches — contains's walk carrying the cursor. The same builtin element equality law as contains; unsupported element types are refused at compile time.",
+  },
+  {
+    name: "first",
+    signature: "fn first() -> Option[T]",
+    documentation:
+      "The first element as `Some(element)`, or None for an empty array. The element is read with the ordinary bounds-checked element law.",
+  },
+  {
+    name: "last",
+    signature: "fn last() -> Option[T]",
+    documentation:
+      "The last element as `Some(element)`, or None for an empty array. The element is read with the ordinary bounds-checked element law.",
+  },
+  {
+    name: "clear",
+    signature: "fn clear() -> unit",
+    documentation:
+      "Drop every element and set the length to zero; the buffer's capacity stays (the next pushes reuse it). Each element leaves through pop's own law, so heap elements die exactly as they would popping by hand.",
+  },
+  {
+    name: "truncate",
+    signature: "fn truncate(n: i32) -> unit",
+    documentation:
+      "Keep the first n elements, drop the rest. n is clamped into 0..len (the std clamp law fill/retain/slice spell), so the call never traps and never grows. Heap tails die element-wise through pop's law, like clear.",
   },
   { name: "len", signature: "fn len() -> i32", builtin: "array_len" },
 ];

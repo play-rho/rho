@@ -1,62 +1,62 @@
-// math — floating-point functions, written in rho with NO wasm intrinsics:
-// only f64 +, -, *, /, comparisons, and the integer/float casts.
-//
-// METHOD
-// - rho exposes no bit access on f64, so the module rebuilds the IEEE 754
-//   bits it needs from arithmetic alone: `ilogbAbs` finds a value's binary
-//   exponent by binary search against exactly-constructed powers of two,
-//   and `hiBits`/`loBits`/`fromBits` convert between a double and its
-//   (hi-word, lo-word) pair. Every step is exact, so the classic fdlibm
-//   algorithms (the same family BSD msun and most libms ship) port VALUE
-//   for VALUE: their bit thresholds become exact decimal comparisons.
-// - exp, ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2 are
-//   faithful ports of the msun/fdlibm implementations, special cases
-//   included (NaN, ±inf, signed zeros, subnormal inputs). The argument
-//   reduction for sin/cos/tan uses a two-part Cody-Waite split of pi/2
-//   whose two chunks add back EXACTLY to the pi/2 double, with a tail
-//   correction passed to the kernels.
-// - sqrt is Newton's iteration to a fixed point plus one Markstein
-//   correction with an EXACT residual (Dekker two-product), which is the
-//   correctly rounded result; inputs near the overflow boundary are
-//   scaled, and the correction is skipped where r*r would be subnormal
-//   (both cases are handled explicitly and tested).
-// - pow(x, y) follows IEEE 754's special-case table, then uses exact
-//   binary exponentiation for integer y, and exp(y * ln(x)) otherwise —
-//   the composite path is a few ulps off correctly rounded, documented and
-//   measured by the test suite.
-//
-// VALIDATED DOMAIN (stated honestly, enforced by the test suite, which
-// compiles drivers over seeded grids and compares every point against the
-// host libm in JS with an ulp metric):
-// - sqrt: correctly rounded. Newton + Markstein is proven correctly rounded
-//   with an exact residual, and the grid confirms it (63 of 64 grid points
-//   bit-identical to the host, one 1-ulp case), across subnormals through
-//   1.7976931348623157e308 (scaled internally near the overflow boundary).
-// - exp, ln, log2: BIT-IDENTICAL to the host libm on the tested grids
-//   (60/60 points each) - the classic algorithms and the host's agree here.
-// - log10: within 1 ulp everywhere on the tested grid (45/60 bit-exact;
-//   the 1-ulp cases come from the final coarse-to-fine sum).
-// - sin, cos: within 1 ulp everywhere on [-32pi, 32pi] and a dense grid in
-//   [-8, 8] (137/144 and 59/60 bit-exact).
-// - tan: within 1 ulp on the same grids (79/84 bit-exact); NEAR THE
-//   ASYMPTOTES of pi/2 the reduction residual is amplified by
-//   1 + tan^2, so the ulp count grows with tan's magnitude - the absolute
-//   error stays below ~3e-12 in the validated range.
-// - asin, acos, atan, atan2: bit-identical to the host on the tested grids.
-// - pow: integer exponents within 3 ulp (binary exponentiation, one
-//   rounding per multiply); the exp(y*ln x) composite path likewise.
-//   Bit-exactness with the host pow is NOT claimed (its algorithm differs).
-// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and the
-//   three-chunk Cody-Waite constant carries the true pi/2 to ~1e-32, so
-//   accuracy degrades ONLY through the n-rounding: arguments whose
-//   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off by
-//   one. Beyond ~12874 the claim is unchanged formula, degraded accuracy.
-//
-// Every function is deterministic and pure; no global state exists (rho
-// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
-// asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
-// (with the signed-zero laws of the IEEE pow special-cases table).
 // version: 1.2.0
+/// math — floating-point functions, written in rho with NO wasm intrinsics:
+/// only f64 +, -, *, /, comparisons, and the integer/float casts.
+///
+/// METHOD
+/// - rho exposes no bit access on f64, so the module rebuilds the IEEE 754
+///   bits it needs from arithmetic alone: `ilogbAbs` finds a value's binary
+///   exponent by binary search against exactly-constructed powers of two,
+///   and `hiBits`/`loBits`/`fromBits` convert between a double and its
+///   (hi-word, lo-word) pair. Every step is exact, so the classic fdlibm
+///   algorithms (the same family BSD msun and most libms ship) port VALUE
+///   for VALUE: their bit thresholds become exact decimal comparisons.
+/// - exp, ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2 are
+///   faithful ports of the msun/fdlibm implementations, special cases
+///   included (NaN, ±inf, signed zeros, subnormal inputs). The argument
+///   reduction for sin/cos/tan uses a two-part Cody-Waite split of pi/2
+///   whose two chunks add back EXACTLY to the pi/2 double, with a tail
+///   correction passed to the kernels.
+/// - sqrt is Newton's iteration to a fixed point plus one Markstein
+///   correction with an EXACT residual (Dekker two-product), which is the
+///   correctly rounded result; inputs near the overflow boundary are
+///   scaled, and the correction is skipped where r*r would be subnormal
+///   (both cases are handled explicitly and tested).
+/// - pow(x, y) follows IEEE 754's special-case table, then uses exact
+///   binary exponentiation for integer y, and exp(y * ln(x)) otherwise —
+///   the composite path is a few ulps off correctly rounded, documented and
+///   measured by the test suite.
+///
+/// VALIDATED DOMAIN (stated honestly, enforced by the test suite, which
+/// compiles drivers over seeded grids and compares every point against the
+/// host libm in JS with an ulp metric):
+/// - sqrt: correctly rounded. Newton + Markstein is proven correctly rounded
+///   with an exact residual, and the grid confirms it (63 of 64 grid points
+///   bit-identical to the host, one 1-ulp case), across subnormals through
+///   1.7976931348623157e308 (scaled internally near the overflow boundary).
+/// - exp, ln, log2: BIT-IDENTICAL to the host libm on the tested grids
+///   (60/60 points each) - the classic algorithms and the host's agree here.
+/// - log10: within 1 ulp everywhere on the tested grid (45/60 bit-exact;
+///   the 1-ulp cases come from the final coarse-to-fine sum).
+/// - sin, cos: within 1 ulp everywhere on [-32pi, 32pi] and a dense grid in
+///   [-8, 8] (137/144 and 59/60 bit-exact).
+/// - tan: within 1 ulp on the same grids (79/84 bit-exact); NEAR THE
+///   ASYMPTOTES of pi/2 the reduction residual is amplified by
+///   1 + tan^2, so the ulp count grows with tan's magnitude - the absolute
+///   error stays below ~3e-12 in the validated range.
+/// - asin, acos, atan, atan2: bit-identical to the host on the tested grids.
+/// - pow: integer exponents within 3 ulp (binary exponentiation, one
+///   rounding per multiply); the exp(y*ln x) composite path likewise.
+///   Bit-exactness with the host pow is NOT claimed (its algorithm differs).
+/// - The reduction n = round(x * 2/pi) is exact for |n| <= 8191 and the
+///   three-chunk Cody-Waite constant carries the true pi/2 to ~1e-32, so
+///   accuracy degrades ONLY through the n-rounding: arguments whose
+///   x*2/pi lies within ~1e-12 of a half-integer can reduce with n off by
+///   one. Beyond ~12874 the claim is unchanged formula, degraded accuracy.
+///
+/// Every function is deterministic and pure; no global state exists (rho
+/// has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
+/// asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
+/// (with the signed-zero laws of the IEEE pow special-cases table).
 
 // ------------------------------------------------------- bit plumbing --
 
@@ -235,6 +235,22 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 /// point (each pass halves the relative error; a fixed point is within one
 /// ulp), then ONE Markstein correction with the exact residual r*r - x
 /// (from twoProduct) divided by 2r yields the correctly rounded result.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1.4142135623730951
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Newton's iteration to a fixed point plus one Markstein correction
+///   // with an EXACT residual: correctly rounded — the host's own bit
+///   // pattern, the grid pins it across subnormals through
+///   // 1.7976931348623157e308.
+///   println(math::sqrt(2.0));
+///   0
+/// }
+/// ```
 pub fn sqrt(x: f64) -> f64 {
   if x != x {
     return x;
@@ -289,6 +305,20 @@ pub fn sqrt(x: f64) -> f64 {
 /// exp(x), the msun e_exp.c algorithm value-for-value.
 /// Overflow at x > 709.78... gives +inf, underflow at x < -745.13 gives 0
 /// (with the subnormal gradual range in between), exp(+/-inf) = +inf / 0.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2.7182818284590455
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The msun/fdlibm algorithm ported value for value: bit-identical
+///   // to the host libm on the tested grids.
+///   println(math::exp(1.0));
+///   0
+/// }
+/// ```
 pub fn exp(x: f64) -> f64 {
   let mut v = x;
   if v != v {
@@ -542,6 +572,22 @@ pub fn log10(x: f64) -> f64 {
 /// x^y with the IEEE 754 special-case laws (zeros, ones, negatives, the
 /// infinity table). Integer exponents go through exact binary
 /// exponentiation; the composite path carries a few ulp of rounding.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1024
+/// // expect-print: 0.00390625
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // Integer exponents go through exact binary exponentiation, one
+///   // rounding per multiply; a negative y rides the reciprocal.
+///   println(math::pow(2.0, 10.0));
+///   println(math::pow(2.0, -8.0));
+///   0
+/// }
+/// ```
 pub fn pow(x: f64, y: f64) -> f64 {
   if x != x || y != y {
     return 0.0 / 0.0;
