@@ -1111,13 +1111,22 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   body checks against the expected return, arity must match exactly, and the
   form lowers to exactly the closure the fully annotated spelling names (same
   captures, same call convention, so the two spellings are interchangeable).
-  Where no fn type is known the compiler refuses with a pointed wall —
-  "annotate the parameter's fn type (no inference for untyped closures yet)" —
-  and never guesses: there is no unannotated-position inference in this slice.
-  Written parameter annotations are refused too (the expected fn type is the one
-  spelling the form takes), and the formatter prints the light form canonically.
-  Hover in the language server spells the inference result on the closure's `fn`
-  keyword — the only place the parameter types are written down at all.
+  The expectation reaches the form wherever the checker can name the fn type:
+  at a generic call site the declared fn parameter's scheme is the expectation
+  with the call's bindings substituted (`iter::map([1, 2, 3], fn(x) => x * 2)`
+  reads `(T) -> U` as `(i32) -> ?` — the array pins T, and the closure's body
+  is what binds U), and the builtin enum methods hand the parameter type
+  straight over (`parseI32(s).mapErr(fn(e) => "bad")` infers `e: ParseErr`,
+  with the closure's return completing the answer's `Result[i32, string]`).
+  Where no fn type is known — or a fn parameter's type mentions a type
+  parameter no argument of the call binds — the compiler refuses with a pointed
+  wall — "annotate the parameter's fn type (no inference for untyped closures
+  yet)" — and never guesses: there is no unannotated-position inference in
+  this slice. Written parameter annotations are refused too (the expected fn
+  type is the one spelling the form takes), and the formatter prints the light
+  form canonically. Hover in the language server spells the inference result
+  on the closure's `fn` keyword — the only place the parameter types are
+  written down at all.
 - Function types `(A, B) -> R` and `() -> R` appear wherever a type appears: parameter
   and return annotations, struct fields, enum payloads, `Array`/`Map`/`Set` element
   types.

@@ -1,0 +1,457 @@
+/**
+ * Light closures at call sites whose fn type the checker can now name: the
+ * builtin enum methods (`map`/`mapErr`/`andThen` — the parameter comes from
+ * the payload or error type, the return from the body) and generic call sites
+ * (the declared fn parameter's scheme with the call's bindings substituted —
+ * `iter::map`'s `(T) -> U` reads `(i32) -> ?`, and the closure's body is what
+ * binds U). Before this the expected type reached light closures only from an
+ * annotated let, a return position or a concrete fn-typed parameter, and all
+ * of these refused with E0207.
+ *
+ * The honest walls stay exactly where inference genuinely cannot decide: a
+ * parameter type no argument binds, a nested light closure behind an open
+ * return, and every place with no fn type at all keep the pointed E0207.
+ *
+ * The std programs run against the toolchain's real std units (parse, iter,
+ * sort) through the project driver, so a run-pin is the shipped library's
+ * answer, not a trimmed copy.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { check, compile, compileProject, instantiateRho, type ProjectOptions } from "../src/index.js";
+
+/** Compile+run a single-file program, asserting `main`'s result and no leaks. */
+async function runMain(source: string): Promise<number | bigint> {
+  const result = compile(source, { path: "/proj/src/main.rho" });
+  assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const instance = await instantiateRho(result.wasm.slice());
+  const value = (instance.exports["main"] as () => number | bigint)();
+  assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "every heap object must be released");
+  return value;
+}
+
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+
+/**
+ * Serve the toolchain's real std units under the `std` dependency root. The
+ * driver hands the import as written (to resolve against the importing file's
+ * directory — the std units' own bare imports like `import "sort.rho";` ride
+ * this form) plus the rooted dependency candidates; both join to the same
+ * rooted path, and only paths under the root answer, so a same-named file
+ * under the project never becomes a second resolution.
+ */
+const resolveStd: NonNullable<ProjectOptions["resolve"]> = (candidate, importingFile) => {
+  const rooted = candidate.startsWith("/")
+    ? candidate
+    : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${candidate}`;
+  if (!rooted.startsWith(STD_ROOT + "/")) return null;
+  try {
+    return readFileSync(rooted, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+const STD_SCOPES = [
+  { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },
+  { dir: STD_ROOT, dependencies: [] },
+];
+
+/** Compile+run a std-importing project against the real std sources. */
+async function runWithStd(source: string): Promise<number | bigint> {
+  const project = compileProject(source, {
+    path: "/proj/src/main.rho",
+    resolve: resolveStd,
+    scopes: STD_SCOPES,
+  });
+  assert.equal(project.result.ok, true, `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`);
+  assert.ok(project.result.wasm, "expected wasm output");
+  assert.ok(project.result.rcVerify?.ok, "RC verify failed");
+  const instance = await instantiateRho(project.result.wasm.slice());
+  const value = (instance.exports["main"] as () => number | bigint)();
+  assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "every heap object must be released");
+  return value;
+}
+
+/** Assert the project refuses with one error carrying `text` (and `code`). */
+function expectStdError(source: string, text: string, code: string): void {
+  const project = compileProject(source, {
+    path: "/proj/src/main.rho",
+    resolve: resolveStd,
+    scopes: STD_SCOPES,
+  });
+  assert.equal(project.result.ok, false, "expected a compile error");
+  const hit = project.result.diagnostics.find(
+    (d) => d.severity === "error" && d.message.includes(text) && d.code === code,
+  );
+  assert.ok(
+    hit !== undefined,
+    `expected an error mentioning '${text}' with code ${code}, got: ${JSON.stringify(
+      project.result.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code}: ${d.message}`),
+    )}`,
+  );
+}
+
+const STD_IMPORTS = `import "std/parse";
+import "std/iter";
+import "std/sort";
+`;
+
+describe("light closures at generic call sites (std)", () => {
+  it("the mapErr repro: the error parameter infers from Result's E, run-pinned", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i32 {
+        match parse::parseI32("42").mapErr(fn(e) => "bad") {
+          Result::Ok(v) => v,
+          Result::Err(msg) => if msg == "bad" { -1 } else { -2 },
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("mapErr's closure really runs on an Err: the body read the inferred e's field", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i32 {
+        match parse::parseI32("x").mapErr(fn(e) => e.pos) {
+          Result::Ok(_) => -1,
+          Result::Err(pos) => pos,
+        }
+      }
+    `);
+    assert.equal(value, 0, "'x' fails at character 0 (parse::parseI32's documented pos)");
+  });
+
+  it("the iter::map repro: element type from the array, return from the body", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn show(xs: Array[i32]) -> i32 {
+        let mut acc = 0;
+        for v in xs { acc = acc * 10 + v; }
+        acc
+      }
+
+      fn main() -> i32 {
+        show(iter::map([1, 2, 3], fn(x) => x * 2))
+      }
+    `);
+    assert.equal(value, 246);
+  });
+
+  it("the sortBy repro: a two-parameter light closure against the concrete (T, T) -> bool", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn show(xs: Array[i32]) -> i32 {
+        let mut acc = 0;
+        for v in xs { acc = acc * 10 + v; }
+        acc
+      }
+
+      fn main() -> i32 {
+        show(sort::sortBy([3, 1, 2], fn(x, y) => x < y))
+      }
+    `);
+    assert.equal(value, 123);
+  });
+
+  it("a two-parameter light closure folds: A and T both bound by the earlier arguments", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i32 {
+        iter::fold([1, 2, 3, 4], 10, fn(acc, v) => acc + v)
+      }
+    `);
+    assert.equal(value, 20);
+  });
+
+  it("a closure returning a different type than its parameter: string -> i32 through map", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i32 {
+        let lens = iter::map(["ab", "cdef"], fn(w) => w.len());
+        let mut acc = 0;
+        for v in lens { acc = acc * 10 + v; }
+        acc
+      }
+    `);
+    assert.equal(value, 24, "the body used the inferred parameter's own method (string.len)");
+  });
+
+  it("the method path and the free-fn path in one chain: parseI32(...).map(fn(v) => v * 2)", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i32 {
+        match parse::parseI32("21").map(fn(v) => v * 2) {
+          Result::Ok(v) => v,
+          Result::Err(_) => -1,
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("Option.map infers from the element type the same way (the method voice on Array.first)", async () => {
+    const value = await runWithStd(`
+      fn main() -> i32 {
+        let xs = Array.new();
+        xs.push(1);
+        xs.push(2);
+        xs.first().map(fn(v) => v * 10).unwrapOr(0)
+      }
+    `);
+    assert.equal(value, 10);
+  });
+
+  it("andThen takes a light closure whose body returns the same enum shape", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn scale(v: i32) -> Result[i32, parse::ParseErr] {
+        Result::Ok(v * 6)
+      }
+
+      fn main() -> i32 {
+        match parse::parseI32("7").andThen(fn(v) => scale(v)) {
+          Result::Ok(v) => v,
+          Result::Err(_) => -1,
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("mapErr inside a ? chain: the closure's return completes the Result the ? unwraps", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn work() -> Result[i32, string] {
+        let v = parse::parseI32("42").mapErr(fn(e) => "bad")?;
+        Result::Ok(v)
+      }
+
+      fn main() -> i32 {
+        match work() {
+          Result::Ok(v) => v,
+          Result::Err(_) => -1,
+        }
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("a light closure at a generic site captures like the typed form, leak-free", async () => {
+    const value = await runWithStd(`
+      fn gen(v: i32, f: (i32) -> i32) -> i32 {
+        f(v)
+      }
+
+      fn main() -> i32 {
+        let base = 100;
+        gen(21, fn(x) => base + x)
+      }
+    `);
+    assert.equal(value, 121);
+  });
+});
+
+describe("light closures at generic call sites (user generics)", () => {
+  it("the closure may precede the argument that binds its parameter", async () => {
+    const value = await runMain(`
+      fn pair[T, U](f: (T) -> U, v: T) -> U {
+        f(v)
+      }
+
+      fn main() -> i32 {
+        pair(fn(x) => x * 3, 14)
+      }
+    `);
+    assert.equal(value, 42);
+  });
+
+  it("nested light closures ride a composite substitution: (T) -> (T) -> T", async () => {
+    const value = await runMain(`
+      fn apply2[T](f: (T) -> (T) -> T, v: T) -> T {
+        f(v)(v)
+      }
+
+      fn main() -> i32 {
+        apply2(fn(x) => fn(y) => x * 10 + y, 4)
+      }
+    `);
+    assert.equal(value, 44);
+  });
+
+  it("a generic-site light closure captured inside a returned fn type", async () => {
+    const value = await runMain(`
+      fn maker[T, U](v: T, f: (T) -> U, extra: U) -> (U) -> U {
+        let one = f(v);
+        return fn(x) => x + one + extra;
+      }
+
+      fn main() -> i32 {
+        maker(10, fn(t) => t * 2, 3)(100)
+      }
+    `);
+    assert.equal(value, 123, "the returned closure captured the generic call's answer and extra");
+  });
+
+  it("the body uses the inferred parameter's own members (a struct field)", async () => {
+    const value = await runMain(`
+      struct P { v: i32 }
+
+      fn first[T, U](xs: Array[T], f: (T) -> U) -> U {
+        f(xs.get(0))
+      }
+
+      fn main() -> i32 {
+        let xs: Array[P] = Array.new();
+        xs.push(P { v: 9 });
+        first(xs, fn(p) => p.v * 2)
+      }
+    `);
+    assert.equal(value, 18);
+  });
+
+  it("explicit annotations still win at a generic site: the typed form pins U itself", async () => {
+    const value = await runWithStd(`${STD_IMPORTS}
+      fn main() -> i64 {
+        let xs = iter::map([1, 2, 3], fn(x: i32) -> i64 { x as i64 * 1000000000000 });
+        iter::sumI64(xs)
+      }
+    `);
+    assert.equal(value, 6000000000000n);
+  });
+});
+
+describe("light closures: the honest walls stay pointed", () => {
+  it("wrong arity at a parameters-only expectation names the parameter list, E0208", () => {
+    expectStdError(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        let xs = iter::map([1, 2, 3], fn(a, b) => a);
+        0
+      }
+      `,
+      "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
+      "E0208",
+    );
+  });
+
+  it("wrong arity at a fully-known expectation still spells the fn type, E0208", () => {
+    expectStdError(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        let ys = sort::sortBy([3, 1, 2], fn(x) => true);
+        0
+      }
+      `,
+      "the '=>' closure takes 1 parameter(s), but the expected fn type '(i32, i32) -> bool' takes 2",
+      "E0208",
+    );
+  });
+
+  it("wrong arity on the method path: the same pointed parameter-list voice", () => {
+    expectStdError(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        match parse::parseI32("42").mapErr(fn(a, b) => "x") {
+          Result::Ok(v) => v,
+          Result::Err(_) => -1,
+        }
+      }
+      `,
+      "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
+      "E0208",
+    );
+  });
+
+  it("a parameter type nothing binds stays the honest E0207 wall", () => {
+    const result = check(`
+      fn both[T](f: (T) -> i32, g: (T) -> i32) -> i32 {
+        f(g(0))
+      }
+
+      fn main() -> i32 {
+        return both(fn(x) => x, fn(y) => y);
+      }
+    `);
+    assert.equal(result.ok, false, "expected a compile error");
+    const walls = result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
+    );
+    assert.equal(walls.length, 2, "each closure's wall fires once");
+    // The typed-args landing gave the cannot-infer voice the valve: the
+    // refusal names the explicit list that would have pinned T.
+    assert.ok(
+      result.diagnostics.some(
+        (d) =>
+          d.severity === "error" &&
+          d.message ===
+            "cannot infer type parameter 'T' at this call; pass it explicitly — write 'both[T](...)' — or annotate the arguments",
+      ),
+      JSON.stringify(result.diagnostics),
+    );
+  });
+
+  it("a written annotation that contradicts the bound element type refuses by name", () => {
+    const project = compileProject(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        let xs = iter::map([1, 2, 3], fn(x: string) -> i32 { return 1; });
+        0
+      }
+      `,
+      { path: "/proj/src/main.rho", resolve: resolveStd, scopes: STD_SCOPES },
+    );
+    assert.equal(project.result.ok, false, "expected a compile error");
+    assert.ok(
+      project.result.diagnostics.some(
+        (d) => d.severity === "error" && d.message.includes("type parameter 'T' cannot be both 'i32' and 'string'"),
+      ),
+      JSON.stringify(project.result.diagnostics),
+    );
+  });
+
+  it("a nested light closure behind an open return keeps the wall (the inner type is not decidable)", () => {
+    expectStdError(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        let fs = iter::map([1, 2, 3], fn(x) => fn(y) => x + y);
+        0
+      }
+      `,
+      "a '=>' closure takes its parameter types from the expected fn type",
+      "E0207",
+    );
+  });
+
+  it("a non-fn argument at mapErr keeps the E0206 function voice, untyped expectations intact", () => {
+    expectStdError(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        match parse::parseI32("42").mapErr(42) {
+          Result::Ok(v) => v,
+          Result::Err(_) => -1,
+        }
+      }
+      `,
+      "method 'mapErr' takes a function 'parse::ParseErr -> R' (a closure or a first-class fn), found 'i32'",
+      "E0206",
+    );
+  });
+
+  it("a body type mismatch surfaces at the binding, naming the inferred answer", () => {
+    const project = compileProject(
+      `${STD_IMPORTS}
+      fn main() -> i32 {
+        let xs: Array[i32] = iter::map([1, 2, 3], fn(x) => "str");
+        0
+      }
+      `,
+      { path: "/proj/src/main.rho", resolve: resolveStd, scopes: STD_SCOPES },
+    );
+    assert.equal(project.result.ok, false, "expected a compile error");
+    assert.ok(
+      project.result.diagnostics.some(
+        (d) => d.severity === "error" && d.message.includes("expected 'Array[i32]', found 'Array[string]'"),
+      ),
+      JSON.stringify(project.result.diagnostics),
+    );
+  });
+});
