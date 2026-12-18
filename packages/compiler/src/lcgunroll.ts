@@ -46,17 +46,57 @@
  *   FINAL values must survive: the rewrite exits with k = max(start, n) and
  *   s advanced (n - max(start, 0)) times — the original's exact exit state —
  *   so later readers see identical values.
+ * - The counter step's own producer temps are the ONLY instructions between
+ *   the store and the step write. The group rebuilds that step as `k += 4`
+ *   and drops the region, so a foreign write there (an `y += 1` the source
+ *   spelled between the store and the counter update) would silently leave
+ *   the group loop — a wrong value with a green balance verifier — and the
+ *   region law refuses the whole shape.
  *
  * The rewrite emits, before the loop: the grouped bound
  * `start + ((n - start) & -4)` (wrapping i32; for n <= start this lands
  * below the start and the group runs zero iterations, exactly like the
  * original), then a GROUP loop of four exact state advances (one serial
  * multiply — into s — plus three independent ones), four clones of the
- * store segment with s substituted by s_k and the counter by k, k+1, k+2,
- * k+3, and one `k += 4`; then a TAIL loop, a verbatim clone of the original
+ * store segment — everything AFTER the step's producer chain, through the
+ * store — with s substituted by s_k and the counter by k, k+1, k+2, k+3,
+ * and one `k += 4`; then a TAIL loop, a verbatim clone of the original
  * body, for the up-to-three remaining iterations. Every k value the clones
  * observe lies inside the original loop's interval, so bounds elisions the
  * range analysis already renamed hold unchanged.
+ *
+ * Each clone privately owns every non-heap TEMP the segment writes (a fresh
+ * IR local per clone per temp), so the cloned temps stay WRITE-ONCE — the
+ * law the temp-local coalescing pass (coalesce.ts) and the emitter's
+ * cleanup plan require. Cloning with the original temp names made every
+ * segment temp four-times-written: nothing downstream could fold the
+ * copies, and the fill loop paid a const/set/get materialization chain per
+ * byte. Everything else the segment writes — the receiver's heap copy, a
+ * user scalar like fir's `let u = ...` — stays verbatim and SHARED: the
+ * clones re-run the same writes in the original order before any read, and
+ * the loop exit value is the last executed segment's write, exactly like
+ * the original's last iteration. Three laws keep the privatization exact,
+ * checked at recognition so a refusal leaves the loop untouched:
+ *
+ * 1. Segment writers split: a non-heap compiler temp written once in the
+ *    segment is privatized (a second write has no single value to rename);
+ *    a heap copy or a user scalar stays shared and verbatim.
+ * 2. Every segment read is (i) s or k — substituted per element, (ii) a
+ *    privatized temp renamed earlier in the same segment, (iii) a shared
+ *    local already re-written earlier in this same segment, (iv) a heap
+ *    local (verbatim traffic — the clones preserve its relative order), or
+ *    (v) a local the loop never writes (the pre-loop value, identical in
+ *    every clone, the tail and the exit). Any other read names a PREVIOUS
+ *    iteration's value — the exactness the clones cannot reproduce through
+ *    privatized temps — and refuses the shape. This also refuses a read of
+ *    the step chain's temps (the group replaces that chain with the advance
+ *    sequence) and of the condition temps (the group condition has its own).
+ * 3. No instruction outside the segment — the condition, the step chain,
+ *    the counter step, the enclosing list after the loop — reads a
+ *    privatized temp: its writer is per-clone, so an outside reader would
+ *    see one clone's value where every original iteration saw its own (a
+ *    GVN-shared constant can put a step-chain read on a segment temp).
+ *    Shared writers need no scan: their verbatim clones carry the value.
  *
  * Runs after bounds elision and the bulk-fill rewrite (the shapes it
  * matches are the lowerer's, and renamed calls clone verbatim) and before
@@ -64,7 +104,7 @@
  * re-checks the balance like any other code.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
 import { writerOf, walkInstrs } from "./irwalk.js";
 
 /** Element-store base names the single call may have. */
@@ -97,6 +137,93 @@ function scalarKind(instr: IrInstr): boolean {
 
 /** Numeric headroom for every constant that enters an emitted instruction. */
 const NUM_LIMIT = 1 << 30;
+
+/**
+ * Every local an instruction reads (the audited read enumeration — the same
+ * set coalesce.ts's reads ledger walks, so a read can never be missed by the
+ * clone-rename laws below). Heap-base operands (loadField/drop's `local`,
+ * storeField's pair) read the local they name like any other; the laws
+ * classify by write-and-heap status, not by operand slot.
+ */
+function instrReads(instr: IrInstr): number[] {
+  const reads: number[] = [];
+  switch (instr.k) {
+    case "loadLocal":
+    case "storeLocal":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "simdSplat":
+    case "simdExtractLane":
+      reads.push(instr.src);
+      break;
+    case "simdReplaceLane":
+      reads.push(instr.src, instr.value);
+      break;
+    case "declareLocal":
+      if (instr.init !== undefined) reads.push(instr.init);
+      break;
+    case "binop":
+      reads.push(instr.lhs, instr.rhs);
+      break;
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+    case "drop":
+    case "dropField":
+      reads.push(instr.local);
+      break;
+    case "storeField":
+      reads.push(instr.local, instr.src);
+      break;
+    case "dupReg":
+      reads.push(instr.reg);
+      break;
+    case "dup":
+      reads.push(instr.src);
+      break;
+    case "call":
+      for (const a of instr.args) reads.push(a);
+      break;
+    case "callIndirect":
+      reads.push(instr.callee, instr.slot);
+      for (const a of instr.args) reads.push(a);
+      break;
+    case "if":
+    case "while":
+      reads.push(instr.cond);
+      break;
+    case "return":
+      if (instr.src !== undefined) reads.push(instr.src);
+      break;
+    case "concatN":
+      for (const p of instr.pieces) reads.push(p);
+      break;
+    case "allocStruct":
+      for (const f of instr.fields) reads.push(f.src);
+      break;
+    case "allocEnum":
+      for (const p of instr.payloads) reads.push(p.src);
+      break;
+    case "allocClosure":
+      for (const c of instr.captures) reads.push(c.src);
+      break;
+    case "allocDyn":
+      reads.push(instr.payload);
+      break;
+    case "groupGet":
+    case "groupSet":
+      reads.push(instr.src);
+      break;
+    case "groupInit":
+      for (const f of instr.fields) reads.push(f.src);
+      break;
+    default:
+      break;
+  }
+  return reads;
+}
 
 export function unrollLcgRecurrences(module: IrModule): void {
   for (const fn of module.funcs) {
@@ -333,8 +460,94 @@ function rewriteFunc(fn: IrFunc): void {
       return;
     }
 
+    // -- the counter-step region is the step's own temps only. ----------------
+    //    The group rebuilds `k += 4` and DROPS body[storePos+1..], so a
+    //    foreign instruction there (a user-local write spelled between the
+    //    store and the counter update) would silently leave the group loop —
+    //    a wrong value with a green balance verifier (the differential case
+    //    `buf.set(...); y += 1; i += 1` over a user `y` produced exactly that
+    //    before the law). Chase the step's producer chain; every writer in
+    //    the region must belong to it or be the counter itself.
+    const stepChain = new Set<number>();
+    {
+      const stack: number[] = [stepWrite.src];
+      while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (stepChain.has(node) || node === k) continue;
+        stepChain.add(node);
+        const hit = counts[node] === 1 ? producerOf.get(node)?.instr : undefined;
+        if (hit === undefined) continue;
+        if (hit.k === "binop") stack.push(hit.lhs, hit.rhs);
+        else if (hit.k === "loadLocal" || hit.k === "storeLocal") stack.push(hit.src);
+        else if (hit.k === "declareLocal" && hit.init !== undefined) stack.push(hit.init);
+      }
+    }
+    for (let p = storePos + 1; p < stepPos; p++) {
+      const w = writerOf(body[p]!);
+      if (w === undefined || (!stepChain.has(w) && w !== k)) return;
+    }
+
+    // -- the clone-rename laws. ------------------------------------------------
+    //    Each clone privately owns every non-heap TEMP the segment writes,
+    //    so the cloned temps stay write-once (what coalescing and the
+    //    emitter's plan require — see the header). Everything else the
+    //    segment writes — the receiver's heap copy, a user scalar like
+    //    fir's `let u = state >> 8 & 16777215` — stays verbatim and SHARED:
+    //    the clones re-run the same writes before any read of it, which is
+    //    exact because they run in the original order (and the loop exit
+    //    value is the last executed segment's write, like the original's
+    //    last iteration). Refusals here leave the loop untouched, exactly
+    //    like every other shape refusal.
+    const renamePlan = new Map<number, number>(); // privatized temp -> ordinal
+    {
+      const loopWrites = new Set<number>();
+      const note = (ins: IrInstr): void => {
+        const w = writerOf(ins);
+        if (w !== undefined) loopWrites.add(w);
+      };
+      for (const ins of loop.condInstrs) note(ins);
+      for (const ins of body) note(ins);
+      const writtenSoFar = new Set<number>(); // segment writers, in order
+      for (let p = stepAt + 1; p <= storePos; p++) {
+        const ins = body[p]!;
+        for (const r of instrReads(ins)) {
+          if (r === s || r === k) continue; // substituted per element
+          if (renamePlan.has(r)) continue; // privatized earlier in this segment
+          if (writtenSoFar.has(r)) continue; // shared local, re-written earlier in this same segment
+          if (fn.locals[r]?.heap) continue; // heap read: verbatim traffic, the clones keep its relative order
+          if (!loopWrites.has(r)) continue; // pre-loop value: identical everywhere
+          return; // a read of a previous iteration's value: exact only through the original loop
+        }
+        const w = writerOf(ins);
+        if (w === undefined) continue;
+        writtenSoFar.add(w);
+        const wl = fn.locals[w];
+        if (wl === undefined || wl.heap || !wl.isTemp) continue; // shared: heap copy or user scalar, verbatim per clone
+        if (renamePlan.has(w)) return; // two writes: no single value to privatize
+        renamePlan.set(w, renamePlan.size);
+      }
+      // Law 3: no instruction outside the segment may read a PRIVATIZED
+      // temp — its writer is per-clone, so an outside reader would see one
+      // clone's value where every original iteration saw its own. (A
+      // producer inside a while body cannot be read past it: the lowerer's
+      // temps die with their statement and constprop's GVN table resets at
+      // while boundaries — the scan is the belt to those braces.) Shared
+      // writers need no scan: their verbatim clones carry the exact value.
+      const outside = [
+        ...loop.condInstrs,
+        ...body.slice(0, stepAt),
+        ...body.slice(storePos + 1),
+        ...list.slice(loopPos + 1),
+      ];
+      for (const ins of outside) {
+        for (const r of instrReads(ins)) {
+          if (renamePlan.has(r)) return;
+        }
+      }
+    }
+
     // -- the rewrite. ---------------------------------------------------------
-    jobs.push({ list, at: loopPos, rewrite: () => buildGrouped(loop, start, n, k, s, a, cAdd, body, storePos, newLocal) });
+    jobs.push({ list, at: loopPos, rewrite: () => buildGrouped(loop, start, n, k, s, a, cAdd, body, stepAt, storePos, renamePlan, newLocal, fn.locals) });
   });
 
   // Apply back-to-front so the recorded positions stay valid.
@@ -351,9 +564,11 @@ function rewriteFunc(fn: IrFunc): void {
  * exact over the i32 ring (Math.imul and |0 are the i32 multiply and add),
  * so s_j = A_j * s0 + C_j is the original j-th stepped state exactly,
  * wraparound included. The group advances the state GROUP times, clones the
- * store segment once per element with s substituted by s_j and the counter
- * by k, k+1, k+2, k+3, steps the counter by GROUP, and a verbatim tail loop
- * takes the remainder. The loop exits with k = max(start, n) and s advanced
+ * store segment (everything after the step's producer chain, through the
+ * store) once per element with s substituted by s_j and the counter by k,
+ * k+1, k+2, k+3 — every segment temp privately owned per clone, per
+ * `renamePlan` — steps the counter by GROUP, and a verbatim tail loop takes
+ * the remainder. The loop exits with k = max(start, n) and s advanced
  * exactly n - max(start, 0) times — the original's exact exit state.
  */
 function buildGrouped(
@@ -365,8 +580,11 @@ function buildGrouped(
   a: number,
   c: number,
   body: IrInstr[],
+  stepAt: number,
   storePos: number,
+  renamePlan: Map<number, number>,
   newLocal: (name: string) => number,
+  locals: IrLocal[],
 ): IrInstr[] {
   const GROUP = 4;
   const A: number[] = [];
@@ -448,19 +666,80 @@ function buildGrouped(
     kPlus.push(gBinop("add", tK, tJ));
   }
 
-  // Four clones of the store segment: after the recurrence's step, through
-  // the store. Every read of s becomes a read of the element's exact state
-  // s_{j+1}; every read of the counter becomes k+j. Everything else re-runs
-  // verbatim — the same instructions on the same operands the original
-  // iteration ran.
-  const segment = body.slice(1, storePos + 1);
+  // Four clones of the store segment: after the recurrence's step chain,
+  // through the store. Every read of s becomes a read of the element's exact
+  // state s_{j+1}; every read of the counter becomes k+j; every segment temp
+  // becomes the clone's own fresh local (renamePlan — the recognition phase
+  // proved the rename exact). Everything else re-runs verbatim — the same
+  // instructions on the same operands the original iteration ran.
+  const segment = body.slice(stepAt + 1, storePos + 1);
   for (let j = 0; j < GROUP; j++) {
     const sSub = advanceTemps[j]!;
     const kSub = j === 0 ? k : kPlus[j - 1]!;
+    const cloneMap = new Map<number, number>();
+    for (const temp of renamePlan.keys()) {
+      // The fresh local inherits the original's wasm type — the value chain
+      // may be f32/f64 (fir's `u as f32 * sample_scale - one`), not just i32.
+      const src = locals[temp]!;
+      const index = locals.length;
+      locals.push({
+        index,
+        name: "$lcg.e",
+        type: src.type,
+        wasm: src.wasm,
+        heap: false,
+        isParam: false,
+        isTemp: true,
+      });
+      cloneMap.set(temp, index);
+    }
+    const sub = (l: number): number => {
+      const hit = cloneMap.get(l);
+      if (hit !== undefined) return hit;
+      if (l === s) return sSub;
+      if (l === k) return kSub;
+      return l;
+    };
+    const renameWriter = (w: number): number => cloneMap.get(w) ?? w;
     for (const ins of segment) {
       const clone = { ...ins } as IrInstr;
-      if (clone.k === "loadLocal" && clone.src === s) clone.src = sSub;
-      else if (clone.k === "loadLocal" && clone.src === k) clone.src = kSub;
+      // Reads first (the map is complete, so order is only about clarity),
+      // then the writer. The validation admits exactly these kinds in the
+      // segment: scalarKind's seven plus the one call; `const` reads nothing.
+      switch (clone.k) {
+        case "loadLocal":
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+          clone.src = sub(clone.src);
+          clone.dst = renameWriter(clone.dst);
+          break;
+        case "storeLocal":
+          clone.src = sub(clone.src);
+          clone.dst = renameWriter(clone.dst);
+          break;
+        case "declareLocal":
+          if (clone.init !== undefined) clone.init = sub(clone.init);
+          clone.local = renameWriter(clone.local);
+          break;
+        case "binop":
+          clone.lhs = sub(clone.lhs);
+          clone.rhs = sub(clone.rhs);
+          clone.dst = renameWriter(clone.dst);
+          break;
+        case "call":
+          clone.args = clone.args.map(sub);
+          if (clone.dst !== undefined) clone.dst = renameWriter(clone.dst);
+          break;
+        case "const":
+          // A const temp IS a writer: an unrenamed dst would leave the
+          // clone's readers on a fresh local nothing writes.
+          clone.dst = renameWriter(clone.dst);
+          break;
+        default:
+          break; // the validation admits no other kinds here
+      }
       groupBody.push(clone);
     }
   }
