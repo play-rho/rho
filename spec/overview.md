@@ -154,7 +154,9 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   `x`, and `(x,)` is a syntax error. Underneath, a tuple is an anonymous struct: same
   heap layout, same reference counting, same drop dispatch.
 - Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
-  calls are resolved at compile time; impls are written for concrete types or over the bare
+  calls are resolved at compile time (and a call the receiver's surface cannot answer
+  resolves over the imported units' free functions — the sugar law in §Imports);
+  impls are written for concrete types or over the bare
   parameters of a generic type (`impl Draw for Wrap[T]`). Every call site devirtualizes:
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
@@ -1488,6 +1490,26 @@ The law:
   structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum variants.
   Inside its own file an item keeps its plain name; two files can both define `helper`
   without colliding.
+- **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
+  receiver's own surface cannot answer — built-in methods, impl and trait methods, the
+  enum vocabulary — resolves to an imported unit's free function `name` whose first
+  parameter takes the receiver: `import "std/text";` makes `s.contains(needle)` call
+  `text::contains(s, needle)`. std is an ordinary dependency, so every imported unit
+  participates; a root-file fn never does (its bare name is not reachable qualified).
+  Resolution rides the ordinary call machinery — a plain function checks like the
+  qualified call, an overload set picks its member per call site, and a generic
+  infers from the receiver like any argument (`xs.map(fn(x) => x * 2)` over std/iter)
+  — and the receiver's own surface always wins over the sugar. When several units'
+  functions take the receiver, the call is an ambiguity naming both signatures
+  (E0205, the `calls & overloads` family; the qualified spelling is the
+  disambiguator). When the name exists on some imported unit but nothing takes the
+  receiver — the receiver's type refuses it, or the receiver is a shape the sugar
+  does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
+  field or index chain over one, a call result, and collection literals it does) —
+  the no-method error (E0206) keeps its wording and names the qualified call:
+  `'util::substring' is a free function of an imported unit; call it qualified with
+  the receiver first: 'util::substring(s, ...)'`. A name no imported unit offers
+  keeps the plain no-method error.
 - **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
   root does not get `math::`. Each file imports what it uses, and a qualified reference
   to a module the file does not import is a diagnostic — the pointed kind when the
