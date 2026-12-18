@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho run` takes a compiled module** — `rho run app.wasm` (the playground's
+  Download button's file included) runs the bytes as they stand: no
+  recompile, the same engine and host law, the `rho.oom` hook bound when the
+  module's own imports declare it, and the `rho_abi` section gated first (a
+  foreign version quotes the mismatch message, no section refuses as not a
+  rho module); build flags refuse beside a `.wasm` by name, and `--wasmtime`
+  runs prebuilt modules too.
 - **string growth fills its block** — above the 256-byte fine band, the
   owned-grow branch of `+=` and the scalar-append family rounds the requested
   capacity up to the allocator class boundary the allocation lands in anyway,
