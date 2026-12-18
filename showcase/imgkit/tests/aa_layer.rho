@@ -1,0 +1,170 @@
+// The anti-aliased layer driver: imgkit's scene, read by imgkit's own
+// parser, rendered twice — once through imgkit's own hard-edge compositor
+// (its byte-exactness is the golden laws' business) and once through the
+// std coverage surface this showcase adopted: the SAME device paths fill
+// std/image Masks through geom::fillRingsCov, the shapes composite over
+// each other through image::maskOnto on an RGBA canvas, the union rides
+// image::maskOver, and the artifact round-trips through the RGBA PNG
+// codec with its alpha intact. The blend laws moved from color.rho into
+// std verbatim, so the first pin is the two spellings agreeing; the rest
+// are the exact quarter-grid coverage bytes and the exact blends recomputed
+// by hand. main() is 0 when every line prints ok.
+import "../color.rho";
+import "../paint.rho";
+import "../scene.rho";
+import "../shapes.rho";
+import "std/geom";
+import "std/image";
+
+fn check(label: string, ok: bool) {
+  if ok {
+    println("${label} ok");
+  } else {
+    println("${label} FAIL");
+  }
+}
+
+fn main() -> i32 {
+  match lawLines() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("L FAIL ${msg}");
+    },
+  }
+  match aaLayerLaws() {
+    Result::Ok(_) => {},
+    Result::Err(msg) => {
+      println("A FAIL ${msg}");
+    },
+  }
+  0
+}
+
+// The moved laws: imgkit's color model IS std's now, byte for byte.
+fn lawLines() -> Result[i32, string] {
+  let mut ok = image::alphaOf(0.5) == color::alphaOf(0.5) &&
+    image::alphaOf(0.1) == color::alphaOf(0.1) &&
+    image::combineAlpha(128, 128) == color::combineAlpha(128, 128) &&
+    image::combineAlpha(255, 97) == color::combineAlpha(255, 97) &&
+    image::blendChannel(200, 10, 128) == color::blendChannel(200, 10, 128) &&
+    image::blendChannel(128, 255, 128) == color::blendChannel(128, 255, 128);
+  // And the vectors themselves (the identity laws included).
+  ok = ok && image::blendChannel(200, 10, 128) == 105 && image::blendChannel(100, 50, 0) == 50 &&
+    image::blendChannel(100, 50, 255) == 100 &&
+    image::combineAlpha(255, 97) == 97;
+  if !ok {
+    return Result::Err("the moved laws disagree");
+  }
+  check("L.laws", ok);
+  Result::Ok(0)
+}
+
+// The layer story: an opaque gold square at (2.5, 2.5) 5x5 (its edges cut
+// pixels — the AA case the hard seam law cannot answer), then a
+// half-alpha blue square at (6, 6) 4x4 overlapping it.
+fn aaLayerLaws() -> Result[i32, string] {
+  let text = "canvas 12 12 #224466\nlayer op 1\nrect 2.5 2.5 5 5 fill #ffcc00\nlayer op 0.5\nrect 6 6 4 4 fill #3366ff";
+  let bgText = "canvas 12 12 #224466\nlayer op 1";
+  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
+    "scene refused: ${scene::errMsg(e)}"
+  })?;
+  let bgScene = scene::parseScene(bgText).mapErr(fn(e: scene::SceneErr) -> string {
+    "bg refused: ${scene::errMsg(e)}"
+  })?;
+  // imgkit's own render (the hard-edge pipeline).
+  let hard = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
+    "render refused: ${paint::errMsg(e)}"
+  })?;
+  let bgImg = paint::render(bgScene, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
+    "bg render refused: ${paint::errMsg(e)}"
+  })?;
+  check("L.render", hard.width == 12 && bgImg.width == 12);
+  // The hard pipeline's own bytes: the gold interior, the seam law's
+  // 5x5 block (pixel (6, y) paints — center 6.5 < 7.5 — but pixel (7, y)
+  // does not), the half-alpha blue over it.
+  let gold = hard.pixels[(4 * 12 + 4) * 3] == 255 && hard.pixels[(4 * 12 + 4) * 3 + 1] == 204 &&
+    hard.pixels[(4 * 12 + 4) * 3 + 2] == 0;
+  let hardSeam = hard.pixels[(6 * 12 + 6) * 3] == 153 && hard.pixels[(6 * 12 + 6) * 3 + 1] == 153 &&
+    hard.pixels[(6 * 12 + 6) * 3 + 2] == 128 &&
+    hard.pixels[(7 * 12 + 4) * 3] == 34 &&
+    hard.pixels[(7 * 12 + 4) * 3 + 1] == 68 &&
+    hard.pixels[(7 * 12 + 4) * 3 + 2] == 102;
+  check("L.hard", gold && hardSeam);
+  // The AA variant: the same canvas as an RGBA surface, then each shape's
+  // device path through the coverage fill and the soft paint — the
+  // layer compositing end to end over std's surface.
+  let surface = image::rgbaFromImage(bgImg);
+  let mut li = 0;
+  let nl = sc.layers.len();
+  while li < nl {
+    let layer = sc.layers[li];
+    let la = image::alphaOf(layer.op);
+    let mut si = 0;
+    let ns = layer.shapes.len();
+    while si < ns {
+      let shape = layer.shapes[si];
+      let st = shape.style;
+      if st.filled {
+        let flat = shapes::devicePath(shape.kind, st, 0.25).mapErr(fn(e: geom::GeomErr) -> string {
+          "device path refused: ${geom::errMsg(e)}"
+        })?;
+        let ends: Array[i32] = [flat.len() / 2];
+        let mask = image::maskClear(12, 12);
+        match geom::fillRingsCov(mask, geom::Poly { xy: flat, ringEnds: ends }, st.rule) {
+          Result::Err(e) => {
+            return Result::Err("coverage refused: ${geom::errMsg(e)}");
+          },
+          Result::Ok(_) => {},
+        }
+        let c = color::solidOf(st.fill);
+        let ea = image::combineAlpha(image::alphaOf(st.op), la);
+        image::maskOnto(surface, mask, 0, 0, c.r, c.g, c.b, ea);
+      }
+      si += 1;
+    }
+    li += 1;
+  }
+  // The quarter-grid law on the cut pixel (2, 2): coverage 64 composes to
+  // ea 64 — r = blendChannel(255, 34, 64) = 89, g = blendChannel(204, 68,
+  // 64) = 102, b = blendChannel(0, 102, 64) = 76, alpha stays 255.
+  let c22 = (2 * 12 + 2) * 4;
+  let corner = surface.pixels[c22] == 89 && surface.pixels[c22 + 1] == 102 &&
+    surface.pixels[c22 + 2] == 76 &&
+    surface.pixels[c22 + 3] == 255;
+  // The cut edge (7, 4): coverage 128 — the pixel the hard seam law
+  // cannot paint — r = blendChannel(255, 34, 128) = 145, g = 136, b = 51.
+  let c74 = (4 * 12 + 7) * 4;
+  let edge = surface.pixels[c74] == 145 && surface.pixels[c74 + 1] == 136 &&
+    surface.pixels[c74 + 2] == 51 &&
+    surface.pixels[c74 + 3] == 255;
+  // The interior stays exact: full coverage writes bit for bit.
+  let c44 = (4 * 12 + 4) * 4;
+  let interior = surface.pixels[c44] == 255 && surface.pixels[c44 + 1] == 204 &&
+    surface.pixels[c44 + 2] == 0 &&
+    surface.pixels[c44 + 3] == 255;
+  check("L.aa", corner && edge && interior);
+  // The overlap (6, 6): blue at ea combineAlpha(255, 128) = 128 over the
+  // gold — r = blendChannel(51, 255, 128) = 153, g = 153, b = 128; the
+  // non-overlap (9, 9): blue at 128 over the background — 43, 85, 179.
+  let c66 = (6 * 12 + 6) * 4;
+  let overlap = surface.pixels[c66] == 153 && surface.pixels[c66 + 1] == 153 &&
+    surface.pixels[c66 + 2] == 128 &&
+    surface.pixels[c66 + 3] == 255;
+  let c99 = (9 * 12 + 9) * 4;
+  let outside = surface.pixels[c99] == 43 && surface.pixels[c99 + 1] == 85 &&
+    surface.pixels[c99 + 2] == 179 &&
+    surface.pixels[c99 + 3] == 255;
+  check("L.over", overlap && outside);
+  // The RGBA artifact round-trips with its alpha intact, and the flatten
+  // is where the story would end (the driver never flattens it).
+  let png = image::encodePngRgba(surface);
+  match image::decodeRgba(png) {
+    Result::Err(_) => {
+      return Result::Err("rgba decode refused");
+    },
+    Result::Ok(back) => {
+      check("L.png", image::rgbaPixelsEqual(back, surface));
+    },
+  }
+  Result::Ok(0)
+}

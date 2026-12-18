@@ -154,6 +154,40 @@ const IMAGE_OUT = [
   "e-nonconsec chunk non-consecutive idat@84",
   "e-after cor trailing data after iend@74",
   "e-noiend chunk missing iend@62",
+  // The alpha laws' exact vectors (the compositor's integer model) and
+  // the RGBA surface: the over/plus/erase/flatten laws, the maskOnto
+  // soft-coverage write, the decodeRgba fixtures (real zlib streams,
+  // alpha kept; the RGB twin stays alpha-blind on the tRNS file), the
+  // RGBA encode/decode fixed point, and the RGBA encoder's
+  // deterministic constants with its IDAT payload (cross-checked through
+  // Node's zlib in tools/std.test.mjs).
+  "a-quant 0,255,128,26,102",
+  "a-combine 97,97,64,78",
+  "a-blend 100,50,105,64,191",
+  "rgbafrom 3x3 a=255,255,255",
+  "over 227,127,127,255,10,20,30,255",
+  "overmis args over needs two same-sized surfaces@0",
+  "plus 255,255,255,255,178,178,178,150",
+  "plusmis args plus needs two same-sized surfaces@0",
+  "erase 10,20,30,127,40,50,60,64 full=0,0 nomut=true",
+  "flatten 100,50,25,0,0,0",
+  "maskonto 2 0,0,0,0,0,0,0,0,128,0,0,128,255,0,0,255",
+  "maskclip 2 0,64,0,64,0,128,0,128",
+  "maskset 255,128,255 get=255,0 from=0,0,128,255",
+  "maskovermis maskOver needs two same-sized masks",
+  "rgba6 ok 3x2 sum=2109 head=255,0,0,255,0,255,0,128,0,0,255,0,10,20,30,255,40,50,60,64,70,80,90,192",
+  "paltrns ok 4x2 sum=3256 head=200,10,10,255,10,200,10,128,10,250,10,0,40,40,200,255,40,40,200,255,10,250,10,0,10,200,10,128,200,10,10,255",
+  "ga6 ok 3x2 sum=2606",
+  "rgb6 ok 5x5 sum=16647 head=220,4,245,255,121,248,40,255",
+  "paltrns-rgb ok 4x2 sum=1980",
+  "drops 255,0,0,0,255,0 255,0,0,0,128,0",
+  "e-trnsdup chunk duplicate trns@65",
+  "e-trnsorder chunk trns before plte@33",
+  "e-trnszero cor bad trns size@51",
+  "e-trnsover cor bad trns size@51",
+  "rgbat=true bytes=true",
+  "rgbapng len=131 crc=9dc98b60",
+  "rgbaidat=eAEBPwDA/wDAgEBAa9ZB7Z8+3VmZMssvvHg0JABv3k0JPny6stq0jvbGjFJqs2YZ5QBJktv/iBCYuPfu5cHUqHzMS5bhDd1MIU8=",
 ].join("\n") + "\n";
 
 // std/dsp's driver law table: the exact stdout the dsp probes pin (the
@@ -1757,6 +1791,179 @@ fn main() -> i32 {
   ["image/decode-law", "PROJECT image", IMAGE_OUT, 0],
   ["image/ops-law", "PROJECT image", IMAGE_OUT, 0],
   ["image/errors-no-leak", "PROJECT image", IMAGE_OUT, 0],
+  // image/rgba-over-law — the blend triple through the real pipeline,
+  // leak free: the round-half-up quantize, the exact-at-255 compose, the
+  // one source-over channel step (the identity laws at ea 0 and 255
+  // included), then a whole-surface `over` of a half-alpha red onto an
+  // opaque white surface (the exact composite bytes), the flatten
+  // resolving onto black, and the RGBA PNG round trip through
+  // encodePngRgba/decodeRgba byte for byte.
+  ["image/rgba-over-law", "STDDEP " + `import "std/image";
+
+fn main() -> i32 {
+  // The quantize: round-half-up, the boundaries exact.
+  if image::alphaOf(0.0) != 0 || image::alphaOf(1.0) != 255 { return 1; }
+  if image::alphaOf(0.5) != 128 || image::alphaOf(0.1) != 26 || image::alphaOf(0.4) != 102 { return 2; }
+  // The compose: exact whenever either side is opaque.
+  if image::combineAlpha(255, 97) != 97 || image::combineAlpha(97, 255) != 97 { return 3; }
+  if image::combineAlpha(128, 128) != 64 || image::combineAlpha(200, 100) != 78 { return 4; }
+  // The channel step: identity at ea 0 on dst and 255 on src, the pinned
+  // blend in between.
+  if image::blendChannel(100, 50, 255) != 100 || image::blendChannel(100, 50, 0) != 50 { return 5; }
+  if image::blendChannel(200, 10, 128) != 105 || image::blendChannel(128, 0, 128) != 64 || image::blendChannel(128, 255, 128) != 191 { return 6; }
+  // The whole-surface over: half-alpha red over opaque white — the exact
+  // composite bytes — then the flatten resolving onto black.
+  let dst = image::rgbaNew(1, 1);
+  dst.pixels[0] = 255;
+  dst.pixels[1] = 255;
+  dst.pixels[2] = 255;
+  dst.pixels[3] = 255;
+  let src = image::rgbaNew(1, 1);
+  src.pixels[0] = 200;
+  src.pixels[3] = 128;
+  match image::over(src, dst) {
+    Result::Err(_) => {
+      return 7;
+    },
+    Result::Ok(o) => {
+      // r = blendChannel(200, 255, 128) = 227, g/b = blendChannel(0, 255,
+      // 128) = 127, a = blendChannel(255, 255, 128) = 255.
+      if o.pixels[0] != 227 || o.pixels[1] != 127 || o.pixels[2] != 127 || o.pixels[3] != 255 {
+        return 8;
+      }
+      let flat = image::imageFromRgba(o);
+      // The flatten: alpha 255 keeps the byte, the alpha byte dropped.
+      if flat.width != 1 || flat.height != 1 || flat.pixels[0] != 227 || flat.pixels.len() != 3 { return 9; }
+    },
+  }
+  // The RGBA codec round trip: encode color type 6, decode alpha kept,
+  // byte for byte (transparent through opaque).
+  let img = image::rgbaNew(2, 2);
+  let mut i = 0;
+  while i < 4 {
+    img.pixels[i * 4] = i * 61 % 256;
+    img.pixels[i * 4 + 1] = i * 37 % 256;
+    img.pixels[i * 4 + 2] = i * 11 % 256;
+    img.pixels[i * 4 + 3] = i * 85 % 256;
+    i += 1;
+  }
+  match image::decodeRgba(image::encodePngRgba(img)) {
+    Result::Err(_) => {
+      return 10;
+    },
+    Result::Ok(back) => {
+      if !image::rgbaPixelsEqual(back, img) { return 11; }
+    },
+  }
+  0
+}
+`, "", 0],
+
+  // geom/mask-coverage-exact — the coverage fill's exact bytes through
+  // the real pipeline: the seam-law rectangle's quarter/half/full grid
+  // byte for byte, the hole law through the coverage path (the reversed
+  // inner ring cuts the center out exactly), the maskOver union, and the
+  // whole anti-aliased paint chain — fillRingsCov -> maskOnto over an
+  // opaque background — leak free.
+  ["geom/mask-coverage-exact", "STDDEP " + `import "std/geom";
+import "std/image";
+
+fn main() -> i32 {
+  // The seam-law rectangle (0.5, 0.5)-(2.5, 2.5): the area square cuts
+  // every pixel of the 3x3 block it touches — corners a quarter (64),
+  // edges half (128), the center full (255).
+  let m = image::maskClear(4, 4);
+  match geom::fillRingsCov(m, geom::Poly { xy: [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5], ringEnds: [4] }, geom::FillRule::Nonzero) {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(n) => {
+      if n != 9 { return 2; }
+    },
+  }
+  let want: Array[i32] = [64, 128, 64, 0, 128, 255, 128, 0, 64, 128, 64, 0, 0, 0, 0, 0];
+  let mut i = 0;
+  while i < 16 {
+    if image::maskGet(m, i % 4, i / 4) != want[i] { return 3; }
+    i += 1;
+  }
+  // The hole through the coverage path: a whole-pixel-aligned outer
+  // square with a reversed inner ring — the band 255, the hole unwritten.
+  let mh = image::maskClear(5, 5);
+  let outer: Array[f64] = [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0];
+  let inner: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
+  let both = geom::Poly { xy: join(outer, inner), ringEnds: [4, 8] };
+  match geom::fillRingsCov(mh, both, geom::FillRule::Nonzero) {
+    Result::Err(_) => {
+      return 4;
+    },
+    Result::Ok(n) => {
+      if n != 12 { return 5; }
+    },
+  }
+  if image::maskGet(mh, 1, 1) != 255 || image::maskGet(mh, 4, 4) != 255 { return 6; }
+  if image::maskGet(mh, 2, 2) != 0 || image::maskGet(mh, 3, 3) != 0 { return 7; }
+  // The union: pixel-wise max, exact where either byte is exact — the
+  // quarter bytes ride in from one side, the band's 255 from the other,
+  // the hole stays the max of two zeros; the mismatched pair refuses.
+  let mo = image::maskClear(5, 5);
+  image::maskSet(mo, 0, 0, 64);
+  image::maskSet(mo, 2, 2, 128);
+  match image::maskOver(mh, mo) {
+    Result::Err(_) => {
+      return 8;
+    },
+    Result::Ok(u) => {
+      if image::maskGet(u, 0, 0) != 64 || image::maskGet(u, 2, 2) != 128 || image::maskGet(u, 1, 1) != 255 { return 9; }
+    },
+  }
+  match image::maskOver(mh, image::maskClear(3, 3)) {
+    Result::Ok(_) => {
+      return 10;
+    },
+    Result::Err(_) => {},
+  }
+  // The anti-aliased paint chain end to end: the hole mask onto an
+  // opaque slate surface, red at alpha 200 — full coverage composes to
+  // exactly 200 and blends the exact bytes, the hole keeps the
+  // background, the count answers the written pixels only.
+  let bg = image::rgbaNew(5, 5);
+  let mut p = 0;
+  while p < 25 {
+    bg.pixels[p * 4] = 30;
+    bg.pixels[p * 4 + 1] = 40;
+    bg.pixels[p * 4 + 2] = 50;
+    bg.pixels[p * 4 + 3] = 255;
+    p += 1;
+  }
+  let painted = image::maskOnto(bg, mh, 0, 0, 255, 0, 0, 200);
+  if painted != 12 { return 11; }
+  // Band pixel (1, 1): ea = combineAlpha(255, 200) = 200 exactly;
+  // r = blendChannel(255, 30, 200) = 206, g = blendChannel(0, 40, 200) = 9,
+  // b = blendChannel(0, 50, 200) = 11, a = 255.
+  let b1 = (1 * 5 + 1) * 4;
+  if bg.pixels[b1] != 206 || bg.pixels[b1 + 1] != 9 || bg.pixels[b1 + 2] != 11 || bg.pixels[b1 + 3] != 255 { return 12; }
+  // Hole pixel (2, 2): untouched.
+  let b2 = (2 * 5 + 2) * 4;
+  if bg.pixels[b2] != 30 || bg.pixels[b2 + 1] != 40 || bg.pixels[b2 + 2] != 50 || bg.pixels[b2 + 3] != 255 { return 13; }
+  0
+}
+
+fn join(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let out: Array[f64] = Array.new(a.len() + b.len());
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+`, "", 0],
 
   // std/dsp (the unit compiled as a real multi-file project): every probe
   // drives std/tests/dsp_api.rho — the pinned size-4 DFT, the delta's flat
@@ -7073,6 +7280,105 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     const hit = bad.diagnostics.find((d) => d.message.includes("no From[ParseErr] for NetErr"));
     if (!hit) why.push("the refusal did not name the missing pair: " + JSON.stringify(bad.diagnostics.map((d) => d.message)));
+// MUTATING METHODS (mut self): the receiver rides the borrowed ABI — the
+// callee reads the caller's own pointer (no retain at the site, no drop in
+// the callee), writes fields through it, and the caller's binding stays
+// fully usable. The probe runs a counter through plain calls, a field-chain
+// receiver (`m.stats.add(...)`), a reborrow inside a mut body (`self.bump()`
+// via a helper), a `let` alias observing every write, and `weak_upgrade`
+// DURING the call (the object must still be alive — a callee-side drop would
+// have killed it). Then the white-box IR check: the mut call site performs
+// zero RC operations on the receiver (its producer is a `borrowed` load, no
+// dup), the callee's borrowed parameter is never dropped, and the run ends
+// leak-free.
+{
+  const name = "mutself/borrowed-receiver-leakfree";
+  const src = [
+    "struct Stats { n: i64, hits: i32 }",
+    "",
+    "struct Meter { stats: Stats }",
+    "",
+    "impl Stats {",
+    "  fn add(mut self, v: i64) {",
+    "    self.n = self.n + v;",
+    "    self.hits = self.hits + 1;",
+    "  }",
+    "}",
+    "",
+    "impl Meter {",
+    "  fn bump(mut self) { self.stats.add(10); }",
+    "  fn bumpTwice(mut self) {",
+    "    self.bump();",
+    "    self.bump();",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i64 {",
+    "  let mut m = Meter { stats: Stats { n: 0, hits: 0 } };",
+    "  let w = weak_new(m);",
+    "  let alias = m;",
+    "  m.bump();",
+    "  m.stats.add(5);",
+    "  m.bumpTwice();",
+    "  let up = weak_upgrade(w);",
+    "  let alive = if up.isSome() { 100i64 } else { 0i64 };",
+    "  if alias.stats.n != 35 || alias.stats.hits != 4 { return -1; }",
+    "  return m.stats.n + alive;",
+    "}",
+  ];
+  const c = compile(src.join("\n"), { path: "probe-mutself-borrowed-recv.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // n: 10 + 5 + 10 + 10 = 35; the weak upgrade during the same frame
+    // answers Some (+100); hits = 4. The alias sees every write — the
+    // mutation landed in the caller's object, never in a copy.
+    if (instance.exports.main() !== 135n) {
+      why.push("main()=" + instance.exports.main() + ", want 135");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+    // The white-box RC law, pinned cheaply on the lowered module: the mut
+    // call site's receiver producer is a `borrowed` load (no dup feeding
+    // the call, `borrowRecv` on the call), and the callee's borrowed param
+    // slot is never dropped.
+    if (c.ir !== undefined) {
+      const collect = (instrs, out) => {
+        for (const ins of instrs) {
+          out.push(ins);
+          for (const key of ["then", "else", "body", "condInstrs"]) {
+            if (ins[key]) collect(ins[key], out);
+          }
+        }
+        return out;
+      };
+      for (const f of c.ir.funcs) {
+        const all = collect(f.body, []);
+        if (f.name === "main") {
+          const call = all.find((i) => i.k === "call" && i.func === "Meter__bump" && i.borrowRecv === true);
+          if (call === undefined) {
+            why.push("the mut call site carries no borrowRecv");
+            continue;
+          }
+          const recvTmp = call.args[0];
+          const producer = all.find((i) => i.k === "loadLocal" && i.dst === recvTmp);
+          if (producer === undefined || producer.borrow !== true) {
+            why.push("the mut call's receiver was not read as a borrowed load (no borrowing loadLocal producer)");
+          }
+          const dupFeed = all.find((i) => i.k === "dup" && i.dst === recvTmp);
+          if (dupFeed !== undefined) why.push("a dup feeds the mut call's receiver temp");
+        }
+        if (f.name === "Meter__bump" && f.params[0]?.borrowedRecv !== true) {
+          why.push("Meter__bump's receiver param is not marked borrowedRecv");
+        }
+        if (f.name === "Meter__bump" || f.name === "Meter__bumpTwice" || f.name === "Stats__add") {
+          const dropped = collect(f.body, []).some((i) => i.k === "drop" && i.local === 0);
+          if (dropped) why.push(f.name + " drops its borrowed receiver param");
+        }
+      }
+    }
   }
   if (why.length > 0) {
     red++; reds.push(name);
@@ -7080,6 +7386,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> the ? crossing error enums converts through impl From[E] for F, the early return carries the converted value, the variant constructor and light closure compose, leak counter 0 (346); the no-impl shape refuses naming both types");
+    console.log("OK  " + name + " -> mutation through the borrowed view: alias-visible, weak_upgrade answers during the call, site reads a borrowed load (no dup), callee never drops the receiver, leak-free (135)");
   }
 }
 

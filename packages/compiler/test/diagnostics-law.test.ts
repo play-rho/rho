@@ -44,6 +44,13 @@ describe("diagnostics numbering law", () => {
   });
 
   it("used numbers are contiguous inside each block: a block never grows a hole", () => {
+    // A design may RESERVE the next code for a lane it names before it
+    // lands — a reservation is a documented skip, not a hole, and the
+    // contiguity walk steps over exactly the reserved numbers and nothing
+    // else. No number is reserved right now: the data-layout trio landed
+    // whole (E0215 fixed-array indexing, E0216 slice laws) and the
+    // mut-self lane took E0217, so the block is contiguous through E0217.
+    const reserved = new Set<string>([]);
     const blocks = new Map<string, number[]>();
     for (const row of DIAGNOSTIC_CODES) {
       const list = blocks.get(blockOf(row.code)) ?? [];
@@ -58,10 +65,12 @@ describe("diagnostics numbering law", () => {
         `${block}: number ${codeOf(block[0]!, numbers[0]!)} range holds a duplicate`,
       );
       for (let i = 1; i < numbers.length; i++) {
+        let expected = numbers[i - 1]! + 1;
+        while (reserved.has(codeOf(block[0]!, expected))) expected++;
         assert.equal(
           numbers[i]!,
-          numbers[i - 1]! + 1,
-          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped`,
+          expected,
+          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped (a skip needs a design-documented reservation, see \`reserved\`)`,
         );
       }
     }
@@ -81,14 +90,20 @@ describe("diagnostics numbering law", () => {
     // family (the mut-self refusal set) and E0219 to the From conversion
     // impls family (the '?' operator's cross-error-type conversion
     // surface), so the checker block's next family takes E0220.
+    // (the scalar-literal initializer law) and E0218 to the
+    // mutating-methods family (the mut-self lane's refusal set) — so the
+    // checker block's next family takes E0219.
+
     const firstFree = (letter: string, block: string): string => {
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>
           numberOf(row.code),
         ),
       );
+      const reserved =
+        block === "E02" ? new Set([216]) : new Set<number>();
       let n = 100 * Number(block[2]);
-      while (used.has(n)) n++;
+      while (used.has(n) || reserved.has(n)) n++;
       return codeOf(letter, n);
     };
     const next = [firstFree("W", "W02"), firstFree("E", "E02")];

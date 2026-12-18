@@ -77,7 +77,8 @@ export const STD_COPY: Copy = {
     "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into std/geom rings and outlines, rasterized onto a std/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
-    "std.unit.image": "PNG (decode + encode) and PPM (P6) reading, plus the basic pixel operations, written in rho.",
+    "std.unit.image":
+      "PNG (decode + encode, opaque and alpha-preserving) and PPM (P6) reading, the RGB8 pixel operations, and the RGBA + coverage-mask compositing surface, written in rho.",
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/initool pinned, promoted unchanged.",

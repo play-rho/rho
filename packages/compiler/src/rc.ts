@@ -159,7 +159,19 @@ const BORROW_ARGS: ReadonlyMap<string, string> = new Map([
   ["rho_str_eq", "rho_str_eq_borrow"],
 ]);
 
-type SlotState = "uninit" | "owned" | "consumed" | "maybe";
+/**
+ * The ownership bookkeeping for one heap-typed slot.
+ *
+ * `borrowed` is the mut-self receiver's state: the parameter entered the
+ * callee as a BORROWED view of the caller's object and must leave as it
+ * entered — zero drops in the callee, zero retains at the site. The frame-end
+ * drop skips borrowed slots and the verifier treats a borrowed slot alive at
+ * exit as balanced (both its diagnoses key on owned slots). Reads of a
+ * borrowed slot dup like reads of an owned one (every mention is a read;
+ * `return self` hands the other party its own owning reference), and the
+ * last-use move refuses the slot (its reference is the caller's to keep).
+ */
+type SlotState = "uninit" | "owned" | "consumed" | "maybe" | "borrowed";
 
 interface Frame {
   /**
@@ -295,7 +307,18 @@ function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): Slo
   if (a === undefined && b === undefined) return "consumed"; // unreachable
   if (absent(a) && b === "consumed") return "consumed";
   if (a === "consumed" && absent(b)) return "consumed";
+  // A borrowed view on one path and no knowledge on the other is still a
+  // non-accounting state: a per-iteration receiver temp of a mut call in a
+  // loop is "borrowed" after its load and untracked at the loop head, and
+  // neither state expects a drop. Without this rule every mut call inside a
+  // loop would look unresolved at the function's exit.
+  if (absent(a) && b === "borrowed") return "borrowed";
+  if (a === "borrowed" && absent(b)) return "borrowed";
   if (a === undefined || b === undefined) return "maybe"; // present on one path only
+  // A borrowed parameter cannot be written (assignment to `self` is refused),
+  // so both paths of a join see it borrowed; "borrowed" merging with anything
+  // else would mean a compile-refused shape — fall through to the equality
+  // check, which keeps the borrowed state when both paths agree.
   return a === b ? a : "maybe";
 }
 
@@ -970,10 +993,14 @@ class RcInserter {
     this.homed = new Set();
     const state = new Map<number, SlotState>();
 
-    // Parameters enter as owned references owned by the callee.
+    // Parameters enter as owned references owned by the callee — except a
+    // mut method's borrowed receiver: it enters as a borrowed view (the
+    // caller keeps ownership and its binding fully usable), so the callee's
+    // frame-end drop skips it and the object's one drop stays exactly where
+    // it was, at the caller's scope end.
     for (const param of this.fn.params) {
       if (this.isHeapSlot(param.index)) {
-        state.set(param.index, "owned");
+        state.set(param.index, param.borrowedRecv === true ? "borrowed" : "owned");
         this.setHome(param.index);
       }
     }
@@ -1142,6 +1169,14 @@ class RcInserter {
 
         case "loadField":
         case "loadPayload": {
+          if (instr.borrowed === true) {
+            // A mut call's receiver step: the destination holds a non-owning
+            // copy of the field's pointer — the reference belongs to the
+            // caller's field slot, not to this frame. Rewrite to the scalar
+            // shape (no dupReg) and leave both slots' ownership untouched.
+            out.push({ ...instr, heap: false });
+            break;
+          }
           this.initSlot(instr.dst, out, state, "owned");
           if (instr.heap) {
             out.push({ ...instr, heap: false });
@@ -1156,13 +1191,20 @@ class RcInserter {
         }
 
         case "loadLocal": {
-          // A borrowed read (the slice view's owner word): the word is
-          // copied out without RC effect — no dup, no transfer. The source
-          // slot keeps its reference (dropped exactly once at its scope
-          // end, so the object cannot die under the view), and the
-          // destination is an untracked non-heap scalar temp.
+          // A borrowed read — a mut call's receiver or a slice view's
+          // owner word: the word is copied out without RC effect — no dup,
+          // no transfer, the destination never joins the frame's drop set.
+          // The source slot keeps its reference (dropped exactly once at
+          // its own scope end, so the object cannot die under the view);
+          // a heap destination records "borrowed" so the verifier balances
+          // it as alive-at-exit by design, a scalar destination stays
+          // untracked as ever.
           if (instr.borrow === true) {
-            this.initSlot(instr.dst, out, state, "owned");
+            if (this.isHeapSlot(instr.src)) {
+              state.set(instr.dst, "borrowed");
+            } else {
+              this.initSlot(instr.dst, out, state, "owned");
+            }
             out.push(instr);
             break;
           }
@@ -1623,6 +1665,9 @@ class RcVerifier {
       this.error(`slot '${this.slotName(index)}' is ${action} before initialization`);
       return false;
     }
+    // "borrowed" counts as a live reference: a dup from a mut method's
+    // receiver (`return self`) yields the other party its own owning copy,
+    // and a borrowed-receiver call reads the temp the borrowed load filled.
     return true;
   }
 
@@ -1771,15 +1816,26 @@ class RcVerifier {
           if (instr.heap) {
             this.error(`heap ${instr.k} survived rc-insert (missing dupReg)`);
           }
-          this.writeSlot(instr.dst);
+          if (instr.borrowed === true) {
+            // A mut call's receiver step: the destination holds a non-owning
+            // copy — record it borrowed, not owned, so no drop is expected.
+            this.state.set(instr.dst, "borrowed");
+          } else {
+            this.writeSlot(instr.dst);
+          }
           break;
         }
 
         case "loadLocal": {
-          // A borrowed load is the slice view's owner word: the read
-          // deliberately carries no dup (see the inserter's borrow case),
-          // and the source slot's state is untouched.
-          if (this.isHeapSlot(instr.src) && instr.borrow !== true) {
+          if (instr.borrow === true) {
+            // A borrowed read survived rc-insert by design (a mut call's
+            // receiver or a slice view's owner word): the destination is a
+            // non-owning view of the source; a heap destination records
+            // "borrowed" so no drop is expected of it.
+            if (this.isHeapSlot(instr.src)) this.state.set(instr.dst, "borrowed");
+            break;
+          }
+          if (this.isHeapSlot(instr.src)) {
             this.error(`heap loadLocal survived rc-insert (should be dup)`);
           }
           break;
@@ -2102,7 +2158,10 @@ class RcVerifier {
   verify(): RcVerifyResult {
     for (const param of this.fn.params) {
       if (this.isHeapSlot(param.index)) {
-        this.state.set(param.index, "owned");
+        // A mut method's borrowed receiver enters as it will leave: the
+        // borrowed state is balanced alive at exit (the caller owns the
+        // object), the same law the inserter's frame-end drop applies.
+        this.state.set(param.index, param.borrowedRecv === true ? "borrowed" : "owned");
       }
     }
 

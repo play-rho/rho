@@ -599,18 +599,18 @@ closing that gap for proven loops is follow-up work with its own tests.
 SIMD windows over slices and scope-end un-move are out of scope for 0.1.x
 too: named follow-ups, not commitments.
 
-### Mutating methods: `mut self` (designed, not yet shipped)
+### Mutating methods: `mut self`
 
-*Designed 2026-12-17; nothing in this section compiles today. The work is
-registered as row 7 of the todo table's production-readiness gaps; this
-section is the design the implementation lane is held to.*
+*Designed 2026-12-17; LANDED — everything in this section compiles and runs.
+The work was registered as row 7 of the todo table's production-readiness
+gaps; this section is the design the implementation lane shipped against.*
 
 A mut method is a method whose receiver binding is mutable, spelled
 `fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
 of `mut` the grammar already has (`let mut`, §3). A method's receiver IS a
 binding: every parameter, `self` included, is declared immutable by
-`checkFnBody` (`checker.ts`), so `self.n = self.n + 1;`
-fails today with `cannot assign to field of immutable variable 'self'`, and
+`checkFnBody` (`checker.ts`), so before this shipped, `self.n = self.n + 1;`
+failed with `cannot assign to field of immutable variable 'self'`, and
 `mut self` declares that one binding mutable. The alternatives argue
 themselves off. `self: mut` or a `mut Counter` type would invent
 type-level mutability, which rho does not have: mutability is a binding
@@ -624,9 +624,10 @@ spellings where they need one. The call site adds no spelling:
 `c.bump()` either way — mutability belongs to the method's declaration,
 not the call. The formatter and the doc/LSP
 signature printers carry the modifier in their declaration spellings
-(`format.ts`, `doc.ts`'s `fnSignature`, the LSP's `formatFnSignature`).
+(`format.ts`, `doc.ts`'s `fnSignature`, the LSP's `formatFnSignature` — the
+resolved hover prints `mut self: <Type>`).
 
-The receiver law. Today every method receiver is an owned copy: the call
+The receiver law. Every ordinary (immutable) method receiver is an owned copy: the call
 evaluates the receiver into a fresh argument temp (`lowerCall`'s method
 branch, `lower.ts`), the RC pass turns that read into a retain, and the
 callee owns the argument and drops it at frame end (`processFn` and
@@ -702,11 +703,14 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, reserved family E0218 (the next unallocated checker code after
-the data-layout trio's codes — E0214 is allocated to the value lane's
-refusal set, E0215 to the fixed-array indexing family, E0216 to the
-slice laws family and E0217 to the top-level-constant family, so E0218 is
-the next after them; the reservation re-pins as families allocate):
+Refusals, family E0218 (allocated to the mutating-methods family — the
+next code after the constants landed: E0214 is the value lane's
+refusal set, E0215 the fixed-array indexing family, E0216 the slice
+laws family and E0217 the top-level-constant family; and since the
+fixed-array lane's landing, a fixed array of
+value structs as a receiver is likewise outside, the same wording: the
+borrowed-receiver convention rides the pointer ABI and an inline group
+of scalars has no pointer):
 a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); a receiver path
 through a non-field step (the message names the aliasing workaround,
@@ -723,7 +727,9 @@ scalars; field-wise in/out expansion is the named follow-up); a method
 value of a mut method; a closure capture of `self` in a mut body; and a
 mut call on a bare type parameter (a bound cannot require it — the
 static-dispatch law needs the bound to provide the method). Each
-diagnostic names its carrier and the workaround, in the §5 message style.
+diagnostic names its carrier and the workaround, in the §5 message style,
+one per site with no cascades — a refused declaration is not registered,
+so a call site cannot reach the signature the checker refused.
 
 Out of scope for 0.1.x, named follow-ups: trait
 requirements and `dyn Trait` dispatch with mut receivers; mut methods
@@ -731,20 +737,21 @@ reachable through trait bounds (generic static dispatch); mut methods on
 value structs; borrowed element reads (index-step receiver paths); a
 general borrow surface over user types (mut self is the ONE borrowed slot
 this design adds — no `&`-style immutable borrows are designed); and the
-method-value form of mut methods. When this lands, §3's method-value
-sentence "`self` is an immutable binding, so a method never mutates its
-receiver" gains its exception.
+method-value form of mut methods. §3's method-value sentence "`self` is an
+immutable binding, so a method never mutates its receiver" carries its
+exception since this landed.
 
-Open for the implementation lanes: the IR spelling of the borrowed
-parameter (a flag on `IrLocal` or a borrowed-parameter list on `IrFunc`)
-and the slot-state name the verifier sees; whether rc-insert's
-borrow-elision scan should also learn the immutable calls a mut body makes
-on its own receiver (today `self.report()` retains and drops — the same
-shape `findBorrowTarget` already rewrites for builtins); the doc and LSP
-signature spellings for `mut self` (`rho doc` lists the bare `self`, the
-LSP's resolved branch prints `self: <Type>` — each needs its mut twin);
-and the formatter's wrap behavior for a wrapped parameter list whose first
-parameter carries the modifier.
+The open questions the design left for the implementation lane, answered as
+shipped: the IR spelling of the borrowed parameter is a flag on `IrLocal`
+(`borrowedRecv`, on the receiver parameter only) and the slot state the
+verifier sees is `"borrowed"`; rc-insert's borrow-elision scan did NOT learn
+the immutable calls a mut body makes on its own receiver (`self.report()`
+still retains and drops — correct, and the `findBorrowTarget`-style rewrite
+for user calls is the named follow-up); the doc and LSP signature spellings
+carry the modifier (`rho doc` lists `mut self`, the LSP's resolved branch
+prints `mut self: <Type>`, the written-declaration mirror prints `mut self`);
+and the formatter's wrap behavior reuses `paramText`, so a wrapped parameter
+list prints `mut self,` as the first line, modifier included.
 
 ## 3. Statements, expressions and patterns
 
@@ -1099,7 +1106,9 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 - A method value (`h.op` without calling it) is a function value `(args) -> R` over a
   by-value copy of the receiver, taken at the moment the method value is created: a
   method value is a closure over a copy of the receiver (`self` is an immutable
-  binding, so a method never mutates its receiver). Heap receivers (`string`,
+  binding, so a method never mutates its receiver — the one exception is a mut
+  method, whose method-value form is refused outright: a closure over a copy would
+  lose the mutation, see §2). Heap receivers (`string`,
   `struct`, `enum`, ...) move into the method value — using the original binding
   afterwards is the usual moved-value compile error; value receivers are copied and
   stay usable. Built-in collection methods (`push`, `get`, ...) are not first-class
@@ -1494,7 +1503,7 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
   -> Type Checker & Exhaustiveness Checker
   -> Lowering to Mid-level IR
-  -> Tail-Recursion Pass (self tail calls -> loops)
+  -> Tail-Recursion Pass (self and mutual tail calls -> loops)
   -> RC Insertion Pass (dup/drop) + IR Balance Verifier
   -> Wasm Binary Emitter (.wasm)
 ```
@@ -1556,16 +1565,28 @@ the payload layout's id, dropping a box runs the ordinary capture-disposal law: 
 payload reference is released through its own type's tag, recursively, by the iterative
 drop walk.
 
-### Self-tail-recursion elimination
+### Tail-recursion elimination (self and mutual)
 
 Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
-self tail call can only become a loop. After lowering, a dedicated pass rewrites
+tail call can only become a loop. After lowering, a dedicated pass rewrites
 every function whose recursive calls are ALL tail calls: the body is wrapped in
 one `while` loop and each self call is replaced by binding its arguments to the
 parameter locals followed by a jump back to the function entry. A run of N tail
 iterations therefore uses one stack frame instead of N; the depth proof is a
 tail-recursive count to 1,000,000 that completes where plain recursion overflows
-the stack.
+the stack. The same rewrite covers mutual tail recursion: a strongly-connected
+component of the module's direct-call graph where every member's calls to its
+fellow members (itself included) are tail calls eliminates into one hidden
+`$tco$…` trampoline — its parameters are the members' parameters concatenated
+plus a selector naming which member's body to run, the loop dispatches on the
+selector, and each cross-member tail call becomes the re-binding of the
+callee's parameter slots, a selector store, and the same back-edge. Each
+original function keeps its name, signature and export identity and becomes a
+thin entry wrapper that seeds the trampoline's slots at one ordinary call; a
+ping/pong run of 1,000,000 alternating tail calls completes in constant stack
+where the plain form traps at the depth limit. All members of an eliminated
+component share one return shape — a well-typed tail call forces the callee's
+return onto the caller's, and connectivity spreads it across the component.
 
 A call to the function itself qualifies as a tail call exactly when its result
 flows to the function's return value unchanged: `return f(...)`, the function's
@@ -1577,21 +1598,29 @@ flag-write discipline, and anything that does not match that exact shape keeps
 plain recursion. In every other match arm — literal, variant, struct or guarded
 — only the `return f(...)` form qualifies; an arm expression there stays a
 plain call. In a unit-returning function a trailing self call in statement
-position qualifies as well. Calls that do not qualify: a self call under
-`+`/`*`/any further computation, a self call inside a `while` body (that
-position loops, it does not return), mutual recursion (a call to a different
-function, even a mutually recursive one), and calls through function values.
+position qualifies as well. Calls that do not qualify: a call under
+`+`/`*`/any further computation, a call inside a `while` body (that
+position loops, it does not return), and calls through function values.
 
-The pass bails per function — leaving plain, correct recursion in place — when
-a parameter's value is captured by any closure created inside the function,
-when a self call's argument shape cannot be re-bound safely, or when the
-transformed body would exceed 25,000 instructions (a machine-generated
-multi-thousand-arm match would otherwise collapse into one loop body past what
-engines instantiate as a single code object). The rewrite keeps the RC
+The qualification law is all-or-nothing per component: a component with any
+non-tail edge between its members — a call under further computation, a call
+inside a loop body, a re-binding the argument shapes cannot admit — keeps the
+depth bound everywhere. That is the honest wall of the 0.1.x lowering: the
+fallback stays correct, and a run that needs unbounded depth through such a
+component traps at the configured depth limit rather than misexecuting, while
+self-recursion inside its members still eliminates through the singleton path.
+
+The pass bails — leaving plain, correct recursion in place — when a
+parameter's value is captured by any closure created inside the function
+(disqualifying the whole component), when a call's argument shape cannot be
+re-bound safely, or when the transformed body would exceed 25,000 instructions
+(a machine-generated multi-thousand-arm match would otherwise collapse into one
+loop body past what engines instantiate as a single code object; the
+trampoline's bound sums its members' bodies). The rewrite keeps the RC
 discipline: re-binding
 a heap-typed parameter drops the reference it replaced, loop iterations release
 their own temporaries at the back-edge, and `verifyRcBalance` checks the
-transformed bodies like any lowered loop.
+transformed bodies — trampolines included — like any lowered loop.
 
 ### Diagnostics
 
@@ -1608,6 +1637,9 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
+  allocated through `E0218` (the mutating-methods family; E0217 is the
+  top-level-constant family), and the next checker family takes the next
+  number after the highest allocated one.
   allocated through `E0217`, and the next checker family takes the next number
   after the highest allocated one (the designed-not-shipped sections reserve
   their refusal codes in their own text — design text, not allocations). When
@@ -1653,6 +1685,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
 | `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
+| `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |

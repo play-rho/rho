@@ -7,6 +7,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Mutual tail-recursion elimination: the tail-recursion pass now covers
+  strongly-connected components, not just self-recursion** — a component of
+  the module's direct-call graph whose every intra-component call is a tail
+  call eliminates into one hidden `$tco$…` trampoline function: the members'
+  parameters concatenated plus an i32 selector naming which member's body to
+  run, one wrapper `while` dispatching on the selector (`const` + `binop eq`
+  + `if` per member — zero new IR instruction kinds), each cross-member tail
+  call becoming the re-binding `storeLocal` moves into the callee's slots, a
+  selector store, and the same `continue` back-edge. Each original function
+  keeps its name, signature, export and fn-table identity as a thin entry
+  wrapper that seeds the trampoline's slots at one ordinary call (the other
+  members' slots take null seeds whose drop is the documented no-op), so
+  `ping`/`pong` alternating tail calls now run 1,000,000 deep where the
+  un-eliminated form trapped at the depth limit (5000); tree-shaped
+  workloads — deep macro/environment nesting, layout walks — get the same
+  constant-stack law the self rewrite already had. The qualification law is
+  all-or-nothing per component: any non-tail intra-component edge (a call
+  under further computation, a call inside a `while` body, an argument shape
+  the re-bind cannot admit) or any member's parameter captured by a closure
+  disqualifies the WHOLE component, which keeps plain, correct, depth-bound
+  recursion — the honest wall, pinned to trap at the configured `depthLimit`
+  rather than misexecute — while self-recursion inside its members still
+  eliminates through the singleton path as before. RC discipline is
+  unchanged by construction: parameters crossing member boundaries move
+  exactly as ordinary call arguments (wrapper `call` transfer, re-binding
+  stores, rc-insert's overwrite drops), the pass inserts no dup and no drop
+  of its own, and `verifyRcBalance` is the referee on the transformed
+  bodies. Spec §5's pipeline row and the tail-recursion section extend to
+  mutual with the wall spelled out; the compiler suite pins the 1M
+  ping/pong, a 3-fn cycle, unit and heap-carrying components, mixed
+  self+mutual modules, the disqualifying fallbacks, and the emitted IR
+  shape.
+
+- **mutating methods: `fn bump(mut self)` lands** — a method whose receiver
+  binding is mutable, spelled with the grammar's existing `mut` before the
+  one binding it relaxes. The callee receives a BORROWED view of the
+  caller's object: no retain at the call site, no drop in the callee, the
+  caller keeps ownership and its binding stays fully usable after every
+  call, and the mutation is visible through every alias (the documented
+  user-struct aliasing law). The receiver must be a mutable place — a
+  `let mut` binding or a field chain over one (`list.head.bump()` writes
+  the caller's field slot at its layout offset); call results, literals,
+  immutable roots and paths through call or index steps are refused. The
+  body's `self` is mutable but never moveable: field reads and writes ride
+  the ordinary field path, a mut call on `self` or a field of `self`
+  re-borrows, and every whole-binding mention is a read (`return self`
+  dups — the object gains one more owner). The RC pass gains the
+  borrowed-parameters rule (`IrLocal.borrowedRecv`, slot state
+  `"borrowed"`): the frame-end drop skips the slot, the balance verifier
+  treats a borrowed slot alive at exit as balanced, and the
+  tail-recursion pass bails on borrowed receivers (its re-binding would
+  overwrite the caller's slot) — a mut call performs the two RC
+  operations the immutable form spends (no retain at the site, no drop in
+  the callee), pinned at the IR level. Refusals live in the reserved
+  family E0218, one diagnostic per site naming its carrier and the
+  workaround: `mut self` on a trait requirement or in a trait impl (and
+  the dyn path's by-value payload forwarding has no borrowed slot), on an
+  operator-trait method (the operator laws pin by-value `self`), on an
+  enum (no payload store exists in the IR), on a value struct (the
+  borrowed-receiver convention rides the pointer ABI; a fixed array of
+  value structs as a receiver is likewise outside — the same wording);
+  non-place receivers, non-field receiver paths, method values of a mut
+  method (a closure over a copy loses the mutation), closure captures of
+  `self` (struct captures move and the borrowed slot is never consumed),
+  whole-binding assignments to `self`, and mut calls on bare type
+  parameters (a bound cannot require receiver mutability). The formatter
+  prints `mut self` back; `rho doc` and the LSP spellings carry it (the
+  resolved hover prints `mut self: <Type>`). Pinned by
+  `packages/compiler/test/mut-methods.test.ts` (the positives run
+  leak-free — `weak_upgrade` during a mut call still answers the live
+  object), every E0218 carrier to its exact message, the IR-level
+  two-fewer-RC-ops pins, the `mutself/borrowed-receiver-leakfree`
+  claimcheck probe, and `examples/77-counter.rho`. Spec §2's mut-self
+  subsection flips to LANDED (EN + zh twin), the Diagnostics table gains
+  the E0218 row in both languages, and todo row 7 checks off.
 - **doc comments grow up: module docs, named sections, and tested
   examples** — a `///` run opening a file (blank lines and comments above
   it only, separated from the first item — a run glued onto the first
@@ -34,6 +109,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compiler 3141/0 (+26 doc-text pins), cli 387/0, lsp 478/0, site 118/0,
   fuzz OK at 4,000 seeds with fences round-tripping, formatter-clean
   verified on all three migrated units.
+
 - **the language-ergonomics surfaces land: `loop`, arm-body `return`, and
   top-level constants** — the three structural rows of the showcase survey
   (2026-12-18) become real language surfaces, each designed at the smallest
@@ -85,6 +161,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   4b19db6f25f9df8f at 44=44), and `examples/76-loop-consts.rho` runs all
   three surfaces end to end. The `loop`/`const` keyword reservations are
   safe: the corpus used both spellings only inside comments.
+
 - **bench page: rho vs JavaScript, live, in your browser** — the benchmarks
   page grows the measurement the lab table cannot make: the visitor's own
   machine. The lab's four kernels (mandel, fir, luma, fnv) compile in the
@@ -131,6 +208,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuse-to-time-on-a-corrupt-pin law) through the same `runLiveBench` path
   the browser runs. site 124/1 — the one red is this entry's zh-parity
   pin, awaiting the lead's mirror per the lanes-don't-touch-zh law.
+- **std/image 1.1.0: the compositing surface — RGBA, alpha, and the
+  coverage mask** — the unit keeps RGB8 as its canonical opaque exchange
+  format (every existing pin byte-identical) and gains the alpha-bearing
+  surfaces beside it. `Rgba { w, h, pixels }` carries a 4-byte stride with
+  the exact integer alpha laws moved verbatim from showcase/imgkit's
+  compositor into std: `alphaOf` (round-half-up opacity quantize),
+  `combineAlpha` (`(a*b + 127) / 255`, exact whenever either side is 255)
+  and `blendChannel` (`(s*ea + d*(255-ea) + 127) / 255`, exact identity at
+  ea 0 on dst and 255 on src — an opaque paint writes bit for bit); the
+  imgkit vectors became std pins unchanged. The ops: `rgbaNew`,
+  `rgbaPixelsEqual`, `rgbaFromImage` (lift an image opaque),
+  `over` (source-over pixel by pixel, the coverage through
+  `blendChannel(255, dst.a, sa)` — exactly `sa + dst.a * (255 - sa)`),
+  `plus` (additive, saturated, no wrap), `erase` (the round-half-up alpha
+  scale, the color bytes kept), `maskOnto` (the anti-alias primitive: a
+  Mask's coverage bytes become per-pixel effective alphas through
+  `combineAlpha` and blend in place, zero coverage writing nothing,
+  negative origins clipping), and `imageFromRgba` (THE FLATTEN: resolve
+  onto opaque black, alpha dropped — the one place alpha is lost, the loss
+  is the law). Decode grows `decodeRgba` beside `decodePng` — the same
+  strict walk through one shared chunk-walker/defilter (the RGB decoder is
+  a thin consumer of the same machinery now, behavior identical), RGBA
+  out, with palette `tRNS` honored as a known chunk for color type 3 only
+  (a misplaced or duplicate tRNS is the chunk walk's own refusal, a length
+  past the palette's entry count a Corrupt; the RGB decoder still skips
+  tRNS as an unknown ancillary, and the grayscale/truecolor tRNS forms
+  stay unhonored — their images answer fully opaque, the honest boundary).
+  Encode grows `encodePngRgba` (color type 6) under the same DEFLATE +
+  filter-None determinism law. `Mask { w, h, cov }` is the per-pixel
+  0..255 coverage surface (`maskClear`, `maskGet` answering 0 outside,
+  `maskSet` clamping, the `maskOver` max-union, `maskFromAlpha`), filled
+  exactly by std/geom's `fillRingsCov`. What is NOT here, named in the
+  header: color management, premultiplied-alpha arithmetic in floats, and
+  exact non-premultiplied source-over (the channels resolve against the
+  destination's own bytes while the alpha composes exactly alongside
+  them). Pinned by the image driver's new lines (the imgkit blend vectors
+  as std pins, the maskOnto soft-coverage bytes, RGBA decode fixtures
+  built by an independent tool whose sums/heads the JS oracle recomputes
+  through its own RGBA decoder, the encode/decode fixed point with the
+  IDAT inflated against the predicted raster through Node's zlib, and the
+  positioned tRNS refusals), the claimcheck probe image/rgba-over-law
+  (the blend triple through the real pipeline, leak-free), and
+  showcase/imgkit's new aa_layer driver (below). The zh changelog mirror
+  and the stale zh taglines await the lead.
+- **std/geom 1.2.0: `fillRingsCov`, the fill's anti-aliased coverage
+  twin** — the scanline filler gains its soft path: the same refusals and
+  literally the same machinery (one validated edge table, the same
+  crossings, the same stable sort, the same rule walk, all extracted into
+  shared helpers with `fillRings` byte-identical — its own pins prove the
+  refactor), but a span paints exact per-pixel coverage into a std/image
+  Mask instead of color into an image. Each pixel row samples four
+  sub-scanlines (y + 1/8, 3/8, 5/8, 7/8 — quarter-weight vertical
+  supersampling) while the horizontal integral stays exact (the span the
+  rule walk answers is the span's own interval; pixel x accumulates its
+  exact overlap with [x, x+1) — no center shift, which only the hard
+  fill's index conversion needs); the row's four overlaps quantize
+  round-half-up into one byte, so an axis-aligned shape answers exact
+  quarter-grid bytes (a quarter-covered pixel 64, half 128, full 255) and
+  a slanted edge quantizes to the quarters the sub-scanlines see. A
+  zero-coverage pixel writes nothing, the mask mutates in place, and the
+  answer counts the pixels written. `fillRings` stays the exact hard-edge
+  law — both paths first-class, pinned byte-for-byte separately. Pinned by
+  the geom driver's new coverage lines (every byte recomputed by a JS twin
+  written from the documented law, the hard/soft twin equality on a
+  whole-pixel rect, the maskOver union, and the maskOnto composite over an
+  opaque background), the claimcheck probe geom/mask-coverage-exact, and
+  showcase/imgkit's aa_layer driver.
+- **showcase/imgkit adopts the coverage surface** — one new driver
+  (tests/aa_layer.rho, the suite's seventh) proving layer compositing end
+  to end over the new std surface without touching imgkit's pipeline: the
+  moved laws pinned equal to color.rho's own spellings, imgkit's parser
+  and compositor rendering the hard-edge canvas (the seam law's own bytes
+  pinned), then the SAME device paths through `fillRingsCov` ->
+  `maskOnto` compositing two shapes over each other on an RGBA canvas —
+  the quarter-grid corner/edge bytes, the half-alpha overlap blend, the
+  RGBA PNG round trip with alpha intact — every byte the alpha laws
+  answer, hand-recomputed and pinned.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the

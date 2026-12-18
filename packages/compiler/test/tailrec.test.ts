@@ -1,12 +1,20 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho, eliminateTailRecursion, lowerModule, check } from "../src/index.js";
+import {
+  compile,
+  instantiateRho,
+  eliminateTailRecursion,
+  lowerModule,
+  check,
+  TRAP_KIND_DEPTH,
+  TRAP_RECORD_ADDR,
+} from "../src/index.js";
 import type { IrInstr, IrModule } from "../src/index.js";
 
 /** Compile (TCO on unless overridden), run main(), and leak-check. */
 async function runMain(
   source: string,
-  opts?: { tailCallOpt?: boolean },
+  opts?: { tailCallOpt?: boolean; build?: Record<string, unknown> },
 ): Promise<{ value: number | bigint; live: number }> {
   const result = compile(source, opts);
   assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
@@ -133,7 +141,7 @@ describe("tailrec: IR shape", () => {
     assert.equal(selfCalls(findFunc(ir, "fact"), "fact"), 1, "the recursive call stays");
   });
 
-  it("does not touch mutual recursion", () => {
+  it("eliminates mutual recursion: both members become wrappers around one trampoline loop", () => {
     const { ir, transformed } = tcoIr(`
       fn even(n: i32) -> i32 {
         if n == 0 { 1 } else { odd(n - 1) }
@@ -143,9 +151,34 @@ describe("tailrec: IR shape", () => {
       }
       fn main() -> i32 { even(9) * 10 + even(10) }
     `);
-    assert.deepEqual(transformed, [], "mutual recursion is out of scope for the pass");
+    assert.deepEqual(transformed, ["even", "odd"], "the mutually tail-recursive pair transforms");
     assert.equal(selfCalls(findFunc(ir, "even"), "even"), 0);
     assert.equal(selfCalls(findFunc(ir, "odd"), "odd"), 0);
+    const trampoline = ir.funcs.find((f) => f.name.startsWith("$tco$"));
+    assert.ok(trampoline, "the module gains one hidden trampoline function");
+    assert.equal(trampoline.body[0]?.k, "while", "the trampoline body is one wrapper loop");
+    assert.equal(selfCalls(trampoline.body, "even"), 0, "no direct call to a member remains");
+    assert.equal(selfCalls(trampoline.body, "odd"), 0, "no direct call to a member remains");
+  });
+
+  it("does not touch a mutual pair with a non-tail edge (the component's honest wall)", () => {
+    // `1 + odd(...)` computes on after the call, so the even->odd edge is not
+    // a tail call: the whole component disqualifies and keeps plain (correct,
+    // depth-bound) recursion. Self-recursion inside a member would still
+    // eliminate through the singleton path.
+    const { ir, transformed } = tcoIr(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { 1 + odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(9) }
+    `);
+    assert.deepEqual(transformed, [], "a non-tail intra-component edge disqualifies the component");
+    assert.equal(selfCalls(findFunc(ir, "even"), "odd") + selfCalls(findFunc(ir, "odd"), "even"), 2,
+      "both plain cross-calls remain");
+    assert.ok(!ir.funcs.some((f) => f.name.startsWith("$tco$")), "no trampoline is appended");
   });
 
   it("bails when a closure captures a parameter, keeping plain recursion", () => {
@@ -679,5 +712,388 @@ describe("tailrec: depth proof", () => {
     assert.ok(offCount, "count is in the module");
     assert.notEqual(offCount.body[0]?.k, "while", "with the pass off, the body is not a loop");
     assert.equal(selfCalls(offCount.body, "count"), 1, "with the pass off, the recursive call remains");
+  });
+});
+
+const PING_PONG_1M = `
+  fn ping(n: i64, acc: i64) -> i64 {
+    if n == 0i64 { acc } else { pong(n - 1i64, acc + 1i64) }
+  }
+  fn pong(n: i64, acc: i64) -> i64 {
+    if n == 0i64 { acc } else { ping(n - 1i64, acc + 1i64) }
+  }
+  fn main() -> i64 { ping(1000000i64, 0i64) }
+`;
+
+describe("tailrec: mutual recursion (behavior)", () => {
+  it("runs ping/pong 1,000,000 cross-calls deep in constant stack, leak-free", async () => {
+    // At the default 5000 depth limit this trapped before the pass learned
+    // about components; the trampoline loop must chew through it.
+    const { value } = await runMain(PING_PONG_1M);
+    assert.equal(value, 1000000n);
+  });
+
+  it("answers correctly at shallow depths through both entry points", async () => {
+    // even(9)=0, even(10)=1, odd(7)=1, odd(8)=0 — every entry point must
+    // dispatch into its own member's body.
+    const { value } = await runMain(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(9) * 10 + even(10) * 100 + odd(7) * 1000 + odd(8) }
+    `);
+    assert.equal(value, 0 * 10 + 1 * 100 + 1 * 1000 + 0);
+  });
+
+  it("runs a 3-fn cycle with different parameter shapes deep and correctly", async () => {
+    // a(i32, i64) -> b(i32, i64) -> c(i64, i64) -> a: one common return shape
+    // (the qualification law forces it), different parameter slots per
+    // member — the trampoline's union carries them all and each re-bind must
+    // land in the callee's own slots. The cycle adds 1, 2, 3 per lap, so
+    // 300000 steps of (1+2+3)/3 average 6 per lap.
+    const { value } = await runMain(`
+      fn a(n: i32, acc: i64) -> i64 {
+        if n == 0 { acc } else { b(n - 1, acc + 1i64) }
+      }
+      fn b(n: i32, acc: i64) -> i64 {
+        if n == 0 { acc } else { c(n as i64 - 1i64, acc + 2i64) }
+      }
+      fn c(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { acc } else { a(n as i32 - 1, acc + 3i64) }
+      }
+      fn main() -> i64 { a(300000, 0i64) }
+    `);
+    assert.equal(value, 300000n / 3n * 6n);
+  });
+
+  it("supports unit-returning mutual recursion", async () => {
+    const { value } = await runMain(`
+      fn ping(n: i32) {
+        if n > 0 { pong(n - 1); }
+      }
+      fn pong(n: i32) {
+        if n > 0 { ping(n - 1); }
+      }
+      fn main() -> i32 {
+        ping(500000);
+        return 5;
+      }
+    `);
+    assert.equal(value, 5);
+  });
+
+  it("carries a heap value around the cycle leak-free", async () => {
+    // The re-binding stores and the null seeds of the other members' slots
+    // ride rc-insert's overwrite law; the leak probe is the referee.
+    const { value } = await runMain(`
+      enum Chain {
+        End(i32),
+        More(i32, Chain)
+      }
+      fn walkA(c: Chain, acc: i32) -> i32 {
+        match c {
+          Chain::End(v) => { acc + v }
+          Chain::More(v, rest) => { walkB(rest, acc + v) }
+        }
+      }
+      fn walkB(c: Chain, acc: i32) -> i32 {
+        match c {
+          Chain::End(v) => { acc + v }
+          Chain::More(v, rest) => { walkA(rest, acc + v) }
+        }
+      }
+      fn build(n: i32, acc: Chain) -> Chain {
+        if n == 0 { return acc; }
+        return build(n - 1, Chain::More(1, acc));
+      }
+      fn main() -> i32 {
+        let c = build(100000, Chain::End(7));
+        walkA(c, 0)
+      }
+    `);
+    assert.equal(value, 100000 + 7);
+  });
+
+  it("handles mutual tail recursion mixed with self tail recursion in one module", async () => {
+    // count is singleton self-recursion; even/odd form a separate component.
+    // Both transforms must fire and both runs must stay deep-safe.
+    const { value } = await runMain(`
+      fn count(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { acc } else { count(n - 1i64, acc + 1i64) }
+      }
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i64 {
+        count(500000i64, 0i64) + even(300000) as i64
+      }
+    `);
+    assert.equal(value, 500000n + 1n);
+  });
+
+  it("mutual tail calls through match arms and explicit returns run deep", async () => {
+    const { value } = await runMain(`
+      fn ping(n: i32, acc: i32) -> i32 {
+        if n <= 0 { return acc; }
+        match n % 2i32 {
+          0 => { pong(n - 1, acc + 1) },
+          _ => { return pong(n - 1, acc + 2); }
+        }
+      }
+      fn pong(n: i32, acc: i32) -> i32 {
+        if n <= 0 { return acc; }
+        match n % 2i32 {
+          0 => { ping(n - 1, acc + 1) },
+          _ => { return ping(n - 1, acc + 3); }
+        }
+      }
+      fn main() -> i32 { ping(1000000, 0) }
+    `);
+    let want = 0;
+    let n = 1000000;
+    let inPing = true;
+    while (n > 0) {
+      if (n % 2 === 0) want += 1;
+      else want += inPing ? 2 : 3;
+      n -= 1;
+      inPing = !inPing;
+    }
+    assert.equal(value, want);
+  });
+
+  it("a member used as a function value still answers through its wrapper", async () => {
+    const { value } = await runMain(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 {
+        let g = even;
+        g(400000)
+      }
+    `);
+    assert.equal(value, 1);
+  });
+
+  it("mutual components coexist: two independent pairs in one module", async () => {
+    const { value } = await runMain(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn up(n: i32, acc: i32) -> i32 {
+        if n == 0 { acc } else { down(n - 1, acc + 1) }
+      }
+      fn down(n: i32, acc: i32) -> i32 {
+        if n == 0 { acc } else { up(n - 1, acc + 10) }
+      }
+      fn main() -> i32 { even(200000) + up(100000, 0) }
+    `);
+    // even(200000)=1; the up/down cycle adds 1 on an up step and 10 on a
+    // down step, 100000 steps of (1+10)/2 average 5.5 each.
+    assert.equal(value, 1 + 100000 / 2 * 11);
+  });
+});
+
+describe("tailrec: mutual recursion (fallback walls)", () => {
+  it("keeps a component with a call inside a member's while body depth-bound and correct", async () => {
+    // A call inside a loop body is not a tail position: the component
+    // disqualifies, the cross-calls stay real calls, and the run answers
+    // correctly at depths the limit admits.
+    const { transformed } = tcoIr(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else {
+          let mut i = 0;
+          while i < 1 { i += 1; return odd(n - 1); }
+          0
+        }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(7) }
+    `);
+    assert.deepEqual(transformed, [], "the in-loop cross-call disqualifies the component");
+    const { value } = await runMain(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else {
+          let mut i = 0;
+          while i < 1 { i += 1; return odd(n - 1); }
+          0
+        }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(7) }
+    `);
+    assert.equal(value, 0, "even(7) is 0 — the plain cross-call chain still answers");
+  });
+
+  it("keeps a component with a parameter captured by a closure depth-bound and correct", async () => {
+    const { transformed } = tcoIr(`
+      fn even(n: i32) -> i32 {
+        let read = fn() -> i32 { return n; };
+        if n == 0 { 1 + read() } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(5) }
+    `);
+    assert.deepEqual(transformed, [], "a captured parameter disqualifies the component");
+    const { value } = await runMain(`
+      fn even(n: i32) -> i32 {
+        let read = fn() -> i32 { return n; };
+        if n == 0 { 1 + read() } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(5) }
+    `);
+    assert.equal(value, 0, "even(5) is 0 — the plain cross-call chain still answers");
+  });
+
+  it("a run past the limit through a disqualified component traps (never misexecutes)", async () => {
+    const result = compile(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { 1 + odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(100000) }
+    `, { build: { depthLimit: 50 } });
+    assert.equal(result.ok, true);
+    assert.ok(result.rcVerify?.ok, "the fallback keeps RC balance");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => unknown)(), /unreachable|RuntimeError/);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_DEPTH, "the trap is the depth check");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 50, "the configured limit");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 51, "the reached depth");
+  });
+});
+
+describe("tailrec: mutual recursion (IR shape + limits)", () => {
+  it("the emitted IR shows wrappers calling one trampoline whose body is a loop", async () => {
+    const result = compile(PING_PONG_1M);
+    assert.equal(result.ok, true);
+    assert.ok(result.rcVerify?.ok, "the trampoline's slots balance");
+    const ir = result.ir!;
+    const trampolines = ir.funcs.filter((f) => f.name.startsWith("$tco$"));
+    assert.equal(trampolines.length, 1, "exactly one trampoline for the pair");
+    const t = trampolines[0]!;
+    assert.equal(t.body[0]?.k, "while", "the trampoline body is one wrapper loop");
+    assert.equal(t.params.length, 5, "ping's two slots, pong's two slots, the selector");
+    assert.ok(t.params.every((p) => p.isParam), "the union slots and selector are parameters");
+    assert.equal(selfCalls(t.body, "ping"), 0, "no member call survives inside the loop");
+    assert.equal(selfCalls(t.body, "pong"), 0, "no member call survives inside the loop");
+    const ping = ir.funcs.find((f) => f.name === "ping")!;
+    const pong = ir.funcs.find((f) => f.name === "pong")!;
+    const callsOf = (body: IrInstr[]): string[] => {
+      const out: string[] = [];
+      const walk = (instrs: IrInstr[]): void => {
+        for (const instr of instrs) {
+          if (instr.k === "call") out.push(instr.func);
+          else if (instr.k === "if") { walk(instr.then); walk(instr.else); }
+          else if (instr.k === "while") { walk(instr.condInstrs); walk(instr.body); }
+        }
+      };
+      walk(body);
+      return out;
+    };
+    assert.deepEqual(callsOf(ping.body), [t.name], "ping is a thin entry wrapper");
+    assert.deepEqual(callsOf(pong.body), [t.name], "pong is a thin entry wrapper");
+    assert.equal(ping.params.length, 2, "the wrapper keeps its own signature");
+  });
+
+  it("tailCallOpt: false keeps the plain cross-calls and appends no trampoline", async () => {
+    const result = compile(PING_PONG_1M, { tailCallOpt: false });
+    assert.equal(result.ok, true);
+    const ir = result.ir!;
+    assert.equal(ir.funcs.some((f) => f.name.startsWith("$tco$")), false, "no trampoline");
+    const ping = ir.funcs.find((f) => f.name === "ping")!;
+    assert.equal(selfCalls(ping.body, "pong"), 1, "the cross-call stays a call");
+  });
+
+  it("a qualified component runs deep under a small depth limit (the loop adds ~2 frames)", async () => {
+    // Entry: main -> ping's wrapper -> the trampoline. No per-iteration
+    // frames, so a limit of 50 admits any depth of ping/pong iteration.
+    const { value } = await runMain(`
+      fn ping(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { acc } else { pong(n - 1i64, acc + 1i64) }
+      }
+      fn pong(n: i64, acc: i64) -> i64 {
+        if n == 0i64 { acc } else { ping(n - 1i64, acc + 1i64) }
+      }
+      fn main() -> i64 { ping(100000i64, 0i64) }
+    `, { build: { depthLimit: 50 } });
+    assert.equal(value, 100000n);
+  });
+
+  it("the trampoline appends after the module's own functions (stable identities)", () => {
+    const { ir } = tcoIr(`
+      fn even(n: i32) -> i32 {
+        if n == 0 { 1 } else { odd(n - 1) }
+      }
+      fn odd(n: i32) -> i32 {
+        if n == 0 { 0 } else { even(n - 1) }
+      }
+      fn main() -> i32 { even(3) }
+    `);
+    assert.deepEqual(
+      ir.funcs.map((f) => f.name),
+      ["even", "odd", "main", "$tco$0$1"],
+      "the trampoline's name carries the members' module indices",
+    );
+  });
+
+  it("non-tail cross-calls between non-recursive functions stay untouched", () => {
+    // No component at all: the pass must not invent one.
+    const { transformed } = tcoIr(`
+      fn f(x: i32) -> i32 { g(x + 1) }
+      fn g(x: i32) -> i32 { x * 2 }
+      fn main() -> i32 { f(2) }
+    `);
+    assert.deepEqual(transformed, []);
+  });
+
+  it("a tiny trampoline inlined by the inliner keeps its back-edges on its own loop", async () => {
+    // This trampoline is small enough for the inliner's 30-instruction
+    // budget: the whole loop can ride into the caller. Its `continue`s must
+    // keep binding to the loop the rewrite built (the inliner preserves
+    // while nesting), even when the call site sits inside the caller's own
+    // while loop.
+    const { value } = await runMain(`
+      fn p(n: i32) -> i32 {
+        if n == 0 { 0 } else { q(n - 1) }
+      }
+      fn q(n: i32) -> i32 {
+        if n == 0 { 1 } else { p(n - 1) }
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 10 {
+          acc = acc + p(51);
+          i += 1;
+        }
+        acc
+      }
+    `);
+    assert.equal(value, 10 * 1, "p(51) is 1 — odd depth lands on q's base case");
   });
 });

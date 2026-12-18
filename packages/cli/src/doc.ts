@@ -198,9 +198,11 @@ function typeText(t: TypeExpr): string {
   }
 }
 
-/** A parameter list, `self` spelled bare: `b: Bytes, upper: bool`. */
+/** A parameter list, `self` spelled bare (`mut self` when the receiver mutates): `b: Bytes, upper: bool`. */
 function paramsText(params: Param[]): string {
-  return params.map((p) => (p.isSelf ? "self" : `${p.name}: ${typeText(p.type)}`)).join(", ");
+  return params
+    .map((p) => (p.isSelf ? (p.mutSelf === true ? "mut self" : "self") : `${p.name}: ${typeText(p.type)}`))
+    .join(", ");
 }
 
 /**

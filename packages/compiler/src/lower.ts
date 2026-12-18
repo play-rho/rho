@@ -766,6 +766,13 @@ class Lowerer {
     const params: IrLocal[] = [];
     for (const param of sig.params) {
       const local = this.makeLocal(param.type, param.name, true, false);
+      // A mut method's receiver is the borrowed parameter: the RC pass keeps
+      // the slot alive at exit (no frame-end drop), the verifier treats the
+      // borrowed state as balanced, and tail-recursion bails (the transform
+      // would overwrite the caller's slot).
+      if (sig.mutSelf === true && param === sig.params[0] && param.name === "self") {
+        local.borrowedRecv = true;
+      }
       params.push(local);
       this.declareInScope(param.name, local);
     }
@@ -7876,6 +7883,33 @@ class Lowerer {
     if (methodMangled !== undefined && expr.callee.kind === "FieldExpr") {
       const sig = this.check.functions.get(methodMangled);
       if (sig !== undefined) {
+        // A mut call (`sig.mutSelf`, receiver approved by the place law):
+        // the receiver rides the borrowed ABI — read as a borrowed place
+        // (one plain load per step, no dup), the call flagged `borrowRecv`,
+        // so the site performs zero RC operations and the callee never
+        // drops the receiver. The caller's binding stays fully usable.
+        const recvArg = this.check.mutMethodCalls.has(expr)
+          ? this.evalBorrowedReceiver((expr.callee as FieldExpr).object)
+          : undefined;
+        if (recvArg !== undefined) {
+          const args: number[] = [recvArg];
+          const count = Math.min(expr.args.length, sig.params.length - 1);
+          for (let i = 0; i < count; i++) {
+            const paramType = sig.params[i + 1]!.type;
+            const argTemp = this.newTemp(paramType, `arg${i}`);
+            this.evalExpr(expr.args[i]!, argTemp);
+            args.push(argTemp.index);
+          }
+          for (let i = count; i < expr.args.length; i++) {
+            this.evalExpr(expr.args[i]!, undefined);
+          }
+          if (dst !== undefined && dst.wasm !== "none") {
+            this.emit({ k: "call", dst: dst.index, func: sig.name, args, borrowRecv: true });
+          } else {
+            this.emit({ k: "call", func: sig.name, args, borrowRecv: true });
+          }
+          return;
+        }
         const args: number[] = [];
         const recvTemp = this.newTemp(sig.params[0]!.type, "selfArg");
         this.evalExpr((expr.callee as FieldExpr).object, recvTemp);
@@ -7886,6 +7920,9 @@ class Lowerer {
           const argTemp = this.newTemp(paramType, `arg${i}`);
           this.evalExpr(expr.args[i]!, argTemp);
           args.push(argTemp.index);
+        }
+        for (let i = count; i < expr.args.length; i++) {
+          this.evalExpr(expr.args[i]!, undefined);
         }
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({ k: "call", dst: dst.index, func: sig.name, args });
@@ -8171,6 +8208,103 @@ class Lowerer {
       size: structType.def.size,
       fields,
     });
+  }
+
+  /**
+   * Evaluate the receiver of a mut call as a BORROWED place: the root binding
+   * (plain local, boxed cell, or boxed capture) and every field step each
+   * emit one `borrowed` load, so rc-insert inserts no dup, homes no temp, and
+   * the call receives the caller's own pointer with zero RC operations — the
+   * two-fewer-RC-ops law the design pins (no retain at the site, no drop in
+   * the callee). Returns the IR local holding the borrowed pointer, or
+   * undefined when the shape is not a plain root binding plus field steps
+   * (the checker's place law admits only those; the undefined path makes the
+   * call fall back to the ordinary owned receiver so nothing unsound emits).
+   */
+  private evalBorrowedReceiver(expr: Expr): number | undefined {
+    const steps: FieldExpr[] = [];
+    let object = expr;
+    while (object.kind === "FieldExpr") {
+      steps.unshift(object as FieldExpr);
+      object = (object as FieldExpr).object;
+    }
+    let current: number | undefined;
+    if (object.kind === "IdentExpr") {
+      const entry = this.lookupEntry((object as IdentExpr).name);
+      if (entry === undefined) return undefined;
+      if ("capture" in entry) {
+        // A `let mut` captured by this closure: both hops are borrowed loads
+        // — the env keeps its cell, the cell keeps the value — so the read
+        // costs no RC operation and the mutation lands in the shared object.
+        if (entry.boxed !== true || entry.valueType === undefined || entry.cellDef === undefined) {
+          return undefined; // an immutable capture cannot feed a mut call
+        }
+        const cell = this.newTemp(entry.type, "mutRecvCell");
+        const env = this.currentEnvLocal;
+        if (env === undefined || wasmOf(entry.type) === "none") return undefined;
+        this.emit({
+          k: "loadField",
+          dst: cell.index,
+          local: env.index,
+          offset: entry.offset,
+          wasm: wasmOf(entry.type) as WasmVal,
+          heap: true,
+          borrowed: true,
+        });
+        const value = this.newTemp(entry.valueType, "mutRecv");
+        this.emit({
+          k: "loadField",
+          dst: value.index,
+          local: cell.index,
+          offset: entry.cellDef.fields[0]!.offset,
+          wasm: wasmOf(entry.valueType) as WasmVal,
+          heap: isHeap(entry.valueType),
+          borrowed: true,
+        });
+        current = value.index;
+      } else if ("cell" in entry) {
+        // Same-frame boxed binding: the frame local owns the cell; one
+        // borrowed field read hands over the value's pointer.
+        if (wasmOf(entry.valueType) === "none") return undefined;
+        const value = this.newTemp(entry.valueType, "mutRecv");
+        this.emit({
+          k: "loadField",
+          dst: value.index,
+          local: entry.local,
+          offset: entry.cellDef.fields[0]!.offset,
+          wasm: wasmOf(entry.valueType) as WasmVal,
+          heap: isHeap(entry.valueType),
+          borrowed: true,
+        });
+        current = value.index;
+      } else {
+        const local = entry as IrLocal;
+        if (local.wasm === "none") return undefined;
+        const temp = this.newTemp(local.type, "mutRecv");
+        this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm, borrow: true });
+        current = temp.index;
+      }
+    } else {
+      return undefined;
+    }
+    for (const step of steps) {
+      const objType = this.typeOf(step.object);
+      if (objType.kind !== "struct") return undefined;
+      const field = objType.def.fields.find((f) => f.name === step.field);
+      if (field === undefined || field.size === 0) return undefined;
+      const temp = this.newTemp(field.type, "mutRecvStep");
+      this.emit({
+        k: "loadField",
+        dst: temp.index,
+        local: current!,
+        offset: field.offset,
+        wasm: wasmOf(field.type) as WasmVal,
+        heap: field.heap,
+        borrowed: true,
+      });
+      current = temp.index;
+    }
+    return current;
   }
 
   /**

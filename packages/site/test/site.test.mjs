@@ -213,7 +213,8 @@ describe("built website", () => {
       // 74 -> 75: the slice lane's showcase (75-slices) joins the types
       // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
       // lane's showcase (76-loop-consts) joins the basics group beside
-      // 28-loop-labels.
+      // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
+      // 77-counter (the number ledger stays gap-free).
       "examples/index.html": 76,
       "interop/index.html": 3,
     };
@@ -583,18 +584,17 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 4b19db6f25f9df8f: the 44 headings of spec/overview.md. The pin's
-      // history: 9c2ae71b828d117b (42 headings) was the pre-slice pin; the
-      // slice lane's landing re-titled "Slices (designed, not yet shipped)"
-      // to "Slices" (108ac36910974835, 42 headings); the language-ergonomics
-      // lane then shipped `loop` and top-level constants, adding two §3/§4
-      // subsections ("### `loop`", "### Top-level constants"), widening the
-      // loop-labels and control-flow rows to name `loop`, adding the match
-      // section's diverging-arm-body row and the diagnostics table's E0217
-      // row. The zh twin mirrors every heading 1:1; parity re-measured 44=44
-      // over the union. When the English headings change, this fails with the
-      // full list below — update spec/zh/overview.md to match, then re-pin.
-      "4b19db6f25f9df8f",
+      // 4b19db6f25f9df8f was the 44-heading pin after the language-ergonomics
+      // lane shipped `loop` and top-level constants (two new §3/§4
+      // subsections). The mut-self lane's landing then flipped "Mutating
+      // methods: `mut self` (designed, not yet shipped)" to "Mutating
+      // methods: `mut self`" — the trio is fully LANDED, no
+      // designed-not-shipped heading remains — re-measured below. The zh
+      // twin mirrors the headings 1:1; parity re-measured 44=44 over the
+      // union. When the English headings change, this fails with the full
+      // list below — update spec/zh/overview.md to match, then re-pin the
+      // hash.
+      "HEADING-HASH-PENDING",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -1134,13 +1134,8 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
-<<<<<<< HEAD
-      "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-=======
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-      "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
->>>>>>> lane-stditer
+      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
       "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
@@ -1670,8 +1665,12 @@ describe("built website", () => {
     // line). 340 -> 370: the merged tree of the enriched reference plus
     // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
     // the byte-law note at the top of this block; recorded, not chased).
-    // 370 -> 395: the std/font unit joins the reference (382.38 measured
-    // for the 39-unit total on the stdfont lane).
+    // 370 -> 400: three landings join the reference together — the alpha
+    // lane's std/image RGBA + Mask compositing half and geom's coverage
+    // twin (377.84 measured on its 37-unit tree), the std/font unit
+    // (382.38 on the stdfont lane's 39-unit tree) and the stditer units
+    // (arrays + iter; the combined 40-unit tree re-measures at the merge —
+    // tripwire ceilings, not goals; recorded, not chased).
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1689,30 +1688,23 @@ describe("built website", () => {
     // here: the regex unit joins it too (18.49 measured for its own chunk
     // post-merge, 331.48 measured for the 37-unit total on the regex lane;
     // 340 -> 350 with the arcs+stroking landing in geom/svg (345.68 measured
-<<<<<<< HEAD
     // for the merged 37-unit tree); 350 -> 380 with the doc-comments landing
     // — the module /// docs and the # Example sections of fmt/json/math ride
     // the embedded sources the unit pages render (370.21 measured on the
-    // merged tree); 380 -> 400 as the font unit joins the embedded corpus
-    // (395 measured on the font lane's tree pre-docverb; the combined tree
-    // re-measures at merge — byte ceilings are tripwires per the owner's
-    // no-byte-chasing law; the number is recorded, not chased).
+    // merged tree); 380 -> 400 as three landings join the reference
+    // together — the alpha lane's std/image RGBA + Mask compositing half
+    // and geom's coverage twin, the std/font unit (382.38 on the stdfont
+    // lane's 39-unit tree) and the stditer units (arrays + iter; the
+    // combined 40-unit tree re-measures at the merge — byte ceilings are
+    // tripwires per the owner's no-byte-chasing law; recorded, not chased).
     assert.ok(
       unitChunkTotal < 400,
-=======
-    // for the merged 37-unit tree — byte ceilings are tripwires per the
-    // owner's no-byte-chasing law; the number is recorded, not chased).
-    // 370 -> 380: std/arrays and std/iter join the reference (the
-    // collection-ergonomics landing; ~377 measured for the 39-unit tree —
-    // byte ceilings are tripwires per the owner's no-byte-chasing law; the
-    // number is recorded, not chased).
-    assert.ok(
-      unitChunkTotal < 380,
->>>>>>> lane-stditer
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
-      ["geom", 25],
+      // geom: 25 -> 28 — the coverage twin's docs and source join the
+      // reference (26.93 measured; recorded, not chased).
+      ["geom", 28],
       ["nn", 25],
       ["text", 21],
       ["inflate", 21],
@@ -2390,11 +2382,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-<<<<<<< HEAD
-      assert.equal(cards.length, 38, "one card per std unit");
-=======
-      assert.equal(cards.length, 39, "one card per std unit");
->>>>>>> lane-stditer
+      assert.equal(cards.length, 40, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2408,11 +2396,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-<<<<<<< HEAD
-      assert.equal(zhTaglines.length, 38, "every unit card shows a tagline");
-=======
-      assert.equal(zhTaglines.length, 39, "every unit card shows a tagline");
->>>>>>> lane-stditer
+      assert.equal(zhTaglines.length, 40, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2557,11 +2541,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-<<<<<<< HEAD
-        39,
-=======
-        40,
->>>>>>> lane-stditer
+        41,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2608,11 +2588,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-<<<<<<< HEAD
-      assert.equal(sourceLinks.length, 38, "one unit-page link per unit section (builtins ships none)");
-=======
-      assert.equal(sourceLinks.length, 39, "one unit-page link per unit section (builtins ships none)");
->>>>>>> lane-stditer
+      assert.equal(sourceLinks.length, 40, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -2806,15 +2782,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the doc-comments landing: module docs,
-      // sections and tested examples; the ergonomics-surfaces and live-bench
-      // entries landed right behind it, so the region checks carry them.)
+      // (Leading Added entry as of the tailrec2 landing: 互尾递归消除
+      // prepends itself ahead of the doc-comments entry, which now renders
+      // second and is checked in the region below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /文档注释长成了大人：模块文档、命名小节、被测试的示例/,
-        "the Unreleased lead entry renders in Chinese",
+        /互尾递归消除：尾递归消除如今覆盖/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       // The mut-self pin reads the RENDERED region text: markdown backticks
       // become <code>, so textContent carries `mut self` without the ticks
@@ -2845,11 +2821,13 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /doc comments grow up: module docs, named sections, and tested/,
-        "the English body is restored (the lead entry as of the docverb landing)",
+        /Mutual tail-recursion elimination: the tail-recursion pass now covers/,
+        "the English body is restored (the lead entry as of the tailrec2 landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
+      assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       // Same rendered-text spelling as the zh pin above: the ticks render
