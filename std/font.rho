@@ -164,36 +164,24 @@ fn u16In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, Fo
 
 // One signed 16-bit big-endian field inside the span `what`.
 fn i16In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, FontErr] {
-  match u16In(b, what, off, len, pos) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(v) => {
-      let sv = if v >= 0x8000 {
-        v - 0x10000
-      } else {
-        v
-      };
-      Result::Ok(sv)
-    },
-  }
+  let v = u16In(b, what, off, len, pos)?;
+  let sv = if v >= 0x8000 {
+    v - 0x10000
+  } else {
+    v
+  };
+  Result::Ok(sv)
 }
 
 // One signed byte (the composite args' byte form).
 fn i8In(b: Bytes, what: string, off: i32, len: i32, pos: i32) -> Result[i32, FontErr] {
-  match u8In(b, what, off, len, pos) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(v) => {
-      let sv = if v >= 0x80 {
-        v - 0x100
-      } else {
-        v
-      };
-      Result::Ok(sv)
-    },
-  }
+  let v = u8In(b, what, off, len, pos)?;
+  let sv = if v >= 0x80 {
+    v - 0x100
+  } else {
+    v
+  };
+  Result::Ok(sv)
 }
 
 // One unsigned 32-bit big-endian field inside the span `what`. The i32
@@ -752,8 +740,8 @@ pub struct Metrics {
 ///   // faceNew bounds-checks every table against the whole file before
 ///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
 ///   // advance and kern answer FONT UNITS — scale at the call site.
-///   let data = base64::decode(fixtureB64()).mapErr(fn(e: base64::Base64Err) -> string { e.msg })?;
-///   let face = font::faceNew(data).mapErr(fn(e: font::FontErr) -> string { font::errMsg(e) })?;
+///   let data = base64::decode(fixtureB64()).mapErr(fn(e) => e.msg)?;
+///   let face = font::faceNew(data).mapErr(fn(e) => font::errMsg(e))?;
 ///   let m = font::metrics(face, 16.0);
 ///   println("${m.asc} ${m.desc} ${m.adv}");
 ///   println(font::advance(face, 65));

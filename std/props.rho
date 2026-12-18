@@ -292,15 +292,11 @@ pub fn genPair[A, B](
     let out: Array[(A, B)] = Array.new();
     let sa = shrinkA(v.0);
     let sb = shrinkB(v.1);
-    let mut i = 0;
-    while i < sa.len() {
-      out.push((sa[i], v.1));
-      i += 1;
+    for s in sa {
+      out.push((s, v.1));
     }
-    let mut j = 0;
-    while j < sb.len() {
-      out.push((v.0, sb[j]));
-      j += 1;
+    for s in sb {
+      out.push((v.0, s));
     }
     out
   } }
@@ -368,7 +364,7 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 ///   // A negative draw fails `v >= 0`, and the shrink walks it to the
 ///   // origin: halving toward zero until only -1 still fails. Same seed,
 ///   // same failing and shrunk cases, every run.
-///   let r = props::check(fn(v: i32) -> bool { v >= 0 }, props::genI32(), 200, 42);
+///   let r = props::check(fn(v) => v >= 0, props::genI32(), 200, 42);
 ///   if r.pass {
 ///     println("pass");
 ///   } else {

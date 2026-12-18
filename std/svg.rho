@@ -612,14 +612,8 @@ fn openRing(xy: Array[f64], m: geom::Mat2d, cx: f64, cy: f64, ringOpen: bool) ->
 /// `Unsupported`/`Malformed` name the exact character; `BadArgs` refuses a
 /// non-positive or non-finite `tol` (the argument level, pos 0).
 pub fn pathPoly(d: string, transform: geom::Mat2d, tol: f64) -> Result[geom::Poly, SvgErr] {
-  match walkSubpaths(d, transform, tol) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(sp) => {
-      Result::Ok(geom::Poly { xy: sp.xy, ringEnds: sp.ends })
-    },
-  }
+  let sp = walkSubpaths(d, transform, tol)?;
+  Result::Ok(geom::Poly { xy: sp.xy, ringEnds: sp.ends })
 }
 
 /// Walk a `d` attribute into the open subpaths a stroke needs: the same
@@ -1276,7 +1270,7 @@ fn arcSegment(
 ///     g: 0,
 ///     b: 0,
 ///   };
-///   let painted = svg::fillPath(img, "M1 1H3V3Z", fill).mapErr(fn(e: svg::SvgErr) -> string { svg::errMsg(e) })?;
+///   let painted = svg::fillPath(img, "M1 1H3V3Z", fill).mapErr(fn(e) => svg::errMsg(e))?;
 ///   println(painted);
 ///   // Pixel (1, 1) rides the buffer as three bytes: red, green, blue.
 ///   println("${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}");
@@ -1287,20 +1281,12 @@ pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgE
   if img.width < 1 || img.height < 1 {
     return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));
   }
-  match pathPoly(d, fill.transform, fill.tol) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(poly) => {
-      match geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b) {
-        Result::Ok(painted) => {
-          Result::Ok(painted)
-        },
-        Result::Err(g) => {
-          Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
-        },
-      }
-    },
+  let poly = pathPoly(d, fill.transform, fill.tol)?;
+  match geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b) {
+    // The one cross-kind edge: geom's own error answers as a `BadArgs`
+    // naming it (the bridge `?` cannot spell).
+    Result::Ok(painted) => Result::Ok(painted),
+    Result::Err(g) => Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0)),
   }
 }
 
@@ -1329,79 +1315,65 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
   if !(s.tol > 0.0) || !finOk(s.tol) {
     return Result::Err(SvgErr::BadArgs("tolerance must be positive and finite", 0));
   }
-  match walkSubpaths(d, s.transform, s.tol) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(sp) => {
-      let nPts = sp.xy.len() / 2;
-      // PASS 1: every subpath's outline, built and checked finite BEFORE
-      // one pixel moves (THE RENDER's no-half-paint law — a miter tip
-      // past f64's range lands here as an infinite point, and the fill's
-      // own refusal would come too late for the earlier subpaths).
-      let outlines: Array[geom::Poly] = Array.new();
-      let mut start = 0;
-      let mut k = 0;
-      while k < sp.ends.len() {
-        let endRaw = sp.ends[k];
-        let end = if endRaw < 0 {
-          start
-        } else {
-          if endRaw > nPts {
-            nPts
-          } else {
-            endRaw
-          }
-        };
-        if end > start {
-          let sub: Array[f64] = Array.new((end - start) * 2);
-          let mut i = start * 2;
-          while i < end * 2 {
-            sub.push(sp.xy[i]);
-            i += 1;
-          }
-          match geom::strokeOutline(
-            sub,
-            sp.closed[k],
-            s.width,
-            s.cap,
-            s.join,
-            s.miterLimit,
-            s.tol,
-          ) {
-            Result::Err(g) => {
-              return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
-            },
-            Result::Ok(poly) => {
-              let mut j = 0;
-              while j < poly.xy.len() {
-                if !finOk(poly.xy[j]) {
-                  return Result::Err(SvgErr::BadArgs("stroke outline not representable", 0));
-                }
-                j += 1;
-              }
-              outlines.push(poly);
-            },
-          }
-        }
-        start = end;
-        k += 1;
+  let sp = walkSubpaths(d, s.transform, s.tol)?;
+  let nPts = sp.xy.len() / 2;
+  // PASS 1: every subpath's outline, built and checked finite BEFORE
+  // one pixel moves (THE RENDER's no-half-paint law — a miter tip
+  // past f64's range lands here as an infinite point, and the fill's
+  // own refusal would come too late for the earlier subpaths).
+  let outlines: Array[geom::Poly] = Array.new();
+  let mut start = 0;
+  let mut k = 0;
+  while k < sp.ends.len() {
+    let endRaw = sp.ends[k];
+    let end = if endRaw < 0 {
+      start
+    } else {
+      if endRaw > nPts {
+        nPts
+      } else {
+        endRaw
       }
-      // PASS 2: paint.
-      let mut total = 0;
-      let mut p = 0;
-      while p < outlines.len() {
-        match geom::fillRings(img, outlines.get(p), geom::FillRule::Nonzero, s.r, s.g, s.b) {
-          Result::Ok(n) => {
-            total += n;
-          },
-          Result::Err(g) => {
-            return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
-          },
-        }
-        p += 1;
+    };
+    if end > start {
+      let sub: Array[f64] = Array.new((end - start) * 2);
+      let mut i = start * 2;
+      while i < end * 2 {
+        sub.push(sp.xy[i]);
+        i += 1;
       }
-      Result::Ok(total)
-    },
+      match geom::strokeOutline(sub, sp.closed[k], s.width, s.cap, s.join, s.miterLimit, s.tol) {
+        Result::Err(g) => {
+          return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
+        },
+        Result::Ok(poly) => {
+          let mut j = 0;
+          while j < poly.xy.len() {
+            if !finOk(poly.xy[j]) {
+              return Result::Err(SvgErr::BadArgs("stroke outline not representable", 0));
+            }
+            j += 1;
+          }
+          outlines.push(poly);
+        },
+      }
+    }
+    start = end;
+    k += 1;
   }
+  // PASS 2: paint.
+  let mut total = 0;
+  let mut p = 0;
+  while p < outlines.len() {
+    match geom::fillRings(img, outlines.get(p), geom::FillRule::Nonzero, s.r, s.g, s.b) {
+      Result::Ok(n) => {
+        total += n;
+      },
+      Result::Err(g) => {
+        return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
+      },
+    }
+    p += 1;
+  }
+  Result::Ok(total)
 }

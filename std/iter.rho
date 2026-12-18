@@ -12,8 +12,9 @@
 /// beat that, write the loop — the combinators buy clarity, not magic.
 ///
 /// FUNCTIONS, not functors. The per-element logic rides a first-class fn
-/// parameter (typed closures `fn(x: T) -> U { ... }` and named fns both
-/// fit the parameter's fn type), std/sort's `less` convention carried one
+/// parameter (the light closures `fn(x) => expr`, whose types the
+/// expected fn type names; typed block closures `fn(x: T) -> U { ... }`
+/// and named fns fit too), std/sort's `less` convention carried one
 /// step further: orderings that min/maxBy need take the same
 /// strict-weak-ordering predicate std/sort spells (`less(a, b)` true
 /// exactly when `a` orders strictly before `b`), so one closure serves
@@ -37,8 +38,7 @@
 /// SUM, scoped honestly: rho's numeric towers have no shared trait for a
 /// generic `sum[T]` to require, so the unit ships the three concrete
 /// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
-/// type folds by hand: fold(xs, 0.0, fn(acc: f64, v: f64) -> f64 { acc +
-/// v }).
+/// type folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
 
 /// Each element of `xs` through `f`, in input order, as a NEW array.
 /// map(empty, f) is empty. The input is never mutated; the answer array is
@@ -56,8 +56,8 @@
 ///   // Eager combinators: map allocates its answer, filter compacts
 ///   // stably, and a chained pipeline costs one intermediate array —
 ///   // released exactly when its last reference dies.
-///   let squares = iter::map([1, 2, 3, 4], fn(x: i32) -> i32 { x * x });
-///   let even = iter::filter(squares, fn(v: i32) -> bool { v % 2 == 0 });
+///   let squares = iter::map([1, 2, 3, 4], fn(x) => x * x);
+///   let even = iter::filter(squares, fn(v) => v % 2 == 0);
 ///   for v in even {
 ///     println(v);
 ///   }
@@ -109,9 +109,9 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 /// fn main() -> i32 {
 ///   // Left to right across the elements; the empty array answers init
 ///   // with combine never called.
-///   println(iter::fold([10, 20, 30], 0, fn(acc: i32, v: i32) -> i32 { acc + v }));
+///   println(iter::fold([10, 20, 30], 0, fn(acc, v) => acc + v));
 ///   let none: Array[i32] = Array.new();
-///   println(iter::fold(none, 0, fn(acc: i32, v: i32) -> i32 { acc + v }));
+///   println(iter::fold(none, 0, fn(acc, v) => acc + v));
 ///   0
 /// }
 /// ```

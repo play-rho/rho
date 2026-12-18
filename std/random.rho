@@ -288,7 +288,7 @@ pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
   let t = xoThreshold(r);
   let mut cur = state;
   let mut picked = lo;
-  while true {
+  loop {
     let p = nextXo(cur);
     cur = p.0;
     let low = p.1 * r;
@@ -341,7 +341,7 @@ fn gaussPair(state: Xo) -> Gauss2 {
       found = true;
     }
   }
-  Gauss2 { state: cur, a: a, b: b }
+  Gauss2 { state: cur, a, b }
 }
 
 /// An independent PAIR of standard normal draws (mean 0, variance 1) by

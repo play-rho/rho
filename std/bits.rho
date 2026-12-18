@@ -200,7 +200,7 @@ fn put64MSB(w: BitW, v: i64, n: i32) -> BitW {
       nb -= 8;
     }
   }
-  BitW { out: w.out, acc: acc, n: nb, msb: w.msb }
+  BitW { out: w.out, acc, n: nb, msb: w.msb }
 }
 
 // Shared LSB put: low bits first, spilling the BOTTOM 8 bits of the
@@ -243,7 +243,7 @@ fn put64LSB(w: BitW, v: i64, n: i32) -> BitW {
       nb -= 8;
     }
   }
-  BitW { out: w.out, acc: acc, n: nb, msb: w.msb }
+  BitW { out: w.out, acc, n: nb, msb: w.msb }
 }
 
 // ------------------------------------------------------------- reader --

@@ -54,15 +54,15 @@ pub struct DspErr {
 }
 
 fn fail(msg: string) -> Result[unit, DspErr] {
-  Result::Err(DspErr { msg: msg })
+  Result::Err(DspErr { msg })
 }
 
 fn failF(msg: string) -> Result[Array[f64], DspErr] {
-  Result::Err(DspErr { msg: msg })
+  Result::Err(DspErr { msg })
 }
 
 fn failQ(msg: string) -> Result[Biquad, DspErr] {
-  Result::Err(DspErr { msg: msg })
+  Result::Err(DspErr { msg })
 }
 
 // True when n carries exactly one set bit (n >= 1 counts: 2^0).
@@ -164,11 +164,11 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 ///   // bin 3. ifft is the inverse — the samples come back bit-exact.
 ///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
 ///   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
-///   dsp::fft(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
-///   let mag = dsp::magnitude(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
+///   dsp::fft(re, im).mapErr(fn(e) => e.msg)?;
+///   let mag = dsp::magnitude(re, im).mapErr(fn(e) => e.msg)?;
 ///   println(mag[1]);
 ///   println(mag[2]);
-///   dsp::ifft(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
+///   dsp::ifft(re, im).mapErr(fn(e) => e.msg)?;
 ///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
 ///   Result::Ok(0)
 /// }

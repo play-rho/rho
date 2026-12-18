@@ -88,7 +88,7 @@ pub struct Heap[T] {
 /// ```
 pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
   let a: Array[T] = Array.new();
-  Heap { a: a, less: less }
+  Heap { a, less }
 }
 
 /// The heap's stateful surface, one home per operation: `push`/`pop` take
@@ -283,7 +283,7 @@ impl Heap[T] {
   fn siftDown(mut self, i: i32) {
     let n = self.a.len();
     let mut cur = i;
-    while true {
+    loop {
       let left = 2 * cur + 1;
       if left >= n {
         return;

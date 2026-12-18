@@ -68,11 +68,11 @@ pub struct ParseErr {
 }
 
 fn failI(msg: string, pos: i32) -> Result[i64, ParseErr] {
-  Result::Err(ParseErr { msg: msg, pos: pos })
+  Result::Err(ParseErr { msg, pos })
 }
 
 fn failScanned(msg: string, pos: i32) -> Result[Scanned, ParseErr] {
-  Result::Err(ParseErr { msg: msg, pos: pos })
+  Result::Err(ParseErr { msg, pos })
 }
 
 // ------------------------------------------------- integer conversion --

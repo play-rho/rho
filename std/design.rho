@@ -949,9 +949,7 @@ pub fn fillPolyShader(
   rule: geom::FillRule,
   sh: Shader,
 ) -> Result[i32, DesignErr] {
-  paintPoly(dst, poly, rule, fn(m: image::Mask, ox: i32, oy: i32) -> i32 {
-    shadeMask(dst, m, ox, oy, sh)
-  })
+  paintPoly(dst, poly, rule, fn(m, ox, oy) => shadeMask(dst, m, ox, oy, sh))
 }
 
 // The mask paint `fillPolyShader` runs: every covered pixel samples the
@@ -1197,7 +1195,7 @@ pub struct TextLayout {
 /// default tolerance 0.25 (the fields stay public — a caller tunes any
 /// of them on the struct).
 pub fn textLayout(x: f64, y: f64, size: f64) -> TextLayout {
-  TextLayout { x: x, y: y, size: size, tol: 0.25 }
+  TextLayout { x, y, size, tol: 0.25 }
 }
 
 /// Set one line of `text` from the parsed std/font `face` onto the

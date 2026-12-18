@@ -577,7 +577,7 @@ fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
 ///   // chords keep the arc within tol, and the list is the flat x,y
 ///   // interleaved layout the fills and std/svg consume.
 ///   let pts = geom::flattenQuad((0.0, 0.0), (0.0, 1.0), (1.0, 1.0), 0.5)
-///     .mapErr(fn(e: geom::GeomErr) -> string { geom::errMsg(e) })?;
+///     .mapErr(fn(e) => geom::errMsg(e))?;
 ///   println(pts.len());
 ///   let mut line = "";
 ///   let mut i = 0;
@@ -1915,19 +1915,6 @@ pub fn strokePath(
   if img.width < 1 || img.height < 1 {
     return Result::Err(GeomErr::BadArgs("stroke needs a non-empty image"));
   }
-  match strokeOutline(xy, closed, width, cap, join, miterLimit, tol) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(poly) => {
-      match fillRings(img, poly, FillRule::Nonzero, r, g, b) {
-        Result::Ok(painted) => {
-          Result::Ok(painted)
-        },
-        Result::Err(e) => {
-          Result::Err(e)
-        },
-      }
-    },
-  }
+  let poly = strokeOutline(xy, closed, width, cap, join, miterLimit, tol)?;
+  fillRings(img, poly, FillRule::Nonzero, r, g, b)
 }

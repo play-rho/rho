@@ -126,11 +126,11 @@ pub struct Y4mFrame {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
-  Result::Err(Y4mErr { msg: msg, pos: pos })
+  Result::Err(Y4mErr { msg, pos })
 }
 
 fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
-  Result::Err(Y4mErr { msg: msg, pos: 0 })
+  Result::Err(Y4mErr { msg, pos: 0 })
 }
 
 // The ASCII byte value at i, or -1 past the end.
@@ -223,8 +223,8 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
 ///   let f0 = video::Y4mFrame { y: y0, u: zero, v: zero };
 ///   let f1 = video::Y4mFrame { y: y1, u: zero, v: zero };
 ///   let frames: Array[video::Y4mFrame] = [f0, f1];
-///   let data = video::write(spec, frames).mapErr(fn(e: video::Y4mErr) -> string { e.msg })?;
-///   let v = video::read(data).mapErr(fn(e: video::Y4mErr) -> string { e.msg })?;
+///   let data = video::write(spec, frames).mapErr(fn(e) => e.msg)?;
+///   let v = video::read(data).mapErr(fn(e) => e.msg)?;
 ///   println(video::frameCount(v));
 ///   match video::yPlane(v, 1) {
 ///     Result::Ok(p) => println(video::meanLuma(p)),
@@ -512,7 +512,7 @@ pub fn motionScore(v: Y4m) -> f64 {
 // ------------------------------------------------------------- writer --
 
 fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
-  Result::Err(Y4mErr { msg: msg, pos: 0 })
+  Result::Err(Y4mErr { msg, pos: 0 })
 }
 
 // The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m

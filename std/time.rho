@@ -362,24 +362,15 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
 
 // ---------------------------------------------------------- RFC 3339 out --
 
-fn twoDigits(v: i32) -> string {
-  "${v / 10}${v % 10}"
-}
-
-fn fourDigits(v: i32) -> string {
-  twoDigits(v / 100) + twoDigits(v % 100)
-}
-
+// One interpolation per stamp: every field rides a format spec (width 2
+// zero-filled, the year 4), the same fixed-width law the parse side
+// reads back — no per-field digit helpers.
 fn stampBody(c: Civil) -> string {
-  fourDigits(c.year) + "-" + twoDigits(c.month) + "-" + twoDigits(c.day) + "T" + twoDigits(c.hour) +
-    ":" +
-    twoDigits(c.minute) +
-    ":" +
-    twoDigits(c.second)
+  "${c.year:04}-${c.month:02}-${c.day:02}T${c.hour:02}:${c.minute:02}:${c.second:02}"
 }
 
 fn fracMillis(millis: i32) -> string {
-  ".${millis / 100}${millis / 10 % 10}${millis % 10}"
+  ".${millis:03}"
 }
 
 /// The UTC RFC 3339 form of `seconds`, with the millisecond fraction only
@@ -445,7 +436,7 @@ pub fn formatRfc3339Offset(seconds: i64, millis: i32, offsetSeconds: i32) -> str
   } else {
     offsetSeconds
   };
-  let zone = "${sign}${twoDigits(off / 3600)}:${twoDigits(off % 3600 / 60)}";
+  let zone = "${sign}${off / 3600:02}:${off % 3600 / 60:02}";
   if millis != 0 {
     "${base}${fracMillis(millis)}${zone}"
   } else {
@@ -493,7 +484,7 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
 }
 
 fn bad(msg: string, pos: i32) -> Result[(i64, i32), TimeErr] {
-  Result::Err(TimeErr { msg: msg, pos: pos })
+  Result::Err(TimeErr { msg, pos })
 }
 
 /// Strict RFC 3339 parse. The result is the absolute instant (the offset,

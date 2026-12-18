@@ -167,9 +167,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
 /// }
 /// ```
 pub fn byCmp[T](a: Array[T], cmp: (T, T) -> i32) -> Array[T] {
-  sortBy(a, fn(x: T, y: T) -> bool {
-    cmp(x, y) < 0
-  })
+  sortBy(a, fn(x, y) => cmp(x, y) < 0)
 }
 
 /// First index `i` in the SORTED array `a` (sorted by `less`) with
