@@ -3104,8 +3104,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /npm packaging lands/,
-        "the English body is restored (the lead entry as of the npm-packaging landing)",
+        /the cov7 coverage-audit fixes/,
+        "the English body is restored (the lead entry as of the cov7-fixes landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
