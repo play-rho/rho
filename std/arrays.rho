@@ -8,13 +8,17 @@
 /// method surface (push/get/len); every function here is an exact walk
 /// with no probabilistic shortcut.
 ///
-/// WHERE THE REST LIVES. The permutation-and-search half of the same
-/// surface is std/sort (sortBy, binary searches, dedup, fill/retain, and
-/// reverse); joining an Array[string] into one string is std/text::join —
-/// this unit's joinChars is the Array[char] twin of that spelling, kept
-/// here because its input comes from `s.chars()`, an array-shaped value.
-/// Equality is the language's own: `==` on two Array[T] compares
-/// element-wise (the builtin law), so this unit ships no `equal` helper.
+/// WHERE THE REST LIVES. One home per function across the array units:
+/// the permutation-and-search half is std/sort (sortBy, the binary
+/// searches, dedup, reverse, fill/retain) and the closure-carrying
+/// combinators are std/iter (map/filter/fold and friends) — this unit
+/// carries the construction-and-combination half alone, and neither other
+/// unit re-exports anything that lives here. Joining an Array[string]
+/// into one string is std/text::join — this unit's joinChars is the
+/// Array[char] twin of that spelling, kept here because its input comes
+/// from `s.chars()`, an array-shaped value. Equality is the language's
+/// own: `==` on two Array[T] compares element-wise (the builtin law), so
+/// this unit ships no `equal` helper.
 ///
 /// Deterministic behavior (stated once, holds for every function):
 /// - Every function returns a NEW array; no input is ever mutated.

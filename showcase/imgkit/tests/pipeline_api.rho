@@ -92,19 +92,19 @@ fn check(label: string, ok: bool) {
 fn alphaLaws() {
   check(
     "A.quant",
-    color::alphaOf(0.0) == 0 && color::alphaOf(1.0) == 255 && color::alphaOf(0.5) == 128 &&
-      color::alphaOf(0.1) == 26,
+    image::alphaOf(0.0) == 0 && image::alphaOf(1.0) == 255 && image::alphaOf(0.5) == 128 &&
+      image::alphaOf(0.1) == 26,
   );
-  check("A.combine-id", color::combineAlpha(255, 97) == 97 && color::combineAlpha(97, 255) == 97);
-  check("A.combine", color::combineAlpha(128, 128) == 64 && color::combineAlpha(255, 255) == 255);
+  check("A.combine-id", image::combineAlpha(255, 97) == 97 && image::combineAlpha(97, 255) == 97);
+  check("A.combine", image::combineAlpha(128, 128) == 64 && image::combineAlpha(255, 255) == 255);
   check(
     "A.blend-id",
-    color::blendChannel(100, 50, 255) == 100 && color::blendChannel(100, 50, 0) == 50,
+    image::blendChannel(100, 50, 255) == 100 && image::blendChannel(100, 50, 0) == 50,
   );
   check(
     "A.blend",
-    color::blendChannel(200, 10, 128) == 105 && color::blendChannel(128, 0, 128) == 64 &&
-      color::blendChannel(128, 255, 128) == 191,
+    image::blendChannel(200, 10, 128) == 105 && image::blendChannel(128, 0, 128) == 64 &&
+      image::blendChannel(128, 255, 128) == 191,
   );
   check(
     "A.lerp",

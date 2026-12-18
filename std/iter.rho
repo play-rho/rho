@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 /// iter — eager combinators over Array[T], written in rho.
 ///
 /// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
@@ -19,20 +19,26 @@
 /// exactly when `a` orders strictly before `b`), so one closure serves
 /// sort, min and max.
 ///
-/// ORDER LAWS. map/filter/take/drop/reverse/forEach preserve the input
-/// order (reverse deliberately inverts it); fold combines left to right;
-/// position answers the FIRST matching index; min/maxBy answer the first
-/// of equal elements (the walk keeps a strictly-better test). Every
-/// function returns a NEW array or a scalar; no input is ever mutated.
-/// Empty in, empty (or false / zero / None) out — no combinator traps.
+/// ORDER LAWS. map/filter/take/drop/forEach preserve the input order;
+/// fold combines left to right; position answers the FIRST matching
+/// index; min/maxBy answer the first of equal elements (the walk keeps a
+/// strictly-better test). Every function returns a NEW array or a scalar;
+/// no input is ever mutated. Empty in, empty (or false / zero / None)
+/// out — no combinator traps.
+///
+/// WHAT LIVES WHERE. One home per function across the array units: the
+/// closure-carrying combinators live HERE; the permutation-and-search
+/// half is std/sort (sortBy, the binary searches, dedup, reverse,
+/// fill/retain) and construction-and-combination is std/arrays (concat,
+/// slice, copyOf, repeat, range, joinChars). Reverse in particular names
+/// `sort::reverse` — reversing is an ordering change, and this unit
+/// carries no second spelling of it.
 ///
 /// SUM, scoped honestly: rho's numeric towers have no shared trait for a
 /// generic `sum[T]` to require, so the unit ships the three concrete
 /// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
 /// type folds by hand: fold(xs, 0.0, fn(acc: f64, v: f64) -> f64 { acc +
 /// v }).
-
-import "sort.rho";
 
 /// Each element of `xs` through `f`, in input order, as a NEW array.
 /// map(empty, f) is empty. The input is never mutated; the answer array is
@@ -338,14 +344,6 @@ pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
     i += 1;
   }
   out
-}
-
-/// The elements of `xs` in reverse order, as a NEW array. The exact
-/// spelling std/sort::reverse has carried since its landing; this alias
-/// keeps the combinator set complete in one place (the unit header points
-/// at sort for the permutation-and-search half of the surface).
-pub fn reverse[T](xs: Array[T]) -> Array[T] {
-  sort::reverse(xs)
 }
 
 /// Run `f` on every element, in input order, for the side effects; answers

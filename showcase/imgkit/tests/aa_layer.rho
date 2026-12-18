@@ -40,17 +40,16 @@ fn main() -> i32 {
   0
 }
 
-// The moved laws: imgkit's color model IS std's now, byte for byte.
+// The moved laws: the alpha arithmetic names std/image, byte for byte
+// (std/color re-exports none of it — one home per law).
 fn lawLines() -> Result[i32, string] {
-  let mut ok = image::alphaOf(0.5) == color::alphaOf(0.5) &&
-    image::alphaOf(0.1) == color::alphaOf(0.1) &&
-    image::combineAlpha(128, 128) == color::combineAlpha(128, 128) &&
-    image::combineAlpha(255, 97) == color::combineAlpha(255, 97) &&
-    image::blendChannel(200, 10, 128) == color::blendChannel(200, 10, 128) &&
-    image::blendChannel(128, 255, 128) == color::blendChannel(128, 255, 128);
-  // And the vectors themselves (the identity laws included).
-  ok = ok && image::blendChannel(200, 10, 128) == 105 && image::blendChannel(100, 50, 0) == 50 &&
-    image::blendChannel(100, 50, 255) == 100 &&
+  let mut ok = image::alphaOf(0.5) == 128 && image::alphaOf(0.1) == 26 &&
+    image::combineAlpha(128, 128) == 64 &&
+    image::combineAlpha(255, 97) == 97 &&
+    image::blendChannel(200, 10, 128) == 105 &&
+    image::blendChannel(128, 255, 128) == 191;
+  // And the identity vectors (ea 0 and 255, the opaque compose).
+  ok = ok && image::blendChannel(100, 50, 0) == 50 && image::blendChannel(100, 50, 255) == 100 &&
     image::combineAlpha(255, 97) == 97;
   if !ok {
     return Result::Err("the moved laws disagree");

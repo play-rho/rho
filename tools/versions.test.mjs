@@ -181,9 +181,14 @@ describe("release metadata", () => {
  * to 1.1.0."); geom and svg landed at 1.0.0 (cf76b528) and took their
  * first minors when the round-2 lane joined the arcs to the svg subset and
  * the stroking surface to both units; regex landed today at 1.0.0.
+ * sort 1.4.0, iter 1.1.0 and color 1.1.0 are the stdalias lane's landing:
+ * the delegating compat aliases (sort::concat/slice/copyOf, iter::reverse,
+ * color::alphaOf/combineAlpha/blendChannel) are gone — one home per
+ * function (arrays/sort/image own the laws), a break riding the minor
+ * pre-publication, the same clause ini/props/time rode.
  */
 const STD_UNIT_VERSIONS = {
-  arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; the sort spellings delegate"],
+  arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; still their only home (the stdalias lane deleted the sort:: spellings, docs-only here)"],
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
   bench: ["1.0.0", "docs-only since 628eba0e"],
@@ -194,13 +199,13 @@ const STD_UNIT_VERSIONS = {
   case: ["1.0.0", "landed version (bfb40969); nothing after"],
   checked: ["1.2.0", "minor: 22 functions went pub (1201868f)"],
   clock: ["1.0.0", "docs-only since 628eba0e"],
-  color: ["1.0.0", "fresh unit (the stdcolor lane); nothing after"],
+  color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 (the stdalias lane) — the alpha laws' one home is std/image, which overPx now calls directly"],
   csv: ["1.0.0", "docs/layout/showcase only"],
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
   font: ["1.0.0", "fresh unit (the stdfont lane); nothing after"],
-  iter: ["1.0.0", "landed today (the array-surface lane): the eager Array[T] combinators (map/filter/fold/sum/maxBy/minBy/count/any/all/position/take/drop/reverse/forEach)"],
+  iter: ["1.1.0", "break->minor: reverse removed after 1.0.0 (the stdalias lane) — reversing is an ordering change, so the one home is sort::reverse; the unit keeps the eager Array[T] combinators (map/filter/fold/sum/maxBy/minBy/count/any/all/position/take/drop/forEach)"],
   geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, landed after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the alpha lane; the hard fill's bytes pinned unchanged)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],
@@ -217,7 +222,7 @@ const STD_UNIT_VERSIONS = {
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.3.0", "minor: concat/slice/copyOf moved to std/arrays, the three sort:: spellings remain as delegating aliases (no signature changed)"],
+  sort: ["1.4.0", "break->minor: the delegating aliases concat/slice/copyOf removed after 1.3.0 (the stdalias lane) — one home per function, the real implementations live in std/arrays"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
   text: ["1.6.0", "minor: breakPoints/lineBreaks/isCjkChar added (the line-breaking lane, the curated UAX #14 subset)"],

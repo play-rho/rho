@@ -2,7 +2,7 @@
 // constants, the hex faces (forms, the canonical spelling, the alpha
 // drop), the HSL pair's vectors and its seeded round-trip drift, mix's
 // fixed-point law, the contrast table and ratio, the terminal nearest
-// match, and the alpha pair over the delegated laws — every number
+// match, and the alpha pair's Rgba faces — every number
 // recomputed on the JS side (tools/std.test.mjs), one line per case.
 // Zero live objects on exit.
 import "../color.rho";
@@ -282,10 +282,9 @@ fn main() -> i32 {
   let an = ansiCorpus(31337, 200);
   println("ansi-corpus 256=${an.0} 16=${an.1}");
 
-  // The alpha pair: the delegated laws, the clamp, the pixel over.
-  println("alpha-of ${color::alphaOf(0.0)} ${color::alphaOf(1.0)} ${color::alphaOf(0.5)} ${color::alphaOf(0.1)}");
-  println("alpha-combine ${color::combineAlpha(255, 97)} ${color::combineAlpha(97, 255)} ${color::combineAlpha(128, 128)}");
-  println("alpha-blend ${color::blendChannel(100, 50, 255)} ${color::blendChannel(100, 50, 0)} ${color::blendChannel(200, 10, 128)}");
+  // The alpha pair: the clamp, the pixel over. The alpha laws themselves
+  // (alphaOf/combineAlpha/blendChannel) live in std/image — their vectors
+  // run in the image_api driver.
   println("with-alpha ${rgbaLine(color::withAlpha(color::red(), 128))} ${rgbaLine(color::withAlpha(color::red(), 999))} ${rgbaLine(color::withAlpha(color::red(), 0 - 1))}");
   println("over-opaque ${rgbaLine(color::overPx(color::withAlpha(color::lime(), 255), color::withAlpha(color::navy(), 200)))}");
   println("over-clear ${rgbaLine(color::overPx(color::withAlpha(color::lime(), 0), color::withAlpha(color::navy(), 200)))}");
