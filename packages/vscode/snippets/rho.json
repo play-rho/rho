@@ -61,6 +61,16 @@
     "body": ["for ${1:i} in ${2:0}..${3:10} {", "\t${4:println(i);}", "}"],
     "description": "A for loop over a half-open range"
   },
+  "loop until break": {
+    "prefix": "loop",
+    "body": ["loop {", "\tif ${1:n == 0} {", "\t\tbreak;", "\t}", "\t${2:n = n - 1;}", "}"],
+    "description": "An infinite loop exiting through a condition's break"
+  },
+  "constant": {
+    "prefix": "const",
+    "body": ["const ${1:NAME}: ${2:i32} = ${3:10};"],
+    "description": "A compile-time constant (inlined at every use site)"
+  },
   "test main": {
     "prefix": "test",
     "body": [

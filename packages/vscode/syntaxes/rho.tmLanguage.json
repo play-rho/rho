@@ -19,6 +19,9 @@
       "include": "#declarations"
     },
     {
+      "include": "#loop-labels"
+    },
+    {
       "include": "#for-loops"
     },
     {
@@ -303,6 +306,32 @@
         }
       ]
     },
+    "loop-labels": {
+      "patterns": [
+        {
+          "match": "\\b(break|continue)\\s+([a-z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.rho"
+            },
+            "2": {
+              "name": "entity.name.label.rho"
+            }
+          }
+        },
+        {
+          "match": "\\b([a-z_][a-zA-Z0-9_]*)\\s*(:)\\s*(?=(?:while|loop|for)\\b)",
+          "captures": {
+            "1": {
+              "name": "entity.name.label.rho"
+            },
+            "2": {
+              "name": "punctuation.separator.colon.rho"
+            }
+          }
+        }
+      ]
+    },
     "for-loops": {
       "patterns": [
         {
@@ -401,11 +430,16 @@
         },
         {
           "name": "support.type.builtin.rho",
-          "match": "\\b(Option|Result|Array|Map|Set|Bytes|weak)\\b"
+          "match": "\\b(Option|Result|Array|Map|Set|Bytes|Slice|weak)\\b"
         },
         {
           "name": "constant.language.variant.rho",
           "match": "\\b(Some|None|Ok|Err)\\b"
+        },
+        {
+          "comment": "A SCREAMING_CASE name is a `const` (BASE, MAX_LEN): the constant face, not the type face the PascalCase catch-all below would give it. Two or more leading capitals, or an underscore, so generic parameters (`T`, `U`) and PascalCase type names stay types.",
+          "name": "constant.other.rho",
+          "match": "\\b[A-Z][A-Z0-9]*_[A-Z0-9_]*\\b|\\b[A-Z][A-Z]+[A-Z0-9_]*\\b"
         },
         {
           "name": "entity.name.type.rho",

@@ -8,7 +8,7 @@
  * `./taskProvider.js`.
  */
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** The task type this extension owns, as contributed to VS Code. */
 export const TASK_TYPE = "rho";
@@ -67,6 +67,27 @@ export function taskGroup(command: RhoCommand): "build" | "test" | undefined {
   if (command === "build" || command === "run") return "build";
   if (command === "test") return "test";
   return undefined;
+}
+
+/**
+ * Whether a `rho.toml` manifest is reachable from `folderPath`: the folder
+ * itself or any directory above it (the CLI finds the manifest by walking
+ * up, so a workspace folder nested inside a bigger project still counts as
+ * a project). A bare subcommand refuses without one, so the run/build/test
+ * commands fall back to the active file when this answers false.
+ */
+export function manifestExistsAbove(folderPath: string): boolean {
+  let current = folderPath;
+  while (true) {
+    if (existsSync(join(current, "rho.toml"))) {
+      return true;
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return false;
+    }
+    current = parent;
+  }
 }
 
 /**

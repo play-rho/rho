@@ -15,15 +15,19 @@ typed language that compiles to plain WebAssembly.
   folding, and `///` continuation on Enter.
 - Snippets for the shapes every program starts with — `fn`, `pub fn`, `main`,
   `struct`, `enum`, `trait`, `impl` (inherent and `impl Trait for Type`),
-  `match`, `for`, a `*.test.rho` entry point, and a recording test suite over
-  `std/test.rho`. Every snippet expands into code that type-checks and is
-  already in the formatter's canonical form — no snippet ever inserts code
-  `rho fmt` would rewrite.
+  `match`, `for`, `loop`, `const`, a `*.test.rho` entry point, and a
+  recording test suite over `std/test.rho`. Every snippet expands into code
+  that type-checks and is already in the formatter's canonical form — no
+  snippet ever inserts code `rho fmt` would rewrite.
 
 **Language intelligence** (powered by the `rho-lsp` language server, which the
 extension starts and talks to over stdio)
 
 - Live diagnostics as you type, with the exact message the compiler prints.
+  A problem inside an imported module surfaces twice: on the import line that
+  pulled it in, and — under the module's own URI, at its own coordinates — on
+  the imported file itself, so the Problems panel lists a broken module under
+  itself even while it stays closed.
 - Semantic highlighting from the language server's real parser: keywords,
   types, functions, methods, fields, variables (mutable ones marked), if they
   resolve — an unresolved name stays uncolored rather than miscolored.
@@ -33,7 +37,8 @@ extension starts and talks to over stdio)
   name — or, when the directory offers no exporter, one file under the
   project dependency roots, spelled the way the build routes it
   (`import "geom/vec.rho";`).
-- Hover: signatures for functions, fields, variants and built-ins.
+- Hover: signatures for functions, fields, variants and built-ins; a `std`
+  unit's fn carries the unit's doc comment with it.
 - Go to Definition — within a file, to imported modules, and into the files
   that declare a qualified item (`vec::Vec3`, `geom::Color::Red`).
 - Find All References across the project's files.
@@ -41,6 +46,10 @@ extension starts and talks to over stdio)
 - Highlight Occurrences, with reads and writes told apart.
 - Completions for keywords, built-in types, the document's own symbols and
   imported items; traits are offered where a `dyn Trait` type is expected.
+  After a dot, an imported unit's fns whose first parameter accepts the
+  receiver are offered as the qualified call with the receiver pre-filled
+  (`s.` with `import "std/text";` offers `text::split(s, sep)`) — the
+  discovery path for the method-call spelling.
 - Outline (symbol view) for functions, structs with their fields, enums with
   their variants, traits and impl blocks.
 - Workspace symbol search (`#` in the quick open) over every open project's
@@ -61,7 +70,10 @@ extension starts and talks to over stdio)
 - A `rho` task type. Where a `rho.toml` manifest exists, **rho build** and
   **rho test** project tasks appear in the task list (and under the
   `rho: Build Project` / `rho: Run Tests` commands); in a manifest-less
-  folder, one single-file **rho build** task per top-level `.rho` file.
+  folder, one single-file **rho build** task per top-level `.rho` file. The
+  commands run in the folder the focused document belongs to, so a
+  multi-root workspace builds the project you are looking at, and a
+  manifest-less folder falls back to the focused file.
 - The `$rho` problem matcher maps the compiler's
   `file:line:col: error[CODE]: message` output onto the Problems panel with
   exact positions, and `$rho-test` maps `rho test`'s failing-test lines
@@ -94,6 +106,7 @@ extension starts and talks to over stdio)
 | `rho.lsp.enabled` | `true` | Enable the rho language server (`rho-lsp`). |
 | `rho.lsp.path` | `"rho-lsp"` | Path or command name for the language server executable. |
 | `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
+| `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. |
 | `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/test tasks and the status bar. |
 | `rho.format.onSave` | `true` | Format rho documents with the language server every time they are saved (the formatter refuses to drop comments). |
 | `rho.statusBar.enabled` | `true` | Show the rho toolchain version in the status bar. |
@@ -108,7 +121,8 @@ so a plain `"editor.formatOnSave": true` formats rho files out of the box.
 | `rho: Restart Language Server` | Stops and starts `rho-lsp`; pick it after changing `rho.lsp.*` settings. |
 | `rho: Build Project` | Runs the best matching `rho build` task (project or the active file). |
 | `rho: Run Tests` | Runs the best matching `rho test` task. |
-| `rho: Show Toolchain Menu` | Quick pick over build, test and language-server commands (the status bar item, when the CLI is healthy). |
+| `rho: Run Project` | Runs the best matching `rho run` task (the project's entry, or the focused file outside a project). |
+| `rho: Show Toolchain Menu` | Quick pick over build, test, run and language-server commands (the status bar item, when the CLI is healthy). |
 
 ## Tasks
 
@@ -139,10 +153,11 @@ Tasks have type `rho` with one required property:
 ```
 
 `command` is one of `build`, `check`, `test`, `fmt`, `run`; `file` optionally
-narrows the command to a single `.rho` file; `args` are appended verbatim.
-Without a `file`, the command runs project-wide — the CLI finds the enclosing
-`rho.toml` manifest by walking up from the workspace folder, exactly like on
-the command line.
+narrows the command to one target — a `.rho` source, or a compiled `.wasm`
+module for `run` (`rho run target/app/app.wasm`); `args` are appended
+verbatim. Without a `file`, the command runs project-wide — the CLI finds the
+enclosing `rho.toml` manifest by walking up from the workspace folder, exactly
+like on the command line.
 
 ## How the servers are found
 
@@ -164,7 +179,10 @@ channel, and a missing binary surfaces once as an actionable message.
 
 - The language server analyzes the open document plus what it imports from
   disk. Problems inside an imported module surface on the import line that
-  pulled it in; find the exact position with `rho check --diagnostics json`.
+  pulled it in and under the module's own URI at its own coordinates (an
+  open module owns its panel entry — the root's disk walk never overwrites
+  it); a module the server has not seen yet keeps exact positions available
+  through `rho check --diagnostics json`.
 - Formatting is whole-document (like `rho fmt`). A comment the printer cannot
   place cancels the format instead of moving or dropping it — split the
   comment or move it above the construct.

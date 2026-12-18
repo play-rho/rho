@@ -21,6 +21,7 @@ export async function showToolchainMenu(vscodeApi: typeof import("vscode")): Pro
     [
       { label: "$(package) Build Project", action: () => runRhoTask("build") },
       { label: "$(beaker) Run Tests", action: () => runRhoTask("test") },
+      { label: "$(play) Run Project", action: () => runRhoTask("run") },
       {
         label: "$(restart) Restart Language Server",
         action: () => vscodeApi.commands.executeCommand("rho.restartServer"),

@@ -85,7 +85,8 @@ describe("VS Code extension manifest and grammar", () => {
     }
     const shapes = {
       Option: "Option[i32]", Result: "Result[i32, string]", Array: "Array[i32]",
-      Map: "Map[string, i32]", Set: "Set[i32]", Bytes: "Bytes", weak: "weak[Node]",
+      Map: "Map[string, i32]", Set: "Set[i32]", Bytes: "Bytes",
+      Slice: "Slice[i32]", weak: "weak[Node]",
     };
     for (const name of named("support.type.builtin.rho")) {
       assert.ok(shapes[name], `'${name}' is highlighted as a built-in type but is unknown here`);
@@ -167,6 +168,78 @@ describe("VS Code extension manifest and grammar", () => {
     assert.equal(rule.begin, "\\$\\{");
     assert.equal(rule.end, "\\}");
     assert.deepEqual(rule.patterns, [{ include: "$self" }], "interpolation should recurse for nested strings");
+  });
+
+  it("paints format-spec digits through the recursion, and adds no spec rule that map literals could trip", () => {
+    // `${pi:5.2}` splits into the expr `pi:5.2`; the interpolation's `$self`
+    // recursion re-tokenizes it, so the spec's numbers already land on the
+    // numeric faces — width.precision via the float rule, zero-fill and
+    // radix-adjacent digits via the integer rule.
+    assert.deepEqual(splitInterpolation('"|${pi:5.2}|${code:08}|${dust:.2}|"').map((p) => p.text),
+      ["|", "pi:5.2", "|", "code:08", "|", "dust:.2", "|"]);
+    const numberRules = grammar.repository.numbers.patterns;
+    const floatRule = numberRules.find((pattern) => pattern.name === "constant.numeric.float.rho");
+    const integerRule = numberRules.find((pattern) => pattern.name === "constant.numeric.integer.rho");
+    assert.ok(floatRule !== undefined && integerRule !== undefined);
+    assert.notEqual(new RegExp(floatRule.match).exec("5.2"), null, "width.precision keeps the float face");
+    assert.notEqual(new RegExp(integerRule.match).exec("08"), null, "zero-fill keeps the integer face");
+
+    // No dedicated spec face: a `:digits` rule inside the interpolation would
+    // also claim a map literal's `k:1` colon (map literals are legal inside
+    // interpolation), and TextMate cannot tell the two colons apart.
+    for (const pattern of grammar.repository["string-interpolation"].patterns) {
+      assert.ok(!/spec/i.test(pattern.name ?? ""), "no format-spec rule in the interpolation");
+    }
+  });
+
+  it("gives loop labels and their break/continue targets a label face", () => {
+    const rules = grammar.repository["loop-labels"];
+    assert.ok(rules !== undefined, "the loop-labels rule is missing");
+    const [breakRule, headerRule] = rules.patterns;
+
+    const breakFound = new RegExp(breakRule.match).exec("break outer;");
+    assert.deepEqual(breakFound.slice(1), ["break", "outer"]);
+    assert.equal(breakRule.captures["1"].name, "keyword.control.rho");
+    assert.equal(breakRule.captures["2"].name, "entity.name.label.rho");
+    const continueFound = new RegExp(breakRule.match).exec("continue rows;");
+    assert.deepEqual(continueFound.slice(1), ["continue", "rows"]);
+
+    // A label is spelled before the keyword: `outer: for i in ...`.
+    const headerFound = new RegExp(headerRule.match).exec("outer: for i in 0..6 {");
+    assert.deepEqual(headerFound.slice(1), ["outer", ":"]);
+    assert.equal(headerRule.captures["1"].name, "entity.name.label.rho");
+    assert.ok(new RegExp(headerRule.match).exec("outer: while i > 0 {"), "a labeled `while` matches too");
+    assert.ok(new RegExp(headerRule.match).exec("rows: loop {"), "a labeled `loop` matches too");
+
+    // Nothing else is a label: plain statements, type annotations and a map
+    // literal's `key:` must all be left alone.
+    assert.equal(new RegExp(headerRule.match).exec("let x = 1;"), null);
+    assert.equal(new RegExp(headerRule.match).exec("let n: i32 = 3;"), null);
+    assert.equal(new RegExp(headerRule.match).exec("{a: 1}"), null);
+    assert.equal(new RegExp(headerRule.match).exec("order { id: 3 }"), null);
+
+    // The label rule must be tried before the keywords rule, or `break` is
+    // painted first and the target never gets its face.
+    const includes = grammar.patterns.map((pattern) => pattern.include);
+    assert.ok(includes.indexOf("#loop-labels") < includes.indexOf("#keywords"), "loop-labels precedes keywords");
+    assert.ok(includes.indexOf("#loop-labels") > includes.indexOf("#strings"), "strings still claim label-like text first");
+  });
+
+  it("gives SCREAMING_CASE names the constant face and leaves type names alone", () => {
+    const rules = grammar.repository.types.patterns;
+    const caps = rules.find((pattern) => pattern.name === "constant.other.rho");
+    assert.ok(caps !== undefined, "the caps rule is missing");
+    for (const name of ["BASE", "BIG", "MAX_LEN", "AB"]) {
+      assert.notEqual(new RegExp(caps.match).exec(name), null, `'${name}' is a const`);
+    }
+    for (const name of ["T", "U", "Order", "Vec3", "Some", "Io"]) {
+      assert.equal(new RegExp(caps.match).exec(name), null, `'${name}' is not a const`);
+    }
+    // Single-letter generic parameters stay types: the catch-all is what
+    // paints them outside a declaration header.
+    const catchAll = rules.find((pattern) => pattern.name === "entity.name.type.rho");
+    assert.ok(catchAll !== undefined);
+    assert.notEqual(new RegExp(catchAll.match).exec("T"), null);
   });
 
   it("gives generic declarations a parameter face and keeps plain declarations working", () => {

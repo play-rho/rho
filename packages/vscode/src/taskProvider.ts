@@ -13,6 +13,7 @@ import {
   TASK_TYPE,
   asRhoDefinition,
   discoverTasksIn,
+  manifestExistsAbove,
   taskArgs,
   taskGroup,
   taskName,
@@ -98,43 +99,85 @@ export class RhoTaskProvider implements vscode.TaskProvider {
 }
 
 /**
- * Run the best task for a command (`rho: Build Project`, `rho: Run Tests`):
- * a project task when a workspace folder exists, a single-file build of the
- * active editor's document otherwise. Returns whether a task was started.
+ * The subcommands the run commands drive. `run` runs the program (a `rho
+ * run` task, the project's entry or the focused file); build and test keep
+ * their own commands.
  */
-export async function runRhoTask(command: "build" | "test"): Promise<boolean> {
-  const folder = vscode.workspace.workspaceFolders?.[0];
+export type RunCommand = "build" | "test" | "run";
+
+/**
+ * Run the best task for a command (`rho: Build Project`, `rho: Run Tests`,
+ * `rho: Run Project`). The folder is the one the user is looking at: the
+ * active document's workspace folder in a multi-root workspace, the first
+ * folder otherwise. A project task runs there when a manifest is reachable;
+ * without one a bare subcommand is refused by the CLI, so the focused `.rho`
+ * file becomes the target. Returns whether a task was started.
+ */
+export async function runRhoTask(command: RunCommand): Promise<boolean> {
   const activeDoc = vscode.window.activeTextEditor?.document;
   const singleFile =
     activeDoc?.languageId === "rho" && activeDoc.uri.scheme === "file"
       ? activeDoc.uri.fsPath
       : undefined;
+  // The focused document's folder wins over the first workspace folder: in a
+  // multi-root workspace `workspaceFolders[0]` is often not the project the
+  // user is editing. A `.rho` file outside every folder stands alone.
+  const folder =
+    singleFile !== undefined
+      ? vscode.workspace.getWorkspaceFolder(activeDoc!.uri) ?? undefined
+      : vscode.workspace.workspaceFolders?.[0];
 
   if (folder === undefined && singleFile === undefined) {
     void vscode.window.showErrorMessage(
       command === "build"
         ? "rho: nothing to build — open a .rho file or a workspace folder."
-        : "rho: no tests to run — open a .rho file or a workspace folder.",
+        : command === "test"
+          ? "rho: no tests to run — open a .rho file or a workspace folder."
+          : "rho: nothing to run — open a .rho file or a workspace folder.",
     );
     return false;
   }
 
-  const wantedFile = folder === undefined ? singleFile : undefined;
+  // A project task only exists where the CLI can find a manifest (it walks
+  // up from the folder, like the tasks.json paragraph documents); without
+  // one, a bare subcommand is refused, and the focused file is the target.
+  const hasProject =
+    folder !== undefined && manifestExistsAbove(folder.uri.fsPath);
+  const wantedFile =
+    folder === undefined || !hasProject ? singleFile : undefined;
+  // The task's file argument is resolved against the task's cwd (the folder),
+  // so the workspace-relative spelling is preferred — except across roots
+  // with colliding names, where the relative path is folder-prefixed and the
+  // absolute path stays unambiguous.
+  const wantedArg =
+    wantedFile !== undefined && folder !== undefined
+      ? relativeOrAbsolute(wantedFile, folder.uri.fsPath)
+      : wantedFile;
+
   const tasks = await vscode.tasks.fetchTasks({ type: TASK_TYPE });
   const match = tasks.find((task) => {
     const def = asRhoDefinition(task.definition);
-    return (
-      def !== undefined &&
-      def.command === command &&
-      (folder !== undefined ? def.file === undefined : def.file === wantedFile)
-    );
+    if (def === undefined || def.command !== command || def.file !== wantedArg) {
+      return false;
+    }
+    const scope =
+      task.scope !== undefined &&
+      task.scope !== vscode.TaskScope.Global &&
+      task.scope !== vscode.TaskScope.Workspace &&
+      "uri" in task.scope
+        ? task.scope
+        : undefined;
+    // In a multi-root workspace the same file name can exist in several
+    // folders: only a task scoped to the chosen folder — or one without a
+    // folder scope — runs what the user is looking at.
+    return scope === undefined || folder === undefined || scope.uri.fsPath === folder.uri.fsPath;
   });
   if (match !== undefined) {
     await vscode.tasks.executeTask(match);
     return true;
   }
   const definition: RhoTaskDefinition =
-    wantedFile !== undefined ? { type: TASK_TYPE, command, file: wantedFile } : { type: TASK_TYPE, command };
+    wantedArg !== undefined ? { type: TASK_TYPE, command, file: wantedArg } : { type: TASK_TYPE, command };
   const task = makeTask(
     definition,
     folder ?? vscode.TaskScope.Workspace,
@@ -143,4 +186,10 @@ export async function runRhoTask(command: "build" | "test"): Promise<boolean> {
   );
   await vscode.tasks.executeTask(task);
   return true;
+}
+
+/** The workspace-relative spelling of `filePath` from `folderPath`, or the absolute one when relative is ambiguous. */
+function relativeOrAbsolute(filePath: string, folderPath: string): string {
+  const relative = vscode.workspace.asRelativePath(vscode.Uri.file(filePath), false);
+  return relative.includes("/") ? filePath : relative;
 }

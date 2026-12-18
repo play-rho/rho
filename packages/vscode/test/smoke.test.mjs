@@ -8,7 +8,10 @@
  * build task mapping the real CLI's stderr onto Problems through the
  * `$rho` matcher, the imported std units' real completion surfaces
  * (`sort::` with byCmp's generic signature, `iter::`) and the
- * `sort::byCmp` hover carrying the sign-law doc, and the status bar naming
+ * `sort::byCmp` hover carrying the sign-law doc, the method-sugar dot
+ * completion with the receiver pre-filled and its doc-comment hover, an
+ * imported-but-closed file's diagnostics publishing under their own URI and
+ * clearing through the real file watcher, and the status bar naming
  * the toolchain version.
  *
  * The run is opt-in so the regular `pnpm test` loop stays short:
@@ -97,6 +100,37 @@ const SORT_SOURCE = [
   "}",
   "",
 ].join("\n");
+
+/**
+ * The method-sugar leg: a compiling program over an imported std unit — a
+ * string receiver calling the unit through the method-call spelling. Member
+ * completion after `s.` offers the unit's fns as the qualified call with the
+ * receiver pre-filled (`text::split(s, sep)`), and hover on the sugar call
+ * carries the unit's doc comment. Like the sort/iter leg, this fixture stays
+ * clean: the leg waits on nothing, because the completion request reaches
+ * the server after the ordered didOpen.
+ */
+const SUGAR_SOURCE = [
+  'import "std/text";',
+  "",
+  "fn main() -> i32 {",
+  '  let s = "a,b";',
+  '  let parts = s.split(",");',
+  "  parts.len() as i32",
+  "}",
+  "",
+].join("\n");
+
+/**
+ * The per-URI diagnostics leg: a root importing a sibling the editor never
+ * opens, and the sibling is broken. The root's project walk publishes the
+ * finding twice — remapped onto the import line for the root, and at the
+ * sibling's own coordinates under the sibling's own URI. Healing the sibling
+ * on disk (the real file watcher) clears both.
+ */
+const IMPORTER_SOURCE = 'import "sibling.rho";\n\nfn main() -> i32 {\n  sibling::broken()\n}\n';
+const SIBLING_BROKEN = "pub fn broken() -> i32 {\n  return ghost;\n}\n";
+const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
 
 /**
  * The semantic-surface leg: one compiling program carrying a declared struct
@@ -239,6 +273,9 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const camelFile = join(workspace, "camelcase.rho");
     const semanticsFile = join(workspace, "semantics.rho");
     const sortFile = join(workspace, "std-sort.rho");
+    const sugarFile = join(workspace, "std-sugar.rho");
+    const importerFile = join(workspace, "importer.rho");
+    const siblingFile = join(workspace, "sibling.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
@@ -251,6 +288,9 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(camelFile, CAMEL_SOURCE, "utf8");
     writeFileSync(semanticsFile, SEMANTICS_SOURCE, "utf8");
     writeFileSync(sortFile, SORT_SOURCE, "utf8");
+    writeFileSync(sugarFile, SUGAR_SOURCE, "utf8");
+    writeFileSync(importerFile, IMPORTER_SOURCE, "utf8");
+    writeFileSync(siblingFile, SIBLING_BROKEN, "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -352,6 +392,9 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_CAMEL: camelFile,
           RHO_SMOKE_SEMANTICS: semanticsFile,
           RHO_SMOKE_STD_SORT: sortFile,
+          RHO_SMOKE_STD_SUGAR: sugarFile,
+          RHO_SMOKE_IMPORTER: importerFile,
+          RHO_SMOKE_SIBLING: siblingFile,
           // The server's legend lives in the checkout's built lsp package;
           // the runner decodes the editor's token grid against it.
           RHO_SMOKE_LSP: join(HERE, "..", "lsp", "dist", "src", "handlers.js"),
