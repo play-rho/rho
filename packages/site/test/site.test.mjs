@@ -1726,8 +1726,8 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "color", "csv",
-      "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+      "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "tex", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2309,17 +2309,18 @@ describe("built website", () => {
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 490 -> 535: the stddocs docs join every unit's embedded
+    // 420 -> 490 -> 535 -> 620: the stddocs docs join every unit's embedded
     // source (the docs ARE the payload these pages render) and the
     // clickcode landing's playground links ride every doc fence (531.63
     // measured for the 41-unit total on the merged tree; recorded, not
-    // chased).
-    // 535 -> 570 -> 585: std/pdf and std/design join (their sections and
-    // docs are the payload), then docpower's per-item sections and the
-    // migrated units' examples ride the four migrated units (579.22
-    // measured; recorded, not chased).
+    // chased). 535 -> 570 -> 585: std/pdf and std/design join, then
+    // docpower's per-item sections ride the four migrated units (579.22
+    // measured). 585 -> 650: the texcore lane's two units land —
+    // std/hyphen's bucketed pattern set and std/tex's kernel carry the
+    // two heaviest sources in the library (607.71 for the 43-unit tree;
+    // the merged 45-unit total re-measures below; recorded, not chased).
     assert.ok(
-      unitChunkTotal < 585,
+      unitChunkTotal < 650,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [

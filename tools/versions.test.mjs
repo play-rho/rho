@@ -244,6 +244,8 @@ const STD_UNIT_VERSIONS = {
   sort: ["1.5.0", "minor: byCmp added (the ergonomics lane) — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
+  tex: ["1.0.0", "fresh unit (the texcore lane): the typesetting kernel; nothing after"],
+  hyphen: ["1.0.0", "fresh unit (the texcore lane): Liang's en-US patterns + matcher; nothing after"],
   text: ["1.6.0", "minor: breakPoints/lineBreaks/isCjkChar added (the line-breaking lane, the curated UAX #14 subset)"],
   time: ["1.1.0", "break->minor: wholeSeconds removed (1201868f)"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
