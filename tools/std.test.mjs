@@ -337,6 +337,11 @@ describe("std/iter", () => {
       "all-vacuous=true", // all of empty is true
       "pos=2", // the FIRST even element's index
       "pos-empty=none",
+      "fcontains-nan=false", // the builtin membership law over floats: the machine's f64 equality
+      "findexof-nan=-1", // NaN is found by nothing
+      "feq-zero=true", // -0.0 IS 0.0 element-wise
+      "findexof-negzero=0", // either spelling answers the same slot
+      "fcontains-negzero=true",
       "fe=3 1 4 1 5", // forEach ran once per element, in order
       "pipe=8", // take 2 of map double of filter evens: the one intermediate array
       "",

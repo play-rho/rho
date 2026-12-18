@@ -2043,16 +2043,252 @@ function genSimdProgram(r) {
   return { src: sprinkleComment(r, main), expect: acc | 0 };
 }
 
+// ---------- cov7 focused generators ----------
+// Seven shallow families for the surfaces the grammar never generated (the
+// cov7 audit's finding 2: nothing landed after 12-17 23:23 rode a generated
+// seed — slices, Show over user types, mut-self methods, From/? chains,
+// light closures, indexed field writes, punning beyond the classic soup's
+// one constructor shape). Each is total by construction, mirror-checked
+// (the JS mirror computes `expect`), and terminates: slices and indexes are
+// picked in range, mut methods only advance counters, the ? chain's error
+// arm is a constant.
+
+/** genSliceProgram: create, index, whole-element write, re-slice, iterate. */
+function genSliceProgram(r) {
+  const n = r.int(3, 6);
+  const vals = [];
+  for (let i = 0; i < n; i++) vals.push(r.int(0, 99));
+  const st = r.int(0, n - 2);
+  const en = r.int(st + 1, n);
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
+  // Slicing moves xs — the view is the only way back, xs is never read again.
+  main += `  let s = xs[${st}..${en}];\n`;
+  main += `  x0 += s.len() * 100;\n`;
+  let x0 = (en - st) * 100;
+  // s is nonempty by construction (st < en), so the read is trap-free.
+  main += `  x0 += s[0];\n`;
+  x0 += vals[st];
+  // A re-slice: three scalar words, freely copied, nothing moves.
+  const ist = r.int(0, en - st - 1);
+  const ien = r.int(ist + 1, en - st);
+  const tvals = vals.slice(st + ist, st + ien);
+  main += `  let t = s[${ist}..${ien}];\n`;
+  main += `  x0 += t.len();\n`;
+  x0 += tvals.length;
+  if (tvals.length > 0) {
+    // The whole-element write through the view lands in the shared owner:
+    // s reads the write back too (the alias law).
+    const wv = r.int(100, 199);
+    main += `  t[0] = ${wv};\n`;
+    tvals[0] = wv;
+    main += `  x0 += t[0] + s[${ist}];\n`;
+    x0 += tvals[0] + tvals[0];
+  }
+  main += `  for i, v in t {\n    x0 += i + v;\n  }\n`;
+  tvals.forEach((v, i) => { x0 += i + v; });
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** genShowUserProgram: a user Show impl renders println and .show() sites. */
+function genShowUserProgram(r) {
+  const label = r.pick(["pt", "Q", "zz"]);
+  let s = `struct P {\n  x: i32,\n  y: i32,\n}\n`;
+  s += `impl Show for P {\n  fn show(self) -> string {\n    return "${label}(\${self.x}+\${self.y})";\n  }\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const p1x = r.int(1, 9);
+  const p1y = r.int(10, 19);
+  const p2x = r.int(1, 9);
+  const p2y = r.int(10, 19);
+  main += `  let p1 = P { x: ${p1x}, y: ${p1y} };\n  let p2 = P { x: ${p2x}, y: ${p2y} };\n`;
+  // The direct print site and the container default that nests the user
+  // impl's rendering (arrays print literal shape, elements via Show).
+  main += `  println(p1);\n  println([p1, p2]);\n`;
+  const r1 = `${label}(${p1x}+${p1y})`;
+  const r2 = `[${r1}, ${label}(${p2x}+${p2y})]`;
+  // .show() synthesizes on demand, including over the container spelling.
+  main += `  let pair = [p1, p2];\n  x0 += p1.show().len() + pair.show().len();\n`;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: r1.length + r2.length };
+}
+
+/** genMutSelfProgram: mut-self methods, a parameterful one, the field-chain place. */
+function genMutSelfProgram(r) {
+  let s = `struct Counter {\n  n: i32,\n  step: i32,\n}\n`;
+  s += `impl Counter {\n  fn bump(mut self) {\n    self.n = self.n + self.step;\n  }\n`;
+  s += `  fn growBy(mut self, m: i32) {\n    self.n += m;\n  }\n`;
+  s += `  fn peek(self) -> i32 {\n    return self.n;\n  }\n}\n`;
+  s += `struct Wrap {\n  c: Counter,\n}\n`;
+  s += `impl Wrap {\n  fn bumpInner(mut self) {\n    self.c.bump();\n  }\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const n0 = r.int(0, 9);
+  const step = r.int(1, 5);
+  main += `  let mut c = Counter { n: ${n0}, step: ${step} };\n`;
+  const bumps = r.int(1, 3);
+  for (let i = 0; i < bumps; i++) main += `  c.bump();\n`;
+  const grow = r.int(1, 20);
+  main += `  c.growBy(${grow});\n`;
+  let x0 = n0 + bumps * step + grow;
+  main += `  x0 += c.peek();\n`;
+  if (r.chance(0.6)) {
+    // The mut place through a field chain: the root binding is the let mut.
+    const wn = r.int(0, 5);
+    const wstep = r.int(1, 4);
+    const wbumps = r.int(1, 2);
+    const wgrow = r.int(1, 9);
+    main += `  let mut w = Wrap { c: Counter { n: ${wn}, step: ${wstep} } };\n`;
+    for (let i = 0; i < wbumps; i++) main += `  w.bumpInner();\n`;
+    main += `  w.c.growBy(${wgrow});\n`;
+    main += `  x0 += w.c.peek() * 100;\n`;
+    x0 += (wn + wbumps * wstep + wgrow) * 100;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** genFromChainProgram: an impl From[E] for F bridging a two-step ? chain. */
+function genFromChainProgram(r) {
+  const k = r.int(2, 5);
+  const lim = r.int(6, 40);
+  const errAdd = r.int(3, 30);
+  let s = `enum NetErr {\n  Denied,\n}\n`;
+  s += `enum AppErr {\n  Wrapped(NetErr),\n}\n`;
+  s += `impl From[NetErr] for AppErr {\n  fn from(e: NetErr) -> AppErr {\n    return AppErr::Wrapped(e);\n  }\n}\n`;
+  s += `fn load(n: i32) -> Result[i32, NetErr] {\n  if n > ${lim} {\n    return Result::Err(NetErr::Denied);\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  s += `fn run(n: i32) -> Result[i32, AppErr] {\n  let v = load(n)?;\n  let w = load(v)?;\n  Result::Ok(v + w)\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const ns = [r.int(-4, 20), r.int(-4, 20)];
+  for (const n of ns) {
+    // The mirror: each ? fails past the limit, Ok values carry the fold.
+    let ok = true;
+    let v = n;
+    if (v > lim) ok = false;
+    else {
+      v = v * k + 1;
+      if (v > lim) ok = false;
+      else {
+        const w = v * k + 1;
+        v = v + w;
+      }
+    }
+    const add = ok ? (v % 1000) + 1 : errAdd;
+    main += `  match run(${n}) {\n    Result::Ok(v) => { x0 += v % 1000 + 1; }\n    Result::Err(_) => { x0 += ${errAdd}; }\n  }\n`;
+    x0 += add;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** genLightClosureProgram: light closures in argument position and annotated lets. */
+function genLightClosureProgram(r) {
+  let s = `fn apply(f: (i32) -> i32, v: i32) -> i32 {\n  return f(v);\n}\n`;
+  s += `fn combine(f: (i32, i32) -> i32, a: i32, b: i32) -> i32 {\n  return f(a, b);\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const k = r.int(2, 6);
+  const v = r.int(-9, 20);
+  main += `  x0 += apply(fn(x) => x * ${k} + 1, ${v});\n`;
+  x0 += v * k + 1;
+  const a = r.int(0, 9);
+  const b = r.int(0, 9);
+  const maxArm = r.chance(0.5);
+  main += `  x0 += combine(fn(p, q) => ${maxArm ? "if p > q { p } else { q }" : "p * 10 + q"}, ${a}, ${b});\n`;
+  x0 += maxArm ? Math.max(a, b) : a * 10 + b;
+  if (r.chance(0.5)) {
+    const sub = r.int(1, 5);
+    const v2 = r.int(0, 30);
+    main += `  let f: (i32) -> i32 = fn(w) => w - ${sub};\n`;
+    main += `  x0 += f(${v2});\n`;
+    x0 += v2 - sub;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** genIndexedWriteProgram: indexed field writes and read-modify-writes. */
+function genIndexedWriteProgram(r) {
+  let s = `struct Item {\n  n: i32,\n  tag: string,\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const n = r.int(2, 4);
+  const items = [];
+  for (let i = 0; i < n; i++) items.push({ n: r.int(0, 9), tag: r.pick(["a", "bb", "ccc"]) });
+  main += `  let mut items: Array[Item] = [${items.map((it) => `Item { n: ${it.n}, tag: "${it.tag}" }`).join(", ")}];\n`;
+  // A plain indexed field write, a string field write, and the longhand
+  // read-modify-write through the same place.
+  const i0 = r.int(0, n - 1);
+  const w0 = r.int(10, 99);
+  main += `  items[${i0}].n = ${w0};\n`;
+  items[i0].n = w0;
+  const i1 = r.int(0, n - 1);
+  const tag1 = r.pick(["zz", "w"]);
+  main += `  items[${i1}].tag = "${tag1}";\n`;
+  items[i1].tag = tag1;
+  const i2 = r.int(0, n - 1);
+  const bump = r.int(1, 9);
+  main += `  items[${i2}].n = items[${i2}].n + ${bump};\n`;
+  items[i2].n += bump;
+  main += `  let mut i = 0;\n  while i < items.len() {\n    x0 += items[i].n * 10 + items[i].tag.len();\n    i += 1;\n  }\n`;
+  let x0 = 0;
+  for (const it of items) x0 += it.n * 10 + it.tag.length;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** genPunningProgram: punned fields in constructors, updates and nested literals. */
+function genPunningProgram(r) {
+  let s = `struct P {\n  x: i32,\n  y: i32,\n}\n`;
+  s += `struct Q {\n  p: P,\n  w: i32,\n}\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  // The punning shape: locals spelled to match the fields, the literal
+  // spelling the bare names, the update punning the field it overrides.
+  const lx = r.int(0, 5);
+  const ly = r.int(0, 5);
+  main += `  let x = ${lx};\n  let y = ${ly};\n  let p1 = P { x, y };\n`;
+  let p1x = lx;
+  let p1y = ly;
+  main += `  x0 += p1.x * 10 + p1.y;\n`;
+  let x0 = p1x * 10 + p1y;
+  const cy = r.int(6, 9);
+  const cx = r.int(6, 9);
+  main += `  let p2 = P { y, x: ${cx}, ..p1 };\n`;
+  // p2.y is the punned local y, p2.x the longhand override; ..p1 copies x.
+  const p2x = cx;
+  const p2y = ly;
+  main += `  x0 += p2.x * 10 + p2.y;\n`;
+  x0 += p2x * 10 + p2y;
+  // A nested literal puns at both levels.
+  const lw = r.int(1, 4);
+  main += `  let w = ${lw};\n  let q = Q { p: P { x, y }, w };\n`;
+  main += `  x0 += q.p.x + q.p.y + q.w;\n`;
+  x0 += p1x + p1y + lw;
+  // The update pun with a string longhand sibling (the classic soup's shape,
+  // mirrored exactly).
+  if (r.chance(0.6)) {
+    const st = r.pick(["ab", "toolong"]);
+    const p3y = r.int(1, 4);
+    main += `  let s3 = "${st}";\n  let p3 = P { x, y: ${p3y} };\n`;
+    main += `  x0 += p3.x + p3.y + s3.len();\n`;
+    x0 += p1x + p3y + st.length;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per surface.
-// Weights are of the gen-mode slice only, out of 100. The 2025-2026 surface
+// Weights are of the gen-mode slice only, out of 121. The 2025-2026 surface
 // generators (if let / while let / Result main / Option-Result methods /
 // struct update / char-string / math, 24 points) are funded by the classic
 // soup (13 -> 9) and the shapes whose law another generator already hammers
 // (match/generic/weak/bytes/capture/string 6 -> 4, cast/char 5 -> 4, pub/
 // tuple/deferred 4 -> 3, labeled 5 -> 4, overload 3 -> 2), so the default
-// run's wall time stays flat.
+// run's wall time stays flat. The cov7 families (slices, user-Show println,
+// mut-self methods, From/? chains, light closures, indexed field writes,
+// punning, 22 points) rescale every existing family's share slightly
+// without changing the table's shape.
 function genProgram(r) {
-  const roll = r.f() * 100;
+  const roll = r.f() * 121;
   if (roll < 9) return { src: genClassicProgram(r) };
   if (roll < 12) return genCollectionLiteralProgram(r);
   if (roll < 17) return genBoundsProgram(r);
@@ -2082,6 +2318,14 @@ function genProgram(r) {
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
   if (roll < 98) return genSimdProgram(r);
+  // The cov7 families: the post-12-17 surfaces, three (or two) points each.
+  if (roll < 101) return genSliceProgram(r);
+  if (roll < 104) return genShowUserProgram(r);
+  if (roll < 107) return genMutSelfProgram(r);
+  if (roll < 110) return genFromChainProgram(r);
+  if (roll < 113) return genLightClosureProgram(r);
+  if (roll < 115) return genIndexedWriteProgram(r);
+  if (roll < 118) return genPunningProgram(r);
   return genOverloadProgram(r);
 }
 
@@ -3139,6 +3383,15 @@ const SURFACE_CHECKS = [
   ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
   ["raw C0 in a literal", (s) => /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)],
   ["one-line-written if", (s) => /\{\s*[^{}\n]*\s*\}\s*else\s*\{/.test(s)],
+  // The cov7 surfaces (finding 2): each names the generator family that
+  // emits it, so a family that stops firing shows up here as a zero rate.
+  ["slice view", (s) => /\.\.\d+\]/.test(s)],
+  ["impl Show for", (s) => /impl Show for/.test(s)],
+  ["mut self", (s) => /\(mut self/.test(s)],
+  ["impl From", (s) => /impl From\[/.test(s)],
+  ["light closure", (s) => /fn\([a-z](?:, [a-z])*\) =>/.test(s)],
+  ["indexed field write", (s) => /\[\d+\]\.\w+ = /.test(s)],
+  ["punned field", (s) => /\{ \w+, /.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));

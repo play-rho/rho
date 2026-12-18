@@ -1331,9 +1331,9 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
   | spec | applies to | meaning (std/fmt::Spec's law) |
   |------|------------|-------------------------------|
-  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits, ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` |
+  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits (at most 27), ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` |
   | `.N` | `string` | keep the first `N` characters, never splitting a code point (`"héllo":.2` is `hé`) |
-  | `N` | any | minimum width in characters; numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
+  | `N` | any | minimum width in characters (at most 1024); numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
   | `<`  | any | force left alignment |
   | `0`  | numbers | zero-fill to the width after the sign (`42:08` is `00000042`, `-42:08` is `-0000042`) |
   | `+`  | numbers | prefix `+` exactly when the body prints no `-` (`-0.001:+.2` is `+0.00` — the snap dropped the minus) |
@@ -1343,8 +1343,13 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   misplaced flag, an unknown letter (`:z`), an empty spec (`:` with nothing after it) or
   a `.` with no digits are compile-time errors (E0100) that name the problem, and a spec
   that does not apply to the expression's type is too (E0200: a radix on `f64`, a `+` or
-  `.` on `bool`/`char`). The float path is std/fmt::fixed's twin including the snap: a
-  negative whose magnitude rounds to zero prints without the minus (`-0.001:.2` is
+  `.` on `bool`/`char`). The two numeric knobs are bounded — a width digit run past 1024
+  or a precision run past 27 (std/fmt's fixed-form domain) is refused at its digits with
+  the same E0100 voice, naming the bound. Nothing is ever silently clamped or narrowed:
+  the spec text is known verbatim at compile time, so a knob that would pad a megabyte
+  or quietly lose its digits is a spec that does not say what it spells, and interpolation
+  itself stays infallible at runtime. The float path is std/fmt::fixed's twin including the
+  snap: a negative whose magnitude rounds to zero prints without the minus (`-0.001:.2` is
   `0.00`), and `+` then puts one back (`+0.00`). A spec cannot print a value whose type
   has neither a builtin form nor a `Show` impl — the checker refuses it and names the trait.
 

@@ -1780,7 +1780,11 @@ export function generateGlue(
     // scalar-array parameter bounds-checks the element count, then the
     // shape (the exact typed-array class, whose elements carry their own
     // law, or a plain array walked element by element — a bad element is
-    // named with its index), then the detached-buffer probe.
+    // named with its index), then the detached-buffer probe. The count read
+    // is null-guarded: a missing or null argument has no `.length` to read,
+    // and it must reach the shape check below, which raises the pointed
+    // kind message instead of a bare "cannot read properties of undefined"
+    // crash (tools/boundary-fuzz.test.mjs caught the unguarded read).
     exp.params.forEach((param, i) => {
       const arg = `arg${i}`;
       const label = JSON.stringify(labelOf(i));
@@ -1792,7 +1796,7 @@ export function generateGlue(
       if (isArrayValue(param)) {
         const kindInfo = ARRAY_ELEM_INFO[param.kind];
         const expected = JSON.stringify(expectedOf(param));
-        emit(`    if (${arg}.length > ${kindInfo.bound}) fail(${JSON.stringify(exp.name)}, ${label}, ${JSON.stringify(`${expectedOf(param)} of at most ${kindInfo.bound} elements`)});`);
+        emit(`    if (${arg} != null && ${arg}.length > ${kindInfo.bound}) fail(${JSON.stringify(exp.name)}, ${label}, ${JSON.stringify(`${expectedOf(param)} of at most ${kindInfo.bound} elements`)});`);
         const shapeCheck =
           kindInfo.ctor !== null ? `${arg} instanceof ${kindInfo.ctor} || Array.isArray(${arg})` : `Array.isArray(${arg})`;
         emit(`    if (!(${shapeCheck})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);

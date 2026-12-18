@@ -7,6 +7,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **the cov7 coverage-audit fixes** — the interpolation format-spec knobs
+  are bounded and honest: a width digit run past 1024 or a precision run
+  past 27 (std/fmt's fixed-form domain) is refused at parse with a pointed
+  E0100 naming the bound, ending the two wrong outputs the audit proved (a
+  width narrowed mod 2^32 — a wrapped negative printing no pad, or ~1.5 MB
+  of padding from one typo) and the `.prec` knob's silent clamp that
+  contradicted the ".N pads with zeros" law; the boundary fuzzer hammers
+  the typed scalar-array kinds (Array[i32]/i64/f32/f64/bool/char) with the
+  same hostile-shell battery as the byte kinds — and caught a real glue
+  hole doing it (a missing or null argument crashed the count read before
+  the shape check could raise the pointed TypeError; the glue now
+  null-guards the read); the collection NaN/-0.0 law is pinned (the
+  machine's f64 equality end to end: contains(NaN) is false, indexOf(NaN)
+  is -1, -0.0 IS 0.0 for contains/indexOf/==) in the std/iter driver, a
+  claimcheck probe and the collection-equality suite; the Show
+  self-referential-cycle trap is pinned (the call-depth record at the
+  limit, nothing on stdout, the cycle's two boxes stranded for the leak
+  check — the audit's one 3-minute hang did not reproduce: the trap fires
+  during the printer's descent before any string is built); and the fuzz
+  grammar gains seven shallow families for the post-12-17 surfaces it
+  never generated (slice views, user-Show printlns, mut-self methods,
+  From/? chains, light closures, indexed field writes, field punning),
+  each mirror-checked, with the emission-rate yardstick tracking all of
+  them by name.
 - **npm packaging lands: `@play-rho/std` and npm dependencies in
   rho.toml** — the packaging decision is written down (the compiler is
   the toolchain, std is the library; no conflating "core"), `packages/std`

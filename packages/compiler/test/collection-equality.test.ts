@@ -469,6 +469,32 @@ describe("Array.contains / Array.indexOf", () => {
     );
   });
 
+  it("runs the machine's f64 equality: NaN is found by nothing, -0.0 IS 0.0", async () => {
+    // The pinned float-equality law (cov7): contains and indexOf (and the
+    // element-wise == below) answer exactly what wasm f64 equality answers —
+    // a NaN element is found by nothing, and a -0.0 needle reads the 0.0
+    // slot. A switch to bit-equality would flip every answer here.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let xs: Array[f64] = [1.0, 2.0];
+        let nan = 0.0 / 0.0;
+        if xs.contains(nan) { return 1; }
+        if xs.indexOf(nan) != -1 { return 2; }
+        let a: Array[f64] = [-0.0, 5.0];
+        let b: Array[f64] = [0.0, 5.0];
+        if !(a == b) { return 3; }
+        let c: Array[f64] = [0.0, 5.0];
+        if c.indexOf(-0.0) != 0 { return 4; }
+        if c.indexOf(0.0) != 0 { return 5; }
+        if !c.contains(-0.0) { return 6; }
+        return 0;
+      }
+    `,
+      0,
+    );
+  });
+
   it("answers by content for string and Bytes elements", async () => {
     await runMain(
       `

@@ -119,6 +119,22 @@ fn main() -> i32 {
     None => line("pos-empty", "none"),
   }
 
+  // The builtin membership law over floats (contains/indexOf/==, the value
+  // walks position's docs point at): the machine's f64 equality end to end —
+  // NaN is found by nothing (contains answers false, indexOf -1) and -0.0 IS
+  // 0.0 (the element-wise == answers true, indexOf answers 0 for either
+  // spelling). A bit-equality switch would flip every one of these answers.
+  let fxs: Array[f64] = [1.0, 2.0];
+  let nan = 0.0 / 0.0;
+  line("fcontains-nan", "${fxs.contains(nan)}");
+  line("findexof-nan", "${fxs.indexOf(nan)}");
+  let negz: Array[f64] = [-0.0, 5.0];
+  let posz: Array[f64] = [0.0, 5.0];
+  line("feq-zero", "${negz == posz}");
+  let zs: Array[f64] = [0.0, 5.0];
+  line("findexof-negzero", "${zs.indexOf(-0.0)}");
+  line("fcontains-negzero", "${zs.contains(-0.0)}");
+
   // forEach: the side effect ran once per element, in order.
   let seen: Array[i32] = Array.new();
   iter::forEach(xs, fn(x: i32) -> unit {
