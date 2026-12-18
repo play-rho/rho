@@ -19,7 +19,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "Variables and types",
     "guide.vars.body":
-      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names a compile-time scalar literal, inlined at every use.",
+      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and <code>pub const</code> lets another file read it qualified (<code>lib::SCALE</code>).",
     "guide.vars.body2":
       "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the SIMD <code>V128</code> completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
 
@@ -85,7 +85,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and answers to a dot: with <code>import \"std/text\";</code> in scope, <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a dot-call the receiver's own surface cannot answer resolves over the imported units, whose functions take the receiver as their first parameter — and the qualified spelling stays the disambiguator when two units would both fit.",
     "guide.strings.body2":
       "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
     "guide.strings.body3":
@@ -107,7 +107,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
-      "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
+      "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. A dot-call the receiver's own surface cannot answer resolves over the imported units too — <code>area.scaled(3)</code> calls <code>geometry::scaled(area, 3)</code> — with the receiver's own methods always winning and the qualified spelling the disambiguator when two units would both fit. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
     "guide.modules.body2":
       "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host (CLI, language server, vite build) registers. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide.",
     "guide.modules.body3":
@@ -158,10 +158,10 @@ export const GUIDE_COPY: Copy = {
       "Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.",
     "tooling.cli.title": "Command line",
     "tooling.cli.body":
-      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> — and every command answers <code>--help</code> (or <code>rho help</code>) with its own manual. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
+      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> — and every command answers <code>--help</code> (or <code>rho help</code>) with its own manual. <code>rho run</code> also takes a module <code>rho build</code> wrote: <code>rho run app.wasm</code> runs a compiled module as it stands — the playground's Download button hands you the same file — with the same engine and host law, no recompile. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
     "tooling.lsp.title": "Language server",
     "tooling.lsp.body":
-      "Diagnostics as you type, hover, go to definition, completion and document symbols. It speaks JSON-RPC over stdio and has no runtime dependencies.",
+      "Diagnostics as you type, hover — a std fn's hover carries its unit's doc comment above the signature — go to definition, completion and document symbols: after a dot, completion offers the imported units' functions whose first parameter takes the receiver, the same surface the method-call sugar resolves. It speaks JSON-RPC over stdio and has no runtime dependencies.",
     "tooling.recover.title": "A parser that recovers",
     "tooling.recover.body":
       "One syntax error does not hide the next. The compiler reports everything it can find in a single pass, each error with its line and a caret under the source.",
@@ -187,7 +187,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "变量与类型",
     "guide.vars.body":
-      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期标量字面量命名，并在每个使用点内联。",
+      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，而 <code>pub const</code> 让别的文件以限定名读到它（<code>lib::SCALE</code>）。",
     "guide.vars.body2":
       "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与 SIMD 的 <code>V128</code> 补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
 
@@ -253,7 +253,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。搜索住在 <code>std/text</code> 里，而且以点号应答：作用域里有 <code>import \"std/text\";</code> 时，<code>s.contains(needle)</code> 调用的是 <code>text::contains(s, needle)</code>——接收者自身表面应答不了的点号调用会跨被导入单元解析，那些函数的首参数接受该接收者——而两个单元都合适时，限定拼法仍是消歧器。",
     "guide.strings.body2":
       "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
@@ -275,7 +275,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
-      "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
+      "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。接收者自身表面应答不了的点号调用，同样跨被导入单元解析——<code>area.scaled(3)</code> 调用的是 <code>geometry::scaled(area, 3)</code>——接收者自己的方法永远优先，两个单元都合适时由限定拼法消歧。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
     "guide.modules.body2":
       "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主（CLI、语言服务器、vite 构建）都会注册的内建依赖。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
     "guide.modules.body3":
@@ -324,9 +324,9 @@ export const GUIDE_COPY: Copy = {
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
     "tooling.cli.body":
-      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。<code>rho run</code> 也接受 <code>rho build</code> 写出的模块：<code>rho run app.wasm</code> 把编译好的模块原样运行——playground 的 Download 按钮给你的就是同一个文件——同一个引擎、同一套宿主法则，无需重新编译。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
     "tooling.lsp.title": "语言服务器",
-    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它经 stdio 走 JSON-RPC，没有任何运行时依赖。",
+    "tooling.lsp.body": "输入时即时诊断、悬停提示——std 函数的悬停把所属单元的文档注释放在签名之上——跳转定义、补全和文档符号：点号之后的补全会列出首参数接受该接收者的被导入单元函数，与方法调用糖解析的是同一批表面。它经 stdio 走 JSON-RPC，没有任何运行时依赖。",
     "tooling.recover.title": "能从错误中恢复的解析器",
     "tooling.recover.body": "一个语法错误不会掩盖下一个。编译器在一趟里报告它能找到的所有问题，每个错误都带着行号和源码下方的插入符。",
     "tooling.pg.title": "Playground",

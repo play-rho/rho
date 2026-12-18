@@ -37,8 +37,11 @@
             forms included. A type is spelled, inferred, or written on the collection:
             <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own —
             <code>as</code> is the only door between numeric kinds, and two types that do not match
-            are a compile error, not a surprise at run time. A top-level <code>const</code> names a
-            compile-time scalar literal, inlined at every use.
+            are a compile error, not a surprise at run time. A top-level <code>const</code> names
+            one compile-time value: the annotation is part of the grammar — no inference — and the
+            initializer must be a scalar literal, so anything computed is refused; every use site
+            inlines the literal it names, and <code>pub const</code> lets another file read it
+            qualified (<code>lib::SCALE</code>).
           </p>
           <p data-i18n-html="guide.vars.body2">
             The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>,
@@ -81,6 +84,33 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="36" data-name="consts.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">consts.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// A top-level `const` names one compile-time value: the annotation is
+// part of the grammar — no inference — and the initializer must be a
+// scalar literal; anything computed is refused. Every use site inlines
+// the literal it names: the module carries no export, nothing at run time.
+const VERSION: i32 = 3;
+const LABEL: string = "crates";
+
+fn main() -> i32 {
+  let mut total = 0;
+  for i in 0..VERSION {
+    total += i;
+  }
+  // The const reads like the literal it names, interpolation included.
+  println("${LABEL}: ${total}");
+  total * 10 + LABEL.len()
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
@@ -598,7 +628,12 @@ fn main() -> i32 {
             <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a
             <code>Map.get</code> does. A char appends to a string directly
             (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the
-            same UTF-8 the interpolation spells.
+            same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and
+            answers to a dot: with <code>import "std/text";</code> in scope,
+            <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a
+            dot-call the receiver's own surface cannot answer resolves over the imported units,
+            whose functions take the receiver as their first parameter — and the qualified
+            spelling stays the disambiguator when two units would both fit.
           </p>
           <p data-i18n-html="guide.strings.body2">
             Printing goes through <code>Show</code>, the language's one printing contract:
@@ -628,6 +663,43 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-needs="std/text" data-expect="10" data-name="text-sugar.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">text-sugar.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// std/text's functions answer to a dot: a call the receiver's own
+// surface cannot resolve falls to an imported unit's free fn whose
+// first parameter takes the receiver — s.contains(n) here calls
+// text::contains(s, n). The receiver's own surface always wins.
+import "std/text.rho";
+
+fn main() -> i32 {
+  let s = "cargo, crate, crew";
+
+  // contains answers bool; indexOf answers Option[i32].
+  let hasCrew = s.contains("crew");
+  let at = match s.indexOf("crate") {
+    Some(i) => i,
+    None => -1,
+  };
+
+  // The qualified spelling stays available beside the sugar.
+  let same = text::contains(s, "cargo");
+
+  // split resolves the same way and hands back an Array[string];
+  // the sugar also answers on an index chain.
+  let parts = s.split(", ");
+  let count = parts.len();
+
+  if same && hasCrew && parts[0].startsWith("cargo") { at + count } else { -1 }
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
           <figure class="code-card" data-example="11-printing.rho" data-badge>
@@ -770,7 +842,11 @@ fn main() -> i32 {
             to the importing file, and the file's stem becomes the module's name. Every imported
             item is used qualified — <code>geometry::triangle(6, 4)</code>,
             <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly
-            what it uses. Cycles are compile errors naming the chain. Only the root file owns
+            what it uses. A dot-call the receiver's own surface cannot answer resolves over the
+            imported units too — <code>area.scaled(3)</code> calls
+            <code>geometry::scaled(area, 3)</code> — with the receiver's own methods always
+            winning and the qualified spelling the disambiguator when two units would both fit.
+            Cycles are compile errors naming the chain. Only the root file owns
             <code>main</code>; a library module without one stays valid. <code>rho run</code> and
             <code>rho build</code> resolve imports from disk, and the playground edits a program
             across several tabs.
@@ -793,7 +869,7 @@ fn main() -> i32 {
           </p>
         </div>
         <div class="guide-cards">
-          <figure class="code-card" data-project data-expect="12" data-name="modules.rho">
+          <figure class="code-card" data-project data-expect="36" data-name="modules.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">main.rho + geometry.rho</span>
@@ -806,16 +882,27 @@ fn main() -> i32 {
 // every imported item is used through it — geometry::triangle.
 // Nothing re-exports: each file imports what it uses, and a
 // cycle would be a compile error naming the chain.
+//
+// A dot-call the receiver's own surface cannot answer falls to
+// the imported unit too: the call below resolves to
+// geometry::scaled, whose first parameter takes the receiver.
 import "geometry.rho";
 
 fn main() -> i32 {
-  geometry::triangle(6, 4)
+  geometry::triangle(6, 4).scaled(3)
 }
 --></code></pre>
               <pre class="code" data-file="geometry.rho"><code><!-- @rho
 // A library module: no main here — only the root file owns one.
 pub fn triangle(base: i32, height: i32) -> i32 {
   base * height / 2
+}
+
+// A free fn whose first parameter takes the value answers to a
+// dot from the importing file: area.scaled(3) spells
+// scaled(area, 3).
+pub fn scaled(area: i32, k: i32) -> i32 {
+  area * k
 }
 --></code></pre>
             </div>
@@ -981,7 +1068,11 @@ simd = false</code></pre>
               <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
               <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>,
               <code>rho init</code> and <code>rho package</code> — and every command answers
-              <code>--help</code> (or <code>rho help</code>) with its own manual. The formatter
+              <code>--help</code> (or <code>rho help</code>) with its own manual.
+              <code>rho run</code> also takes a module <code>rho build</code> wrote:
+              <code>rho run app.wasm</code> runs a compiled module as it stands — the
+              playground's Download button hands you the same file — with the same engine and
+              host law, no recompile. The formatter
               never drops a comment: when it cannot place one it leaves the file alone and
               says so.
             </p>
@@ -989,7 +1080,10 @@ simd = false</code></pre>
           <article class="tool">
             <h3 data-i18n="tooling.lsp.title">Language server</h3>
             <p data-i18n-html="tooling.lsp.body">
-              Diagnostics as you type, hover, go to definition, completion and document symbols. It
+              Diagnostics as you type, hover — a std fn's hover carries its unit's doc comment
+              above the signature — go to definition, completion and document symbols: after a
+              dot, completion offers the imported units' functions whose first parameter takes
+              the receiver, the same surface the method-call sugar resolves. It
               speaks JSON-RPC over stdio and has no runtime dependencies.
             </p>
           </article>

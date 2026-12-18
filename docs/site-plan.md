@@ -313,13 +313,13 @@ table below mirrors it.
 | `docs` (the hub) | 4 |
 | `spec` / `spec-zh` | 72 / 76 |
 | `spec-style` / `spec-style-zh` | 10 / 10 |
-| `spec-alias` / `spec-zh-alias` | 40 / 40 |
+| `spec-alias` / `spec-zh-alias` | 46 / 48 |
 | `examples` | 139 |
 | `std` (the index) | 56 |
-| `std-unit-copy` (the units' generated shared copy layer) | 7 |
+| `std-unit-copy` (the units' generated shared copy layer) | 8 |
 | `/std/<unit>/` chunks, total over all 45 units | 650 |
-| — per-unit ceilings: geom 34, nn 29, text 34, inflate 22, json 23, regex 23, math 21 | |
-| `api` | 120 |
+| — per-unit ceilings: geom 34, nn 29, text 39, inflate 22, json 26, regex 23, math 21 | |
+| `api` | 125 |
 | `bench` | 48 |
 | `changelog` / `changelog-zh` | 182 / 188 |
 | `interop` | 36 |

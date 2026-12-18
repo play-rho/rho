@@ -190,10 +190,13 @@ refused loudly when the versions disagree.
   `RangeError` on a memory too small to hold the record (a hand-built
   module can export zero pages). Probe: instantiate such a module, trap it,
   apply the read. Outcome: `RangeError` from the trap handler, replacing
-  the trap's own report. Not reachable from `rho run` as shipped (it only
-  runs modules it just compiled, which always carry ≥ 1 page) — a latent
-  corner, not a live hole — but the sibling `resultErrWhat` already bounds
-  its reads, so the function now does too. **Fixed**
+  the trap's own report. Not reachable from `rho run` as this review found
+  it (it then ran only modules it had just compiled, which always carry
+  ≥ 1 page); `rho run` now also takes prebuilt modules — `rho run
+  app.wasm` — gated on the module's `rho_abi` section, a version check
+  rather than a trust boundary, so the bounded read below is the
+  load-bearing defense: the sibling `resultErrWhat` already bounds its
+  reads, and the function now does too. **Fixed**
   (`packages/cli/src/cli.ts:1251`): a memory smaller than the record
   reports no record, and the original trap propagates as itself.
 - **A `start` section executes at instantiation.** Probe: a hand-built
