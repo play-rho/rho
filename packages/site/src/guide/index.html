@@ -37,12 +37,14 @@
             forms included. A type is spelled, inferred, or written on the collection:
             <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own —
             <code>as</code> is the only door between numeric kinds, and two types that do not match
-            are a compile error, not a surprise at run time.
+            are a compile error, not a surprise at run time. A top-level <code>const</code> names a
+            compile-time scalar literal, inlined at every use.
           </p>
           <p data-i18n-html="guide.vars.body2">
             The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>,
             <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode
-            scalar value) and <code>string</code>. Literals may carry digit separators
+            scalar value) and <code>string</code> — with <code>unit</code> and the SIMD
+            <code>V128</code> completing the set. Literals may carry digit separators
             (<code>8_000_000_000</code>) and are range-checked against their type.
           </p>
         </div>
@@ -91,9 +93,12 @@ fn main() -> i32 {
             <code>if</code> is an expression — the branch taken is the value of the whole
             <code>if</code> — and blocks are expressions too, so a function's last expression is its
             return value. <code>while</code> loops carry <code>break</code> and
-            <code>continue</code>; <code>for x in a..b</code> walks an exclusive range and
-            <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, sets, bytes
-            and a Map's <code>(key, value)</code> pairs.
+            <code>continue</code>; <code>loop { ... }</code> is the loop with no condition — only
+            <code>break</code>, <code>return</code> or a trap leaves it, and a body without a
+            <code>break</code> is proven diverging, so the code after it is unreachable and a
+            function ending in one owes no tail return. <code>for x in a..b</code> walks an
+            exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also
+            walks arrays, strings, sets, bytes and a Map's <code>(key, value)</code> pairs.
           </p>
           <p data-i18n-html="guide.flow.body2">
             Recursion is ordinary; a function that ends in a call to itself compiles to a loop —
@@ -218,7 +223,12 @@ fn main() -> i32 {
           <p data-i18n-html="guide.enums.body2">
             Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>)
             and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and
-            <code>?</code> on a <code>Result</code> hands the error straight back to the caller.
+            <code>?</code> hands the failure straight back to the caller: on a
+            <code>Result</code> the error returns early (converted through a
+            <code>From[E] for F</code> impl when the two error types differ), and on an
+            <code>Option</code> in an <code>Option</code>-returning function
+            <code>Some(v)</code> unwraps to <code>v</code> while <code>None</code> returns
+            <code>None</code>.
           </p>
         </div>
         <div class="guide-cards">
@@ -251,7 +261,8 @@ fn main() -> i32 {
   let total = area(Shape::Circle(2)) + area(Shape::Rect(3, 4)) + area(Shape::Empty);
 
   // Option and Result are the two enums the language predefines;
-  // `?` on a Result hands the error back to the caller.
+  // `?` hands the failure back to the caller — on a Result, or on
+  // an Option in an Option-returning function.
   let maybe: Option[i32] = Option::Some(7);
   let mut seven = 0;
   match maybe {
@@ -273,16 +284,22 @@ fn main() -> i32 {
             A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of
             variants that carry data. A literal can be built from a base:
             <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy
-            field-wise from <code>base</code> — which is read, never consumed. A
-            <code>trait</code> lists the methods a type must provide and an <code>impl</code>
-            provides them. Where any implementing value will do, the parameter is typed
-            <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare
-            name is not a type.
+            field-wise from <code>base</code> — which is read, never consumed. Inside a literal
+            a bare identifier field puns: <code>Vec3 { x, y, z }</code> spells
+            <code>field: field</code>, mixing freely with the longhand and the update's listed
+            fields. A <code>trait</code> lists the methods a type must provide and an
+            <code>impl</code> provides them. Where any implementing value will do, the
+            parameter is typed <code>dyn Trait</code> and the call dispatches through a
+            vtable — a trait's bare name is not a type.
           </p>
           <p data-i18n-html="guide.traits.body2">
             Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>,
             <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators,
-            so only your own types can be overloaded.
+            so only your own types can be overloaded. Methods take <code>self</code> by value;
+            <code>mut self</code> marks the mutating ones — the call borrows the caller's object
+            in place, so its binding stays fully usable after every call, and the receiver of a
+            mut call must be a mutable place: a <code>let mut</code> binding, or a field chain
+            over one.
           </p>
         </div>
         <div class="guide-cards">
@@ -300,6 +317,26 @@ fn main() -> i32 {
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">21-dynamic-dispatch.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="77-counter.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">77-counter.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="79-struct-punning.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">79-struct-punning.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
@@ -415,8 +452,11 @@ fn main() -> i32 {
           <p data-i18n-html="guide.closures.body">
             A function's name is a value, a parameter can be typed <code>(i32, i32) -> i32</code>,
             and <code>fn(x: i32) -> i32 { ... }</code> is a closure expression — passed, returned,
-            stored. A captured <code>let mut</code> becomes one shared heap cell: writes through the
-            closure are visible outside it, and the other way around.
+            stored. The light form <code>fn(a, b) => a * b</code> spells the parameter names and
+            the body only, and takes every annotation from the expected fn type at the site —
+            an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
+            return position. A captured <code>let mut</code> becomes one shared heap cell: writes
+            through the closure are visible outside it, and the other way around.
           </p>
         </div>
         <div class="guide-cards">
@@ -485,16 +525,47 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="slices">
+        <div>
+          <h2 data-i18n="guide.slices.title">Slices</h2>
+          <p data-i18n-html="guide.slices.body">
+            A slice is a borrowing view over an <code>Array[T]</code> or <code>Bytes</code>
+            region: <code>xs[start..end]</code> yields a <code>Slice[T]</code> — three scalar
+            words (owner, start, len), no heap object, no reference counting. The view reads and
+            writes live memory, so growth through another alias is visible, and <code>s[i]</code>
+            honors the window — out of range it traps with a located record, never clamps. Safety
+            is the move law, not a borrow checker: slicing a binding moves it, so one array yields
+            one root view and every later view is a re-slice of it (<code>s[a..b]</code>); a view
+            never outlives the owner's scope, while a parameter crossing is free —
+            <code>fn sum(v: Slice[i32])</code> borrows without a copy.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-example="75-slices.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">75-slices.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
       <section class="guide-stop" id="errors">
         <div>
           <h2 data-i18n="guide.errors.title">Errors are values</h2>
           <p data-i18n-html="guide.errors.body">
             Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and
-            <code>?</code> hands an error straight back to the caller, so the happy path stays
-            flat. A <code>match</code> at the top decides what a failure means — or main
-            itself is a <code>Result</code> main: <code>Ok</code> is the value,
-            <code>Err</code> prints one <code>error: ... at file:line:col</code> line on
-            stderr and fails the run.
+            <code>?</code> hands the failure straight back to the caller — a
+            <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl
+            when the two error types differ), an <code>Option</code>'s <code>None</code> returns
+            <code>None</code> — so the happy path stays flat. A <code>match</code> at the top
+            decides what a failure means — or main itself is a <code>Result</code> main:
+            <code>Ok</code> is the value, <code>Err</code> prints one
+            <code>error: ... at file:line:col</code> line on stderr and fails the run.
           </p>
           <p data-i18n-html="guide.errors.body2">
             The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>,
@@ -529,6 +600,23 @@ fn main() -> i32 {
             (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the
             same UTF-8 the interpolation spells.
           </p>
+          <p data-i18n-html="guide.strings.body2">
+            Printing goes through <code>Show</code>, the language's one printing contract:
+            <code>println</code> and the other print builtins — and <code>${...}</code>
+            interpolation — render any value carrying <code>Show</code>, through a user
+            <code>impl Show for T</code> when the program writes one, otherwise the
+            compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum
+            variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string
+            printed directly stays raw; nested inside a composite it prints quoted.
+          </p>
+          <p data-i18n-html="guide.strings.body3">
+            A colon after the interpolation's expression starts a format spec:
+            <code>${pi:5.2}</code> pins a float's exact fixed digits, <code>${code:08}</code>
+            zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit
+            plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right;
+            a misplaced knob or a spec the expression's type cannot take is a compile error,
+            never a runtime surprise.
+          </p>
         </div>
         <div class="guide-cards">
           <figure class="code-card" data-example="20-strings.rho" data-badge>
@@ -545,6 +633,26 @@ fn main() -> i32 {
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">11-printing.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="80-show-trait.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">80-show-trait.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="81-format-specs.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">81-format-specs.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
@@ -870,8 +978,11 @@ simd = false</code></pre>
             <h3 data-i18n="tooling.cli.title">Command line</h3>
             <p data-i18n-html="tooling.cli.body">
               <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
-              <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment:
-              when it cannot place one it leaves the file alone and says so.
+              <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>,
+              <code>rho init</code> and <code>rho package</code> — and every command answers
+              <code>--help</code> (or <code>rho help</code>) with its own manual. The formatter
+              never drops a comment: when it cannot place one it leaves the file alone and
+              says so.
             </p>
           </article>
           <article class="tool">

@@ -272,7 +272,12 @@ describe("built website", () => {
       "index.html": 5,
       // 30 -> 31: the value-types lane's guide stop (its 65-value-structs
       // card links the playground like every example card).
-      "docs/guide/index.html": 31,
+      // 31 -> 36: the guide-truth lane's additions — the slices stop (its
+      // 75-slices card), the traits stop's mut-self and punning cards
+      // (77-counter, 79-struct-punning), and the strings stop's Show and
+      // format-specs cards (80-show-trait, 81-format-specs). Each links the
+      // playground like every example card.
+      "docs/guide/index.html": 36,
       // 5 -> 6: the spec page's formatter card (rho fmt — before and after)
       // now links too — its `data-open-after` marker opens the AFTER program,
       // the deterministic form the tool produces; the card shows both halves,
@@ -2222,7 +2227,10 @@ describe("built website", () => {
     // the budget tracks the honest long URLs the affordance costs). The
     // Build profiles section joins on top — its prose and the bilingual
     // matrix-table copy ride the same chunk (29.11 measured on
-    // lane-comprofile before the links landed).
+    // lane-comprofile before the links landed). The guide-truth lane's
+    // five cards (75-slices, 77-counter, 79-struct-punning, 80-show-trait,
+    // 81-format-specs) ride it too, sources and playground links included
+    // (59.6 measured on lane-guidetruth; the ceiling keeps its headroom).
     assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
@@ -2936,7 +2944,11 @@ describe("website in a real browser", () => {
       // 30 -> 31: the value-types lane's stop joins (65-value-structs.rho —
       // the value-struct showcase compiles and runs in the browser like the
       // rest).
-      assert.equal(report.cards.length, 31, "every guide card runs");
+      // 31 -> 36: the guide-truth lane's additions — 75-slices (the slices
+      // stop), 77-counter and 79-struct-punning (the traits stop's mut-self
+      // and punning cards), 80-show-trait and 81-format-specs (the strings
+      // stop's Show and format-specs cards).
+      assert.equal(report.cards.length, 36, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
