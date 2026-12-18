@@ -250,6 +250,18 @@ pub fn read(data: Bytes) -> Result[WavData, WavErr] {
         }
         dataPos = body;
         dataSize = size;
+      } else {
+        // The strictness law: unknown chunks ride only BEFORE the format
+        // chunk. An unknown chunk once the format has been seen breaks
+        // the documented chunk order; past the data chunk it is trailing
+        // material (THE FORMAT: unknown chunks before fmt are skipped,
+        // anything else is a clean error).
+        if channels >= 0 {
+          if dataPos >= 0 {
+            return fail("trailing chunk", id);
+          }
+          return fail("bad chunk order", id);
+        }
       }
     }
     pos = body + size + (size & 1);

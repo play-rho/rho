@@ -235,6 +235,9 @@ fn main() -> i32 {
   println("j20=${jrep(doc("1 2"))}");
   println("j21=${jrep(doc("{1:2}"))}");
   println("j22=${jrep(doc("{\"a\" 2}"))}");
+  // A missing comma between object members: the object twin of j3/j20
+  // (the array comma refusals), pointed at the second member's key.
+  println("j23=${jrep(doc("{\"a\":1 \"b\":2}"))}");
 
   // --- csv: BOM, raw CRLF (a lone \r is data), strictness, counts -------
   println("c1=${crep(cat(hx("efbbbf"), doc("a,b\n1,2\n")))}");
@@ -247,6 +250,9 @@ fn main() -> i32 {
   println("c8=${crep(doc("a\n\n1\n"))}");
   println("c9=${crep(doc("x," + repeat("y", 3000) + "\n"))}");
   println("c10=${crep(doc("a,\"b\"x\n"))}");
+  // A BOM before a LATER record is data: only the file head carries the
+  // BOM law (bomSkip runs once, at offset 0).
+  println("c11=${crep(cat(doc("a,b\n"), cat(hx("efbbbf"), doc("1,2\n"))))}");
 
   // --- ini: CRLF, duplicate keys, missing '=', quote discipline, BOM ----
   println("i1=${irep(doc("[s]\r\nk=v\r\n"))}");
@@ -257,6 +263,15 @@ fn main() -> i32 {
   println("i6=${irep(cat(hx("efbbbf"), doc("[s]\nk=v\n")))}");
   println("i7=${irep(doc("[s]\nk=1\n[t]\nx=1\n[s]\nk=3\n"))}");
   println("i8=${irep(doc("[s]\nk=" + repeat("v", 3000) + "\n"))}");
+  // The section header's and the key line's remaining refusals: an
+  // unterminated header, an empty name, text after the header, an empty
+  // key, and a quoted value that never closes (both quote spellings).
+  println("i9=${irep(doc("[s"))}");
+  println("i10=${irep(doc("[]\nk=v\n"))}");
+  println("i11=${irep(doc("[s] x\n"))}");
+  println("i12=${irep(doc("=v\n"))}");
+  println("i13=${irep(doc("k=\"v\n"))}");
+  println("i14=${irep(doc("k='v\n"))}");
 
   // --- wav: every documented refusal, on a canonical file ---------------
   let w = baseWav();
@@ -287,5 +302,33 @@ fn main() -> i32 {
   println(
     "w19=${wrep(hx("524946461c00000057415645666d74201000000001000100" + "401f0000401f000001000800"))}",
   );
+  // The chunk-walk refusals the canonical file cannot spell: two format
+  // chunks (the second at 36), two data chunks (the second at 46), data
+  // before format (the data chunk at 12), a file with neither required
+  // chunk (one LIST chunk, refused at the walk's end 24).
+  let monoFmt = "666d74201000000001000100401f0000401f000001000800";
+  println(
+    "w20=${wrep(hx("524946463e00000057415645" + monoFmt + monoFmt + "6461746102000000649c"))}",
+  );
+  println(
+    "w21=${wrep(hx("524946463000000057415645" + monoFmt + "6461746102000000649c6461746102000000649c"))}",
+  );
+  println("w22=${wrep(hx("5249464626000000574156456461746102000000649c" + monoFmt))}");
+  println("w23=${wrep(hx("5249464610000000574156454c49535404000000494e464f"))}");
+  // Trailing material inside the riff container: four junk bytes the
+  // riff size now covers but no chunk header fits in (w24), and an
+  // unknown LIST chunk after the data chunk — the strictness law refuses
+  // any chunk once the samples have been seen (w25).
+  println("w24=${wrep(patch4(cat(w, doc("xxxx")), 4, 40))}");
+  println(
+    "w25=${wrep(hx("524946463200000057415645" + monoFmt + "6461746102000000649c4c49535404000000494e464f"))}",
+  );
+  // The sample-rate law's edges: 2^31-1 is the top accepted rate (the
+  // byte rate patched to match), 2^31 reads as negative and refuses.
+  println("w26=${wrep(patch4(patch4(w, 24, 0x7FFFFFFF), 28, 0x7FFFFFFF))}");
+  println("w27=${wrep(patch(w, 27, 0x80))}");
+  // Bit width 0: the datum-size law's lower edge (w16 refuses 7, the
+  // other side of the 8/16/24/32 set).
+  println("w28=${wrep(patch2(w, 34, 0))}");
   0
 }

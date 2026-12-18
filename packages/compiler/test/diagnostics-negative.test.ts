@@ -592,3 +592,124 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
     assert.equal(hit.code, "E0200");
   });
 });
+
+// The 2026-12 negative-edge audit: nine diagnostics whose message text had
+// no pin anywhere (or was pinned only on a different edge — the same family
+// with other operands), each pinned here with its exact message, code AND
+// span, on the edge the earlier tests never fed the checker: the '%' arm of
+// the integer-operand law (the suite only ever fed '&'), the while-let twin
+// of the irrefutable-scrutinee law, the "only bound by" twin of the
+// or-pattern law, all three slice-borrowing refusals (loop, shared closure,
+// outliving region), the weak_new arity arm, a label before a non-loop, and
+// the zero-length fixed array.
+describe("never-pinned diagnostic edges (2026-12 audit)", () => {
+  it("the '%' arm of the integer-operand law fires inside a closure body", () => {
+    // checker.test.ts pins the '&' arm on floats at top level; '%' names
+    // its own literal (checker.ts spells it out, not via '${op}') and the
+    // closure body is the edge no other suite feeds.
+    expectDiag("fn main() -> i32 { let g = fn() -> f64 { 5.0 % 2.0 }; 0 }", {
+      message: "operator '%' requires integer operands (i32, i64 or byte), found 'f64' and 'f64'",
+      code: "E0200",
+      start: 41,
+      end: 50,
+    });
+  });
+
+  it("the 'while let' irrefutable-scrutinee law names a total struct pattern", () => {
+    // iflet.test.ts pins the if-let arm on a plain binding; the while-let
+    // twin on a STRUCT pattern (irrefutable by construction) is unpinned.
+    expectDiag(
+      "struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; while let P { x } = p { return x; } 0 }",
+      {
+        message:
+          "'while let' pattern is irrefutable: it matches every value of 'P', so the loop can only exit through 'break'; write 'while true' instead",
+        code: "E0204",
+        start: 69,
+        end: 76,
+      },
+    );
+  });
+
+  it("the or-pattern law's 'only bound by' twin names the LATER alternative", () => {
+    // match.test.ts pins the "is not bound by alternative" direction (an
+    // early arm binds, a later arm does not); this is the mirror: the
+    // binding appears only in alternative 2.
+    expectDiag("enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { B | A(n) => n, } }\nfn main() -> i32 { f(E::B) }", {
+      message: "or-pattern alternatives must bind the same names: 'n' is only bound by alternative 2",
+      code: "E0204",
+      start: 55,
+      end: 59,
+    });
+  });
+
+  it("the slice law refuses a slice of a binding declared outside a loop body", () => {
+    expectDiag(
+      "fn main() -> i32 { let mut a = Array.new(); a.push(1); a.push(2); loop { let s = a[0..1]; let _ = s; } 0 }",
+      {
+        message:
+          "cannot slice 'a' inside a loop; 'a' is declared outside the loop body and would be read again after being moved — make one root slice before the loop and re-slice it per iteration ('s[a..b]')",
+        code: "E0216",
+        start: 81,
+        end: 82,
+      },
+    );
+  });
+
+  it("the slice law refuses a slice of a binding a closure mutably captures", () => {
+    expectDiag(
+      "fn main() -> i32 { let mut a = Array.new(); a.push(1); let g = fn() -> unit { a.push(2); }; let s = a[0..1]; let _ = s; let _ = g; 0 }",
+      {
+        message:
+          "cannot slice 'a' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = a;' and slice 'snap[a..b]'",
+        code: "E0216",
+        start: 100,
+        end: 101,
+      },
+    );
+  });
+
+  it("the slice law refuses a view assigned outside the owner's scope", () => {
+    // The companion E0203 (the binding can never be validly assigned) is
+    // the point of the refusal; the slice diagnostic names the outlive law.
+    expectDiag(
+      "fn main() -> i32 { let s: Slice[i32]; if true { let a = Array.new(); a.push(1); s = a[0..1]; } let _ = s; 0 }",
+      {
+        message:
+          "this slice would outlive the region it views: 's' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while 's' lives on. Declare the binding where the owner is in scope, or take the view inside that scope",
+        code: "E0216",
+        start: 84,
+        end: 91,
+      },
+    );
+  });
+
+  it("weak_new keeps its single-argument arity at zero arguments", () => {
+    // The collection constructors' arity arms are pinned
+    // (collection-literals.test.ts); the weak surface's arm is not.
+    expectDiag("fn main() -> i32 { let w = weak_new(); let _ = w; 0 }", {
+      message: "weak_new expects 1 argument, found 0",
+      code: "E0205",
+      start: 27,
+      end: 37,
+    });
+  });
+
+  it("a label before a non-loop statement is a parser refusal at the label name", () => {
+    expectDiag("fn main() -> i32 { x: let y = 1; let _ = y; 0 }", {
+      message: "a label must be followed by 'while', 'loop' or 'for'; labels name loops for 'break' and 'continue'",
+      code: "E0100",
+      start: 20,
+      end: 21,
+    });
+  });
+
+  it("the zero-length fixed array is refused with the layout reason, at the type", () => {
+    expectDiag("fn main() -> i32 { let a: [i32; 0] = []; let _ = a; 0 }", {
+      message:
+        "'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element",
+      code: "E0214",
+      start: 26,
+      end: 34,
+    });
+  });
+});
