@@ -627,11 +627,15 @@ describe("parser: diagnostic messages are pinned", () => {
     expectMessage("fn main() { let x = ; }", "expected expression, found ';'");
   });
 
-  it("a token the parser cannot name still reads in its message: control bytes are escaped", () => {
-    // An invalid character reaches parser messages through the token's text;
-    // invisible characters must not pass through raw.
+  it("a character that starts no token reports once, from the lexer, escaped", () => {
+    // The lexer's E0009 names the character at its span; the parser stays
+    // silent (a second report at the same spot adds nothing), and E0009 must
+    // not pass an invisible character through raw.
     const nul = "fn main() { let x = " + String.fromCharCode(0) + "; }";
-    expectMessage(nul, "expected expression, found '\\u{0}'");
+    const { diagnostics } = parse(nul);
+    const hits = diagnostics.filter((d) => d.message.includes("\\u{0}"));
+    assert.equal(hits.length, 1, `one report only: ${JSON.stringify(diagnostics)}`);
+    assert.equal(hits[0]!.message, "unexpected character '\\u{0}'");
   });
 
   it("a float must spell digits on both sides of the dot", () => {

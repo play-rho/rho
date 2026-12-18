@@ -959,6 +959,17 @@ function looksLikeTypeName(name: string): boolean {
   return PRIMITIVE_TYPE_SPELLINGS.has(name) || /^[A-Z]/.test(name);
 }
 
+/**
+ * The span of a path's leading segments: the head segment (`sort` in
+ * `sort::byCmp`, or `mod::Enum` in `mod::Enum::Variant`) begins at the path's
+ * own span start, and rho identifiers are ASCII, so the segments' source text
+ * is exactly the first `name.length` columns. Diagnostics whose message names
+ * the head point here, not at the whole path.
+ */
+function headSegmentSpan(span: Span, name: string): Span {
+  return { start: span.start, end: span.start + name.length };
+}
+
 /** Names the compiled module itself exports; a user function cannot shadow them. */
 const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set(["memory", "__rho_live_objects", "_start"]);
 
@@ -3591,6 +3602,9 @@ class Checker {
 
   /** A value struct can never be a function's return type (E0214) — every signature construction calls this. */
   private refuseValueStructReturnType(t: RhoType, span: Span): void {
+    // A slice returns through refuseSliceReturnType at the paired call site:
+    // answering it here too would report the same law twice at one span.
+    if (isSlice(t)) return;
     if (isValueStruct(t)) this.refuseValueStructPlacement(t, span, "function return");
   }
 
@@ -6168,10 +6182,14 @@ class Checker {
         this.enumCtors.set(expr, info);
         if (info.payloadTypes.length > 0) {
           const count = info.payloadTypes.length;
+          // A built-in instantiation's def name carries the default type
+          // arguments (`Option[i32]`) the user never wrote; the generic base
+          // is the spelling that matches the site.
+          const defDisplay = info.def.genericBase ?? info.def.name;
           this.error(
             count === 1
-              ? `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
-              : `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
+              ? `variant '${defDisplay}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
+              : `variant '${defDisplay}::${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
             expr.span,
             "E0205",
           );
@@ -6188,9 +6206,12 @@ class Checker {
     const head = expr.segments[0]!;
     const hint = this.moduleHints?.get(head);
     if (hint !== undefined && hint !== "") {
+      // The message names the head (`sort`), so the span underlines the head
+      // segment alone — the whole `sort::byCmp` would underline a callee the
+      // diagnostic never blamed.
       this.error(
         `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
-        expr.span,
+        headSegmentSpan(expr.span, head),
       );
       return { kind: "error" };
     }
@@ -6527,7 +6548,28 @@ class Checker {
         }
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
       }
-      this.error(this.notAnEnumName(enumName), span);
+      // The built-in generic enums (`Option`, `Result`) carry no declaration
+      // and no expected instantiation here (the value spelling `Option::Some`
+      // as a bare name, say): resolve against the default instantiation so a
+      // payload variant keeps the ordinary "call it like a function" voice
+      // below instead of claiming the enum unknown, and a miss keeps the
+      // no-such-variant voice.
+      if (enumName === "Option" || enumName === "Result") {
+        const def =
+          enumName === "Option"
+            ? this.ctx.getOrCreateOption(this.ctx.i32).def
+            : this.ctx.getOrCreateResult(this.ctx.i32, this.ctx.i32).def;
+        const index = def.variants.findIndex((v) => v.name === variantName);
+        if (index === -1) {
+          this.error(`enum '${enumName}' has no variant '${variantName}'`, span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+      }
+      // The message names the enum (`unknown name 'sort'`, `'sort' is a
+      // function, ...`), so the span underlines the enum's segments of the
+      // path — the variant the diagnostic never blamed stays out of it.
+      this.error(this.notAnEnumName(enumName), headSegmentSpan(span, enumName));
       return undefined;
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);
@@ -12367,7 +12409,13 @@ class Checker {
       } else {
         const named = this.ctx.lookup(pattern.enumName);
         if (named === undefined || named.kind !== "enum") {
-          this.error(this.notAnEnumName(pattern.enumName), pattern.span, "E0204");
+          // The message names the enum, so the span underlines the enum's
+          // segments of the qualified pattern, not the variant with it.
+          this.error(
+            this.notAnEnumName(pattern.enumName),
+            headSegmentSpan(pattern.span, pattern.enumName),
+            "E0204",
+          );
           return { kind: "wildcard" };
         }
         if (named.def !== targetDef) {

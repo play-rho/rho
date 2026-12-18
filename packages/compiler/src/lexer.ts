@@ -585,13 +585,34 @@ export function tokenize(
       if (suffix === "f32" || suffix === "f64") {
         isFloat = true;
       } else if (suffix !== "i32" && suffix !== "i64" && suffix !== "byte") {
-        pushDiag(
-          makeError(
-            `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, f32, f64 and byte`,
-            makeSpan(suffixStart, pos),
-            "E0004",
-          ),
-        );
+        // A radix prefix with no digits (`0x;`, `0xg`, `0b;`, either letter
+        // case) reaches the suffix scan wearing the prefix letter as a
+        // "suffix": the truth is the missing digits, so the radix voice
+        // reports instead of naming a suffix the user never wrote. (`0byte`
+        // is a real suffix and never enters the branch.)
+        const isHexPrefix =
+          (suffix[0] === "x" && source.startsWith("0x", start)) ||
+          (suffix[0] === "X" && source.startsWith("0X", start));
+        const isBinPrefix =
+          (suffix[0] === "b" && source.startsWith("0b", start)) ||
+          (suffix[0] === "B" && source.startsWith("0B", start));
+        if (isHexPrefix) {
+          pushDiag(
+            makeError("expected hexadecimal digits after '0x'", makeSpan(start, pos), "E0002"),
+          );
+        } else if (isBinPrefix) {
+          pushDiag(
+            makeError("expected binary digits after '0b'", makeSpan(start, pos), "E0002"),
+          );
+        } else {
+          pushDiag(
+            makeError(
+              `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, f32, f64 and byte`,
+              makeSpan(suffixStart, pos),
+              "E0004",
+            ),
+          );
+        }
       }
     }
 

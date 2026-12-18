@@ -554,9 +554,9 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
       const hint = diag.diagnostics.find((d) => d.message.includes("std/sort exists but is not imported"));
       assert.ok(hint !== undefined, JSON.stringify(diag.diagnostics.map((d) => d.message)));
       assert.match(hint!.message, /add 'import "std\/sort";'/);
-      // Pointed at the qualified use itself (`sort::byCmp`): the whole
-      // spelling the name resolution refused.
-      assert.deepEqual(hint!.range, { start: { line: 3, character: 12 }, end: { line: 3, character: 23 } });
+      // Pointed at the segment the message names (`sort`): the module the
+      // user forgot, not the whole qualified spelling with the callee in it.
+      assert.deepEqual(hint!.range, { start: { line: 3, character: 12 }, end: { line: 3, character: 16 } });
 
       const actions = h.request("textDocument/codeAction", {
         textDocument: { uri },
