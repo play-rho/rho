@@ -1,17 +1,17 @@
-# Memory audit — where rho's wasm linear memory goes (lane-memaudit, 2026-12-19)
+# Memory audit — where rho's wasm linear memory goes (2026-12-19)
 
-Measurement-only lane: no compiler files touched. This note re-baselines the
-memory audit at master `bdf3d1bb` — the first audit since lane-mem2 landed the
-fine-grained size classes (see `lab/notes/mem-levers.md`, `mem-survey.md`) —
+Measurement-only work: no compiler files touched. This note re-baselines the
+memory audit at master `bdf3d1bb` — the first audit since the fine-grained
+size classes landed (see `lab/notes/mem-levers.md`, `mem-survey.md`) —
 with a fresh probe set (structs, closures, Option/Result nesting, module
 sizes) alongside the continuity probes the earlier notes pinned.
 
 - **Date / machine**: 2026-12-19, darwin 25.2.0 arm64, Apple M4 Pro, Node
-  v26.15.0, compiler built from worktree `lane-memaudit` (master `bdf3d1bb`).
+  v26.15.0, compiler built at master `bdf3d1bb`.
 - **Method**: every number below comes from the real pipeline —
   `compileProject` -> `instantiateRho` in Node (`lab/mem/run.mjs`). Pages and
   bytes are exact and load-independent; wall ms are load-caveated (shared
-  machine, 6 sibling lanes) and reported for sanity only.
+  machine) and reported for sanity only.
 - **Reproducibility**: two full runs, byte/page/live columns identical
   (`results/audit-run-1.json`, `results/audit-run-2.json`; wall ms differ).
 
@@ -116,7 +116,7 @@ object-cost signal; the measured column is the end-to-end confirmation.
 | 14-option3-100k | 100000 | 76 | 103.55 |
 | 15-result1-100k | 100000 | 24 | 47.84 |
 
-Continuity with the prior notes: 01/02 are the lane-mem2 probes re-measured —
+Continuity with the prior notes: 01/02 are the mem2 probes re-measured —
 113/362 pages vs the notes' 112/361 "after" targets (+1 page each from the
 larger keep arrays; the fine-band wins held). 06/07 reproduce the survey's
 12->23 doubling-cliff exactly. 17 confirms zero churn retention (+0 pages,
@@ -252,14 +252,14 @@ PAGE grow policy (`memory.grow` slack), not the per-object cap law.
 
 **Soundness risk.** Low and well-guarded: one realloc law, and the exact
 guards for it already exist — claimcheck `mem/string-cap-word-law` and
-`mem/reentry-reuse` (both red-tested by lane-mem2's root cause, which was a
+`mem/reentry-reuse` (both red-tested by the mem2 root cause, which was a
 cap-word/flag mismatch).
 
 **Surface.** `emit.ts` string concat/append realloc sites only (the array and
 bytes doubling paths may share it later; their class waste is the same shape
 but their workloads bulk-preallocate today).
 
-### 4. Nullable-pointer repr for Option[heapT] (niche optimization) — needs its own design lane
+### 4. Nullable-pointer repr for Option[heapT] (niche optimization) — needs its own design round
 
 `Option[String]`/`Option[Struct]` could be the bare pointer (None = 0):
 eliminates the entire wrapper (24 B + the 4 B slot) where candidates 1 saves
@@ -268,7 +268,7 @@ returns, struct fields, map values all need two shapes), interacts with RC
 (None needs no drop — simpler; Some is the pointer itself), and cannot help
 `Option[i32]` (0 is a valid payload) or `Result` (Err needs a carrier). The
 biggest Option win available; also the biggest design. Not proposed for the
-next lane — record it as the follow-on if Option-heavy workloads grow.
+next round — record it as the follow-on if Option-heavy workloads grow.
 
 ### Rejected by arithmetic (newly checked, not in prior notes)
 
@@ -295,7 +295,7 @@ Land **candidate 1 (packed variant tags)** next: uniform, mechanical, the
 biggest per-object win available without a new workload (33% off every
 Option/Result value; 23% off probe 14's peak), contained to three files plus
 tests, with the existing claimcheck memory guards standing watch. Carry
-**candidate 3** in the same lane only if its budget allows — it is small,
+**candidate 3** in the same round only if its budget allows — it is small,
 guarded, and independent. Candidate 2 waits for a workload champion per the
 repo's refusal law; candidate 4 gets a design note before any code.
 
@@ -322,8 +322,8 @@ repo's refusal law; candidate 4 gets a design note before any code.
   100k populations sit on a grow-policy staircase (the per-object law column
   is the trustworthy signal, not the page peak).
 - **Candidate 3 (grow-to-class cap rounding) is implemented** in a follow-up
-  lane off the same plan; its measured deltas ride the changelog and the
-  harness's law columns when it lands.
+  off the same plan; its measured deltas ride the changelog and the
+  harness's law columns.
 - Candidate 2 (unboxed struct-array elements) still waits for a workload
   champion; candidate 4 (nullable-pointer Option) still wants its design
   note first.

@@ -19,9 +19,9 @@
 /// 0 char (cp, w, h, d), 1 glue (w, stretch, stretchOrder, shrink,
 /// shrinkOrder, kind: 0 plain, 1 interword space, 2 parfill), 2 kern
 /// (amount), 3 penalty (p, flags: 1 = flagged), 4 discretionary (the
-/// hyphen codepoint, preW, repW, postW — this wave's discs carry one
-/// pre-break character and empty replacement; multi-node disc parts are
-/// next-wave scope), 5 hbox (w, h, d).
+/// hyphen codepoint, preW, repW, postW — a discretionary carries one
+/// pre-break character and an empty replacement; multi-node disc parts
+/// are not supported), 5 hbox (w, h, d).
 ///
 /// THE MEASURE. Everything the engine touches is an integer count of
 /// scaled points (1 pt = 65536 sp), TeX's own quantization: a width
@@ -41,7 +41,7 @@
 /// or a flagged penalty), plus adjacency demerits when neighboring
 /// fitness classes differ by more than one. The active list carries one
 /// best candidate per fitness class (the line-number window is fixed at
-/// one — no looseness this wave); a break is infeasible when the line
+/// one, so no later pass loosens a fit); a break is infeasible when the line
 /// cannot shrink to the measure and that candidate is deactivated,
 /// widths only growing (tex.web's deactivation law); a break past the
 /// tolerance is skipped but keeps the candidate alive. An unbreakable
@@ -75,9 +75,9 @@
 /// one pt of lineskip when a line is too tall), the first baseline
 /// rides `topSkip`, and `layoutDoc` (blank-line separated paragraphs)
 /// separates paragraphs by the same rule plus the parskip glue, then
-/// flows lines onto pages of `pageHeight`. THIS WAVE IS WESTERN TEXT
-/// ONLY: one face per run, left-to-right, no math mode, no CJK line
-/// breaking — the next wave owns math and full document syntax.
+/// flows lines onto pages of `pageHeight`. THE SCOPE IS WESTERN TEXT:
+/// one face per run, left-to-right, no math mode, no CJK line breaking,
+/// and no document syntax beyond the blank-line paragraph split.
 ///
 /// THE INK. `svgOf` draws one page as SVG: every glyph is its face's
 /// own outline from std/font::glyphPath, transformed to the page (y
@@ -250,8 +250,8 @@ pub fn charBox(f: TexFont, cp: i32) -> (i64, i64, i64) {
 }
 
 /// One face at one size: builds the scaled caches `TexFont` carries.
-/// `sizePts` must be positive and finite. (This wave is single-faced;
-/// bold-and-italic runs are next-wave scope.)
+/// `sizePts` must be positive and finite. (One face per `TexFont`;
+/// bold-and-italic runs are not supported.)
 pub fn fontNew(face: font::Face, sizePts: f64) -> Result[TexFont, TexErr] {
   if !isPos(sizePts) {
     return Result::Err(TexErr::BadArgs("the font size must be positive and finite"));
@@ -1032,7 +1032,7 @@ pub fn breakPara(t: Typeset, nodes: Array[i64]) -> Result[Breaks, TexErr] {
     if start > 0 {
       // The previous line's breaking node is no line's content: a glue
       // or kern or penalty vanishes, a disc's post starts this line
-      // (empty this wave — THE MODEL's disc law).
+      // (the post is empty — THE MODEL's disc law).
       i = start + 1;
     }
     while i < step {
@@ -1178,8 +1178,8 @@ fn interline(leading: i64, prevDepth: i64, height: i64) -> i64 {
 // from after the previous break node to before this one, the disc
 // boundary laws included (THE MODEL): a mid-line disc contributes its
 // replacement, a line ending at a disc hangs its pre (the hyphen) at
-// the end, a line starting after a disc begins with its post (empty
-// this wave).
+// the end, a line starting after a disc begins with its post (the
+// empty part — THE MODEL's disc law).
 fn measureLine(t: Typeset, nodes: Array[i64], start: i32, step: i32) -> (Walk, i64, i64) {
   let mut wk = walkZero();
   let mut hMax: i64 = 0;

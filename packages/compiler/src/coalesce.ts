@@ -51,7 +51,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, subLists, collectWrites } from "./irwalk.js";
+import { writerOf, walkInstrs, subLists } from "./irwalk.js";
 
 
 

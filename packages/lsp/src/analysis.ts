@@ -33,7 +33,6 @@ type CheckResult = Compiler.CheckResult;
 type CommentToken = Compiler.CommentToken;
 type ConstDecl = Compiler.ConstDecl;
 type Diagnostic = Compiler.Diagnostic;
-type LoopStmt = Compiler.LoopStmt;
 type DestructurePattern = Compiler.DestructurePattern;
 type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;

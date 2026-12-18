@@ -83,7 +83,7 @@ function plainCode(html) {
  * The newest release section's first bullet of a CHANGELOG markdown file,
  * marker characters stripped and regex-escaped, as a prefix pattern. The
  * changelog bullets track the EN/zh order positionally, so the page's
- * leading entry changes every time a lane lands: the tests pin the
+ * leading entry changes with every changelog edit: the tests pin the
  * CURRENT lead through this derivation instead of a hand-copied sentinel
  * (which went stale on master when the stdpdf lead displaced the
  * docs-verb one). The renderer folds the markdown subset into elements
@@ -139,8 +139,9 @@ describe("built website", () => {
   it("every unit's page carries the module doc intro, the doc sections and the doc code blocks", () => {
     // The docverb convention: a unit's top-of-file `///` run is the module's
     // description, `# Named` lines inside any run are sections, and a fenced
-    // rho block is a code example. The 2026-12 stddocs lane migrated every
-    // shipped unit, so the law now runs over all of them: the intro section
+    // rho block is a code example. Every shipped unit follows the
+    // convention (the 2026-12 docs migration covered them all), so the law
+    // now runs over all of them: the intro section
     // ahead of Functions, sub-headings for the sections, and the
     // highlighted code figures with their copy buttons.
     const units = readdirSync(join(SITE, "..", "..", "std"))
@@ -270,9 +271,9 @@ describe("built website", () => {
     // every non-rho figure (TypeScript, glue, terminal demos) carry none.
     const counts = {
       "index.html": 5,
-      // 30 -> 31: the value-types lane's guide stop (its 65-value-structs
+      // 30 -> 31: the value-structs guide stop (its 65-value-structs
       // card links the playground like every example card).
-      // 31 -> 36: the guide-truth lane's additions — the slices stop (its
+      // 31 -> 36: the docs-truth audit's guide additions — the slices stop (its
       // 75-slices card), the traits stop's mut-self and punning cards
       // (77-counter, 79-struct-punning), and the strings stop's Show and
       // format-specs cards (80-show-trait, 81-format-specs). Each links the
@@ -284,33 +285,33 @@ describe("built website", () => {
       // the link carries the runnable one.
       "docs/spec/index.html": 6,
       "std/index.html": 4,
-      // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
+      // 53 -> 62: std coverage added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
       // plain rho programs, so all nine link. 62 -> 63: the video writer's
       // example (63-video-write) joins the gallery. 63 -> 64: the SVG
-      // heart (64-heart-svg) joins it. 64 -> 70: the round-2 std-showcase
-      // lane adds six cards, 68-bigint .. 73-bytesio-format. 70 -> 71: the
-      // value-types lane's showcase (65-value-structs) joins the types
-      // group (65-67 belong to lanes in flight; the honest union is
+      // heart (64-heart-svg) joins it. 64 -> 70: six std-showcase
+      // cards join, 68-bigint .. 73-bytesio-format. 70 -> 71: the
+      // value-structs showcase (65-value-structs) joins the types
+      // group (65-67 arrived from work still in progress; the honest union is
       // whatever examples/ holds when the suite runs). 71 -> 72: the
-      // regex lane's log parser (66-regex-log) joins the showcase group.
-      // 72 -> 73: the fixed-array lane's showcase (74-fixed-arrays)
-      // joins the same group. 73 -> 74: the geom round-2 lane's showcase
+      // regex log parser (66-regex-log) joins the showcase group.
+      // 72 -> 73: the fixed-arrays showcase (74-fixed-arrays)
+      // joins the same group. 73 -> 74: the arc-dial showcase
       // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
-      // 74 -> 75: the slice lane's showcase (75-slices) joins the types
-      // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
-      // lane's showcase (76-loop-consts) joins the basics group beside
-      // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
-      // 77-counter. 77 -> 78: the punning lane's showcase
+      // 74 -> 75: the slices showcase (75-slices) joins the types
+      // group beside 74-fixed-arrays. 75 -> 76: the loop-consts
+      // showcase (76-loop-consts) joins the basics group beside
+      // 28-loop-labels. 76 -> 77: the counter showcase joins as
+      // 77-counter. 77 -> 78: the struct-punning showcase
       // (79-struct-punning) joins the types group beside 75-slices. 78
-      // -> 79: the Show-trait lane's showcase (80-show-trait) joins the
+      // -> 79: the Show-trait showcase (80-show-trait) joins the
       // same group. 79 -> 80: the interpolation format-specs showcase
       // (81-format-specs) joins the basics group beside 11-printing —
       // the count is cards, not the highest number (the errgo project,
       // examples/projects/errgo, is a directory showcase and carries no
-      // card). 80 -> 81: the typed-call
-      // lane's showcase (82-typed-args) joins — the number ledger skips
+      // card). 80 -> 81: the typed-args
+      // showcase (82-typed-args) joins — the number ledger skips
       // to the next free number (79 was taken by struct-punning).
       "docs/examples/index.html": 81,
       "docs/interop/index.html": 3,
@@ -523,9 +524,9 @@ describe("built website", () => {
     // loop above checked payloads; here the base and the count). The old
     // pin of 9 was stale behind the payload assert above — it had never
     // been reached since the doc-cell fill landed (89 figures measured at
-    // the siterewrite base) — 89 -> 93: std/pdf and std/design join the
-    // documented surface; 93 -> 104: the doc-power lane's item-level
-    // examples joined the cells, eleven new `# Example` fences on
+    // the design-system rewrite's base) — 89 -> 93: std/pdf and std/design join the
+    // documented surface; 93 -> 104: the item-level doc examples
+    // joined the cells, eleven new `# Example` fences on
     // std/omap, std/bitset, std/csv and std/ini pub fns (each pinned by
     // tools/doc-examples.test.mjs).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
@@ -2177,13 +2178,13 @@ describe("built website", () => {
     // payload (every card's program is read back from its own DOM; the
     // three bench programs ride the page data). The old landing.js budget
     // was 24 KB and carried the tour payload; the engine alone is 13.8.
-    // 15 -> 11: the NAV2 landing trim — the teaser card's payload and three
+    // 15 -> 11: the landing trim — the teaser card's payload and three
     // sections' copy dictionaries moved off the page (the tooling section
     // to the guide, the rest cut as duplicates) — 9.3 measured.
     // 22 -> 88: the design gallery — showcase/imgkit's four PNGs embed as
     // base64 build-time data in the route's generated body, and the body
-    // rides the chunk the same way the math formulas do (43.52 measured on
-    // lane-imgdesign; sizes are not the goal, the budget tracks the honest
+    // rides the chunk the same way the math formulas do (43.52 measured;
+    // sizes are not the goal, the budget tracks the honest
     // cost of the affordance).
     assert.ok(gzipKb("landing") < 88, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
@@ -2196,10 +2197,10 @@ describe("built website", () => {
     // card fetch step and the playground's embedded-sources planner
     // (3.1 measured).
     // 4.0 -> 4.5: the std/case unit joins the manifest (32 -> 33 units
-    // with builtins' own list; 4.1 measured on lane-stdgaps).
+    // with builtins' own list; 4.1 measured).
     // 4.5 holds: the embedded-sources planner (planStdImports, the offline
     // sibling of the card fetch) joined at 4.3 measured — no ceiling move.
-    // 4.5 -> 5: the media-in lane's stdin transport (stdin-file.ts) joined
+    // 4.5 -> 5: the media-in stdin transport (stdin-file.ts) joined
     // the playground's import graph and the chunker shifted the shared
     // helper boundaries into this chunk (4.41 -> 4.52 measured; the content
     // is the same planner machinery, one exported helper re-homed).
@@ -2219,26 +2220,26 @@ describe("built website", () => {
     // cards' programs from the prerendered DOM, so the guide/gallery land
     // at ~24.5 (their copy dictionaries and engines) and the changelog's
     // chunk is dominated by nothing (its body rides the HTML).
-    // 27 -> 29: the NAV2 wave relocates the landing's tooling section here,
+    // 27 -> 29: the nav regroup relocates the landing's tooling section here,
     // its copy dictionary riding the guide chunk (26.7 measured).
-    // 29 -> 38: the SITECODE lane's build-time playground links — every
+    // 29 -> 38: the build-time playground links — every
     // card's bar now carries the `?code=` href in the page body, and the
     // body rides the route chunk (36.79 measured; sizes are not the goal,
     // the budget tracks the honest long URLs the affordance costs). The
     // Build profiles section joins on top — its prose and the bilingual
-    // matrix-table copy ride the same chunk (29.11 measured on
-    // lane-comprofile before the links landed). The guide-truth lane's
-    // five cards (75-slices, 77-counter, 79-struct-punning, 80-show-trait,
+    // matrix-table copy ride the same chunk (29.11 measured
+    // before the links joined). The docs-truth audit's five
+    // guide cards (75-slices, 77-counter, 79-struct-punning, 80-show-trait,
     // 81-format-specs) ride it too, sources and playground links included
-    // (59.6 measured on lane-guidetruth; the ceiling keeps its headroom).
+    // (59.6 measured with those five; the ceiling keeps its headroom).
     assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
     // past the round number (30.08 measured); the budget tracks.
-    // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
+    // 31 -> 33: 45-nn-train joins it (31.8 measured with it).
     // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
-    // measured with both on lane-stdgaps).
+    // measured with both).
     // 35 -> 38: 50-image-from-stdin and 51-audio-from-stdin join the
     // gallery (37.14 measured with both — the media-in pair).
     // 38 -> 67: the SITECODE playground links ride all 51 cards' bodies —
@@ -2247,19 +2248,19 @@ describe("built website", () => {
     // (65.13 measured; the longest single link is 9.4 KB, well inside what
     // browsers navigate). The examples rewrite adds 52-function-overloads
     // and 53-simd and settles the prose of 20, 26, 42, 43, 44, 45 and 48
-    // (37.4 measured on lane-examples before the links landed).
+    // (37.4 measured before the links joined).
     // 67 -> 135: the Show-trait (80-show-trait) and interpolation
     // format-specs (81-format-specs) showcases join the gallery with
     // their playground links (134.55 measured with both).
     assert.ok(gzipKb("examples") < 139, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
-    // sections (33.99 measured on lane-specsync; the merged tree rides
+    // sections (33.99 measured; the merged tree rides
     // the host-clock section too).
     // 35 -> 36: the import-surface law lands — the reachability-walk
     // preamble, the rho_clock table row and the library-build heal — and
     // the host-clock section the page was missing joins it (35.01
-    // measured on lane-wasideep). The SITECODE links ride its five cards
+    // measured). The build-time links ride its five cards
     // too and it still holds (35.83 measured).
     assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
@@ -2281,14 +2282,14 @@ describe("built website", () => {
     // (23.71 measured with both).
     // 24 -> 26: the training half joins std/nn's source payload (24.6
     // measured), then the simd unit joins the generated reference — its
-    // module doc header and 28 one-liner wrappers (24.54 measured on
-    // lane-simd; the two stack under 26).
+    // module doc header and 28 one-liner wrappers (24.54 measured;
+    // the two stack under 26).
     // 26 -> 27: the clock and bench units join the generated reference
-    // (26.2 measured on lane-clock — twelve and six pub fns, taglines
+    // (26.2 measured — twelve and six pub fns, taglines
     // included).
     // 27 -> 28: the doc-cell fill lands — the pub fn summaries the std
     // page derives from the /// runs gain checked's 22 arithmetic laws
-    // and text::compare / bytesio::loadBE (26.9 measured on lane-doccells;
+    // and text::compare / bytesio::loadBE (26.9 measured;
     // headroom instead of a 0.1 margin).
     assert.ok(gzipKb("std") < 56, "std grew past its budget");
     // The /std index sheds the per-unit tables (the old ceiling was sized
@@ -2297,10 +2298,10 @@ describe("built website", () => {
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // every /std/<unit> page registers it beside STD_UNIT_COPY. 4.9 measured.
     // 6 -> 7: the std/font unit's keys join the generated copy (6.02
-    // measured on the stdfont lane).
+    // measured).
     // 7 -> 8: the design, pdf, tex and hyphen units' keys join the
-    // generated copy (7.55 measured on the merged tree — the four landings
-    // rode master without re-touching this tripwire; headroom, not a goal).
+    // generated copy (7.55 measured on the merged tree — the four additions
+    // reached master without re-touching this tripwire; headroom, not a goal).
     assert.ok(gzipKb("std-unit-copy") < 8, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
@@ -2319,10 +2320,10 @@ describe("built website", () => {
     // line). 340 -> 370: the merged tree of the enriched reference plus
     // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
     // the byte-law note at the top of this block; recorded, not chased).
-    // 370 -> 400: three landings join the reference together — the alpha
-    // lane's std/image RGBA + Mask compositing half and geom's coverage
+    // 370 -> 400: three additions join the reference together — std/image's
+    // RGBA + Mask compositing half and geom's coverage
     // twin (377.84 measured on its 37-unit tree), the std/font unit
-    // (382.38 on the stdfont lane's 39-unit tree) and the stditer units
+    // (382.38 measured on the 39-unit tree) and the stditer units
     // (arrays + iter; the combined 40-unit tree re-measures at the merge —
     // tripwire ceilings, not goals; recorded, not chased).
     const unitChunks = new Map();
@@ -2340,15 +2341,15 @@ describe("built website", () => {
     }
     // 300 -> 320 on master (geom and svg join the reference); 320 -> 340
     // here: the regex unit joins it too (18.49 measured for its own chunk
-    // post-merge, 331.48 measured for the 37-unit total on the regex lane;
-    // 340 -> 350 with the arcs+stroking landing in geom/svg (345.68 measured
-    // for the merged 37-unit tree); 350 -> 380 with the doc-comments landing
+    // post-merge, 331.48 measured for the 37-unit total;
+    // 340 -> 350 with the arcs+stroking additions in geom/svg (345.68 measured
+    // for the merged 37-unit tree); 350 -> 380 with the doc-comments addition
     // — the module /// docs and the # Example sections of fmt/json/math ride
     // the embedded sources the unit pages render (370.21 measured on the
-    // merged tree); 380 -> 400 as three landings join the reference
-    // together — the alpha lane's std/image RGBA + Mask compositing half
-    // and geom's coverage twin, the std/font unit (382.38 on the stdfont
-    // lane's 39-unit tree) and the stditer units (arrays + iter; the
+    // merged tree); 380 -> 400 as three additions join the reference
+    // together — std/image's RGBA + Mask compositing half
+    // and geom's coverage twin, the std/font unit (382.38 on the
+    // 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
     // 420 -> 490 -> 535 -> 620: the stddocs docs join every unit's embedded
@@ -2357,7 +2358,7 @@ describe("built website", () => {
     // measured for the 41-unit total on the merged tree; recorded, not
     // chased). 535 -> 570 -> 585: std/pdf and std/design join, then
     // docpower's per-item sections ride the four migrated units (579.22
-    // measured). 585 -> 650: the texcore lane's two units land —
+    // measured). 585 -> 650: the texcore pair lands —
     // std/hyphen's bucketed pattern set and std/tex's kernel carry the
     // two heaviest sources in the library (607.71 for the 43-unit tree;
     // the merged 45-unit total re-measures below; recorded, not chased).
@@ -2368,16 +2369,16 @@ describe("built website", () => {
     for (const [unit, ceiling] of [
       // geom: 25 -> 28 — the coverage twin's docs and source join the
       // reference (26.93 measured; recorded, not chased).
-      // 28 -> 34: the stddocs lane's module doc and examples ride geom's
+      // 28 -> 34: the module-doc docs and examples ride geom's
       // embedded source (32.62 measured).
       ["geom", 34],
       // 25 -> 29: the stddocs docs join nn's embedded source (27.76 measured).
       ["nn", 29],
       // 21 -> 26: the stddocs docs join text's embedded source (24.89
       // measured — the header law paragraphs are the page's payload).
-      // 26 -> 34: the textbreak landing's breakPoints/lineBreaks surface
+      // 26 -> 34: the textbreak addition's breakPoints/lineBreaks surface
       // joins the embedded source (33.03 measured on the merged tree —
-      // the lane landed without running the site suite; recorded, not
+      // the addition reached master without running the site suite; recorded, not
       // chased).
       ["text", 34],
       // 21 -> 22: the docs IA merged tree re-measures inflate at 21.02 —
@@ -2399,21 +2400,21 @@ describe("built website", () => {
     }
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
-    // not fit the 30 two single-unit lanes had agreed on separately).
+    // not fit the 30 ceiling two single-unit additions had agreed on separately).
     // 33 -> 37: nn's ten training fns join the section (35.4 measured),
-    // then the simd unit's V128 section joins (33.05 measured on lane-simd;
+    // then the simd unit's V128 section joins (33.05 measured;
     // the stack stays under 37).
     // 37 -> 39: the std/case section joins (two pub fns over two spec
     // tables) and inflate/text/random's new fns join theirs (37.7
-    // measured on lane-stdgaps).
+    // measured).
     // 39 -> 43: the doc-cell fill lands — every pub item's /// run rides
     // the reference now (checked's 22 arithmetic laws, the error structs
-    // and value shapes of json/time/wav/text and friends; 41.26 measured
-    // on lane-doccells). The generated reference's own prose joined the
+    // and value shapes of json/time/wav/text and friends; 41.26 measured).
+    // The generated reference's own prose joined the
     // language switch in the same window — every unit section's source
     // link, the builtins section's head and lede, the per-type `methods`
     // labels and the no-exports fallback now carry data-i18n attributes
-    // in the page data (39.26 measured on lane-sitei18n before the doc
+    // in the page data (39.26 measured before the doc
     // fill landed).
     // 86 -> 104: stale at master ec75d7b3 — the stddocs merge's doc-fence
     // playground links ride every api page section (93 fences, each with
@@ -2422,7 +2423,7 @@ describe("built website", () => {
     // 111.68 with std/pdf + std/design, then 117-ish with docpower's
     // field lists and cross-links riding the cells; the ceiling sits just
     // above the measurement, the same just-above-measured form the recent
-    // lanes use — sizes are not the goal, the budget tracks the honest
+    // pins use — sizes are not the goal, the budget tracks the honest
     // cost.
     // 120 -> 121: stale at master 9831fd6b — the texcore merge's tex and
     // hyphen sections ride the generated reference (120.38 measured on the
@@ -2436,54 +2437,54 @@ describe("built website", () => {
     // methodology prose, its bilingual copy, the engine, and bench.json's
     // `live` block (the lab's rho kernel sources embedded byte for byte,
     // both sizes, plus the SIMD variant — the data the in-browser compile
-    // and the checksum gate run on). 23.17 measured on lane-benchlive; the
+    // and the checksum gate run on). 23.17 measured; the
     // heaviest script on the page (the compiler) still loads separately,
     // and the worker chunk that runs the timings is its own lazy file.
     assert.ok(gzipKb("bench") < 48, "bench grew past its budget");
-    // The changelog is the one chunk that grows by definition: every wave
-    // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
-    // playground-std and media-units waves crossed 66). The compiler.js
+    // The changelog is the one chunk that grows by definition: every
+    // addition adds bilingual bullets to the Unreleased notes (the
+    // playground-std and media-units rounds pushed it past 66). The compiler.js
     // budget below is the one that stays pinned; this one tracks the
     // release notes.
     // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
     // the budget tracks the release notes' growth, as the comment above says).
     // 68 -> 69: the std/audio entry joins the notes (68.1 measured), then
     // the audit round-2 robustness notes join the Unreleased Fixed section
-    // (68.43 measured on lane-robust).
+    // (68.43 measured).
     // 69 -> 70: the builtin-std suggestion-root fix joins Fixed (69.58
     // measured; the stddedup entry rides in the same chunk), then the
     // interop3 composite-boundary entry joins Added (70.17 measured after
-    // the merge), then the std/nn entry (69.83 measured on lane-nn).
+    // the merge), then the std/nn entry (69.83 measured).
     // 70 -> 71: the stack of the four crosses 70 (70.17 measured on HEAD).
     // 71 -> 73: the modules-x-WASI entry joins Added and the probe-pin heal
     // joins Fixed (71.55 measured on the merged tree).
     // 73 -> 74: the std/nn training-half entry joins Added (73.1 measured
-    // on lane-nnops; the two entries stack).
+    // with both entries stacked).
     // (The playground media-view entry joins Added and the stdin-move entry
     // joins Changed; then the coverage round-4 entry, the bilingual-pages
     // entry and the len-collapse entry stack on top: 75.00 measured after
-    // three lanes, 75.49 measured with the perf entry — then the host-clock
-    // entry joins Added (75.9 measured on lane-clock), the LSP
+    // three rounds of additions, 75.49 measured with the perf entry — then the host-clock
+    // entry joins Added (75.9 measured), the LSP
     // extern-surface entry joins Added after it, the spec-sync entry joins
     // Changed (75.94 measured with the sync entry riding), and the
-    // collection-prealloc entry joins Added (75.97 measured on
-    // lane-prealloc), and the stdgaps wave's six entries join on top:
+    // collection-prealloc entry joins Added (75.97 measured), and the
+    // stdgaps round's six entries join on top:
     // 80.62 measured on the merged tree — the ceiling tracks the release
     // notes' real growth, 74 -> 82 (it re-tightens when Unreleased
-    // consolidates into the next version's section). 82 -> 85: the wave's
-    // three entries stack on top (the doc-cell fill, the bench flow, the
+    // consolidates into the next version's section). 82 -> 85: three
+    // entries stack on top (the doc-cell fill, the bench flow, the
     // playground's always-importable std — 82.47 measured on the merged
     // tree with all three riding). 85 -> 88: the Changed section gains its
     // last three — the ABI v1 reset and library packaging, the scalar-append
-    // lever and the site's bilingual pass (85.22 measured with the full
-    // wave riding) — then the docs-truth audit, the import-surface law and
-    // NAV2's grouped-nav + landing-trim entries join on top (86.0 measured
-    // on lane-nav2 before the last two landed). 88 -> 91: the audit,
+    // lever and the site's bilingual pass (85.22 measured with all three
+    // riding) — then the docs-truth audit, the import-surface law and
+    // the grouped-nav + landing-trim entries join on top (86.0 measured
+    // before the last two joined). 88 -> 91: the audit,
     // import-law and nn-SIMD-walk entries ride on top (88.05 measured with
-    // the wave's Changed tail riding), and the media-in entry joins Added
-    // under the same ceiling (measured at its lane base: 85.22 + the entry).
+    // the Changed entries riding), and the media-in entry joins Added
+    // under the same ceiling (measured at its base: 85.22 + the entry).
     assert.ok(gzipKb("changelog") < 182, "changelog grew past its budget");
-    // 17 -> 18: the SITECODE lane's vite-project trio opens the whole
+    // 17 -> 18: the vite-project trio opens the whole
     // three-file build through its `?code=` links, whose hrefs ride the
     // page body in the route chunk (17.47 measured).
     assert.ok(gzipKb("interop") < 36, "interop grew past its budget");
@@ -2491,7 +2492,7 @@ describe("built website", () => {
     // swap): each zh body rides its own lazily imported chunk — fetched on
     // the first switch, never bundled into the English page chunks above —
     // and the dynamic import pulls in vite's tiny preload helper. Measured
-    // on lane-speci18n: spec-zh 25.62, spec-style-zh 3.65, changelog-zh
+    // spec-zh 25.62, spec-style-zh 3.65, changelog-zh
     // 76.41; the zh notes then gain the coverage round-4, stdin-move and
     // len-collapse entries: 78.44 measured, ~79.3 expected with the perf
     // entry — 77 -> 81. The changelog zh chunk tracks the release notes'
@@ -2501,30 +2502,30 @@ describe("built website", () => {
     // (34.16 measured; it tracks the English chunk the same way the
     // changelog zh chunk tracks the notes).
     // 35 -> 36: the zh mirror of the import-surface law and the
-    // host-clock section (35.28 measured on lane-wasideep).
+    // host-clock section (35.28 measured).
     // 36 -> 38: the zh spec region's cards take the same build-time
     // playground links the English page's do — bilingual parity covers the
-    // affordances (36.11 measured on the SITECODE lane).
+    // affordances (36.11 measured).
     assert.ok(gzipKb("spec-zh") < 76, "spec-zh grew past its budget");
     // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
     // the diagnostic-code allocation law (4.43 measured on the merged tree;
-    // the translation waves grew spec/zh/style.md to this drift).
+    // the zh translations grew spec/zh/style.md to this drift).
     assert.ok(gzipKb("spec-style-zh") < 10, "spec-style-zh grew past its budget");
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
     // the merged tree), and the collection-prealloc translation rides along
-    // (79.48 measured on lane-prealloc before the reorder), then the
+    // (79.48 measured before the reorder), then the
     // stdgaps six join: 83.36 measured on the merged tree — 82 -> 85,
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
-    // translate on top (88.41 measured with the full wave riding), leaving
+    // translate on top (88.41 measured with all three riding), leaving
     // room for the positional mirror of the audit and import-law entries
     // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
     // mirrors translate on top (91.49 measured on the merged tree), and the
-    // media-in mirror joins positionally (the lane measured 88.41 at its
+    // media-in mirror joins positionally (88.41 measured at its
     // base with CHANGELOG.zh.md untouched).
     assert.ok(gzipKb("changelog-zh") < 188, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
@@ -2536,13 +2537,13 @@ describe("built website", () => {
     // 160 -> 162: the media view rides it too — the PPM/PGM header parser,
     // the WAV chunk walk and the canvas/audio renderers of pg-media.ts
     // (159.83 measured with the whole module; the ceiling keeps headroom
-    // for the next lane instead of passing on a 0.17 margin).
+    // for the next addition instead of passing on a 0.17 margin).
     // 162 holds: std imports went always-importable — the tab strip's std
     // picker went away (insertStdImport and its strings), and in its place
     // the prepare step plans the imports against the embedded sources and
-    // the project resolve gains its std layer (160.5 measured on lane-pgstd;
+    // the project resolve gains its std layer (160.5 measured;
     // the two sides pay for each other, no ceiling move).
-    // 162 -> 164: the media-in lane rides it — the stdin strip's file half
+    // 162 -> 164: the media-in affordances ride it — the stdin strip's file half
     // (the picker, the mode hint, the drop target and the rhoPlayground.input
     // test door) plus its copy keys and the hint sentence (162.93 measured).
     // The layout pass rides the same pin: the topbar's controls moved into
@@ -2558,17 +2559,16 @@ describe("built website", () => {
     // with both).
     // 21 -> 23: 45-nn-train rides it too (22.0 measured).
     // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
-    // with both on lane-stdgaps).
+    // with both).
     // 25 -> 27: 50-image-from-stdin and 51-audio-from-stdin ride it too
     // (25.77 measured with both — the media-in examples the Load file
     // control feeds), as do 52-function-overloads and 53-simd with the
-    // rewrite pass's prose settles (26.3 measured on lane-examples with
+    // rewrite pass's prose settles (26.3 measured with
     // all of it).
     // 54 -> 60 -> 58: the errgo and showtrait showcases joined (56.13
     // measured on the merged tree with both); the margin stays a few
     // percent over the measurement, not byte golfing. 82-typed-args rides
-    // it too (the explicit-type-arguments example the typed-call lane
-    // adds).
+    // it too (the explicit-type-arguments example).
     assert.ok(gzipKb("playground-examples") < 58, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
@@ -2576,8 +2576,7 @@ describe("built website", () => {
     // on the first std import a program declares, never on a std-free
     // visit, and kept strictly out of compiler.js (the sources are data the
     // compiler parses in the browser, not compiler code). It grows with the
-    // library: 608 KB of sources -> 610.9 KB raw / 177.1 KB gzip measured
-    // on lane-pgstd.
+    // library: 608 KB of sources -> 610.9 KB raw / 177.1 KB gzip measured.
     assert.ok(gzipKb("std-sources") < 380, "std-sources grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
@@ -2593,10 +2592,10 @@ describe("built website", () => {
     // timed protocol plus the JavaScript twins it runs; the wasm arrives
     // compiled (the page compiles through the shared compiler.js) and the
     // worker's compiler import tree-shakes down to the host shim it
-    // instantiates with. Measured 3.3 KB on lane-benchlive.
+    // instantiates with. Measured 3.3 KB.
     assert.ok(gzipKb("live-worker") < 7, "live-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle, untouched by the
-    // port. Its budget history lives in the compiler package's own lanes;
+    // port. Its budget history lives in the compiler package's own suite;
     // here it only asserts the site still ships it whole and separate.
     // 127 -> 128: the W0201 naming lint rides in the compiler bundle —
     // the per-declaration checks, the word law and the suggestion
@@ -2607,23 +2606,23 @@ describe("built website", () => {
     // tree-shake it. Narrowed to the names the pages actually read (the
     // language services' `check` included; without it the playground's
     // diagnostics never land): 124.89 measured; 125.15 after the merge.
-    // (lane-audio and lane-robust both saw the same 128.x from their older
-    // pre-diet bases and bumped to 129; the diet merge supersedes both —
-    // the pin holds. lane-interop3 measured its own composite boundary at
+    // (Concurrent additions measured the same 128.x from their older
+    // pre-diet bases and bumped to 129; the diet merge supersedes those
+    // pins. The composite-boundary addition measured its own work at
     // +1.52 KB from that same pre-diet base and bumped to 130; the diet
     // savings pay for it under the 128 pin — measured after the merge.
-    // lane-perf9 measured the bulk copy/fill pass at +1.61 KB from that
+    // The bulk copy/fill pass measured +1.61 KB from that
     // base and bumped to 131; the same savings cover it — measured after
     // the merge, the pin holds.)
     // 128 -> 132: the SIMD surface rides the bundle — the V128 primitive
     // type, the 21-op checker/emit tables, the collection window
     // loads/stores with their bounds-analysis window law, the RC/inline/
     // hoist support for the three new IR kinds, and the host feature probe
-    // (131.04 measured on the simd lane).
+    // (131.04 measured).
     // 132 -> 133: the scalar-append lever (rho_str_concat_char/_i32/_byte/
     // _i64) — four runtime bodies sharing the concat pieces' formatting laws,
     // plus the lowering intercept at the four append sites (132.48 measured
-    // on the perfsurvey lane against the 131.56 base).
+    // against the 131.56 base).
     assert.ok(gzipKb("compiler") < 266, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
@@ -2646,8 +2645,8 @@ describe("built website", () => {
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
     // join it (13.11 measured with them). The stdin strip's file-half
     // styles (the load button, the mode hint, the drop cue) ride the same
-    // pin (13.14 measured at the lane base — no ceiling move).
-    // 13.5 -> 15: the NAV2 grouped nav — four dropdown panels, the drawer's
+    // pin (13.14 measured at the addition's base — no ceiling move).
+    // 13.5 -> 15: the grouped nav — four dropdown panels, the drawer's
     // collapsible rows, the current-group markers, and the interop teaser's
     // dead selectors removed — nets to 13.59 measured. The playground's
     // layout pass rides the same pin: the action bar, the input panel's
@@ -2657,9 +2656,9 @@ describe("built website", () => {
     // measured on the merged tree.
     // 15 -> 36: the live bench's styles join it — the variant fieldset, the
     // status/spread cells, the capability line and the method disclosure —
-    // wrapping at phone width (the phone pin below holds). 17.86 measured
-    // on lane-benchlive; the ceiling keeps the twice-measured margin.
-    // 19.84 -> 21.76 (lane-siterewrite): the design system's token layer —
+    // wrapping at phone width (the phone pin below holds). 17.86 measured;
+    // the ceiling keeps the twice-measured margin.
+    // 19.84 -> 21.76 (the design-system rewrite): the design system's token layer —
     // the type and spacing scales, the semantic aliases, and the light
     // palette defined once as --lw-* primitives (the duplicated light block
     // became two one-line mappings) — plus the chrome and landing restyle.
@@ -2945,10 +2944,10 @@ describe("website in a real browser", () => {
       // geometry.rho compile as one project, like the CLI compiles a
       // directory), and tests (a *.test.rho card running std/test.rho's
       // Suite through data-needs).
-      // 30 -> 31: the value-types lane's stop joins (65-value-structs.rho —
+      // 30 -> 31: the value-structs stop joins (65-value-structs.rho —
       // the value-struct showcase compiles and runs in the browser like the
       // rest).
-      // 31 -> 36: the guide-truth lane's additions — 75-slices (the slices
+      // 31 -> 36: the docs-truth audit's guide additions — 75-slices (the slices
       // stop), 77-counter and 79-struct-punning (the traits stop's mut-self
       // and punning cards), 80-show-trait and 81-format-specs (the strings
       // stop's Show and format-specs cards).
@@ -3490,8 +3489,8 @@ describe("website in a real browser", () => {
         "新增",
       );
       // The zh bullets track the EN order positionally (mergeChangelogZh
-      // maps sections by index), so the page's leading entries change every
-      // time a lane lands — pin the CURRENT lead (derived from the source
+      // maps sections by index), so the page's leading entries change with
+      // every changelog edit — pin the CURRENT lead (derived from the source
       // markdown, see changelogLeadHead), not a fixed entry, and check the
       // entries that matter anywhere in the region's text.
       assert.match(
@@ -3506,7 +3505,7 @@ describe("website in a real browser", () => {
       // The mut-self pin reads the RENDERED region text: markdown backticks
       // become <code>, so textContent carries `mut self` without the ticks
       // (this pin's literal-backtick form was red on master before the
-      // docs-verb lane touched anything — re-measured against the build).
+      // docs-verb edits touched anything — re-measured against the build).
       assert.match(zhRegion, /可变方法（mut self）完成设计/, "the mut-self design entry renders in Chinese");
       assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");

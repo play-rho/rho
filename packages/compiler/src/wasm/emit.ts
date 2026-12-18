@@ -188,7 +188,6 @@ import {
   IrInstr,
   IrModule,
   STRING_POOL_BASE,
-  TRAP_KIND_ASSERT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN,
@@ -204,7 +203,6 @@ import {
   ARRAY_TYPE_TAG,
   ARRAY_BYTE_TYPE_TAG,
   BYTES_TYPE_TAG,
-  HEADER_SIZE,
   MAP_KHEAP_TYPE_TAG,
   MAP_KVHEAP_TYPE_TAG,
   MAP_TYPE_TAG,
@@ -218,7 +216,6 @@ import {
   flattenWasmParams,
   isValueStruct,
   isWeak,
-  typeName,
   valueStructMembers,
 } from "../types.js";
 import {
@@ -868,10 +865,6 @@ const HT_CTRL_LIVE = 2;
 /** Grow when (used + 1) * 4 > cap * HT_LOAD_NUM... i.e. used >= 0.75 * cap. */
 const HT_LOAD_FACTOR_NUM = 3;
 const HT_LOAD_FACTOR_DEN = 4;
-
-/** WASI file descriptor numbers. */
-const FD_STDOUT = 1;
-const FD_STDERR = 2;
 
 interface FuncTypeSig {
   params: number[];
@@ -2784,7 +2777,6 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   // Each digit width formats through its own scratch pair, so a narrow piece
   // in an i64-carrying concat never mixes an i32 result into an i64 local.
   const n = kinds.length;
-  const hasI64 = kinds.includes("i64");
   const w = new ByteWriter();
   w.raw(encodeLocals([
     ValType.I32, ValType.I32, ValType.I32, ValType.I32,
@@ -9695,8 +9687,6 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   const I = ValType.I32;
   const J = ValType.I64;
-  const F32 = ValType.F32;
-  const F64 = ValType.F64;
   /** Shorthand for the f64 wide-slot variants below (`8f` suffix). */
   const F = ValType.F64;
 

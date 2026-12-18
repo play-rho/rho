@@ -53,7 +53,6 @@ const STR_DATA = 20;
 
 const I = ValType.I32;
 const J = ValType.I64;
-const F = ValType.F64;
 
 /** Resolves a runtime function name to its index in the module. */
 export type IndexOf = (name: string) => number;

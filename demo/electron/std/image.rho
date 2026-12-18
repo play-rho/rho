@@ -148,8 +148,8 @@
 // 4-pixel group would need a byte gather no V128 op provides) and `flipH`
 // reverses 3-byte pixels (a byte shuffle no V128 op provides) — the
 // extract/replace emulation is the scalar loop with overhead, so those
-// stay scalar. (Re-examined after the coalescing pass and the scalar-
-// append lever landed: neither adds the widening, shuffle or gather ops
+// stay scalar. (Re-checked against the coalescing pass and the scalar-
+// append lever: neither adds the widening, shuffle or gather ops
 // the interleaved forms need — the verdicts stand.)
 //
 // Deterministic behavior: every function is a pure function of its input;

@@ -18,7 +18,6 @@ import {
   Decoration,
   EditorView,
   hoverTooltip,
-  keymap,
   showTooltip,
   ViewPlugin,
   type DecorationSet,
@@ -32,7 +31,7 @@ import {
   StateField,
   type Extension,
 } from "@codemirror/state";
-import type { LanguageService, ServiceCompletion, ServiceCompletionKind, ServiceTextEdit } from "./lang.js";
+import type { LanguageService, ServiceCompletion, ServiceCompletionKind } from "./lang.js";
 
 /**
  * The service's completion kinds, as CodeMirror type names. The popup's icons

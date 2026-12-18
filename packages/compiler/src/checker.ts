@@ -18,14 +18,12 @@ import {
   CastExpr,
   CharLitExpr,
   ClosureExpr,
-  ConstDecl,
   LoopStmt,
   ContinueStmt,
   DynTypeExpr,
   DestructureElem,
   DestructurePattern,
   Expr,
-  ExprStmt,
   ExternDecl,
   FieldExpr,
   FnDecl,
@@ -42,7 +40,6 @@ import {
   IdentPat,
   IndexExpr,
   SliceExpr,
-  IndexTarget,
   IntLitExpr,
   InterpFormatSpec,
   InterpStringExpr,
@@ -68,7 +65,6 @@ import {
   TryExpr,
   TupleExpr,
   TuplePat,
-  TupleTypeExpr,
   TypeExpr,
   TypeParamBound,
   UnaryExpr,
@@ -78,7 +74,6 @@ import {
 import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning, mergeSpans } from "./span.js";
 import {
   ArrayType,
-  BytesType,
   DynType,
   EnumDef,
   EnumType,
@@ -2097,13 +2092,6 @@ function buildQuoteFnDecl(): FnDecl {
       ),
       "char",
     );
-
-  const esc = (byte: number, spelling: string): IfExpr => ({
-    kind: "IfExpr",
-    cond: bin("==", ident("c"), int(byte)),
-    thenBranch: { kind: "BlockExpr", stmts: [append(str(spelling))], span: z },
-    span: z,
-  });
 
   const isControl = bin("||", bin("<", ident("c"), int(32)), bin("==", ident("c"), int(127)));
   const controlBranch: BlockExpr = {
@@ -4930,11 +4918,9 @@ class Checker {
         }
         this.validateTypeParamBounds(decl.typeParamBounds, decl.name);
         const paramNames = new Set<string>();
-        let duplicateParam = false;
         for (const param of decl.params) {
           if (paramNames.has(param.name)) {
             this.error(`duplicate parameter name '${param.name}'`, param.nameSpan);
-            duplicateParam = true;
             continue;
           }
           paramNames.add(param.name);
@@ -5387,7 +5373,6 @@ class Checker {
       // Completeness against the trait is checked on the template: method
       // names and parameter counts. Return-type agreement is re-checked with
       // concrete bindings when a method materializes.
-      const names = new Set(decl.methods.map((m) => m.name));
       for (const req of traitDecl.methods) {
         const impl = decl.methods.find((m) => m.name === req.name);
         if (impl === undefined) {
@@ -13517,10 +13502,8 @@ class Checker {
   private checkWhileLetStmt(stmt: WhileStmt): RhoType {
     const pattern = stmt.letPattern!;
     const scrutineeType = this.checkExpr(stmt.cond, undefined);
-    let sawPatternError = false;
     if (scrutineeType.kind === "error") {
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
-      sawPatternError = true;
     } else if (!isMatchableScrutinee(scrutineeType)) {
       this.error(
         `'while let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
@@ -13528,14 +13511,13 @@ class Checker {
         "E0204",
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
-      sawPatternError = true;
     } else {
       const before = this.diagnostics.length;
       const resolved = this.resolvePattern(pattern, scrutineeType, false);
       this.patternInfo.set(pattern, resolved);
-      if (this.diagnostics.length > before) {
-        sawPatternError = true;
-      } else if (patternIsIrrefutable(resolved, scrutineeType)) {
+      // A pattern error already reported leaves the irrefutability check
+      // unrun — one refusal per pattern, the same law the match arms keep.
+      if (this.diagnostics.length === before && patternIsIrrefutable(resolved, scrutineeType)) {
         this.error(
           `'while let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the loop can only exit through 'break'; write 'while true' instead`,
           pattern.span,

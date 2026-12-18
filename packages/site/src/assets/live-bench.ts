@@ -184,11 +184,9 @@ export function mountBenchLive(live: BenchLiveData): void {
   };
 
   let compiler: Promise<CompilerApi> | undefined;
-  let api: CompilerApi | undefined;
   const compilerOnce = (): Promise<CompilerApi> => {
     if (compiler === undefined) {
       compiler = loadCompiler(compilerUrl()).then((loaded) => {
-        api = loaded;
         // The feature probes ride the compiler bundle: detect once, here,
         // the same v128 validation the host shim gates modules with.
         caps.simd = loaded.simdSupported();

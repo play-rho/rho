@@ -444,16 +444,12 @@ interface SitePolicy {
 class BodyTransformer {
   private readonly fn: IrFunc;
   private readonly policy: SitePolicy;
-  private readonly target: number;
-  private readonly topEndOk: boolean;
   /** Number of tail calls actually rewritten (sites become `continue`s). */
   sites = 0;
 
   constructor(fn: IrFunc, target: number, topEndOk: boolean, policy: SitePolicy) {
     this.fn = fn;
     this.policy = policy;
-    this.target = target;
-    this.topEndOk = topEndOk;
   }
 
   /**

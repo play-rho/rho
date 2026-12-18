@@ -2063,7 +2063,7 @@ function genSimdProgram(r) {
 
 // ---------- cov7 focused generators ----------
 // Seven shallow families for the surfaces the grammar never generated (the
-// cov7 audit's finding 2: nothing landed after 12-17 23:23 rode a generated
+// cov7 audit's finding 2: no surface added after 12-17 23:23 rode a generated
 // seed — slices, Show over user types, mut-self methods, From/? chains,
 // light closures, indexed field writes, punning beyond the classic soup's
 // one constructor shape). Each is total by construction, mirror-checked
@@ -2389,11 +2389,10 @@ function genPunningProgram(r) {
 // ---------- cov8 focused generators (format specs, loop, std calls) ----------
 // Three families for the post-cov7 surfaces nothing generated yet: format
 // specs in interpolation (`${v:+8.2}` — the knob grammar only rode the classic
-// soup's literal pool before), the `loop` construct (labels, divergence
-// typing — the harness never emitted `loop {` at all), and the std call
 // surface (sort::byCmp over light closures plus the arrays/iter/text units
 // the multi and inflate legs touched but gen mode never did). Every shape
-// here was differential-verified against the real compiler before landing:
+// here was differential-verified against the real compiler before it was
+// added:
 // the spec mirror over a 2689-case grid, the loop and std shapes by compile+
 // run of every variant spelling. Known laws respected: light closures take a
 // single expression body (a block body needs the typed form), one binding

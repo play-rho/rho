@@ -284,13 +284,11 @@ class BodyMapper {
   private readonly carrier: number | undefined;
   private readonly early: boolean;
   private readonly calleeLocals: IrLocal[];
-  private readonly locals: IrLocal[];
 
   constructor(callee: IrFunc, locals: IrLocal[], carrier: number | undefined, early: boolean) {
     this.carrier = carrier;
     this.early = early;
     this.calleeLocals = callee.locals;
-    this.locals = locals;
     for (const local of callee.locals) {
       const fresh: IrLocal = {
         index: locals.length,

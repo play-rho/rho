@@ -39,7 +39,6 @@ import {
   StructLitExpr,
   TryExpr,
   TupleExpr,
-  UnaryExpr,
   IntLitExpr,
   LoopStmt,
   WhileStmt,
@@ -53,11 +52,9 @@ import {
   blockDiverges,
   CheckResult,
   ClosureCapture,
-  DynMethodInfo,
   DynUpcastInfo,
   DynVtableEntry,
   EnumCtorInfo,
-  FnCallInfo,
   FnValueInfo,
   MethodValueInfo,
   PatternInfo,
@@ -5874,8 +5871,6 @@ class Lowerer {
     };
 
 
-    const isStrType = (t: RhoType | undefined): number =>
-      t !== undefined && t.kind === "prim" && t.name === "string" ? 1 : 0;
     /**
      * Hash-table key modes: 1 = a string object (the runtime hashes and
      * compares its inline UTF-8 bytes at +20), 2 = a Bytes object (same len
@@ -9882,7 +9877,6 @@ export function lowerModule(
       ? { ...(opts?.source !== undefined ? { text: opts.source } : {}), ...(opts?.path !== undefined ? { path: opts.path } : {}) }
       : undefined,
   );
-  const module = check.module;
   const funcs: IrFunc[] = [];
 
   for (const name of check.fnOrder) {

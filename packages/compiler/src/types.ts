@@ -504,8 +504,6 @@ export function typeName(type: RhoType): string {
   }
 }
 
-/** Object header size in bytes: strong_rc (u32) + weak_rc (u32). */
-export const HEADER_SIZE = 8;
 /** Slot following the header for the runtime type tag (u32). */
 export const TYPE_TAG_OFFSET = 8;
 /**

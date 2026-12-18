@@ -1425,7 +1425,7 @@ node packages/site/test/browser.mjs --out /tmp/rho-site   # screenshots for revi
 ## Roadmap
 
 1. **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
-   trait bounds, multi-file programs and the missing operators and patterns have landed,
+   trait bounds, multi-file programs and the missing operators and patterns are in,
    each with its tests — the 0.1 pattern work is complete: `match` has or-patterns,
    guards, struct patterns with `..` rest, range patterns and float arms.
 2. **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten

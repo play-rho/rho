@@ -1799,7 +1799,7 @@ local keeps a value only when both arms still carry the same one — a
 binding either arm killed joins as killed, never as the pre-branch value
 (the `if-join merge laws` pins in `constprop.test.ts`; a stale pre-branch
 binding folding a later read was a real miscompile the claimcheck's
-std/checked digit probes caught during this pass's own landing).
+std/checked digit probes caught).
 
 The safety laws, each pinned: every folded value is bit-for-bit what the
 emitted wasm instruction answers — integers wrap, shift counts mask, byte
