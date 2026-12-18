@@ -215,7 +215,7 @@ describe("built website", () => {
       // lane's showcase (76-loop-consts) joins the basics group beside
       // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
       // 77-counter (the number ledger stays gap-free).
-      "examples/index.html": 76,
+      "examples/index.html": 77,
       "interop/index.html": 3,
     };
 
@@ -584,17 +584,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 4b19db6f25f9df8f was the 44-heading pin after the language-ergonomics
-      // lane shipped `loop` and top-level constants (two new §3/§4
-      // subsections). The mut-self lane's landing then flipped "Mutating
-      // methods: `mut self` (designed, not yet shipped)" to "Mutating
-      // methods: `mut self`" — the trio is fully LANDED, no
-      // designed-not-shipped heading remains — re-measured below. The zh
+      // d647dce312e99f59 is the 44-heading pin: 4b19db6f25f9df8f (44) was
+      // the language-ergonomics landing; the tailrec2 landing renamed §5's
+      // section to "Tail-recursion elimination (self and mutual)". The zh
       // twin mirrors the headings 1:1; parity re-measured 44=44 over the
       // union. When the English headings change, this fails with the full
       // list below — update spec/zh/overview.md to match, then re-pin the
       // hash.
-      "HEADING-HASH-PENDING",
+      "d647dce312e99f59",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -1695,10 +1692,10 @@ describe("built website", () => {
     // together — the alpha lane's std/image RGBA + Mask compositing half
     // and geom's coverage twin, the std/font unit (382.38 on the stdfont
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
-    // combined 40-unit tree re-measures at the merge — byte ceilings are
-    // tripwires per the owner's no-byte-chasing law; recorded, not chased).
+    // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
+    // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
     assert.ok(
-      unitChunkTotal < 400,
+      unitChunkTotal < 420,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
