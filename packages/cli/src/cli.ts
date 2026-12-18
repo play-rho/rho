@@ -81,74 +81,211 @@ import { installedStdRoot } from "@play-rho/compiler/node";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
 
+/** The usage block's lines, shared by the full manual and the error paths. */
+const USAGE_LINES: string[] = [
+  "  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]",
+  "                                             Compile to WebAssembly binary",
+  "  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)",
+  "  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm",
+  "  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()",
+  "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
+  "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
+  "  rho doc [<file.rho>] [--builtins] [--out <file>]  Emit the API reference as markdown",
+  "  rho init [<dir>] [--force]                 Scaffold a hello-world project",
+  "  rho new [<dir>] [--force]                  Alias for rho init",
+  "  rho package                                Zip the project for distribution",
+  "  rho help [<command>]                       One command's manual",
+  "  rho --version                              Print version",
+];
+
+/** The `rho run` stdin paragraph. */
+const HELP_RUN_STDIN =
+  "rho run: stdin is streamed to the program as readLine() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.";
+/** The `rho run --extern` paragraph. */
+const HELP_RUN_EXTERN =
+  "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module loads by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern binds the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arrive as JS numbers, i64 as BigInt, the return crosses back the same way; a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env'; 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag; a wanted function no shim exports is an error naming the wanted pairs. --extern applies to the in-process engine only; --wasmtime cannot link host functions (and refuses a clock-reading module up front, naming the pairs).";
+/** The built-in clock paragraph. */
+const HELP_RUN_CLOCK =
+  "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.";
+/** The `--diagnostics json` paragraph. */
+const HELP_DIAGNOSTICS =
+  "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
+/** The `rho test` paragraph. */
+const HELP_TEST =
+  "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.";
+/** The `rho fmt` paragraph. */
+const HELP_FMT =
+  "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one.";
+/** The `rho doc` paragraph. */
+const HELP_DOC =
+  "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
+/** The build-options paragraph. */
+const HELP_BUILD_OPTIONS =
+  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+/** The profiles paragraph. */
+const HELP_PROFILES =
+  "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
+/** The declarations paragraph. */
+const HELP_DECLARATIONS =
+  "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.";
+/** The web-glue paragraph. */
+const HELP_WEB_GLUE =
+  "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array and the typed scalar arrays (Array of i32, i64, f32, f64, char) as their exact classes — copied out by default, or handed back as zero-copy views over module memory under [web.views] (Array[bool] keeps boolean[] both ways: JS has no boolean typed array to view through), released with the glue's release(view); a view is valid until a call that may grow memory. A parameter takes the plain array or the exact typed-array class, every element validated before anything crosses; char values are code point numbers (or one-character strings under [web.chars]); wrong calls raise TypeError before anything crosses. Every generated TypeScript name (AppRhoModule, AppRhoError, AppRhoImports, AppLoadOptions, loadApp) carries the module's name as a prefix — the manifest's module-name, else the output file's stem — so two modules' glues import into one TypeScript source without colliding.";
+/** The module-instantiation tail of the web-glue story. */
+const HELP_WEB_IMPORTS =
+  "A module with no imports instantiates from an empty import object; a program gets WASI shims. The [web] section is a project setting: single-file builds keep the defaults. --web supersedes --dts for the .d.ts path.";
+/** The library-packaging paragraph. */
+const HELP_LIB =
+  "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side without colliding; a TypeScript app installs the set with npm install <tarball-or-dir> and consumes it through its exports entry.";
+/** The projects paragraph. */
+const HELP_PROJECTS =
+  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file.";
+/** The path-dependencies paragraph. */
+const HELP_PATH_DEPS =
+  'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: path dependencies only. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.';
+/** The imports paragraph. */
+const HELP_IMPORTS =
+  'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
+/** The `rho init`/`rho new` paragraph (the scaffold's shape). */
+const HELP_INIT =
+  "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. An existing file is never rewritten: --force only adds the missing scaffold files. 'rho run' inside the directory builds and runs the program.";
+
+/** One command's per-command manual (`rho help <cmd>`, `rho <cmd> --help`). */
+interface CommandManual {
+  name: string;
+  /** The one-line usage, without the leading `rho `. */
+  usage: string;
+  /** The one-line summary printed under the usage. */
+  summary: string;
+  /** The topic paragraphs printed under the usage, in order. */
+  details: string[];
+}
+
+/**
+ * Every command's manual, in help order. One row per usage line (init and
+ * new share a paragraph, not a row), so `rho help <command>` always answers
+ * and a command can never grow a flag the manual never heard of without the
+ * shared paragraphs saying so.
+ */
+const COMMAND_MANUALS: CommandManual[] = [
+  {
+    name: "build",
+    usage: "build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json] | build --lib [--out dist/]",
+    summary: "Compile to WebAssembly binary, or build the library package with --lib",
+    details: [
+      HELP_DIAGNOSTICS,
+      HELP_BUILD_OPTIONS,
+      HELP_PROFILES,
+      HELP_DECLARATIONS,
+      HELP_WEB_GLUE,
+      HELP_WEB_IMPORTS,
+      HELP_LIB,
+      HELP_PROJECTS,
+    ],
+  },
+  {
+    name: "check",
+    usage: "check [<file.rho>] [--diagnostics json]",
+    summary: "Type-check without emitting Wasm",
+    details: [HELP_DIAGNOSTICS, HELP_PROJECTS],
+  },
+  {
+    name: "run",
+    usage: "run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]",
+    summary: "Compile and run main()",
+    details: [HELP_RUN_STDIN, HELP_RUN_EXTERN, HELP_RUN_CLOCK, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS],
+  },
+  {
+    name: "test",
+    usage: "test [paths...] [--list] [--filter S] [-q] [--wasmtime]",
+    summary: "Run *.test.rho files",
+    details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS],
+  },
+  {
+    name: "fmt",
+    usage: "fmt [paths...] [--check] [--diff]",
+    summary: "Format *.rho files in place",
+    details: [HELP_FMT],
+  },
+  {
+    name: "doc",
+    usage: "doc [<file.rho>] [--builtins] [--out <file>]",
+    summary: "Emit the API reference as markdown",
+    details: [HELP_DOC, HELP_PROJECTS],
+  },
+  {
+    name: "init",
+    usage: "init [<dir>] [--force]",
+    summary: "Scaffold a hello-world project",
+    details: [HELP_INIT, HELP_PROJECTS],
+  },
+  {
+    name: "new",
+    usage: "new [<dir>] [--force]",
+    summary: "Alias for rho init",
+    details: [HELP_INIT, HELP_PROJECTS],
+  },
+  {
+    name: "package",
+    usage: "package",
+    summary: "Zip the project for distribution",
+    details: [HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_PATH_DEPS],
+  },
+  {
+    name: "help",
+    usage: "help [<command>]",
+    summary: "Print the full manual, or one command's",
+    details: [
+      "rho help: with no command, the full manual — every command and every topic paragraph. A command name gives just that command's usage, summary and topics, and 'rho <command> --help' prints the same thing; a `--` in the arguments ends the flags first, so a path named '--help' still reaches the compiler.",
+    ],
+  },
+];
+
+/** The manual for a command name, or undefined when no such command. */
+function commandManual(cmd: string): CommandManual | undefined {
+  return COMMAND_MANUALS.find((manual) => manual.name === cmd);
+}
+
+/** Print the full manual: the usage block, then every topic paragraph. */
 function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]");
-  console.log("                                             Compile to WebAssembly binary");
-  console.log("  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)");
-  console.log("  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm");
-  console.log("  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()");
-  console.log("  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files");
-  console.log("  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place");
-  console.log("  rho doc [<file.rho>] [--builtins] [--out f]  Emit the API reference as markdown");
-  console.log("  rho init [<dir>] [--force]                 Scaffold a hello-world project");
-  console.log("  rho new [<dir>] [--force]                  Alias for rho init");
-  console.log("  rho package                                Zip the project for distribution");
-  console.log("  rho --version                              Print version");
+  for (const line of USAGE_LINES) console.log(line);
   console.log("");
-  console.log(
-    "rho run: stdin is streamed to the program as readLine() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
-  );
-  console.log(
-    "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module loads by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern binds the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arrive as JS numbers, i64 as BigInt, the return crosses back the same way; a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env'; 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag; a wanted function no shim exports is an error naming the wanted pairs. --extern applies to the in-process engine only; --wasmtime cannot link host functions (and refuses a clock-reading module up front, naming the pairs).",
-  );
-  console.log(
-    "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.",
-  );
-  console.log(
-    "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.",
-  );
-  console.log(
-    "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.",
-  );
-  console.log(
-    "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one.",
-  );
-  console.log(
-    "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.",
-  );
-  console.log(
-    "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.",
-  );
-  console.log(
-    "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).",
-  );
-  console.log(
-    "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.",
-  );
-  console.log(
-    "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array and the typed scalar arrays (Array of i32, i64, f32, f64, char) as their exact classes — copied out by default, or handed back as zero-copy views over module memory under [web.views] (Array[bool] keeps boolean[] both ways: JS has no boolean typed array to view through), released with the glue's release(view); a view is valid until a call that may grow memory. A parameter takes the plain array or the exact typed-array class, every element validated before anything crosses; char values are code point numbers (or one-character strings under [web.chars]); wrong calls raise TypeError before anything crosses. Every generated TypeScript name (AppRhoModule, AppRhoError, AppRhoImports, AppLoadOptions, loadApp) carries the module's name as a prefix — the manifest's module-name, else the output file's stem — so two modules' glues import into one TypeScript source without colliding.",
-  );
-  console.log(
-    "A module with no imports instantiates from an empty import object; a program gets WASI shims. The [web] section is a project setting: single-file builds keep the defaults. --web supersedes --dts for the .d.ts path.",
-  );
-  console.log(
-    "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side without colliding; a TypeScript app installs the set with npm install <tarball-or-dir> and consumes it through its exports entry.",
-  );
+  console.log(HELP_RUN_STDIN);
+  console.log(HELP_RUN_EXTERN);
+  console.log(HELP_RUN_CLOCK);
+  console.log(HELP_DIAGNOSTICS);
+  console.log(HELP_TEST);
+  console.log(HELP_FMT);
+  console.log(HELP_DOC);
+  console.log(HELP_BUILD_OPTIONS);
+  console.log(HELP_PROFILES);
+  console.log(HELP_DECLARATIONS);
+  console.log(HELP_WEB_GLUE);
+  console.log(HELP_WEB_IMPORTS);
+  console.log(HELP_LIB);
   console.log("");
-  console.log(
-    "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file.",
-  );
+  console.log(HELP_PROJECTS);
   console.log("");
-  console.log(
-    'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: path dependencies only. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.',
-  );
+  console.log(HELP_PATH_DEPS);
   console.log("");
-  console.log(
-    'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).',
-  );
+  console.log(HELP_IMPORTS);
+}
+
+/** Print one command's manual: its usage, summary and topic paragraphs. */
+function printCommandHelp(manual: CommandManual): void {
+  console.log(`rho ${VERSION} — WebAssembly-first programming language`);
+  console.log("");
+  console.log(`Usage: rho ${manual.usage}`);
+  console.log(`  ${manual.summary}`);
+  console.log("");
+  for (const detail of manual.details) {
+    console.log(detail);
+    console.log("");
+  }
+  console.log("See 'rho --help' for every command and the full manual.");
 }
 
 /** Print diagnostics each against its own file, with true per-file positions. */
@@ -266,13 +403,24 @@ function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
 }
 
 function readSource(input: string): string {
+  let source: string;
   try {
-    return readFileSync(input, "utf8");
+    source = readFileSync(input, "utf8");
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`error: failed to read '${input}': ${msg}`);
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") {
+      // The words the path-searching commands (`rho test`, `rho fmt`) use,
+      // so one failure class reads the same everywhere.
+      console.error(`error: '${input}' does not exist`);
+    } else if (code === "EISDIR") {
+      console.error(`error: '${input}' is a directory, not a rho source file`);
+    } else {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: failed to read '${input}': ${msg}`);
+    }
     process.exit(1);
   }
+  return source;
 }
 
 /**
@@ -923,6 +1071,11 @@ interface ParsedArgs {
  * `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are the
  * flags that must be followed by a value; a flag in `multiValueFlags` may be
  * repeated, each occurrence contributing one value to `multiValues` in order.
+ *
+ * Three conventional spellings are accepted: `--` ends the flags, so a path
+ * starting with `-` can be given; `--flag=value` attaches a value flag's
+ * value; and a value flag may be given once — a second spelling is an error
+ * naming both values, never a silent last-one-wins.
  */
 function parseArgs(
   cmd: string,
@@ -938,29 +1091,60 @@ function parseArgs(
   const flags = new Set<string>();
   const values = new Map<string, string>();
   const multiValues = new Map<string, string[]>();
+  let endOfFlags = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg.startsWith("-")) {
-      if (!allowed.includes(arg)) {
+    if (!endOfFlags && arg === "--") {
+      // The conventional end-of-flags marker: everything after it is a path,
+      // even one that starts with '-'.
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && arg.startsWith("-")) {
+      // The attached spelling `--flag=value` names the same flag the
+      // separated spelling does; the split is at the FIRST '=' (an --extern
+      // value itself carries 'namespace=path').
+      let flag = arg;
+      let attached: string | undefined;
+      const eq = arg.indexOf("=");
+      if (eq > 2) {
+        flag = arg.slice(0, eq);
+        attached = arg.slice(eq + 1);
+      }
+      if (!allowed.includes(flag)) {
         console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'`);
         console.error(hint);
         process.exit(1);
       }
-      if (valueFlags.includes(arg)) {
-        const value = args[++i];
+      if (valueFlags.includes(flag)) {
+        let value: string | undefined = attached;
         if (value === undefined) {
-          console.error(`error: flag '${arg}' needs a value (${hint})`);
-          process.exit(1);
+          value = args[++i];
+          if (value === undefined) {
+            console.error(`error: flag '${flag}' needs a value (${hint})`);
+            process.exit(1);
+          }
         }
-        if (multiValueFlags.includes(arg)) {
-          const list = multiValues.get(arg);
-          if (list === undefined) multiValues.set(arg, [value]);
+        if (multiValueFlags.includes(flag)) {
+          const list = multiValues.get(flag);
+          if (list === undefined) multiValues.set(flag, [value]);
           else list.push(value);
         } else {
-          values.set(arg, value);
+          // A flag that takes one value takes it once: a repeated spelling
+          // is a mistake to name, never a silent last-one-wins.
+          const previous = values.get(flag);
+          if (previous !== undefined) {
+            console.error(`error: flag '${flag}' is given twice ('${previous}', then '${value}') — one value only`);
+            process.exit(1);
+          }
+          values.set(flag, value);
         }
       } else {
-        flags.add(arg);
+        if (attached !== undefined) {
+          console.error(`error: flag '${flag}' takes no value (${hint})`);
+          process.exit(1);
+        }
+        flags.add(flag);
       }
     } else {
       positional.push(arg);
@@ -971,7 +1155,14 @@ function parseArgs(
     process.exit(1);
   }
   if (positional.length > 1 && !multipleInputs) {
-    console.error(`error: unexpected argument '${positional[1]}'`);
+    // The pointed fix: `rho run app.rho arg` reads like argv passthrough to a
+    // shell-raised user — say what actually happens to program input.
+    const note =
+      cmd === "run"
+        ? "it takes one input file, and a program takes no argv — its input comes over stdin"
+        : "it takes one input file";
+    console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
+    console.error(hint);
     process.exit(1);
   }
   return { input: positional[0] ?? "", inputs: positional, flags, values, multiValues };
@@ -1539,7 +1730,13 @@ function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): Wasmt
       encoding: "utf8",
     });
     if (proc.error) {
-      return { status: 1, stdout: "", spawnError: proc.error.message };
+      // The pointed fix for the common shape (spawn wasmtime ENOENT): the
+      // engine is an external binary, and its absence has a standard cure.
+      return {
+        status: 1,
+        stdout: "",
+        spawnError: `${proc.error.message} — is a wasmtime binary installed and on PATH?`,
+      };
     }
     return { status: proc.status ?? 1, stdout: proc.stdout ?? "", spawnError: null };
   } finally {
@@ -1811,9 +2008,44 @@ async function runCommand(): Promise<void> {
     process.exit(0);
   }
 
-  if (cmd === "--version" || cmd === "-V") {
+  if (cmd === "help") {
+    // `rho help` is the full manual; `rho help <command>` one command's —
+    // `help` itself included, so `rho help help` answers too.
+    const topic = args[1] === "--help" || args[1] === "-h" ? "help" : args[1];
+    if (topic === undefined) {
+      printHelp();
+      process.exit(0);
+    }
+    const manual = commandManual(topic);
+    if (manual === undefined) {
+      console.error(
+        `error: unknown command '${topic}' — 'rho help' knows: ${COMMAND_MANUALS.map((m) => m.name).join(", ")}`,
+      );
+      process.exit(1);
+    }
+    printCommandHelp(manual);
+    process.exit(0);
+  }
+
+  if (cmd === "--version" || cmd === "-V" || cmd === "-v" || cmd === "version") {
     console.log(`rho ${VERSION}`);
     process.exit(0);
+  }
+
+  // `rho <command> --help` is that command's manual — intercepted before the
+  // strict flag parser, which would otherwise refuse '--help' as unknown.
+  // The flag is position-independent like every other flag, but a `--` ends
+  // the flags: past it a `--help` token is a path, not a request.
+  const manual = commandManual(cmd);
+  if (manual !== undefined) {
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i];
+      if (a === "--") break;
+      if (a === "--help" || a === "-h") {
+        printCommandHelp(manual);
+        process.exit(0);
+      }
+    }
   }
 
   if (cmd === "check") {
@@ -2743,7 +2975,10 @@ async function runCommand(): Promise<void> {
   }
 
   console.error(`error: unknown command '${cmd}'`);
-  printHelp();
+  console.error("run 'rho help <command>' for one command's manual, or 'rho --help' for the full one");
+  console.error("");
+  console.error("Usage:");
+  for (const line of USAGE_LINES) console.error(line);
   process.exit(1);
 }
 

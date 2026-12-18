@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { VERSION } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -449,5 +450,92 @@ describe("help names the new verbs", () => {
     assert.match(help.stdout, /--diff prints what would change as a unified diff/);
     assert.match(help.stdout, /combined, --check --diff keeps the check summary on stdout/);
     assert.match(help.stdout, /A failed rho check also closes with a per-file error tally on stderr/);
+  });
+
+  it("the usage block names `rho help` and the project modes of check and doc", () => {
+    const help = rho("--help");
+    assert.ok(help.stdout.includes("rho help [<command>]"), help.stdout);
+    // The Projects paragraph names every command that has a project mode —
+    // check and doc used to be missing from it.
+    assert.match(help.stdout, /'rho check' checks the entry and 'rho doc' documents it/);
+  });
+});
+
+describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () => {
+  /** Every command the full help's usage block names. */
+  function usageCommands() {
+    const help = rho("--help");
+    const names = [];
+    for (const line of help.stdout.split("\n")) {
+      const match = /^  rho ([a-z]+)( |\[| —)/.exec(line);
+      if (match && match[1] !== "version") names.push(match[1]);
+    }
+    return [...new Set(names)];
+  }
+
+  it("every command in the usage block has a manual, and --help is its alias", () => {
+    for (const name of usageCommands()) {
+      const viaHelp = rho("help", name);
+      assert.equal(viaHelp.status, 0, `rho help ${name} must exit 0: ${viaHelp.stderr}`);
+      assert.ok(viaHelp.stdout.includes(`Usage: rho ${name}`), viaHelp.stdout);
+      // The same manual behind `rho <cmd> --help`, in any flag position.
+      const viaFlag = rho(name, "--help");
+      assert.equal(viaFlag.status, 0, `rho ${name} --help must exit 0: ${viaFlag.stderr}`);
+      assert.equal(viaFlag.stdout, viaHelp.stdout, `rho ${name} --help must print the same manual`);
+      const viaFlagLast = rho(name, "-h");
+      assert.equal(viaFlagLast.stdout, viaHelp.stdout, `rho ${name} -h must print the same manual`);
+    }
+  });
+
+  it("a command's manual carries only that command's topics and the pointer back", () => {
+    const run = rho("help", "run");
+    assert.match(run.stdout, /rho run: stdin is streamed to the program as readLine\(\) pulls it/);
+    assert.match(run.stdout, /rho run --extern/);
+    assert.doesNotMatch(run.stdout, /rho fmt: with no paths/);
+    assert.doesNotMatch(run.stdout, /Library packaging:/);
+    assert.match(run.stdout, /See 'rho --help' for every command and the full manual\./);
+
+    const build = rho("help", "build");
+    assert.match(build.stdout, /--diagnostics json \(rho build, rho check\)/);
+    assert.match(build.stdout, /Library packaging: rho build --lib/);
+    assert.doesNotMatch(build.stdout, /rho test: with no paths/);
+  });
+
+  it("a manual names the flags the usage line spells", () => {
+    // The drift guard: `rho help test` says --filter; `rho help fmt` says
+    // --diff; `rho help doc` says --out (spelled like the README does).
+    assert.match(rho("help", "test").stdout, /--filter S \(repeatable\)/);
+    assert.match(rho("help", "fmt").stdout, /--diff prints what would change as a unified diff/);
+    assert.match(rho("help", "doc").stdout, /--out <file>/);
+    assert.match(rho("help", "init").stdout, /An existing file is never rewritten/);
+  });
+
+  it("`rho help` with no topic is the full manual; an unknown topic names the known ones", () => {
+    const bare = rho("help");
+    assert.equal(bare.status, 0);
+    assert.equal(bare.stdout, rho("--help").stdout);
+
+    const unknown = rho("help", "frobnicate");
+    assert.equal(unknown.status, 1);
+    assert.equal(unknown.stdout, "");
+    assert.match(unknown.stderr, /error: unknown command 'frobnicate' — 'rho help' knows: build, check, run, test, fmt, doc, init, new, package, help/);
+  });
+
+  it("an unknown command points at help on stderr and keeps stdout clean", () => {
+    const unknown = rho("frobnicate");
+    assert.equal(unknown.status, 1);
+    assert.equal(unknown.stdout, "", "the usage dump rides stderr, so stdout-parsing scripts stay clean");
+    assert.match(unknown.stderr, /error: unknown command 'frobnicate'/);
+    assert.match(unknown.stderr, /run 'rho help <command>' for one command's manual/);
+    assert.match(unknown.stderr, /Usage:/);
+    assert.match(unknown.stderr, /  rho build/);
+  });
+
+  it("`rho version` and `rho -v` are the version, like --version and -V", () => {
+    for (const flag of ["version", "-v", "-V", "--version"]) {
+      const result = rho(flag);
+      assert.equal(result.status, 0, flag);
+      assert.equal(result.stdout, `rho ${VERSION}\n`);
+    }
   });
 });

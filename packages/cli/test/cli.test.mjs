@@ -81,7 +81,7 @@ describe("rho CLI", () => {
 
     const missing = rho("check", join(tmpdir(), "rho-does-not-exist.rho"));
     assert.equal(missing.status, 1);
-    assert.match(missing.stderr, /failed to read/);
+    assert.match(missing.stderr, /does not exist/);
   });
 
   it("rejects unknown flags on every command, naming what it accepts", () =>
