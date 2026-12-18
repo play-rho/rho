@@ -9,19 +9,27 @@ import {
 import type { IrModule } from "../src/ir.js";
 
 /**
- * Bounds elision over slice receivers (bounds.ts's slice law). A `Slice[T]`
+ * Bounds elision over slice receivers (bounds.ts's slice laws). A `Slice[T]`
  * view is an anonymous value struct — three function-local words with no
  * alias — so the view's len word cannot change under a call the way a heap
- * collection's can, and the counting-loop proof admits it as a bound. The
- * elided shape is not a call rename (the slice check is inline IR, not a
- * runtime helper): the pass DELETES the check group — the len word read, the
- * two compares, the trap branch — for bare-counter, pre-step sites, leaving
- * the `*_unchecked` access the lowering already emitted. These tests pin the
+ * collection's can, and both proofs admit it as a bound. The elided shape is
+ * not a call rename (the slice check is inline IR, not a runtime helper): the
+ * pass DELETES the check group — the len word read, the two compares, the
+ * trap branch — leaving the `*_unchecked` access the lowering already
+ * emitted. Two laws do the deleting on disjoint loop shapes. The counting
+ * law takes the gap-spelled bound (`let n = s.len(); while i < n`) at
+ * bare-counter, pre-step sites. The interval law takes the condition-spelled
+ * bound (`while i < s.len()` — the len word is a condition snapshot whose
+ * re-derivation the body walk protects: a view's words can only change by a
+ * rebind, and every other instruction, calls included, is length-neutral for
+ * it) at sites whose index interval stays inside [0, len) — the same gate
+ * the heap interval sites use, with the pre-step law inside it (a site the
+ * step may have run before observes the counter shifted to the bound itself,
+ * where the slack folds to 0 and the check stays). These tests pin the
  * deletion through the IR (no trap call inside the loop) and the behavior
- * through real runs, and pin every refusal the law keeps: a rebound view, a
- * foreign index, a post-step site (the pre-step gate the counting law now
- * shares with the interval analysis), and the condition-spelled bound the
- * slice law does not recognize yet.
+ * through real runs, and pin every refusal both laws keep: a rebound view, a
+ * foreign index, a post-step site, a heap law kept strict beside a slice
+ * bound, and the bulk byte rewrite's refusal of slice windows.
  */
 
 /** __rho_trap calls inside `while` bodies of the module (loop-borne checks). */
@@ -307,6 +315,212 @@ ${SETUP}
   });
 });
 
+describe("slice bounds: the interval law elides the condition-spelled bound", () => {
+  it("while i < s.len() deletes every check group and computes the same values", async () => {
+    // The v1 refusal's flip: the len word read is a condition snapshot — the
+    // condition re-runs at the head of every iteration and the body walk
+    // refuses the one mutator a view has (a rebind) — so the len word feeds
+    // the same interval proof the heap shapes use, and the check group
+    // deletes for pre-step sites (the pre-step law is inside the interval:
+    // a post-step site's high endpoint reaches the word itself and the
+    // slack folds to 0).
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut i = 0;
+  let mut acc = 0;
+  while i < s.len() {
+    acc += s[i];
+    i += 1;
+  }
+  acc
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the loop's check group must be gone");
+    assert.equal(allCalls(ir).filter((n) => n === "__rho_trap").length, 1, "exactly the view creation's check remains");
+    const r = await run(src);
+    assert.equal(r.ret, 9, "3 + 1 + 4 + 1");
+    assert.equal(r.trapped, false);
+    assert.equal(r.live, 0);
+  });
+
+  it("a condition-spelled write site (read-modify-write, GVN-shared compares) deletes all groups", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut i = 0;
+  while i < s.len() {
+    s[i] = s[i] * 2;
+    i += 1;
+  }
+  s[0] * 1000 + s[3]
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "read and write check groups must be gone");
+    const r = await run(src);
+    assert.equal(r.ret, 6002, "the writes are visible through the owner array (6, 2)");
+    assert.equal(r.live, 0);
+  });
+
+  it("a condition-spelled fill stores through the view without its checks", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(0); a.push(0); a.push(0); a.push(0);
+  let s = a[0..4];
+  let mut i = 0;
+  while i < s.len() {
+    s[i] = i * 2 + 1;
+    i += 1;
+  }
+  s[0] * 100 + s[1] * 10 + s[2]
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the fill's check groups must be gone");
+    const r = await run(src);
+    assert.equal(r.ret, 135, "1, 3, 5 painted through the owner");
+    assert.equal(r.live, 0);
+  });
+
+  it("a view parameter and a computed bound elide through the same word", async () => {
+    // `while i < v.len() - 1`: the bound's arithmetic folds exactly over the
+    // len-word atom (entry high = the word minus 2), so the pre-step slack
+    // is 2 and the last iteration's site stays proven. Sum is over the
+    // first three elements.
+    const src = `fn headSum(v: Slice[i32]) -> i32 {
+  let mut i = 0;
+  let mut t = 0;
+  while i < v.len() - 1 {
+    t += v[i];
+    i += 1;
+  }
+  t
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  headSum(a[0..4])
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the parameter view's check must be gone");
+    const r = await run(src);
+    assert.equal(r.ret, 8, "3 + 1 + 4, the last index excluded by the bound");
+    assert.equal(r.live, 0);
+  });
+
+  it("a foreign call taking the view does NOT refuse the interval law (a view is a value)", async () => {
+    // The heap interval law refuses every foreign call in the body: a call
+    // could reach the collection through an alias and change its length. A
+    // view's words are function-local copies — a callee receives copies,
+    // cannot write back and cannot change the window — so a loop whose only
+    // tracked receiver is the view keeps the proof (the counting law's own
+    // stance, now the interval law's too). The rule is scoped: the moment a
+    // heap law sits beside the slice bound, the foreign call refuses the
+    // loop (pinned below).
+    const src = `fn take(v: Slice[i32]) -> i32 {
+  let mut t = 0;
+  for x in v { t += x; }
+  t
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut i = 0;
+  let mut acc = 0;
+  while i < s.len() {
+    acc += s[i] + take(s);
+    i += 1;
+  }
+  acc
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the view's check must survive the foreign call");
+    const r = await run(src);
+    assert.equal(r.ret, 45, "each iteration: s[i] + 9 summed over 3,1,4,1");
+    assert.equal(r.live, 0);
+  });
+
+  it("a byte view elides through its own helper under the condition spelling", async () => {
+    const src = `fn main() -> i32 {
+  let b = Bytes.new();
+  b.push(10); b.push(20); b.push(30);
+  let w = b[0..3];
+  let mut i = 0;
+  let mut acc = 0;
+  while i < w.len() {
+    acc += w[i] as i32;
+    i += 1;
+  }
+  acc
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the byte view's check must be gone");
+    const r = await run(src);
+    assert.equal(r.ret, 60);
+    assert.equal(r.live, 0);
+  });
+
+  it("a nested loop's site on the condition-spelled counter elides under the outer proof", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut i = 0;
+  let mut acc = 0;
+  let mut j = 0;
+  while i < s.len() {
+    while j < 2 {
+      acc += s[i];
+      j += 1;
+    }
+    i += 1;
+  }
+  acc * 100 + j
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the outer counter bounds the nested site");
+    const r = await run(src);
+    assert.equal(r.ret, 602, "s[0] twice (inner runs only while j < 2), x100 with j at 2");
+    assert.equal(r.live, 0);
+  });
+
+  it("a second view's sites keep their checks while the bound view's elide", async () => {
+    // Only the bound view's len word is proven; the copy target's own word
+    // is a different value the proof does not read, so its check group
+    // stays (and the copy still runs checked).
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let b: Array[i32] = Array.new();
+  b.push(0); b.push(0); b.push(0); b.push(0);
+  let w = a[0..4];
+  let t = b[0..4];
+  let mut i = 0;
+  while i < w.len() {
+    t[i] = w[i];
+    i += 1;
+  }
+  t[0] * 1000 + t[3]
+}
+`;
+    const ir = compileOk(src);
+    assert.ok(loopTrapCalls(ir) > 0, "the untracked view's checks remain");
+    assert.ok(allCalls(ir).some((n) => n.startsWith("rho_array_get_unchecked")), "the bound view's read elided");
+    const r = await run(src);
+    assert.equal(r.ret, 3001, "the copy landed checked");
+    assert.equal(r.live, 0);
+  });
+});
+
 describe("slice bounds: the refusals keep the check (and the trap)", () => {
   it("a post-step site keeps its check and traps at the view's edge", async () => {
     // The counting law's pre-step gate (shared with the interval analysis):
@@ -373,7 +587,11 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
     assert.ok(loopTrapCalls(compileOk(src)) > 0, "s[i - 1] is not the bare counter");
   });
 
-  it("the condition-spelled bound keeps its checks (the slice law's documented v1 refusal)", async () => {
+  it("a post-step site keeps its check under the condition spelling and traps at the view's edge", async () => {
+    // The interval twin of the counting law's pre-step gate: the step may
+    // have run before the second site, and the interval shift puts its high
+    // endpoint at the len word itself — slack 0, the check stays. The
+    // pre-step first site still elides.
     const src = `fn main() -> i32 {
   let a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
@@ -383,13 +601,173 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
   while i < s.len() {
     acc += s[i];
     i += 1;
+    acc += s[i];
   }
   acc
 }
 `;
-    assert.ok(loopTrapCalls(compileOk(src)) > 0, "while i < s.len() is a future lane's shape");
+    const names = allCalls(compileOk(src));
+    assert.ok(names.some((n) => n.startsWith("rho_array_get_unchecked")), "the pre-step get elides");
     const r = await run(src);
-    assert.equal(r.ret, 9);
+    assert.equal(r.trapped, true, "the post-step get must trap at s[4]");
+    assert.equal(r.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(r.index, 4);
+    assert.equal(r.length, 4);
+  });
+
+  it("a re-slice rebind inside the condition-spelled loop keeps every check", async () => {
+    // The one mutator a view has: rebinding the slot changes the words the
+    // condition re-derives its bound from, so the law's "one exact value per
+    // run" premise dies and the walk refuses the loop. (The counting law's
+    // rebound pin above traps because ITS bound is the pre-loaded snapshot;
+    // the condition spelling re-reads the word and self-limits the loop —
+    // the refusal here guards the proof's exactness, not a live read past
+    // the window.) The kept checks still run and answer the rebind's value.
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let mut s = a[0..4];
+  let mut i = 0;
+  let mut acc = 0;
+  while i < s.len() {
+    acc += s[i];
+    if i == 0 { s = s[0..2]; }
+    i += 1;
+  }
+  acc
+}
+`;
+    const ir = compileOk(src);
+    assert.ok(loopTrapCalls(ir) > 0, "the rebound view keeps its checks");
+    const r = await run(src);
+    assert.equal(r.trapped, false, "the re-read condition self-limits at the new bound");
+    assert.equal(r.ret, 4, "3 + 1, the rebind's own window");
+    assert.equal(r.live, 0);
+  });
+
+  it("a foreign index (the counter minus one) keeps its check under the condition spelling", async () => {
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut i = 0;
+  let mut acc = 0;
+  while i < s.len() {
+    acc += s[i - 1];
+    i += 1;
+  }
+  acc
+}
+`;
+    assert.ok(loopTrapCalls(compileOk(src)) > 0, "s[i - 1]'s interval dips below zero");
+  });
+
+  it("a heap law beside the slice bound stays strict: a foreign call refuses the loop", async () => {
+    // The view's own looseness (a view is a value) is scoped to loops whose
+    // every tracked receiver is a view. With an array snapshot in play, the
+    // foreign call could reach THAT receiver through an alias — the heap
+    // rules refuse the loop and nothing elides. (The heap receiver is a
+    // second array: one binding yields one root view, so the array the
+    // window borrows is moved and cannot be named here at all.)
+    const src = `fn take(v: Slice[i32]) -> i32 {
+  let mut t = 0;
+  for x in v { t += x; }
+  t
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let b: Array[i32] = Array.new();
+  b.push(1); b.push(2); b.push(3); b.push(4);
+  let s = a[0..4];
+  let n = b.len();
+  let mut i = 0;
+  let mut acc = 0;
+  while i < s.len() {
+    acc += b.get(i) + take(s);
+    i += 1;
+  }
+  acc * 10 + n
+}
+`;
+    const ir = compileOk(src);
+    // Scope to main: `take`'s own body legitimately elides its for-in read.
+    const mainFn = ir.funcs.find((f) => f.name === "main");
+    const mainCalls: string[] = [];
+    const walkMain = (instrs: any[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "call") mainCalls.push(ins.func);
+        else if (ins.k === "if") {
+          walkMain(ins.then);
+          walkMain(ins.else);
+        } else if (ins.k === "while") {
+          walkMain(ins.condInstrs);
+          walkMain(ins.body);
+        } else if (ins.k === "blockScope") {
+          walkMain(ins.body);
+        }
+      }
+    };
+    walkMain(mainFn?.body ?? []);
+    // An array read's check lives inside the runtime helper (the slice check
+    // is the inline one), so the marker here is the NAME: the heap read
+    // keeps its checked helper, renamed by nothing.
+    assert.ok(!mainCalls.some((n) => String(n).startsWith("rho_array_get_unchecked")), "the heap read was not renamed");
+    const r = await run(src);
+    assert.equal(r.ret, 464, "(10 + 4x9) x10 + 4 — computed with checks intact");
+    assert.equal(r.live, 0);
+  });
+
+  it("a descending walk keeps its checks (an entry-list len word is not a condition snapshot)", async () => {
+    // The len word appears in the counter's INIT, not in the condition: the
+    // interval law has no snapshot to seed from, so the walk keeps its
+    // checks. The honest boundary of the condition-spelled extension.
+    const src = `fn main() -> i32 {
+  let a: Array[i32] = Array.new();
+  a.push(3); a.push(1); a.push(4); a.push(1);
+  let s = a[0..4];
+  let mut j = s.len() - 1;
+  let mut acc = 0;
+  while j >= 0 {
+    acc += s[j];
+    j -= 1;
+  }
+  acc
+}
+`;
+    assert.ok(loopTrapCalls(compileOk(src)) > 0, "no condition snapshot, no deletion");
+    const r = await run(src);
+    assert.equal(r.ret, 9, "checked walk still sums 3+1+4+1");
+    assert.equal(r.live, 0);
+  });
+
+  it("the bulk byte rewrite still refuses a slice window (the scalar loop stays)", async () => {
+    // The bulk fill/copy recognition consumes the bounds proofs but its
+    // flat-body law and receiver chase are keyed on collections, not views:
+    // a byte-view fill keeps its scalar loop (checks now deleted by the
+    // interval law above, the store helper untouched) and no bulk helper
+    // call is emitted. Fill/copy over a slice window stays a named
+    // follow-up, not a silent fire.
+    const src = `fn main() -> i32 {
+  let b = Bytes.new();
+  b.push(0); b.push(0); b.push(0); b.push(0);
+  let w = b[0..4];
+  let mut i = 0;
+  while i < w.len() {
+    w[i] = 7;
+    i += 1;
+  }
+  w[0] as i32 + w[3] as i32
+}
+`;
+    const ir = compileOk(src);
+    assert.equal(loopTrapCalls(ir), 0, "the interval law still deletes the store's check group");
+    const calls = allCalls(ir);
+    assert.ok(calls.some((n) => n.startsWith("rho_bytes_set_unchecked")), "the scalar store remains");
+    assert.ok(!calls.some((n) => n.startsWith("__rho_bytes_fill") || n.startsWith("__rho_bytes_copy")), "no bulk rewrite over a view");
+    const r = await run(src);
+    assert.equal(r.ret, 14);
+    assert.equal(r.live, 0);
   });
 
   it("a site outside any proven loop keeps its check", async () => {

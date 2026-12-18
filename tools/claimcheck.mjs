@@ -1795,6 +1795,15 @@ fn main() -> i32 {
   // leak-free (the window borrows the owner's storage; the view words are
   // copies).
   ["bounds/slice-forin-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  for x in v { s += x; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 30],
+  // The slice law's interval half: the CONDITION-spelled bound (`while i <
+  // v.len()`) is the same proof — the len word is a condition snapshot whose
+  // re-derivation the body walk protects (a view's words can only change by
+  // a rebind, refused) — so the condition-spelled walk computes the same
+  // values with its inline check group deleted, and the window stays
+  // leak-free. The counting-law twin above pins the pre-loaded spelling;
+  // this probe pins the spelling the first slice landing documented as a
+  // refusal.
+  ["bounds/slice-condlen-elided", 'fn windowSum(v: Slice[i32]) -> i32 {\n  let mut s = 0;\n  let mut i = 0;\n  while i < v.len() { s += v[i] * 2; i += 1; }\n  s\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  windowSum(a[1..5])\n}\n', "", 60],
   // The slice law's pre-step gate: the step may have run before the second
   // s[i], whose observed value reaches the window's own length — the kept
   // check must fire there with the record naming both (the pre-step first

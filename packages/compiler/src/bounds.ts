@@ -53,10 +53,15 @@
  * Those refusals are exactly where the second half of the pass picks up: the
  * interval analysis below the counting-loop proof handles affine indexes over
  * inductions (`xs.get(idx - k2)` over two nested inductions,
- * `buf.get(base + 1)` over an offset local), plain-local bounds, and receiver
- * lengths known from a build loop instead of a snapshot. It runs only on
- * loops the counting-loop proof rejected, so every shape above keeps the
- * historical law — and the tests pinning it — untouched.
+ * `buf.get(base + 1)` over an offset local), plain-local bounds, receiver
+ * lengths known from a build loop instead of a snapshot, and — on the same
+ * terms as the heap shapes — condition-spelled bounds over slice receivers
+ * (`while i < s.len()`: the view's len word is a condition snapshot whose
+ * re-derivation the body walk protects; a slice access elides by DELETING
+ * its inline check group, the same fixpoint the counting law's slice
+ * deletion runs). It runs only on loops the counting-loop proof rejected,
+ * so every shape above keeps the historical law — and the tests pinning
+ * it — untouched.
  *
  * The counting-loop law also admits a second BOUND shape: the len word of a
  * `Slice[T]` view (`groupGet` of member 2). A slice is an anonymous value
@@ -372,6 +377,15 @@ function trace(
 /** Does `local`'s value flow (through plain copies) from `target`? */
 function tracesTo(local: number, target: number, ctx: TraceCtx): boolean {
   return trace(local, ctx, target, undefined).node === target;
+}
+
+/** Does `local`'s value flow (through plain copies) to any of `targets`? */
+function tracesToAnyRoot(local: number | undefined, targets: Set<number>, ctx: TraceCtx): boolean {
+  if (local === undefined) return false;
+  for (const t of targets) {
+    if (tracesTo(local, t, ctx)) return true;
+  }
+  return false;
 }
 
 /** Does `local`'s chain end at an i32 constant with value `value`? */
@@ -1032,64 +1046,18 @@ function analyzeLoop(
     // rename loop exactly: the index must be the bare counter, and the site
     // must precede every counter step (the pre-step clause above — a
     // post-step site observes counter values up to `end`, where the check
-    // MUST still fire). Deletion runs after both scans finished. One further
-    // gate is slice-specific: a run deletes only when NOTHING outside it
-    // reads anything it writes — constprop's block-local GVN legitimately
-    // shares a check group's compare results with a later group's (three
-    // sites on one view lower three checks whose identical
-    // negative-index compares fold into one), and deleting the producer
-    // would orphan the shared reader. Such sites keep their checks this
-    // round; deleting the LATER groups first releases the shared results,
-    // so the worklist iterates to a fixpoint and the earliest group goes in
-    // a second pass. Positions of same-list sites adjust on each splice, so
-    // every re-match reads the live list. This pass returns `true` — the
-    // rename phase ran — and the loop's own induction stays unrecognized
-    // (resolveLocal cannot interpret a groupGet bound), so the interval
-    // analysis is skipped for slice-bound loops exactly as it was before
-    // this law existed.
-    const gated: typeof sliceSites = [];
+    // MUST still fire). Deletion runs after both scans finished. This pass
+    // returns `true` — the rename phase ran — and the loop's own induction
+    // stays this loop's law (the interval analysis is skipped for
+    // slice-bound loops exactly as it was before the interval slice law
+    // existed: the two laws must not both fire on one loop).
+    const gated: { list: IrInstr[]; start: number; end: number; map: Frame["map"]; top: Frame }[] = [];
     for (const site of sliceSites) {
       if (!tracesTo(site.idx, counter, { counts, top: site.top })) continue;
       if (stepPaths.some((sp) => lexLess(sp, site.path))) continue;
       gated.push(site);
     }
-    const runDstOf = (ins: IrInstr): number | undefined =>
-      ins.k === "groupGet" ? ins.dst : writerOf(ins);
-    const pending = gated.slice();
-    let progressed = true;
-    while (progressed && pending.length > 0) {
-      progressed = false;
-      for (let k = pending.length - 1; k >= 0; k--) {
-        const site = pending[k]!;
-        const m = matchSliceCheckGroup(site.list, site.start, site.map);
-        if (m === undefined) continue;
-        // The GVN-shared negative compare: prove it names the counter's own
-        // test — its producer chases to `lt(counter-value, 0)`, false at
-        // every pre-step site exactly like the group's own compare would be.
-        if (m.sharedNeg !== undefined) {
-          const negProd = site.map.get(m.sharedNeg.src)?.instr;
-          if (negProd?.k !== "binop" || negProd.op !== "lt" || negProd.wasm !== "i32") continue;
-          if (constProducerOf(negProd.rhs, site.map) !== 0) continue;
-          if (!tracesTo(negProd.lhs, counter, { counts, top: site.top })) continue;
-        }
-        const end = m.end;
-        const dsts = new Set<number>();
-        for (let p = site.start; p <= end; p++) {
-          const d = runDstOf(site.list[p]!);
-          if (d !== undefined) dsts.add(d);
-        }
-        if (readOutside(loop.body, site.list, site.start, end, dsts)) continue;
-        const count = end - site.start + 1;
-        site.list.splice(site.start, count);
-        for (const other of pending) {
-          if (other.list === site.list && other.start > site.start) {
-            other.start -= count;
-          }
-        }
-        pending.splice(k, 1);
-        progressed = true;
-      }
-    }
+    deleteSliceRuns(loop, gated, (lhs, top) => tracesTo(lhs, counter, { counts, top }));
     return true;
   }
 
@@ -1106,6 +1074,67 @@ function analyzeLoop(
     instr.elided = true;
   }
   return true;
+}
+
+/**
+ * Delete the gated slice check-group runs, iterating to the external-reader
+ * fixpoint. Shared by the counting law's sliceMode deletion and the
+ * interval law's slice deletion — the per-site gates differ (bare counter +
+ * pre-step vs index interval), but everything after the gating is one law:
+ * a run deletes only when NOTHING outside it reads anything it writes —
+ * constprop's block-local GVN legitimately shares a check group's compare
+ * results with a later group's (three sites on one view lower three checks
+ * whose identical negative-index compares fold into one), and deleting the
+ * producer would orphan the shared reader. Such sites keep their checks
+ * this round; deleting the LATER groups first releases the shared results,
+ * so the worklist iterates to a fixpoint and the earliest group goes in a
+ * second pass. Positions of same-list sites adjust on each splice, so every
+ * re-match reads the live list. `negLhsOk` is the calling law's proof that
+ * a GVN-shared negative compare names a value IT bounds (the counting law:
+ * the loop counter, false at every pre-step site; the interval law: the
+ * recognized induction under its own numeric-low clause) — without it, a
+ * run could delete its trap while a shared compare it never proved held
+ * the other half of its disjunction.
+ */
+function deleteSliceRuns(
+  loop: Extract<IrInstr, { k: "while" }>,
+  gated: { list: IrInstr[]; start: number; end: number; map: Frame["map"]; top: Frame }[],
+  negLhsOk: (lhs: number, top: Frame, map: Frame["map"]) => boolean,
+): void {
+  const runDstOf = (ins: IrInstr): number | undefined =>
+    ins.k === "groupGet" ? ins.dst : writerOf(ins);
+  const pending = gated.slice();
+  let progressed = true;
+  while (progressed && pending.length > 0) {
+    progressed = false;
+    for (let k = pending.length - 1; k >= 0; k--) {
+      const site = pending[k]!;
+      const m = matchSliceCheckGroup(site.list, site.start, site.map);
+      if (m === undefined) continue;
+      if (m.sharedNeg !== undefined) {
+        const negProd = site.map.get(m.sharedNeg.src)?.instr;
+        if (negProd?.k !== "binop" || negProd.op !== "lt" || negProd.wasm !== "i32") continue;
+        if (constProducerOf(negProd.rhs, site.map) !== 0) continue;
+        if (!negLhsOk(negProd.lhs, site.top, site.map)) continue;
+      }
+      const end = m.end;
+      const dsts = new Set<number>();
+      for (let p = site.start; p <= end; p++) {
+        const d = runDstOf(site.list[p]!);
+        if (d !== undefined) dsts.add(d);
+      }
+      if (readOutside(loop.body, site.list, site.start, end, dsts)) continue;
+      const count = end - site.start + 1;
+      site.list.splice(site.start, count);
+      for (const other of pending) {
+        if (other.list === site.list && other.start > site.start) {
+          other.start -= count;
+        }
+      }
+      pending.splice(k, 1);
+      progressed = true;
+    }
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1365,10 +1394,16 @@ function constOf(iv: Interval): number | undefined {
  * lists — a deeper walk chains through it, and its `limit` is the first
  * element of every path rooted at this loop.
  *
- * `condLens` names every length call the condition block contains, with the
- * receiver slot each call's argument traces to: each is a condition
+ * `condLens` names every length read the condition block contains, with the
+ * receiver slot each read's source traces to: each is a condition
  * snapshot (see the section comment) that `analyzeLoopInterval` seeds into
- * the knowledge map before the rename gate runs.
+ * the knowledge map before the rename gate runs. A heap read is a
+ * `rho_array_len`/`rho_bytes_len` call; a slice read is the view's len word
+ * (`groupGet` of member 2) — the same word the counting law admits as a
+ * bound, named `slice` here so the body walk can apply the view's own
+ * invariance law (a slice's words are function-local copies: rebinds are
+ * the only mutators, and every other instruction — calls included — is
+ * length-neutral for a view).
  *
  * `zipMin` is set only for the zip conjunction (`k < a.len() && k < b.len()`):
  * it names the two length-snapshot slots the min bound ranges over. A zip
@@ -1388,7 +1423,7 @@ interface InductionInfo {
   startForm: Form;
   bodyNode: Frame;
   stepPath: number[];
-  condLens: { recv: number; lenDst: number }[];
+  condLens: { recv: number; lenDst: number; slice: boolean }[];
   zipMin?: number[];
 }
 
@@ -1586,15 +1621,28 @@ function inductionIntervalAt(li: InductionInfo, ctx: ResolveCtx): Interval | und
  * interval law and the zip law: plain loads, constants, i32 arithmetic and
  * the two length reads may appear — anything else (an allocation, a user
  * call, a float op, the short-circuit `if` a `&&` condition lowers to)
- * could carry a side effect or a value the law never scans.
+ * could carry a side effect or a value the law never scans. The slice len
+ * word read (`groupGet` of member 2) is whitelisted alongside the heap
+ * length calls: it is the view's own word, a plain struct read with no side
+ * effect, and the bound it feeds resolves as an exact atom below.
  */
 function isLenConditionCall(ins: IrInstr): ins is Extract<IrInstr, { k: "call" }> {
   return ins.k === "call" && (ins.func === "rho_array_len" || ins.func === "rho_bytes_len");
 }
 
+function isSliceLenRead(ins: IrInstr): ins is Extract<IrInstr, { k: "groupGet" }> {
+  return ins.k === "groupGet" && ins.member === 2 && ins.wasm === "i32";
+}
+
 function scalarConditionRegion(instrs: IrInstr[]): boolean {
   for (const ins of instrs) {
-    if (ins.k !== "loadLocal" && ins.k !== "const" && ins.k !== "binop" && !isLenConditionCall(ins)) {
+    if (
+      ins.k !== "loadLocal" &&
+      ins.k !== "const" &&
+      ins.k !== "binop" &&
+      !isLenConditionCall(ins) &&
+      !isSliceLenRead(ins)
+    ) {
       return false;
     }
     if (ins.k === "binop" && ins.wasm !== "i32") return false;
@@ -1728,19 +1776,31 @@ function recognizeInduction(
   if (op !== "lt" && op !== "gt" && op !== "le" && op !== "ge") return undefined;
 
   // Every length read the condition holds is a condition snapshot: collect
-  // the receiver root each call's argument traces to, so the knowledge map
-  // can name the receiver's length by the call's result slot (the seeding
-  // happens in analyzeLoopInterval, after recognition succeeded — a bounced
-  // loop must never leave knowledge behind). The trace runs through the
-  // condition's own visibility node: the call's receiver argument is a
-  // condition temp (the emitter loads the collection into one first), whose
-  // producer only the condition's map can name.
+  // the receiver root each call's argument (or the slice read's source)
+  // traces to, so the knowledge map can name the receiver's length by the
+  // read's result slot (the seeding happens in analyzeLoopInterval, after
+  // recognition succeeded — a bounced loop must never leave knowledge
+  // behind). The trace runs through the condition's own visibility node:
+  // the call's receiver argument is a condition temp (the emitter loads the
+  // collection into one first), whose producer only the condition's map can
+  // name; the slice read's source chases the same way down to the view
+  // binding. Two reads into one slot would make the atom ambiguous (which
+  // value does the comparison see?) — the heap reads' dsts are distinct by
+  // conditionRegionsDistinct above, the group reads' are checked here (the
+  // group shapes are invisible to writerOf, so that scan cannot see them).
   const condNode: Frame = { map: buildMap(cond), limit: Infinity, parent: bodyNode };
-  const condLens: { recv: number; lenDst: number }[] = [];
+  const condLens: { recv: number; lenDst: number; slice: boolean }[] = [];
+  const seenGroupDsts = new Set<number>();
   for (const ins of cond) {
-    if (!isLenConditionCall(ins) || ins.dst === undefined) continue;
-    const recv = trace(ins.args[0]!, { counts, top: condNode }, undefined, undefined).node;
-    condLens.push({ recv, lenDst: ins.dst });
+    if (isLenConditionCall(ins) && ins.dst !== undefined) {
+      const recv = trace(ins.args[0]!, { counts, top: condNode }, undefined, undefined).node;
+      condLens.push({ recv, lenDst: ins.dst, slice: false });
+    } else if (isSliceLenRead(ins) && ins.dst !== undefined) {
+      if (seenGroupDsts.has(ins.dst)) return undefined;
+      seenGroupDsts.add(ins.dst);
+      const recv = trace(ins.src, { counts, top: condNode }, undefined, undefined).node;
+      condLens.push({ recv, lenDst: ins.dst, slice: true });
+    }
   }
 
   /**
@@ -1868,17 +1928,27 @@ function recognizeInduction(
   //    plain load — the law describes x's value, not a function of it — and
   //    the step's sign must match the candidate's direction, so each
   //    spelling can only be claimed by the direction its step actually has.
+  //    The bound side must be produced in the condition block: by a
+  //    writerOf-tracked instruction (a load, a computed bound) or by the
+  //    slice len word read, whose result the group shapes keep out of every
+  //    writerOf map.
+  const sliceLenReadOf = (region: IrInstr[], slot: number): boolean => {
+    for (const ins of region) {
+      if (isSliceLenRead(ins) && ins.dst === slot) return true;
+    }
+    return false;
+  };
   const ascInd = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const ascBound = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descInd = op === "lt" || op === "le" ? cmpLast.rhs : cmpLast.lhs;
   const descBound = op === "lt" || op === "le" ? cmpLast.lhs : cmpLast.rhs;
   const candidates: { ind: number; bound: number; descending: boolean }[] = [];
   const ascIndProd = producerIn(cond, ascInd);
-  if (ascIndProd?.k === "loadLocal" && producerIn(cond, ascBound) !== undefined) {
+  if (ascIndProd?.k === "loadLocal" && (producerIn(cond, ascBound) !== undefined || sliceLenReadOf(cond, ascBound))) {
     candidates.push({ ind: ascIndProd.src, bound: ascBound, descending: false });
   }
   const descIndProd = producerIn(cond, descInd);
-  if (descIndProd?.k === "loadLocal" && producerIn(cond, descBound) !== undefined) {
+  if (descIndProd?.k === "loadLocal" && (producerIn(cond, descBound) !== undefined || sliceLenReadOf(cond, descBound))) {
     candidates.push({ ind: descIndProd.src, bound: descBound, descending: true });
   }
   for (const cand of candidates) {
@@ -1989,7 +2059,7 @@ function recognizeZip(
   // flat map does not cover), then through the condition node exactly like
   // the condLens collection in recognizeInduction.
   const condNode: Frame = { map: buildMap(cond), limit: Infinity, parent: bodyNode };
-  const condLens: { recv: number; lenDst: number }[] = [];
+  const condLens: { recv: number; lenDst: number; slice: boolean }[] = [];
   const sides = [
     { side: left, region: prefix },
     { side: right, region: branch.then },
@@ -1997,7 +2067,7 @@ function recognizeZip(
   for (const { side, region } of sides) {
     const regionNode: Frame = { map: buildMap(region), limit: Infinity, parent: condNode };
     const recv = trace(side.recvTemp, { counts, top: regionNode }, undefined, undefined).node;
-    condLens.push({ recv, lenDst: side.lenDst });
+    condLens.push({ recv, lenDst: side.lenDst, slice: false });
   }
 
   // -- exactly one step write, +1, never inside a nested `while` (the shared --
@@ -2508,10 +2578,13 @@ function tryEstablishBuild(
 
 /**
  * The interval analysis itself: rename the loop body's element-access sites
- * whose index intervals resolve inside the receiver's known length. Runs
- * only on loops the counting-loop proof bounced. Everything here follows the
- * derivation in the section comment; every gate that cannot be made exact
- * keeps the check.
+ * whose index intervals resolve inside the receiver's known length, and
+ * delete the check groups of slice sites the same proof bounds (a slice
+ * access lowers to an inline check group plus an already-unchecked helper,
+ * so its elision is a deletion, not a rename). Runs only on loops the
+ * counting-loop proof bounced. Everything here follows the derivation in
+ * the section comment; every gate that cannot be made exact keeps the
+ * check.
  */
 function analyzeLoopInterval(
   loop: Extract<IrInstr, { k: "while" }>,
@@ -2531,9 +2604,14 @@ function analyzeLoopInterval(
   //    needs; both laws describe the same exact length, and the vacuity the
   //    build law's start slack covered is covered here by the condition
   //    re-check itself (a zero-length receiver fails the check and the body
-  //    never runs).
+  //    never runs). A slice seeding names the view's len word; its body
+  //    invariance rides the view's own law (below), not the heap length
+  //    rules — the walk tracks which seeds are slice roots so the two
+  //    laws' strictness stays where each one's soundness needs it.
+  const sliceRoots = new Set<number>();
   for (const cl of rec.condLens) {
     knowledge.lens.set(cl.recv, { form: fAtom(cl.lenDst), buildStart: undefined });
+    if (cl.slice) sliceRoots.add(cl.recv);
   }
   if (knowledge.lens.size === 0) return; // no receiver length law anywhere: nothing to prove
 
@@ -2552,7 +2630,28 @@ function analyzeLoopInterval(
     traceTop: Frame;
   }
   const tracked = new Set(knowledge.lens.keys());
+  /**
+   * A loop whose every tracked receiver is a slice runs the view's own body
+   * law instead of the heap one. A slice is an anonymous value struct — its
+   * three words are function-local copies no call can change (the checker
+   * refuses every carrier — fields, returns, captures — that could give the
+   * words an alias) — so the only instructions that can touch the tracked
+   * len word are rebinds of the view binding, and everything else (foreign
+   * calls, indirect calls, allocations, other views' accesses) is
+   * length-neutral for it. That is the counting law's sliceMode stance, and
+   * the interval walk keeps it: a loop with ANY heap law in play (a snapshot
+   * or build law the knowledge state carried in, or a heap condition
+   * snapshot alongside the slice bound) stays under the heap rules, because
+   * a foreign call could reach THAT receiver through an alias.
+   */
+  const sliceOnly = sliceRoots.size > 0 && sliceRoots.size === tracked.size;
   const sites: { instr: Extract<IrInstr, { k: "call" }>; chain: Frame; traceTop: Frame; pos: number }[] = [];
+  /**
+   * Slice check groups collected during the body walk: the len word read
+   * through the trap branch, on a tracked slice root, matching the
+   * lowering's check shape. The gate below decides by index interval.
+   */
+  const sliceSites: { list: IrInstr[]; start: number; end: number; idx: number; root: number; chain: Frame; traceTop: Frame; pos: number; map: Frame["map"] }[] = [];
   let unsafe = false;
   const bodyMap = buildMap(loop.body);
   const stack: IFrame[] = [
@@ -2568,28 +2667,43 @@ function analyzeLoopInterval(
     fr.i++;
     const instr = fr.instrs[pos]!;
     if (instr.k === "call") {
-      if (!SAFE_CALLS.has(baseName(instr.func)) || instr.args.length < 1) {
-        unsafe = true;
-        break drive;
-      }
-      const root = findRoot(instr.args[0]!, tracked, { counts, top: fr.traceTop });
-      if (root === undefined) {
-        unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
-        break drive;
-      }
-      if (ELIDABLE.has(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
-        if (instr.args.length >= 2) {
-          sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+      const bare = baseName(instr.func);
+      // A slice access's read/write helper (or the explicit *Unchecked
+      // hatch): element-wise, length-neutral on ANY receiver, so it never
+      // threatens a heap law either. Admitted by exact base name — never
+      // into a user function sharing the helper's name (that call is an
+      // unknown foreign call and refuses the loop, the rename gate's own
+      // guard).
+      if (bare !== instr.func && ELIDABLE.has(bare)) {
+        if (userFns.has(instr.func)) {
+          unsafe = true;
+          break drive;
+        }
+      } else if (!sliceOnly) {
+        if (!SAFE_CALLS.has(bare) || instr.args.length < 1) {
+          unsafe = true;
+          break drive;
+        }
+        const root = findRoot(instr.args[0]!, tracked, { counts, top: fr.traceTop });
+        if (root === undefined) {
+          unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
+          break drive;
+        }
+        if (ELIDABLE.has(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
+          if (instr.args.length >= 2) {
+            sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+          }
         }
       }
     } else if (
-      instr.k === "callIndirect" ||
-      instr.k === "allocClosure" ||
-      instr.k === "allocDyn" ||
-      instr.k === "allocStruct" ||
-      instr.k === "allocEnum" ||
-      instr.k === "concatN" ||
-      instr.k === "storeField"
+      !sliceOnly &&
+      (instr.k === "callIndirect" ||
+        instr.k === "allocClosure" ||
+        instr.k === "allocDyn" ||
+        instr.k === "allocStruct" ||
+        instr.k === "allocEnum" ||
+        instr.k === "concatN" ||
+        instr.k === "storeField")
     ) {
       unsafe = true;
       break drive;
@@ -2599,6 +2713,31 @@ function analyzeLoopInterval(
     ) {
       unsafe = true; // rebinding a tracked receiver inside the loop
       break drive;
+    } else if (
+      sliceRoots.size > 0 &&
+      (instr.k === "groupInit" || instr.k === "groupSet") &&
+      tracesToAnyRoot(instr.dst, sliceRoots, { counts, top: fr.traceTop })
+    ) {
+      // A write into a view's words: the rebind spelling (`s = t[a..b]`
+      // lowers to `groupInit` into the binding slot) or an in-place member
+      // write. Either changes the len word every later check reads and the
+      // condition re-derives its bound from — the one mutator the value
+      // semantics leave a view, refused here exactly as the counting law's
+      // sliceMode scan refuses it.
+      unsafe = true;
+      break drive;
+    } else if (sliceRoots.size > 0 && isSliceLenRead(instr)) {
+      // A slice check group's head: the len word read. When the receiver
+      // traces to a tracked slice root and the following run matches the
+      // lowering's check shape, this is a deletion candidate — the gate
+      // below decides by the index's interval at the site.
+      const recvNode = trace(instr.src, { counts, top: fr.traceTop }, undefined, undefined).node;
+      if (sliceRoots.has(recvNode)) {
+        const m = matchSliceCheckGroup(fr.instrs, pos, fr.map);
+        if (m !== undefined) {
+          sliceSites.push({ list: fr.instrs, start: pos, end: m.end, idx: m.idx, root: recvNode, chain: fr.chain, traceTop: fr.traceTop, pos, map: fr.map });
+        }
+      }
     }
     if (instr.k === "if") {
       const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
@@ -2674,5 +2813,43 @@ function analyzeLoopInterval(
     if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
     site.instr.func = unchecked;
     site.instr.elided = true;
+  }
+
+  // -- slice gate, per collected check group, then the shared deletion -------
+  //    fixpoint. A slice access lowers to the inline check group plus an
+  //    already-unchecked helper, so elision DELETES the group rather than
+  //    renaming a call. The gate is the call sites' own: the index interval
+  //    at the site (the pre-step law is inside it — a site the step may
+  //    have run before observes the induction shifted by one step, whose
+  //    high endpoint reaches the len word itself and folds the slack to 0)
+  //    must stay inside [0, len): a numeric non-negative low, and the len
+  //    word form minus the index high folding to a numeric constant >= 1.
+  //    The len form is the condition's own groupGet atom — the exact word
+  //    the group's trap reads, because the site's receiver traces to the
+  //    same view binding and the body walk refused every rebind of it.
+  const sliceGated: { list: IrInstr[]; start: number; end: number; map: Frame["map"]; top: Frame }[] = [];
+  for (const site of sliceSites) {
+    const len = knowledge.lens.get(site.root);
+    if (len === undefined) continue;
+    const idx = resolveLocal(site.idx, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
+    if (idx === undefined) continue;
+    if (!fIsConst(idx.lo) || idx.lo.const < 0 || Math.abs(idx.lo.const) >= FORM_CONST_LIMIT) continue;
+    const diff = fSub(len.form, idx.hi);
+    if (!fIsConst(diff) || diff.const < 1 || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
+    sliceGated.push({ list: site.list, start: site.start, end: site.end, map: site.map, top: site.traceTop });
+  }
+  if (sliceGated.length > 0) {
+    deleteSliceRuns(loop, sliceGated, (lhs, top) => {
+      // The GVN-shared negative compare names the induction's own test:
+      // its producer chases to `lt(induction-value, 0)`, false at every
+      // body point of a unit-or-more-step ASCENDING induction whose start
+      // is a numeric constant >= 0 — exactly the values the deleted
+      // check's own interval gate certifies for the counter. Any other
+      // shape (a descending walk's post-step low, a symbolic start) keeps
+      // the check this round.
+      if (!tracesTo(lhs, rec.local, { counts, top })) return false;
+      if (rec.step < 1) return false;
+      return fIsConst(rec.entryLo) && rec.entryLo.const >= 0;
+    });
   }
 }
