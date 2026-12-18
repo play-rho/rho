@@ -401,6 +401,11 @@ describe("corpus: the forgotten import", () => {
       hit.message,
       "unknown name 'text' — std/text exists but is not imported; add 'import \"std/text\";'",
     );
+    // The span underlines the segment the message names (`text`), not the
+    // whole `text::split` — the callee is not what the diagnostic blames.
+    const source = 'fn main() -> i32 {\n  let parts = text::split("a,b", ",");\n  parts.len()\n}';
+    const headAt = source.indexOf("text::");
+    assert.deepEqual([hit.start, hit.end], [headAt, headAt + "text".length]);
   });
 
   it("the same hint answers a type position and a pattern's enum path", () => {
@@ -414,13 +419,14 @@ describe("corpus: the forgotten import", () => {
   });
 
   it("a genuinely unknown segment keeps the plain wording — a typo earns no false hint", () => {
-    const result = check(
-      'fn main() -> i32 {\n  let parts = txet::split("a,b", ",");\n  parts.len()\n}',
-      { dependencyUnits: units },
-    );
+    const source = 'fn main() -> i32 {\n  let parts = txet::split("a,b", ",");\n  parts.len()\n}';
+    const result = check(source, { dependencyUnits: units });
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["unknown enum 'txet'"]);
     assert.ok(!hit.message.includes("not imported"), hit.message);
+    // The typo'd message names the head too, so its span underlines the head.
+    const headAt = source.indexOf("txet::");
+    assert.deepEqual([hit.start, hit.end], [headAt, headAt + "txet".length]);
   });
 
   it("a unit two dependencies both offer hints at neither — no one-answer import", () => {
@@ -433,5 +439,57 @@ describe("corpus: the forgotten import", () => {
     assert.equal(result.ok, false);
     const hit = findDiag(result.diagnostics, ["unknown enum 'util'"]);
     assert.ok(!hit.message.includes("not imported"), hit.message);
+  });
+});
+
+describe("corpus: one diagnostic per root cause", () => {
+  it("a stray '(' before the return arrow reports once and keeps the return type", () => {
+    // `fn main( -> i32` used to cascade: the missing parameter name, a second
+    // "expected ')'" at the body brace, and a unit/i32 body mismatch — three
+    // diagnostics for one stray parenthesis. The one report names both ways
+    // out, and `-> i32` still parses so the body check sees the annotation.
+    const source = "fn main( -> i32 {\n  0\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const syntax = result.diagnostics.filter((d) => d.code === "E0100");
+    assert.equal(syntax.length, 1, `one E0100 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(
+      syntax[0]!.message,
+      "expected parameter name, found '->' — if the function takes no parameters, drop the '(' before '->' and write 'fn f() -> i32'; otherwise write the parameter's name",
+    );
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0200"),
+      `no type-check cascade: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a const without its annotation reports once, not twice at the '='", () => {
+    const source = "const X = 1;\nfn main() -> i32 { 0 }\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const syntax = result.diagnostics.filter((d) => d.code === "E0100");
+    assert.equal(syntax.length, 1, `one E0100 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.match(syntax[0]!.message, /':' and a type after the constant's name/);
+  });
+
+  it("a slice return names its law once, not twice at the same span", () => {
+    const source = "fn f(xs: Array[i32]) -> Slice[i32] {\n  xs[0..1]\n}\nfn main() -> i32 {\n  0\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const hits = result.diagnostics.filter((d) => d.code === "E0216");
+    assert.equal(hits.length, 1, `one E0216 only: ${JSON.stringify(result.diagnostics)}`);
+  });
+
+  it("a bare payload variant keeps the call-it voice instead of claiming the enum unknown", () => {
+    expectExact(
+      "fn main() -> i32 {\n  let mk = Option::Some;\n  0\n}",
+      "variant 'Option::Some' has a payload; call it like a function",
+      "E0205",
+    );
+    expectExact(
+      "fn main() -> i32 {\n  let mk = Option::Nope;\n  0\n}",
+      "enum 'Option' has no variant 'Nope'",
+      "E0200",
+    );
   });
 });

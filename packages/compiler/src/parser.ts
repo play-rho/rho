@@ -318,6 +318,12 @@ class Parser {
       return this.advance();
     }
     const got = this.peek();
+    // An Invalid token is a character that starts no token: the lexer's E0009
+    // already reported it at this exact span, so the expectation adds only a
+    // repeat at the same spot.
+    if (got.kind === "Invalid") {
+      return undefined;
+    }
     const gotDesc = got.kind === "Eof" ? "end of file" : `'${visibleText(got.text)}'`;
     this.error(`expected ${expectedLabel}, found ${gotDesc}`, got.span);
     return undefined;
@@ -495,6 +501,12 @@ class Parser {
     }
 
     const got = this.peek();
+    // An Invalid token (a character that starts no token) was already named
+    // by the lexer's E0009 at this span; skip it without a second report.
+    if (got.kind === "Invalid") {
+      this.advance();
+      return undefined;
+    }
     this.error(
       `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
@@ -517,8 +529,15 @@ class Parser {
     const nameTok = this.expect("Ident", "constant name after 'const'");
     const name = nameTok?.text ?? "<error>";
     const nameSpan = nameTok?.span ?? this.prev().span;
-    this.expect("Colon", "':' and a type after the constant's name — a constant must declare its type: 'const NAME: T = value;'");
-    const type = this.parseTypeExpr();
+    const hasColon = this.expect(
+      "Colon",
+      "':' and a type after the constant's name — a constant must declare its type: 'const NAME: T = value;'",
+    );
+    // A missing ':' already reported above; the type parse at the same token
+    // would only add "expected type, found '='" to the same span.
+    const type: TypeExpr = hasColon
+      ? this.parseTypeExpr()
+      : { kind: "ErrorType", span: nameSpan };
     this.expect("Eq", "'=' and a literal initializer");
     const init = this.parseExpr(true);
     const semi = this.expect("Semi", "';' after the constant's initializer");
@@ -659,8 +678,21 @@ class Parser {
   private parseParamList(): Param[] {
     const params: Param[] = [];
     this.expect("LParen", "'('");
+    // `fn f( -> T { ... }` — the `(` is stray (or a parameter name was never
+    // written): the shape's one diagnostic fires here, the return type still
+    // parses below, and the ')' demand is dropped — asking for it at the
+    // arrow would only repeat the complaint at the next token.
+    let emptyArrowList = false;
     while (!this.at("RParen") && !this.atEof() && !this.at("LBrace")) {
       const before = this.pos;
+      if (this.at("Arrow") && params.length === 0) {
+        this.error(
+          "expected parameter name, found '->' — if the function takes no parameters, drop the '(' before '->' and write 'fn f() -> i32'; otherwise write the parameter's name",
+          this.peek().span,
+        );
+        emptyArrowList = true;
+        break;
+      }
       // `mut self` — the receiver-binding modifier. `mut` is the grammar's
       // existing keyword (`let mut`, §3), spelled before the binding it
       // relaxes; only the bare `self` binding takes it. A `mut` before a
@@ -714,7 +746,9 @@ class Parser {
       }
       if (this.pos === before) break;
     }
-    this.expect("RParen", "')'");
+    if (!emptyArrowList) {
+      this.expect("RParen", "')'");
+    }
     return params;
   }
 
@@ -1139,7 +1173,11 @@ class Parser {
       }
 
       const bad = this.peek();
-      this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
+      // An Invalid token was already named by the lexer's E0009 at this span;
+      // the type expectation would only repeat it.
+      if (bad.kind !== "Invalid") {
+        this.error(`expected type, found ${this.tokenDesc(bad)}`, bad.span);
+      }
       return { kind: "ErrorType", span: bad.span };
     } finally {
       this.leaveNesting();
@@ -2485,10 +2523,12 @@ class Parser {
         return { kind: "ErrorExpr", span: tok.span };
 
       default: {
-        this.error(
-          `expected expression, found ${this.tokenDesc(tok)}`,
-          tok.span,
-        );
+        // An Invalid token is a character that starts no token at all: the
+        // lexer's E0009 already named it at this exact span, so a parser
+        // complaint about the same character would only repeat the report.
+        if (tok.kind !== "Invalid") {
+          this.error(`expected expression, found ${this.tokenDesc(tok)}`, tok.span);
+        }
         if (
           !this.atEof() &&
           tok.kind !== "RBrace" &&

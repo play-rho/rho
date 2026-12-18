@@ -116,11 +116,17 @@ describe("lexer", () => {
     );
   });
 
-  it("rejects an identifier-shaped run after a prefix-less zero clearly", () => {
+  it("rejects a bare binary prefix with the radix voice, not a suffix complaint", () => {
+    // `0b;` has no binary digits: the truth is the missing digits, so E0002's
+    // radix voice reports — the suffix one would name a suffix (`b`) the user
+    // never wrote.
     const src = "0b;";
     const { tokens, diagnostics } = tokenize(src);
     assert.equal(tokens[0]!.kind, "IntLit");
-    assert.ok(diagnostics.some((d) => d.message.includes("unknown numeric literal suffix 'b'")));
+    assert.ok(
+      diagnostics.some((d) => d.message.includes("expected binary digits after '0b'")),
+      JSON.stringify(diagnostics),
+    );
   });
 
   it("attaches every numeric suffix to a hex literal at the suffix boundary", () => {
@@ -457,11 +463,11 @@ describe("lexer", () => {
     );
   });
 
-  it("reports `0x` with no digits as a suffix error, like a bare `0b`", () => {
+  it("reports `0x` with no digits as the radix voice, like a bare `0b`", () => {
     for (const src of ["0x", "0X"]) {
       const { diagnostics } = tokenize(src);
       assert.ok(
-        diagnostics.some((d) => d.message.includes("unknown numeric literal suffix")),
+        diagnostics.some((d) => d.message.includes("expected hexadecimal digits after '0x'")),
         `${src}: ${JSON.stringify(diagnostics)}`,
       );
     }
