@@ -423,13 +423,25 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * `Option` may not wrap another `Option`: both read as `null` in JS and the
  * arms would collide. Weak fields and payloads stay outside too (a weak
  * reference is not an owned value; the host would free what it does not
- * own). This ONE table is the whole boundary value set — the checker's
+ * own). A RECURSIVE type is outside the set as well — the section spells
+ * every field's and payload's shape inline, so a type that reaches itself
+ * (`struct Node { next: Option[Node] }`, whether declared directly or
+ * recovered out of malformed source by the parser) has no finite payload to
+ * record: the walk carries the set of composite defs on the current path
+ * and a second arrival refuses the whole composite the same way any
+ * non-boundary type does (`undefined` — the checker's E0201/E0202 voice
+ * names it). This ONE table is the whole boundary value set — the checker's
  * export and extern signature rules, the emitter's rich-boundary detection
  * and the section writer all read it, so the two crossing surfaces can
  * never drift apart. A `char` needs no section format change — it rides the
  * existing scalar encoding (kind byte plus prim name).
  */
 export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
+  return boundaryAbiValueWalk(type, nested, new Set<object>());
+}
+
+/** The walk behind `boundaryAbiValue`: `active` holds the composite defs on the current path. */
+function boundaryAbiValueWalk(type: RhoType, nested: boolean, active: Set<object>): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
     if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
       return { kind: "scalar", name: type.name };
@@ -462,7 +474,7 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
       // Option[Option[T]] collapses: both None and Some(None) read as null.
       const inner = type.def.typeArgs?.[0];
       if (inner === undefined || inner.kind === "enum" && inner.def.genericBase === "Option") return undefined;
-      const innerValue = boundaryAbiValue(inner, true);
+      const innerValue = boundaryAbiValueWalk(inner, true, extendActive(active, type.def));
       return innerValue === undefined
         ? undefined
         : {
@@ -474,20 +486,24 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
           };
     }
     if (type.kind === "struct") {
+      if (active.has(type.def)) return undefined; // recursive — refuse below
+      active = extendActive(active, type.def);
       const fields: RhoAbiStructField[] = [];
       for (const field of type.def.fields) {
-        const value = boundaryAbiValue(field.type, true);
+        const value = boundaryAbiValueWalk(field.type, true, active);
         if (value === undefined) return undefined;
         fields.push({ name: field.name, offset: field.offset, value });
       }
       return { kind: "struct", name: type.def.name, size: type.def.size, tag: type.def.typeId, fields };
     }
     if (type.kind === "enum") {
+      if (active.has(type.def)) return undefined; // recursive — refuse below
+      active = extendActive(active, type.def);
       const variants: RhoAbiEnumVariant[] = [];
       for (const variant of type.def.variants) {
         const payloads: RhoAbiEnumVariant["payloads"] = [];
         for (const slot of variant.slots) {
-          const value = boundaryAbiValue(slot.type, true);
+          const value = boundaryAbiValueWalk(slot.type, true, active);
           if (value === undefined) return undefined;
           payloads.push({ offset: slot.offset, value });
         }
@@ -499,15 +515,15 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
   }
   if (type.kind === "enum") {
     if (type.def.genericBase === "Option") {
-      const value = boundaryAbiValue(type, true);
+      const value = boundaryAbiValueWalk(type, true, active);
       return value !== undefined && value.kind === "option" ? value : undefined;
     }
     if (type.def.genericBase === "Result") {
       const okType = type.def.typeArgs?.[0];
       const errType = type.def.typeArgs?.[1];
       if (okType === undefined || errType === undefined) return undefined;
-      const ok = boundaryAbiValue(okType, true);
-      const err = boundaryAbiValue(errType, true);
+      const ok = boundaryAbiValueWalk(okType, true, extendActive(active, type.def));
+      const err = boundaryAbiValueWalk(errType, true, extendActive(active, type.def));
       if (ok === undefined || err === undefined) return undefined;
       return {
         kind: "result",
@@ -519,14 +535,29 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
         err,
       };
     }
-    const value = boundaryAbiValue(type, true);
+    const value = boundaryAbiValueWalk(type, true, active);
     return value !== undefined && value.kind === "enum" ? value : undefined;
   }
   if (type.kind === "struct") {
-    const value = boundaryAbiValue(type, true);
+    const value = boundaryAbiValueWalk(type, true, active);
     return value !== undefined && value.kind === "struct" ? value : undefined;
   }
   return undefined;
+}
+
+/**
+ * The path set extended by one composite def. Copying (not mutating) keeps
+ * the caller's set clean, so a diamond (`struct S { a: T, b: T }`) walks its
+ * two `T` fields independently and stays legal: only a def met twice on ONE
+ * path — the cycle re-entry the `active.has(def)` guards refuse — is a
+ * recursive shape. Monomorphized generics give every instantiation its own
+ * def (`Option[Node]` differs from `Option[Option[Node]]`), so those never
+ * collide either.
+ */
+function extendActive(active: Set<object>, def: object): Set<object> {
+  const next = new Set<object>(active);
+  next.add(def);
+  return next;
 }
 
 /** Export kind bytes, as the wasm export section spells them. */
