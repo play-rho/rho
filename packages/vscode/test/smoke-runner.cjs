@@ -19,6 +19,11 @@
  *   actions, applied for real until the program compiles), the semantic
  *   token grid decoded against the server's own legend, the inferred-type
  *   inlay hints, and the style lints' warnings (W0204, W0205),
+ * - the imported std units sort and iter surface their real fns: member
+ *   completion on a typed array value answers the builtin Array methods,
+ *   `sort::` offers byCmp with its generic signature, `iter::` offers the
+ *   combinators, and hover on `sort::byCmp` carries the generic signature
+ *   and the module's sign-law doc comment,
  * - format-on-save rewrites a saved file on disk (the whole-document format
  *   path through the language server),
  * - the `rho` task type provides build tasks and running one maps the real
@@ -632,6 +637,108 @@ function run() {
       () => vscode.languages.getDiagnostics(stdFixUri).filter((d) => d.source === "rho").length === 0,
     );
     assert.match(stdFixDoc.getText(), /^import "std\/json";\n/, "the path is re-spelled exactly, no extension");
+
+    // ---------------------------------------------------------------------
+    // The std sort/iter units in the real editor: member completion on the
+    // typed array value answers the builtin Array surface, `sort::` offers
+    // the unit's real fns (byCmp among them, its generic signature spelled),
+    // `iter::` offers the combinators, and hover on `sort::byCmp` carries
+    // the generic signature plus the module's sign-law doc comment — the
+    // merged module answering through the extension's pass-through.
+    // ---------------------------------------------------------------------
+    const sortPath = process.env.RHO_SMOKE_STD_SORT;
+    assert.ok(sortPath, "RHO_SMOKE_STD_SORT is not set");
+    const sortUri = vscode.Uri.file(sortPath);
+    const sortDoc = await vscode.workspace.openTextDocument(sortUri);
+    await vscode.window.showTextDocument(sortDoc);
+
+    // Member completion on the Array value: the builtin methods, the same
+    // call the suggest widget runs after the dot.
+    const xsDotLine = sortDoc.lineAt(5);
+    const xsDotChar = xsDotLine.text.indexOf("xs.") + "xs.".length;
+    const xsList = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      sortUri,
+      new vscode.Position(5, xsDotChar),
+    );
+    const xsItems = Array.isArray(xsList) ? xsList : (xsList && xsList.items) || [];
+    const xsLabels = xsItems.map((item) => item.label);
+    for (const expected of ["push", "get", "len"]) {
+      assert.ok(
+        xsLabels.includes(expected),
+        `member completion on the array value should offer '${expected}' (got: ${xsLabels.join(", ") || "nothing"})`,
+      );
+    }
+
+    // The imported unit's surface: `sort::` offers byCmp with the generic
+    // signature spelled — the checker keys only the monomorphized instances,
+    // so the written type parameters are the honest answer.
+    const sortColonLine = sortDoc.lineAt(7);
+    const sortColonChar = sortColonLine.text.indexOf("sort::") + "sort::".length;
+    const sortList = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      sortUri,
+      new vscode.Position(7, sortColonChar),
+    );
+    const sortItems = Array.isArray(sortList) ? sortList : (sortList && sortList.items) || [];
+    const byCmp = sortItems.find((item) => item.label === "byCmp");
+    assert.ok(byCmp, `the sort:: surface offers byCmp (got: ${sortItems.map((i) => i.label).join(", ") || "nothing"})`);
+    assert.match(
+      typeof byCmp.detail === "string" ? byCmp.detail : "",
+      /pub fn sort::byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
+      `byCmp's detail carries the generic signature (got: ${JSON.stringify(byCmp.detail)})`,
+    );
+
+    // The sibling unit: `iter::` offers the combinators.
+    const iterColonLine = sortDoc.lineAt(8);
+    const iterColonChar = iterColonLine.text.indexOf("iter::") + "iter::".length;
+    const iterList = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      sortUri,
+      new vscode.Position(8, iterColonChar),
+    );
+    const iterItems = Array.isArray(iterList) ? iterList : (iterList && iterList.items) || [];
+    const iterLabels = iterItems.map((item) => item.label);
+    for (const expected of ["map", "fold", "sum"]) {
+      assert.ok(
+        iterLabels.includes(expected),
+        `the iter:: surface should offer '${expected}' (got: ${iterLabels.join(", ") || "nothing"})`,
+      );
+    }
+
+    // Hover on `byCmp`'s name: the generic signature with the module's doc
+    // comment riding along — the sign law named. The `sort` qualifier
+    // segment hovers as the module.
+    const hoverTarget = sortColonLine.text.indexOf("byCmp");
+    assert.ok(hoverTarget > 0, "the fixture spells byCmp on line 7");
+    const byCmpHovers = await vscode.commands.executeCommand(
+      "vscode.executeHoverProvider",
+      sortUri,
+      new vscode.Position(7, hoverTarget + 2),
+    );
+    assert.ok(
+      Array.isArray(byCmpHovers) && byCmpHovers.length > 0,
+      `hover answers on sort::byCmp (got: ${JSON.stringify(byCmpHovers)})`,
+    );
+    const byCmpHoverText = byCmpHovers[0].contents
+      .map((entry) => (typeof entry === "string" ? entry : entry.value))
+      .join("\n");
+    assert.match(
+      byCmpHoverText,
+      /\(function\) pub fn sort::byCmp\[T\]\(a: Array\[T\], cmp: \(T, T\) -> i32\) -> Array\[T\]/,
+      `the hover carries the generic signature: ${byCmpHoverText.slice(0, 200)}`,
+    );
+    assert.match(byCmpHoverText, /Cmp SIGN convention|sign law/, "the hover carries the sign-law doc");
+    const moduleHovers = await vscode.commands.executeCommand(
+      "vscode.executeHoverProvider",
+      sortUri,
+      new vscode.Position(7, sortColonLine.text.indexOf("sort") + 1),
+    );
+    assert.ok(Array.isArray(moduleHovers) && moduleHovers.length > 0, "hover answers on the module segment");
+    const moduleHoverText = moduleHovers[0].contents
+      .map((entry) => (typeof entry === "string" ? entry : entry.value))
+      .join("\n");
+    assert.match(moduleHoverText, /\(module\) sort/, "the module segment hovers as the module");
 
     // ---------------------------------------------------------------------
     // Tasks: the provider surfaces per-file builds for this manifest-less

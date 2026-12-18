@@ -6,7 +6,10 @@
  * `smoke-runner.cjs`: diagnostics and every editor-facing provider through
  * the real commands, format-on-save rewriting the file on disk, the `rho`
  * build task mapping the real CLI's stderr onto Problems through the
- * `$rho` matcher, and the status bar naming the toolchain version.
+ * `$rho` matcher, the imported std units' real completion surfaces
+ * (`sort::` with byCmp's generic signature, `iter::`) and the
+ * `sort::byCmp` hover carrying the sign-law doc, and the status bar naming
+ * the toolchain version.
  *
  * The run is opt-in so the regular `pnpm test` loop stays short:
  *
@@ -72,6 +75,28 @@ const IMPL_SOURCE = [
  * must apply into a compiling program.
  */
 const CAMEL_SOURCE = 'fn Double(n: i32) -> i32 {\n  let Total = n * 2;\n  Total\n}\n\nfn main() -> i32 {\n  Double(3)\n}\n';
+
+/**
+ * The std sort/iter leg: a compiling program importing both units and using
+ * their real surface — member completion on the typed array value answers the
+ * builtin Array methods, `sort::` answers the unit's fns with byCmp and its
+ * generic signature, `iter::` answers map/fold/sum, and hover on `sort::byCmp`
+ * carries the generic signature plus the module's sign-law doc comment.
+ */
+const SORT_SOURCE = [
+  'import "std/sort";',
+  'import "std/iter";',
+  "",
+  "fn main() -> i32 {",
+  "  let xs: Array[i32] = Array.new();",
+  "  xs.push(5);",
+  "  xs.push(3);",
+  "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
+  "  let total = iter::sum(xs);",
+  "  asc.get(0) + total",
+  "}",
+  "",
+].join("\n");
 
 /**
  * The semantic-surface leg: one compiling program carrying a declared struct
@@ -213,6 +238,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const implFile = join(workspace, "impl-gap.rho");
     const camelFile = join(workspace, "camelcase.rho");
     const semanticsFile = join(workspace, "semantics.rho");
+    const sortFile = join(workspace, "std-sort.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
@@ -224,11 +250,15 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(implFile, IMPL_SOURCE, "utf8");
     writeFileSync(camelFile, CAMEL_SOURCE, "utf8");
     writeFileSync(semanticsFile, SEMANTICS_SOURCE, "utf8");
+    writeFileSync(sortFile, SORT_SOURCE, "utf8");
     writeFileSync(
       fixableFile,
       [
-        "fn id[T](x: T) -> T {",
-        "  x",
+        // `id` is deliberately non-generic: the turbofish quick fix repairs
+        // the E0220 refusal (a non-generic callee takes no type-argument
+        // list), not the legal explicit arguments of a generic call.
+        "fn id(n: i32) -> i32 {",
+        "  n",
         "}",
         "",
         "fn main() -> i32 {",
@@ -321,6 +351,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_IMPL: implFile,
           RHO_SMOKE_CAMEL: camelFile,
           RHO_SMOKE_SEMANTICS: semanticsFile,
+          RHO_SMOKE_STD_SORT: sortFile,
           // The server's legend lives in the checkout's built lsp package;
           // the runner decodes the editor's token grid against it.
           RHO_SMOKE_LSP: join(HERE, "..", "lsp", "dist", "src", "handlers.js"),
