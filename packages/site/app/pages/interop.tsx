@@ -30,5 +30,5 @@ export function meta() {
 
 export default function Interop() {
   usePageEngine(() => mountInterop());
-  return <PageFrame page="interop" body={interopData} />;
+  return <PageFrame page="docs-interop" body={interopData} />;
 }

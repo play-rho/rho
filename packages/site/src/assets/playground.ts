@@ -294,6 +294,35 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
 
   const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
 
+  // ---- The editor's status strip (the rewrite plan's editor deltas) ----
+
+  // The quiet line above the result panel: where the caret is, the indent
+  // width, the compiler version and the last run's time. Out of the
+  // accessibility tree (the editor conveys the caret); re-rendered on
+  // caret moves, compiler load, runs and language switches.
+  const editorStatus = byId("editor-status");
+  let caretLine = 1;
+  let caretCol = 1;
+  let compilerVersion: string | undefined;
+  let lastRunTime: string | undefined;
+  function renderEditorStatus(): void {
+    const parts: string[] = [
+      tf("pg.info.caret", { line: caretLine, col: caretCol }),
+      t("pg.info.tab"),
+    ];
+    if (compilerVersion !== undefined) parts.push(tf("pg.info.version", { version: compilerVersion }));
+    if (lastRunTime !== undefined) parts.push(tf("pg.info.lastrun", { time: lastRunTime }));
+    setDynamic(editorStatus, parts.join(" · "));
+  }
+  editor.onCaretMove(() => {
+    const before = editor.getText().slice(0, editor.selection().start);
+    const lines = before.split("\n");
+    caretLine = lines.length;
+    caretCol = (lines[lines.length - 1]?.length ?? 0) + 1;
+    renderEditorStatus();
+  });
+  renderEditorStatus();
+
   // ---- The editor's own tools: hover toolbar and right-click menu ----
 
   /**
@@ -1108,6 +1137,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       lastWasmSource = result.wasm !== undefined ? trapSource : undefined;
       lastResult = result;
       downloadButton.disabled = lastWasm === undefined;
+      // The status strip's last-run segment: the execution time, only when
+      // the program actually ran (a failed compile has no time to show).
+      if (result.runMs !== undefined) {
+        lastRunTime = ms(result.runMs);
+        renderEditorStatus();
+      }
       // The exports panel and the size readout read the same wasm: no extra
       // compile, and both fall back to their placeholders on a failed compile.
       exportsUi.setModule(result.wasm !== undefined ? loadedApi.readRhoAbi(result.wasm) : undefined);
@@ -1290,6 +1325,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     }
     renderFileName();
     renderStatus();
+    renderEditorStatus();
     renderTabs();
     exportsUi.setStrings(exportsStrings());
     renderModule();
@@ -1348,6 +1384,9 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         lintGutter(),
       ]);
       editor.setHighlighter((source) => tokenSpansOf(loaded, source));
+      // The status strip's version segment joins once the compiler is in.
+      compilerVersion = loaded.VERSION;
+      renderEditorStatus();
       // The editor's Format and Rename come alive with the language service
       // (the hover toolbar's buttons and the context menu's items read this).
       formatReady = true;

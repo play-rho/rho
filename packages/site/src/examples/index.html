@@ -13,13 +13,17 @@
         <h1 data-i18n-html="examples.head">The examples, <em>all runnable</em></h1>
         <p class="lede" data-i18n-html="examples.lede">Every file in the repository's examples/ directory, on one page. The badge on each card is what its main() must return — the test suite checks it, and so does this browser when you press Run.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="../playground/" data-i18n="nav.playground">Playground</a>
+          <a class="btn btn-primary" href="../../playground/" data-i18n="nav.playground">Playground</a>
           <a class="btn" href="../guide/" data-i18n="nav.guide">Guide</a>
         </div>
       </div>
     </section>
 
-    <div class="wrap">
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:examples -->
+      </nav>
+      <div class="docs-body">
       <section class="examples-group" id="basics">
         <h2 data-i18n="examples.group.basics">First steps</h2>
         <p data-i18n="examples.group.basics.lede">A function, a loop, the primitive types, and what printing looks like — the shortest tour of the language's daily vocabulary.</p>
@@ -1139,5 +1143,6 @@
         </div>
         </div>
       </section>
+      </div>
     </div>
   </main>

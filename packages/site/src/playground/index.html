@@ -87,6 +87,12 @@
         <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
           Loading the compiler…
         </p>
+        <!-- The editor's status strip: caret position, indent width, the
+             compiler version and the last run's time — "where am I" as a
+             read, not a hover. Out of the accessibility tree (the editor
+             already conveys the caret); the engine re-renders it on caret
+             moves, compiler load, runs and language switches. -->
+        <p class="pg-info" id="editor-status" aria-hidden="true"></p>
         <div class="panel">
           <span class="label" data-i18n="pg.panel.result">Result</span>
           <pre class="panel-body is-empty" id="output" aria-live="polite" data-i18n="pg.result.idle">No output yet.</pre>

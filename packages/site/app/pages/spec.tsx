@@ -32,5 +32,5 @@ export default function Spec() {
   usePageEngine(() =>
     mountDocsPage(SPEC_COPY, "spec.title", () => import("../data/generated/spec-zh.json")),
   );
-  return <PageFrame page="spec" body={specData} />;
+  return <PageFrame page="docs-spec" body={specData} />;
 }

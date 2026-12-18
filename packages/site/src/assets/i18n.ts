@@ -47,13 +47,16 @@ export const SHARED_COPY: Copy = {
     // NAV2 lane: the nav's four stable categories. The groups live in one
     // chrome-level structure (topbar.tsx's NAV_GROUPS) whose members are
     // identical on every page; these are the disclosure buttons' labels.
-    "nav.group.learn": "Learn",
-    "nav.group.reference": "Reference",
-    "nav.group.ecosystem": "Ecosystem",
-    "nav.group.project": "Project",
+    // The DOCSIA lane renames the categories to the plan's five
+    // destinations: Docs (the hub's dropdown: guide, spec, style, interop,
+    // examples), Lib (the reference: std, api, bench), with Playground,
+    // Changelog and Repo as the top bar's direct links.
+    "nav.group.docs": "Docs",
+    "nav.group.lib": "Lib",
     "nav.guide": "Guide",
     "nav.interop": "Interop",
     "nav.examples": "Examples",
+    "nav.style": "Style",
     "nav.std": "Std",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
@@ -67,12 +70,24 @@ export const SHARED_COPY: Copy = {
     // generated from lab/results/baseline.json) joins after api.
     "nav.bench": "Benchmarks",
 
+    // DOCSIA lane: the docs section's shared chrome — the sidebar TOC, the
+    // prev/next pager, the breadcrumbs (the section and page names reuse
+    // the nav keys so every surface spells a page identically) and the
+    // skip-to-content link (the a11y debt the rewrite plan names).
+    "docs.toc.aria": "On this page",
+    "docs.pager.aria": "More in the docs",
+    "docs.pager.prev": "Previous",
+    "docs.pager.next": "Next",
+    "crumb.aria": "Breadcrumb",
+    "chrome.skip": "Skip to content",
+
     "lang.switch.aria": "Language",
 
     "footer.license": "rho · MIT License",
     "footer.links": "Project links",
     "footer.changelog": "Changelog",
     "footer.overview": "Language overview",
+    "footer.docs": "Docs",
 
     "card.idle": "Compiles and runs in your browser.",
     "card.compiling": "Compiling…",
@@ -112,13 +127,13 @@ export const SHARED_COPY: Copy = {
   zh: {
     "nav.sections": "页面导航",
     // NAV2 lane: appended as one contiguous block, matching the en keys above.
-    "nav.group.learn": "学习",
-    "nav.group.reference": "参考",
-    "nav.group.ecosystem": "生态",
-    "nav.group.project": "项目",
+    // The DOCSIA lane renames the categories to the plan's five destinations.
+    "nav.group.docs": "文档",
+    "nav.group.lib": "参考库",
     "nav.guide": "语言指南",
     "nav.interop": "互通",
     "nav.examples": "示例",
+    "nav.style": "风格指南",
     "nav.std": "标准库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
@@ -131,12 +146,21 @@ export const SHARED_COPY: Copy = {
     // generated from lab/results/baseline.json) joins after api.
     "nav.bench": "基准测试",
 
+    // DOCSIA lane: appended as one contiguous block, matching the en keys above.
+    "docs.toc.aria": "本页目录",
+    "docs.pager.aria": "文档的更多页面",
+    "docs.pager.prev": "上一篇",
+    "docs.pager.next": "下一篇",
+    "crumb.aria": "面包屑",
+    "chrome.skip": "跳到正文",
+
     "lang.switch.aria": "语言",
 
     "footer.license": "rho · MIT 许可证",
     "footer.links": "项目链接",
     "footer.changelog": "更新日志",
     "footer.overview": "语言总览",
+    "footer.docs": "文档",
 
     "card.idle": "在浏览器里编译并运行。",
     "card.compiling": "编译中…",

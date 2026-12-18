@@ -27,5 +27,5 @@ export function meta() {
 
 export default function Guide() {
   usePageEngine(() => mountDocsPage(GUIDE_COPY, "guide.title"));
-  return <PageFrame page="guide" body={guideData} />;
+  return <PageFrame page="docs-guide" body={guideData} />;
 }

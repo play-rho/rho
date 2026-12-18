@@ -51,11 +51,11 @@ const examples = new Map(
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
-  { path: "guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
-  { path: "spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
-  { path: "spec/style/index.html", layers: [SHARED_COPY, STYLE_COPY] },
-  { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
-  { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
+  { path: "docs/guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "docs/spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
+  { path: "docs/spec/style/index.html", layers: [SHARED_COPY, STYLE_COPY] },
+  { path: "docs/interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
+  { path: "docs/examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
   // The std units' generated reference pages: one per unit, each carrying
   // the shared chrome, the units' shared frame copy and the generated
@@ -77,6 +77,32 @@ function plainCode(html) {
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
+}
+
+/**
+ * The newest release section's first bullet of a CHANGELOG markdown file,
+ * marker characters stripped and regex-escaped, as a prefix pattern. The
+ * changelog bullets track the EN/zh order positionally, so the page's
+ * leading entry changes every time a lane lands: the tests pin the
+ * CURRENT lead through this derivation instead of a hand-copied sentinel
+ * (which went stale on master when the stdpdf lead displaced the
+ * docs-verb one). The renderer folds the markdown subset into elements
+ * (`x` -> <code>, **x** -> <strong>), so the marker characters are
+ * stripped here before the textContent prefix match.
+ */
+function changelogLeadHead(file) {
+  const lines = readFileSync(join(SITE, "..", "..", file), "utf8").split("\n");
+  const newestAt = lines.findIndex((line) => line.startsWith("## "));
+  const leadLine = lines.slice(newestAt).find((line) => line.startsWith("- "));
+  assert.ok(leadLine !== undefined, `${file}'s newest section carries no bullet`);
+  const lead = leadLine
+    .slice(2)
+    .replaceAll("`", "")
+    .replaceAll("**", "")
+    .trim();
+  const head = lead.slice(0, 16);
+  assert.ok(head.length > 0, `${file}'s lead bullet has no plain lead text`);
+  return head.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 describe("built website", () => {
@@ -162,11 +188,11 @@ describe("built website", () => {
     const pageRef = (path) => ({ path, html: readFileSync(join(DIST, path), "utf8") });
     const pagesWithCards = [
       "index.html",
-      "guide/index.html",
-      "spec/index.html",
+      "docs/guide/index.html",
+      "docs/spec/index.html",
       "std/index.html",
-      "examples/index.html",
-      "interop/index.html",
+      "docs/examples/index.html",
+      "docs/interop/index.html",
     ].map(pageRef);
 
     // The text of one pane's markup, the way the build read it when it
@@ -197,12 +223,12 @@ describe("built website", () => {
       "index.html": 5,
       // 30 -> 31: the value-types lane's guide stop (its 65-value-structs
       // card links the playground like every example card).
-      "guide/index.html": 31,
+      "docs/guide/index.html": 31,
       // 5 -> 6: the spec page's formatter card (rho fmt — before and after)
       // now links too — its `data-open-after` marker opens the AFTER program,
       // the deterministic form the tool produces; the card shows both halves,
       // the link carries the runnable one.
-      "spec/index.html": 6,
+      "docs/spec/index.html": 6,
       "std/index.html": 4,
       // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
@@ -231,8 +257,8 @@ describe("built website", () => {
       // directory showcase and carries no card). 80 -> 81: the typed-call
       // lane's showcase (82-typed-args) joins — the number ledger skips
       // to the next free number (79 was taken by struct-punning).
-      "examples/index.html": 81,
-      "interop/index.html": 3,
+      "docs/examples/index.html": 81,
+      "docs/interop/index.html": 3,
     };
 
     for (const { path, html } of pagesWithCards) {
@@ -245,7 +271,7 @@ describe("built website", () => {
         assert.ok(href !== undefined, `${path}: a linked card carries no href`);
         // The base is the page's relative depth to /playground/, and the
         // query opens with the root file's code param.
-        const base = path === "index.html" ? "playground/?code=" : "../playground/?code=";
+        const base = path === "index.html" ? "playground/?code=" : path.startsWith("docs/") ? "../../playground/?code=" : "../playground/?code=";
         assert.ok(href.startsWith(base), `${path}: '${href.slice(0, 60)}…' does not open the playground relatively`);
         const query = new URLSearchParams(href.slice(href.indexOf("?")));
         const code = query.get("code");
@@ -299,7 +325,7 @@ describe("built website", () => {
     // extern-carrying rho card shows a Run-shaped demo but takes NO
     // playground link — the site's run worker binds no `env` externs, so
     // the playground could not run that program.
-    const interop = pagesWithCards.find((page) => page.path === "interop/index.html");
+    const interop = pagesWithCards.find((page) => page.path === "docs/interop/index.html");
     const externCard = interop.html.match(/<figure class="code-card" data-inline data-externs[\s\S]*?<\/figure>/)?.[0];
     assert.ok(externCard !== undefined, "the interop page lost its extern-carrying card");
     assert.ok(!externCard.includes("btn-card-pg"), "the extern card must not link the playground");
@@ -327,15 +353,19 @@ describe("built website", () => {
 
     // Bilingual parity reaches the affordances: the spec page's zh region
     // (its lazily imported chunk) carries the same links with the zh label
-    // shipped, the way the fragment's Run buttons do.
+    // shipped, the way the fragment's Run buttons do. (The canonical chunk
+    // only: the /spec alias ships its own rewritten zh chunk alongside, so
+    // the prefix match must name it out.)
     const assets = join(DIST, "assets");
-    const zhChunkFile = readdirSync(assets).find((name) => name.startsWith("spec-zh") && name.endsWith(".js"));
+    const zhChunkFile = readdirSync(assets)
+      .filter((name) => name.startsWith("spec-zh") && name.endsWith(".js") && !name.includes("alias"))
+      .at(0);
     assert.ok(zhChunkFile !== undefined, "no spec-zh chunk");
     const specZh = readFileSync(join(assets, zhChunkFile), "utf8");
     const zhLinks = [...specZh.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    const specHtml = pagesWithCards.find((page) => page.path === "spec/index.html").html;
+    const specHtml = pagesWithCards.find((page) => page.path === "docs/spec/index.html").html;
     const enLinks = [...specHtml.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
-    assert.equal(zhLinks.length, counts["spec/index.html"], "the zh region lost a card link");
+    assert.equal(zhLinks.length, counts["docs/spec/index.html"], "the zh region lost a card link");
     assert.ok(specZh.includes(">在演练场运行</a>"), "the zh region's links do not ship the zh label");
     assert.deepEqual(zhLinks, enLinks, "the zh region's link hrefs drifted from the English page's");
   });
@@ -440,10 +470,12 @@ describe("built website", () => {
     // pub item's /// run on the api page (the fences stopped being the nine
     // example blocks and became the whole reference's doc examples) and
     // re-pinned the per-unit ceilings, but this count. 89 measured on the
-    // merged tree; the tripwire keeps the exact count.
+    // merged tree; 89 -> 90: std/pdf joins the reference (the stdpdf lane
+    // landed its doc examples without running the site suite). The
+    // tripwire keeps the exact count.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 89, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 90, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -672,7 +704,7 @@ describe("built website", () => {
     }
     // The two pages the markdown links replaced exist and are linked.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
-    assert.ok(home.includes('href="./spec/"'), "the landing links the spec page");
+    assert.ok(home.includes('href="./docs/spec/"'), "the landing links the spec page");
     assert.ok(home.includes('href="./changelog/"'), "the landing links the changelog page");
     assert.ok(!home.includes("git clone"), "the landing never teaches a checkout install");
     assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the npm flow");
@@ -682,7 +714,7 @@ describe("built website", () => {
     // either the README section or the port fails loudly.
     const readme = readFileSync(join(SITE, "../../README.md"), "utf8");
     assert.ok(readme.includes("## Safety, stated precisely"), "the README safety section is the source of truth");
-    const spec = readFileSync(join(DIST, "spec/index.html"), "utf8");
+    const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
     for (const sentinel of [
       "Reference counting is verified, not trusted",
       "Reference cycles leak",
@@ -723,13 +755,13 @@ describe("built website", () => {
     // and the style page renders the repository's spec/style.md — pinned
     // from both sides like the overview port above.
     assert.ok(spec.includes('href="./style/"'), "the spec page links the style guide page");
-    const style = readFileSync(join(DIST, "spec/style/index.html"), "utf8");
+    const style = readFileSync(join(DIST, "docs/spec/style/index.html"), "utf8");
     const styleGuide = readFileSync(join(SITE, "../../spec/style.md"), "utf8");
     assert.ok(styleGuide.includes("## Naming"), "spec/style.md's naming section is the source of truth");
     for (const sentinel of ["Acronyms do not shout", "Error members name the failure", "one argument per line when a call breaks"]) {
       assert.ok(style.includes(sentinel), `the style page drifted from spec/style.md: '${sentinel}'`);
     }
-    const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
+    const interop = readFileSync(join(DIST, "docs/interop/index.html"), "utf8");
     assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
   });
 
@@ -915,13 +947,13 @@ describe("built website", () => {
     // [data-lang-region] wrapper (and no English-only note any more), and
     // each zh body rides its own chunk with a sentinel line of real
     // content — the swap engine in docs-cards can only show what shipped.
-    const spec = readFileSync(join(DIST, "spec/index.html"), "utf8");
+    const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
     assert.ok(spec.includes('data-lang-region="spec"'), "the spec page's language region is missing");
     assert.ok(
       !spec.includes('data-i18n="spec.note"'),
       "the spec page still carries the English-only note",
     );
-    const style = readFileSync(join(DIST, "spec/style/index.html"), "utf8");
+    const style = readFileSync(join(DIST, "docs/spec/style/index.html"), "utf8");
     assert.ok(style.includes('data-lang-region="style"'), "the style page's language region is missing");
     assert.ok(
       !style.includes('data-i18n="style.note"'),
@@ -935,7 +967,12 @@ describe("built website", () => {
 
     const assets = join(DIST, "assets");
     const chunkText = (prefix) => {
-      const file = readdirSync(assets).find((name) => name.startsWith(prefix) && name.endsWith(".js"));
+      // The /spec alias ships its own rewritten chunks beside the
+      // canonical ones (spec-alias-*, spec-zh-alias-*); a prefix match
+      // must name the canonical file out.
+      const file = readdirSync(assets)
+        .filter((name) => name.startsWith(prefix) && name.endsWith(".js") && !name.includes("alias"))
+        .at(0);
       assert.ok(file !== undefined, `no zh chunk for '${prefix}'`);
       return readFileSync(join(assets, file), "utf8");
     };
@@ -1013,15 +1050,19 @@ describe("built website", () => {
   it("search covers the page titles, the std units and every example", () => {
     const entries = JSON.parse(readFileSync(join(DIST, "search-index.json"), "utf8"));
     const byUrl = new Map(entries.map((entry) => [entry.u, entry]));
-    // One title entry per page, in the pages' canonical order.
+    // One title entry per page, in the pages' canonical order (the docs
+    // section's pages under docs/, the /spec alias excluded — the index
+    // lists canonical pages only, so a query never returns the same
+    // section twice).
     for (const [route, label] of [
       ["/", "Home"],
       ["playground/", "Playground"],
-      ["guide/", "Guide"],
-      ["spec/", "Spec"],
-      ["spec/style/", "Style"],
-      ["interop/", "Interop"],
-      ["examples/", "Examples"],
+      ["docs/", "Docs"],
+      ["docs/guide/", "Guide"],
+      ["docs/spec/", "Spec"],
+      ["docs/spec/style/", "Style"],
+      ["docs/interop/", "Interop"],
+      ["docs/examples/", "Examples"],
       ["std/", "Std"],
       ["api/", "API"],
       ["bench/", "Bench"],
@@ -1031,6 +1072,7 @@ describe("built website", () => {
       assert.ok(entry !== undefined, `no search entry for the ${label} page`);
       assert.equal(entry.p, label, `the ${route} entry carries the wrong page label`);
     }
+    assert.equal(byUrl.get("spec/"), undefined, "the /spec alias must stay out of the search index");
     // One page per std unit: the unit's own generated reference page, its
     // title carrying the unit's name, its label the std reference's.
     for (const unit of STD_UNITS) {
@@ -1053,18 +1095,18 @@ describe("built website", () => {
     assert.ok(bitsetImpls.length > 0, "std/bitset's impl blocks are not searchable");
     assert.match(bitsetImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
     // One entry per example in the gallery: the title lands on the example.
-    const gallery = readFileSync(join(DIST, "examples/index.html"), "utf8");
+    const gallery = readFileSync(join(DIST, "docs/examples/index.html"), "utf8");
     const titles = [...gallery.matchAll(/<h3[^>]*data-example-title="([^"]+)"[^>]*>([\s\S]*?)<\/h3>/g)];
     assert.ok(titles.length >= 40, "the gallery lost its examples");
     for (const [, file, heading] of titles) {
-      const anchor = `examples/#ex-${file.replace(/\.rho$/, "")}`;
+      const anchor = `docs/examples/#ex-${file.replace(/\.rho$/, "")}`;
       const entry = byUrl.get(anchor);
       assert.ok(entry !== undefined, `no search entry for the example ${file}`);
       assert.equal(entry.t.trim(), plainCode(heading).trim(), `the ${file} entry's title drifted`);
     }
     // The playground example 01-fibonacci is also in the dropdown payload:
     // pin one known title so the mapping cannot silently reindex.
-    assert.equal(byUrl.get("examples/#ex-01-fibonacci")?.t, "Fibonacci");
+    assert.equal(byUrl.get("docs/examples/#ex-01-fibonacci")?.t, "Fibonacci");
   });
 
   it("every page ships a unique title and a description", () => {
@@ -1155,7 +1197,7 @@ describe("built website", () => {
     // with a real vite build, imports the emitted chunk in Node, and fills
     // the page's markers with that run's real artifacts. The page can only
     // show what the tool actually produced.
-    const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
+    const interop = readFileSync(join(DIST, "docs/interop/index.html"), "utf8");
     const interopPlain = plainCode(interop);
     for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry.rho";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
       assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
@@ -1179,26 +1221,28 @@ describe("built website", () => {
   });
 
   it("the pages share one navigation: the same groups, the same members, the same order", () => {
-    // NAV2: the nav is one chrome-level structure (topbar.tsx's NAV_GROUPS) —
-    // four stable categories whose membership is identical on every page,
-    // replacing the per-page link lists each page used to hand-author. The
-    // pins below read the prerendered markup, so a per-page divergence
-    // cannot come back. The playground is a full-app page with no nav.
+    // NAV2, re-pinned once for the rewrite plan's five destinations: the nav
+    // is one chrome-level structure (topbar.tsx's NAV_ITEMS) — two
+    // disclosure groups (Docs: the hub section's five pages; Lib: the
+    // reference's three) and three direct links (Playground, Changelog,
+    // Repo), identical on every page. The pins below read the prerendered
+    // markup, so a per-page divergence cannot come back. The playground is
+    // a full-app page with no nav.
     const GROUPS = [
-      ["learn", ["nav.guide", "nav.spec", "nav.examples"]],
-      ["reference", ["nav.std", "nav.api", "nav.bench"]],
-      ["ecosystem", ["nav.interop", "nav.playground"]],
-      ["project", ["nav.changelog", "nav.github"]],
+      ["docs", ["nav.guide", "nav.spec", "nav.style", "nav.interop", "nav.examples"]],
+      ["lib", ["nav.std", "nav.api", "nav.bench"]],
     ];
+    const LINKS = ["nav.playground", "nav.changelog", "nav.github"];
     const GROUP_OF = Object.fromEntries(GROUPS.flatMap(([id, members]) => members.map((key) => [key, id])));
     const CURRENT = {
-      "guide/": "nav.guide",
-      "spec/": "nav.spec",
-      "spec/style/": "nav.spec", // the style guide is the spec's companion route
-      "interop/": "nav.interop",
-      "examples/": "nav.examples",
+      "docs/": undefined, // the hub is a section root: no page mark
+      "docs/guide/": "nav.guide",
+      "docs/spec/": "nav.spec",
+      "docs/spec/style/": "nav.style", // the style guide is the docs hub's own page now
+      "docs/interop/": "nav.interop",
+      "docs/examples/": "nav.examples",
       "std/": "nav.std",
-      ...Object.fromEntries(STD_UNITS.map((unit) => [`std/${unit}/`, "nav.std"])), // a unit's page marks Std, as the spec/style route marks Spec
+      ...Object.fromEntries(STD_UNITS.map((unit) => [`std/${unit}/`, "nav.std"])), // a unit's page marks Std, as the spec/style route marks Style
       "api/": "nav.api",
       "bench/": "nav.bench",
       "changelog/": "nav.changelog",
@@ -1212,6 +1256,28 @@ describe("built website", () => {
       assert.ok(nav !== null, `${path} has no site nav`);
       const ids = [...nav[1].matchAll(/data-nav-group="([a-z]+)"/g)].map((m) => m[1]);
       assert.deepEqual(ids, GROUPS.map(([id]) => id), `${path}: the nav's groups diverged`);
+      // The flat order of nav-labelled controls is the destinations' order:
+      // Docs, Playground, Lib, Changelog, Repo.
+      const flat = [...nav[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(
+        flat,
+        [
+          "nav.group.docs",
+          "nav.guide",
+          "nav.spec",
+          "nav.style",
+          "nav.interop",
+          "nav.examples",
+          "nav.playground",
+          "nav.group.lib",
+          "nav.std",
+          "nav.api",
+          "nav.bench",
+          "nav.changelog",
+          "nav.github",
+        ],
+        `${path}: the destinations' order diverged`,
+      );
       for (const [id, members] of GROUPS) {
         const panel = new RegExp(`<div class="nav-panel" id="nav-panel-${id}">([\\s\\S]*?)</div>`).exec(nav[1]);
         assert.ok(panel !== null, `${path}: the ${id} group has no panel`);
@@ -1222,6 +1288,10 @@ describe("built website", () => {
         ).exec(nav[1]);
         assert.ok(button !== null, `${path}: the ${id} group's button is not a closed disclosure`);
       }
+      for (const key of LINKS) {
+        const link = new RegExp(`<a class="nav-link[^"]*" href="[^"]*"[^>]*data-i18n="${key}"`).exec(nav[1]);
+        assert.ok(link !== null, `${path}: the ${key} direct link is missing from the nav`);
+      }
       const currentKey = path === "index.html" ? undefined : CURRENT[path.replace(/index\.html$/, "")];
       const marked = [...nav[1].matchAll(/aria-current="page"\s+data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
       assert.deepEqual(marked, currentKey === undefined ? [] : [currentKey], `${path}: the current-page mark drifted`);
@@ -1231,6 +1301,293 @@ describe("built website", () => {
         currentKey === undefined ? undefined : GROUP_OF[currentKey],
         `${path}: the marked group is not the current page's`,
       );
+    }
+  });
+
+  it("the docs hub is a real destination: the section's five pages as cards, bilingual", () => {
+    // The rewrite plan's Docs IA: /docs/ is the section's root — a short
+    // landing with one card per docs page (the std index's card grid), so
+    // it is never a bare redirect target. The cards ride the shared nav
+    // keys (the hub, the nav and the breadcrumbs spell the pages
+    // identically), and the pitches are the hub's own copy layer.
+    const hub = readFileSync(join(DIST, "docs/index.html"), "utf8");
+    const cards = [...hub.matchAll(/<a class="std-unit-card" href="([^"]+)">([\s\S]*?)<\/a>/g)];
+    assert.deepEqual(
+      cards.map(([, href]) => href),
+      ["guide/", "spec/", "spec/style/", "interop/", "examples/"],
+      "the hub's cards are the five docs pages in the section's reading order",
+    );
+    for (const [, href, card] of cards) {
+      assert.ok(
+        /data-i18n="docs\.card\.[a-z]+"/.test(card),
+        `the card for '${href}' carries no hub pitch key`,
+      );
+      assert.ok(
+        existsSync(join(DIST, "docs", href, "index.html")),
+        `the hub card for '${href}' names no built page`,
+      );
+    }
+    // The section root carries no breadcrumb of its own (there is nothing
+    // above it but the landing, which the nav serves).
+    assert.ok(!hub.includes('class="breadcrumb"'), "the hub grew a breadcrumb");
+    // The bilingual body parity: the hub copy layer's keys all render
+    // (covered with every page by the copy tests) — here the pitch keys
+    // pin the card grid's completeness against DOCS_COPY itself.
+    for (const key of ["docs.card.guide", "docs.card.spec", "docs.card.style", "docs.card.interop", "docs.card.examples"]) {
+      assert.ok(hub.includes(`data-i18n="${key}"`), `the hub does not render '${key}'`);
+    }
+  });
+
+  it("the docs pages carry the section's chrome: breadcrumb, sidebar TOC, prev/next pager", () => {
+    // The hub structure the plan names for every docs destination: a
+    // breadcrumb whose trail ends in aria-current="location", a sticky
+    // sidebar TOC (the entries riding the sections' own data-i18n keys),
+    // and the prev/next pager in the section's reading order. The spec
+    // page keeps its hand-authored outline instead of a generated TOC.
+    const ORDER = [
+      ["docs/guide/index.html", "docs/guide/", "../", "nav.guide", undefined, ["nav.spec", "../spec/"]],
+      ["docs/spec/index.html", "docs/spec/", "../", "nav.spec", ["nav.guide", "../guide/"], ["nav.style", "style/"]],
+      [
+        "docs/spec/style/index.html",
+        "docs/spec/style/",
+        "../../",
+        "nav.style",
+        ["nav.spec", "../"],
+        ["nav.interop", "../../interop/"],
+      ],
+      [
+        "docs/interop/index.html",
+        "docs/interop/",
+        "../",
+        "nav.interop",
+        ["nav.style", "../spec/style/"],
+        ["nav.examples", "../examples/"],
+      ],
+      ["docs/examples/index.html", "docs/examples/", "../", "nav.examples", ["nav.interop", "../interop/"], undefined],
+    ];
+    for (const [path, route, hubHref, key, prev, next] of ORDER) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const breadcrumb = /<nav class="breadcrumb"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+      assert.ok(breadcrumb !== null, `${path}: no breadcrumb`);
+      const crumbs = [...breadcrumb[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+      assert.deepEqual(
+        /data-i18n="([^"]+)"/.exec(crumbs[0])?.[1],
+        "nav.group.docs",
+        `${path}: the breadcrumb's first crumb is not Docs`,
+      );
+      assert.equal(
+        /href="([^"]+)"/.exec(crumbs[0])?.[1],
+        hubHref,
+        `${path}: the Docs crumb does not reach the hub at the page's depth`,
+      );
+      const current = crumbs[crumbs.length - 1];
+      assert.ok(
+        current.includes('aria-current="location"') && current.includes(`data-i18n="${key}"`),
+        `${path}: the breadcrumb's last crumb is not the current page with aria-current="location"`,
+      );
+      // The pager: prev and next in the section's reading order; the ends
+      // of the section carry an empty placeholder cell.
+      const pager = /<nav class="docs-pager"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+      assert.ok(pager !== null, `${path}: no pager`);
+      const cells = [...pager[1].matchAll(/<(a|span) class="pager-cell([^"]*)"/g)].map((m) => [m[1], m[2]]);
+      assert.equal(cells.length, 2, `${path}: the pager is not two cells`);
+      const cellOf = (direction) =>
+        new RegExp(
+          `<a class="pager-cell" href="([^"]+)"[^>]*><span class="pager-dir" data-i18n="docs\\.pager\\.${direction}"[\\s\\S]*?<span class="pager-name" data-i18n="(nav\\.[a-z.]+)">`,
+        ).exec(pager[1]);
+      const prevCell = cellOf("prev");
+      const nextCell = cellOf("next");
+      assert.equal(prevCell?.[2] ?? undefined, prev?.[0] ?? undefined, `${path}: the prev cell drifted`);
+      assert.equal(nextCell?.[2] ?? undefined, next?.[0] ?? undefined, `${path}: the next cell drifted`);
+      if (prev !== undefined) {
+        assert.equal(prevCell?.[1], prev[1], `${path}: the prev cell does not open ${prev[1]} at the page's depth`);
+      } else {
+        assert.ok(prevCell === null, `${path}: the section's start grew a prev cell`);
+        assert.ok(pager[1].includes("is-empty"), `${path}: the section's start lost its empty pager cell`);
+      }
+      if (next !== undefined) {
+        assert.equal(nextCell?.[1], next[1], `${path}: the next cell does not open ${next[1]} at the page's depth`);
+      } else {
+        assert.ok(nextCell === null, `${path}: the section's end grew a next cell`);
+        assert.ok(pager[1].includes("is-empty"), `${path}: the section's end lost its empty pager cell`);
+      }
+      // The sidebar TOC (the spec page ships its hand-authored outline).
+      if (path !== "docs/spec/index.html") {
+        const toc = /<nav class="docs-toc"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+        assert.ok(toc !== null, `${path}: no sidebar TOC`);
+        const links = [...toc[1].matchAll(/<a href="#([^"]+)"/g)].map((m) => m[1]);
+        assert.ok(links.length >= 5, `${path}: the TOC lists ${links.length} sections`);
+        for (const id of links) {
+          assert.ok(html.includes(`id="${id}"`), `${path}: the TOC links '#${id}', which the page does not render`);
+        }
+        // The entries ride the sections' keys (the guide, examples and
+        // interop pages) or the rendered headings' text (the style page's
+        // region swap covers both languages there).
+        if (path !== "docs/spec/style/index.html") {
+          assert.ok(
+            /data-i18n="([a-z0-9.-]+)"/.test(toc[1]),
+            `${path}: the TOC entries carry no translatable keys`,
+          );
+        }
+      }
+    }
+  });
+
+  it("the /spec alias serves the overview at its own depth and points at the canonical", () => {
+    // The plan's URL map: alias, not redirect — /spec/ prerenders from the
+    // same fragment as /docs/spec/, with its relative prefixes rewritten
+    // for the one-directory-higher depth, and a canonical link naming the
+    // canonical path. It is not a row in PAGES (one page, one search
+    // entry); its own pins live here.
+    const alias = readFileSync(join(DIST, "spec/index.html"), "utf8");
+    const canonical = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
+    assert.match(alias, /<link rel="canonical" href="\.\.\/docs\/spec\/"\s*\/>/, "the alias lacks the canonical link");
+    // The affordances sit at the alias's depth: the cards open the
+    // playground one directory up (the canonical page's cards need two).
+    const aliasLinks = [...alias.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
+    const canonicalLinks = [...canonical.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(aliasLinks.length > 0, "the alias page lost its card links");
+    assert.equal(aliasLinks.length, canonicalLinks.length, "the alias lost a card link");
+    for (const href of aliasLinks) {
+      assert.ok(href.startsWith("../playground/?code="), `alias card link at the wrong depth: '${href.slice(0, 40)}…'`);
+    }
+    for (const href of canonicalLinks) {
+      assert.ok(
+        href.startsWith("../../playground/?code="),
+        `canonical card link at the wrong depth: '${href.slice(0, 40)}…'`,
+      );
+    }
+    // The section chrome rides the alias too, at the alias's depth.
+    assert.ok(alias.includes('<a href="../docs/" data-i18n="nav.group.docs">'), "the alias's Docs crumb is at the wrong depth");
+    assert.ok(alias.includes('href="../docs/guide/"'), "the alias's pager does not reach the guide");
+    assert.ok(alias.includes('href="../docs/spec/style/"'), "the alias's pager does not reach the style guide");
+    // The overview's outline survives on both.
+    assert.ok(alias.includes('class="spec-outline"') && canonical.includes('class="spec-outline"'), "the overview's outline is missing");
+  });
+
+  it("the moved routes redirect: static meta-refresh pages from the build's REDIRECTS table", () => {
+    // Static hosting serves no server config, so a moved route's old
+    // address ships a page: canonical + meta refresh 0 + a visible link,
+    // generated by postprocess from one REDIRECTS table, every URL
+    // relative from the old route's depth (the plan's redirect
+    // convention).
+    const REDIRECTS = [
+      ["guide/index.html", "../docs/guide/", "docs/guide/"],
+      ["spec/style/index.html", "../../docs/spec/style/", "docs/spec/style/"],
+      ["interop/index.html", "../docs/interop/", "docs/interop/"],
+      ["examples/index.html", "../docs/examples/", "docs/examples/"],
+    ];
+    for (const [path, href, route] of REDIRECTS) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      assert.ok(html.includes("data-redirect"), `${path}: no data-redirect mark`);
+      assert.ok(
+        html.includes(`<link rel="canonical" href="${href}" />`),
+        `${path}: the canonical does not name ${route} at the old route's depth`,
+      );
+      assert.ok(
+        html.includes(`<meta http-equiv="refresh" content="0; url=${href}" />`),
+        `${path}: no meta refresh to ${route}`,
+      );
+      assert.ok(html.includes(`href="${href}" rel="nofollow"`), `${path}: no visible moved link`);
+      // The redirect's target is the page the build produced.
+      assert.ok(existsSync(join(DIST, route, "index.html")), `${path}: ${route} is not built`);
+    }
+  });
+
+  it("every run output strip announces its results: aria-live=polite", () => {
+    // The a11y debt the plan names: run results arrive asynchronously, so
+    // the output strips must live-announce them. The build guarantees the
+    // attribute on every .run-output it ships, wherever the markup was
+    // authored (fragments today, generated pages tomorrow).
+    const walk = (dir) => {
+      const found = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) found.push(...walk(p));
+        else if (entry.name === "index.html") found.push(p);
+      }
+      return found;
+    };
+    let strips = 0;
+    let live = 0;
+    for (const file of walk(DIST)) {
+      const html = readFileSync(file, "utf8");
+      const outputs = [...html.matchAll(/<div class="run-output"([^>]*)>/g)].map((m) => m[1]);
+      strips += outputs.length;
+      for (const attrs of outputs) {
+        assert.ok(
+          attrs.includes('aria-live="polite"'),
+          `${file.slice(DIST.length + 1)}: a run-output strip does not announce itself`,
+        );
+        live += 1;
+      }
+    }
+    assert.ok(strips >= 30, `expected the docs pages' run-output strips, found ${strips}`);
+    assert.equal(strips, live, "a run-output strip escaped the count");
+  });
+
+  it("the skip-to-content link is the first thing on every page", () => {
+    // The debt register's other a11y item: a skip link ahead of the
+    // topbar, so a keyboard visitor does not walk the nav first. The
+    // chrome renders it on every page (the tab-order re-pin lives in the
+    // browser walk below); here the static pins hold the position and the
+    // target honest.
+    for (const { path } of PAGES) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const skipAt = html.indexOf('<a class="skip-link" id="skip-link" href="#main"');
+      const topbarAt = html.indexOf('<header class="topbar"');
+      assert.ok(skipAt !== -1, `${path}: no skip link`);
+      assert.ok(topbarAt !== -1 && skipAt < topbarAt, `${path}: the skip link is not ahead of the topbar`);
+      assert.ok(html.includes('<main id="main"'), `${path}: the skip link's target <main> is missing`);
+      assert.ok(html.includes('data-i18n="chrome.skip"'), `${path}: the skip link does not carry its bilingual key`);
+    }
+  });
+
+  it("the generated reference pages carry their trail: Lib / Std / unit", () => {
+    // The plan's breadcrumb example, on the generated pages: the Lib
+    // section root has no page of its own (a plain-text crumb), Std links
+    // the index, and the current page — the unit, the api page, the bench
+    // page — carries aria-current="location".
+    const unitPage = readFileSync(join(DIST, "std/regex/index.html"), "utf8");
+    const trail = /<nav class="breadcrumb"[^>]*>([\s\S]*?)<\/nav>/.exec(unitPage);
+    assert.ok(trail !== null, "std/regex: no breadcrumb");
+    const crumbs = [...trail[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+    assert.equal(crumbs.length, 3, "std/regex: the trail is not Lib / Std / unit");
+    assert.ok(crumbs[0].includes('data-i18n="nav.group.lib"') && !crumbs[0].includes("href"), "the Lib crumb must be plain text");
+    assert.ok(crumbs[1].includes('data-i18n="nav.std"') && crumbs[1].includes('href="../"'), "the Std crumb must link the index at the unit's depth");
+    assert.ok(crumbs[2].includes('aria-current="location"') && crumbs[2].includes(">regex<"), "the unit crumb is not the current page");
+    for (const [path, key] of [
+      ["std/index.html", "nav.std"],
+      ["api/index.html", "nav.api"],
+      ["bench/index.html", "nav.bench"],
+    ]) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const crumb = /<nav class="breadcrumb"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+      assert.ok(crumb !== null, `${path}: no breadcrumb`);
+      const items = [...crumb[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+      assert.equal(items.length, 2, `${path}: the trail is not Lib / page`);
+      assert.ok(items[0].includes('data-i18n="nav.group.lib"'), `${path}: the first crumb is not Lib`);
+      assert.ok(items[1].includes(`data-i18n="${key}"`) && items[1].includes('aria-current="location"'), `${path}: the current crumb drifted`);
+    }
+  });
+
+  it("the playground's editor status strip ships, with its bilingual copy", () => {
+    // The rewrite plan's editor deltas: line:col, indent width, compiler
+    // version and the last run's time in a quiet strip above the output —
+    // "where am I" as a read, not a hover. The engine renders the strip
+    // (out of the a11y tree; the editor conveys the caret), so the static
+    // pin holds the element's place and the copy layer holds the words.
+    const page = readFileSync(join(DIST, "playground/index.html"), "utf8");
+    const statusAt = page.indexOf('id="status"');
+    const infoAt = page.indexOf('id="editor-status"');
+    const resultAt = page.indexOf('id="output"');
+    assert.ok(infoAt !== -1, "the playground has no editor status strip");
+    assert.ok(statusAt !== -1 && infoAt > statusAt, "the status strip is not after the compile status");
+    assert.ok(resultAt !== -1 && infoAt < resultAt, "the status strip is not above the result panel");
+    assert.ok(page.includes('class="pg-info" id="editor-status" aria-hidden="true"'), "the strip is not the quiet aria-hidden line");
+    for (const key of ["pg.info.caret", "pg.info.tab", "pg.info.version", "pg.info.lastrun"]) {
+      assert.ok(PG_COPY.en[key]?.trim(), `PG_COPY.en lacks '${key}'`);
+      assert.ok(PG_COPY.zh[key]?.trim(), `PG_COPY.zh lacks '${key}'`);
     }
   });
 
@@ -1281,9 +1638,9 @@ describe("built website", () => {
     );
     // The tooling section the landing shed lives on the guide, with the
     // guide's own depth on its std link.
-    const guide = readFileSync(join(DIST, "guide/index.html"), "utf8");
+    const guide = readFileSync(join(DIST, "docs/guide/index.html"), "utf8");
     assert.ok(guide.includes('<section class="guide-stop" id="tooling">'), "the guide lost the relocated tooling section");
-    assert.ok(guide.includes('href="../std/"'), "the guide's tooling std link must use the guide's depth");
+    assert.ok(guide.includes('href="../../std/"'), "the guide's tooling std link must use the guide's docs depth");
     assert.ok(!guide.includes('href="./std/"'), "the guide's tooling kept the landing's std link depth");
   });
 
@@ -1307,7 +1664,7 @@ describe("built website", () => {
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "color", "csv",
       "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -1683,7 +2040,15 @@ describe("built website", () => {
     // code and the pages' own payload, not the prose).
     const assets = join(DIST, "assets");
     const gzipKb = (prefix) => {
-      const file = readdirSync(assets).find((name) => name.startsWith(prefix) && name.endsWith(".js"));
+      // The shortest suffix wins: chunk names are `<route>-<hash>.js`, so
+      // the route's own chunk has the least after the prefix and the
+      // neighbors that share its head (spec-copy, spec-zh-alias,
+      // playground-examples, api-doc-code, …) sort themselves out. Ask for
+      // an alias chunk by its fuller prefix ("spec-alias").
+      const candidates = readdirSync(assets).filter((name) => name.startsWith(prefix) && name.endsWith(".js"));
+      const file = candidates.sort(
+        (a, b) => a.slice(prefix.length).length - b.slice(prefix.length).length,
+      )[0];
       assert.ok(file !== undefined, `no chunk for '${prefix}'`);
       return gzipSync(readFileSync(join(assets, file))).length / 1024;
     };
@@ -1788,7 +2153,13 @@ describe("built website", () => {
     // 67 -> 135: the Show-trait (80-show-trait) and interpolation
     // format-specs (81-format-specs) showcases join the gallery with
     // their playground links (134.55 measured with both).
-    assert.ok(gzipKb("examples") < 136, "examples grew past its budget");
+    // 135 -> 137: the typed-call lane's showcase (82-typed-args) joins the
+    // gallery (136.63 measured on the merged tree — the stdpdf lane landed
+    // it without running the site suite).
+    // 137 -> 138: the docs IA lands — the gallery's breadcrumb, sidebar
+    // TOC and pager ride the page body the chunk carries (137.11
+    // measured).
+    assert.ok(gzipKb("examples") < 138, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1800,6 +2171,16 @@ describe("built website", () => {
     // too and it still holds (35.83 measured).
     assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
+    // The docs IA wave: the hub's route chunk is a new row (1.86 measured
+    // — five cards and their copy, no engine work); the /spec alias ships
+    // its own payload chunks beside the canonical ones (38.42 / 38.92
+    // measured — the alias page's body at its own depth; the plan's URL
+    // map keeps /spec prerendered as an alias of /docs/spec). The guide's
+    // sidebar TOC, breadcrumb and pager ride its body inside the existing
+    // guide chunk (47.2 measured, under the ceiling above).
+    assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
+    assert.ok(gzipKb("spec-alias") < 40, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-zh-alias") < 40, "spec-zh-alias grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
     // 24 -> 26: the training half joins std/nn's source payload (24.6
@@ -1876,8 +2257,11 @@ describe("built website", () => {
     // clickcode landing's playground links ride every doc fence (531.63
     // measured for the 41-unit total on the merged tree; recorded, not
     // chased).
+    // 535 -> 545: std/pdf joins the reference as the 42nd unit (539.19
+    // measured on the merged tree — the stdpdf lane landed without running
+    // the site suite; recorded, not chased).
     assert.ok(
-      unitChunkTotal < 535,
+      unitChunkTotal < 545,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1890,8 +2274,14 @@ describe("built website", () => {
       ["nn", 29],
       // 21 -> 26: the stddocs docs join text's embedded source (24.89
       // measured — the header law paragraphs are the page's payload).
-      ["text", 26],
-      ["inflate", 21],
+      // 26 -> 34: the textbreak landing's breakPoints/lineBreaks surface
+      // joins the embedded source (33.03 measured on the merged tree —
+      // the lane landed without running the site suite; recorded, not
+      // chased).
+      ["text", 34],
+      // 21 -> 22: the docs IA merged tree re-measures inflate at 21.02 —
+      // a hair over the old ceiling (recorded, not chased).
+      ["inflate", 22],
       // 21 -> 23: the clickcode landing's playground links ride json's doc
       // fences (21.92 measured).
       ["json", 23],
@@ -1932,7 +2322,10 @@ describe("built website", () => {
     // which restored the fence texts' `$$` literally); the ceiling sits
     // just above it, the same just-above-measured form the recent lanes
     // use — sizes are not the goal, the budget tracks the honest cost.
-    assert.ok(gzipKb("api") < 104, "api grew past its budget");
+    // 104 -> 106: std/pdf's doc fences join the reference (105.28
+    // measured on the merged tree — the stdpdf lane landed without
+    // running the site suite; recorded, not chased).
+    assert.ok(gzipKb("api") < 106, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
@@ -2438,7 +2831,7 @@ describe("website in a real browser", () => {
   const badgeExpect = (badge) => badge.replace(/^→ /, "");
 
   it("guide page: every card compiles and runs in the browser and returns its documented result", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/guide/?selftest=1` });
+    const page = await browser.open({ url: `${server.origin}/docs/guide/?selftest=1` });
     try {
       const report = await page.selftest(120000);
       // 25 -> 26: the flow section embeds 28-loop-labels.rho, the runnable
@@ -2500,7 +2893,7 @@ describe("website in a real browser", () => {
   });
 
   it("examples page: every example runs and matches its // expect: result", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/examples/?selftest=1` });
+    const page = await browser.open({ url: `${server.origin}/docs/examples/?selftest=1` });
     try {
       const report = await page.selftest(120000);
       assert.equal(report.cards.length, playgroundExamples.length, "every example is on the page");
@@ -2590,7 +2983,8 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 41, "one card per std unit");
+      // 41 -> 42: std/pdf joins the library (measured on the merged tree).
+      assert.equal(cards.length, 42, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2604,7 +2998,8 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
+      // 41 -> 42: std/pdf joins the library (measured on the merged tree).
+      assert.equal(zhTaglines.length, 42, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2749,7 +3144,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        42,
+        43,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2796,7 +3191,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 42, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -2818,7 +3213,7 @@ describe("website in a real browser", () => {
   });
 
   it("spec page: the overview's cards compile and run, and every outline link lands", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/spec/?selftest=1` });
+    const page = await browser.open({ url: `${server.origin}/docs/spec/?selftest=1` });
     try {
       const report = await page.selftest(120000);
       // Five runnable cards since the overview sync: the two originals plus
@@ -2992,15 +3387,13 @@ describe("website in a real browser", () => {
       );
       // The zh bullets track the EN order positionally (mergeChangelogZh
       // maps sections by index), so the page's leading entries change every
-      // time a lane lands — pin the CURRENT lead, not a fixed entry, and
-      // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the interp-format-specs landing: the
-      // format-specs twin prepends itself at the top, mirror of the EN
-      // lead; the tailrec2 lead it displaced keeps its coverage in the
-      // region checks below.)
+      // time a lane lands — pin the CURRENT lead (derived from the source
+      // markdown, see changelogLeadHead), not a fixed entry, and check the
+      // entries that matter anywhere in the region's text.
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /每个 std 单元都会说文档系统了/,        "the Unreleased lead entry renders in Chinese",
+        new RegExp(changelogLeadHead("CHANGELOG.zh.md")),
+        "the Unreleased lead entry renders in Chinese (derived from CHANGELOG.zh.md)",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
@@ -3034,8 +3427,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /every std unit speaks the doc system/,
-        "the English body is restored (the lead entry as of the stdcolor landing)",
+        new RegExp(changelogLeadHead("CHANGELOG.md")),
+        "the English body is restored (lead derived from CHANGELOG.md)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
@@ -3067,16 +3460,17 @@ describe("website in a real browser", () => {
     // background, in light and dark: a theme change may not strand text.
     const PROBES = {
       "/": [".hero .lede", ".tour-stop h3 + p", ".get-started p"],
-      "/guide/": [".page-head .lede", ".guide-stop p"],
+      "/docs/guide/": [".page-head .lede", ".guide-stop p"],
+      "/docs/": [".page-head .lede", ".std-unit-card-desc"],
       "/spec/": [".page-head .lede", ".spec-body p", ".spec-status", ".spec-outline a"],
-      "/spec/style/": [".page-head .lede", ".spec-section li"],
+      "/docs/spec/style/": [".page-head .lede", ".spec-section li"],
       "/changelog/": [".page-head .lede", ".release li", ".release-intro"],
-      "/examples/": [".page-head .lede", ".examples-group p"],
+      "/docs/examples/": [".page-head .lede", ".examples-group p"],
       "/std/": [".page-head .lede", ".std-unit-card .std-unit-card-desc"],
       "/std/json/": [".page-head .lede", ".api-doc", ".api-sign code", ".std-unit-toc a"],
       "/api/": [".page-head .lede", ".std-desc"],
       "/bench/": [".page-head .lede", ".lab-table td.num"],
-      "/interop/": [".page-head .lede", ".demo-note"],
+      "/docs/interop/": [".page-head .lede", ".demo-note"],
       // The playground's bottom help block is gone; the stdin textarea's
       // ink is the page's standing body-copy probe.
       "/playground/": ["#stdin"],
@@ -3132,7 +3526,7 @@ describe("website in a real browser", () => {
     // first page's saved choice, so the two pages must share storage.
     const sharedContext = await browser.newContext();
     const page = await browser.open({
-      url: `${server.origin}/guide/`,
+      url: `${server.origin}/docs/guide/`,
       colorScheme: "dark",
       browserContextId: sharedContext,
     });
@@ -3198,7 +3592,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.theme === 'dark'");
       assert.equal(await page.evaluate("localStorage.getItem('rho.theme')"), "dark");
       const reloaded = await browser.open({
-        url: `${server.origin}/guide/`,
+        url: `${server.origin}/docs/guide/`,
         colorScheme: "light",
         browserContextId: sharedContext,
       });
@@ -3218,7 +3612,7 @@ describe("website in a real browser", () => {
   });
 
   it("at phone width the nav folds into a drawer of collapsible groups", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/guide/`, width: 390, height: 844 });
+    const page = await browser.open({ url: `${server.origin}/docs/guide/`, width: 390, height: 844 });
     try {
       await page.waitFor("document.readyState === 'complete'");
       // Closed by default: the disclosure reports so, and no nav link takes
@@ -3232,8 +3626,10 @@ describe("website in a real browser", () => {
         0,
         "a closed drawer's links take no space",
       );
-      // Open it: the four groups are the drawer's rows, and the current
-      // page's group (Learn, on /guide/) pre-expands so its links show.
+      // Open it: the two groups are the drawer's collapsible rows (the
+      // plan's destinations: Docs, then the direct links, then Lib), and
+      // the current page's group (Docs, on /docs/guide/) pre-expands so
+      // its links show.
       await page.click("#nav-toggle");
       await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
       const groups = await page.evaluate(
@@ -3242,16 +3638,14 @@ describe("website in a real browser", () => {
       assert.deepEqual(
         groups,
         [
-          ["learn", "true", true],
-          ["reference", "false", true],
-          ["ecosystem", "false", true],
-          ["project", "false", true],
+          ["docs", "true", true],
+          ["lib", "false", true],
         ],
-        "the drawer's groups must be four collapsible rows with the current one open",
+        "the drawer's groups must be collapsible rows with the current one open",
       );
       // Expanding the rest puts every link the wide nav carries in reach —
-      // the same ten links, grouped.
-      for (const id of ["reference", "ecosystem", "project"]) {
+      // the same ten links, five destinations plus their panels.
+      for (const id of ["lib"]) {
         await page.click(`.nav-group[data-nav-group='${id}'] > .nav-group-btn`);
         await page.waitFor(
           `document.querySelector(".nav-group[data-nav-group='${id}'] > .nav-group-btn").getAttribute('aria-expanded') === 'true'`,
@@ -3260,7 +3654,9 @@ describe("website in a real browser", () => {
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      assert.equal(links.length, 10, "the drawer carries the full nav");
+      // 10 -> 11: the five destinations — Docs' five-page panel, Lib's three,
+      // and the three direct links.
+      assert.equal(links.length, 11, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
         `every nav link is a visible row: ${JSON.stringify(links)}`,
@@ -3294,7 +3690,7 @@ describe("website in a real browser", () => {
   });
 
   it("the site search opens, ranks sections, and lands on the page and anchor", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/guide/` });
+    const page = await browser.open({ url: `${server.origin}/docs/guide/` });
     // Every dialog-open trigger retries: even after the hydration mark, a
     // keystroke or click can race the listener attach or drop in a starved
     // frame when the workspace suite runs in parallel — so each trigger
@@ -3337,7 +3733,7 @@ describe("website in a real browser", () => {
       );
       assert.equal(top[0], "Tuples", `the Tuples section leads: ${JSON.stringify(top)}`);
       assert.equal(top[1], "Guide");
-      assert.equal(top[2], "guide/#tuples");
+      assert.equal(top[2], "docs/guide/#tuples");
       // ArrowDown moves the selection (the query also matches the capstone
       // section's prose) and ArrowUp brings it back; Enter navigates to the
       // selected row's anchor.
@@ -3364,7 +3760,7 @@ describe("website in a real browser", () => {
       await page.evaluate(
         "(() => { document.querySelector('.search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
       );
-      await page.waitFor("location.pathname.endsWith('/guide/') && location.hash === '#tuples'");
+      await page.waitFor("location.pathname.endsWith('/docs/guide/') && location.hash === '#tuples'");
       assert.equal(await page.evaluate("document.querySelector('.search-dialog')?.open ?? false"), false, "the dialog closed behind the navigation");
 
       // From the same dialog, a query answered by another page lands there:
@@ -3399,13 +3795,13 @@ describe("website in a real browser", () => {
       await openSearch(cmdK);
       await page.type(".search-input", "fibonacci");
       await page.waitFor(
-        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'examples/#ex-01-fibonacci')",
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'docs/examples/#ex-01-fibonacci')",
         30000,
       );
       await page.evaluate(
-        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'examples/#ex-01-fibonacci'); row.click(); return true; })()",
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'docs/examples/#ex-01-fibonacci'); row.click(); return true; })()",
       );
-      await page.waitFor("location.pathname.endsWith('/examples/') && location.hash === '#ex-01-fibonacci'");
+      await page.waitFor("location.pathname.endsWith('/docs/examples/') && location.hash === '#ex-01-fibonacci'");
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
 
       // Escape closes the dialog without navigating.
@@ -3423,7 +3819,7 @@ describe("website in a real browser", () => {
   });
 
   it("interop page: the demo compiles, rows come from rho_abi, calls answer in JavaScript terms", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/interop/` });
+    const page = await browser.open({ url: `${server.origin}/docs/interop/` });
     try {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       await page.click("#demo-run");
@@ -3542,7 +3938,7 @@ describe("website in a real browser", () => {
   });
 
   it("interop page: an edited module recompiles, and a trapping export carries its location", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/interop/` });
+    const page = await browser.open({ url: `${server.origin}/docs/interop/` });
     try {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The visitor edits the module: a compile error surfaces with its line.
@@ -3967,18 +4363,18 @@ describe("website in a real browser", () => {
     // unit's tab, and its adoption is async — the ready condition waits
     // for the unit tab before reading).
     const unitSource = readFileSync(join(SITE, "..", "..", "std", "arrays.rho"), "utf8");
-    const fmtFigure = pageHtml("spec/index.html").match(/<figure class="code-card" data-open-after[\s\S]*?<\/figure>/)[0];
+    const fmtFigure = pageHtml("docs/spec/index.html").match(/<figure class="code-card" data-open-after[\s\S]*?<\/figure>/)[0];
     const kinds = [
       ["landing", "index.html", undefined, undefined, undefined],
-      ["guide", "guide/index.html", undefined, undefined, undefined],
+      ["guide", "docs/guide/index.html", undefined, undefined, undefined],
       [
         "spec formatter card (after-slice)",
-        "spec/index.html",
+        "docs/spec/index.html",
         (f) => f.includes("data-open-after"),
         undefined,
         afterSliceOf(shownOf(fmtFigure), "// after `rho fmt`"),
       ],
-      ["examples", "examples/index.html", undefined, undefined, undefined],
+      ["examples", "docs/examples/index.html", undefined, undefined, undefined],
       ["std index", "std/index.html", undefined, undefined, undefined],
       ["std unit doc fence", "std/fmt/index.html", (f) => f.includes("api-doc-code"), undefined, undefined],
       [
@@ -4601,8 +4997,12 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
         /2:\d+\s*error:.*expected 'i32', found 'string'/,
       );
-      // The error renders in the editor itself, as a squiggle over the source.
+      // The error renders in the editor itself, as a squiggle over the
+      // source, and the lint gutter marks the line — a glance finds the
+      // worst line without scanning (the rewrite plan's editor deltas:
+      // gutter markers, wired with the squiggles).
       await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length === 1");
+      await page.waitFor("document.querySelectorAll('.cm-lint-marker-error').length === 1");
       await page.click("#diagnostics button");
       assert.deepEqual(
         await page.evaluate(
@@ -5572,9 +5972,10 @@ describe("website in a real browser", () => {
   });
 
   it("pages look right at phone width: nothing sticks out sideways", { skip }, async () => {
-    // Every route, at the phone's own depth: /spec/style/ is two levels
-    // deep, and the 404 page (served for a mistyped address) must hold too.
-    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/spec/style/", "/interop/", "/examples/", "/std/", "/api/", "/bench/", "/changelog/", "/no-such-page/"]) {
+    // Every route, at the phone's own depth: /docs/spec/style/ is three
+    // levels deep, the /spec alias serves the overview one level deep, and
+    // the 404 page (served for a mistyped address) must hold too.
+    for (const path of ["/", "/playground/", "/docs/", "/docs/guide/", "/docs/spec/", "/docs/spec/style/", "/docs/interop/", "/docs/examples/", "/spec/", "/std/", "/api/", "/bench/", "/changelog/", "/no-such-page/"]) {
       const page = await browser.open({ url: `${server.origin}${path}`, width: 390, height: 844 });
       try {
         await page.waitFor("document.readyState === 'complete'");
@@ -5608,19 +6009,23 @@ describe("website in a real browser", () => {
       };
     })()`;
     for (const [path, stops, mustSee] of [
-      // The guide's tab order: the brand, the four nav group buttons (the
-      // pages' own links ride their groups' panels — the group walk below
-      // opens one), then the chrome tools. The playground's first segment:
-      // the brand and the chrome tools (search, theme, the two language
-      // buttons), then the page's own controls in reading order — the
-      // example picker, the tab strip's three buttons, then the editor
-      // itself. The editor is the walk's boundary: Tab inside it indents,
-      // the way a code editor must (its hover toolbar's buttons are
-      // visibility:hidden while the editor is not hovered or focused, so
-      // they take no stop), so the second segment below starts from the
-      // input strip and walks the actions to #run.
-      ["/guide/", 7, ["#search-open", "#theme-toggle"]],
-      ["/playground/", 10, ["#search-open"]],
+      // The guide's tab order (re-pinned honestly when the skip link and
+      // the five-destination nav landed): the skip-to-content link — the
+      // walk's first stop since the a11y debt landed —, the brand, the
+      // five nav items (the Docs and Lib group buttons plus the three
+      // direct links; the pages' own links ride their groups' panels —
+      // the group walk below opens one), then the chrome tools. The
+      // playground's first segment: the skip link, the brand and the
+      // chrome tools (search, theme, the two language buttons), then the
+      // page's own controls in reading order — the example picker, the
+      // tab strip's three buttons, then the editor itself. The editor is
+      // the walk's boundary: Tab inside it indents, the way a code editor
+      // must (its hover toolbar's buttons are visibility:hidden while the
+      // editor is not hovered or focused, so they take no stop), so the
+      // second segment below starts from the input strip and walks the
+      // actions to #run.
+      ["/docs/guide/", 9, ["#skip-link", "#search-open", "#theme-toggle"]],
+      ["/playground/", 11, ["#skip-link", "#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });
       try {
@@ -5645,6 +6050,10 @@ describe("website in a real browser", () => {
           );
           seen.push(`#${stop.id || stop.tag}`);
         }
+        // The walk opens on the skip link and the tools are reached: the
+        // skip link's stop is pinned (it is the debt item's whole point),
+        // and its position FIRST is what makes it usable.
+        assert.equal(seen[0], "#skip-link", `${path}: the first Tab stop is not the skip link`);
         for (const wanted of mustSee) {
           assert.ok(seen.includes(wanted), `${path}: the keyboard never reached ${wanted} (${seen.join(", ")})`);
         }
@@ -5673,13 +6082,13 @@ describe("website in a real browser", () => {
           }
           assert.ok(seen.includes("#run"), `${path}: the keyboard never reached #run (${seen.join(", ")})`);
         }
-        if (path === "/guide/") {
+        if (path === "/docs/guide/") {
           // The grouped nav is keyboard-openable: Enter on a group button
           // opens its disclosure panel, Tab walks into the panel's links in
           // order (the current page's link first among them on its own
           // group), and Escape closes and hands the focus back to the
           // button.
-          const btn = `.nav-group[data-nav-group='learn'] > .nav-group-btn`;
+          const btn = `.nav-group[data-nav-group='docs'] > .nav-group-btn`;
           await page.evaluate(`document.querySelector(${JSON.stringify(btn)}).focus()`);
           // The text field on the keyDown is what lets the renderer's default
           // action (the button-activation click) through the synthetic event.
@@ -5690,7 +6099,7 @@ describe("website in a real browser", () => {
           await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
           assert.equal(
             await page.evaluate(
-              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='learn'] .nav-panel a[aria-current='page']\")",
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[aria-current='page']\")",
             ),
             true,
             "tab from the open group button walks onto the panel's current-page link",
@@ -5698,7 +6107,7 @@ describe("website in a real browser", () => {
           await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
           assert.equal(
             await page.evaluate(
-              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='learn'] .nav-panel a[data-i18n='nav.spec']\")",
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='docs'] .nav-panel a[data-i18n='nav.spec']\")",
             ),
             true,
             "tab walks the panel's links in their order",

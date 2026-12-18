@@ -28,5 +28,5 @@ export function meta() {
 
 export default function Examples() {
   usePageEngine(() => mountDocsPage(EXAMPLES_COPY, "examples.title"));
-  return <PageFrame page="examples" body={examplesData} />;
+  return <PageFrame page="docs-examples" body={examplesData} />;
 }

@@ -43,6 +43,14 @@ export const PG_COPY: Copy = {
     "pg.stdin.readFailed": "The file could not be read: {error}",
     "pg.status.loading": "Loading the compiler…",
     "pg.status.ready": "rho {version} · compiler ready {ms} after page start",
+    // The editor's status strip (above the result panel): where the caret
+    // is, the indent width, the compiler version and the last run's time —
+    // "where am I" as a read, not a hover (the rewrite plan's editor
+    // deltas).
+    "pg.info.caret": "Ln {line}, Col {col}",
+    "pg.info.tab": "Tab: 2 spaces",
+    "pg.info.version": "rho {version}",
+    "pg.info.lastrun": "last run {time}",
     "pg.panel.outline": "Outline",
     "pg.panel.result": "Result",
     "pg.panel.diagnostics": "Diagnostics",
@@ -131,6 +139,12 @@ export const PG_COPY: Copy = {
     "pg.stdin.readFailed": "文件读取失败：{error}",
     "pg.status.loading": "正在加载编译器…",
     "pg.status.ready": "rho {version} · 编译器就绪，页面启动后 {ms}",
+    // The editor's status strip, appended as one contiguous block, matching
+    // the en keys above.
+    "pg.info.caret": "行 {line}，列 {col}",
+    "pg.info.tab": "缩进：2 空格",
+    "pg.info.version": "rho {version}",
+    "pg.info.lastrun": "上次运行 {time}",
     "pg.panel.outline": "大纲",
     "pg.panel.result": "结果",
     "pg.panel.diagnostics": "诊断",

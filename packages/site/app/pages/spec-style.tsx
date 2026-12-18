@@ -1,5 +1,5 @@
 /**
- * The style guide (/spec/style): the repository's spec/style.md, rendered
+ * The style guide (/docs/spec/style): the repository's spec/style.md, rendered
  * at build time by prepare.mjs into the same page shape as the overview.
  * The body is bilingual — the Chinese variant renders the parallel
  * spec/zh/style.md and is imported lazily on the first switch; the chrome
@@ -32,5 +32,5 @@ export default function SpecStyle() {
   usePageEngine(() =>
     mountDocsPage(STYLE_COPY, "style.title", () => import("../data/generated/spec-style-zh.json")),
   );
-  return <PageFrame page="spec-style" body={styleData} />;
+  return <PageFrame page="docs-spec-style" body={styleData} />;
 }

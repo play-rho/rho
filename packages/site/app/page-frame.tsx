@@ -11,6 +11,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { Footer, Topbar, type PageId } from "./chrome/topbar";
+import { useI18n } from "./chrome/i18n";
 
 export interface PageBody {
   mainClass: string;
@@ -28,10 +29,19 @@ export function PageFrame({
   footer?: boolean;
   children?: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <>
+      {/* The skip link: the first Tab stop on every page (the a11y debt the
+          rewrite plan's register names — adding it re-pinned the
+          keyboard-walk test). Hidden until focused; lands on the page's
+          one <main>. */}
+      <a className="skip-link" id="skip-link" href="#main" data-i18n="chrome.skip">
+        {t("chrome.skip")}
+      </a>
       <Topbar page={page} />
       <main
+        id="main"
         className={body.mainClass === "" ? undefined : body.mainClass}
         dangerouslySetInnerHTML={{ __html: body.body }}
       />

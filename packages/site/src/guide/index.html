@@ -17,14 +17,18 @@
           test suite.
         </p>
         <div class="actions">
-          <a class="btn btn-primary" href="../playground/" data-i18n="nav.playground">Playground</a>
+          <a class="btn btn-primary" href="../../playground/" data-i18n="nav.playground">Playground</a>
           <a class="btn" href="../examples/" data-i18n="nav.examples">Examples</a>
           <a class="btn" href="../spec/" data-i18n="guide.spec">The full language overview →</a>
         </div>
       </div>
     </section>
 
-    <div class="wrap">
+    <div class="wrap docs-layout">
+      <nav class="docs-toc" aria-label="On this page" data-i18n-attr="aria-label:docs.toc.aria">
+        <!-- @toc:guide -->
+      </nav>
+      <div class="docs-body">
       <section class="guide-stop" id="variables">
         <div>
           <h2 data-i18n="guide.vars.title">Variables and types</h2>
@@ -897,10 +901,11 @@ simd = false</code></pre>
               The production units under <code>std/</code> — <code>json</code>, <code>csv</code>,
               <code>math</code>, <code>sort</code>, <code>text</code> and more — every function
               tested through the real compiler. A unit joins the module only when a program imports
-              it; the <a href="../std/">reference page</a> is generated from the sources.
+              it; the <a href="../../std/">reference page</a> is generated from the sources.
             </p>
           </article>
         </div>
       </section>
+      </div>
     </div>
   </main>
