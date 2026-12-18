@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std's boilerplate killers land** — fifteen additive conveniences the
+  callers kept re-spelling: text 1.7 (`lastIndexOf`, `stripPrefix` /
+  `stripSuffix`, `splitWhitespace`, `lines`, `eqIgnoreCase`), iter 1.2
+  (`max`/`min` over i32, i64 and f64 — `Option`, `None` on empty, NaN under
+  the comparison law both ways), arrays 1.1 (`zip` truncating to the
+  shorter side, `flatten` one level), json 1.1 (`get`/`member` take the
+  key as a string and carry the byte conversion at the boundary, `asText`
+  folds the Str unwrap and the UTF-8 decode). Every function carries its
+  why-doc and a compiled example.
 - **`rho run` takes a compiled module** — `rho run app.wasm` (the playground's
   Download button's file included) runs the bytes as they stand: no
   recompile, the same engine and host law, the `rho.oom` hook bound when the
@@ -1804,6 +1813,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`fd_read`'s span law is literally "before any byte moves"** — a validation
+  pre-pass now walks every iovec entry (the in-process shim and the CLI's
+  byte-mode shim alike) before the first pull, so a lie in a later entry
+  costs the honest earlier spans neither their input nor their bytes: a
+  refused call leaves the source stream and the module's memory exactly as
+  it found them (before, an honest first span pulled and filled, and if it
+  exhausted the source the lie was never reached — the call answered 0 with
+  a partial fill). The fill loop keeps its own per-span check: an earlier
+  span's fill can overwrite a later entry of a self-overlapping table, so
+  every write stays bounded by the values it actually uses.
 - **the playground's code pane is the protagonist again** — the two output
   panels took their content height FIRST (flex `0 1 auto`, no cap), so a
   chatty run's result and diagnostics squeezed the editor to 225px of an
