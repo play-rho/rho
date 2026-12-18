@@ -106,8 +106,8 @@ fn main() -> i32 {
           </p>
           <p data-i18n-html="guide.flow.body3">
             <code>outer: while ...</code> labels a loop,
-            <code>break outer; / continue outer;</code> reach it from any depth — labels must be
-            unique among enclosing loops, never crossing closures.
+            <code>break outer;</code> and <code>continue outer;</code> reach it from any depth —
+            labels must be unique among enclosing loops, never crossing closures.
             <code>for i, v in items</code> binds position and element, the counter a fresh
             immutable <code>i32</code> — collections only: a range is its own counter.
           </p>
@@ -561,7 +561,7 @@ fn main() -> i32 {
             Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and
             <code>?</code> hands the failure straight back to the caller — a
             <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl
-            when the two error types differ), an <code>Option</code>'s <code>None</code> returns
+            when the two error types differ), a <code>None</code> operand early-returns
             <code>None</code> — so the happy path stays flat. A <code>match</code> at the top
             decides what a failure means — or main itself is a <code>Result</code> main:
             <code>Ok</code> is the value, <code>Err</code> prints one
@@ -611,7 +611,8 @@ fn main() -> i32 {
           </p>
           <p data-i18n-html="guide.strings.body3">
             A colon after the interpolation's expression starts a format spec:
-            <code>${pi:5.2}</code> pins a float's exact fixed digits, <code>${code:08}</code>
+            <code>${pi:5.2}</code> pins a float to two decimals in a width-five field,
+            <code>${code:08}</code>
             zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit
             plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right;
             a misplaced knob or a spec the expression's type cannot take is a compile error,
@@ -732,7 +733,7 @@ fn main() -> i32 {
           <h2 data-i18n="guide.io.title">In and out</h2>
           <p data-i18n-html="guide.io.body">
             <code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes
-            stderr, and <code>readLine()</code> serves stdin line by line — the playground's input
+            stderr, and <code>readLine()</code> reads stdin line by line — the playground's input
             box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads
             with no input attached sees end of input.
           </p>

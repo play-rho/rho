@@ -6429,4 +6429,57 @@ describe("website in a real browser", () => {
       await page.close();
     }
   });
+
+  it("a literal /…/index.html address hydrates like its directory form, and the URL normalizes", { skip }, async () => {
+    // Static hosts serve every prerendered page at its literal
+    // `<route>/index.html` address too, and the route table has no
+    // ".html" match: the router hydrated its boundary where the document
+    // carried a page, React #418'd on the mismatch, and wiped the whole
+    // prerendered tree — the visitor got an empty shell. The boot script
+    // rewrites the pathname to the directory form before the router
+    // boots; the playground and a generated unit page must both come up
+    // whole, at the canonical address, with nothing in the console.
+    const playground = await browser.open({ url: `${server.origin}/playground/index.html` });
+    try {
+      await playground.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      // The editor mounts asynchronously after hydration (the same wait
+      // the visual-check run uses).
+      await playground.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+      assert.equal(
+        await playground.evaluate("document.querySelector('main') !== null"),
+        true,
+        "the playground's main (editor included) must survive hydration",
+      );
+      assert.equal(
+        await playground.evaluate("location.pathname"),
+        "/playground/",
+        "the literal address must normalize to the directory form",
+      );
+      assert.deepEqual(playground.problems, [], "the literal address must hydrate silently");
+    } finally {
+      await playground.close();
+    }
+    const math = await browser.open({ url: `${server.origin}/std/math/index.html` });
+    try {
+      await math.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      assert.equal(
+        await math.evaluate("document.querySelector('main') !== null"),
+        true,
+        "the unit page's main must survive hydration",
+      );
+      assert.equal(
+        await math.evaluate("document.querySelector('#functions h2')?.textContent"),
+        "Functions",
+        "the unit's own content must hydrate, not the router's boundary",
+      );
+      assert.equal(
+        await math.evaluate("location.pathname"),
+        "/std/math/",
+        "the unit page's literal address must normalize too",
+      );
+      assert.deepEqual(math.problems, [], "the unit page's literal address must hydrate silently");
+    } finally {
+      await math.close();
+    }
+  });
 });
