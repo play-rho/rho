@@ -843,9 +843,24 @@ fn main() -> i32 {
               写出，包括 <code>-&gt; unit</code>。
             </li>
             <li>
+              轻量形式 <code>fn(a, b) =&gt; expr</code> 拼写裸参数名和单个表达式体，全部
+              类型取自该站点期望的 fn 类型：fn 类型参数位置上的实参、带注解的
+              <code>let</code>、返回位置。它下降为带注解拼法所拼出的那个闭包。期望的
+              fn 类型不存在时，编译器以一堵指名出路的墙拒绝——给参数注解 fn 类型
+              （无类型的闭包尚不推断）——绝不猜测。
+            </li>
+            <li>
               函数类型 <code>(A, B) -&gt; R</code> 与 <code>() -&gt; R</code> 出现在类型出现的
               一切位置：参数与返回注解、结构体字段、枚举载荷、
               <code>Array</code>/<code>Map</code>/<code>Set</code> 的元素类型。
+            </li>
+            <li>
+              变体即函数：写在期望 fn 类型 <code>(P) -&gt; Enum</code> 位置上的单载荷
+              枚举变体就是构造器——<code>E2::A</code> 恰如 <code>E2::A(v)</code> 构造
+              该值那样填进一个 <code>(i32) -&gt; E2</code> 参数，编译成与裸 fn 名字相同的
+              零捕获闭包形状（<code>Result::Err</code> 也包括在内，只要期望钉住了类型
+              实参）。零载荷变体保留普通的值拼法；值位置上的多载荷变体以点名的
+              「像函数一样调用它」诊断拒绝。
             </li>
             <li>
               捕获按值进行，在闭包构建时取得：值类型被复制，
@@ -1109,11 +1124,13 @@ fn main() -> i32 {
               消耗一个字节，与把非法码点变成 U+FFFD 的编码法则呼应。
             </li>
             <li>
-              插值：<code>"${expr}"</code> 把一个基本类型值——任何整数或浮点类型、
-              <code>bool</code>、<code>char</code>、<code>string</code>——嵌入字符串；堆值
-              （<code>Array</code>、<code>Map</code>、结构体、枚举）会带消息被拒绝。体内的
-              花括号按深度计数，因此块、<code>if</code>、<code>match</code> 与结构体字面量体
-              整体插值（<code>${ {5} }</code>、<code>${ P { x: 9 }.x }</code>）。
+              插值：<code>"${expr}"</code> 把一个值——除 <code>unit</code> 与
+              <code>V128</code> 之外的每个基本类型，以及每个携带 <code>Show</code>
+              的类型——嵌入字符串。体内的花括号按深度计数，因此块、<code>if</code>、
+              <code>match</code> 与结构体字面量体整体插值（<code>${ {5} }</code>、
+              <code>${ P { x: 9 }.x }</code>）；而 <code>::</code> 路径
+              （<code>${hex::digitVal(10)}</code>）与结构体字面量的字段冒号绝不会被读成
+              格式说明。
             </li>
             <li>
               整数、<code>byte</code> 与 <code>char</code> 片段直接格式化进结果缓冲——字节正是
@@ -1139,7 +1156,8 @@ fn main() -> i32 {
           <ul class="spec-list">
             <li>
               <code>print</code>、<code>println</code>、<code>eprint</code> 与
-              <code>eprintln</code> 接受一个基本类型值（与插值接受的集合相同），经 WASI
+              <code>eprintln</code> 接受一个值——除 <code>unit</code> 与 <code>V128</code>
+              之外的每个基本类型，以及每个携带 <code>Show</code> 的类型——经 WASI
               <code>fd_write</code> 写出：前两者写 stdout，后两者写 stderr，
               <code>println</code>/<code>eprintln</code> 追加换行。整数、<code>byte</code> 与
               <code>char</code> 值经由专用助手写出，它们把数字暂存在一小块临时区域里，每次

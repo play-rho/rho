@@ -1261,12 +1261,13 @@ fn main() -> i32 {
               mirroring the encoding law that turns an invalid code point into U+FFFD.
             </li>
             <li>
-              Interpolation: <code>"${expr}"</code> embeds a primitive value — any integer or float
-              type, <code>bool</code>, <code>char</code>, <code>string</code> — in the string; heap
-              values (<code>Array</code>, <code>Map</code>, structs, enums) are rejected with a
-              message. Braces inside the body are depth-counted, so block, <code>if</code>,
-              <code>match</code> and struct-literal bodies interpolate whole
-              (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>).
+              Interpolation: <code>"${expr}"</code> embeds a value — every primitive but
+              <code>unit</code> and <code>V128</code>, plus every type carrying
+              <code>Show</code> — in the string. Braces inside the body are depth-counted, so
+              block, <code>if</code>, <code>match</code> and struct-literal bodies interpolate
+              whole (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>); a <code>::</code>
+              path (<code>${hex::digitVal(10)}</code>) and a struct literal's field colons never
+              read as a format spec.
             </li>
             <li>
               Integer, <code>byte</code> and <code>char</code> pieces are formatted directly into
@@ -1294,8 +1295,9 @@ fn main() -> i32 {
           <ul class="spec-list">
             <li>
               <code>print</code>, <code>println</code>, <code>eprint</code> and
-              <code>eprintln</code> take one primitive value (the same set interpolation takes) and
-              write it over WASI <code>fd_write</code>: stdout for the first two, stderr for the
+              <code>eprintln</code> take one value — every primitive but <code>unit</code> and
+              <code>V128</code>, plus every type carrying <code>Show</code> — and write it over
+              WASI <code>fd_write</code>: stdout for the first two, stderr for the
               last two, <code>println</code>/<code>eprintln</code> appending a newline. Integers,
               <code>byte</code> and <code>char</code> values write through dedicated helpers that
               stage the digits in a small scratch area and issue one <code>fd_write</code> per

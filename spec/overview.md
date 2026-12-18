@@ -1336,14 +1336,14 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   All three decode UTF-8 with one law: a byte that cannot join a well-formed sequence
   yields one U+FFFD and consumes exactly one byte, mirroring the encoding law that turns
   an invalid code point into U+FFFD.
-- Interpolation: `"${expr}"` embeds a primitive value — any integer or float type,
-  `bool`, `char`, `string` — in the string; heap values (`Array`, `Map`, structs, enums)
-  depth-counted, so block, `if`, `match` and struct-literal bodies interpolate whole
-  (`${ {5} }`, `${ P { x: 9 }.x }`), and a `::` path (`${hex::digitVal(10)}`) and a
-  struct literal's field colons never read as a format spec.
-  `${ P { x: 9 }.x }`). Integer, `byte` and `char` pieces are formatted directly into
-  the result buffer — the bytes are exactly what the `print` formatters produce —
-  while float and `bool` pieces go through their string formatters as before.
+- Interpolation: `"${expr}"` embeds a value — every primitive but `unit` and
+  `V128`, plus every type carrying `Show` — in the string. Braces inside the body
+  are depth-counted, so block, `if`, `match` and struct-literal bodies interpolate
+  whole (`${ {5} }`, `${ P { x: 9 }.x }`), and a `::` path (`${hex::digitVal(10)}`)
+  and a struct literal's field colons never read as a format spec. Integer, `byte`
+  and `char` pieces are formatted directly into the result buffer — the bytes are
+  exactly what the `print` formatters produce — while float and `bool` pieces go
+  through their string formatters as before.
 - Format specs: `"${expr:spec}"` carries a compact knob grammar after the expression —
   the same one colon that ends the body of every pre-0.1 program, read as a spec only
   when it starts a valid one:

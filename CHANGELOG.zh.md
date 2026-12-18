@@ -8,6 +8,21 @@
 
 ### 新增
 
+- **工效学调研的头部 S/M 修复落地** —— `Option[T]::unwrap()` 以陷阱内建的
+  身份落地（Some 回答载荷，None 结束运行，产生一个新的 kind-8 陷阱记录并
+  点名该操作：固定池消息是 "unwrap on None"，调用点即报告的位置，不做值
+  插值；只有方法形式，Result 保留自己的 unwrapOr 词汇）；`?` 现在也骑在
+  Option 返回函数的 `Option[T]` 上——Some(v) 解出 v，None 提前返回函数
+  自己的 None，不经由 From；Option 进 Result 函数（及反向）依旧被拒绝，
+  消息点名两种类型；忘写 std 或依赖 import 的诊断终于明说——不带
+  import 的 `text::split(...)` 读出 `unknown name 'text' —
+  std/text exists but is not imported; add 'import "std/text";'`（修复
+  建议是主消息；真正的拼写错误仍用普通的 unknown 措辞，LSP/playground
+  的 import 快速修复对两种声部都接受）；字符串 `<` 的拒绝也指明出路
+  （`use 'text::compare(a, b)' (import "std/text") for string ordering`）；
+  `sort::byCmp(items, cmp)` 按 Cmp 的符号约定排序（负数 = a 在前，即
+  `impl Cmp`/Rust `sort_by` 的法则），"b 减 a" 的直觉写出来就是它想表达
+  的降序——std/sort 1.5.0，稳定性经符号形式钉死。
 - **Result main 失败时的错误载荷按 print 的方式渲染** —— `Err("disk
   full")` 打 `error: disk full at f:2:3`（裸串，与 println 同律），标量
   打裸值，枚举变体 `Name(载荷)`——字符串载荷按 Show 的嵌套引号法则
@@ -3338,6 +3353,17 @@
 
 ### 修复
 
+- **轻 `=>` 闭包如今能在多候选重载调用处读到自己的参数类型。** 此前
+  重载集的闭包实参在任何候选被考虑之前就按无上下文的方式检查，所以它
+  总是撞上 E0207 的墙（"给参数的 fn 类型写注解"），其错误类型拒绝每个
+  成员——即便其余实参已经只剩一个能配上：对
+  `run((i32) -> i32, i32)` / `run((i64) -> i64, i64)` 写
+  `run(fn(x) => x * 2, 21i64)` 无法解析。现在闭包实参改为推迟检查
+  （与泛型调用点已在用的两遍形状相同），接受某个 fn 参数元数相配的
+  成员，并在获胜成员的 fn 类型之下检查——参数与返回都是，于是与获胜
+  者不符的函数体在函数体处报告（E0200），哪个成员都配不上的元数点名
+  参数列表（E0208），而没有实参能消歧的调用保留歧义阀门（E0205），
+  不再是推断的墙。每条路径上每个实参仍然恰好检查一次。
 - **格式化器不再把转义拼写重写成原始控制字节。** 一个写了文档记载的
   `'\0'` 转义的源文件在第一次 `rho fmt` 之前是格式器干净的，而那次
   运行会重新发射 CHARACTER 本身——文件仍然能编译（原始 C0 字节是

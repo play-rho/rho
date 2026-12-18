@@ -2260,7 +2260,10 @@ describe("built website", () => {
     // every /std/<unit> page registers it beside STD_UNIT_COPY. 4.9 measured.
     // 6 -> 7: the std/font unit's keys join the generated copy (6.02
     // measured on the stdfont lane).
-    assert.ok(gzipKb("std-unit-copy") < 7, "std-unit-copy grew past its budget");
+    // 7 -> 8: the design, pdf, tex and hyphen units' keys join the
+    // generated copy (7.55 measured on the merged tree — the four landings
+    // rode master without re-touching this tripwire; headroom, not a goal).
+    assert.ok(gzipKb("std-unit-copy") < 8, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments) plus the unit's complete
@@ -2383,7 +2386,10 @@ describe("built website", () => {
     // above the measurement, the same just-above-measured form the recent
     // lanes use — sizes are not the goal, the budget tracks the honest
     // cost.
-    assert.ok(gzipKb("api") < 120, "api grew past its budget");
+    // 120 -> 121: stale at master 9831fd6b — the texcore merge's tex and
+    // hyphen sections ride the generated reference (120.38 measured on the
+    // pristine tree; the earlier pin never ran after std-unit-copy's red).
+    assert.ok(gzipKb("api") < 121, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
