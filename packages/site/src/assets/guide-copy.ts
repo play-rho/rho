@@ -19,13 +19,13 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "Variables and types",
     "guide.vars.body":
-      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time.",
+      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names a compile-time scalar literal, inlined at every use.",
     "guide.vars.body2":
-      "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code>. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
+      "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the SIMD <code>V128</code> completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
 
     "guide.flow.title": "Control flow",
     "guide.flow.body":
-      "<code>if</code> is an expression — the branch taken is the value of the whole <code>if</code> — and blocks are expressions too, so a function's last expression is its return value. <code>while</code> loops carry <code>break</code> and <code>continue</code>; <code>for x in a..b</code> walks an exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, sets, bytes and a Map's <code>(key, value)</code> pairs.",
+      "<code>if</code> is an expression — the branch taken is the value of the whole <code>if</code> — and blocks are expressions too, so a function's last expression is its return value. <code>while</code> loops carry <code>break</code> and <code>continue</code>; <code>loop { ... }</code> is the loop with no condition — only <code>break</code>, <code>return</code> or a trap leaves it, and a body without a <code>break</code> is proven diverging, so the code after it is unreachable and a function ending in one owes no tail return. <code>for x in a..b</code> walks an exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, strings, sets, bytes and a Map's <code>(key, value)</code> pairs.",
     "guide.flow.body2":
       "Recursion is ordinary; a function that ends in a call to itself compiles to a loop — the deep-recursion example sums one million numbers with no stack growth.",
     "guide.flow.body3":
@@ -41,13 +41,13 @@ export const GUIDE_COPY: Copy = {
     "guide.enums.body":
       "An <code>enum</code> is a sum of variants, and a variant carries zero, one or several payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors are spelled through the enum's name (<code>Shape::Circle(2)</code>), enums can be generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover every variant — a missing case is a compile error.",
     "guide.enums.body2":
-      "Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>) and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and <code>?</code> on a <code>Result</code> hands the error straight back to the caller.",
+      "Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>) and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and <code>?</code> hands the failure straight back to the caller: on a <code>Result</code> the error returns early (converted through a <code>From[E] for F</code> impl when the two error types differ), and on an <code>Option</code> in an <code>Option</code>-returning function <code>Some(v)</code> unwraps to <code>v</code> while <code>None</code> returns <code>None</code>.",
 
     "guide.traits.title": "Structs, traits and dyn",
     "guide.traits.body":
-      "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A literal can be built from a base: <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy field-wise from <code>base</code> — which is read, never consumed. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
+      "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A literal can be built from a base: <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy field-wise from <code>base</code> — which is read, never consumed. Inside a literal a bare identifier field puns: <code>Vec3 { x, y, z }</code> spells <code>field: field</code>, mixing freely with the longhand and the update's listed fields. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
     "guide.traits.body2":
-      "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded.",
+      "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded. Methods take <code>self</code> by value; <code>mut self</code> marks the mutating ones — the call borrows the caller's object in place, so its binding stays fully usable after every call, and the receiver of a mut call must be a mutable place: a <code>let mut</code> binding, or a field chain over one.",
 
     "guide.valuestructs.title": "Value structs",
     "guide.valuestructs.body":
@@ -65,7 +65,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.closures.title": "Closures and function values",
     "guide.closures.body":
-      "A function's name is a value, a parameter can be typed <code>(i32, i32) -> i32</code>, and <code>fn(x: i32) -> i32 { ... }</code> is a closure expression — passed, returned, stored. A captured <code>let mut</code> becomes one shared heap cell: writes through the closure are visible outside it, and the other way around.",
+      "A function's name is a value, a parameter can be typed <code>(i32, i32) -> i32</code>, and <code>fn(x: i32) -> i32 { ... }</code> is a closure expression — passed, returned, stored. The light form <code>fn(a, b) => a * b</code> spells the parameter names and the body only, and takes every annotation from the expected fn type at the site — an argument in a fn-typed parameter's position, an annotated <code>let</code>, a return position. A captured <code>let mut</code> becomes one shared heap cell: writes through the closure are visible outside it, and the other way around.",
 
     "guide.collections.title": "Collections",
     "guide.collections.body":
@@ -73,15 +73,23 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
 
+    "guide.slices.title": "Slices",
+    "guide.slices.body":
+      "A slice is a borrowing view over an <code>Array[T]</code> or <code>Bytes</code> region: <code>xs[start..end]</code> yields a <code>Slice[T]</code> — three scalar words (owner, start, len), no heap object, no reference counting. The view reads and writes live memory, so growth through another alias is visible, and <code>s[i]</code> honors the window — out of range it traps with a located record, never clamps. Safety is the move law, not a borrow checker: slicing a binding moves it, so one array yields one root view and every later view is a re-slice of it (<code>s[a..b]</code>); a view never outlives the owner's scope, while a parameter crossing is free — <code>fn sum(v: Slice[i32])</code> borrows without a copy.",
+
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
-      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
+      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands the failure straight back to the caller — a <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl when the two error types differ), an <code>Option</code>'s <code>None</code> returns <code>None</code> — so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
     "guide.errors.body2":
       "The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
       "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells.",
+    "guide.strings.body2":
+      "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
+    "guide.strings.body3":
+      "A colon after the interpolation's expression starts a format spec: <code>${pi:5.2}</code> pins a float's exact fixed digits, <code>${code:08}</code> zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right; a misplaced knob or a spec the expression's type cannot take is a compile error, never a runtime surprise.",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -150,7 +158,7 @@ export const GUIDE_COPY: Copy = {
       "Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.",
     "tooling.cli.title": "Command line",
     "tooling.cli.body":
-      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
+      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> — and every command answers <code>--help</code> (or <code>rho help</code>) with its own manual. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
     "tooling.lsp.title": "Language server",
     "tooling.lsp.body":
       "Diagnostics as you type, hover, go to definition, completion and document symbols. It speaks JSON-RPC over stdio and has no runtime dependencies.",
@@ -179,13 +187,13 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "变量与类型",
     "guide.vars.body":
-      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。",
+      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期标量字面量命名，并在每个使用点内联。",
     "guide.vars.body2":
-      "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
+      "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与 SIMD 的 <code>V128</code> 补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
 
     "guide.flow.title": "控制流",
     "guide.flow.body":
-      "<code>if</code> 是表达式——走哪个分支，整个 <code>if</code> 的值就是哪个分支的值——代码块也是表达式，所以函数最后一个表达式就是返回值。<code>while</code> 循环带 <code>break</code> 和 <code>continue</code>；<code>for x in a..b</code> 走左闭右开区间，<code>a..=b</code> 走闭区间，<code>for</code> 还能走数组、集合、字节串，以及 Map 的 <code>(键, 值)</code> 对。",
+      "<code>if</code> 是表达式——走哪个分支，整个 <code>if</code> 的值就是哪个分支的值——代码块也是表达式，所以函数最后一个表达式就是返回值。<code>while</code> 循环带 <code>break</code> 和 <code>continue</code>；<code>loop { ... }</code> 是没有条件的循环——只有 <code>break</code>、<code>return</code> 或陷阱能离开它，而没有 <code>break</code> 的循环体会被证明发散：其后的代码不可达，以它结尾的函数无须尾表达式。<code>for x in a..b</code> 走左闭右开区间，<code>a..=b</code> 走闭区间，<code>for</code> 还能走数组、字符串、集合、字节串，以及 Map 的 <code>(键, 值)</code> 对。",
     "guide.flow.body2":
       "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
     "guide.flow.body3":
@@ -201,13 +209,13 @@ export const GUIDE_COPY: Copy = {
     "guide.enums.body":
       "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape::Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
     "guide.enums.body2":
-      "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>Result</code> 上的 <code>?</code> 会把错误原样交还调用方。",
+      "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>?</code> 把失败原样交还调用方：在 <code>Result</code> 上错误提前返回（两个错误类型不同时，经作用域里的 <code>From[E] for F</code> impl 转换）；在返回 <code>Option</code> 的函数里的 <code>Option</code> 上，<code>Some(v)</code> 解出 <code>v</code>，<code>None</code> 则返回 <code>None</code>。",
 
     "guide.traits.title": "结构体、trait 与 dyn",
     "guide.traits.body":
-      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——只读，绝不消费。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
+      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——只读，绝不消费。字面量里的裸标识符字段是双关：<code>Vec3 { x, y, z }</code> 拼的就是 <code>field: field</code>，与长写和更新列出的字段自由混用。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
-      "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。",
+      "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。方法按值接收 <code>self</code>；<code>mut self</code> 标记会改写的方法——调用就地借用调用方的对象，其绑定在每次调用之后仍然完全可用，而可变调用的接收者必须是可变位置：<code>let mut</code> 绑定，或其上的字段链。",
 
     "guide.valuestructs.title": "值结构体",
     "guide.valuestructs.body":
@@ -225,7 +233,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.closures.title": "闭包与函数值",
     "guide.closures.body":
-      "函数的名字就是值，参数可以写成 <code>(i32, i32) -> i32</code>，而 <code>fn(x: i32) -> i32 { ... }</code> 是闭包表达式——可以传、可以返回、可以存起来。捕获的 <code>let mut</code> 变成同一个共享堆格子：闭包里写的，外面看得见；外面写的，闭包里也看得见。",
+      "函数的名字就是值，参数可以写成 <code>(i32, i32) -> i32</code>，而 <code>fn(x: i32) -> i32 { ... }</code> 是闭包表达式——可以传、可以返回、可以存起来。轻量形式 <code>fn(a, b) => a * b</code> 只拼参数名与函数体，全部类型取自调用点所期望的 fn 类型——fn 类型参数位置上的实参、带注解的 <code>let</code>、返回位置皆可。捕获的 <code>let mut</code> 变成同一个共享堆格子：闭包里写的，外面看得见；外面写的，闭包里也看得见。",
 
     "guide.collections.title": "集合",
     "guide.collections.body":
@@ -233,15 +241,23 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——和 <code>.get(i) / .set(i, v)</code> 同一次边界检查与陷阱记录。Bytes 写入存值的低 8 位，复合写按字节边界回绕。无需 <code>mut</code>。",
 
+    "guide.slices.title": "切片",
+    "guide.slices.body":
+      "切片是 <code>Array[T]</code> 或 <code>Bytes</code> 一段区间上的借用视图：<code>xs[start..end]</code> 产出一个 <code>Slice[T]</code>——三个标量词（所有者、起点、长度），没有堆对象，没有引用计数。视图读写的是活着的内存，经其它别名看到的增长同样可见，<code>s[i]</code> 尊重窗口边界——越界即带着定位记录陷阱，绝不收缩。安全靠移动法则而非借用检查器：切片一个绑定会移动它，一个数组只产出一个根视图，之后的每个视图都是它的再切片（<code>s[a..b]</code>）；视图绝不活得比所有者的作用域更久，而穿越参数是免费的——<code>fn sum(v: Slice[i32])</code> 无复制地借用。",
+
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
-      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败原样交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>Option</code> 的 <code>None</code> 返回 <code>None</code>——主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
     "guide.errors.body2":
       "单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
       "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。",
+    "guide.strings.body2":
+      "打印经 <code>Show</code> 走——语言唯一的打印契约：<code>println</code> 与其它打印内建、以及 <code>${...}</code> 插值，都渲染任何带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就用用户的 impl，否则用编译器提供的默认打印机（struct 打成 <code>P { x: 1 }</code>，enum 变体打成 <code>Fork(a, b)</code>，数组打成 <code>[1, 2, 3]</code>）。字符串直接打印保持原样；嵌在复合值里则带引号打印。",
+    "guide.strings.body3":
+      "插值表达式后的冒号开启格式说明符：<code>${pi:5.2}</code> 钉住浮点精确的固定位数，<code>${code:08}</code> 按宽度补零，<code>${mask:x}</code> 拼十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左向右读；写错位置的旋钮或表达式类型吃不了的格式说明符是编译错误，绝不是运行时的意外。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":
@@ -308,7 +324,7 @@ export const GUIDE_COPY: Copy = {
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
     "tooling.cli.body":
-      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code> 和 <code>rho fmt</code>。格式化器绝不丢弃注释：放不下注释时就保持原样，并如实告知。",
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会以 <code>--help</code>（或 <code>rho help</code>）给出自己的手册。格式化器绝不丢弃注释：放不下注释时就保持原样，并如实告知。",
     "tooling.lsp.title": "语言服务器",
     "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它基于 stdio 使用 JSON-RPC 通信，没有任何运行时依赖。",
     "tooling.recover.title": "能从错误中恢复的解析器",
