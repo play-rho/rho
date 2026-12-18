@@ -14,10 +14,11 @@ into one written policy.
 
 Nothing is on the npm registry yet. Every number below is therefore
 **pre-publication**: `0.1.0` across the seven packages, ABI format version
-2. The first published release fixes both anchors, and from that moment
+3. The first published release fixes both anchors, and from that moment
 the laws in this document bind in full. Before publication the ABI version
 still moves when the layout changes (v1 gained the composite boundary
-kinds, v2 added the parameter source names) — there is no published module
+kinds, v2 added the parameter source names, v3 recorded the Option/Result
+slot offsets) — there is no published module
 for a renumber to strand, so no migration shims are needed, and the
 development numbering lives only in this repository's history. Publication
 changes the cost: a bump becomes a promise kept or broken against real
@@ -85,7 +86,10 @@ The `rho_abi` custom section is the module-and-glue contract, and its
 format version is a **separate counter from the package version** — a
 package minor may ship an additive ABI change (a new VALUE kind appended),
 while an incompatible layout change must bump `RHO_ABI_VERSION`. The law,
-now that v2 exists (v2 added the parameter source names; v1 carried kinds
+now that v3 exists (v2 added the parameter source names; v3 recorded the
+Option/Result slot offsets — the packed enum variant makes a payload
+slot's offset width-dependent, so the offsets are recorded in the
+descriptors and never recomputed; v1 carried kinds
 only):
 
 - The version bumps when the section's layout or the meaning of anything

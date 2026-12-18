@@ -2037,9 +2037,14 @@ root file is the module's public surface:
     `Result[T, E]`, which cross as the heap objects they already are, shaped
     by the section's own records through `rho_abi_alloc_obj`/`rho_abi_free`
     (the typed arrays cross nested inside them, a struct field included). A
-    heap-element array (`Array[string]`), a `Map` or `Set`, a fn type, a
-    nested `Result` and an `Option[Option[T]]` stay outside, and anything
-    richer is rejected at the build, naming the parameter.
+    recursive composite — a struct or enum whose fields cycle back to it,
+    directly or through other composites — stays outside too: a boundary
+    record spells its shape inline (every field and payload slot with its
+    absolute offset), so a cycle has no finite record to write, and the
+    boundary walk refuses the type with the standard E0201/E0202 instead of
+    recursing. A heap-element array (`Array[string]`), a `Map` or `Set`, a
+    fn type, a nested `Result` and an `Option[Option[T]]` stay outside, and
+    anything richer is rejected at the build, naming the parameter.
 
   A `pub fn` in an imported file or a dependency stays internal: import it and
   reach it through the root's own exported API. `pub` marks exports from the
@@ -2048,11 +2053,15 @@ root file is the module's public surface:
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 2
-  today (`RHO_ABI_VERSION`; v2 added the parameter source names) —
+  engines' crash reports) and rho's `rho_abi` section — format version 3
+  today (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
+  the Option/Result slot offsets — the packed enum variant makes a payload
+  slot's offset width-dependent) —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
-  and variants with absolute offsets; each value carries its source name),
+  and variants with absolute offsets, Option/Result their
+  `offset`/`okOffset`/`errOffset` — recorded by the producer, read by a
+  consumer, never recomputed; each value carries its source name),
   and the import surface (one entry per
   reachable `extern`). The section is what the generated declarations and
   glue are derived from, and what lets a host reject
