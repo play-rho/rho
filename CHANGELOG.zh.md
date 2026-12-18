@@ -8,6 +8,14 @@
 
 ### 新增
 
+- **std 实用性第二轮** —— 整数标量形状有了家（math 1.3：`abs`/`absI64`/
+  `min`/`max`/`minI64`/`maxI64`/`clamp`/`clampI64`/`clampF64`——clamp 法则
+  成文、`abs(MIN)` 回绕角落 pin、平局答第一参、NaN 与 −0.0 直通），text 1.8
+  补齐 ASCII 判定三件套（`isAsciiUpper`/`isAsciiLower`/`isAsciiAlnum`，
+  char 类型、下划线注明非成员），iter 1.3 增加短路 `find`（find/position
+  一致性 pin）与 `flatMap`（一次走查，`f` 恰调 `len(xs)` 次）；各单元头部
+  的方法缝合段落点名内建接收者表面到哪里结束、自由拼法从哪里开始
+  （checked 的孪生已文档化，不升版）。
 - **const 按用内联** —— 只写一次的 const 临时量的字节直接发射到它唯一读
   者的操作数位置，不再经 `local.set`/`local.get` 对往返——局部清理对折叠
   的无栈孪生：无窗口、无跨指令法则、任何东西都不跨控制流，读者可以隔任

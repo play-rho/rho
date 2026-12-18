@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std's second practicality round** — the integer-scalar shapes get their
+  home (math 1.3: `abs`/`absI64`/`min`/`max`/`minI64`/`maxI64`/`clamp`/
+  `clampI64`/`clampF64` — the clamp laws stated, the `abs(MIN)` wrap corner
+  pinned, ties answer the first arg, NaN and −0.0 pass through), text 1.8
+  completes the ASCII predicate trio (`isAsciiUpper`/`isAsciiLower`/
+  `isAsciiAlnum`, char-typed, underscore documented not a member), iter 1.3
+  gains the short-circuiting `find` (find/position agreement pinned) and
+  `flatMap` (one walk, `f` called exactly `len(xs)` times); the header's
+  method-seam paragraphs name where the builtin receiver surface ends and
+  the free spelling begins (checked's twins documented, no bump).
 - **const-at-use inlining** — a write-once const temp's bytes emit at its
   single reader's operand position instead of round-tripping through a
   `local.set`/`local.get` pair — the stack-free twin of the local-cleanup
