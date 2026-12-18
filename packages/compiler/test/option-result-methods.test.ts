@@ -323,3 +323,54 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("Option::unwrap: the trapping builtin", () => {
+  it("Some answers the payload, a temporary receiver included", async () => {
+    const src = `
+      fn main() -> i32 {
+        let o = Some(21);
+        o.unwrap() + Some(21).unwrap()
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 42);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a heap payload comes back whole and the receiver's RC stays balanced", async () => {
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        m.set("k", 7);
+        let v = m.get("k").unwrap();
+        println("\${v}");
+        0
+      }
+    `;
+    const { ret, liveObjects, stdout } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(stdout, "7\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("None traps — the runtime half lives in traps.test.ts (kind 8)", () => {
+    // Checker-side: None's unwrap type-checks fine (the trap is a runtime
+    // law, like an out-of-bounds index); this pin only fixes the method's
+    // answer type at the Some arm's payload.
+    assert.equal(check("fn main() -> i32 { let v = Option::None.unwrap(); v }").ok, true);
+  });
+
+  it("Result has no unwrap: the method-family diagnostic names the receiver", () => {
+    assert.match(
+      errorsOf("fn main() { let r = Result::Ok(1); let _ = r.unwrap(); }")[0]!,
+      /type 'Result\[i32, i32\]' has no method 'unwrap'/,
+    );
+  });
+
+  it("arity is zero, pinned with the collection-method voice", () => {
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).unwrap(2); }")[0]!,
+      /method 'unwrap' expects 0 argument\(s\), found 1/,
+    );
+  });
+});

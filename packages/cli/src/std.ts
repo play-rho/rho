@@ -22,7 +22,7 @@
  * entry, the npm-installed package, the bundled std.
  */
 
-import { statSync, realpathSync } from "node:fs";
+import { readdirSync, statSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 import { installedStdRoot } from "@play-rho/compiler/node";
@@ -103,4 +103,32 @@ export function withBuiltinStd(
     },
     ...dependencies,
   ];
+}
+
+/**
+ * The units each dependency of the ROOT scope offers — the table the
+ * compiler's forgotten-import diagnostic reads. The root scope's table is
+ * the one that routes the project's own files (the builtin `std` included),
+ * so its dependencies are the imports a missing-qualifier diagnostic can
+ * honestly name; a dependency root that cannot be read contributes nothing.
+ * The values are the `.rho` stems directly under the root, in readdir order.
+ */
+export function dependencyUnitsFor(scopes: ProjectScope[]): ReadonlyMap<string, string[]> {
+  const table = new Map<string, string[]>();
+  const root = scopes[0];
+  if (root === undefined) return table;
+  for (const dep of root.dependencies) {
+    if (table.has(dep.name)) continue;
+    let entries: string[];
+    try {
+      entries = readdirSync(dep.root);
+    } catch {
+      continue;
+    }
+    table.set(
+      dep.name,
+      entries.filter((entry) => entry.endsWith(".rho")).map((entry) => entry.slice(0, -".rho".length)),
+    );
+  }
+  return table;
 }

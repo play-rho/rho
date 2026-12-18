@@ -241,7 +241,7 @@ const STD_UNIT_VERSIONS = {
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.4.0", "break->minor: the delegating aliases concat/slice/copyOf removed after 1.3.0 (the stdalias lane) — one home per function, the real implementations live in std/arrays"],
+  sort: ["1.5.0", "minor: byCmp added (the ergonomics lane) — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
   text: ["1.6.0", "minor: breakPoints/lineBreaks/isCjkChar added (the line-breaking lane, the curated UAX #14 subset)"],

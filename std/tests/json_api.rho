@@ -44,7 +44,9 @@ fn hexDigit(v: i32) -> string {
 
 // Build document bytes from a source string: the text's UTF-8 bytes ride the
 // string::intoBytes builtin (the same buffer json::parse consumes), so the
-// suite exercises the real conversion instead of a char-push stand-in.
+// suite exercises the real conversion instead of a char-push stand-in. The
+// fixtures are ASCII or arrive via escapes, so the UTF-8 move is
+// byte-identical to the char pushes it replaces.
 fn doc(s: string) -> Bytes {
   s.intoBytes()
 }

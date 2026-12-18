@@ -88,6 +88,8 @@ import {
   STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_OPTION_NONE,
+  OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_RESULT_ERR,
   IrUnOp,
 } from "./ir.js";
@@ -5196,9 +5198,12 @@ class Lowerer {
     });
 
     const okVariant = info.resultType.def.variants[0]!;
-    const errVariant = info.resultType.def.variants[1]!;
     const okSlot = okVariant.slots[0]!;
-    const errSlot = errVariant.slots[0]!;
+
+    // The absent arm's shape differs by kind: an Option ride propagates the
+    // payload-less None (no extraction at all), a Result ride carries the
+    // Err payload through the early return.
+    const isOptionRide = info.resultType.def.genericBase === "Option";
 
     // Declare the destination before the branch like the `&&`/`||` and
     // if-expression lowerings do. Without this, a heap payload written into
@@ -5229,6 +5234,20 @@ class Lowerer {
 
     const elseList: IrInstr[] = [];
     this.intoList(elseList, () => {
+      if (isOptionRide) {
+        // None propagates: allocate the function's own None (payload-less,
+        // the same shape every None construction takes) and early-return it.
+        const retEnumTemp = this.newTemp(info.fnRetType, "tryRet");
+        this.emitAllocEnum(
+          { def: info.fnRetType.def, variantIndex: 1, payloadTypes: [] },
+          retEnumTemp,
+          [],
+        );
+        this.emit({ k: "return", src: retEnumTemp.index });
+        return;
+      }
+      const errVariant = info.resultType.def.variants[1]!;
+      const errSlot = errVariant.slots[0]!;
       const errValTemp = this.newTemp(info.errType, "tryErr");
       const hasErrValue = wasmOf(info.errType) !== "none";
       if (hasErrValue) {
@@ -7318,7 +7337,7 @@ class Lowerer {
 
         const carryingList: IrInstr[] = [];
         this.intoList(carryingList, () => {
-          if (method === "unwrapOr") {
+          if (method === "unwrapOr" || method === "unwrap") {
             // The payload itself is the answer: the copy leaves the receiver
             // container to the RC pass (dead temp = dropped, binding = kept).
             this.emit({
@@ -7372,6 +7391,36 @@ class Lowerer {
             // The fallback keeps its own reference (evalArgs moved it into a
             // temp); the copy into dst leaves that temp to the RC pass.
             this.emit({ k: "loadLocal", dst: dst.index, src: args[1]!.index, wasm: args[1]!.wasm as WasmVal });
+            return;
+          }
+          if (method === "unwrap") {
+            // None under `unwrap()`: the trapping law ends the run right
+            // here, with the assertion family's record shape — the fixed
+            // pool message names the operation (no value interpolation; the
+            // trap has nothing honest to say about an arbitrary payload),
+            // and the record's offset names the call site. The message's
+            // bytes live in the static string pool forever (immortal
+            // literals), so the host reads them after the trap with no
+            // allocation on the trap path. The call never returns, but the
+            // code after it must still be well-formed — the pre-declared dst
+            // takes a dead zero (a heap local's null is the same zero), the
+            // same law `unreachable` lowers with.
+            const entry = this.addString(OPTION_NONE_TRAP_MESSAGE);
+            const kind = this.emitConstI32(TRAP_KIND_OPTION_NONE, "unwrap.kind");
+            const zeroIndex = this.emitConstI32(0, "unwrap.zeroIndex");
+            const zeroLength = this.emitConstI32(0, "unwrap.zeroLength");
+            const offset = this.emitConstI32(expr.span.start, "unwrap.offset");
+            const msgPtr = this.emitConstI32(
+              STRING_POOL_BASE + entry.offset + STATIC_STRING_DATA_OFFSET,
+              "unwrap.msgPtr",
+            );
+            const msgLen = this.emitConstI32(entry.len, "unwrap.msgLen");
+            this.emit({
+              k: "call",
+              func: "__rho_trap",
+              args: [kind.index, zeroIndex.index, zeroLength.index, offset.index, msgPtr.index, msgLen.index],
+            });
+            this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
             return;
           }
           // The absent variant of the answer enum. Option's None is

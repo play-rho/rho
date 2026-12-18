@@ -45,6 +45,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
+  TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
   TRAP_RECORD_ADDR,
   VERSION,
@@ -75,7 +76,7 @@ import {
   Manifest,
   WebConfig,
 } from "./manifest.js";
-import { builtinStdRoot, resolvedStdDependency, withBuiltinStd } from "./std.js";
+import { builtinStdRoot, resolvedStdDependency, withBuiltinStd, dependencyUnitsFor } from "./std.js";
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
@@ -865,6 +866,7 @@ function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void
 function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "json"): ProjectCompileResult {
   const entryDisplay = displayPath(withManifestErrors(() => entryPath(manifest)));
   const source = readSource(entryDisplay);
+  const manifestScopes = compilerScopes(manifest);
   // The display path varies with the working directory (diagnostics print it
   // relative to the caller); the module's own identity path stays the
   // manifest-relative entry, so the emitted bytes — the trap record's source
@@ -876,7 +878,9 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
     build,
     // The `[dependencies]` graph, walked and validated: a bad dependency
     // (missing directory, bad nested manifest) is a manifest error here.
-    scopes: compilerScopes(manifest),
+    scopes: manifestScopes,
+    // The std/dependency unit names, for the forgotten-import diagnostic.
+    dependencyUnits: dependencyUnitsFor(manifestScopes),
   });
   const result = project.result;
   if (result.diagnostics.length > 0) {
@@ -1042,7 +1046,7 @@ interface TrapRecord {
   index: number;
   length: number;
   offset: number;
-  /** The failed assertion's message, decoded from the pool (kind 5 only). */
+  /** The pool message a checked failure carries, decoded after the trap (an assertion's own message on kind 5, unwrap's fixed "unwrap on None" on kind 8). */
   msg?: string;
 }
 
@@ -1055,7 +1059,11 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
   const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);
   const msgLen = view.getUint32(TRAP_RECORD_ADDR + 20, true);
   let msg: string | undefined;
-  if (kind === TRAP_KIND_ASSERT && msgLen > 0 && msgPtr + msgLen <= memory.buffer.byteLength) {
+  if (
+    (kind === TRAP_KIND_ASSERT || kind === TRAP_KIND_OPTION_NONE) &&
+    msgLen > 0 &&
+    msgPtr + msgLen <= memory.buffer.byteLength
+  ) {
     const bytes = new Uint8Array(memory.buffer, msgPtr, msgLen);
     try {
       msg = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
@@ -1092,6 +1100,10 @@ function trapWhat(trap: TrapRecord): string {
       return `call depth overflow (limit ${trap.index}, depth ${trap.length})`;
     case TRAP_KIND_ASSERT:
       return `assertion failed: ${trap.msg ?? "<unreadable message>"}`;
+    case TRAP_KIND_OPTION_NONE:
+      // The fixed pool message names the operation; there is no payload to
+      // interpolate (the trap abandons an arbitrary Option).
+      return `unwrap on None`;
     case TRAP_KIND_RESULT_ERR:
       // A Result main's Err: the module printed the diagnostic line itself,
       // so a host that reaches the generic path still names the family.
@@ -1667,6 +1679,7 @@ async function runOneTest(
   const header = parseTestHeader(source);
   const name = header.title ?? path;
   const expectedLines = header.expectPrint;
+  const testScopes = scopes ?? singleFileScopes(file);
 
   const project = compileProject(source, {
     path: file,
@@ -1674,7 +1687,9 @@ async function runOneTest(
     build,
     // The project's dependency graph when the run is project-rooted; a
     // single-file test still gets the builtin `std` dependency.
-    scopes: scopes ?? singleFileScopes(file),
+    scopes: testScopes,
+    // The std/dependency unit names, for the forgotten-import diagnostic.
+    dependencyUnits: dependencyUnitsFor(testScopes),
   });
   const result = project.result;
   if (!result.ok || !result.wasm) {
@@ -1826,12 +1841,15 @@ async function runCommand(): Promise<void> {
       checkPath = input;
       source = readSource(input);
     }
+    const checkScopes = scopes ?? singleFileScopes(checkPath);
     const project = checkProject(source, {
       path: checkPath,
       resolve: diskResolver(),
       // A project-rooted check routes the manifest's dependencies; a
       // single-file check still gets the builtin `std` dependency.
-      scopes: scopes ?? singleFileScopes(checkPath),
+      scopes: checkScopes,
+      // The std/dependency unit names, for the forgotten-import diagnostic.
+      dependencyUnits: dependencyUnitsFor(checkScopes),
     });
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
@@ -2011,12 +2029,15 @@ async function runCommand(): Promise<void> {
         libModuleName = buildOpts.moduleName;
         libOut = values.get("--out") ?? "dist";
       }
+      const buildScopes = singleFileScopes(input);
       const project = compileProject(source, {
         path: input,
         resolve: diskResolver(),
         build: buildOpts,
         // Single-file builds get the builtin `std` dependency like any host.
-        scopes: singleFileScopes(input),
+        scopes: buildScopes,
+        // The std/dependency unit names, for the forgotten-import diagnostic.
+        dependencyUnits: dependencyUnitsFor(buildScopes),
       });
       const result = project.result;
       if (result.diagnostics.length > 0) {
@@ -2105,12 +2126,15 @@ async function runCommand(): Promise<void> {
       buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const source = readSource(input);
+      const runScopes = singleFileScopes(input);
       project = compileProject(source, {
         path: input,
         resolve: diskResolver(),
         build: buildOpts,
         // Single-file runs get the builtin `std` dependency like any host.
-        scopes: singleFileScopes(input),
+        scopes: runScopes,
+        // The std/dependency unit names, for the forgotten-import diagnostic.
+        dependencyUnits: dependencyUnitsFor(runScopes),
       });
       const result = project.result;
       if (result.diagnostics.length > 0) {

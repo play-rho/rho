@@ -1265,7 +1265,7 @@ describe("checker: expression diagnostics are pinned", () => {
       "fn may() -> Result[i32, string] { Result::Ok(1) } fn main() -> i32 { let x = may()?; 0 }",
       "operator '?' can only be used in a function returning Result[_, E]",
     );
-    expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] value, found 'i32'");
+    expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] or Option[T] value, found 'i32'");
     expectCheckerError(
       "fn f() -> Result[i32, string] { Result::Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result::Ok(v) } fn main() {}",
       "incompatible error type in '?': expected 'i32', found 'string' — no From[string] for i32; write 'impl From[string] for i32' with a 'from' method, or convert before the '?'",
@@ -1834,7 +1834,7 @@ describe("checker: diagnostic spans are pinned", () => {
   it("a misplaced '?' spans the value it is applied to", () => {
     expectSpan(
       `fn main() -> i32 { let x = 1?; x }`,
-      "operator '?' requires a Result[T, E] value, found 'i32'",
+      "operator '?' requires a Result[T, E] or Option[T] value, found 'i32'",
       27,
       29,
     );

@@ -140,6 +140,18 @@ fn main() -> i32 {
   };
   println("retain-stable=${sort::retain(rs, keepEvenKey)} tags=${tagsOf(rs)}");
 
+  // byCmp: the Cmp SIGN convention (negative = a first) — the same stable
+  // merge sort over a sign closure, so the "b minus a" reflex writes the
+  // descending order it means. One comparator, two directions: flip the
+  // subtraction, keep the sort.
+  let mut bs: Array[i32] = [3, 1, 2];
+  let asc = sort::byCmp(bs, fn(a, b) => a - b);
+  let desc = sort::byCmp(bs, fn(a, b) => b - a);
+  println("bycmp-asc=${asc[0]}${asc[1]}${asc[2]} desc=${desc[0]}${desc[1]}${desc[2]}");
+  println("bycmp-empty=${sort::byCmp(Array.new(), fn(a: i32, b: i32) -> i32 { a - b }).len()}");
+  // Stability holds through the sign form: equal keys keep input order.
+  println("bycmp-stable=${tagsOf(sort::byCmp(xs, fn(a, b) => a.key - b.key))}");
+
   // concat/slice/copyOf live in std/arrays (one home per function); the
   // construction-and-combination laws run in std/tests/arrays_api.rho.
   0

@@ -332,8 +332,12 @@ describe("the std-tier import fixes", () => {
       const h = createHarness();
       h.open(uri, source);
       assert.ok(
-        h.lastDiagnostics(uri)!.diagnostics.some((d) => d.message.includes("unknown enum 'json'")),
-        "the unknown-module diagnostic publishes",
+        h.lastDiagnostics(uri)!.diagnostics.some(
+          (d) =>
+            d.message.includes("unknown name 'json'") &&
+            d.message.includes("std/json exists but is not imported"),
+        ),
+        "the forgotten-import diagnostic publishes with the pointed message",
       );
       const actions = actionsOver(h, uri, source, "json::parse");
       const fix = actions.find((action) => action.title === 'Import "std/json"');

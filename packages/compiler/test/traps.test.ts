@@ -4,10 +4,12 @@ import {
   compile,
   instantiateRho,
   offsetToLineCol,
+  OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_NONE,
+  TRAP_KIND_OPTION_NONE,
   TRAP_RECORD_ADDR,
 } from "../src/index.js";
 
@@ -602,5 +604,86 @@ describe("traps: record discipline across the kinds", () => {
     assert.equal(view.kind, TRAP_KIND_NONE);
     (instance.exports["main"] as () => number)();
     assert.equal(readRecord(instance).kind, TRAP_KIND_NONE);
+  });
+});
+
+describe("traps: unwrap on None (kind 8)", () => {
+  it("None fills the record: kind 8, zero operands, the call site's offset, the fixed pool message", async () => {
+    const source = `fn main() -> i32 {
+  let o = Option::None;
+  let v = o.unwrap();
+  v
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // The trap is the point.
+    }
+    const rec = readRecord(instance);
+    assert.equal(rec.kind, TRAP_KIND_OPTION_NONE);
+    assert.equal(rec.index, 0, "no operands: the trap names the operation, not a value");
+    assert.equal(rec.length, 0);
+    assert.ok(rec.offset > 0, "the unwrap call site's offset");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+    assert.ok(rec.msgLen > 0, "the message rides the pool words");
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const bytes = new Uint8Array(memory.buffer, rec.msgPtr, rec.msgLen);
+    assert.equal(new TextDecoder().decode(bytes), OPTION_NONE_TRAP_MESSAGE);
+    assert.equal(OPTION_NONE_TRAP_MESSAGE, "unwrap on None");
+  });
+
+  it("Some(v) answers the payload and leaves the record clean", async () => {
+    const rec = await trapRecord(`fn main() -> i32 {
+  let o = Some(41);
+  let v = o.unwrap();
+  v + 1
+}`);
+    assert.equal(rec.kind, TRAP_KIND_NONE);
+  });
+
+  it("a heap payload comes back whole from Some and the leak check stays at zero", async () => {
+    const value = await runMain(`fn main() -> i32 {
+  let s = Some("kept");
+  let inner = s.unwrap();
+  inner.len()
+}`);
+    assert.equal(value, 4);
+  });
+
+  it("unwrap through a producer chain traps at the unwrap site", async () => {
+    const source = `fn main() -> i32 {
+  let hits: Array[i32] = Array.new();
+  let o = hits.first();
+  let v = o.unwrap();
+  v
+}`;
+    const rec = await trapRecord(source);
+    assert.equal(rec.kind, TRAP_KIND_OPTION_NONE);
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 4, "the unwrap call site, not the producer");
+  });
+
+  it("Result has no unwrap: the refusal is the method-family diagnostic", () => {
+    const result = compile(`fn main() -> i32 {
+  let r = Result::Ok(5);
+  let v = r.unwrap();
+  v
+}`);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some((d) => d.message.includes("has no method 'unwrap'")));
+  });
+
+  it("unwrap takes no arguments", () => {
+    const result = compile(`fn main() -> i32 {
+  let o = Some(1);
+  let v = o.unwrap(2);
+  v
+}`);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.some((d) => d.message.includes("method 'unwrap' expects 0 argument(s), found 1")));
   });
 });

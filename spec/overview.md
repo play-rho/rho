@@ -180,11 +180,15 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 ### Built-in generic and collection types
 
 - `Option[T]` (`Some(T)` or `None`) and `Result[T, E]` (`Ok(T)` or `Err(E)`), with
-  `?` to return the error to the caller. `?` unwraps any payload — primitives and
-  aggregates (`string`, `Array`, structs, `Map`) alike — exactly once per path: the
-  success binding owns the payload, the error return drops the rest. When the
-  operand's error type differs from the enclosing function's, `?` converts through
-  the project's `From` impls: `impl From[E] for F { fn from(e: E) -> F { ... } }`
+  `?` to return the failure to the caller. On a `Result` operand `?` unwraps any
+  payload — primitives and aggregates (`string`, `Array`, structs, `Map`) alike —
+  exactly once per path: the success binding owns the payload, the error return
+  drops the rest. On an `Option[T]` operand in a function returning `Option[R]`
+  the same operator rides same-kind: `Some(v)` unwraps to `v`, `None` returns
+  `None` — the Result lowering's early-return shape with no `From` involvement,
+  and `R` independent of `T` (a missing search answers the caller's own None).
+  When the operand's error type differs from the enclosing function's, `?` converts
+  through the project's `From` impls: `impl From[E] for F { fn from(e: E) -> F { ... } }`
   — the source type on the trait name, one `from` method taking `e: E` (no `self`)
   and returning `F`, one conversion per pair — lifts the operand's error into the
   function's before the early return, once per crossing, at the boundary the impl
@@ -195,11 +199,19 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   discipline. Without a `From[E] for F` impl in scope the `?` diagnostic names
   both types and the header that would bridge them (`no From[E] for F`). The
   Option↔Result conversions (`?` on `Option[T]` in a `Result`-returning function
-  and the reverse) are not part of this law. Both carry a
+  and the reverse) are not part of this law: the refusal names both kinds — the
+  operand's and the function's return — and states that `?` does not convert
+  between them. Both carry a
   builtin method surface beside the `match`/`?` vocabulary, resolved like the
   collection methods:
   - `isSome`/`isNone` (Option) and `isOk`/`isErr` (Result) answer `bool` from the
     variant tag; the receiver keeps its value.
+  - `unwrap()` (Option) answers the Some payload or ends the run: on `None` it
+    fills the kind-8 trap record — the fixed pool message "unwrap on None" and
+    the call site as the reported position, no value interpolation — the
+    assertion family's trapping law, not `unwrapOr`'s defaulting one, because a
+    heap payload has nothing honest to default to. Method form only, and Result
+    has no `unwrap` (`unwrapOr`/`mapErr`/`isErr` are its vocabulary).
   - `unwrapOr(fallback)` answers the payload on the carrying variant and the
     fallback on the other. The fallback is checked against the payload's type, and
     the receiver keeps its value — `m.get(k)` bound once can be asked twice.
@@ -1463,7 +1475,12 @@ The law:
   without colliding.
 - **Nothing is re-exported**, not transitively: if `vector.rho` imports `math.rho`, the
   root does not get `math::`. Each file imports what it uses, and a qualified reference
-  to a module the file does not import is a diagnostic.
+  to a module the file does not import is a diagnostic — the pointed kind when the
+  name matches a unit the host enumerated (the toolchain's std, a project
+  dependency): `unknown name 'text' — std/text exists but is not imported; add
+  'import "std/text";'` is the whole message, the fix as the primary text. A
+  name nothing offers keeps the plain unknown wording, so a typo earns no false
+  hint.
 - **Cycles are compile errors** naming the chain (`circular import: a -> b -> a`). The
   same file imported twice through different spellings is one module.
 - Imported modules are checked as part of the program, and their diagnostics are
@@ -1582,7 +1599,9 @@ name) — the units are siblings of one toolchain version, while a relative impo
 your own files always means your project.
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
-and unbounded recursion overflows the embedder's stack. Allocating past the linear
+`unwrap()` on `Option::None` traps with the kind-8 record (the fixed "unwrap on
+None" message in the static pool, the call site as the reported position), and
+unbounded recursion overflows the embedder's stack. Allocating past the linear
 memory limit does not import anything non-standard: the growth refusal compiles to a
 trap that carries the kind-2 failure record, so the module stays a plain WASI command
 (`rho run` prints `out of memory` on stderr and exits with status 1;

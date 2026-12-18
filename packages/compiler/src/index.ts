@@ -31,6 +31,7 @@ import {
   ProjectModuleInfo,
   ProjectOptions,
   ProjectScope,
+  unitImportHints,
 } from "./project.js";
 
 export const VERSION = "0.1.0";
@@ -70,7 +71,7 @@ export type {
   ProjectDependency,
   ProjectScope,
 };
-export { locateDiagnostic };
+export { locateDiagnostic, unitImportHints };
 
 /**
  * Type-check rho source code without emitting WebAssembly.
@@ -85,8 +86,12 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
     const parsed = parse(source);
     // The build's feature gates ride the single-file check stage too:
     // `build.simd = false` rejects every SIMD builtin call at its site.
+    // The unit hints ride as well, so an in-memory host that enumerates the
+    // std units gets the forgotten-import diagnostic without a resolver.
+    const moduleHints = unitImportHints(opts?.dependencyUnits);
     return checkModule(parsed.module, parsed.diagnostics, {
       simdDisabled: opts?.build?.simd === false,
+      ...(moduleHints !== undefined ? { moduleHints } : {}),
     });
   }
   return buildProject(source, opts).check;
@@ -360,6 +365,8 @@ export {
   TRAP_KIND_ASSERT,
   TRAP_KIND_EXTERN,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_OPTION_NONE,
+  OPTION_NONE_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";
