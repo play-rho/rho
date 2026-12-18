@@ -318,4 +318,156 @@ fn main() -> i32 {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(storeCallCount(result.ir!), 1, "the loop stays unrewritten");
   });
+
+  it("a user-local write between the store and the counter step refuses (the dropped-write hole)", async () => {
+    // The group rebuilds the counter step as `k += 4` and drops the region
+    // between the store and it. A user-local update spelled there (`y += 1`)
+    // used to vanish from the group loop — a WRONG VALUE with a green RC
+    // balance verifier (this exact program summed 1916775509 against the
+    // 2106776099 model before the region law). Both halves pinned: the shape
+    // refuses, and the value is the model's.
+    const src = `fn run(n: i32) -> i64 {
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < n { buf.push(0); i += 1; }
+  let mut state: i32 = 123456789;
+  let mut i2 = 0;
+  let mut y: i32 = 0;
+  while i2 < n {
+    state = state * 1664525 + 1013904223;
+    buf.set(i2, ((state >> 16 & 255) + y) as byte);
+    y += 1;
+    i2 += 1;
+  }
+  let mut s: i64 = 0;
+  let mut j = 0;
+  while j < n { s += buf.get(j) as i64; j += 1; }
+  s * 1000003i64 + state as i64 + y as i64
+}
+fn main() -> i32 {
+  println("\${run(20)}");
+  return 0;
+}`;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(storeCallCount(result.ir!), 1, "the loop stays unrewritten");
+    const { printed, live } = await runMain(src);
+    assert.equal(live, 0, "leaked objects");
+    // The ring model over the same loop, y accumulating per element.
+    let state = 123456789 | 0;
+    let y = 0;
+    let sum = 0;
+    for (let i = 0; i < 20; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) | 0;
+      sum += ((state >> 16) & 255) + y;
+      y += 1;
+    }
+    const want = BigInt.asIntN(64, BigInt(sum) * 1000003n + BigInt(state) + BigInt(y));
+    assert.equal(BigInt(printed.trim()), want);
+  });
+
+  it("a segment-local user scalar (fir's `let u` shape) is exact across the group", async () => {
+    // `let u = ...` between the step and the store: written and read inside
+    // the segment, so the clones re-run it verbatim (shared, not privatized)
+    // while the temps around it are per-clone. Every clone must see its own
+    // element's u.
+    const src = `fn run(n: i32) -> i64 {
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < n { buf.push(0); i += 1; }
+  let mut state: i32 = 123456789;
+  let mut i2 = 0;
+  while i2 < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    buf.set(i2, (u & 255) as byte);
+    i2 += 1;
+  }
+  let mut s: i64 = 0;
+  let mut j = 0;
+  while j < n { s += buf.get(j) as i64; j += 1; }
+  s * 1000003i64 + state as i64
+}
+fn main() -> i32 {
+  println("\${run(20)}");
+  return 0;
+}`;
+    const { printed, live } = await runMain(src);
+    assert.equal(live, 0, "leaked objects");
+    let state = 123456789 | 0;
+    let sum = 0;
+    for (let i = 0; i < 20; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) | 0;
+      sum += ((state >> 8) & 16777215) & 255;
+    }
+    const want = BigInt.asIntN(64, BigInt(sum) * 1000003n + BigInt(state));
+    assert.equal(BigInt(printed.trim()), want);
+    // The shape still groups: 4 clones + the tail.
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(storeCallCount(result.ir!), 5);
+  });
+});
+
+describe("lcg: the cloned group is coalescable", () => {
+  /** The GROUP loop: the while whose body carries the four element stores. */
+  function groupBodyOf(ir: NonNullable<ReturnType<typeof compile>["ir"]>): { body: any[]; stateLocal: number } {
+    let found: { body: any[]; stateLocal: number } | undefined;
+    const walk = (instrs: any[], all: any[]): void => {
+      for (const instr of instrs) {
+        all.push(instr);
+        if (instr.k === "if") { walk(instr.then, all); walk(instr.else, all); }
+        else if (instr.k === "while") { walk(instr.condInstrs, all); walk(instr.body, all); }
+        else if (instr.k === "blockScope") walk(instr.body, all);
+      }
+    };
+    for (const fn of ir.funcs) {
+      const state = fn.locals.find((l: any) => l.name === "state");
+      if (state === undefined) continue;
+      const all: any[] = [];
+      walk(fn.body, all);
+      for (const instr of all) {
+        if (instr.k !== "while") continue;
+        let sets = 0;
+        const scan = (list: any[]): void => {
+          for (const i of list) {
+            if (i.k === "call" && String(i.func).includes("array_set")) sets++;
+            if (i.k === "while") { scan(i.condInstrs); scan(i.body); }
+            if (i.k === "if") { scan(i.then); scan(i.else); }
+          }
+        };
+        scan(instr.body);
+        if (sets === 4) found = { body: instr.body, stateLocal: state.index };
+      }
+    }
+    assert.ok(found, "the group loop is present");
+    return found!;
+  }
+
+  it("the group body keeps exactly ONE state write (the store-back)", () => {
+    // The first cut cloned the recurrence's step chain into every element
+    // segment: four dead `state = t34 * 1664525 + 1013904223` writes per
+    // group reading an UNINITIALIZED temp (the step chain's first load was
+    // sliced off), each emitting fourteen wasm ops. The segment now starts
+    // after the step's producer chain, so the only state write left in the
+    // group is the s4 store-back.
+    const result = compile(fillProg(1664525, 1013904223, 123456789, 100));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const { body, stateLocal } = groupBodyOf(result.ir!);
+    const writes = body.filter((i) => i.k === "storeLocal" && i.dst === stateLocal);
+    assert.equal(writes.length, 1, "one storeLocal to state (the store-back), got " + writes.length);
+  });
+
+  it("every copy in the group folded: no loadLocal survives coalescing", () => {
+    // The first cut reused the SAME temp names in all four clones, so every
+    // segment temp was four-times-written and the coalescing pass (and the
+    // emitter's cleanup plan) refused every copy: the fill loop paid a
+    // const/set/get materialization chain per byte. Per-clone temps restore
+    // the write-once law; coalescing then folds all of them.
+    const result = compile(fillProg(1664525, 1013904223, 123456789, 100));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const { body } = groupBodyOf(result.ir!);
+    const copies = body.filter((i) => i.k === "loadLocal");
+    assert.equal(copies.length, 0, "no loadLocal in the group body, got " + copies.length);
+  });
 });

@@ -4050,6 +4050,48 @@ fn main() -> i32 {
     { twin:
         'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0, wantSelfBytesMore: 100 }],
+  // The cloned group's coalesced shape (the temp-local coalescing lever the
+  // fill clones used to block): the group clones now privately own every
+  // non-heap temp they write, so the write-once law holds and coalescing
+  // folds every copy — the group body carries NO loadLocal and exactly ONE
+  // state write (the s4 store-back; the first cut cloned the recurrence's
+  // step chain into every element segment: four dead `state = ...` writes
+  // per group reading an UNINITIALIZED temp, ~56 dead wasm ops per 4 bytes
+  // in luma and fir's fills). A red means the clone shape regressed to
+  // aliased temps (silent perf rot) or the dead step chain returned.
+  ["opt/lcg-coalesced-irshape",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const fn = ir.funcs.find((f) => f.name === "fill");
+        expect(fn !== undefined, true, "fill present");
+        const stateLocal = fn.locals.findIndex((l) => l.name === "state");
+        expect(stateLocal >= 0, true, "the state local present");
+        let group = null;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k !== "while") continue;
+            let sets = 0;
+            const scan = (list) => {
+              for (const i of list) {
+                if (i.k === "call" && String(i.func).includes("array_set")) sets++;
+                if (i.k === "while") { scan(i.condInstrs); scan(i.body); }
+                if (i.k === "if") { scan(i.then); scan(i.else); }
+              }
+            };
+            scan(instr.body);
+            if (sets === 4) group = instr;
+            walk(instr.condInstrs);
+            walk(instr.body);
+          }
+        };
+        walk(fn.body);
+        expect(group !== null, true, "the 4-store group loop present");
+        expect(group.body.filter((i) => i.k === "storeLocal" && i.dst === stateLocal).length, 1,
+          "exactly one state write in the group (the s4 store-back)");
+        expect(group.body.filter((i) => i.k === "loadLocal").length, 0,
+          "every copy in the group folded: no loadLocal survives coalescing");
+      } }],
   // The sign-fix fold (perf8 lane): `b = x as i64; if x < 0 { b += 2^32 }`
   // IS i64.extend_i32_u — the comparison, its zero constant and the whole
   // if are not emitted, so the branch (a coin flip on random data) leaves
