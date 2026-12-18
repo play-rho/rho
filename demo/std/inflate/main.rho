@@ -33,12 +33,10 @@ fn inflateOk(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
 
 fn docBytes() -> Bytes {
   let b = Bytes.new();
-  let mut i = 0;
-  while i < 8 {
+  for _ in 0..8 {
     for c in "the quick brown fox jumps over the lazy dog. " {
       b.push(c as i32);
     }
-    i += 1;
   }
   b
 }

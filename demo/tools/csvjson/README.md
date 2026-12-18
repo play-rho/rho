@@ -97,11 +97,11 @@ $ echo $?
 - **Two phases: parse, then print.** The plan is built fully before
   the first output byte, which is what buys the "complete document or
   nothing" error contract.
-- **`readLine` yields strings; the parser wants bytes.** rho strings
-  cannot be read back byte by byte, so the shared reader
-  (`demo/tools/shared/srcin.rho`) rebuilds one byte image from the input
-  lines, walking each line's `chars()` snapshot exactly once — the
-  same discipline rholex slices its lexemes with.
+- **`readLine` yields strings; the parser wants bytes.** The shared
+  reader (`demo/tools/shared/srcin.rho`) rebuilds one byte image from
+  the input lines with each line's `intoBytes()` — the strings' own
+  UTF-8 bytes — and keeps the `chars()` snapshots rholex slices its
+  lexemes with.
 - **Match arms are expressions and captures are by value**, so the
   parser's error state is pre-declared `mut` locals the branches
   assign, and record closes are spelled at each site rather than

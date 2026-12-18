@@ -9,13 +9,10 @@
 // document writer — output goes through the std units' own serializers
 // (json::serialize, csv::writeJson, ini::writeJson, ini::writeIni),
 // whose bytes are what the tools' fixtures pin. The byte image itself is
-// built with std/text's UTF-8 encoder (text::utf8Push), whose width
-// return counts each line's bytes in the same walk.
+// each line's UTF-8 bytes (string's intoBytes), one line at a time.
 //
 // Printing is the callers' business; when a tool needs a document as a
 // string it converts the serializer's Bytes with string::from_bytes.
-
-import "../../../std/text.rho";
 
 // How many consecutive empty readLine() results the reader tolerates
 // while deciding whether the empties were blank lines or end of input.
@@ -81,18 +78,18 @@ pub fn buildSrc(lines: Array[string]) -> SrcText {
   let lss: Array[i32] = Array.new();
   for line in lines {
     lss.push(src.len());
-    let chars = line.chars();
-    lcs.push(chars);
-    let mut i = 0;
-    let mut n = 0;
-    while i < chars.len() {
-      // Push and count in one call: the width utf8Push returns is the
-      // byte length this line accumulates.
-      n += text::utf8Push(src, chars[i] as i32);
-      i += 1;
+    lcs.push(line.chars());
+    // The line's UTF-8 bytes in one call (intoBytes is the same encoding
+    // text::utf8Push spelled per character); its length is the line's
+    // byte count for the offset table.
+    let bytes = line.intoBytes();
+    lbs.push(bytes.len());
+    for b in bytes {
+      src.push(b);
     }
     src.push(0x0A);
-    lbs.push(n);
   }
-  SrcText { src: src, lines: lines, lineChars: lcs, lineBytes: lbs, lineStarts: lss }
+  // `src` and `lines` pun their same-named bindings; the three snapshot
+  // arrays spell their fields out.
+  SrcText { src, lines, lineChars: lcs, lineBytes: lbs, lineStarts: lss }
 }

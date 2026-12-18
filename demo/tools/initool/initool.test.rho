@@ -63,8 +63,7 @@ fn main() -> i32 {
   // A. The document, through both outputs: sections, top-level keys,
   // quoting, escapes (known, and literal unknown), single quotes,
   // trimmed spaces, comments.
-  let linesA: Array[string] = Array.new();
-  linesA.push("# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n");
+  let linesA: Array[string] = ["# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n"];
   let tA = srcin::buildSrc(linesA);
   let ra = ini::parse(tA.src);
   let mut planA = ini::IniPlan {
@@ -90,12 +89,9 @@ fn main() -> i32 {
   println("A parses: ${gotA}");
   if gotA {
     // The std writer's bytes are the document; the header pins them.
-    match string::from_bytes(ini::writeJson(tA.src, planA)) {
-      Option::Some(doc) => {
-        // The writer's bytes end in their own newline; print adds none.
-        print(doc);
-      },
-      Option::None => {},
+    if let Option::Some(doc) = string::from_bytes(ini::writeJson(tA.src, planA)) {
+      // The writer's bytes end in their own newline; print adds none.
+      print(doc);
     }
   }
 
@@ -109,8 +105,7 @@ fn main() -> i32 {
 
   // C. Duplicate keys keep the first position and the last value; a
   // reopened section merges into its first position.
-  let linesC: Array[string] = Array.new();
-  linesC.push("k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n");
+  let linesC: Array[string] = ["k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n"];
   let tC = srcin::buildSrc(linesC);
   let rc = ini::parse(tC.src);
   let mut planC = ini::IniPlan {
@@ -135,19 +130,13 @@ fn main() -> i32 {
   }
   println("C parses: ${gotC}");
   if gotC {
-    match string::from_bytes(ini::writeJson(tC.src, planC)) {
-      Option::Some(doc) => {
-        // The writer's bytes end in their own newline; print adds none.
-        print(doc);
-      },
-      Option::None => {},
+    if let Option::Some(doc) = string::from_bytes(ini::writeJson(tC.src, planC)) {
+      // The writer's bytes end in their own newline; print adds none.
+      print(doc);
     }
-    match string::from_bytes(ini::writeIni(tC.src, planC)) {
-      Option::Some(doc) => {
-        // The writer's bytes end in their own newline; print adds none.
-        print(doc);
-      },
-      Option::None => {},
+    if let Option::Some(doc) = string::from_bytes(ini::writeIni(tC.src, planC)) {
+      // The writer's bytes end in their own newline; print adds none.
+      print(doc);
     }
   }
 
@@ -156,11 +145,8 @@ fn main() -> i32 {
   let doc = "{\"\":{\"k\":\"v\"},\"s\":{\"n\":\"1\"}}";
   let rt = json::parse(doc.intoBytes());
   let mut rtOk = false;
-  match rt {
-    Result::Ok(v) => {
-      rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
-    },
-    Result::Err(_) => {},
+  if let Result::Ok(v) = rt {
+    rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
   }
   println("format reparses and round-trips: ${rtOk}");
   0

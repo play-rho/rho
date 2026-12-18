@@ -28,9 +28,7 @@ pub fn areaReport(r: f64, digits: i32) -> string {
 }
 
 pub fn pad(text: string, width: i32) -> string {
-  let mut s = fmt::spec();
-  s.width = width;
-  fmt::str(text, s)
+  fmt::str(text, fmt::Spec { width, ..fmt::spec() })
 }
 
 // The struct cell of the value-mapping table: a rho struct crosses as a

@@ -1,8 +1,9 @@
 # json — the JSON showcase
 
 `demo/tools/json/` is the std/json unit's showcase and fixture home.
-`main.rho` is the showcase root: it builds a demo document byte by
-byte, parses it, prints the canonical serialization, re-parses and
+`main.rho` is the showcase root: it builds a demo document from one
+string literal taken to bytes with `intoBytes`, parses it, prints the
+canonical serialization (through `string::from_bytes`), re-parses and
 compares (the round-trip law), walks a 600-deep document, and shows a
 positioned parse error. `json.test.rho` is the in-rho fixture suite:
 every fixture is checked both ways (parse → serialize → re-parse must
@@ -46,9 +47,11 @@ reported, not asserted hard).
 
 A file that is imported cannot define `main` (E0210), so the entry is
 a root that imports the engine — the same shape any consumer of the
-unit takes. rho strings cannot be read back byte by byte, so the demo
-documents are built through char pushes into `Bytes`, and `Bytes`
-render through a local `printAscii`. The engines under this directory
+unit takes. The showcase document is one string literal (the `\"`
+spelling keeps every byte of the JSON text visible) taken to bytes
+with `intoBytes`; the fixture suite's documents stay byte scripts so
+each case's exact byte sequence — control characters, multibyte
+UTF-8 spelled byte by byte — stays visible. The engines under this directory
 predate the standard library: `demo/json.rho` was the original
 hand-rolled parser, pinned by these fixtures, later promoted into
 `std/json.rho` unchanged in law — the fixtures running against the

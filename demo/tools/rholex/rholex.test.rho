@@ -141,12 +141,9 @@ fn main() -> i32 {
   let esc = jsonEscapeStr(nasty);
   let r = json::parse(("\"" + esc + "\"").intoBytes());
   let mut escOk = false;
-  match r {
-    Result::Ok(v) => {
-      let want: json::Json = json::Json::Str(nasty.intoBytes());
-      escOk = json::equal(v, want);
-    }
-    Result::Err(_) => {},
+  if let Result::Ok(v) = r {
+    let want: json::Json = json::Json::Str(nasty.intoBytes());
+    escOk = json::equal(v, want);
   }
   println("escape round-trip: ${escOk}");
 
@@ -161,12 +158,9 @@ fn main() -> i32 {
   let l1 = "{\"col\":${s.tok.col},\"kind\":\"${rholex::kindName(s.tok.kind)}\",\"lexeme\":\"${jsonEscapeStr(text)}\",\"line\":${s.tok.line}}";
   let rt = json::parse(l1.intoBytes());
   let mut rtOk = false;
-  match rt {
-    Result::Ok(v) => {
-      let back = json::serialize(v);
-      rtOk = json::bytesEqual(back, l1.intoBytes());
-    }
-    Result::Err(_) => {},
+  if let Result::Ok(v) = rt {
+    let back = json::serialize(v);
+    rtOk = json::bytesEqual(back, l1.intoBytes());
   }
   println("jsonl: ${l1}");
   println("jsonl reparses and round-trips: ${rtOk}");
