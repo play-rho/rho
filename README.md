@@ -1044,8 +1044,8 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
 | `rho check [<file.rho>]` | Type-check without emitting a module |
 | `rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]` | Compile and run `main()`, with host functions for its externs |
-| `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
-| `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
+| `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
+| `rho fmt [paths...] [--check] [--diff]` | Format `*.rho` files in place, check that they are formatted, or preview the change as a diff |
 | `rho doc [<file.rho>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
 | `rho init [<dir>] [--force]` | Scaffold a hello-world project (`rho new` is an alias) |
 | `rho package` | Zip the project's module, sources and manifest for distribution |

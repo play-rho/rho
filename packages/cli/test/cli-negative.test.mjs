@@ -9,7 +9,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -161,16 +161,107 @@ describe("CLI refusal paths", () => {
       // bare "missing input file" guard inside parseArgs is dormant today —
       // every command either falls back to project mode without a file or
       // takes a path list — so the refusal a user actually meets for a
-      // missing input is this read error, naming the file and the reason.
+      // missing input is this read error, naming the file the same words
+      // `rho test` and `rho fmt` use for a missing path.
       const ghost = join(dir, "ghost.rho");
       for (const cmd of ["build", "check", "run", "doc"]) {
         const result = rho(cmd, ghost);
         assert.equal(result.status, 1, `${cmd} must exit 1 on a missing file`);
         assert.equal(
           result.stderr,
-          `error: failed to read '${ghost}': ENOENT: no such file or directory, open '${ghost}'\n`,
+          `error: '${ghost}' does not exist\n`,
           `${cmd} names the file and the reason on stderr`,
         );
       }
+      // A directory named where a file is wanted says what is wrong with it,
+      // instead of the kernel's EISDIR text.
+      assert.equal(rho("run", dir).stderr, `error: '${dir}' is a directory, not a rho source file\n`);
+    }));
+
+  it("'--' ends the flags, so a path starting with '-' can be named", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "ok.rho"), OK_MAIN);
+      // Without `--`, a leading-dash path is refused as a flag; with it, the
+      // same path is one input file.
+      const dash = join(dir, "-weird.rho");
+      writeFileSync(dash, OK_MAIN);
+      // Spelled relatively the leading dash reads as a flag and is refused;
+      // spelled absolutely it is just a path and runs.
+      assert.match(rhoIn(dir, "run", "-weird.rho").stderr, /unknown flag '-weird\.rho' for 'rho run'/);
+      const run = rho("run", "--", dash);
+      assert.equal(run.status, 0, run.stderr);
+      // `rho test -- <path>` runs the file as it stands, like without `--`.
+      const test = rhoIn(dir, "test", "--", "-weird.rho");
+      assert.equal(test.status, 0, test.stdout + test.stderr);
+      assert.match(test.stdout, /1 passed, 0 failed/);
+      // A `--help` past `--` is a path, not a request.
+      assert.equal(rho("run", "--", "--help").stderr, "error: '--help' does not exist\n");
+    }));
+
+  it("'--flag=value' is the attached spelling of '--flag value'", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      // The machine mode runs through the attached spelling.
+      const ok = rho("build", file, "--diagnostics=json", "-o", join(dir, "out.wasm"));
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.match(ok.stdout, /wrote .*out\.wasm/);
+      // An attached --extern value keeps its own '=': namespace=path.
+      const extern = rho("run", file, "--extern=env=missing-shim.mjs");
+      assert.equal(extern.status, 1);
+      assert.match(extern.stderr, /failed to load 'missing-shim\.mjs'/);
+      // A no-value flag refuses an attached value, naming the flag.
+      const dts = rho("build", file, "--dts=1");
+      assert.equal(dts.status, 1);
+      assert.match(dts.stderr, /error: flag '--dts' takes no value/);
+      // An unknown flag still names the token as typed.
+      const unknown = rho("build", file, "--out=x.wasm");
+      assert.equal(unknown.status, 1);
+      assert.match(unknown.stderr, /error: unknown flag '--out=x\.wasm' for 'rho build'/);
+    }));
+
+  it("a value flag given twice is an error naming both values, never a silent last-wins", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const twice = rho("build", file, "-o", join(dir, "a.wasm"), "-o", join(dir, "b.wasm"));
+      assert.equal(twice.status, 1);
+      assert.match(twice.stderr, /error: flag '-o' is given twice \('.*a\.wasm', then '.*b\.wasm'\) — one value only/);
+      assert.equal(existsSync(join(dir, "a.wasm")), false);
+      assert.equal(existsSync(join(dir, "b.wasm")), false);
+      // A flag that may be repeated stays legal (the multi-value law is
+      // pinned by the --filter tests); one occurrence keeps working.
+      const once = rho("build", file, "-o", join(dir, "out.wasm"));
+      assert.equal(once.status, 0, once.stderr);
+    }));
+
+  it("an extra positional names the command and, for run, where program input really goes", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const run = rho("run", file, "extra");
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        /error: unexpected argument 'extra' for 'rho run' — it takes one input file, and a program takes no argv — its input comes over stdin/,
+      );
+      const check = rho("check", file, "other.rho");
+      assert.equal(check.status, 1);
+      assert.match(check.stderr, /error: unexpected argument 'other\.rho' for 'rho check' — it takes one input file/);
+      // The accepted-flags hint closes both, like the unknown-flag errors do.
+      assert.match(run.stderr, /accepted flags: --wasmtime/);
+      assert.match(check.stderr, /accepted flags: --diagnostics json/);
+    }));
+
+  it("a missing wasmtime binary refuses with the way out, naming the PATH cure", () =>
+    inScratch((dir) => {
+      if (spawnSync("wasmtime", ["--version"]).status === 0) {
+        return; // wasmtime exists here: the hint path is unreachable, nothing to pin
+      }
+      writeFileSync(join(dir, "ok.rho"), OK_MAIN);
+      const result = rho("run", "--wasmtime", join(dir, "ok.rho"));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error: failed to run wasmtime: /);
+      assert.match(result.stderr, /is a wasmtime binary installed and on PATH\?/);
     }));
 });
