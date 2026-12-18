@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   RC balance verifier cannot prove, and the plain call it keeps is trivially
   balanced.
 - **the LCG fill rewrite's group clones now privately own their temps, and
-  a silent miscompile dies** — the discovery lane found lcgunroll's clone
+  a silent miscompile dies** — a review found lcgunroll's clone
   construction re-running the recurrence's step chain per element and
   reusing temp names four times over (the coalesce pass's write-once law
   refused everything, blocking the queued fill-loop coalescing since its
@@ -84,20 +84,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (popBackSingle true; the alias pin holds the new law). `Vec`/`Array`
   builtins keep their own push/pop. omap is surveyed and deliberately
   untouched: its insert/remove return new map values (snapshot
-  semantics) — the all-immutable case this lane skips. Version bumps per
+  semantics) — the all-immutable case deliberately out of scope here. Version bumps per
   the break-rides-minor law: pqueue 1.1.0, deque 1.1.0; the claimcheck
   probe `mutself/std-wrapper-push-pop` runs the method-only pipeline
   against the real units leak-free.
-- **the site's documentation moves under one roof** — the rewrite plan's
-  second wave lands: /docs/ is the hub for guide, spec, style, interop and
-  examples (each with a sidebar TOC, prev/next pager and breadcrumbs), the
+- **the site's documentation moves under one roof** — docs/site-plan.md's
+  information architecture lands: /docs/ is the hub for guide, spec, style,
+  interop and examples (each with a sidebar TOC, prev/next pager and breadcrumbs), the
   old routes answer static meta-refresh redirect pages with canonical
   links, /spec/ stays as the alias of /docs/spec/, the nav carries the
   five destinations, and a build-time key-lint fails the build when any
   English string lacks its Chinese twin across all fifteen copy layers.
   Skip-to-content is every page's first Tab stop, every run output is
   aria-live=polite, and the playground gains a status line (position, tab
-  size, compiler version, last-run time). The changelog lead pins now
+  size, compiler version, last-run time). The changelog's headline pins now
   derive from the source markdown, so they cannot drift again.
 - **the cov7 coverage-audit fixes** — the interpolation format-spec knobs
   are bounded and honest: a width digit run past 1024 or a precision run
@@ -172,11 +172,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   emission is compared byte-exact against an independent twin writer.
 - **the website's rewrite plan, and the first proof of it** —
   docs/site-plan.md lays out the go.dev-inspired information architecture
-  (Docs / Lib / Playground / Changelog / Repo), the old→new URL map with
+  (Docs / Lib / Playground / Changelog / Repo), the URL map with
   static redirect pages, the CodeMirror 6 verdict (already the shipped
   editor; the remaining deltas are specced: lint gutter, status line,
-  command palette, share UX), and the in-place migration order behind a
-  shared design system. The proof rides the same landing: design tokens
+  command palette, share UX), and the site's budgets and page contracts
+  behind a shared design system. The proof rides the same landing: design tokens
   (light+dark), a new chrome (topbar, grouped nav, drawer, footer), and the
   landing page rewritten in the new system with every pinned structure and
   the zh surface intact. Three latent master reds fixed with it: the build
@@ -269,7 +269,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   module intro, sections and highlighted fences with copy buttons; the
   search index carries every unit's prose. One docs-vs-behavior drift
   found and filed: std/parse's ParseErr.pos law vs integer overflow
-  reporting position 0 (a lane owns the fix).
+  reporting position 0 (the fix is registered for a follow-up).
 - **the desktop demo: rho runs in Electron** — demo/electron is a real
   desktop app: one window, a plain monospace editor with debounced
   typecheck-on-keystroke against the real std units, Run/Stop with the
@@ -489,7 +489,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   two-fewer-RC-ops pins, the `mutself/borrowed-receiver-leakfree`
   claimcheck probe, and `examples/77-counter.rho`. Spec §2's mut-self
   subsection flips to LANDED (EN + zh twin), the Diagnostics table gains
-  the E0218 row in both languages, and todo row 7 checks off.
+  the E0218 row in both languages.
 - **doc comments grow up: module docs, named sections, and tested
   examples** — a `///` run opening a file (blank lines and comments above
   it only, separated from the first item — a run glued onto the first
@@ -522,7 +522,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   top-level constants** — the three structural rows of the showcase survey
   (2026-12-18) become real language surfaces, each designed at the smallest
   honest spelling. `loop { BODY }` is a keyword (it parsed as an identifier,
-  and the misparse stranded one lane's errors 100+ lines from the cause): a
+  and the misparse stranded the real errors 100+ lines from the cause): a
   body with no `break` is PROVEN diverging — the checker treats it like a
   `return` for everything downstream (unreachable code after it, and the
   function/closure fall-through rule needs no tail return), with no `never`
@@ -615,7 +615,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   protocol itself (gate-first ordering, medians, ratios, and the
   refuse-to-time-on-a-corrupt-pin law) through the same `runLiveBench` path
   the browser runs. site 124/1 — the one red is this entry's zh-parity
-  pin, awaiting the lead's mirror per the lanes-don't-touch-zh law.
+  pin, awaiting this entry's Chinese mirror.
 - **std/image 1.1.0: the compositing surface — RGBA, alpha, and the
   coverage mask** — the unit keeps RGB8 as its canonical opaque exchange
   format (every existing pin byte-identical) and gains the alpha-bearing
@@ -659,7 +659,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   positioned tRNS refusals), the claimcheck probe image/rgba-over-law
   (the blend triple through the real pipeline, leak-free), and
   showcase/imgkit's new aa_layer driver (below). The zh changelog mirror
-  and the stale zh taglines await the lead.
+  and the stale zh taglines follow in the zh file's own update.
 - **std/geom 1.2.0: `fillRingsCov`, the fill's anti-aliased coverage
   twin** — the scanline filler gains its soft path: the same refusals and
   literally the same machinery (one validated edge table, the same
@@ -705,8 +705,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   functions). Every section spells the grammar, the lowering plan, the
   refusal codes (E0214/E0215/E0216), and the 0.1.x out-of-scope list, under
   a "(designed, not yet shipped)" header — nothing in the sections compiles
-  today, and the todo's §5 rows carry the ship order (value types, then
-  fixed arrays, then slices) and stay honestly unchecked. The zh twin
+  today; the planned ship order is value types, then fixed arrays, then
+  slices. The zh twin
   mirrors the additions sentence for sentence.
 - **the Show trait: `println` and `${…}` over user types** — the language's one
   printing contract, `trait Show { fn show(self) -> string; }`, a compiler-provided
@@ -744,7 +744,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   character-for-character pins and examples/76 (`show-trait` — a user tree
   printed in source shape, the raw-direct vs quoted-nested contrast, a user
   impl, a `dyn Show` print) cover it; spec §Printing states the laws and the
-  reachability size law, and §14's one-trait-or-two row records its resolution.
+  reachability size law, and the one-trait-or-two question is recorded as
+  resolved (one trait).
 - **std/font: TrueType (sfnt) outline fonts parse** — the hard blocker for
   the LaTeX-typesetting domain, written in rho on top of std/bytesio's
   big-endian reads. The subset: the sfnt 0x00010000 directory (`head`'s
@@ -942,8 +943,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bare-type-parameter calls), each diagnostic naming its carrier and
   workaround. Every section carries the grammar, the lowering plan, and
   the 0.1.x out-of-scope list under a "(designed, not yet shipped)" header
-  — nothing in it compiles today, and todo row 7 carries the sketch and
-  stays honestly unchecked. The zh twin mirrors the section sentence for
+  — nothing in it compiles today; the sketch is complete and the trait
+  stays honestly unshipped. The zh twin mirrors the section sentence for
   sentence.
 - **value structs land** — `value struct Name { ... }` is the struct
   declaration with one leading (contextual) modifier, stored inline:
@@ -974,7 +975,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uncovered (`concatN` pushing raw IR indices past the wasm slot map)
   is fixed. `value` stays an ordinary identifier everywhere else; the
   formatter prints the modifier back; LSP hover shows `value struct`;
-  the fixed-array and slice lanes reuse the group-local representation
+  the fixed-array and slice designs reuse the group-local representation
   and the flattened ABI. Pinned by 34 compiler tests, the claimcheck
   probe `valuestruct/copy-and-scope-law`, and examples/65-value-structs
   (a value-struct physics step whose answer the guide stop walks
@@ -985,13 +986,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   members: the type system interns every `[T; N]` as an anonymous value
   struct with positional fields `0..N-1`, so the ONE shared member order —
   the group's wasm locals, the byte offsets inside a containing object, the
-  parameter ABI — and the value lane's `groupInit`/`groupGet`/`groupSet`
+  parameter ABI — and the value-struct law's `groupInit`/`groupGet`/`groupSet`
   shapes carry all of it; no new IR shapes, no new runtime functions. The
   type is legal in every type position (the `[` that leads an expression
   stays the array literal; the grammar disambiguates by position, and a
   nested `[[i32; 2]; 2]` parses through a bracket-depth scan for the `;`),
   with `N` a plain positive integer literal (`[T; 0]` refused) and the
-  element law the value lane's twin — non-heap `T` only, checked at every
+  element law the value-struct law's twin — non-heap `T` only, checked at every
   resolution site including each generic instantiation. The literal is
   today's array literal spelling under a `[T; N]` expectation: the element
   count must equal `N` exactly; without the expectation the spelling stays
@@ -1011,7 +1012,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   inside heap objects (exactly one object allocates), and element/member
   writes walk value-struct and fixed-array chains to the binding's own
   members or the object's inline words (`a[i] = v`, `pts[0].x = v`,
-  `h.cells[1][0] = v`). Refused with the value lane's pointed E0214
+  `h.cells[1][0] = v`). Refused with the value-struct law's pointed E0214
   diagnostics, each naming carrier and workaround: returns, closure
   captures, `dyn` boxing, collection elements (the message names
   `toArray()`), enum payloads, `weak[T]`, the export/extern boundary,
@@ -1126,7 +1127,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   committed record exercised, the wasm feature surface rho's output
   requires, and the Firefox/Safari/JSC legs stated as unmeasured. The
   full gate runs exit 0 — 10 gates PASS, 4503 tests, 0 failures, and one
-  red perf record (fir 2.33x of Rust, the owner's wave-3 perf item,
+  red perf record (fir 2.33x of Rust, a perf-debt item on the roadmap,
   reported as the doc says). The spec overview's rho_abi bullet spells
   the format version the section carries (`RHO_ABI_VERSION`; v2 added
   the parameter source names).
@@ -1332,9 +1333,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `extern`, and the generated glue passes the JS function through
   unwrapped. Pinned in the web-arrays suite with both a comparator and a
   descender driving the same module. The opposite direction — a rho closure
-  crossing OUT as something JS can call — stays a design row in todo.md
+  crossing OUT as something JS can call — remains a design sketch
   (fn values have no boundary kind yet; the honest shape is a handle-table
-  flavor, sketched there).
+  flavor).
 - Nine showcased programs take `examples/` to full standard-library
   coverage — one example per previously unexampled unit, each with
   verified `// expect:`/`// expect-print:` headers, a gallery card with
@@ -1420,7 +1421,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (English and Simplified Chinese) with the example, the matrix table and
   the browserslist law; `rho --help` spells the same rules; the
   diagnostics census and the two spec pages pin `E0213`.
-- The language server's editor surface completes its wave: full-document
+- The language server's editor surface lands in full: full-document
   semantic highlighting wired for real coloring in VS Code, two new style
   lints beside the camelCase lint, and inferred-type inlay hints. The
   extension manifest now carries a `semanticTokenScopes` mapping that
@@ -1716,7 +1717,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (the stack-order law is stated where it bites, and white-box IR-shape
   pins fail if a nested constant-trip loop degrades again, since the
   runtime output alone cannot distinguish the two paths); and the
-  value-struct lane's new `groupInit`/`groupGet`/`groupSet` shapes were
+  value structs' new `groupInit`/`groupGet`/`groupSet` shapes were
   not remapped by the unroller's clone, so a counter riding a member
   slot survived unsubstituted in copies 2..n. The bench baseline
   honestly re-states the landing facts: fir bytes 4953 → 6787 (the
@@ -1763,7 +1764,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   extends to solid list items (the previous round tracked paragraphs
   only): 8 over-length blocks split at existing seams into 17 siblings,
   every fact kept, zh twins moved sentence-for-sentence — including
-  the d.ts lane's 199-word `--dts` bullet (now 70 + 67 + 62); the spec
+  the d.ts docs' 199-word `--dts` bullet (now 70 + 67 + 62); the spec
   page ends with zero paragraphs and zero solid list items over 90
   words.
 - **Written in rho: a LaTeX-math typesetter — the large-project proof,
@@ -1784,12 +1785,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   drift; a site pin re-runs the typesetter at test time and demands
   the cards match a fresh render byte-for-byte), theming both ways on
   `currentColor`, EN + zh. THE SURVEY is the deliverable the bar was
-  really asking for — 8 ranked rows in todo.md with file:line
+  really asking for — 8 ranked findings with file:line
   evidence: the formatter prints `'\0'` as a RAW NUL byte
-  (fmt-of-fmt-stable, so the fuzz cannot see it; the lane's own source
+  (fmt-of-fmt-stable, so the fuzz cannot see it; mathpaper's own source
   grew NULs during a fmt pass), `return` cannot be a match arm's body,
   there is no divergence-typed loop (`loop` parses as an identifier;
-  `while true` owes an unreachable tail return — the lane restructured
+  `while true` owes an unreachable tail return — mathpaper restructured
   to tail recursion), no top-level constants (16 zero-arg fns stand in
   for 16 constants, the same wall `math::pi()` hit), single-line `if`
   expressions never survive the formatter at any width, `pub` on
@@ -1813,13 +1814,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   0.66x after the presize landing; all four kernels meet the 1.5x law
   and the release gate's perf-record leg verified PASS by running.
   The fresh run also corrected three stale records: fir's entry had
-  been partially hand-merged by the perf lane (first-call 49.66 →
+  been partially hand-merged (first-call 49.66 →
   13.39, pages 685 → 257, the foreign legs now the landed reality);
   fnv's entry predated the presize landing entirely (bytes 4,508 →
   4,788, pages 45 → 17, 1.43 ms even under load 10); and the
   committed `lab/rust/prebuilt/lab-kernels.wasm` was stale against the
-  committed lib.rs — the perf lane's supposedly worktree-only
-  profiling exports had ridden its commit (the mtime guard cannot
+  committed lib.rs — supposedly local-only profiling exports had
+  ridden its commit (the mtime guard cannot
   catch this after checkout; refreshed, byte-identical to a fresh
   build). spec/release-gates.md's readiness prose now tracks the
   record instead of calling fir "over the law". Owed onward, stated:
@@ -2496,13 +2497,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hover and go-to-definition cross the boundary, with a drift-guard test
   (`tools/deps-drift.test.mjs`) keeping the server's strict manifest scanner
   and the CLI's loader honest against each other. This is path dependencies
-  only — no registry, no git resolution, no lockfile, no versions; those are
-  todo.md section 10's later steps. New tests:
+  only — no registry, no git resolution, no lockfile, no versions; the rest
+  of the packaging surface is later roadmap work. New tests:
   `packages/compiler/test/project-deps.test.ts` (the pure, browser-compatible
   model), `packages/cli/test/deps.test.mjs` (end-to-end, archive round trip
   included), `packages/lsp/test/deps.test.ts` (definition inside vendor/).
 
-- Reliability contracts for long-running hosts (todo.md sections 1 and 8), as
+- Reliability contracts for long-running hosts, as
   tests and precise docs. The instance contract is now pinned per trap class in
   `tools/reliability.test.mjs` — out-of-bounds access, integer division fault
   (divisor zero and i32 MIN / -1), call-depth overflow and the out-of-memory
@@ -3137,7 +3138,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   workspace-root script) now runs the performance lab's runner over the
   kernel suite: one measurement writes `lab/results/baseline.json`, keeps the
   same record as a dated copy `lab/results/bench-<date>.json`, and refreshes
-  the prebuilt Rust module (`--out` lane runs are unchanged). The site build
+  the prebuilt Rust module (`--out` runs are unchanged). The site build
   renders that committed file — prepare.mjs validates it against the lab's
   own kernel registry (a missing, malformed or registry-stale baseline fails
   the build naming the `pnpm bench` re-measure, instead of silently keeping
@@ -3466,7 +3467,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bulk-fill rewrite is untouched and runs first); heap-valued pushes, moving
   bounds, guarded bodies and every shape the recognition cannot prove keep
   their pushes. Measured (same-process interleaved A/B against the
-  pre-lane compiler, checksums bit-identical every call, 2026-12-17 on a
+  compiler as it stood before this change, checksums bit-identical every call, 2026-12-17 on a
   contended box — walls provisional, pages exact): peak linear memory fir
   685 -> 257 pages (-62.5%), fnv 45 -> 17 (-62.2%), luma and mandel
   unchanged; wall fnv -27%..-55% across five runs (median of medians about
@@ -3646,7 +3647,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   close spellings — now without a failed fetch behind it (the 404 noise is
   gone). The extern-carrying units go through the same door: a typed
   `import "std/clock";` runs in the playground's worker with the host clock
-  bound, as the clock lane wired it.
+  bound.
 - The interop story ships its publishing shape: the `rho_abi` format version resets
   to 1 — ABI v1 is the first published ABI, and the version bumps only when a
   published ABI changes incompatibly — because nothing is out yet for a pre-renumber
@@ -3710,8 +3711,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in the scalar order, so the vector form is bit-identical to the scalar
   loop for EVERY input, NaN payloads and signed zeros included (the width
   comes from independent cells, never from reassociating a sum), the last
-  n % 4 cells scalar. db — reduction-shaped, refused in the first SIMD
-  wave — splits into per-column chains, bit-exact but only ~1.1x at
+  n % 4 cells scalar. db — reduction-shaped, refused when the SIMD surface
+  first landed — splits into per-column chains, bit-exact but only ~1.1x at
   4096x256 (provisional, contended machine): the accumulator chain, not
   the loads, sets the pace. Still scalar, reasons re-checked against the
   current compiler: the single-chain reductions (`sum`, `mean`, `mse`),
@@ -4424,7 +4425,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The docs-truth audit: every item in `todo.md`'s registered plan now carries its
   real status against the merged tree — 56 items flip to done with the test, probe
   or lab record that proves each, 66 mark the part that landed and name the
-  remainder, and the rest stay open — ending in a ranked Wave-3 candidates list
+  remainder, and the rest stay open — ending in a ranked list of next-round
+  candidates
   (perf close-out, compute operators, editor, release gates, engine breadth,
   boundary growth), with the 2026-12-12 baseline section stamped as the snapshot
   it is. The stale prose goes with it: the README's std table recounts 34 units at

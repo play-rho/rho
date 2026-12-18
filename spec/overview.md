@@ -382,7 +382,7 @@ checks.
 *Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
 suite's value-struct pins and the claimcheck probe
 `valuestruct/copy-and-scope-law` hold the laws below). The second ship —
-fixed-size arrays — and the third — slices — reuse this lane's
+fixed-size arrays — and the third — slices — reuse this design's
 group-local representation and parameter-ABI expansion: both landed as
 anonymous value structs with a marker (fixed arrays `[T; N]` with N
 element members, slices `Slice[T]` with the three view words).*
@@ -442,14 +442,14 @@ operator-impl `Add` route stays closed for the same reason (a trait method
 returning `Self` is a refused return). Out of scope for 0.1.x, each named
 follow-up rather than a commitment: lifting the return refusal (a
 multi-result wasm ABI change), `V128` fields (awaiting field layout's
-16-byte admission), and inline enums (their own row in the same todo list).
+16-byte admission), and inline enums (a named follow-up of their own).
 
 ### Fixed-size arrays: `[T; N]`
 
 *Landed 2026-12-18 (the second ship of the data-layout trio; the compiler
 suite's fixed-arrays pins and the claimcheck probe
-`fixarr/inline-copy-and-index-law` hold the laws below. The slice lane
-completes the trio.)*
+`fixarr/inline-copy-and-index-law` hold the laws below. Slices, the third
+ship, complete the trio.)*
 
 `[T; N]` is an inline, unboxed sequence of exactly `N` elements — the value
 struct's law over `N` same-typed members, so no new representation was built:
@@ -540,7 +540,7 @@ no per-element cost and no allocation. The representation is three `i32`
 words — (owner, start, len) — built exactly like the trio's other two
 shapes: an anonymous VALUE struct with the marker (`slice: { elem }`,
 `Slice[T]` interned by its printed spelling), so every group mechanism is
-the value lane's own — one local per word, the parameter ABI flattening to
+the value struct's own — one local per word, the parameter ABI flattening to
 three `i32`s, plain member copies for assignment and argument passing, and
 the emitter's slot expansion. A slice is never a heap object: `isHeap` is
 false, the RC pass sees nothing, and the leak counter counts nothing new.
@@ -656,8 +656,7 @@ too: named follow-ups, not commitments.
 ### Mutating methods: `mut self`
 
 *Designed 2026-12-17; LANDED — everything in this section compiles and runs.
-The work was registered as row 7 of the todo table's production-readiness
-gaps; this section is the design the implementation lane shipped against.*
+This section is the design the shipped implementation follows.*
 
 A mut method is a method whose receiver binding is mutable, spelled
 `fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
@@ -758,10 +757,10 @@ beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
 Refusals, family E0218 (allocated to the mutating-methods family — the
-next code after the constants landed: E0214 is the value lane's
+next code after the constants landed: E0214 is the value-struct
 refusal set, E0215 the fixed-array indexing family, E0216 the slice
-laws family and E0217 the top-level-constant family; and since the
-fixed-array lane's landing, a fixed array of
+laws family and E0217 the top-level-constant family; and since
+fixed arrays landed, a fixed array of
 value structs as a receiver is likewise outside, the same wording: the
 borrowed-receiver convention rides the pointer ABI and an inline group
 of scalars has no pointer):
@@ -795,7 +794,7 @@ method-value form of mut methods. §3's method-value sentence "`self` is an
 immutable binding, so a method never mutates its receiver" carries its
 exception since this landed.
 
-The open questions the design left for the implementation lane, answered as
+The open questions the design left, answered as
 shipped: the IR spelling of the borrowed parameter is a flag on `IrLocal`
 (`borrowedRecv`, on the receiver parameter only) and the slot state the
 verifier sees is `"borrowed"`; rc-insert's borrow-elision scan did NOT learn
@@ -1738,7 +1737,7 @@ hook is the sole exception, §7).
 
 ### Constant folding and propagation
 
-*Landed 2026-12-18 (the capability survey's perf lane: the measured
+*Landed 2026-12-18 (from the capability survey: the measured
 `x += k()` where `k() = 360.0 * pi() / 180.0` tax). The compiler suite's
 `constprop.test.ts` holds the pins below; `lab/constprop-bench.mjs` measures
 the survey shape precisely.*
