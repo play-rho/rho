@@ -165,7 +165,7 @@ silently is the float equality behind collections (finding 5).
 - claimcheck: hand-curated probes with no "new surface ⇒ new probe" law; the
   systemic risk already materialized once (0e436851: the file was unparseable
   across eight merges and no gate noticed because the union gate wasn't run
-  end to end). The 11-row gate table (spec/release-gates.md:43-50) now names
+  end to end). The 11-row gate table (docs/release-gates.md:43-50) now names
   probes/bench-programs/suite/fuzz — the enforcement is running the union,
   which is procedural, not mechanical.
 - doc-examples: compiles + runs + leak-checks + output-pins all 89 doc blocks

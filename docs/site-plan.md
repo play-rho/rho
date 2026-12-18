@@ -366,4 +366,4 @@ not yet built; each names the law it must not break.
   change, the table learns the anchor map and the redirect pages carry it.
 - **Bench engine matrix** — the Firefox, Safari and JSC legs are unmeasured;
   the `/bench` page reports them unmeasured rather than borrowing numbers.
-  Readiness tracking lives in `spec/release-gates.md`.
+  Readiness tracking lives in `docs/release-gates.md`.

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * The release-gate runner: every gate from spec/release-gates.md, in order,
+ * The release-gate runner: every gate from docs/release-gates.md, in order,
  * one PASS/FAIL line each.
  *
  * The gate list is the repository's definition of "production-ready before
  * the publish button": the mechanics a release must clear, each naming its
- * verifying command. The doc (spec/release-gates.md) and this script's GATES
+ * verifying command. The doc (docs/release-gates.md) and this script's GATES
  * table are kept in lockstep by tools/release-gates.test.mjs — a gate added
  * to one and not the other fails the suite.
  *
@@ -18,7 +18,7 @@
  *            re-take), so it is reported loudly but does not fail the run.
  *
  * The script never publishes. The actual publish steps are the owner's
- * (spec/release-gates.md, "The owner's steps"); no gate here touches the
+ * (docs/release-gates.md, "The owner's steps"); no gate here touches the
  * registry.
  *
  * Usage:
@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** The perf law of spec/release-gates.md: the kernel suite within 1.5x of Rust on V8. */
+/** The perf law of docs/release-gates.md: the kernel suite within 1.5x of Rust on V8. */
 const PERF_LAW_RATIO = 1.5;
 
 /**
@@ -321,7 +321,7 @@ function main() {
   // The logs stay: a failed gate's full output is the release engineer's
   // next read, and the OS clears the temp dir on its own schedule.
   console.log(`\n  per-gate logs kept in ${work}`);
-  console.log("\n  the publish steps themselves are the owner's; this script never runs them (spec/release-gates.md).");
+  console.log("\n  the publish steps themselves are the owner's; this script never runs them (docs/release-gates.md).");
 
   process.exit(failed.length === 0 ? 0 : 1);
 }

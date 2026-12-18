@@ -1,5 +1,5 @@
 /**
- * The release-gate lockstep: spec/release-gates.md (the tested doc) and
+ * The release-gate lockstep: docs/release-gates.md (the tested doc) and
  * tools/release-gate.mjs (the runner) must name the same gates, and every
  * command either names must exist in the repository.
  *
@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const RUNNER = join(ROOT, "tools", "release-gate.mjs");
-const DOC = join(ROOT, "spec", "release-gates.md");
+const DOC = join(ROOT, "docs", "release-gates.md");
 
 /** The runner's gate table, as `--list` prints it: id, class, command, title. */
 function listGates() {
@@ -58,8 +58,8 @@ describe("release gate: the doc and the runner stay in lockstep", () => {
   const gates = listGates();
   const doc = docGates();
 
-  it("spec/release-gates.md exists and carries a gate table", () => {
-    assert.ok(existsSync(DOC), "spec/release-gates.md must exist");
+  it("docs/release-gates.md exists and carries a gate table", () => {
+    assert.ok(existsSync(DOC), "docs/release-gates.md must exist");
     assert.ok(doc.length >= 9, `the doc's gate table is suspiciously short: ${doc.length} rows`);
   });
 

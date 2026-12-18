@@ -4,7 +4,7 @@
 > grows along, what has landed, what remains open, and which decisions stay with
 > the project owner. Everything described as landed is compiled and run by the
 > test suite; [README, Status](../README.md#status) is the complete, tested list,
-> and `spec/release-gates.md` defines what must pass before a release is called
+> and `docs/release-gates.md` defines what must pass before a release is called
 > production-ready. No dates and no ratios live here — the committed measurement
 > record (`lab/results/baseline.json`, the website's `/bench` page) owns them.
 
@@ -464,7 +464,7 @@ Remaining:
 
 Landed: accurate wording everywhere (verified command-line tools, nothing called
 "production" ahead of the gates); the tested works/does-not-exist lists and the
-safety contract in the README; `spec/release-gates.md` with its runner and
+safety contract in the README; `docs/release-gates.md` with its runner and
 lockstep test; `spec/versions.md` with the package semver rules, the ABI format
 version law and deprecation rules; soak tests ending at zero live objects;
 boundary fuzzing; reproducible builds; the compiler's zero runtime dependencies
@@ -541,7 +541,7 @@ unchecked access out of range is undefined inside the sandbox.
 ## 8. The owner's release steps
 
 The release path itself — the runnable gates, the readiness records and the
-publishing steps — lives in `spec/release-gates.md`. The owner's calls it names:
+publishing steps — lives in `docs/release-gates.md`. The owner's calls it names:
 the word to publish the five public packages to npm (everything mechanical is
 tested and green), the VS Code Marketplace publication, the supported-engine
 minimums once the matrix legs are measured, and the support window for old

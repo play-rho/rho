@@ -1364,7 +1364,7 @@ pnpm typecheck
 
 The release gates — the runnable checklist a release must clear before the
 publish button, each gate naming its verifying command — live in
-`spec/release-gates.md`, and one runner executes them in order:
+`docs/release-gates.md`, and one runner executes them in order:
 
 ```bash
 node tools/release-gate.mjs   # every gate; --fast skips the slow ones, --list prints them
