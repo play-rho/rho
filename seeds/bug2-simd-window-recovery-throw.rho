@@ -1,5 +1,9 @@
 // BUG 2 (compiler throw, found by fuzz lane campaign B seed 3298, minimized
 // from a mutation of examples/53-simd.rho, 2026-12-19)
+// STATUS: FIXED — the window branches lacked the arity guard every sibling
+//   method family has; the recovered empty args made args[0]! a lie (lane-bug2,
+//   same day). The seed now terminates in the earned diagnostics plus one E0206,
+//   pinned in simd.test.ts "window calls under parser recovery".
 // class: compile-time internal throw (not a diagnostic) — parser/checker
 //   error-recovery path reads a field of undefined
 // repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(({compile}) => {
