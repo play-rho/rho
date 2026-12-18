@@ -2188,9 +2188,23 @@ class Lowerer {
         field: { ...field, offset: place.byteOffset + subOffset },
       };
     }
-    const objTemp = this.newTemp(objType, "place");
-    this.evalExpr(target.object, objTemp);
-    return { kind: "field", objTemp, field };
+    const objTemp = this.resolveBorrowedIndexedFieldObject(target.object);
+    if (objTemp !== undefined) return { kind: "field", objTemp, field };
+    const owned = this.newTemp(objType, "place");
+    this.evalExpr(target.object, owned);
+    return { kind: "field", objTemp: owned, field };
+  }
+
+  /**
+   * The place object of a field write whose chain carries an indexed step:
+   * the borrowed element pointer (`items[0].n = v`'s write place), zero RC
+   * operations on the chain. Undefined — and the caller falls back to the
+   * ordinary owned evaluation — for every chain without a heap-Array index
+   * step (those keep today's exact IR) or the lowerer cannot walk.
+   */
+  private resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined {
+    if (!this.chainHasHeapIndexStep(object)) return undefined;
+    return this.evalBorrowedIndexedPlace(object);
   }
 
   /**
@@ -2330,9 +2344,14 @@ class Lowerer {
       if (inner === undefined) return undefined;
       return { base: inner.base, byteOffset: inner.byteOffset + this.groupMemberByteOffset(objType.def, field.name) };
     }
-    // The heap base: evaluate once (a borrowed pointer read — a heap struct
-    // field read dups its reference, so the temp owns its reference and the
-    // RC pass releases it at frame end).
+    // The heap base: evaluate once. When the chain below carries a heap-Array
+    // index step the base is the borrowed indexed place (`items[0].p.x = v`:
+    // the element pointer read with zero RC operations, the group members
+    // written at their absolute offsets); otherwise the ordinary owned field
+    // read (a heap struct field read dups its reference, so the temp owns
+    // its reference and the RC pass releases it at frame end).
+    const borrowed = this.resolveBorrowedIndexedFieldObject(expr.object);
+    if (borrowed !== undefined) return { base: borrowed, byteOffset: field.offset };
     const baseTemp = this.newTemp(objType, "place");
     this.evalExpr(expr.object, baseTemp);
     return { base: baseTemp, byteOffset: field.offset };
@@ -8526,6 +8545,104 @@ class Lowerer {
       current = temp.index;
     }
     return current;
+  }
+
+  /**
+   * Whether the chain carries a heap-`Array` index step: the one step kind
+   * that makes a field-write target an indexed PLACE (the element slot holds
+   * a pointer to a shared object, so the write lands in the element itself).
+   * A slice view's element, a fixed array's (those targets resolve through
+   * the group places) and every non-array chain answer false.
+   */
+  private chainHasHeapIndexStep(expr: Expr): boolean {
+    if (expr.kind === "IndexExpr") {
+      const objType = this.typeOf(expr.object);
+      if (objType.kind === "array" && isHeap(objType.elem)) return true;
+      return this.chainHasHeapIndexStep(expr.object);
+    }
+    if (expr.kind === "FieldExpr") return this.chainHasHeapIndexStep(expr.object);
+    return false;
+  }
+
+  /**
+   * The borrowed evaluation of an indexed PLACE chain — `items[0]`,
+   * `items[0].inner`, `grid.rows[i].cells[j]`: a chain with at least one
+   * heap-`Array` index step, every step a borrowed read, so writing a field
+   * through the result mutates the shared element object with ZERO RC
+   * operations on the chain (the mutself2 borrowed-receiver law, extended
+   * over index steps). The root binding (or its cell, for a captured `let
+   * mut`) keeps its own reference — a `loadLocal borrow` reads it — each
+   * field step is a `loadField borrowed` (one plain load, no dup), and each
+   * index step is the ordinary bounds-checked `rho_array_get` site flagged
+   * `borrowRecv` + `borrowResult`: the check, the data-pointer load and the
+   * slot load all expand exactly like an owned element read, minus the dup.
+   * The trap record carries the index expression's own span, so a failing
+   * bounds check reports the indexing site's file:line:col like every `a[i]`
+   * read does.
+   *
+   * Undefined for every chain the checker-approved shapes cannot produce
+   * (no index step, a slice or fixed-array step, a non-heap element, a
+   * value-struct field step) — callers fall back to the ordinary owned
+   * evaluation, which is semantically identical (the element read yields the
+   * shared object's own pointer) and only costs the dup/drop pair.
+   */
+  private evalBorrowedIndexedPlace(expr: Expr): IrLocal | undefined {
+    if (expr.kind === "IndexExpr") {
+      const objType = this.typeOf(expr.object);
+      if (objType.kind !== "array" || !isHeap(objType.elem)) return undefined;
+      const elem = objType.elem;
+      let base: number | undefined;
+      if (this.chainHasHeapIndexStep(expr.object)) {
+        base = this.evalBorrowedIndexedPlace(expr.object)?.index;
+      } else {
+        // The chain below carries no index step of its own: the binding
+        // root (plain local, same-frame cell or captured cell) and the field
+        // steps over it are the mut-receiver walk's exact shape.
+        base = this.evalBorrowedReceiver(expr.object);
+      }
+      if (base === undefined) return undefined;
+      const idx = this.evalToTemp(expr.index, "elemPlaceIdx");
+      if (idx === undefined) return undefined;
+      const temp = this.newTemp(elem, "elemPlace");
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemPlaceHeap");
+      this.emit({
+        k: "call",
+        dst: temp.index,
+        func: `rho_array_get${slotSuffix(elem)}`,
+        args: [base, idx.index, heapFlag.index],
+        // The receiver is the borrowed chain pointer (never consumed); the
+        // result is the borrowed slot word (never dup'd): the whole read
+        // leaves every reference exactly where it was.
+        borrowRecv: true,
+        borrowResult: true,
+        span: expr.span,
+      });
+      return temp;
+    }
+    if (expr.kind === "FieldExpr") {
+      const inner = this.evalBorrowedIndexedPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const objType = this.typeOf(expr.object);
+      if (objType.kind !== "struct") return undefined;
+      // A group field (a value struct or fixed array) is inline words of the
+      // object — no pointer step to borrow; the value-struct machinery
+      // resolves those chains.
+      if (objType.def.value === true) return undefined;
+      const field = objType.def.fields.find((f) => f.name === expr.field);
+      if (field === undefined || field.size === 0 || !field.heap) return undefined;
+      const temp = this.newTemp(field.type, "elemPlaceStep");
+      this.emit({
+        k: "loadField",
+        dst: temp.index,
+        local: inner.index,
+        offset: field.offset,
+        wasm: wasmOf(field.type) as WasmVal,
+        heap: field.heap,
+        borrowed: true,
+      });
+      return temp;
+    }
+    return undefined;
   }
 
   /**

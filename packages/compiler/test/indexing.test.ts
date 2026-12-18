@@ -474,10 +474,38 @@ describe("indexing: rejected shapes", () => {
     );
   });
 
-  it("a field write through an indexed element stays a rejected temporary", () => {
+  it("a field write through an indexed element over an immutable binding names the root", () => {
     mustFail(
       "struct P { x: i32 } fn main() { let a: Array[P] = array_new(); a[0].x = 1; }",
-      "cannot assign to a field of a temporary value",
+      "cannot assign to field of immutable variable 'a'; change its declaration to 'let mut a'",
+    );
+  });
+
+  it("a field write through a call result names the call and the dying temporary", () => {
+    mustFail(
+      "struct P { x: i32 } fn make() -> Array[P] { let a: Array[P] = Array.new(); a.push(P { x: 1 }); a } fn main() { make()[0].x = 1; }",
+      "'make()' is a call result — the value dies at the end of this statement, so the write would be lost",
+    );
+  });
+
+  it("a field write through a literal names the missing binding", () => {
+    mustFail(
+      "struct P { x: i32 } fn main() { [P { x: 1 }][0].x = 1; }",
+      "a literal names no binding — the write would land in a temporary that dies at the end of this statement",
+    );
+  });
+
+  it("a field write through a slice view's element names the view's value read", () => {
+    mustFail(
+      "struct P { x: i32 } fn main() { let xs: Array[P] = Array.new(); xs.push(P { x: 1 }); let s = xs[0..1]; s[0].x = 1; }",
+      "a slice view's element read comes back by value — the view borrows its owner and hands out no place to write through",
+    );
+  });
+
+  it("a field write through a scalar element read names the value, not a place", () => {
+    mustFail(
+      "fn main() { let a: Array[i32] = Array.new(); a.push(1); a[0].x = 1; }",
+      "the element read comes back by value, not as a place",
     );
   });
 
@@ -530,6 +558,237 @@ describe("indexing: rejected shapes", () => {
     mustFail(
       "fn main() { let b = bytes_new(); let _ = b[0i64]; }",
       "Bytes index: expected 'i32', found 'i64'",
+    );
+  });
+});
+
+describe("indexing: field writes through indexed places", () => {
+  // The indexed place: an index step over a mutable, place-addressable base
+  // (`let mut` Array-of-struct binding, a field chain over one, a nested
+  // index) yields a PLACE — the field write lowers as a bounds-checked
+  // borrowed element read (zero RC operations on the chain) with the store
+  // into the shared element object, so every alias sees it and nothing
+  // leaks. Refusals keep the E0200 assignment family with the cause named.
+
+  expectMain(`
+    struct Item { n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1 });
+      items[0].n = 5;
+      items[0].n
+    }
+  `, 5);
+
+  expectMain(`
+    struct Inner { v: i32 }
+    struct Item { n: i32, inner: Inner }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1, inner: Inner { v: 2 } });
+      // index step, then a heap-struct field step: one borrowed read per
+      // step, the write through the deepest object
+      items[0].inner.v = 11;
+      items[0].inner.v
+    }
+  `, 11);
+
+  expectMain(`
+    struct Inner { v: i32 }
+    struct Grid { rows: Array[Inner] }
+    fn main() -> i32 {
+      let mut row: Array[Inner] = Array.new();
+      row.push(Inner { v: 2 });
+      let mut grid = Grid { rows: row };
+      // field step over the mut root, then the index step
+      grid.rows[0].v = 9;
+      grid.rows[0].v
+    }
+  `, 9);
+
+  expectMain(`
+    struct Inner { v: i32 }
+    fn main() -> i32 {
+      let mut outer: Array[Array[Inner]] = Array.new();
+      let mut row: Array[Inner] = Array.new();
+      row.push(Inner { v: 2 });
+      outer.push(row);
+      // nested index steps: every element read on the chain is borrowed
+      outer[0][0].v = 13;
+      outer[0][0].v
+    }
+  `, 13);
+
+  expectMain(`
+    struct Item { n: i32, cells: [i32; 2] }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1, cells: [10, 20] });
+      // the indexed element's value-struct (fixed-array) field writes at the
+      // element's own inline words
+      items[0].cells[1] = 22;
+      items[0].cells[1]
+    }
+  `, 22);
+
+  expectMain(`
+    struct Item { n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1 });
+      // compound form: read, compute, store — all through the same place
+      items[0].n += 2;
+      items[0].n *= 3;
+      items[0].n
+    }
+  `, 9);
+
+  expectMain(`
+    struct Item { name: string, n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { name: "rho", n: 1 });
+      // a heap field overwrite (and the string compound) through the place:
+      // the element object's old field reference releases exactly once
+      items[0].name += "!";
+      let shout = items[0].name;
+      items[0].name = "wasmpress";
+      if shout == "rho!" && items[0].name == "wasmpress" { 1 } else { 0 }
+    }
+  `, 1);
+
+  expectMain(`
+    struct Item { n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1 });
+      // the write lands in the shared element object: an alias taken before
+      // the write reads it, and the element the array holds IS the object
+      let alias = items;
+      items[0].n = 41;
+      alias[0].n + items[0].n
+    }
+  `, 82);
+
+  expectMain(`
+    struct Item { n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 0 });
+      items.push(Item { n: 0 });
+      // the place is re-derived every iteration: both elements written
+      let mut i = 0;
+      while i < items.len() {
+        items[i].n = i + 3;
+        i += 1;
+      }
+      items[0].n + items[1].n
+    }
+  `, 7);
+
+  expectMain(`
+    struct Item { n: i32 }
+    fn main() -> i32 {
+      let mut items: Array[Item] = Array.new();
+      items.push(Item { n: 1 });
+      // a captured 'let mut' boxes into the shared cell; the write through
+      // the indexed place inside the closure mutates the same element
+      let bump = fn() -> unit {
+        items[0].n = 50;
+      };
+      bump();
+      items[0].n
+    }
+  `, 50);
+
+  expectMain(`
+    struct Item { n: i32 }
+    struct Holder { items: Array[Item] }
+    impl Holder {
+      fn bump(mut self) -> i32 {
+        // the borrowed receiver's field chain feeds the indexed place
+        self.items[0].n = 60;
+        self.items[0].n
+      }
+    }
+    fn main() -> i32 {
+      let mut h = Holder { items: Array.new() };
+      h.items.push(Item { n: 1 });
+      h.bump()
+    }
+  `, 60);
+
+  it("a field write through an indexed element bounds-traps at the indexing site", async () => {
+    const source = `
+      struct Item { n: i32 }
+      fn main() -> i32 {
+        let mut items: Array[Item] = Array.new();
+        items.push(Item { n: 1 });
+        items[3].n = 1;
+        0
+      }
+    `;
+    const rec = await trapRecord(source);
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 1);
+    assert.equal(source.slice(rec.offset, rec.offset + 8).startsWith("items[3]"), true);
+  });
+
+  it("the place's element read is a borrowed-result get off a borrowed receiver", () => {
+    const result = compile(`
+      struct Item { n: i32 }
+      fn main() -> i32 {
+        let mut items: Array[Item] = Array.new();
+        items.push(Item { n: 1 });
+        items[0].n = 5;
+        return items[0].n;
+      }
+    `);
+    assert.equal(
+      result.ok,
+      true,
+      result.diagnostics.map((d) => d.message).join("; "),
+    );
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const main = result.ir?.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected main in the IR");
+    type AnyInstr = Record<string, any> & { then?: any[]; else?: any[]; body?: any[]; condInstrs?: any[] };
+    const collect = (instrs: AnyInstr[], out: AnyInstr[]): AnyInstr[] => {
+      for (const ins of instrs) {
+        out.push(ins);
+        for (const key of ["then", "else", "body", "condInstrs"] as const) {
+          if (ins[key]) collect(ins[key], out);
+        }
+      }
+      return out;
+    };
+    const all = collect(main.body as AnyInstr[], []);
+    const get = all.find(
+      (i) => i.k === "call" && i.func === "rho_array_get" && i.borrowResult === true,
+    );
+    assert.ok(get, "the indexed place's element read carries borrowResult");
+    assert.equal(get.borrowRecv, true, "the array place rides the borrowed ABI");
+    const recvTmp = get.args[0];
+    const producer = all.find((i) => i.k === "loadLocal" && i.dst === recvTmp);
+    assert.ok(producer !== undefined && producer.borrow === true, "the array place is read as a borrowed load");
+    assert.equal(
+      all.some((i) => i.k === "dup" && i.dst === recvTmp),
+      false,
+      "no dup feeds the place's receiver",
+    );
+    const elemTmp = get.dst;
+    assert.ok(elemTmp !== undefined);
+    // The element pointer is a non-owning view: no dup after the get, no
+    // frame-end drop — the storeField is the only mention.
+    assert.equal(
+      all.some((i) => (i.k === "dup" && i.dst === elemTmp) || (i.k === "drop" && i.local === elemTmp)),
+      false,
+      "the borrowed element pointer performs zero RC operations",
+    );
+    assert.ok(
+      all.some((i) => i.k === "storeField" && i.local === elemTmp),
+      "the write goes through the element pointer itself",
     );
   });
 });

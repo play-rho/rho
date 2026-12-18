@@ -11724,9 +11724,11 @@ class Checker {
    * the typeOf table when the statement already checked the subexpression,
    * else the static answer — a binding's declared type at the root, the
    * field's declared type at a field step, the element type at a constant
-   * fixed-array index step. The mutability check runs BEFORE the statement
-   * checks any subexpression, so the table alone answers "undefined" for
-   * exactly the chains this walk exists to descend.
+   * fixed-array index step (a heap `Array` index step answers the element
+   * type at any index — the runtime bounds check is the get site's own law,
+   * not the walk's). The mutability check runs BEFORE the statement checks
+   * any subexpression, so the table alone answers "undefined" for exactly
+   * the chains this walk exists to descend.
    */
   private chainTypeOf(expr: Expr): RhoType | undefined {
     const recorded = this.typeOf.get(expr);
@@ -11749,8 +11751,25 @@ class Checker {
           return objType.def.fixArray!.elem;
         }
       }
+      if (objType !== undefined && objType.kind === "array") {
+        return objType.elem;
+      }
     }
     return undefined;
+  }
+
+  /**
+   * Whether an `Array`'s element read through an index step names a PLACE the
+   * field-assignment law can write through: the slot holds a pointer to a
+   * shared heap object — a plain struct (tuples included; their own
+   * immutability law answers the write) or another `Array`, which the next
+   * index step descends into. A value struct cannot sit in an `Array` slot
+   * (the E0214 element law refuses it), and scalar, string and enum element
+   * reads come back by value — temporaries with no place to write through.
+   */
+  private isIndexedPlaceElem(t: RhoType): boolean {
+    if (t.kind === "array") return true;
+    return t.kind === "struct" && t.def.value !== true;
   }
 
   private placeMutabilityError(target: AssignTarget, isPlainAssign = true): string | undefined {
@@ -11804,12 +11823,15 @@ class Checker {
 
     // Field assignment: walk down to the root variable whose mutability
     // decides whether the write is allowed at all; a root that is not a plain
-    // variable is a temporary and can never be assigned through. A
-    // fixed-array index step is NOT a temporary: `pts[0].x = v` writes the
-    // array binding's own inline members (the E0215 literal law proved the
-    // index a constant place), so an IndexExpr over a fixed array descends
-    // like a field — only an index into a HEAP collection (`a.get(i).f = v`,
-    // the value-struct-law twin) stays a rejected temporary.
+    // variable is a temporary and can never be assigned through. An index
+    // step is NOT a temporary when the element names a place: a fixed-array
+    // step writes the array binding's own inline members (the E0215 literal
+    // law proved the index a constant place), and a heap `Array` step whose
+    // element is place-addressable (a plain struct or another Array) writes
+    // through the shared element object the slot points at — the indexed
+    // place, lowered as a borrowed element read. Every other index step (a
+    // slice view's element, a scalar/string element read, a Map lookup) comes
+    // back by value and stays a rejected temporary.
     let object: Expr = target.object;
     while (true) {
       if (object.kind === "FieldExpr") {
@@ -11818,7 +11840,7 @@ class Checker {
       }
       if (object.kind === "IndexExpr") {
         const objType = this.chainTypeOf((object as IndexExpr).object);
-        if (objType !== undefined && isFixArray(objType)) {
+        if (objType !== undefined && (isFixArray(objType) || (objType.kind === "array" && this.isIndexedPlaceElem(objType.elem)))) {
           object = (object as IndexExpr).object;
           continue;
         }
@@ -11855,7 +11877,71 @@ class Checker {
       }
       return undefined;
     }
+    return this.temporaryFieldTargetMessage(object);
+  }
+
+  /**
+   * The walk stopped at a head that is no variable: whatever the chain reads,
+   * it comes back by value, and a write through it would land in a temporary
+   * that dies at the statement's end. The voice names WHAT the head is — a
+   * call result, a literal, or an element read that is not a place (a slice
+   * view's element, a scalar/string/enum element, a Map lookup) — so the fix
+   * is mechanical. E0200, the assignment law's own family.
+   */
+  private temporaryFieldTargetMessage(head: Expr): string {
+    // The chain's true head: every field and index step peels off, so the
+    // voice describes what the whole chain hangs from.
+    let root = head;
+    while (root.kind === "FieldExpr" || root.kind === "IndexExpr") {
+      root = root.kind === "FieldExpr" ? (root as FieldExpr).object : (root as IndexExpr).object;
+    }
+    if (root.kind === "CallExpr") {
+      const callee = (root as CallExpr).callee;
+      const args = (root as CallExpr).args.length;
+      const spelled =
+        callee.kind === "IdentExpr"
+          ? `${callee.name}(${args === 0 ? "" : "..."})`
+          : `${this.spellExprHead(callee)}(${args === 0 ? "" : "..."})`;
+      return `cannot assign to a field of a temporary value: '${spelled}' is a call result — the value dies at the end of this statement, so the write would be lost; bind the result to a 'let mut' binding first`;
+    }
+    if (
+      root.kind === "IntLitExpr" ||
+      root.kind === "FloatLitExpr" ||
+      root.kind === "BoolLitExpr" ||
+      root.kind === "CharLitExpr" ||
+      root.kind === "StringLitExpr" ||
+      root.kind === "StructLitExpr" ||
+      root.kind === "ArrayLitExpr" ||
+      root.kind === "MapLitExpr" ||
+      root.kind === "SetLitExpr" ||
+      root.kind === "TupleExpr"
+    ) {
+      return "cannot assign to a field of a temporary value: a literal names no binding — the write would land in a temporary that dies at the end of this statement; bind the value to a 'let mut' first";
+    }
+    if (head.kind === "IndexExpr") {
+      const baseType = this.chainTypeOf((head as IndexExpr).object);
+      if (baseType !== undefined && isSlice(baseType)) {
+        return "cannot assign to a field of a temporary value: a slice view's element read comes back by value — the view borrows its owner and hands out no place to write through; bind the element to a 'let mut' first ('let mut e = s[i]; e.f = v;')";
+      }
+      return "cannot assign to a field of a temporary value: the element read comes back by value, not as a place — an index step writes through only over a 'let mut' Array binding whose elements are structs or Arrays (or a field chain over one); bind the element to a 'let mut' first";
+    }
     return "cannot assign to a field of a temporary value";
+  }
+
+  /** A short spelling of a chain head for diagnostics that name one. */
+  private spellExprHead(expr: Expr): string {
+    if (expr.kind === "IdentExpr") return expr.name;
+    if (expr.kind === "FieldExpr") return `${this.spellExprHead(expr.object)}.${expr.field}`;
+    if (expr.kind === "IndexExpr") return `${this.spellExprHead(expr.object)}[...]`;
+    if (expr.kind === "CallExpr") {
+      const args = expr.args.length;
+      return `${this.spellExprHead(expr.callee)}(${args === 0 ? "" : "..."})`;
+    }
+    if (expr.kind === "PathExpr") {
+      const segs = expr.segments.join("::");
+      return segs.length > 0 ? segs : "the path";
+    }
+    return "the expression";
   }
 
   private checkAssignStmt(stmt: AssignStmt): RhoType {

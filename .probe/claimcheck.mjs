@@ -7611,5 +7611,129 @@ for (const [name, src, wantOut, wantRet] of P) {
 }
 
 
+// The indexed place: a field write through an index path over a mutable,
+// place-addressable base compiles. The place lowers as a bounds-checked
+// borrowed element read (the get site flagged borrowRecv + borrowResult, the
+// array place read as a borrowed load — zero RC operations on the chain)
+// with the store through the shared element object, so an alias sees the
+// write, a weak on the replaced field's old object answers None after the
+// overwrite, and the run ends leak-free.
+{
+  const name = "place/indexed-field-write-leakfree";
+  const src = [
+    "struct Inner { v: i32 }",
+    "",
+    "struct Item { n: i32, inner: Inner }",
+    "",
+    "struct Grid { rows: Array[Item] }",
+    "",
+    "fn main() -> i32 {",
+    "  let mut items: Array[Item] = Array.new();",
+    "  items.push(Item { n: 1, inner: Inner { v: 2 } });",
+    "  items.push(Item { n: 3, inner: Inner { v: 4 } });",
+    "  let w = weak_new(items[1].inner);",
+    "  // single index over the mut Array binding",
+    "  items[0].n = 7;",
+    "  // index step, then a heap-struct field step; compound on top",
+    "  items[1].inner.v = 11;",
+    "  items[1].inner.v += 1;",
+    "  // the whole heap field overwrite through the place: the old Inner's",
+    "  // last strong reference releases exactly once (the weak proves it)",
+    "  items[1].inner = Inner { v: 41 };",
+    "  let up = weak_upgrade(w);",
+    "  let oldGone = if up.isNone() { 1 } else { 0 };",
+    "  // field step over the mut root, then the index step",
+    "  let mut grid = Grid { rows: items };",
+    "  grid.rows[0].n += 1;",
+    "  // nested index steps",
+    "  let mut outer: Array[Array[Inner]] = Array.new();",
+    "  let mut row: Array[Inner] = Array.new();",
+    "  row.push(Inner { v: 13 });",
+    "  outer.push(row);",
+    "  outer[0][0].v = 15;",
+    "  // an alias taken before the writes reads every one of them",
+    "  let alias = grid.rows;",
+    "  let sum = alias[0].n + alias[1].inner.v + outer[0][0].v;",
+    "  if sum != 7 + 1 + 41 + 15 { return -1; }",
+    "  return sum + oldGone;",
+    "}",
+  ];
+  const c = compile(src.join("\n"), { path: "probe-indexed-place.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 8 + 41 + 15 = 64, +1 for the weak proving the replaced Inner released.
+    if (instance.exports.main() !== 65) {
+      why.push("main()=" + instance.exports.main() + ", want 65");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+    // The white-box RC law, pinned on the lowered module: every indexed
+    // place's element read is a borrowResult get whose receiver was read as
+    // a borrowed load; no dup feeds any place chain, the borrowed element
+    // temps are never dup'd or dropped, and the heap-field overwrite carries
+    // its dropField.
+    if (c.ir !== undefined) {
+      const collect = (instrs, out) => {
+        for (const ins of instrs) {
+          out.push(ins);
+          for (const key of ["then", "else", "body", "condInstrs"]) {
+            if (ins[key]) collect(ins[key], out);
+          }
+        }
+        return out;
+      };
+      const gets = [];
+      for (const f of c.ir.funcs) {
+        const all = collect(f.body, []);
+        for (const ins of all) {
+          if (ins.k === "call" && ins.func === "rho_array_get" && ins.borrowResult === true) {
+            gets.push({ f: f.name, ins, all });
+          }
+        }
+        if (f.name === "main") {
+          const dropFields = all.filter((i) => i.k === "dropField");
+          if (dropFields.length !== 1) {
+            why.push("the heap-field overwrite carries " + dropFields.length + " dropField(s), want exactly 1");
+          }
+        }
+      }
+      if (gets.length < 5) {
+        why.push("only " + gets.length + " borrowResult element reads, want the five write sites' reads");
+      }
+      for (const { f, ins, all } of gets) {
+        const recvTmp = ins.args[0];
+        // The receiver is a borrowed read: a `loadLocal borrow` (the root
+        // binding), a `loadField borrowed` step (a field chain over the
+        // root), or another borrowResult get's result (a nested index chain
+        // — each element read rides the previous one).
+        const borrowedLoad = all.some((i) => i.k === "loadLocal" && i.dst === recvTmp && i.borrow === true);
+        const borrowedField = all.some((i) => i.k === "loadField" && i.borrowed === true && i.dst === recvTmp);
+        const chainedGet = all.some((i) => i.k === "call" && i.borrowResult === true && i.dst === recvTmp && i !== ins);
+        if (!borrowedLoad && !borrowedField && !chainedGet) {
+          why.push(f + ": the place's array receiver was not read as a borrowed place");
+        }
+        const elemTmp = ins.dst;
+        if (all.some((i) => (i.k === "dup" && i.dst === recvTmp) || (i.k === "dup" && i.dst === elemTmp))) {
+          why.push(f + ": a dup rides the place chain");
+        }
+        if (all.some((i) => i.k === "drop" && i.local === elemTmp)) {
+          why.push(f + ": the borrowed element pointer is dropped (it is not this frame's)");
+        }
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> field writes through indexed places: single index, index-then-field, field-then-index and nested indexes all land in the shared element (alias reads them back), the replaced field's weak answers None, every place read is a borrowed get with zero chain RC ops, leak counter 0 (65)");
+  }
+}
+
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

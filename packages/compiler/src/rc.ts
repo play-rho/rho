@@ -1369,9 +1369,14 @@ class RcInserter {
               this.consumeSlot(callInstr.args[a]!, state);
             }
           }
-          if (callInstr.dst !== undefined) {
+          if (callInstr.dst !== undefined && callInstr.borrowResult !== true) {
             this.initSlot(callInstr.dst, out, state, "owned");
           }
+          // A borrowed-RESULT element get (the indexed place's element read):
+          // the destination holds a non-owning copy of the slot's word — the
+          // reference belongs to the collection — so it joins the loadField
+          // borrowed shape's bookkeeping: untracked here, "borrowed" in the
+          // verifier. No dup is inserted and no frame-end drop is expected.
           out.push(callInstr);
           out.push(...postDrops);
           break;
@@ -1949,7 +1954,15 @@ class RcVerifier {
             }
           }
           if (instr.dst !== undefined) {
-            this.writeSlot(instr.dst);
+            // A borrowed-result element get: the destination is a non-owning
+            // view of the collection's slot (a heap destination records
+            // "borrowed", alive at exit by design; a scalar destination is
+            // untracked as ever).
+            if (instr.borrowResult === true && this.isHeapSlot(instr.dst)) {
+              this.state.set(instr.dst, "borrowed");
+            } else {
+              this.writeSlot(instr.dst);
+            }
           }
           break;
         }
