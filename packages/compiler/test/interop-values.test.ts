@@ -6,7 +6,8 @@
  * protocol by hand (exactly the steps the generated glue performs), and pin
  * every mapping cell — a struct built field by field (a string field is an
  * object of its own), an enum's variant tags and payload slots, the Option
- * and Result tag laws (Some/Ok 0, None/Err 1, the payload slot at +16), a
+ * and Result tag laws (Some/Ok 0, None/Err 1, the variant packed into the
+ * type-tag word's high half, the payload slot at the recorded offset), a
  * result tree released with one root free, and no live object left behind.
  *
  * The producer side is pinned at the same level (2026 audit): a module that
@@ -207,7 +208,7 @@ function buildShape(
 ): number {
   const obj = ex.rho_abi_alloc_obj(shape.size, shape.tag);
   const index = shape.variants.findIndex((v) => v.name === variant);
-  view().setUint32(obj + 12, index, true);
+  view().setUint32(obj + 8, shape.tag | (index << 16), true);
   const slots = shape.variants[index]!.payloads;
   if (variant === "Circle") {
     view().setFloat64(obj + slots[0]!.offset, payload as number, true);
@@ -261,7 +262,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
       ],
     );
     const option = sigOf(wasm, "find").result as RhoAbiValueType & { kind: "option" };
-    assert.deepEqual(option, { kind: "option", size: option.size, tag: option.tag, inner: { kind: "scalar", name: "i32" } });
+    assert.deepEqual(option, { kind: "option", size: option.size, tag: option.tag, offset: 12, inner: { kind: "scalar", name: "i32" } });
     const res = sigOf(wasm, "divide").result as RhoAbiValueType & { kind: "result" };
     assert.equal(res.ok.kind, "scalar");
     assert.equal(res.err.kind, "string");
@@ -306,7 +307,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     }
     {
       const obj = buildShape(ex, view, bytes, shape, "Bare");
-      assert.equal(view().getUint32(obj + 12, true), 2, "Bare is variant tag 2 (declaration order)");
+      assert.equal(view().getUint32(obj + 8, true) >>> 16, 2, "Bare is variant tag 2 (declaration order, packed into the tag word)");
       assert.equal(ex.area(obj), 0.0);
     }
     assert.equal(ex.__rho_live_objects(), 0, "every parameter object released by the module");
@@ -318,7 +319,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     const param = sigOf(wasm, "echo").params[0] as RhoAbiValueType & { kind: "enum" };
     const obj = buildShape(ex, view, bytes, param, "Pigment", "blue");
     const out = ex.echo(obj);
-    const index = view().getUint32(out + 12, true);
+    const index = view().getUint32(out + 8, true) >>> 16;
     assert.equal(shape.variants[index]!.name, "Pigment");
     const slots = shape.variants[index]!.payloads;
     assert.equal(readStringAt(ex, view, bytes, view().getUint32(out + slots[0]!.offset, true)), "blue");
@@ -327,19 +328,19 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     assert.equal(ex.__rho_live_objects(), 0);
   });
 
-  it("Option reads by tag: Some carries the payload at +16, None reads 0-owned", async () => {
+  it("Option reads by packed tag: Some carries the payload at the recorded offset, None is packed into the tag word", async () => {
     const { ex, view } = await load(SOURCE);
     const option = sigOf(wasm, "find").result as RhoAbiValueType & { kind: "option" };
     {
       const ptr = ex.find(9);
-      assert.equal(view().getUint32(ptr + 12, true), 0, "Some is variant tag 0");
-      assert.equal(view().getInt32(ptr + 16, true), 9, "the payload slot sits at +16");
+      assert.equal(view().getUint32(ptr + 8, true), option.tag, "Some is variant 0: the tag word is the plain type id");
+      assert.equal(view().getInt32(ptr + option.offset, true), 9, "the payload slot sits at the recorded offset (+12)");
       assert.equal(option.inner.kind, "scalar");
       ex.rho_abi_free(ptr);
     }
     {
       const ptr = ex.find(-1);
-      assert.equal(view().getUint32(ptr + 12, true), 1, "None is variant tag 1");
+      assert.equal(view().getUint32(ptr + 8, true), option.tag | (1 << 16), "None is variant 1, packed into the tag word's high half");
       ex.rho_abi_free(ptr);
     }
     assert.equal(ex.__rho_live_objects(), 0);
@@ -352,14 +353,14 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     assert.equal(res.err.kind, "string");
     {
       const ptr = ex.divide(8, 2);
-      assert.equal(view().getUint32(ptr + 12, true), 0, "Ok is variant tag 0");
-      assert.equal(view().getInt32(ptr + 16, true), 4);
+      assert.equal(view().getUint32(ptr + 8, true), res.tag, "Ok is variant 0: the tag word is the plain type id");
+      assert.equal(view().getInt32(ptr + res.okOffset, true), 4);
       ex.rho_abi_free(ptr);
     }
     {
       const ptr = ex.divide(1, 0);
-      assert.equal(view().getUint32(ptr + 12, true), 1, "Err is variant tag 1");
-      const msgPtr = view().getUint32(ptr + 16, true);
+      assert.equal(view().getUint32(ptr + 8, true), res.tag | (1 << 16), "Err is variant 1, packed into the tag word's high half");
+      const msgPtr = view().getUint32(ptr + res.errOffset, true);
       assert.equal(readStringAt(ex, view, bytes, msgPtr), "div by zero");
       ex.rho_abi_free(ptr);
     }
@@ -396,7 +397,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     assert.equal((res.ok as RhoAbiValueType & { kind: "enum" }).name, "Shape");
     assert.deepEqual(
       (res.ok as RhoAbiValueType & { kind: "enum" }).variants.map((v) => [v.name, v.payloads.map((p) => [p.offset, p.value.kind])]),
-      [["Circle", [[16, "scalar"]]], ["Pigment", [[16, "string"], [20, "scalar"]]], ["Bare", []]],
+      [["Circle", [[16, "scalar"]]], ["Pigment", [[12, "string"], [16, "scalar"]]], ["Bare", []]],
     );
     assert.equal(res.err.kind, "struct");
     assert.equal((res.err as RhoAbiValueType & { kind: "struct" }).name, "Point");
@@ -430,14 +431,14 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     assert.equal(ex.__rho_live_objects(), 0, "parameter released by the module, result released by the host");
   });
 
-  it("an Option of a struct result: Some carries the Point pointer at +16, None is the null tag", async () => {
+  it("an Option of a struct result: Some carries the Point pointer at the recorded offset, None is the packed tag", async () => {
     const { ex, view, bytes } = await load(SOURCE);
     const opt = sigOf(wasm, "maybePoint").result as RhoAbiValueType & { kind: "option" };
     const point = sigOf(wasm, "wrap").params[0] as RhoAbiValueType & { kind: "struct" };
     {
       const ptr = ex.maybePoint(1);
-      assert.equal(view().getUint32(ptr + 12, true), 0, "Some is variant tag 0");
-      const innerPtr = view().getUint32(ptr + 16, true);
+      assert.equal(view().getUint32(ptr + 8, true), opt.tag, "Some is variant 0: the tag word is the plain type id");
+      const innerPtr = view().getUint32(ptr + opt.offset, true);
       assert.deepEqual(readPoint(ex, view, bytes, point, innerPtr), { x: 1.5, y: 2.5, label: "maybe" });
       assert.equal(ex.__rho_live_objects(), 2, "the shell and the Point are live under the root (the label is a static constant)");
       ex.rho_abi_free(ptr);
@@ -445,7 +446,7 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     }
     {
       const ptr = ex.maybePoint(-1);
-      assert.equal(view().getUint32(ptr + 12, true), 1, "None is variant tag 1");
+      assert.equal(view().getUint32(ptr + 8, true), opt.tag | (1 << 16), "None is variant 1, packed into the tag word's high half");
       ex.rho_abi_free(ptr);
     }
     assert.equal(ex.__rho_live_objects(), 0);
@@ -458,9 +459,9 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     const shape = res.ok as RhoAbiValueType & { kind: "enum" };
     {
       const ptr = ex.classify(3);
-      assert.equal(view().getUint32(ptr + 12, true), 0, "Ok is variant tag 0");
-      const shapePtr = view().getUint32(ptr + 16, true);
-      assert.equal(view().getUint32(shapePtr + 12, true), 0, "the Ok payload is Shape::Circle (tag 0)");
+      assert.equal(view().getUint32(ptr + 8, true), res.tag, "Ok is variant 0: the tag word is the plain type id");
+      const shapePtr = view().getUint32(ptr + res.okOffset, true);
+      assert.equal(view().getUint32(shapePtr + 8, true) >>> 16, 0, "the Ok payload is Shape::Circle (variant 0)");
       const slot = shape.variants[0]!.payloads[0]!;
       assert.equal(slot.offset, 16);
       assert.equal(view().getFloat64(shapePtr + slot.offset, true), 3.0, "the Circle radius rode through");
@@ -469,8 +470,8 @@ describe("interop values: the composite boundary over the real pipeline", () => 
     }
     {
       const ptr = ex.classify(-1);
-      assert.equal(view().getUint32(ptr + 12, true), 1, "Err is variant tag 1");
-      const errPtr = view().getUint32(ptr + 16, true);
+      assert.equal(view().getUint32(ptr + 8, true), res.tag | (1 << 16), "Err is variant 1, packed into the tag word's high half");
+      const errPtr = view().getUint32(ptr + res.errOffset, true);
       assert.deepEqual(readPoint(ex, view, bytes, point, errPtr), { x: -1.0, y: -2.0, label: "miss" });
       ex.rho_abi_free(ptr);
       assert.equal(ex.__rho_live_objects(), 0, "the Err tree freed with the root");

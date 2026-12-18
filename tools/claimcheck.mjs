@@ -3816,6 +3816,20 @@ fn main() -> i32 {
     'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
     "TWICE-LAW",
     { }],
+  // The packed enum variant tag's law (MEM4): the variant rides the type-tag
+  // word's high half, an Option[i32] wrapper is a 16-byte object, and every
+  // tag reader (match discrimination, isSome/isNone, the disposal walk's
+  // masked dispatch, map_get's hand-built Options) must agree. The program
+  // below interleaves every construction shape — scalar wrappers, heap
+  // payloads, Option values in a map, ?-operator plumbing — and re-enters
+  // main so the shrunken 16-byte blocks recycle across variant boundaries.
+  // A red here means a tag word was written or read unpacked somewhere: a
+  // wrong arm, a missed child drop (a leak or a wild pointer), or a re-entry
+  // that stopped recycling.
+  ["mem/enum-tag-pack",
+    'fn parse(n: i32) -> Result[i32, string] {\n  if n < 0 {\n    return Result::Err("negative");\n  }\n  Result::Ok(n * 2)\n}\nfn none() -> Option[string] {\n  Option::None\n}\nfn churn(n: i32) -> i32 {\n  let mut m: Map[i32, Option[string]] = Map.new();\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let r = parse(i & 63);\n    acc += match r {\n      Ok(v) => v,\n      Err(msg) => str_len(msg),\n    };\n    if (i & 3) == 0 {\n      m.set(i & 255, Some("${i}"));\n    } else {\n      m.set(i & 255, none());\n    }\n    let slot = m.get(i & 255);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    let cell = Some(i);\n    acc += if cell.isSome() { 1 } else { 2 };\n    i += 1;\n  }\n  let mut k = 0;\n  while k < 256 {\n    let slot = m.get(k);\n    acc += match slot {\n      Some(inner) => match inner {\n        Some(s) => str_len(s),\n        None => 1,\n      },\n      None => 3,\n    };\n    k += 1;\n  }\n  acc + m.len()\n}\nfn main() -> i32 {\n  churn(8000) + churn(8000)\n}\n',
+    "TWICE",
+    { }],
   // Deferred initialization: reads before the initializing assignment are
   // compile errors on every path shape (DIAG probes pin the pointed
   // message); the sound paths compile, run and leak nothing.
@@ -6958,7 +6972,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const gain = abi?.imports.find((i) => i.name === "gain");
   const why = [];
   if (abi === undefined) why.push("no readable rho_abi section");
-  if (abi?.version !== 2) why.push("abi version " + abi?.version + ", want 2 (the param-name layout)");
+  if (abi?.version !== 3) why.push("abi version " + abi?.version + ", want 3 (the param-name + slot-offset layout)");
   if (JSON.stringify(amplify?.paramNames) !== JSON.stringify(["sample", "factor"])) {
     why.push("amplify paramNames " + JSON.stringify(amplify?.paramNames) + ', want ["sample","factor"]');
   }

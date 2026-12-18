@@ -1,9 +1,9 @@
 // expect: 0
 
-// 100k LIVE Result[i32, i32] values, all Ok. Same enum layout law as Option:
-// header 12 + variant tag 4 + payload 4 = 20 -> 24 B class. Isolates: the
-// per-value cost of result-carrying code paths (each Ok/Err is a heap
-// object).
+// 100k LIVE Result[i32, i32] values, all Ok. Same packed enum layout law as
+// Option: header 12 + payload 4 from +12 = 16 -> the 16 B class (the variant
+// rides the type-tag word's high half). Isolates: the per-value cost of
+// result-carrying code paths (each Ok/Err is a heap object).
 fn makeOk(v: i32) -> Result[i32, i32] {
   Result::Ok(v)
 }

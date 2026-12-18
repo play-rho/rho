@@ -98,7 +98,7 @@ describe("rho build --lib", () => {
       // The tooling marker: the module the package ships, and the ABI it
       // was built against (v2).
       assert.deepEqual(manifest.rho, { abi: RHO_ABI_VERSION, module: "./geomlib.wasm" });
-      assert.equal(RHO_ABI_VERSION, 2, "ABI v2 is the current ABI (v2 added the parameter names)");
+      assert.equal(RHO_ABI_VERSION, 3, "ABI v3 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets)");
     });
   });
 
@@ -134,7 +134,7 @@ describe("rho build --lib", () => {
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
       assert.match(dts, /export declare function loadGeomlib\(source: BufferSource/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
-      assert.match(dts, /rho ABI version 2\./, "the declarations pin ABI v2");
+      assert.match(dts, /rho ABI version 3\./, "the declarations pin ABI v3");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
       assert.match(js, /export async function loadGeomlib\(/);
       assert.match(js, /export default async function loadGeomlibFromUrl\(/);

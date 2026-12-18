@@ -51,8 +51,13 @@
  * on purpose: the version is the host-side contract, and keeping the host
  * free of the emitter lets a page import the barrel without dragging the
  * compiler's runtime names in.
+ *
+ * Version history: 1 the original kind set; 2 added the per-parameter source
+ * names; 3 records the Option/Result payload slot offsets (the packed enum
+ * variant tag makes the slot width-dependent: +12 for a 4-byte inner, +16 for
+ * an 8-byte one — recorded, never recomputed, per the section's own law).
  */
-export const RHO_ABI_VERSION = 2;
+export const RHO_ABI_VERSION = 3;
 
 
 /**
