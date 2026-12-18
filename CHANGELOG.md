@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **string growth fills its block** — above the 256-byte fine band, the
+  owned-grow branch of `+=` and the scalar-append family rounds the requested
+  capacity up to the allocator class boundary the allocation lands in anyway,
+  so a 64 KiB `+=`-grown string fills its 128 KiB block exactly instead of
+  straddling into a 256 KiB one (the growth probe measures 13 → 7 peak
+  pages); the fine band keeps today's doubling byte-for-byte, the ASCII flag
+  and the exact-class reuse law are untouched.
+- **bool-parameter exports are callable from the playground** — the panel
+  rendered a checkbox but parsed HTML's "on" as the value, so every bool-arg
+  call refused; the checkbox state now feeds the call and a toggle washes a
+  stale outcome.
 - **enum wrappers are 16 bytes** — the variant tag packs into the type-tag
   word (`typeId | variant<<16`), so every `Option`/`Result`-style heap
   wrapper drops from 24 to 16 bytes and the payload moves to +12 (wide
