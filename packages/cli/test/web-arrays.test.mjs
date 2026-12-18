@@ -1,6 +1,6 @@
 /**
  * Black-box tests of `rho build --web` over the typed scalar-array boundary
- * cells (todo.md 2.1, collections by copy): `Array[i32]`, `Array[i64]`,
+ * cells (collections by copy): `Array[i32]`, `Array[i64]`,
  * `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` as parameters
  * and results. A parameter takes the plain JS array or the exact typed-array
  * class (its elements validated before anything allocates — a wrong element
@@ -1078,8 +1078,8 @@ describe("web glue: a JS callback driving a rho sort (the extern direction)", ()
   // scalar extern (scalars pass through the glue's import machinery
   // unwrapped, so the JS function is the comparator verbatim). The
   // opposite direction — a rho CLOSURE crossing out as something JS can
-  // call — needs the fn-value handle row and is registered in todo.md,
-  // not faked here.
+  // call — needs the fn-value boundary kind (spec/roadmap.md, stage 2)
+  // and is not faked here.
   it("a JS comparator sorts a rho Array[i32], called once per comparison", async () => {
     await inScratch(async (dir) => {
       const source = [

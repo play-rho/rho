@@ -1,6 +1,6 @@
 /**
  * Black-box tests of `rho build --web` over the composite boundary cells
- * (todo.md 2.1, rho_abi v1): structs as plain objects field by field (nested
+ * (the rho_abi v1 composite kinds): structs as plain objects field by field (nested
  * included), enums as variant-name strings or tagged `{ tag, f0, ... }`
  * objects, `Option` as `T | null`, and `Result` as the Ok value or a thrown
  * `RhoError` carrying the converted Err payload (a parameter's Err arm hands

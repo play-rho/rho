@@ -2116,8 +2116,8 @@ function exercisedEngines(baseline) {
  * (default-on) v128 SIMD surface behind the `simd` gate, and the proposals
  * the output never carries today. The status cells carry the copy layer's
  * keys, so the language switch translates them; the feature names are the
- * proposals' proper names and stay as written. todo §7's per-engine support
- * matrix is the published honest version of this: legs not yet measured
+ * proposals' proper names and stay as written. The /bench page's per-engine
+ * record is the published honest version of this: legs not yet measured
  * (Firefox, Safari, JSC) are reported unmeasured, never assumed.
  */
 const ENGINE_FEATURE_ROWS = [

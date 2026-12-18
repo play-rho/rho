@@ -61,7 +61,7 @@
  * included), and a result outside the Unicode scalar range reads as U+FFFD,
  * the same non-fatal law the string decode has.
  *
- * THE VALUE MAPPING TABLE (todo.md 2.1, the glue flavor; the rho_abi v1
+ * THE VALUE MAPPING TABLE (the glue flavor; the rho_abi v1
  * composite kinds included). One table, every cell round-trip-tested:
  *
  *   rho                        JavaScript                        declaration
