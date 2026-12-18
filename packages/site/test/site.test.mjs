@@ -2830,9 +2830,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/color: the color unit the showcases hand-rolled arou/
-NaN
-        "the English body is restored (the lead entry as of the interp-format-specs landing)",
+        /std\/color: the color unit the showcases hand-rolled arou/,
+        "the English body is restored (the lead entry as of the stdcolor landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
