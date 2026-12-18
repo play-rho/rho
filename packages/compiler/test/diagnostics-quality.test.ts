@@ -492,4 +492,46 @@ describe("corpus: one diagnostic per root cause", () => {
       "E0200",
     );
   });
+
+  it("a refused const initializer reports once — its use sites answer the annotation", () => {
+    // The E0217 names the initializer; the declaration still registers under
+    // its annotation, so every use site reads 'X' as an i32 and checks on.
+    // Before the registration the sites re-reported the refusal as
+    // `undefined variable 'X'` — two diagnostics per root cause.
+    const source = "const X: i32 = 1 + 2;\nfn main() -> i32 { X }\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const shape = result.diagnostics.filter((d) => d.code === "E0217");
+    assert.equal(shape.length, 1, `one E0217 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0200"),
+      `no use-site re-report: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a reserved-name const reports once — its use sites never claim it undefined", () => {
+    const source = "const rho_x: i32 = 1;\nfn main() -> i32 { rho_x }\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const reserved = result.diagnostics.filter((d) => d.code === "E0217");
+    assert.equal(reserved.length, 1, `one E0217 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0200"),
+      `no use-site re-report: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a const that collides with a function leaves the name to the function", () => {
+    // The one refusal names the collision; the sites keep resolving the name
+    // the function owns — here the arity law of the real 'X'.
+    const source = "const X: i32 = 1;\nfn X(a: i32) -> i32 { a }\nfn main() -> i32 { X(1) }\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const collision = result.diagnostics.filter((d) => d.code === "E0217");
+    assert.equal(collision.length, 1, `one E0217 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(
+      !result.diagnostics.some((d) => d.message.includes("undefined")),
+      `the fn keeps the name: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
 });

@@ -5195,38 +5195,42 @@ class Checker {
 
       if (decl.name.startsWith("rho_")) {
         this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
-        continue;
-      }
-      if (this.functions.has(decl.name) || this.genericFns.has(decl.name) || this.overloadSets.has(decl.name)) {
+      } else if (
+        this.functions.has(decl.name) ||
+        this.genericFns.has(decl.name) ||
+        this.overloadSets.has(decl.name)
+      ) {
         this.error(
           `constant '${decl.name}' collides with a function of the same name — a name cannot be both a constant and a function, since every use site must resolve to one value`,
           decl.nameSpan,
           "E0217",
         );
+        // The function owns the name: every use site keeps resolving to it,
+        // so the declaration never registers.
         continue;
-      }
-      if (this.consts.has(decl.name)) {
+      } else if (this.consts.has(decl.name)) {
         this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0217");
+        // The first declaration owns the name and is already registered.
         continue;
-      }
-      if (this.constInitShape(decl.init)) {
-        // The literal's type answers through the ordinary check; error-typed
-        // declarations still register (their sites poison themselves), so
-        // one broken initializer reports once and nothing cascades.
-        this.consts.set(decl.name, {
-          name: decl.name,
-          nameSpan: decl.nameSpan,
-          type,
-          init: decl.init,
-          isPub: decl.isPub,
-        });
-      } else {
+      } else if (!this.constInitShape(decl.init)) {
         this.error(
           `constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding`,
           decl.init.span,
           "E0217",
         );
       }
+      // Every non-colliding declaration registers, its initializer refused or
+      // not: a refused one still answers its declared annotation at the use
+      // sites, so the one E0217 reports per root cause and the sites never
+      // re-report the declaration as an undefined name (the same
+      // poison-or-answer law an error-typed annotation already follows).
+      this.consts.set(decl.name, {
+        name: decl.name,
+        nameSpan: decl.nameSpan,
+        type,
+        init: decl.init,
+        isPub: decl.isPub,
+      });
     }
   }
 
