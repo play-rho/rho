@@ -16,6 +16,7 @@
 import "std/fmt";
 import "std/omap";
 import "std/sort";
+import "std/text";
 
 struct Row {
   id: i32,
@@ -45,10 +46,7 @@ fn main() -> i32 {
     Row { id: 3, name: "Petr", pts: 0 },
     Row { id: 9, name: "Lena", pts: 0 },
   ];
-  let byKey = fn(a: i32, b: i32) -> bool {
-    a < b
-  };
-  let mut totals = omap::omapNew(0, byKey);
+  let mut totals = omap::omapNew[i32, i32](0, fn(a, b) => a < b);
   for r in roster {
     totals = omap::omapInsert(totals, r.id, 0);
   }
@@ -75,28 +73,23 @@ fn main() -> i32 {
     (2, 6),
   ];
   for rp in results {
-    if let Option::Some(cur) = omap::omapGet(totals, rp.0) {
+    if let Some(cur) = omap::omapGet(totals, rp.0) {
       totals = omap::omapInsert(totals, rp.0, cur + rp.1);
     }
   }
 
   // The map iterates in key order, whatever order the members joined.
-  let mut rosterLine = "";
-  let mut first = true;
+  let labels: Array[string] = Array.new();
   for (id, pts) in omap::omapPairs(totals) {
-    if !first {
-      rosterLine += ", ";
-    }
-    rosterLine += "${id} ${nameOf(roster, id)}";
-    first = false;
+    labels.push("${id} ${nameOf(roster, id)}");
   }
-  println("roster  : ${rosterLine}");
+  println("roster  : ${labels.join(", ")}");
 
   // Collect the final rows: each roster entry's total comes from one
   // ordered-map lookup (log-time, the map stays in key order).
   let mut table: Array[Row] = Array.new();
   for r in roster {
-    if let Option::Some(pts) = omap::omapGet(totals, r.id) {
+    if let Some(pts) = omap::omapGet(totals, r.id) {
       table.push(Row { id: r.id, name: r.name, pts: pts });
     }
   }

@@ -21,26 +21,24 @@ fn main() -> i32 {
   // and Zhe, a character with no one-to-one upper (ß), and things no
   // case mapping ever touches (the em dash, the digits).
   let s = "Héllo wörld — ο ω Я ж ü 42.";
-  let up = case::upper(s);
-  let low = case::lower(s);
+  let up = s.upper();
+  let low = s.lower();
   println("upper: ${up}");
   println("lower: ${low}");
-  println("text::toUpper: ${text::toUpper(s)}");
+  println("text::toUpper: ${s.toUpper()}");
   // The round-trip law: upper then lower returns the lowercase form, and
   // the fixed point holds (upper of upper is upper).
-  let fixed = case::upper(up) == up;
-  println("lower(upper(s)) == case::lower(s): ${low == case::lower(s)} fixed=${fixed}");
+  let fixed = up.upper() == up;
+  println("lower(upper(s)) == case::lower(s): ${low == s.lower()} fixed=${fixed}");
   // How many characters upper changed: count the positions where the two
   // strings differ.
   let sa = s.chars();
   let sb = up.chars();
   let mut changed = 0;
-  let mut i = 0;
-  while i < sa.len() {
-    if sa[i] != sb[i] {
+  for i, c in sa {
+    if c != sb[i] {
       changed += 1;
     }
-    i += 1;
   }
   changed
 }

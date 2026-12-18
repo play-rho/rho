@@ -21,12 +21,10 @@ fn run(seedState: random::Xo, n: i32) -> (random::Xo, i32) {
   let mut inside = 0;
   let mut i = 0;
   while i < n {
-    let px = random::nextF64(state);
-    state = px.0;
-    let py = random::nextF64(state);
-    state = py.0;
-    let x = px.1;
-    let y = py.1;
+    let (next, x) = state.nextF64();
+    state = next;
+    let (next2, y) = state.nextF64();
+    state = next2;
     if x * x + y * y <= 1.0 {
       inside += 1;
     }
@@ -53,9 +51,8 @@ fn main() -> i32 {
   let mut first = 0;
   let mut last = 0;
   for n in steps {
-    let step = run(state, n);
-    state = step.0;
-    let inside = step.1;
+    let (next, inside) = run(state, n);
+    state = next;
     let pi = 4.0 * inside as f64 / n as f64;
     if n == 100 {
       first = inside;
@@ -66,11 +63,11 @@ fn main() -> i32 {
 
   // The law this unit exists for: a fresh generator from the same seed
   // replays the same first hundred darts, exactly.
-  let replay = run(random::xoshiro256new(seed), 100);
-  println("replay : the seed replays, ${replay.1} of 100 again");
+  let (_, replayed) = run(random::xoshiro256new(seed), 100);
+  println("replay : the seed replays, ${replayed} of 100 again");
 
   // The two runs agree, or the law is broken.
-  if replay.1 != first {
+  if replayed != first {
     return -1;
   }
   last - first

@@ -51,11 +51,8 @@ fn main() -> i32 {
 
   // Arithmetic stays a value: negative durations are fine, and the
   // checked add says None exactly when the result leaves i64 seconds.
-  let over = match time::addChecked(time::ofSeconds(9223372036854775807), time::ofSeconds(1)) {
-    Option::Some(_) => false,
-    Option::None => true,
-  };
-  println("negative durations are values: ${time::isNegative(time::ofSeconds(-5))} for -5s, MAX+1s None is ${over}");
+  let over = time::ofSeconds(9223372036854775807).addChecked(time::ofSeconds(1)).isNone();
+  println("negative durations are values: ${time::ofSeconds(-5).isNegative()} for -5s, MAX+1s None is ${over}");
 
   // 12 months of shape and a proven round trip.
   if time::daysFromCivil(y, m, d) == days && parsed && whole == 1 {

@@ -34,34 +34,34 @@ fn main() -> i32 {
   // Exact membership: binarySearch is lowerBound plus the ordering's own
   // equality test (neither side less). 30 is at index 3; 35 answers None
   // — a question, not a crash, and O(log n) either way.
-  let hit = match sort::binarySearch(sorted, 30, byTime) {
-    Option::Some(i) => "index ${i}",
-    Option::None => "miss",
+  let hit = match sorted.binarySearch(30, byTime) {
+    Some(i) => "index ${i}",
+    None => "miss",
   };
-  let miss = match sort::binarySearch(sorted, 35, byTime) {
-    Option::Some(i) => "index ${i}",
-    Option::None => "miss",
+  let miss = match sorted.binarySearch(35, byTime) {
+    Some(i) => "index ${i}",
+    None => "miss",
   };
   println("search 30 -> ${hit}, search 35 -> ${miss}");
 
   // A half-open window [20, 45): lowerBound answers BOTH ends (where 20
   // would insert, where 45 would insert), and the difference is the
   // count — three pings without touching a comparison per element.
-  let from = sort::lowerBound(sorted, 20, byTime);
-  let upto = sort::lowerBound(sorted, 45, byTime);
+  let from = sorted.lowerBound(20, byTime);
+  let upto = sorted.lowerBound(45, byTime);
   println("window [20, 45): indices [${from}, ${upto}), ${upto - from} pings");
 
   // The run of equals: [lowerBound(45), upperBound(45)) is exactly the
   // slice of 45s — upperBound is the one bound lowerBound cannot give,
   // the position AFTER the last equal element.
-  let lo = sort::lowerBound(sorted, 45, byTime);
-  let hi = sort::upperBound(sorted, 45, byTime);
+  let lo = sorted.lowerBound(45, byTime);
+  let hi = sorted.upperBound(45, byTime);
   println("the 45 run: [${lo}, ${hi}), ${hi - lo} hits");
 
   // Collapsing duplicates after the sort is dedupAdjacent's job: equals
   // are now consecutive, so one pass keeps the first of each run — and
   // the count of distinct timestamps falls out as the length.
-  let unique = sort::dedupAdjacent(sorted, fn(a, b) => a == b);
+  let unique = sorted.dedupAdjacent(fn(a, b) => a == b);
   println("unique timestamps: ${unique.len()}");
 
   unique.len()

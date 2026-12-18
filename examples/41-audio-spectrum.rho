@@ -24,11 +24,9 @@ fn main() -> i32 {
   let twoPi = 2.0 * math::pi();
 
   let samples: Array[i32] = Array.new();
-  let mut i = 0;
-  while i < n {
+  for i in 0..n {
     let t = i as f64 / rate as f64;
     samples.push((halfScale as f64 * math::sin(twoPi * hz as f64 * t)) as i32);
-    i += 1;
   }
 
   let data = wav::write(rate, 1, 16, samples);
@@ -43,46 +41,36 @@ fn main() -> i32 {
       let w = dsp::hann(n);
       let mut re: Array[f64] = Array.new();
       let mut im: Array[f64] = Array.new();
-      let mut k = 0;
-      while k < n {
+      for k in 0..n {
         re.push(d.samples[k] as f64 / 2147483648.0 * w[k]);
         im.push(0.0);
-        k += 1;
       }
-      match dsp::fft(re, im) {
-        Result::Ok(_) => {},
-        Result::Err(e) => {
-          println("fft failed: ${e.msg}");
-          return -1;
-        },
+      // The transform answers no value (it works in place), so the
+      // failure arm is all an `if let` needs.
+      if let Result::Err(e) = dsp::fft(re, im) {
+        println("fft failed: ${e.msg}");
+        return -1;
       }
-      let mut peakAt = 0;
-      let mut peakMag = 0.0;
-      match dsp::magnitude(re, im) {
-        Result::Ok(mags) => {
-          let mut best = 0.0;
-          let mut at = 0;
-          let mut b = 0;
-          while b < n {
-            if mags[b] > best {
-              best = mags[b];
-              at = b;
-            }
-            b += 1;
-          }
-          peakAt = at;
-          peakMag = best;
-        },
+      let mags = match dsp::magnitude(re, im) {
+        Result::Ok(m) => m,
         Result::Err(e) => {
           println("magnitude failed: ${e.msg}");
           return -1;
         },
+      };
+      let mut peakAt = 0;
+      let mut best = 0.0;
+      for b in 0..n {
+        if mags[b] > best {
+          best = mags[b];
+          peakAt = b;
+        }
       }
       let freq = peakAt * rate / n;
       println("peak bin ${peakAt} at ${freq} Hz, mirror bin ${n - peakAt}");
       // A Hann-windowed, bin-centered tone of amplitude 0.5 puts
       // amplitude/2 * window-sum (0.25 * 255.5 = 63.875) on the peak bin.
-      println("peak magnitude ${peakMag as i32} for the half-scale tone");
+      println("peak magnitude ${best as i32} for the half-scale tone");
       peakAt
     },
     Result::Err(e) => {

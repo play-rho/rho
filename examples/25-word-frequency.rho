@@ -5,9 +5,9 @@
 // expect-print: #3 jumps × 1
 
 // One small program exercising the pieces at once: a struct with a `Cmp`
-// impl so `<` orders it, a `Map[string, i32]` counted through `Option`
-// matching, `for (word, count) in m` iterating a snapshot of pairs, and an
-// insertion sort that orders by frequency, most counts first.
+// impl so `<` orders it, a `Map[string, i32]` counted through the Option
+// a lookup answers, `for (word, count) in m` iterating the map's pairs,
+// and an insertion sort that orders by frequency, most counts first.
 struct Word {
   text: string,
   count: i32,
@@ -15,12 +15,21 @@ struct Word {
 
 impl Cmp for Word {
   fn cmp(self, other: Word) -> i32 {
-    // The natural order: `a < b` when a's count is smaller (a.cmp(b) < 0).
+    // The natural order: a < b when a's count is smaller (a.cmp(b) < 0).
     // The sort below brings the biggest counts to the front. Equal counts
     // compare as neither-before, and the insert scan leaves them in
     // arrival order — the stability the printed ranking relies on.
     return self.count - other.count;
   }
+}
+
+// One more sighting of `word`: the count it already has, or 1.
+fn bump(counts: Map[string, i32], word: string) {
+  let seen = match counts.get(word) {
+    Some(n) => n,
+    None => 0,
+  };
+  counts.set(word, seen + 1);
 }
 
 fn main() -> i32 {
@@ -33,11 +42,7 @@ fn main() -> i32 {
   for c in text {
     if c == ' ' {
       if cur.len() > 0 {
-        if let Some(k) = counts.get(cur) {
-          counts.set(cur, k + 1);
-        } else {
-          counts.set(cur, 1);
-        }
+        bump(counts, cur);
         cur = "";
       }
     } else {
@@ -45,11 +50,7 @@ fn main() -> i32 {
     }
   }
   if cur.len() > 0 {
-    if let Some(k) = counts.get(cur) {
-      counts.set(cur, k + 1);
-    } else {
-      counts.set(cur, 1);
-    }
+    bump(counts, cur);
   }
 
   let words: Array[Word] = Array.new();
@@ -73,14 +74,11 @@ fn main() -> i32 {
     }
   }
 
-  let mut printed = 0;
-  let mut rank = 0;
-  while rank < a.len() && printed < 3 {
-    let w = a[rank];
-    println("#${rank + 1} ${w.text} × ${w.count}");
-    printed += 1;
-    rank += 1;
+  for i, w in a {
+    if i == 3 {
+      break;
+    }
+    println("#${i + 1} ${w.text} × ${w.count}");
   }
-  let top = a[0];
-  return top.count - 3;
+  a[0].count - 3
 }

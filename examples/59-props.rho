@@ -26,13 +26,6 @@ fn key(o: Option[i32]) -> (bool, i32) {
   }
 }
 
-fn optOr(o: Option[i32], d: i32) -> i32 {
-  match o {
-    Option::Some(v) => v,
-    Option::None => d,
-  }
-}
-
 // A law that holds for every i32 pair: checked addition commutes.
 fn commutes(p: (i32, i32)) -> bool {
   key(checked::add(p.0, p.1)) == key(checked::add(p.1, p.0))
@@ -77,11 +70,11 @@ fn main() -> i32 {
     20261217,
   );
   println("every draw is big: pass=${bad.pass} at draw ${bad.attempts}");
-  println("first failure: ${optOr(bad.failure, 0)}, shrunk to: ${optOr(bad.shrunk, 0)}");
-  println("the shrunk case still fails: ${!smallOnly(optOr(bad.shrunk, 0))}");
+  println("first failure: ${bad.failure.unwrapOr(0)}, shrunk to: ${bad.shrunk.unwrapOr(0)}");
+  println("the shrunk case still fails: ${!smallOnly(bad.shrunk.unwrapOr(0))}");
 
   // Green where the law holds, red where it cannot, shrink at the floor.
-  if ok.pass && !bad.pass && optOr(bad.shrunk, 0) == 100 {
+  if ok.pass && !bad.pass && bad.shrunk.unwrapOr(0) == 100 {
     1
   } else {
     -1

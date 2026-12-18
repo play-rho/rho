@@ -61,20 +61,19 @@ fn hexCp(v: i32) -> string {
   out
 }
 
-// A chunk of `b`: the bytes the feed gets to see this push.
+// A chunk of `b`: the bytes the feed gets to see this push. The slice
+// carries the window; the copy is what the feed stores.
 fn take(b: Bytes, from: i32, n: i32) -> Bytes {
   let out = Bytes.new();
-  let mut i = from;
-  while i < from + n && i < b.len() {
-    out.push(b[i]);
-    i += 1;
+  for byte in b[from..from + n] {
+    out.push(byte);
   }
   out
 }
 
 fn main() -> i32 {
   let s = "Café α😀42";
-  let units = text::utf16Units(s);
+  let units = s.utf16Units();
   let chars = s.charsCount();
   let bytes = s.len();
   let units16 = units.len();
@@ -95,10 +94,7 @@ fn main() -> i32 {
   let got1 = p1.cps.len();
   let got2 = p2.cps.len();
   let done = text::utf8FeedFinish(feed);
-  let mut clean = false;
-  if let Option::None = done.err {
-    clean = true;
-  }
+  let clean = done.err.isNone();
   println("split feed: ${got1} + ${got2} code points, clean finish");
 
   // Validation is the strict RFC 3629 grammar, byte at a time: 0xC0
@@ -109,7 +105,7 @@ fn main() -> i32 {
   lone.push(0xC0);
   let refused = text::utf8FeedPush(text::utf8FeedNew(), lone);
   let mut badLine = "none";
-  if let Option::Some(e) = refused.err {
+  if let Some(e) = refused.err {
     badLine = "${e.msg} at ${e.pos}";
   }
   println("a lone 0xC0: ${badLine}");
@@ -120,7 +116,7 @@ fn main() -> i32 {
   // rho string could otherwise be built from.
   let folded = text::utf16ToCodePoints(units);
   let mut astral = 0;
-  if let Result::Ok(cps) = folded {
+  if let Ok(cps) = folded {
     astral = cps[6];
   }
   println("unit 6 = ${hex4(units[6])}, unit 7 = ${hex4(units[7])}");
@@ -131,13 +127,13 @@ fn main() -> i32 {
   // index 5 and the encoder rejects it — no replacement byte, no
   // Windows-1252 guessing.
   let mut cafBytes = Bytes.new();
-  if let Result::Ok(b) = text::latin1Encode("Café") {
+  if let Ok(b) = "Café".latin1Encode() {
     cafBytes = b;
   }
-  let cafBack = text::latin1Decode(cafBytes);
+  let cafBack = cafBytes.latin1Decode();
   println("latin-1: \"Café\" encodes ${cafBytes.len()} bytes, decodes to \"${cafBack}\"");
   let mut rejectLine = "none";
-  if let Result::Err(e) = text::latin1Encode(s) {
+  if let Err(e) = s.latin1Encode() {
     rejectLine = "at char ${e.pos}: ${e.msg}";
   }
   println("the full line rejects ${rejectLine}");

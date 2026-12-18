@@ -30,19 +30,16 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   true
 }
 
-// A section's name, read straight out of the source by its offsets.
+// A section's name, read straight out of the source by its offsets —
+// one slice over the plan's byte range, then the UTF-8 decode.
 // Section 0 is the unnamed one — the keys before any header.
 fn secName(src: Bytes, plan: ini::IniPlan, s: i32) -> string {
+  let view = src[plan.secNameStart[s]..plan.secNameEnd[s]];
   let mut name = "".intoBytes();
-  let mut i = plan.secNameStart[s];
-  while i < plan.secNameEnd[s] {
-    name.push(src[i]);
-    i += 1;
+  for b in view {
+    name.push(b);
   }
-  match string::from_bytes(name) {
-    Option::Some(t) => t,
-    Option::None => "?",
-  }
+  string::from_bytes(name).unwrapOr("?")
 }
 
 // The value of one key in section s: a document-order walk over the
@@ -72,8 +69,8 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
 
   // The lookup every config reader wants, spelled over the plan.
   match string::from_bytes(lookup(src, plan, 1, "timeout".intoBytes())) {
-    Option::Some(t) => println("server.timeout = ${t}"),
-    Option::None => {
+    Some(t) => println("server.timeout = ${t}"),
+    None => {
       println("timeout is not text");
       return -1;
     },
@@ -83,16 +80,18 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
   // re-quotes the banner (its value carries a comma and a space) and
   // drops the comment, and parsing it again writes back identical bytes.
   match string::from_bytes(ini::writeJson(src, plan)) {
-    Option::Some(t) => print("json: ${t}"),
-    Option::None => {
+    Some(t) => print("json: ${t}"),
+    None => {
       println("json is not text");
       return -1;
     },
   }
   let normalized = ini::writeIni(src, plan);
   match string::from_bytes(normalized) {
-    Option::Some(t) => println("normalized: ${text::replaceAll(text::substring(t, 0, t.len() - 1), "\n", " / ")}"),
-    Option::None => {
+    // The document ends with one newline; the print joins the lines with
+    // " / " instead.
+    Some(t) => println("normalized: ${t.substring(0, t.len() - 1).replaceAll("\n", " / ")}"),
+    None => {
       println("ini is not text");
       return -1;
     },

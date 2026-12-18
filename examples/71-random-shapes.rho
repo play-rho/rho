@@ -19,13 +19,17 @@
 import "std/random";
 
 fn main() -> i32 {
-  let x = random::xoshiro256new(20261217);
+  let mut x = random::xoshiro256new(20261217);
 
-  // The base shape: 53-bit uniform doubles in [0, 1), threaded through
-  // the returned state (values scaled by 1000 to keep the prints short).
-  let p1 = random::nextF64(x);
-  let p2 = random::nextF64(p1.0);
-  let p3 = random::nextF64(p2.0);
+  // The base shape: 53-bit uniform doubles in [0, 1). The state travels
+  // as a plain value — every draw rebinds it (values scaled by 1000 to
+  // keep the prints short).
+  let p1 = x.nextF64();
+  x = p1.0;
+  let p2 = x.nextF64();
+  x = p2.0;
+  let p3 = x.nextF64();
+  x = p3.0;
   let u1 = (p1.1 * 1000.0) as i32;
   let u2 = (p2.1 * 1000.0) as i32;
   let u3 = (p3.1 * 1000.0) as i32;
@@ -34,34 +38,35 @@ fn main() -> i32 {
   // Two standard normals in one call: Marsaglia's polar method rejects
   // uniforms until one lands in the unit circle, so the draw count is
   // variable — and still deterministic for this seed.
-  let g = random::nextGaussPair(p3.0);
+  let g = x.nextGaussPair();
+  x = g.state;
   println("gauss pair x1000: ${(g.a * 1000.0) as i32} ${(g.b * 1000.0) as i32}");
 
   // Waiting times: the inverse-CDF exponential, mean 1, one uniform
   // per draw — 1 - u never hits 0, so the log never fails.
-  let e1 = random::nextExponential(g.state);
-  let e2 = random::nextExponential(e1.0);
+  let e1 = x.nextExponential();
+  x = e1.0;
+  let e2 = x.nextExponential();
+  x = e2.0;
   println("exponential x1000: ${(e1.1 * 1000.0) as i32} ${(e2.1 * 1000.0) as i32}");
 
   // Ten coin flips at p = 0.3: one uniform each, p <= 0 and p >= 1
   // falling out of the comparison with no special cases.
-  let mut s = e2.0;
   let mut heads = 0;
-  let mut k = 0;
-  while k < 10 {
-    let b = random::nextBernoulli(s, 0.3);
-    s = b.0;
+  for _ in 0..10 {
+    let b = x.nextBernoulli(0.3);
+    x = b.0;
     if b.1 {
       heads += 1;
     }
-    k += 1;
   }
   println("bernoulli p=0.3, 10 trials: ${heads} heads");
 
   // Fisher-Yates over a COPY: every one of the 8! permutations exactly
   // equally likely, the input array untouched (std/sort's law).
   let deck: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6];
-  let sh = random::shuffle(s, deck);
+  let sh = x.shuffle(deck);
+  x = sh.state;
   let mut line = "";
   for c in sh.items {
     line += " ${c}";
@@ -72,8 +77,8 @@ fn main() -> i32 {
   // twice from the SAME saved copy, and both draws return the identical
   // value — the continuation is a pure function of the four words.
   let saved = sh.state;
-  let r1 = random::nextF64(saved);
-  let r2 = random::nextF64(saved);
+  let r1 = saved.nextF64();
+  let r2 = saved.nextF64();
   let again = (r1.1 * 1000.0) as i32 == (r2.1 * 1000.0) as i32;
   println("replay: the saved copy redraws its value: ${again}");
 

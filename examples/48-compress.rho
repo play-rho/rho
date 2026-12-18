@@ -14,31 +14,12 @@
 import "std/bytesio";
 import "std/inflate";
 
-// One ASCII log line's bytes: "2026-12-16 12:00 INFO w<k> batch<n> done ok\n".
-// The literal pieces ride in through intoBytes + extendFrom; only the two
-// numbers are spelled out.
-fn logLine(out: Bytes, worker: i32, batch: i32) {
-  bytesio::extendFrom(out, "2026-12-16 12:00 INFO w".intoBytes());
-  out.push(48 + worker);
-  bytesio::extendFrom(out, " batch ".intoBytes());
-  // The batch number in decimal.
-  if batch >= 100 {
-    out.push(48 + batch / 100);
-  }
-  if batch >= 10 {
-    out.push(48 + batch / 10 % 10);
-  }
-  out.push(48 + batch % 10);
-  bytesio::extendFrom(out, " done ok\n".intoBytes());
-}
-
 fn main() -> i32 {
   // 120 log lines, ~42 bytes each: 5050 bytes with heavy repetition.
+  // The line template interpolates the two varying numbers straight in.
   let data: Bytes = Bytes.new();
-  let mut i = 0;
-  while i < 120 {
-    logLine(data, i % 8, i);
-    i += 1;
+  for i in 0..120 {
+    data.extendFrom("2026-12-16 12:00 INFO w${i % 8} batch ${i} done ok\n".intoBytes());
   }
   let stored = inflate::deflateStoreRaw(data);
   let fixed = inflate::deflateFixedRaw(data);

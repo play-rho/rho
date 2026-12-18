@@ -22,38 +22,28 @@ fn factorial(n: i32) -> Array[i64] {
   let mut acc = bigint::fromI64(1);
   let mut k = 2;
   while k <= n {
-    acc = bigint::mul(acc, bigint::fromI64(k as i64));
+    acc = acc.mul(bigint::fromI64(k as i64));
     k += 1;
   }
   acc
 }
 
-// toI64 answers the fits question: Some(the exact value) inside the
-// non-negative i64 range, None outside it.
-fn fitsI64(a: Array[i64]) -> bool {
-  if let Option::Some(_) = bigint::toI64(a) {
-    true
-  } else {
-    false
-  }
-}
-
 fn main() -> i32 {
   let f34 = factorial(34);
-  println("34! = ${bigint::toDecimalString(f34)}");
+  println("34! = ${f34.toDecimalString()}");
 
   // The boundary the unit exists to cross, seen from both sides: 20!
   // converts back to an i64 exactly; 21! does not fit and the answer is
   // None — a question, not a wraparound.
   let f20 = factorial(20);
   let f21 = factorial(21);
-  println("20! fits an i64: ${fitsI64(f20)}, 21! fits: ${fitsI64(f21)}");
+  println("20! fits an i64: ${f20.toI64().isSome()}, 21! fits: ${f21.toI64().isSome()}");
 
   // Magnitudes cannot go negative, so subtraction CLAMPS at zero: 2^100
   // minus the far bigger 34! is the zero magnitude, and zero is the
   // empty array — this value's 5 limbs stand against zero's 0.
   let below = bigint::sub(bigint::pow2(100), f34);
-  println("2^100 - 34! clamps to ${bigint::toDecimalString(below)}");
+  println("2^100 - 34! clamps to ${below.toDecimalString()}");
   println("34! is ${f34.len()} limbs of 30 bits");
 
   // Order is `compare`, never an operator: two limb arrays have no `<`,
@@ -67,12 +57,12 @@ fn main() -> i32 {
   // separator — rejects with None instead of parsing garbage.
   let good = bigint::fromDecimalString("0067");
   let mut sixtySeven = "";
-  if let Option::Some(v) = good {
-    sixtySeven = bigint::toDecimalString(v);
+  if let Some(v) = good {
+    sixtySeven = v.toDecimalString();
   }
   let rejected = match bigint::fromDecimalString("6-7") {
-    Option::None => true,
-    Option::Some(_) => false,
+    None => true,
+    Some(_) => false,
   };
   println("\"0067\" parses to ${sixtySeven}, \"6-7\" is rejected: ${rejected}");
 
