@@ -9,7 +9,7 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * no self) and the lowerer inserts the `from` call before the existing
  * early-return. Without a From impl the existing pointed `?` diagnostic
  * names both error types and the header that would bridge them (E0200, the
- * `?` site's own voice). The impl header's own law is the E0217 family.
+ * `?` site's own voice). The impl header's own law is the E0219 family.
  */
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
@@ -387,7 +387,7 @@ describe("? with From conversion: the refusals and their voices", () => {
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   });
 
-  it("a From impl with a self-taking from refuses with the pointed E0217 voice", () => {
+  it("a From impl with a self-taking from refuses with the pointed E0219 voice", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -400,11 +400,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "the 'from' method takes exactly one non-self parameter: write 'fn from(e: A) -> B' — it is a conversion function, not a method call",
-      "E0217",
+      "E0219",
     );
   });
 
-  it("a From impl whose signature mismatches the header refuses E0217", () => {
+  it("a From impl whose signature mismatches the header refuses E0219", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -417,11 +417,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "the 'from' method must convert 'A' into 'B': write 'fn from(e: A) -> B'",
-      "E0217",
+      "E0219",
     );
   });
 
-  it("a From impl carrying other methods refuses E0217", () => {
+  it("a From impl carrying other methods refuses E0219", () => {
     const errs = check(`
       enum A { Ax(i32) }
       enum B { Bx(i32) }
@@ -431,10 +431,10 @@ describe("? with From conversion: the refusals and their voices", () => {
       }
       fn main() -> i32 { return 0; }
     `).diagnostics.filter((d) => d.severity === "error");
-    assert.ok(errs.some((e) => e.code === "E0217" && e.message.includes("exactly one method 'fn from(e: A) -> B'")), JSON.stringify(errs));
+    assert.ok(errs.some((e) => e.code === "E0219" && e.message.includes("exactly one method 'fn from(e: A) -> B'")), JSON.stringify(errs));
   });
 
-  it("a From impl without the source type argument refuses E0217", () => {
+  it("a From impl without the source type argument refuses E0219", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -447,11 +447,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'",
-      "E0217",
+      "E0219",
     );
   });
 
-  it("a duplicate From impl for the same pair refuses E0217", () => {
+  it("a duplicate From impl for the same pair refuses E0219", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -469,11 +469,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "duplicate From impl: 'From[A] for B' is already defined — one conversion per pair",
-      "E0217",
+      "E0219",
     );
   });
 
-  it("a From impl targeting a primitive refuses E0217", () => {
+  it("a From impl targeting a primitive refuses E0219", () => {
     expectExactError(
       `
       enum A { Ax(i32) }
@@ -485,11 +485,11 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `,
       "a From impl converts into a user struct or enum — 'i32' has no user conversions to join",
-      "E0217",
+      "E0219",
     );
   });
 
-  it("a From impl targeting a generic parameter form refuses E0217", () => {
+  it("a From impl targeting a generic parameter form refuses E0219", () => {
     const errs = check(`
       enum A { Ax(i32) }
       struct Wrap[T] { v: T }
@@ -501,7 +501,7 @@ describe("? with From conversion: the refusals and their voices", () => {
       fn main() -> i32 { return 0; }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
-      errs.some((e) => e.code === "E0217" && e.message.includes("cannot target a generic type's parameter form")),
+      errs.some((e) => e.code === "E0219" && e.message.includes("cannot target a generic type's parameter form")),
       JSON.stringify(errs),
     );
   });

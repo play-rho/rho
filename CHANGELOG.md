@@ -2729,8 +2729,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with the ordinary RC discipline (result-main's failure epilogue prints
   the converted value) — and the no-impl refusal extends the existing
   pointed voice to name both types and the bridging header ("no From[E]
-  for F"); the impl header's own law is the new E0217 family
-  (gap-free through E0217), with `trait From` reserved and `impl Trait[X]
+  for F"); the impl header's own law is the new E0219 family
+  (gap-free through E0219; the constants family took E0217 and the
+  mut-self landing E0218), with `trait From` reserved and `impl Trait[X]
   for T` refused for every other trait. Light closures: `fn(a, b) => expr`
   in argument position (annotated lets and returns included) takes its
   parameter types and return type from the expected fn type — the same
@@ -2746,7 +2747,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   for the light form the inference result, the only place its parameter
   types exist. Pinned end to end: 56 new compiler pins (variants 12,
   From 22, light closures 22) with exact-message voices, leak counters at
-  zero, `examples/77-errgo` (two modules, distinct error enums, From
+  zero, `examples/78-errgo` (two modules, distinct error enums, From
   impls, `?` throughout, a variant-as-constructor fallback table and a
   light-closure comparator; compiles, runs to its pinned 104492, prints
   its three pinned lines, leak counter 0, formatter-clean), the
