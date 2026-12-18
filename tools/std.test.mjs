@@ -4114,6 +4114,12 @@ const IMAGE_FIXTURES = {
   ga: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==",
   rgba: "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAALUlEQVR4AQEiAN3/ASwfIrwiHAuZt4rZZRXTwrMC2diXZ31pZOjOFIFQDaP/5/KaEBWnYhKCAAAAAElFTkSuQmCC",
   multi: "iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAADXRFWHRDb21tZW50AGhlbGxv5v+uJAAAAA1JREFUeAFjeC7M7CT/qH9JoMBxlowAAAAjSURBVIDWapbo6YXr3ZNWBuz7bu/GFKV06SPzsS5uCSHWZgAsBg7tMF1wwwAAAABJRU5ErkJggg==",
+  // The RGBA decode's own fixtures (real zlib streams): a 3x2 truecolor +
+  // alpha image whose rows ride filters None and Up, and a 4x2 palette
+  // image whose tRNS carries three of the four entries' alphas (the last
+  // entry answers 255 past the run's end).
+  rgba6: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAHklEQVR4nGP4z8DwHwgbQBQTt4gcg4axzQG3gOgDAGi5B8Q/7ZI4AAAAAElFTkSuQmCC",
+  paltrns: "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAMAAABIdo1RAAAADFBMVEXICgoKyAoK+gooKMg8z6DpAAAAA3RSTlP/gAB/bWh4AAAAEklEQVR4nGNgYGRiZmBmYmQAAABGAA1ecouHAAAAAElFTkSuQmCC",
 };
 
 // The independent JS PNG decode: chunk walk (every CRC verified through
@@ -4201,6 +4207,106 @@ function jsDecodePng(b64) {
   return { width, height, pixels: out };
 }
 
+/**
+ * The independent JS RGBA decode (decodeRgba's oracle): the same walk,
+ * the alpha byte KEPT — 255 for the alpha-less types, the stream byte for
+ * gray+alpha and truecolor+alpha, the palette entry's tRNS byte (255 past
+ * the run's end) for palette images.
+ */
+function jsDecodeRgba(b64) {
+  const data = Buffer.from(b64, "base64");
+  const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let k = 0; k < 8; k++) assert.equal(data[k], SIG[k], "signature");
+  let pos = 8;
+  let width = 0, height = 0, ctype = 0;
+  let palette = null, trns = null;
+  const idats = [];
+  let inIdat = false;
+  while (pos < data.length) {
+    const len = data.readUInt32BE(pos);
+    const tag = data.toString("latin1", pos + 4, pos + 8);
+    const body = data.subarray(pos + 8, pos + 8 + len);
+    assert.equal(
+      zlib.crc32(data.subarray(pos + 4, pos + 8 + len)),
+      data.readUInt32BE(pos + 8 + len),
+      `crc of ${tag}`,
+    );
+    if (tag === "IHDR") {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      assert.equal(body[8], 8, "bit depth");
+      ctype = body[9];
+      assert.equal(body[12], 0, "interlace");
+    } else if (tag === "PLTE") {
+      palette = body;
+    } else if (tag === "tRNS") {
+      trns = body;
+    } else if (tag === "IDAT") {
+      assert.ok(!inIdat || tag === "IDAT");
+      inIdat = true;
+      idats.push(body);
+    } else if (tag === "IEND") {
+      assert.equal(pos + 12, data.length, "IEND ends the file");
+    } else if (inIdat) {
+      assert.fail("non-consecutive IDAT");
+    }
+    pos += 12 + len;
+  }
+  const ch = ctype === 0 ? 1 : ctype === 2 ? 3 : ctype === 3 ? 1 : ctype === 4 ? 2 : 4;
+  const raw = zlib.inflateSync(Buffer.concat(idats));
+  assert.equal(raw.length, height * (width * ch + 1), "inflated size");
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  const rowBytes = width * ch;
+  const prev = Buffer.alloc(rowBytes);
+  const out = Buffer.alloc(height * width * 4);
+  let at = 0, o = 0;
+  for (let y = 0; y < height; y++) {
+    const ft = raw[at++];
+    const cur = Buffer.from(raw.subarray(at, at + rowBytes));
+    at += rowBytes;
+    for (let x = 0; x < rowBytes; x++) {
+      const left = x >= ch ? cur[x - ch] : 0;
+      const up = prev[x];
+      const ul = x >= ch ? prev[x - ch] : 0;
+      if (ft === 1) cur[x] = (cur[x] + left) & 255;
+      else if (ft === 2) cur[x] = (cur[x] + up) & 255;
+      else if (ft === 3) cur[x] = (cur[x] + ((left + up) >> 1)) & 255;
+      else if (ft === 4) cur[x] = (cur[x] + paeth(left, up, ul)) & 255;
+      else assert.ok(ft === 0, "filter type");
+    }
+    for (let x = 0; x < width; x++) {
+      const p = x * ch;
+      if (ctype === 0) {
+        out[o++] = cur[x]; out[o++] = cur[x]; out[o++] = cur[x]; out[o++] = 255;
+      } else if (ctype === 2) {
+        out[o++] = cur[p]; out[o++] = cur[p + 1]; out[o++] = cur[p + 2]; out[o++] = 255;
+      } else if (ctype === 3) {
+        const idx = cur[x];
+        assert.ok(idx * 3 < palette.length, "palette index");
+        out[o++] = palette[idx * 3]; out[o++] = palette[idx * 3 + 1]; out[o++] = palette[idx * 3 + 2];
+        out[o++] = idx < trns.length ? trns[idx] : 255;
+      } else if (ctype === 4) {
+        out[o++] = cur[p]; out[o++] = cur[p]; out[o++] = cur[p]; out[o++] = cur[p + 1];
+      } else {
+        out[o++] = cur[p]; out[o++] = cur[p + 1]; out[o++] = cur[p + 2]; out[o++] = cur[p + 3];
+      }
+    }
+    cur.copy(prev);
+  }
+  return { width, height, pixels: out };
+}
+
+// The alpha laws' JS twins (the exact integer model the compositor runs):
+// round-half-up quantize, the (a*b + 127) / 255 compose, and the one
+// source-over channel step.
+const jsAlphaOf = (op) => Math.trunc(op * 255 + 0.5);
+const jsCombineAlpha = (a, b) => Math.floor((a * b + 127) / 255);
+const jsBlendChannel = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
+
 describe("std/image", () => {
   it("decodes every fixture exactly, round-trips byte-exactly, and rejects every malformed input", async () => {
     const out = await driverLines("image_api.rho");
@@ -4220,6 +4326,49 @@ describe("std/image", () => {
     assert.equal(facts.ga.sum, 2187);
     assert.equal(facts.rgba.sum, 2686);
     assert.equal(facts.multi.sum, 3788);
+    // The RGBA decode's oracle facts: the same fixtures through the
+    // alpha-keeping twin (sum/head recomputed, alpha included), plus the
+    // alpha sums the facts line pins.
+    const rfacts = {};
+    for (const name of ["rgba6", "paltrns", "ga", "rgb"]) {
+      const img = jsDecodeRgba(IMAGE_FIXTURES[name]);
+      rfacts[name] = {
+        sum: [...img.pixels].reduce((a, v) => a + v, 0),
+        head: [...img.pixels].join(","),
+      };
+    }
+    assert.equal(rfacts.rgba6.sum, 2109, "rgba6 oracle sum");
+    assert.equal(rfacts.paltrns.sum, 3256, "paltrns oracle sum");
+    assert.equal(facts.rgb.sum + 25 * 255, rfacts.rgb.sum, "the truecolor fixture's alphas are 255");
+    // The alpha laws' recomputes (the quantize, the compose and the blend
+    // vectors the driver pins are the JS twins' own answers).
+    const lawLine = (tag) => out.split("\n").find((l) => l.startsWith(tag));
+    assert.equal(
+      lawLine("a-quant"),
+      `a-quant ${jsAlphaOf(0.0)},${jsAlphaOf(1.0)},${jsAlphaOf(0.5)},${jsAlphaOf(0.1)},${jsAlphaOf(0.4)}`,
+      "quantize vector",
+    );
+    assert.equal(
+      lawLine("a-combine"),
+      `a-combine ${jsCombineAlpha(255, 97)},${jsCombineAlpha(97, 255)},${jsCombineAlpha(128, 128)},${jsCombineAlpha(200, 100)}`,
+      "compose vector",
+    );
+    assert.equal(
+      lawLine("a-blend"),
+      `a-blend ${jsBlendChannel(100, 50, 255)},${jsBlendChannel(100, 50, 0)},${jsBlendChannel(200, 10, 128)},${jsBlendChannel(128, 0, 128)},${jsBlendChannel(128, 255, 128)}`,
+      "blend vector",
+    );
+    // The exact identity laws in words: an opaque side composes through
+    // untouched, the blend is the identity at ea 0 on dst and 255 on src,
+    // and an opaque paint writes bit for bit.
+    for (const a of [0, 1, 97, 254, 255]) {
+      assert.equal(jsCombineAlpha(255, a), a, "combine opaque-law");
+      assert.equal(jsCombineAlpha(a, 255), a, "combine opaque-law (other side)");
+    }
+    for (let d = 0; d <= 255; d += 17) {
+      assert.equal(jsBlendChannel(200, d, 0), d, "blend identity at ea 0");
+      assert.equal(jsBlendChannel(200, d, 255), 200, "blend identity at ea 255");
+    }
     // The encoder cross-check: the driver hands over its PNG's IDAT
     // payload; the JS side predicts the DEFLATE INPUT (the filtered
     // raster) from the image recurrence alone, and Node's zlib must
@@ -4248,6 +4397,33 @@ describe("std/image", () => {
     const raw6 = zlib.inflateSync(idat);
     assert.ok(raw6.equals(rawRows6), "rho's compressed IDAT inflates to the predicted filtered raster");
     assert.equal(idat.readUInt32BE(idat.length - 4), zlibAdler32(rawRows6), "zlib trailer adler");
+    // The RGBA encoder's cross-check, same law: the 5x3 recurrence (one
+    // more channel, the alpha v*7) predicts the filtered raster, Node's
+    // zlib must inflate rho's rgbaidat to exactly it, and the zlib
+    // trailer must carry the raster's Adler-32.
+    const rgbaIdatLine = out.split("\n").find((l) => l.startsWith("rgbaidat="));
+    assert.ok(rgbaIdatLine, "driver printed the rgbaidat line");
+    const ridat = Buffer.from(rgbaIdatLine.slice(9), "base64");
+    let seedR = 90210;
+    const rpx = Buffer.alloc(5 * 3 * 4);
+    for (let i = 0; i < 15; i++) {
+      seedR = (Math.imul(seedR, 1103515245) + 12345) | 0;
+      const v = (seedR >> 16) & 255;
+      rpx[i * 4] = v;
+      rpx[i * 4 + 1] = (v * 2) % 256;
+      rpx[i * 4 + 2] = (v * 3) % 256;
+      rpx[i * 4 + 3] = (v * 7) % 256;
+    }
+    const rawRowsR = Buffer.alloc(3 * (5 * 4 + 1));
+    let atR = 0;
+    for (let y = 0; y < 3; y++) {
+      rawRowsR[atR++] = 0;
+      rpx.copy(rawRowsR, atR, y * 20, y * 20 + 20);
+      atR += 20;
+    }
+    const rawR = zlib.inflateSync(ridat);
+    assert.ok(rawR.equals(rawRowsR), "the RGBA IDAT inflates to the predicted filtered raster");
+    assert.equal(ridat.readUInt32BE(ridat.length - 4), zlibAdler32(rawRowsR), "RGBA zlib trailer adler");
     assert.deepEqual(out.split("\n"), [
       `rgb ok 5x5 sum=${facts.rgb.sum} head=${facts.rgb.head}`,
       `gray ok 4x3 sum=${facts.gray.sum}`,
@@ -4306,6 +4482,39 @@ describe("std/image", () => {
       "e-nonconsec chunk non-consecutive idat@84",
       "e-after cor trailing data after iend@74",
       "e-noiend chunk missing iend@62",
+      // -- the RGBA surface (the alpha laws' vectors are cross-checked
+      //    against the JS twins above; the mask lines carry the laws in
+      //    words after the array) --
+      "a-quant 0,255,128,26,102",
+      "a-combine 97,97,64,78",
+      "a-blend 100,50,105,64,191",
+      "rgbafrom 3x3 a=255,255,255",
+      "over 227,127,127,255,10,20,30,255",
+      "overmis args over needs two same-sized surfaces@0",
+      "plus 255,255,255,255,178,178,178,150",
+      "plusmis args plus needs two same-sized surfaces@0",
+      "erase 10,20,30,127,40,50,60,64 full=0,0 nomut=true",
+      "flatten 100,50,25,0,0,0",
+      "maskonto 2 0,0,0,0,0,0,0,0,128,0,0,128,255,0,0,255",
+      "maskclip 2 0,64,0,64,0,128,0,128",
+      "maskset 255,128,255 get=255,0 from=0,0,128,255",
+      "maskovermis maskOver needs two same-sized masks",
+      // -- decodeRgba: alpha kept (the sums/heads are the RGBA oracle's) --
+      `rgba6 ok 3x2 sum=${rfacts.rgba6.sum} head=${rfacts.rgba6.head}`,
+      `paltrns ok 4x2 sum=${rfacts.paltrns.sum} head=${rfacts.paltrns.head}`,
+      `ga6 ok 3x2 sum=${rfacts.ga.sum}`,
+      `rgb6 ok 5x5 sum=${rfacts.rgb.sum} head=${rfacts.rgb.head.split(",").slice(0, 8).join(",")}`,
+      "paltrns-rgb ok 4x2 sum=1980", // the RGB twin ignores tRNS, alphas never surface
+      "drops 255,0,0,0,255,0 255,0,0,0,128,0", // decodePng keeps colors, the flatten resolves
+      "e-trnsdup chunk duplicate trns@65",
+      "e-trnsorder chunk trns before plte@33",
+      "e-trnszero cor bad trns size@51",
+      "e-trnsover cor bad trns size@51",
+      "rgbat=true bytes=true",
+      // The RGBA encoder's deterministic length/CRC constants; the
+      // rgbaidat line's bytes are cross-checked below through Node's zlib.
+      "rgbapng len=131 crc=9dc98b60",
+      rgbaIdatLine,
       "",
     ]);
     // The resize line's every byte, recomputed from the documented mapping
@@ -4343,6 +4552,22 @@ describe("std/image", () => {
     // in std/inflate, a byte-exact stored-block twin predicted the whole
     // PNG; the compressed stream is now rho's own LZ77/Huffman choice, so
     // the pin moved from the compressed bytes to the decompressed ones.)
+    // THE MASK's laws in words, against the driver's lines: maskOnto's
+    // count answers the covered pixels only (the zero byte skips, the
+    // negative origin clips), the half byte composes to ea 128, full
+    // coverage writes bit for bit (combineAlpha(255, 255) = 255), and the
+    // over blend the half-alpha line pins resolves through the same
+    // channel law the JS twins recompute above.
+    const maskonto = out.split("\n").find((l) => l.startsWith("maskonto "));
+    assert.equal(maskonto.split(" ")[1], "2", "maskOnto counts the covered pixels only");
+    assert.equal(jsCombineAlpha(128, 255), 128, "the half-byte compose");
+    assert.equal(jsCombineAlpha(255, 128), 128, "the paint-alpha compose");
+    assert.equal(jsCombineAlpha(255, 255), 255, "full coverage writes bit for bit");
+    const paltrnsRgb = out.split("\n").find((l) => l.startsWith("paltrns-rgb "));
+    // The tRNS palette's RGB sum, alpha stripped: each row is
+    // 220 + 220 + 270 + 280 (the four entries' channel sums).
+    assert.equal(220 * 2 + 220 * 2 + 270 * 2 + 280 * 2, 1980, "the RGB twin's tRNS-free sum");
+    assert.equal(paltrnsRgb, `paltrns-rgb ok 4x2 sum=1980`, "decodePng stays alpha-blind on the tRNS file");
   });
 });
 
@@ -5896,6 +6121,95 @@ function jsFill(w, h, rings, rule, color) {
   return { painted, pixels };
 }
 
+/**
+ * THE COVERAGE twin (fillRingsCov): the same edge table and scanline walk
+ * as jsFill, but a pixel row samples FOUR sub-scanlines (y + 1/8, 3/8,
+ * 5/8, 7/8 — quarter-weight vertical supersampling) while the horizontal
+ * integral stays exact — the span [xa, xb) the rule walk answers is the
+ * span's own interval, and pixel x accumulates its exact overlap with
+ * [x, x+1). The row's four overlaps quantize round-half-up into one
+ * coverage byte, floor((sum * 255 + 2) / 4); a 0 byte writes nothing.
+ */
+function jsCoverageFill(w, h, rings, rule) {
+  const cov = new Uint8Array(w * h);
+  const edges = [];
+  for (const ring of rings) {
+    const n = ring.length / 2;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const a = i, b = (i + 1) % n;
+      const y0 = ring[a * 2 + 1], y1 = ring[b * 2 + 1];
+      if (y0 !== y1) edges.push([ring[a * 2], y0, ring[b * 2], y1]);
+    }
+  }
+  let painted = 0;
+  for (let y = 0; y < h; y++) {
+    const acc = new Array(w).fill(0);
+    for (let q = 0; q < 4; q++) {
+      const sy = y + (2 * q + 1) * 0.125;
+      const xs = [], dirs = [];
+      for (const [x0, y0, x1, y1] of edges) {
+        const inside = y0 < y1 ? sy >= y0 && sy < y1 : sy >= y1 && sy < y0;
+        if (inside) {
+          const t = (sy - y0) / (y1 - y0);
+          xs.push(x0 + t * (x1 - x0));
+          dirs.push(y1 > y0 ? 1 : -1);
+        }
+      }
+      const order = xs.map((v, i) => i).sort((i, j) => xs[i] - xs[j]);
+      const sx = order.map((i) => xs[i]);
+      const sd = order.map((i) => dirs[i]);
+      const spans = [];
+      if (sx.length >= 2) {
+        if (rule === "nz") {
+          let w2 = 0, span = 0;
+          for (let i = 0; i < sx.length; i++) {
+            const after = w2 + sd[i];
+            if (w2 === 0 && after !== 0) span = sx[i];
+            else if (w2 !== 0 && after === 0) spans.push([span, sx[i]]);
+            w2 = after;
+          }
+        } else {
+          for (let i = 0; i + 1 < sx.length; i += 2) spans.push([sx[i], sx[i + 1]]);
+        }
+      }
+      for (const [ga, gb] of spans) {
+        if (gb > ga) {
+          const start = Math.max(0, Math.ceil(ga - 1));
+          const end = Math.min(w, Math.ceil(gb));
+          for (let x = start; x < end; x++) {
+            const ov = Math.min(1, Math.max(0, Math.min(x + 1, gb) - Math.max(x, ga)));
+            acc[x] += ov;
+          }
+        }
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      const byte = Math.min(255, Math.floor((acc[x] * 255 + 2) / 4));
+      if (byte > 0) {
+        cov[y * w + x] = byte;
+        painted++;
+      }
+    }
+  }
+  return { cov, painted };
+}
+
+/** The driver's covLine: the whole coverage run, comma-separated. */
+function covStrTwin(twin) {
+  return Array.from(twin.cov).join(",");
+}
+
+/** The driver's covSum: the coverage-byte sum. */
+function covSumTwin(twin) {
+  return Array.from(twin.cov).reduce((a, v) => a + v, 0);
+}
+
+/** The driver's whole coverage pin line: "<tag> <painted> sum=<sum> <bytes>". */
+function covLineTwin(tag, twin) {
+  return `${tag} ${twin.painted} sum=${covSumTwin(twin)} ${covStrTwin(twin)}`;
+}
+
 /** The painted byte sum of a twin raster (the driver's imgSum pin). */
 function jsSum(pixels) {
   let s = 0;
@@ -6267,6 +6581,17 @@ describe("std/geom", () => {
   it("pins the affines, the evaluators, the flattener, the point test, the clip table, and every fill law", async () => {
     const out = await driverLines("geom_api.rho");
     const lines2 = out.split("\n");
+    // THE COVERAGE twin cases (the array below pins the twin's recompute);
+    // the maskOnto composite twin walks the triangle's coverage through
+    // the alpha laws against the opaque green background.
+    const covTri = jsCoverageFill(4, 4, [[0.0, 0.0, 4.0, 0.0, 0.0, 4.0]], "nz");
+    const combineA = (a, b) => Math.floor((a * b + 127) / 255);
+    const blendC = (s, d, ea) => Math.floor((s * ea + d * (255 - ea) + 127) / 255);
+    const covPx = (x, y) => {
+      const ea = combineA(covTri.cov[y * 4 + x], 255);
+      if (ea === 0) return "0,200,0,255";
+      return [blendC(0, 0, ea), blendC(0, 200, ea), blendC(255, 0, ea), blendC(255, 255, ea)].join(",");
+    };
     assert.deepEqual(lines2, [
       "id 3.5,-2",
       "tr 7,10",
@@ -6351,6 +6676,25 @@ describe("std/geom", () => {
       "sm miter limit must be non-negative and finite",
       "sn non-finite coordinate",
       "st tolerance must be positive and finite",
+      // THE COVERAGE lines: every byte below is the JS twin's recompute
+      // (the twin lives with the assertions, after the array).
+      covLineTwin("cRect", jsCoverageFill(4, 4, [[0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5]], "nz")),
+      covLineTwin("cEdge", jsCoverageFill(4, 4, [[2.0, 0.5, 4.0, 0.5, 4.0, 2.5, 2.0, 2.5]], "nz")),
+      covLineTwin("cTri", jsCoverageFill(4, 4, [[0.0, 0.0, 4.0, 0.0, 0.0, 4.0]], "nz")),
+      covLineTwin(
+        "cHole",
+        jsCoverageFill(4, 4, [[0.5, 0.5, 4.5, 0.5, 4.5, 4.5, 0.5, 4.5], [1.5, 3.5, 3.5, 3.5, 3.5, 1.5, 1.5, 1.5]], "nz"),
+      ),
+      "cTwin same=true",
+      "cOver 128,200,255,255 get=255,0,0",
+      "cOverMis maskOver needs two same-sized masks",
+      // The maskOnto composite: interior full blue, the hypotenuse edge
+      // blended through the coverage (the twin recomputes all three
+      // pixels), and the untouched pixel keeps green.
+      `cPaint ${covTri.painted} in=${covPx(0, 1)} edge=${covPx(3, 0)} out=${covPx(3, 3)} sum=${covSumTwin(covTri)}`,
+      "cZ coverage fill needs a non-empty mask",
+      "cOdd odd-length point run",
+      "cNan non-finite coordinate",
       "",
     ]);
     // The rotation line recomputed: std/math's sin/cos agree with the
@@ -6483,6 +6827,26 @@ describe("std/geom", () => {
       [9, 0],
       "band painted, hole untouched",
     );
+    // THE COVERAGE laws in words, against the driver's own lines (the twin
+    // already agreed byte for byte above): the quarter-grid law — the
+    // seam-law rect's corners a quarter, edges half, center full; the
+    // triangle's area is 8, so its byte sum lands at 8*255 + the
+    // round-half-up surplus of the hypotenuse quarters; the hole stays 0
+    // where the reversed ring cancels; and the axis-aligned whole-pixel
+    // rect answers the hard fill's bytes exactly.
+    const covRectLine = lines2.find((l) => l.startsWith("cRect "));
+    assert.deepEqual(covRectLine.split(" ").slice(3).join(" ").split(","), [
+      "64", "128", "64", "0",
+      "128", "255", "128", "0",
+      "64", "128", "64", "0",
+      "0", "0", "0", "0",
+    ], "the seam-law rect's exact quarter/half/full bytes");
+    const covTriLine = lines2.find((l) => l.startsWith("cTri "));
+    assert.equal(Number(/sum=(\d+)/.exec(covTriLine)[1]), 2042, "triangle bytes at area*255 + rounding");
+    const covHoleBytes = lines2.find((l) => l.startsWith("cHole ")).split(" ")[3].split(",");
+    assert.equal(covHoleBytes[4 * 2 + 2], "0", "the hole's center pixel stays 0");
+    const covTwinLine = lines2.find((l) => l.startsWith("cTwin "));
+    assert.equal(covTwinLine, "cTwin same=true", "the whole-pixel rect twins the hard fill");
   });
 });
 

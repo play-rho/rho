@@ -131,6 +131,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuse-to-time-on-a-corrupt-pin law) through the same `runLiveBench` path
   the browser runs. site 124/1 — the one red is this entry's zh-parity
   pin, awaiting the lead's mirror per the lanes-don't-touch-zh law.
+- **std/image 1.1.0: the compositing surface — RGBA, alpha, and the
+  coverage mask** — the unit keeps RGB8 as its canonical opaque exchange
+  format (every existing pin byte-identical) and gains the alpha-bearing
+  surfaces beside it. `Rgba { w, h, pixels }` carries a 4-byte stride with
+  the exact integer alpha laws moved verbatim from showcase/imgkit's
+  compositor into std: `alphaOf` (round-half-up opacity quantize),
+  `combineAlpha` (`(a*b + 127) / 255`, exact whenever either side is 255)
+  and `blendChannel` (`(s*ea + d*(255-ea) + 127) / 255`, exact identity at
+  ea 0 on dst and 255 on src — an opaque paint writes bit for bit); the
+  imgkit vectors became std pins unchanged. The ops: `rgbaNew`,
+  `rgbaPixelsEqual`, `rgbaFromImage` (lift an image opaque),
+  `over` (source-over pixel by pixel, the coverage through
+  `blendChannel(255, dst.a, sa)` — exactly `sa + dst.a * (255 - sa)`),
+  `plus` (additive, saturated, no wrap), `erase` (the round-half-up alpha
+  scale, the color bytes kept), `maskOnto` (the anti-alias primitive: a
+  Mask's coverage bytes become per-pixel effective alphas through
+  `combineAlpha` and blend in place, zero coverage writing nothing,
+  negative origins clipping), and `imageFromRgba` (THE FLATTEN: resolve
+  onto opaque black, alpha dropped — the one place alpha is lost, the loss
+  is the law). Decode grows `decodeRgba` beside `decodePng` — the same
+  strict walk through one shared chunk-walker/defilter (the RGB decoder is
+  a thin consumer of the same machinery now, behavior identical), RGBA
+  out, with palette `tRNS` honored as a known chunk for color type 3 only
+  (a misplaced or duplicate tRNS is the chunk walk's own refusal, a length
+  past the palette's entry count a Corrupt; the RGB decoder still skips
+  tRNS as an unknown ancillary, and the grayscale/truecolor tRNS forms
+  stay unhonored — their images answer fully opaque, the honest boundary).
+  Encode grows `encodePngRgba` (color type 6) under the same DEFLATE +
+  filter-None determinism law. `Mask { w, h, cov }` is the per-pixel
+  0..255 coverage surface (`maskClear`, `maskGet` answering 0 outside,
+  `maskSet` clamping, the `maskOver` max-union, `maskFromAlpha`), filled
+  exactly by std/geom's `fillRingsCov`. What is NOT here, named in the
+  header: color management, premultiplied-alpha arithmetic in floats, and
+  exact non-premultiplied source-over (the channels resolve against the
+  destination's own bytes while the alpha composes exactly alongside
+  them). Pinned by the image driver's new lines (the imgkit blend vectors
+  as std pins, the maskOnto soft-coverage bytes, RGBA decode fixtures
+  built by an independent tool whose sums/heads the JS oracle recomputes
+  through its own RGBA decoder, the encode/decode fixed point with the
+  IDAT inflated against the predicted raster through Node's zlib, and the
+  positioned tRNS refusals), the claimcheck probe image/rgba-over-law
+  (the blend triple through the real pipeline, leak-free), and
+  showcase/imgkit's new aa_layer driver (below). The zh changelog mirror
+  and the stale zh taglines await the lead.
+- **std/geom 1.2.0: `fillRingsCov`, the fill's anti-aliased coverage
+  twin** — the scanline filler gains its soft path: the same refusals and
+  literally the same machinery (one validated edge table, the same
+  crossings, the same stable sort, the same rule walk, all extracted into
+  shared helpers with `fillRings` byte-identical — its own pins prove the
+  refactor), but a span paints exact per-pixel coverage into a std/image
+  Mask instead of color into an image. Each pixel row samples four
+  sub-scanlines (y + 1/8, 3/8, 5/8, 7/8 — quarter-weight vertical
+  supersampling) while the horizontal integral stays exact (the span the
+  rule walk answers is the span's own interval; pixel x accumulates its
+  exact overlap with [x, x+1) — no center shift, which only the hard
+  fill's index conversion needs); the row's four overlaps quantize
+  round-half-up into one byte, so an axis-aligned shape answers exact
+  quarter-grid bytes (a quarter-covered pixel 64, half 128, full 255) and
+  a slanted edge quantizes to the quarters the sub-scanlines see. A
+  zero-coverage pixel writes nothing, the mask mutates in place, and the
+  answer counts the pixels written. `fillRings` stays the exact hard-edge
+  law — both paths first-class, pinned byte-for-byte separately. Pinned by
+  the geom driver's new coverage lines (every byte recomputed by a JS twin
+  written from the documented law, the hard/soft twin equality on a
+  whole-pixel rect, the maskOver union, and the maskOnto composite over an
+  opaque background), the claimcheck probe geom/mask-coverage-exact, and
+  showcase/imgkit's aa_layer driver.
+- **showcase/imgkit adopts the coverage surface** — one new driver
+  (tests/aa_layer.rho, the suite's seventh) proving layer compositing end
+  to end over the new std surface without touching imgkit's pipeline: the
+  moved laws pinned equal to color.rho's own spellings, imgkit's parser
+  and compositor rendering the hard-edge canvas (the seam law's own bytes
+  pinned), then the SAME device paths through `fillRingsCov` ->
+  `maskOnto` compositing two shapes over each other on an RGBA canvas —
+  the quarter-grid corner/edge bytes, the half-alpha overlap blend, the
+  RGBA PNG round trip with alpha intact — every byte the alpha laws
+  answer, hand-recomputed and pinned.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the

@@ -14,6 +14,11 @@
 //   - tests/site_art.rho     — the @@-marked base64 PNGs the site build
 //     embeds; the markers pin here and the bytes cross-check against the
 //     golden line's checksums.
+//   - tests/aa_layer.rho     — the std coverage surface adopted beside the
+//     pipeline: the moved laws pinned equal to color.rho's spellings, the
+//     hard seam law's own bytes, and the SAME device paths through
+//     fillRingsCov -> maskOnto -> the RGBA PNG codec (the exact
+//     quarter-grid bytes and blends recomputed by hand).
 //   - main.rho               — the demo entry runs end to end.
 // Plus the repo laws: every showcase .rho file is formatter-clean, the
 // compile is deterministic (two compiles, one wasm), and every run ends
@@ -228,6 +233,21 @@ describe("showcase/imgkit pipeline", () => {
       }
     }
     assert.ok(r.stdout.includes("replay: render and encode byte-identical = true"), "the replay law must hold");
+  });
+
+  it("the adopted std coverage surface composites the layers with the exact soft bytes", async () => {
+    const r = await runDriver(readFileSync(driver("aa_layer.rho"), "utf8"), driver("aa_layer.rho"));
+    assert.equal(r.ret, 0, "the AA layer driver must pass");
+    assert.equal(
+      r.stdout,
+      `L.laws ok
+L.render ok
+L.hard ok
+L.aa ok
+L.over ok
+L.png ok
+`,
+    );
   });
 
   it("compiling the showcase twice produces the same wasm (determinism)", async () => {
