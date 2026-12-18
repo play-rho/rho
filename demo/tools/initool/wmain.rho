@@ -27,12 +27,10 @@ fn main() -> i32 {
     Result::Ok(plan) => {
       // The std writer emits the same bytes the cursor printer used to;
       // the fixtures pin them. from_bytes cannot fail on the writer's
-      // own output (valid UTF-8 by construction).
-      match string::from_bytes(ini::writeIni(t.src, plan)) {
-        Option::Some(doc) => {
-          print(doc);
-        },
-        Option::None => {},
+      // own output (valid UTF-8 by construction), so the unwrap is
+      // `if let`: no empty `None` arm.
+      if let Option::Some(doc) = string::from_bytes(ini::writeIni(t.src, plan)) {
+        print(doc);
       }
     },
     Result::Err(e) => {

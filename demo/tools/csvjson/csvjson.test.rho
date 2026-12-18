@@ -44,10 +44,11 @@ fn main() -> i32 {
   // A. The document: quoted commas, escaped quotes, an embedded
   // newline, and empty fields. Built as lines so the printer's SrcText
   // is the same text the parser saw.
-  let linesA: Array[string] = Array.new();
   // One line of source text, newlines written as \n escapes; buildSrc
   // adds the final newline itself, so the literal does not end in one.
-  linesA.push("id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x");
+  let linesA: Array[string] = [
+    "id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x",
+  ];
   let tA = srcin::buildSrc(linesA);
   let ra = csv::parse(tA.src);
   let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
@@ -64,12 +65,9 @@ fn main() -> i32 {
   println("A parses: ${gotA}");
   if gotA {
     // The std writer's bytes are the document; the header pins them.
-    match string::from_bytes(csv::writeJson(tA.src, planA)) {
-      Option::Some(doc) => {
-        // The writer's bytes end in their own newline; print adds none.
-        print(doc);
-      },
-      Option::None => {},
+    if let Option::Some(doc) = string::from_bytes(csv::writeJson(tA.src, planA)) {
+      // The writer's bytes end in their own newline; print adds none.
+      print(doc);
     }
   }
 
@@ -90,31 +88,19 @@ fn main() -> i32 {
   // (EF BF BD x3), what the pre-fix decoder made of a raw BOM — skipped
   // by the parser; the raw EF BB BF prefix is accepted too.
   let d = Bytes.new();
-  d.push(0xEF);
-  d.push(0xBF);
-  d.push(0xBD);
-  d.push(0xEF);
-  d.push(0xBF);
-  d.push(0xBD);
-  d.push(0xEF);
-  d.push(0xBF);
-  d.push(0xBD);
-  let ab = "a,b\n1,2\n".intoBytes();
-  let mut i = 0;
-  while i < ab.len() {
-    d.push(ab[i]);
-    i += 1;
+  for v in [0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD] {
+    d.push(v);
+  }
+  for b in "a,b\n1,2\n".intoBytes() {
+    d.push(b);
   }
   runCase("mangled bom", d);
   let e = Bytes.new();
-  e.push(0xEF);
-  e.push(0xBB);
-  e.push(0xBF);
-  let ab2 = "a,b\n".intoBytes();
-  let mut j = 0;
-  while j < ab2.len() {
-    e.push(ab2[j]);
-    j += 1;
+  for v in [0xEF, 0xBB, 0xBF] {
+    e.push(v);
+  }
+  for b in "a,b\n".intoBytes() {
+    e.push(b);
   }
   runCase("raw bom", e);
 
@@ -124,11 +110,8 @@ fn main() -> i32 {
   let doc = "{\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}";
   let rt = json::parse(doc.intoBytes());
   let mut rtOk = false;
-  match rt {
-    Result::Ok(v) => {
-      rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
-    },
-    Result::Err(_) => {},
+  if let Result::Ok(v) = rt {
+    rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
   }
   println("format reparses and round-trips: ${rtOk}");
   0

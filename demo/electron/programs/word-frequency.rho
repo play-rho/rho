@@ -53,6 +53,8 @@ fn main() -> i32 {
   }
 
   let words: Array[Word] = Array.new();
+  // `text` does NOT pun here: the plain `text` name would bind main's
+  // whole-sentence binding two scopes up, not this loop's `word`.
   for (word, count) in counts {
     words.push(Word { text: word, count: count });
   }

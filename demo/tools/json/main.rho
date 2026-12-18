@@ -9,8 +9,9 @@
 //
 // The engine lives in std/json.rho; this root file gives it a `main` and
 // carries the showcase itself (a file that is imported cannot define
-// `main`, E0210). The demo document is built byte by byte (rho strings
-// cannot be read back), and Bytes render through the local printAscii.
+// `main`, E0210). The demo document is one string literal taken to bytes
+// with intoBytes (the `\"` spelling keeps every byte of the JSON text
+// visible), and the canonical bytes render through string::from_bytes.
 
 import "../../../std/json.rho";
 
@@ -21,8 +22,7 @@ fn main() -> i32 {
 // The showcase: parse, canonicalize and re-parse a document, then check
 // deep nesting and error reporting.
 fn runDemo() -> i32 {
-  let doc = Bytes.new();
-  docJson(doc);
+  let doc = docBytes();
   let parsed = json::parse(doc);
   let mut v: json::Json = json::Json::Null;
   match parsed {
@@ -36,7 +36,11 @@ fn runDemo() -> i32 {
   }
   let canon = json::serialize(v);
   print("canonical: ");
-  printAscii(canon);
+  // The serializer's bytes are valid UTF-8 by construction, so from_bytes
+  // cannot fail here — the unwrap is `if let`, no empty `None` arm.
+  if let Option::Some(text) = string::from_bytes(canon) {
+    print(text);
+  }
   println("");
   let again = json::parse(canon);
   let mut v2: json::Json = json::Json::Null;
@@ -57,15 +61,11 @@ fn runDemo() -> i32 {
   }
   // 600-deep nesting survives parsing, serialization and re-parsing.
   let deep = Bytes.new(1200);
-  let mut i = 0;
-  while i < 600 {
-    pushChar(deep, '[');
-    i += 1;
+  for _ in 0..600 {
+    deep.push('[' as i32);
   }
-  i = 0;
-  while i < 600 {
-    pushChar(deep, ']');
-    i += 1;
+  for _ in 0..600 {
+    deep.push(']' as i32);
   }
   let mut dv: json::Json = json::Json::Null;
   let d1 = json::parse(deep);
@@ -96,11 +96,7 @@ fn runDemo() -> i32 {
     return 1;
   }
   // Malformed input reports a position instead of trapping.
-  let bad = Bytes.new();
-  pushChar(bad, '{');
-  pushChar(bad, '"');
-  pushChar(bad, 'a');
-  pushChar(bad, '"');
+  let bad = "{\"a\"".intoBytes();
   let badRes = json::parse(bad);
   match badRes {
     Result::Err(e) => {
@@ -114,126 +110,9 @@ fn runDemo() -> i32 {
   0
 }
 
-// The demo document, one readable char push per byte (rho strings cannot
-// be read back, so fixtures are written through char pushes).
-fn docJson(doc: Bytes) {
-  put(doc, '{');
-  put(doc, '"');
-  put(doc, 'n');
-  put(doc, 'a');
-  put(doc, 'm');
-  put(doc, 'e');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '"');
-  put(doc, 'r');
-  put(doc, 'h');
-  put(doc, 'o');
-  put(doc, ' ');
-  put(doc, 'J');
-  put(doc, 'S');
-  put(doc, 'O');
-  put(doc, 'N');
-  put(doc, ' ');
-  put(doc, 'd');
-  put(doc, 'e');
-  put(doc, 'm');
-  put(doc, 'o');
-  put(doc, '"');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'n');
-  put(doc, 'u');
-  put(doc, 'm');
-  put(doc, 's');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '[');
-  put(doc, '0');
-  put(doc, ',');
-  put(doc, '0');
-  put(doc, '.');
-  put(doc, '5');
-  put(doc, ',');
-  put(doc, '-');
-  put(doc, '0');
-  put(doc, '.');
-  put(doc, '0');
-  put(doc, ',');
-  put(doc, '1');
-  put(doc, 'e');
-  put(doc, '9');
-  put(doc, '9');
-  put(doc, '9');
-  put(doc, ',');
-  put(doc, '1');
-  put(doc, 'e');
-  put(doc, '2');
-  put(doc, '0');
-  put(doc, ']');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'o');
-  put(doc, 'k');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, 't');
-  put(doc, 'r');
-  put(doc, 'u');
-  put(doc, 'e');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 't');
-  put(doc, 'a');
-  put(doc, 'g');
-  put(doc, 's');
-  put(doc, '"');
-  put(doc, ':');
-  put(doc, '[');
-  put(doc, '"');
-  put(doc, 'j');
-  put(doc, 's');
-  put(doc, 'o');
-  put(doc, 'n');
-  put(doc, '"');
-  put(doc, ',');
-  put(doc, '"');
-  put(doc, 'w');
-  put(doc, 'a');
-  put(doc, 's');
-  put(doc, 'm');
-  put(doc, '"');
-  put(doc, ']');
-  put(doc, '}');
-}
-
-fn put(b: Bytes, c: char) {
-  b.push(c as i32);
-}
-
-fn pushChar(out: Bytes, c: char) {
-  out.push(c as i32);
-}
-
-// Print Bytes as text. Only ASCII documents render correctly: rho chars
-// beyond Latin-1 cannot be built at run time (byte -> char is Latin-1).
-fn printAscii(b: Bytes) {
-  let mut i = 0;
-  while i < b.len() {
-    let c = b[i];
-    if c >= 0x20 && c < 0x7F {
-      print("${c as byte as char}");
-    } else {
-      if c == 0x09 {
-        print("\t");
-      } else {
-        if c == 0x0A {
-          print("\n");
-        } else {
-          print("?");
-        }
-      }
-    }
-    i += 1;
-  }
+// The demo document: the exact JSON text the canonical line pins, as one
+// literal. The parser renormalizes the number spellings itself (-0.0,
+// 1e999, 1e20), which is part of the showcase.
+fn docBytes() -> Bytes {
+  "{\"name\":\"rho JSON demo\",\"nums\":[0,0.5,-0.0,1e999,1e20],\"ok\":true,\"tags\":[\"json\",\"wasm\"]}".intoBytes()
 }

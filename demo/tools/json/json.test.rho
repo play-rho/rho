@@ -33,7 +33,8 @@
 
 import "../../../std/json.rho";
 
-// ---- tiny byte writers (rho strings are opaque, fixtures are chars) ----
+// ---- tiny byte writers (fixtures build exact bytes: invalid UTF-8,
+// raw BOM prefixes and mid-string control bytes have no string spelling) ----
 
 fn w(b: Bytes, c: char) {
   b.push(c as i32);

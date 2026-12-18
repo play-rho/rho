@@ -126,11 +126,11 @@ $ echo $?
 
 ## Why the code looks the way it does (dogfooding notes)
 
-- **The input is carried twice: as bytes and as lines.** rho strings
-  cannot be read back byte by byte, so the shared reader
-  (`demo/tools/shared/srcin.rho`) keeps the `string`s `readLine` produced
-  and rebuilds one byte image for the byte-wise scanner, plus per-line
-  `chars()` snapshots for slicing lexemes back out. Token lines are
+- **The input is carried twice: as bytes and as lines.** The shared
+  reader (`demo/tools/shared/srcin.rho`) keeps the `string`s `readLine`
+  produced, rebuilds one byte image for the byte-wise scanner with each
+  line's `intoBytes()`, and takes per-line `chars()` snapshots for
+  slicing lexemes back out. Token lines are
   printed through `json::serialize` — the escape law IS the std
   serializer's, lexeme bytes included — and the tests hold the output
   to that law by reparsing it with real JSON parsers.

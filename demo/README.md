@@ -61,11 +61,9 @@ The three stdin→stdout tools share one reader helper,
 `demo/tools/shared/srcin.rho`: `readAllLines()` pulls stdin to end of
 input with blank lines preserved (disambiguating `readLine`'s
 blank-line-vs-EOF protocol by look-ahead), and `buildSrc` rebuilds a
-single byte image from those lines — the byte-level form the std
-parsers scan — alongside the per-line strings and `chars()` snapshots
-the token printer slices lexemes out of. rho strings cannot be read
-back byte by byte, which is why the byte image is rebuilt character by
-character.
+single byte image from those lines — each line's `intoBytes()`, the
+byte-level form the std parsers scan — alongside the per-line strings
+and `chars()` snapshots the token printer slices lexemes out of.
 
 ## The std-exercise drivers (`demo/std/`)
 
