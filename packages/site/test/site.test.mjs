@@ -2676,6 +2676,10 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
         /完整总览/,
       );
+      // The zh body rides its lazily imported chunk — under a loaded machine
+      // the click's own swap may land a tick late; wait for the region the
+      // same way the changelog test does before reading its headings.
+      await page.waitFor("document.querySelector('#principles h2')?.textContent === '1 · 设计原则'", 30000);
       assert.equal(
         await page.evaluate("document.querySelector('#principles h2').textContent"),
         "1 · 设计原则",
