@@ -1617,7 +1617,10 @@ describe("built website", () => {
     // browsers navigate). The examples rewrite adds 52-function-overloads
     // and 53-simd and settles the prose of 20, 26, 42, 43, 44, 45 and 48
     // (37.4 measured on lane-examples before the links landed).
-    assert.ok(gzipKb("examples") < 134, "examples grew past its budget");
+    // 67 -> 135: the Show-trait (80-show-trait) and interpolation
+    // format-specs (81-format-specs) showcases join the gallery with
+    // their playground links (134.55 measured with both).
+    assert.ok(gzipKb("examples") < 136, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
