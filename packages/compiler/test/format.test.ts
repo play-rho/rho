@@ -944,6 +944,99 @@ describe("format: declarations and expression shapes not exercised elsewhere", (
   });
 });
 
+describe("formatter: a numeral field access keeps its two tokens distinct", () => {
+  // `1 . 0` (IntLit, Dot, IntLit — tuple-element access on the literal) must
+  // not print joined: `1.0` re-lexes as one float token and re-parses as a
+  // different program, so parse(format(src)) != parse(src) — the exact law
+  // violation the fuzz campaign flagged. The printer answers with the one
+  // spelling that keeps IntLit, Dot, IntLit on re-lex: `1. 0`, the same
+  // canonical form no matter which side of the dot the source spaced.
+  it("prints `1 . 0` as `1. 0` in the fuzz seeds, in every container", () => {
+    assertWellFormatted(
+      "const a: Array[f64] = [1. 0];\n",
+      "const a: Array[f64] = [1. 0];\n",
+    );
+    assertWellFormatted(
+      "const a: Array[Array[f64]] = [[1. 0]];\n",
+      "const a: Array[Array[f64]] = [[1. 0]];\n",
+    );
+    assertWellFormatted(
+      "const a: Map[i32, i32] = {1. 0: 5};\n",
+      "const a: Map[i32, i32] = { 1. 0: 5 };\n",
+    );
+    assertWellFormatted(
+      "const a: Array[f64] = [1 . 0];\n",
+      "const a: Array[f64] = [1. 0];\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 1. 0. 5;\n  0\n}\n",
+      // The inner access carries the space; the chain re-lexes as Dot +
+      // FloatLit("0.5"), which the parser's dotted-field splitter turns back
+      // into the same two-step chain.
+      "fn main() -> i32 {\n  let a = 1. 0.5;\n  0\n}\n",
+    );
+  });
+
+  it("separates every bare decimal numeral object, and only those", () => {
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 1_000 . 0;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = 1_000. 0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = (1) . 0;\n  0\n}\n",
+      // The printer drops the redundant parens; the object stays the numeral.
+      "fn main() -> i32 {\n  let a = 1. 0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = -1 . 0;\n  0\n}\n",
+      // Postfix binds tighter than unary minus: this is -(1.0-access), so the
+      // separator sits inside the operand, not next to the minus.
+      "fn main() -> i32 {\n  let a = -1. 0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  1 . 0 = 5;\n  0\n}\n",
+      // The target spelling fuses just the same; before the fix the mangled
+      // output failed to re-parse and the whole file came back untouched.
+      "fn main() -> i32 {\n  1. 0 = 5;\n  0\n}\n",
+    );
+  });
+
+  it("leaves the endings that stop their scan at the dot joined", () => {
+    // Hex, binary, suffixed and float literals end their digit run before a
+    // trailing dot, a named field can never fuse (`1.x` keeps IntLit, Dot,
+    // Ident), and a chain after an identifier re-lexes as Dot + FloatLit,
+    // which the parser's field splitter restores. None of them need — or
+    // get — the separator; their canonical spellings stay as pinned.
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = t.0.1;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = t.0.1;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 1.5.0;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = 1.5.0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 0x1f.0;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = 0x1f.0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 1i64.0;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = 1i64.0;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = 1.x;\n  0\n}\n",
+      "fn main() -> i32 {\n  let a = 1.x;\n  0\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let a = --1;\n  let b = !!x;\n  let s = xs[1..5];\n  for i in 2..6 {\n    let q = s;\n  }\n  0\n}\n",
+      // No `--`, `!!` or digit-swallowing `..` token exists, so nested unary
+      // chains, slices and for-header ranges print joined and re-parse
+      // identically (`1..5` lexes IntLit, DotDot, IntLit — never a float).
+      "fn main() -> i32 {\n  let a = --1;\n  let b = !!x;\n  let s = xs[1..5];\n  for i in 2..6 {\n    let q = s;\n  }\n  0\n}\n",
+    );
+  });
+});
+
 describe("formatter: print width", () => {
   it("breaks a call's argument list when the line runs past 100 columns", () => {
     assertWellFormatted(
