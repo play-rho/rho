@@ -130,14 +130,19 @@ export function unifiedDiff(oldText: string, newText: string, label: string): st
         newCount++;
       }
     }
-    const oldStart = before(start, Op.del) + (oldCount === 0 ? 0 : 1);
-    const newStart = before(start, Op.add) + (newCount === 0 ? 0 : 1);
+    const oldBefore = before(start, Op.del);
+    const newBefore = before(start, Op.add);
+    const oldStart = oldBefore + (oldCount === 0 ? 0 : 1);
+    const newStart = newBefore + (newCount === 0 ? 0 : 1);
     out.push(
       `@@ -${oldStart}${oldCount === 1 ? "" : `,${oldCount}`} +${newStart}${newCount === 1 ? "" : `,${newCount}`} @@`,
     );
 
-    let oldSeen = 0;
-    let newSeen = 0;
+    // The body walks the same lines the header counted: the seeds are the
+    // lines consumed before the hunk, not zero — a hunk below the top of the
+    // file must print its own lines, not the file's first ones.
+    let oldSeen = oldBefore;
+    let newSeen = newBefore;
     for (let i = start; i < end; i++) {
       const op = ops[i]!;
       if (op === Op.same) {

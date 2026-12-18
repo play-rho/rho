@@ -196,6 +196,43 @@ describe("rho fmt --diff", () => {
       assert.equal(readFileSync(file, "utf8"), DIRTY, "--diff must not write");
     }));
 
+  it("a hunk below the top of the file prints its own lines, not the file's first ones", () =>
+    inScratch((dir) => {
+      // The change sits on line 8: the hunk header counts the four leading
+      // unchanged lines, and the body must walk from there too (the seed law).
+      const file = join(dir, "deep.rho");
+      const deep =
+        "fn main() -> i32 {\n" +
+        "  let a = 1;\n" +
+        "  let b = 2;\n" +
+        "  let d = 4;\n" +
+        "  let e = 5;\n" +
+        "  let f = 6;\n" +
+        "  let g = 7;\n" +
+        "  let c = [1, 2, 3, ];\n" +
+        "  a + b + c[0]\n" +
+        "}\n";
+      writeFileSync(file, deep);
+      const result = rho("fmt", "--diff", file);
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        [
+          "--- " + file,
+          "+++ " + file,
+          "@@ -5,6 +5,6 @@",
+          "   let e = 5;",
+          "   let f = 6;",
+          "   let g = 7;",
+          "-  let c = [1, 2, 3, ];",
+          "+  let c = [1, 2, 3];",
+          "   a + b + c[0]",
+          " }",
+          "",
+        ].join("\n"),
+      );
+    }));
+
   it("prints nothing and exits 0 for a formatted file", () =>
     inScratch((dir) => {
       const file = join(dir, "clean.rho");
