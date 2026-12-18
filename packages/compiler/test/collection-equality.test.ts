@@ -271,6 +271,32 @@ describe("builtin equality: Bytes", () => {
     );
   });
 
+  it("answers on contents, not capacity", async () => {
+    // A preallocated buffer and a grown-from-empty one holding the same
+    // bytes are equal, both spellings, both argument orders — the walk
+    // reads contents, never the header's capacity. The corner a
+    // capacity-comparing shortcut would fail: every buffer above grows
+    // through the same doubling, so the earlier pins cannot catch it.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let a = Bytes.new(64);
+        a.push(65);
+        a.push(66);
+        let b = Bytes.new();
+        b.push(65);
+        b.push(66);
+        if !(a == b) { return 1; }
+        if !(b == a) { return 2; }
+        if a != b { return 3; }
+        if b != a { return 4; }
+        return 0;
+      }
+    `,
+      0,
+    );
+  });
+
   it("rides Array[Bytes] element comparisons", async () => {
     await runMain(
       `

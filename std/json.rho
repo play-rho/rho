@@ -198,7 +198,14 @@ pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   0
 }
 
-/// Byte-for-byte equality of two buffers.
+/// Byte-for-byte equality of two buffers. THE SEAM (docs-only, the shape
+/// std/checked documents for its arithmetic twins): the language's own
+/// `==`/`!=` on `Bytes` carry the same law as a builtin — structural
+/// equality, length gate then bytewise walk, capacity and construction
+/// history not compared — so an operator call site needs neither this fn
+/// nor an import. This named spelling stays for the boundary code that
+/// reads `bytesEqual(want, got)` as a claim, the module's own key checks
+/// included. Neither spelling delegates to the other.
 pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;

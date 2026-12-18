@@ -16,20 +16,6 @@
 import "std/ini";
 import "std/text";
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 // A section's name, read straight out of the source by its offsets —
 // one slice over the plan's byte range, then the UTF-8 decode.
 // Section 0 is the unnamed one — the keys before any header.
@@ -48,7 +34,7 @@ fn lookup(src: Bytes, plan: ini::IniPlan, s: i32, want: Bytes) -> Bytes {
   let items = plan.secItems[s];
   let mut k = 0;
   while k < items.len() {
-    if bytesEq(ini::keyBytes(src, plan, s, k), want) {
+    if ini::keyBytes(src, plan, s, k) == want {
       return ini::valueBytes(src, plan, s, k);
     }
     k += 1;
@@ -97,7 +83,7 @@ fn show(src: Bytes, plan: ini::IniPlan) -> i32 {
     },
   }
   let fixed = match ini::parse(normalized) {
-    Result::Ok(p2) => bytesEq(ini::writeIni(normalized, p2), normalized),
+    Result::Ok(p2) => ini::writeIni(normalized, p2) == normalized,
     Result::Err(_) => false,
   };
   println("writeIni is a fixed point: ${fixed}");

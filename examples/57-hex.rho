@@ -12,20 +12,6 @@
 // the error carries the exact character index of the offense.
 import "std/hex";
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 fn main() -> i32 {
   let payload = "rho".intoBytes();
   let lower = hex::encode(payload, false);
@@ -44,7 +30,7 @@ fn main() -> i32 {
       return -1;
     },
   };
-  println("round trip: ${back.len()} bytes back, byte for byte: ${bytesEq(back, payload)}");
+  println("round trip: ${back.len()} bytes back, byte for byte: ${back == payload}");
 
   // The encoder is arithmetic all the way down: digitVal maps a
   // character CODE to its nibble (either case, -1 for anything else),
