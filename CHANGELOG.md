@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the language server answers the daily-driver seams** — a std fn's hover
+  carries the unit's doc comment above the signature (the plain-fn path
+  rendered a bare signature); completion after `.` offers the imported
+  units' pub fns whose first parameter accepts the receiver — the type
+  arguments substituted into the signature, the snippet inserting the full
+  call with the receiver pre-filled (`text::split(s, sep)`) — so the std
+  surface is discoverable beside the method-sugar spelling; and an
+  imported file's diagnostics publish under their own URI at their own
+  coordinates (the problem panel lists the broken file under itself),
+  with the ownership law: an open import is never overwritten by the
+  root's disk walk, and a fixed import, a dropped import or a closed root
+  clears its stale publish. The per-edit semantic-token refresh also loses
+  its quadratic rescans — the bracket state is maintained incrementally
+  and the ranges answer through one binary-searched line-start index
+  (a 140 KB many-declaration file: semantic tokens 73.6 → 46.7 ms,
+  document symbols 344.7 → 0.5 ms, folding 602.7 → 0.3 ms).
 - **method-call sugar resolves over imported std** — a call `recv.name(args)` the
   receiver's own surface cannot answer (built-in, impl and trait methods, the enum
   vocabulary) resolves to an imported unit's free function `name` whose first
@@ -1831,6 +1847,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the generated glue's WASI shims enforce the span law** — the shims every
+  `rho build --web` consumer ships did no iovec validation at all: a lying
+  table pointer threw a host RangeError into the embedding app, and a
+  lying span decoded whatever the claim spelled (65,496 garbage characters
+  from one 40/0xfffffff0 pair) and answered errno 0. The generated
+  `fd_write` now checks the table, the count, the result pointer and every
+  span before the sink sees a byte, and the generated `fd_read` walks
+  every span in a pre-pass before the first pull — the same law, errno 8,
+  no host exception, zero decode on a lie.
 - **`fd_read`'s span law is literally "before any byte moves"** — a validation
   pre-pass now walks every iovec entry (the in-process shim and the CLI's
   byte-mode shim alike) before the first pull, so a lie in a later entry
