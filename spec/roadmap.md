@@ -68,10 +68,11 @@ text and case mapping with exact float parsing, formatting with the `Show`
 trait, mathematics with stated ulp bounds, bit streams and byte I/O, hashing and
 checksums, deterministic randomness, time and a host clock, arrays, sorting,
 search, `iter` free functions, `deque`, `pqueue`, `omap`, `bitset`, checked and
-saturating arithmetic, `bigint`, regular expressions, property-based testing and
-benchmarking, DEFLATE/zlib/gzip, PNG and PPM images, WAVE audio and y4m video,
-plus graphics and document units (`geom`, `svg`, `color`, `image`, `font`,
-`tex`, `pdf`, `design`, `hyphen`, `nn`, `simd`). Each unit is independent,
+saturating arithmetic, `bigint`, regular expressions, property-based testing,
+test assertions and benchmarking, DEFLATE/zlib/gzip, PNG and PPM images, WAVE
+audio and y4m video, plus graphics, media and document units (`geom`, `svg`,
+`color`, `image`, `font`, `tex`, `pdf`, `design`, `hyphen`, `nn`, `simd`,
+`audio`, `dsp`). Each unit is independent,
 versioned, and contributes nothing to a program that does not import it.
 
 Performance is tracked against a committed record of four kernels (Mandelbrot,
@@ -117,7 +118,9 @@ zero-copy views with growth-detach and release laws, structs as plain objects,
 enums as variant names or tagged objects, `Option` as `T | null`, `Result` as
 the Ok value or a thrown typed error carrying the payload); boundary validation
 that raises a `TypeError` naming the parameter and never lets a rejected call
-cross; generated `.d.ts` and glue that refuse an ABI mismatch; free-function
+cross; generated `.d.ts` and glue that refuse an ABI mismatch; a cyclic composite in
+an export signature refused at compile time (E0201/E0202) instead of walking
+to overflow; free-function
 externs with the borrow/alloc law; the `.rho`-import vite plugin; a JS function
 supplied through a scalar extern driving a rho call mid-call (JS into rho).
 
@@ -206,7 +209,8 @@ owed), scalar parity kept.
 
 Landed: inline element access; the temp-local coalescing pass; budgeted inlining
 with order-stable output; loop-invariant hoisting, strength reduction, counting
-and interval bounds-check elimination, induction recognition, 2x unrolling and
+and interval bounds-check elimination (slice receivers included), induction
+recognition, 2x unrolling and
 LCG recognition; `getUnchecked`/`setUnchecked` plus the compiler's
 provably-in-bounds renames; bulk-memory copy and fill; the thirteen
 single-instruction float methods, bit reinterpretation, the NaN laws and
@@ -245,8 +249,11 @@ methods answering `Option` and `std/checked`'s wrapping/saturating families;
 exact float remainder, min/max with the NaN law, floor/ceil/trunc/nearest,
 abs/copysign, sqrt, classification; `\u` escapes; strings from bytes
 (validating and lossy); the text library with full UTF-8 validation; located
-runtime failures; assertions; stack safety with a configurable depth limit; and
-the control-flow conveniences (`for` with index, labeled break/continue).
+runtime failures; assertions; stack safety with a configurable depth limit; the
+enum variant tag packed into the wrapper's type word (every
+`Option`/`Result`-style heap wrapper is 16 bytes, with the 16-bit type-id
+budget enforced); and the control-flow conveniences (`for` with index, labeled
+break/continue).
 
 Remaining:
 
@@ -310,7 +317,8 @@ Remaining:
 
 Landed: the serialization, text, formatting, mathematics, hashing, randomness,
 time, collections, testing and codec units listed in section 3, each with its
-drivers, documented determinism rule, gallery examples and semantic version.
+drivers, documented determinism rule, gallery examples, a semantic version and
+a probe apiece in the claimcheck record.
 
 Remaining:
 
@@ -406,7 +414,7 @@ the playground (multi-file projects, the library units, the exports panel, the
 module-size panel, the download); the language server across files (rename,
 references, go-to-definition into dependencies, extern completion, auto-imports,
 signature help, quick fixes, semantic highlighting, inlay hints); the publish
-shape — exports maps, the pack gate packing and auditing the five public
+shape — exports maps, the pack gate packing and auditing the six public
 packages, tarball-install and two-library strict-tsc proofs.
 
 Remaining:
@@ -430,7 +438,8 @@ Remaining:
   check are landed; the allocation-in-loop hint was surveyed and deliberately
   refused).
 - Command-line tool support: program arguments and environment (byte-exact
-  stdout, lazy stdin, `--extern` and machine-readable diagnostics are landed).
+  stdout, lazy stdin, `--extern`, machine-readable diagnostics and the
+  per-command manuals are landed).
 - The VS Code extension on the Marketplace (the extension itself is in
   `packages/vscode`).
 
@@ -438,9 +447,10 @@ Remaining:
 
 Landed: the kernel suite (mandel, fir, luma, fnv in three implementations with
 agreeing checksums); `pnpm bench` recording V8 and wasmtime with method and
-machine; memory-growth tracking per kernel; the name section for profilers; the
-Chrome contract suite running the production glue in headless Chrome plus the
-opt-in Safari leg.
+machine; memory-growth tracking per kernel; the linear-memory audit harness in
+`lab/mem` (page-exact probes through the real pipeline); the name section for
+profilers; the Chrome contract suite running the production glue in headless
+Chrome plus the opt-in Safari leg.
 
 Remaining:
 
@@ -456,9 +466,9 @@ Remaining:
   engine supports it; a profiling guide with allocation counting.
 - The interop round-trip tests in Firefox and Safari (the stage 2 legs).
 - Editor work: parameter-name hints at call sites (firing only where overload
-  resolution is certain, quiet on single-argument calls) and hints that read the
-  project tables (imported types) — the inferred-type inlay hints on
-  unannotated `let`s answer from the single-file analysis today.
+  resolution is certain, quiet on single-argument calls) — the inferred-type
+  inlay hints on unannotated `let`s answer from the resolved analysis's merged
+  tables today, imported types included.
 - Learning material: migration guides and the "why is my module slow or large"
   walkthrough built on the analyzer and the lab (the bilingual guide with
   runnable cards is landed).
@@ -470,7 +480,9 @@ Landed: accurate wording everywhere (verified command-line tools, nothing called
 safety contract in the README; `docs/release-gates.md` with its runner and
 lockstep test; `spec/versions.md` with the package semver rules, the ABI format
 version law and deprecation rules; soak tests ending at zero live objects;
-boundary fuzzing; reproducible builds; the compiler's zero runtime dependencies
+boundary fuzzing and the seeded compiler fuzz (grammar generation, mutation,
+stress, multi-file projects, the formatter invariants); reproducible builds;
+the compiler's zero runtime dependencies
 with every dependency named in the changelog.
 
 Remaining:
@@ -545,7 +557,7 @@ unchecked access out of range is undefined inside the sandbox.
 
 The release path itself — the runnable gates, the readiness records and the
 publishing steps — lives in `docs/release-gates.md`. The owner's calls it names:
-the word to publish the five public packages to npm (everything mechanical is
+the word to publish the six public packages to npm (everything mechanical is
 tested and green), the VS Code Marketplace publication, the supported-engine
 minimums once the matrix legs are measured, and the support window for old
 versions that `spec/versions.md` proposes.
