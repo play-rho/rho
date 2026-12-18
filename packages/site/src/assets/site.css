@@ -3786,6 +3786,57 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   margin-top: 6px;
 }
 
+/* A resolved doc cross-reference: the span's own code styling, plus the
+   one affordance that says "this names a real page" — a dotted underline
+   that fills on hover. Unresolved spans keep plain code styling (the
+   link-integrity test is what keeps dangling references out). */
+.api-doc a.api-doc-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dotted var(--faint);
+}
+
+.api-doc a.api-doc-link:hover,
+.api-doc a.api-doc-link:focus-visible {
+  border-bottom-style: solid;
+  border-bottom-color: var(--accent, currentColor);
+  color: var(--accent, currentColor);
+}
+
+/* A field section's definition list: the `# Params`-family entries as
+   name/text rows, one block per entry (a nameless sentence renders one
+   bare dd line). */
+.api-fields {
+  margin: 6px 0 0;
+  max-width: 46em;
+  color: var(--muted);
+  font-size: 0.93rem;
+  line-height: 1.55;
+}
+
+.api-fields .api-field {
+  margin-top: 5px;
+}
+
+.api-fields dt {
+  display: inline;
+}
+
+.api-fields dt code {
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.api-fields dt::after {
+  content: " — ";
+  color: var(--faint);
+}
+
+.api-fields dd {
+  display: inline;
+  margin: 0;
+}
+
 /* A doc run's fenced rho block: the code blocks' own panel (the .code
    styling), set off from the prose and carrying the copy affordance. */
 figure.api-doc-code {

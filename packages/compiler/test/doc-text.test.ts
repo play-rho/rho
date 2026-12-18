@@ -15,6 +15,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   docExampleBlocks,
+  docFieldsOf,
+  docInlineCodeSpans,
+  docRefOf,
+  isDocFieldSection,
   isRhoDocBlock,
   parseDocSections,
   renderDocMarkdown,
@@ -205,5 +209,93 @@ describe("renderDocMarkdown", () => {
   it("two sections join with one blank line between pieces", () => {
     const doc = "# A\none\n# B\ntwo";
     assert.equal(renderDocMarkdown(doc), "#### A\n\none\n\n#### B\n\ntwo");
+  });
+});
+
+describe("docRefOf", () => {
+  it("a std/<unit> span is a unit reference, .rho suffix tolerated", () => {
+    assert.deepEqual(docRefOf("std/json"), { kind: "unit", unit: "json" });
+    assert.deepEqual(docRefOf("std/json.rho"), { kind: "unit", unit: "json" });
+  });
+
+  it("a <unit>::<item> span is a qualified reference, empty call suffix tolerated", () => {
+    assert.deepEqual(docRefOf("fmt::fixed"), { kind: "qualified", unit: "fmt", item: "fixed" });
+    assert.deepEqual(docRefOf("sort::lowerBound"), { kind: "qualified", unit: "sort", item: "lowerBound" });
+    assert.deepEqual(docRefOf("sort::slice()"), { kind: "qualified", unit: "sort", item: "slice" });
+  });
+
+  it("a bare identifier span is a bare reference", () => {
+    assert.deepEqual(docRefOf("set"), { kind: "bare", name: "set" });
+    assert.deepEqual(docRefOf("test()"), { kind: "bare", name: "test" });
+  });
+
+  it("an enum-constructor mention (uppercase head) is not a reference shape", () => {
+    // `Json::Int` names a variant of a type, not a unit path; it stays a
+    // plain code span and no link law applies to it.
+    assert.equal(docRefOf("Json::Int"), undefined);
+    assert.equal(docRefOf("Option::Some"), undefined);
+    assert.equal(docRefOf("Result::Err(Base64Err { msg, pos })"), undefined);
+  });
+
+  it("signatures, paths with arguments and prose are not reference shapes", () => {
+    assert.equal(docRefOf("deque::new(0)"), undefined);
+    assert.equal(docRefOf("iter::map(iter::filter(xs, p), f)"), undefined);
+    assert.equal(docRefOf("s.chars()"), undefined);
+    assert.equal(docRefOf("Array[i64]"), undefined);
+    assert.equal(docRefOf("less(a, b)"), undefined);
+    assert.equal(docRefOf("std/json plus text"), undefined);
+  });
+});
+
+describe("docInlineCodeSpans", () => {
+  it("collects prose spans in order, duplicates included", () => {
+    const doc = "Uses `sort::lowerBound` and `sort::lowerBound` again.";
+    assert.deepEqual(docInlineCodeSpans(doc), ["sort::lowerBound", "sort::lowerBound"]);
+  });
+
+  it("fenced blocks are code, not spans, and never contribute", () => {
+    const doc = "`set` sets.\n\n# Example\n\n```rho\nlet s = bitset::set(s, 1);\n```\n\n`bits` walks.";
+    assert.deepEqual(docInlineCodeSpans(doc), ["set", "bits"]);
+  });
+
+  it("a run with no spans collects none", () => {
+    assert.deepEqual(docInlineCodeSpans("No marks here."), []);
+  });
+});
+
+describe("the field-section convention", () => {
+  it("isDocFieldSection names exactly the four contract titles", () => {
+    for (const title of ["Params", "Returns", "Errors", "Panics"]) {
+      assert.equal(isDocFieldSection(title), true, title);
+    }
+    assert.equal(isDocFieldSection("Example"), false);
+    assert.equal(isDocFieldSection("params"), false);
+  });
+
+  it("docFieldsOf parses named and nameless entries, dropping blank lines", () => {
+    const fields = docFieldsOf("- s: the input string\n\n- upper: emit uppercase\n- the encoded text");
+    assert.deepEqual(fields, [
+      { name: "s", text: "the input string" },
+      { name: "upper", text: "emit uppercase" },
+      { text: "the encoded text" },
+    ]);
+  });
+
+  it("a body outside the bullet shape is not a field list", () => {
+    assert.equal(docFieldsOf("Free prose paragraph.\n\nSecond line."), undefined);
+  });
+
+  it("a wrapped line continues the entry above it; prose before the list is not a list", () => {
+    const fields = docFieldsOf("- less: the strict weak ordering the map stores\n  and every later operation reuses\n- k: the key");
+    assert.deepEqual(fields, [
+      { name: "less", text: "the strict weak ordering the map stores and every later operation reuses" },
+      { name: "k", text: "the key" },
+    ]);
+    assert.equal(docFieldsOf("Lead-in prose.\n- an entry"), undefined);
+  });
+
+  it("an empty body parses as the empty list, not undefined", () => {
+    assert.deepEqual(docFieldsOf(""), []);
+    assert.deepEqual(docFieldsOf("\n\n"), []);
   });
 });

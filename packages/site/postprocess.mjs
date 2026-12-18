@@ -229,8 +229,14 @@ for (const page of [...pages, join(DIST, "404.html")]) {
     }
     // One entry per documented item on a std unit's reference page (the
     // anchored articles prepare.mjs generates per pub fn, type and impl
-    // block): a search for `parseF64` lands on parseF64 itself, its doc
-    // run (or its signature, when the item has no doc) as the snippet.
+    // block): a search for `parseF64` lands on parseF64 itself. The entry
+    // carries the item's name (the title), its signature and its doc run's
+    // summary (the snippet — the signature first, so a query naming a
+    // parameter or return type matches too; the client ranks exact title
+    // matches first). The item snippets cap at 200 characters (the other
+    // entries at 240): the signature costs ~40 per entry across ~690
+    // entries, and the tighter cap pays for it — the whole index measures
+    // under its pre-signature size, inside the untouched budget pin.
     if (route.startsWith("std/") && route !== "std") {
       for (const match of html.matchAll(
         /<article class="api-item" id="((?:fn|type|impl)-[^"]+)">([\s\S]*?)<\/article>/g,
@@ -243,11 +249,16 @@ for (const page of [...pages, join(DIST, "404.html")]) {
         const title = id.startsWith("impl-")
           ? stripTags(sign) // an impl block's heading: `impl Eq for Bitset`
           : id.slice(id.indexOf("-") + 1);
+        const signText = stripTags(sign).replace(/ ,/g, ",").replace(/ \)/g, ")");
+        const docText = stripTags(doc);
         entries.push({
           t: title,
           u: `${url}#${id}`,
           p: label,
-          x: (stripTags(doc) !== "" ? stripTags(doc) : stripTags(sign)).slice(0, 240),
+          x:
+            docText !== ""
+              ? `${signText} — ${docText}`.slice(0, 200)
+              : signText.slice(0, 200),
         });
       }
     }

@@ -1558,6 +1558,33 @@ the builtin types' methods from the same table the language server completes fro
 The website's standard-library reference is generated from exactly this command's
 machinery over `std/`.
 
+The run's text carries three conventions every consumer renders the same way:
+
+Sections. A line beginning `# ` opens a named section; everything to the next
+header belongs to it, and un-sectioned leading text is the item's summary.
+Sections are free-form (`# Example`, `# Notes`, anything a document needs), with
+one closed family: a fn's doc may spell its contract under `# Params`,
+`# Returns`, `# Errors` and `# Panics`, one `- name: text` line per entry (the
+name may be omitted where there is nothing to name — a `# Returns` sentence;
+a wrapped line continues the entry above it). The four render as definition
+lists on the reference pages and read as bullets everywhere else; a body that
+does not parse as a list falls back to prose.
+
+Examples. A fenced block in the summary or any section — three backticks
+naming `rho`, or a bare fence (rho implied) — documents usage, so it must
+compile: the tested-examples law compiles every fenced rho block of every
+shipped std unit and showcased example, runs the blocks that carry
+`// expect-print:` lines, and holds each run leak-free. A block in `std/<unit>.rho` compiles as a driver that
+imports the unit; item-level examples work the same way as module-level ones.
+
+Cross-references. A backtick code span whose text names the standard library —
+`std/<unit>`, `<unit>::<item>` (`sort::lowerBound`, `fmt::fixed`), or a bare
+name that grounds in the enclosing unit's own pub surface — resolves to a link
+on the generated pages. An enum-constructor mention like `Json::Int` is not a
+reference shape and stays a plain code span. Link integrity is enforced
+repo-wide: a reference that names no real unit or item is a test failure, never
+a rendered dead link.
+
 ### Top-level constants
 
 `const NAME: T = EXPR;` names one compile-time value at module scope. The annotation

@@ -21,6 +21,17 @@
  *   end of the run closes there. Blocks may sit in the summary or inside a
  *   section (a block crossing a section header ends at the header — a
  *   header always wins).
+ * - CROSS-REFERENCES. A backtick code span whose text is shaped like a
+ *   std reference — `std/<unit>`, `<unit>::<item>`, or a bare name that
+ *   names the enclosing unit's item or a unit — is a `DocRef` (`docRefOf`);
+ *   consumers resolve it against the real surface and render a link, and
+ *   the repo-wide link-integrity test fails for any reference shape that
+ *   does not resolve. Unresolved shapes are ordinary code mentions.
+ * - FIELD SECTIONS. A section titled `Params`, `Returns`, `Errors` or
+ *   `Panics` whose body is a `- name: text` / `- text` bullet list (a
+ *   wrapped line continues the entry above) is a field list
+ *   (`isDocFieldSection`, `docFieldsOf`) — the per-item contract lines
+ *   consumers render as definition lists.
  *
  * The module is pure data transformation with zero imports, Node-free and
  * browser-safe, so every consumer can import it cheaply through the
@@ -205,4 +216,147 @@ export function renderDocMarkdown(doc: string, heading: (title: string) => strin
     if (section.body !== "") out.push(section.body);
   }
   return out.join("\n\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* Cross-references: the code spans that name real std items           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A code span that is SHAPED like a cross-reference to the standard
+ * library. Three spellings, all written the way docs already write them:
+ *
+ * - `std/<unit>` (an optional `.rho` suffix tolerated) names a std unit
+ *   and resolves to the unit's reference page;
+ * - `<unit>::<item>` names a unit's pub fn or type — `sort::lowerBound`,
+ *   `fmt::fixed`, `json::Json` — and resolves to that item's anchor on the
+ *   unit's page; an empty-argument call suffix (`sort::slice()`) reads
+ *   naturally and is tolerated;
+ * - a bare identifier (`lowerBound` inside std/sort's own docs, `set()`
+ *   inside std/bitset's) resolves first to the ENCLOSING unit's pub item,
+ *   then to a std unit of that name.
+ *
+ * Anything else — `Option::Some` (the head is not a unit-name shape),
+ * `Json::Int` (an enum constructor mention, not a unit path), a signature
+ * fragment, a word with spaces — is not a reference shape: it stays a
+ * plain code span everywhere and no link law applies to it. The grammar is
+ * deliberately small: resolution (does the named unit/item exist?) is the
+ * consumer's job — the site renders a resolved span as an anchor, and the
+ * repo-wide link-integrity test fails for any reference shape that does
+ * not resolve, so a broken link is a test failure, never a runtime one.
+ */
+export type DocRef =
+  | { kind: "unit"; unit: string }
+  | { kind: "qualified"; unit: string; item: string }
+  | { kind: "bare"; name: string };
+
+/** A `std/<unit>` span (with an optional `.rho` suffix): a unit page reference. */
+const UNIT_REF = /^std\/([a-z][a-z0-9_]*?)(?:\.rho)?$/;
+
+/** A `<unit>::<item>` span, empty-argument call suffix tolerated. */
+const QUALIFIED_REF = /^([a-z][a-z0-9_]*)::([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/;
+
+/** A bare identifier span, empty-argument call suffix tolerated. */
+const BARE_REF = /^([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?$/;
+
+/**
+ * Classify one code span's text as a cross-reference shape (`DocRef`), or
+ * `undefined` when the span is an ordinary code mention no link law
+ * applies to. Pure grammar: nothing here knows which units or items
+ * exist — the consumer resolves the shape against its own table.
+ */
+export function docRefOf(span: string): DocRef | undefined {
+  let match = UNIT_REF.exec(span);
+  if (match !== null) return { kind: "unit", unit: match[1]! };
+  match = QUALIFIED_REF.exec(span);
+  if (match !== null) return { kind: "qualified", unit: match[1]!, item: match[2]! };
+  match = BARE_REF.exec(span);
+  if (match !== null) return { kind: "bare", name: match[1]! };
+  return undefined;
+}
+
+/**
+ * Every backtick code span of a doc run's PROSE, in order, duplicates
+ * included (fenced blocks are code, not spans, and never contribute).
+ * This is the extractor the link-integrity test walks: every span it
+ * returns is either an ordinary mention or a reference the consumer
+ * resolves with `docRefOf`.
+ */
+export function docInlineCodeSpans(doc: string): string[] {
+  const spans: string[] = [];
+  const collect = (body: string): void => {
+    for (const part of splitDocFences(body)) {
+      if (part.kind !== "text") continue;
+      for (const match of part.body.matchAll(/`([^`]+)`/g)) spans.push(match[1]!);
+    }
+  };
+  const parsed = parseDocSections(doc);
+  collect(parsed.summary);
+  for (const section of parsed.sections) collect(section.body);
+  return spans;
+}
+
+/* ------------------------------------------------------------------ */
+/* Field sections: the per-item Params / Returns / Errors / Panics     */
+/* ------------------------------------------------------------------ */
+
+/** One entry of a field section: an optional name (the parameter's) and its text. */
+export interface DocField {
+  /** The entry's name (`s` in `- s: the input string`), when it names one. */
+  name?: string;
+  /** The entry's text after the dash (and `name:`, when one is spelled). */
+  text: string;
+}
+
+/**
+ * The section titles whose bodies are field lists by convention: the
+ * per-item contract lines a fn's doc spells under `# Params`, `# Returns`,
+ * `# Errors` and `# Panics`. The list is closed on purpose — these four are
+ * the titles every consumer renders the same way (the site as definition
+ * lists, `rho doc` and the LSP as the bullets they already render); any
+ * other section stays free-form.
+ */
+export const DOC_FIELD_SECTIONS: readonly string[] = ["Params", "Returns", "Errors", "Panics"];
+
+/** True for a section title the field-list convention names. */
+export function isDocFieldSection(title: string): boolean {
+  return DOC_FIELD_SECTIONS.includes(title);
+}
+
+/** One field line: `- `, then either `name: text` or plain `text`. */
+const FIELD_LINE = /^- (.+)$/;
+
+/** The `name:` prefix of a field line's text, when it spells one. */
+const FIELD_NAME = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.+)$/;
+
+/**
+ * Parse a section body as a field list: every non-blank line is a `- `
+ * entry, each either `- name: text` (a named entry — a parameter under
+ * `# Params`) or `- text` (a nameless one — a sentence under `# Returns`),
+ * and a non-blank line outside that shape continues the entry above it (a
+ * wrapped entry keeps the doc run's column discipline); text before the
+ * first entry is not a field list. The list comes back in order with blank
+ * lines dropped; `undefined` when the body is not a field list, so the
+ * consumer can fall back to rendering the body as ordinary prose. A body
+ * with no entries at all parses as the empty list, not `undefined`.
+ */
+export function docFieldsOf(body: string): DocField[] | undefined {
+  const fields: DocField[] = [];
+  for (const line of body.split("\n")) {
+    if (line.trim() === "") continue;
+    const entry = FIELD_LINE.exec(line);
+    if (entry === null) {
+      if (fields.length === 0) return undefined;
+      const last = fields[fields.length - 1]!;
+      last.text = `${last.text} ${line.trim()}`;
+      continue;
+    }
+    const named = FIELD_NAME.exec(entry[1]!.trim());
+    if (named !== null) {
+      fields.push({ name: named[1]!, text: named[2]!.trim() });
+    } else {
+      fields.push({ text: entry[1]!.trim() });
+    }
+  }
+  return fields;
 }
