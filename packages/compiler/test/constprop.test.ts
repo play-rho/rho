@@ -613,26 +613,34 @@ fn main() -> i32 {
 }`);
     const lit = await timedMain(literal);
     const unf = await timedMain(unfolded);
-    let fMin = Infinity;
-    let lMin = Infinity;
-    let uMin = Infinity;
+    const fAll: number[] = [];
     const lAll: number[] = [];
+    const uAll: number[] = [];
     const ROUNDS = 5;
     for (let r = 0; r < ROUNDS; r++) {
-      const litRead = lit();
-      fMin = Math.min(fMin, folded());
-      lMin = Math.min(lMin, litRead);
-      uMin = Math.min(uMin, unf());
-      lAll.push(litRead);
+      fAll.push(folded());
+      lAll.push(lit());
+      uAll.push(unf());
     }
-    // The steady-state guard: the reference program's median against its
-    // own min. A quiet core answers within a few percent round to round;
-    // a machine running parallel builds answers 1.5x+ apart. Skip on
-    // churn, assert on quiet — never the reverse.
-    const sorted = [...lAll].sort((a, b) => a - b);
-    const median = sorted[sorted.length >> 1]!;
-    if (median > lMin * 1.5) {
-      t.skip(`the machine is under visible parallel load (literal median ${median.toFixed(1)}ms vs min ${lMin.toFixed(1)}ms) — the wall pins need a quiet run`);
+    const fMin = Math.min(...fAll);
+    const lMin = Math.min(...lAll);
+    const uMin = Math.min(...uAll);
+    // The steady-state guard: EVERY program's median against its own min —
+    // the first guard read only the reference's spread, and the loaded
+    // machine then red the OTHER comparison (the unfolded program caught a
+    // luckier scheduling gap than the folded one; per-program minima under
+    // full contention are arbitrary slices of it). A quiet core answers
+    // within a few percent round to round; a machine running parallel
+    // builds answers 1.5x+ apart. Skip on churn in any program, assert on
+    // quiet — never the reverse.
+    const churns = ([fAll, lAll, uAll] as const).map((reads) => {
+      const sorted = [...reads].sort((a, b) => a - b);
+      const median = sorted[sorted.length >> 1]!;
+      return { median, min: sorted[0]! };
+    });
+    const churning = churns.find(({ median, min }) => median > min * 1.5);
+    if (churning !== undefined) {
+      t.skip(`the machine is under visible parallel load (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run`);
     }
     assert.ok(
       fMin <= lMin * 1.15,
