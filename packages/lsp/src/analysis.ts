@@ -606,6 +606,40 @@ export function spanToRange(source: string, span: Span): LspRange {
 }
 
 /**
+ * The line index of one source: every call below answers by binary search
+ * over the line starts instead of rescanning the text from offset 0, so a
+ * caller converting many spans (document symbols, folding ranges) pays the
+ * scan once, not per span. `lineOf` answers exactly `lineColAt` minus one —
+ * the same 0-based line and column `spanToRange` produces.
+ */
+function lineIndexOf(source: string): {
+  lineOf(offset: number): { line: number; character: number };
+  rangeOf(span: Span): LspRange;
+} {
+  const starts: number[] = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  const lineOf = (offset: number): { line: number; character: number } => {
+    const clamped = Math.max(0, Math.min(offset, source.length));
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid]! <= clamped) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo, character: clamped - starts[lo]! };
+  };
+  return {
+    lineOf,
+    rangeOf(span: Span): LspRange {
+      return { start: lineOf(span.start), end: lineOf(Math.max(span.end, span.start)) };
+    },
+  };
+}
+
+/**
  * Convert a 0-based LSP Position into a 0-based character offset in `source`.
  */
 export function positionToOffset(source: string, position: LspPosition): number {
@@ -3984,7 +4018,7 @@ function isTypeName(doc: AnalysisDoc, token: Token | undefined): boolean {
  * `Point { x: px }`, a type parameter's bound) is told apart by the bracket
  * it sits in.
  */
-function colonContext(doc: AnalysisDoc, at: number): NameContext {
+function colonContext(doc: AnalysisDoc, at: number, open?: number[]): NameContext {
   const tokens = doc.tokens;
   const named = tokens[at - 2];
   if (named?.kind === "Ident") {
@@ -3999,8 +4033,10 @@ function colonContext(doc: AnalysisDoc, at: number): NameContext {
     const opener = openerBefore(tokens, at - 2);
     if (opener > 0 && tokens[opener - 1]?.kind === "Let") return "type";
   }
-  const open = openBrackets(tokens, at);
-  const inner = open[open.length - 1];
+  // A caller walking every token in order (semantic tokens) hands in the
+  // bracket state it already holds: the per-call prefix rescan is quadratic.
+  const brackets = open ?? openBrackets(tokens, at);
+  const inner = brackets[brackets.length - 1];
   if (inner === undefined) return "value";
   const kind = tokens[inner]!.kind;
   if (kind === "LBracket") return isTypeParamList(tokens, inner) ? "trait" : "value";
@@ -4038,13 +4074,19 @@ function bracketContext(doc: AnalysisDoc, open: number[], inner: number): NameCo
  * before it, so it also answers while the surrounding syntax is unfinished
  * (`fn f(x: ` with the type not yet written).
  */
-function nameContextAt(doc: AnalysisDoc, offset: number): NameContext {
+function nameContextAt(doc: AnalysisDoc, offset: number, open?: number[]): NameContext {
   const tokens = doc.tokens;
   // A qualified path (`mod::Item`) asks for the kind of name its first segment does.
   let at = tokenCountBefore(tokens, offset);
   const word = at;
   while (at >= 2 && tokens[at - 1]!.kind === "ColonColon") at -= 2;
   if (at !== word && tokens[at - 1]?.kind === "Ident") at -= 1;
+
+  // `at` only walks back over `::` and identifier tokens, which open and close
+  // nothing: the bracket state the caller holds for the whole prefix answers
+  // for `at` too. A single-position caller (completion) omits it and the
+  // state is computed here.
+  const brackets = open ?? openBrackets(tokens, at);
 
   const previous = tokens[at - 1];
   if (previous === undefined) return "value";
@@ -4071,10 +4113,9 @@ function nameContextAt(doc: AnalysisDoc, offset: number): NameContext {
       return implHeader ? "implTarget" : "value";
     }
     case "Colon":
-      return colonContext(doc, at);
+      return colonContext(doc, at, brackets);
     case "Plus": {
-      const open = openBrackets(tokens, at);
-      const inner = open[open.length - 1];
+      const inner = brackets[brackets.length - 1];
       return inner !== undefined &&
         tokens[inner]!.kind === "LBracket" &&
         isTypeParamList(tokens, inner)
@@ -4085,11 +4126,8 @@ function nameContextAt(doc: AnalysisDoc, offset: number): NameContext {
       // `Pair[|]` opens type arguments; `arr[|]` indexes.
       return isTypeName(doc, tokens[at - 2]) ? "type" : "value";
     case "LParen":
-    case "Comma": {
-      const open = openBrackets(tokens, at);
-      const inner = open[open.length - 1];
-      return inner === undefined ? "value" : bracketContext(doc, open, inner);
-    }
+    case "Comma":
+      return brackets.length === 0 ? "value" : bracketContext(doc, brackets, brackets[brackets.length - 1]!);
     default:
       return "value";
   }
@@ -5514,16 +5552,6 @@ export interface FoldingRange {
   endLine: number;
 }
 
-/** The line number (0-based) of an offset in `source`. */
-function lineAtOffset(source: string, offset: number): number {
-  let line = 0;
-  const clamped = Math.max(0, Math.min(offset, source.length));
-  for (let i = 0; i < clamped; i++) {
-    if (source.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 /**
  * The collapsible declaration bodies of the document: every function's body
  * (an impl's methods included) folded over its braces, every struct, enum,
@@ -5533,12 +5561,15 @@ function lineAtOffset(source: string, offset: number): number {
 export function foldingRangesOf(doc: AnalysisDoc): FoldingRange[] {
   const text = doc.text;
   const ranges: FoldingRange[] = [];
+  // One line index for the whole document: a per-declaration rescan of the
+  // text was quadratic over files with many declarations.
+  const lines = lineIndexOf(text);
   const push = (startOffset: number, endOffset: number): void => {
     // Imported declarations (a resolved analysis's merged module carries them
     // at composite offsets past the root text) fold nothing in this file.
     if (startOffset >= text.length || endOffset > text.length) return;
-    const startLine = lineAtOffset(text, startOffset);
-    const endLine = lineAtOffset(text, endOffset);
+    const startLine = lines.lineOf(startOffset).line;
+    const endLine = lines.lineOf(endOffset).line;
     if (endLine > startLine) ranges.push({ startLine, endLine });
   };
 
@@ -5634,6 +5665,9 @@ export function defaultStaticCompletions(): CompletionItem[] {
  */
 export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
   const symbols: DocumentSymbol[] = [];
+  // One line index for every span below: converting each declaration's range
+  // from the raw text rescan was quadratic over files with many declarations.
+  const lines = lineIndexOf(doc.text);
   for (const item of doc.module.items) {
     // A resolved analysis's module is the merge of the root file and every
     // loaded import: imported declarations carry composite spans past the
@@ -5642,9 +5676,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
     switch (item.kind) {
       case "FnDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         const sig = doc.analysis?.functions.get(item.name);
@@ -5659,9 +5693,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       }
       case "ExternDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         symbols.push({
@@ -5675,9 +5709,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       }
       case "ConstDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         symbols.push({
@@ -5691,9 +5725,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       }
       case "StructDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         const symbol: DocumentSymbol = {
@@ -5706,11 +5740,11 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
         if (item.fields.length > 0) {
           symbol.children = item.fields.map((field) => {
             const fieldRange = ensureSelectionInsideRange(
-              spanToRange(doc.text, field.span),
+              lines.rangeOf(field.span),
               range,
             );
             const fieldSel = ensureSelectionInsideRange(
-              spanToRange(doc.text, field.nameSpan),
+              lines.rangeOf(field.nameSpan),
               fieldRange,
             );
             return {
@@ -5727,9 +5761,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       }
       case "EnumDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         const symbol: DocumentSymbol = {
@@ -5742,11 +5776,11 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
         if (item.variants.length > 0) {
           symbol.children = item.variants.map((variant) => {
             const varRange = ensureSelectionInsideRange(
-              spanToRange(doc.text, variant.span),
+              lines.rangeOf(variant.span),
               range,
             );
             const varSel = ensureSelectionInsideRange(
-              spanToRange(doc.text, variant.nameSpan),
+              lines.rangeOf(variant.nameSpan),
               varRange,
             );
             const detail =
@@ -5767,9 +5801,9 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       }
       case "TraitDecl": {
         if (item.name === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, item.nameSpan),
+          lines.rangeOf(item.nameSpan),
           range,
         );
         const symbol: DocumentSymbol = {
@@ -5782,11 +5816,11 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
         if (item.methods.length > 0) {
           symbol.children = item.methods.map((method) => {
             const methodRange = ensureSelectionInsideRange(
-              spanToRange(doc.text, method.span),
+              lines.rangeOf(method.span),
               range,
             );
             const methodSel = ensureSelectionInsideRange(
-              spanToRange(doc.text, method.nameSpan),
+              lines.rangeOf(method.nameSpan),
               methodRange,
             );
             const params = method.params
@@ -5811,12 +5845,12 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
       case "ImplDecl": {
         const target = formatTypeExpr(item.targetType);
         if (target === "<error>") break;
-        const range = spanToRange(doc.text, item.span);
+        const range = lines.rangeOf(item.span);
         // An impl block names a trait and a type instead of one identifier;
         // the trait name, when present, is where the selection goes.
         const nameSpan = item.traitNameSpan ?? item.targetType.span;
         const selectionRange = ensureSelectionInsideRange(
-          spanToRange(doc.text, nameSpan),
+          lines.rangeOf(nameSpan),
           range,
         );
         const symbol: DocumentSymbol = {
@@ -5833,11 +5867,11 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
             .filter((method) => method.name !== "<error>")
             .map((method) => {
               const methodRange = ensureSelectionInsideRange(
-                spanToRange(doc.text, method.span),
+                lines.rangeOf(method.span),
                 range,
               );
               const methodSel = ensureSelectionInsideRange(
-                spanToRange(doc.text, method.nameSpan),
+                lines.rangeOf(method.nameSpan),
                 methodRange,
               );
               return {
@@ -7434,7 +7468,12 @@ function modifierBits(mods: Set<string>): number {
  * then top-level declarations). A name none of these can name stays
  * unclassified — honest blank over a wrong color.
  */
-function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassification | null {
+function classifyIdentToken(
+  doc: AnalysisDoc,
+  idx: number,
+  open: number[],
+  declNames: TopLevelDeclNames,
+): SemanticClassification | null {
   const tokens = doc.tokens;
   const tok = tokens[idx]!;
   const prev = idx > 0 ? tokens[idx - 1] : undefined;
@@ -7470,7 +7509,9 @@ function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassificati
     }
   }
 
-  const open = openBrackets(tokens, idx);
+  // `open` is the bracket state over tokens [0, idx), maintained by the
+  // caller walking the token stream in order — the same array openBrackets
+  // would rebuild here at quadratic cost over a whole-document scan.
   const inner = open[open.length - 1];
   const innerKind = inner !== undefined ? tokens[inner]!.kind : undefined;
 
@@ -7560,7 +7601,7 @@ function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassificati
   }
 
   // Type, trait and cast positions, read the way completions read them.
-  const context = nameContextAt(doc, tok.span.start);
+  const context = nameContextAt(doc, tok.span.start, open);
   switch (context) {
     case "cast":
       return builtinTypeOf(word) !== undefined ? { type: "type", mods: new Set<string>() } : null;
@@ -7584,7 +7625,7 @@ function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassificati
       break;
   }
 
-  return resolveUseClassification(doc, tok.span.start, word);
+  return resolveUseClassification(doc, tok.span.start, word, declNames);
 }
 
 /**
@@ -7694,6 +7735,45 @@ function classifyQualifiedSegment(
 }
 
 /**
+ * The module's top-level declaration names, in the lookup order the use
+ * classification applies them. Built once per document walk (semantic
+ * tokens) so each identifier answers with a set probe instead of a rescan
+ * of every item.
+ */
+interface TopLevelDeclNames {
+  fns: Set<string>;
+  externs: Set<string>;
+  consts: Set<string>;
+  structs: Set<string>;
+  enums: Set<string>;
+  traits: Set<string>;
+  variants: Set<string>;
+}
+
+function topLevelDeclNames(module: Module): TopLevelDeclNames {
+  const names: TopLevelDeclNames = {
+    fns: new Set(),
+    externs: new Set(),
+    consts: new Set(),
+    structs: new Set(),
+    enums: new Set(),
+    traits: new Set(),
+    variants: new Set(),
+  };
+  for (const item of module.items) {
+    if (item.kind === "FnDecl") names.fns.add(item.name);
+    else if (item.kind === "ExternDecl") names.externs.add(item.name);
+    else if (item.kind === "ConstDecl") names.consts.add(item.name);
+    else if (item.kind === "StructDecl") names.structs.add(item.name);
+    else if (item.kind === "EnumDecl") {
+      names.enums.add(item.name);
+      for (const variant of item.variants) names.variants.add(variant.name);
+    } else if (item.kind === "TraitDecl") names.traits.add(item.name);
+  }
+  return names;
+}
+
+/**
  * The classification of a plain name use: the same resolution go-to-definition
  * runs (AST context, then the lexical scope, then top-level declarations), but
  * a local keeps its binding kind — a parameter is a `parameter`, a mutable
@@ -7703,6 +7783,7 @@ function resolveUseClassification(
   doc: AnalysisDoc,
   offset: number,
   word: string,
+  declNames: TopLevelDeclNames,
 ): SemanticClassification | null {
   const ctx = findAstContext(doc.module, offset);
   if (ctx !== undefined) {
@@ -7740,18 +7821,17 @@ function resolveUseClassification(
     }
   }
 
-  if (findFnDecl(doc.module, word) !== undefined || findExternDecl(doc.module, word) !== undefined) {
+  // The top-level declaration tables, answered from the name sets the caller
+  // built once for the whole token walk (rescanning every item per ident was
+  // a second quadratic term over large documents).
+  if (declNames.fns.has(word) || declNames.externs.has(word)) {
     return { type: "function", mods: new Set<string>() };
   }
-  if (findConstDecl(doc.module, word) !== undefined) return { type: "variable", mods: new Set<string>() };
-  if (findStructDecl(doc.module, word) !== undefined) return { type: "struct", mods: new Set<string>() };
-  if (findEnumDecl(doc.module, word) !== undefined) return { type: "enum", mods: new Set<string>() };
-  for (const item of doc.module.items) {
-    if (item.kind === "EnumDecl" && item.variants.some((v) => v.name === word)) {
-      return { type: "enumMember", mods: new Set<string>() };
-    }
-  }
-  if (findTraitDecl(doc.module, word) !== undefined) {
+  if (declNames.consts.has(word)) return { type: "variable", mods: new Set<string>() };
+  if (declNames.structs.has(word)) return { type: "struct", mods: new Set<string>() };
+  if (declNames.enums.has(word)) return { type: "enum", mods: new Set<string>() };
+  if (declNames.variants.has(word)) return { type: "enumMember", mods: new Set<string>() };
+  if (declNames.traits.has(word)) {
     return { type: "interface", mods: new Set<string>() };
   }
   return null;
@@ -7778,6 +7858,13 @@ export interface SemanticTokenSpan {
 
 export function semanticTokensOf(doc: AnalysisDoc): SemanticTokenSpan[] {
   const raw: RawSemanticToken[] = [];
+  // The bracket state over the tokens seen so far, updated in step with the
+  // walk (the same rule openBrackets applies) and handed to each
+  // identifier's classification — the per-ident prefix rescan was the
+  // quadratic term that made a big document's token walk crawl.
+  const open: number[] = [];
+  // The top-level declaration names, probed per identifier below.
+  const declNames = topLevelDeclNames(doc.module);
   for (let i = 0; i < doc.tokens.length; i++) {
     const tok = doc.tokens[i]!;
     if (tok.kind === "Eof") continue;
@@ -7788,11 +7875,19 @@ export function semanticTokensOf(doc: AnalysisDoc): SemanticTokenSpan[] {
     else if (tok.kind === "StringLit" || tok.kind === "CharLit") type = "string";
     else if (OPERATOR_TOKEN_KINDS.has(tok.kind)) type = "operator";
     else if (tok.kind === "Ident") {
-      const classified = classifyIdentToken(doc, i);
+      const classified = classifyIdentToken(doc, i, open, declNames);
       if (classified !== null) {
         type = classified.type;
         mods = classified.mods;
       }
+    }
+    // The state moves with every token, classified or not: identifiers and
+    // keywords open and close nothing, so the update is a no-op for them.
+    const opener = OPENER_OF[tok.kind];
+    if (opener !== undefined) {
+      if (open.length > 0 && doc.tokens[open[open.length - 1]!]!.kind === opener) open.pop();
+    } else if (CLOSER_OF[tok.kind] !== undefined) {
+      open.push(i);
     }
     if (type === null) continue;
     raw.push({ start: tok.span.start, end: tok.span.end, typeIndex: typeIndex(type), modifierBits: modifierBits(mods) });
