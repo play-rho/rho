@@ -8,6 +8,26 @@
 
 ### 新增
 
+- **std 的有状态包装器长出 mut-self 方法，自由函数拼法退役** ——
+  ergosurvey 第 8 项（W-9，连同第 18/23 行的就地操作愿望）：`mut self`
+  于 2026-12-17 落地而 std 里无人使用，`h = pqueue::push(h, j)` 的重赋值
+  舞步因此仍是唯一拼法。`impl Heap[T]` 与 `impl Deque[T]` 现在承载全部
+  有状态表面——`h.push(j)`、`h.pop() -> Option[T]`、
+  `d.pushFront/pushBack/popFront/popBack`——走在 mut 位点法则之下（根上
+  `let mut`）；读者（`peek`、`len`、`isEmpty`、`front`、`back`、
+  `capacity`、`toFrontArray`）取普通 `self`；pop 直接回答元素，排空写成
+  `while let Option::Some(v) = h.pop()`（survey 的 tryPop 形状批注——随
+  自由函数一起死去的还有打包两个结果的 `Popped`/`Pop` 载体）。一操作一
+  个家，stdalias 法则延伸到方法：自由拼法删除而非转交——174 个调用点
+  迁移（两个 api 驱动、demo/deque、示例 35、文档示例、种子网格、DCE
+  行）。别名法则统一为 mut 方法法则：改动经每一个别名可见——复制出的
+  包装器值是同一对象的另一视图，不是快照；旧值版本制下"经一个绑定的
+  pop 会静默清掉另一绑定的槽位"的皱褶不复存在，deque 驱动的钉子如实
+  改写（popBackSingle 为 true；别名钉子持有新法则）。`Vec`/`Array` 内建
+  方法保持自有 push/pop。omap 经勘察后有意不动：其 insert/remove 返回
+  新映射值（快照语义）——正是本 lane 跳过的全不可变情形。版本按
+  break-rides-minor 法则：pqueue 1.1.0、deque 1.1.0；claimcheck 探针
+  `mutself/std-wrapper-push-pop` 以纯方法管线对真实单元证零泄漏。
 - **网站的文档搬进同一个屋檐** —— 重写规划的第二波落地：/docs/ 成为
   guide、spec、style、interop、examples 的枢纽（每个都带侧边栏目录、
   上一页/下一页、面包屑），旧路由以静态 meta-refresh 重定向页应答并带

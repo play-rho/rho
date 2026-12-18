@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std's stateful wrappers grow mut-self methods; the free spellings
+  retire** — the ergosurvey's item 8 (W-9, with rows 18/23's in-place
+  wishes): `mut self` landed 2026-12-17 and nothing in std used it, so the
+  reassignment dance (`h = pqueue::push(h, j)`) stayed the only spelling.
+  `impl Heap[T]` and `impl Deque[T]` now carry the stateful surface —
+  `h.push(j)`, `h.pop() -> Option[T]`,
+  `d.pushFront/pushBack/popFront/popBack` — under the mut-place law
+  (`let mut` at the root), with the readers (`peek`, `len`, `isEmpty`,
+  `front`, `back`, `capacity`, `toFrontArray`) taking the plain `self`;
+  pops answer the element directly, so a drain spells
+  `while let Option::Some(v) = h.pop()` (the survey's tryPop-shaped note —
+  the `Popped`/`Pop` carriers die with the free fns they packed). One home
+  per operation, the stdalias law carried to methods: the free spellings
+  are deleted, not delegated — 174 call sites migrate (both api drivers,
+  demo/deque, example 35, the doc examples, the seeded grids, the DCE
+  rows). The aliasing law is now the mut-method law stated once:
+  mutations are visible through every alias — a copied wrapper value is
+  another view of the same object, not a snapshot; the old value-versioned
+  wrinkle where a pop through one binding silently cleared another
+  binding's slot is gone, and the deque driver's pins say so honestly
+  (popBackSingle true; the alias pin holds the new law). `Vec`/`Array`
+  builtins keep their own push/pop. omap is surveyed and deliberately
+  untouched: its insert/remove return new map values (snapshot
+  semantics) — the all-immutable case this lane skips. Version bumps per
+  the break-rides-minor law: pqueue 1.1.0, deque 1.1.0; the claimcheck
+  probe `mutself/std-wrapper-push-pop` runs the method-only pipeline
+  against the real units leak-free.
 - **the site's documentation moves under one roof** — the rewrite plan's
   second wave lands: /docs/ is the hub for guide, spec, style, interop and
   examples (each with a sidebar TOC, prev/next pager and breadcrumbs), the

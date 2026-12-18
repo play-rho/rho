@@ -7756,6 +7756,113 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// MUTSELF x STD: the stateful std wrappers run their whole push/pop pipeline
+// through the mut-self methods — the survey W-9 shape (`h.push(v)`, the
+// while-let drain over `h.pop()`) against the REAL std/pqueue.rho and
+// std/deque.rho units via a multi-file project compile, mirrored on the JS
+// side (pqueue pops ascending under `less`; the deque drain pairs shift/pop
+// exactly as rho's popFront/popBack do). The claim is the borrowed-receiver
+// pipeline at scale: growth, wraparound and 400 method calls end leak-free
+// with the mirror's exact sums — no compat free fn is involved anywhere.
+{
+  const name = "mutself/std-wrapper-push-pop";
+  const src = [
+    'import "../std/pqueue.rho";',
+    'import "../std/deque.rho";',
+    "",
+    "fn lessInt(a: i32, b: i32) -> bool {",
+    "  a < b",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut h = pqueue::new(lessInt);",
+    "  let mut i = 0;",
+    "  while i < 200 {",
+    "    h.push(i % 17);",
+    "    i += 1;",
+    "  }",
+    "  let mut sum = 0;",
+    "  let mut pops = 0;",
+    "  while let Option::Some(v) = h.pop() {",
+    "    sum += v;",
+    "    pops += 1;",
+    "  }",
+    "  if !h.isEmpty() || pops != 200 {",
+    "    return -1;",
+    "  }",
+    "  let mut d = deque::new(0);",
+    "  let mut j = 0;",
+    "  while j < 100 {",
+    "    d.pushBack(j);",
+    "    d.pushFront(j);",
+    "    j += 1;",
+    "  }",
+    "  while let Option::Some(v) = d.popFront() {",
+    "    match d.popBack() {",
+    "      Option::Some(w) => {",
+    "        sum += v - w;",
+    "      },",
+    "      Option::None => {",
+    "        return -2;",
+    "      },",
+    "    }",
+    "  }",
+    "  if !d.isEmpty() {",
+    "    return -3;",
+    "  }",
+    "  return sum + pops;",
+    "}",
+  ];
+  const pc = compileProject(src.join("\n"), {
+    path: join(claimDir, "stdmut-probe.rho"),
+    resolve: (p, importingFile) => {
+      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
+      try {
+        return readFileSync(target, "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  const why = [];
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else if (!pc.result.rcVerify?.ok) {
+    why.push("rc verify failed");
+  } else {
+    // The JS twin: pqueue's multiset pops ascending; the deque drain pops
+    // front/back pairs in the same interleaving rho spells.
+    let want = 0;
+    const heapMirror = [];
+    for (let i = 0; i < 200; i++) heapMirror.push(i % 17);
+    heapMirror.sort((a, b) => a - b);
+    for (const v of heapMirror) want += v;
+    const dequeMirror = [];
+    for (let j = 0; j < 100; j++) {
+      dequeMirror.push(j);
+      dequeMirror.unshift(j);
+    }
+    while (dequeMirror.length > 0) {
+      want += dequeMirror.shift() - dequeMirror.pop();
+    }
+    want += 200; // pops
+    const instance = await instantiateRho(pc.result.wasm.slice());
+    const got = instance.exports.main();
+    if (got !== want) {
+      why.push("main()=" + got + ", want " + want);
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the std wrappers' push/pop run through the mut-self methods against the real units: mirror-exact sums (pqueue drain + deque both-ends), growth and wraparound included, leak-free");
+  }
+}
+
 // ERRGO: the From-conversion path through the real pipeline. A `?` whose
 // operand's error type differs from the function's consults the project's
 // `impl From[E] for F` header (one `fn from(e: E) -> F`, no self) and the

@@ -1,0 +1,25 @@
+{
+  "name": "rho-demo-b32",
+  "version": "1.0.0",
+  "description": "base32 (RFC 4648 and Crockford) encoding and decoding, compiled from rho to WebAssembly",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./b32.d.ts",
+      "default": "./b32.js"
+    }
+  },
+  "types": "./b32.d.ts",
+  "files": [
+    "b32.wasm",
+    "b32.js",
+    "b32.d.ts"
+  ],
+  "sideEffects": false,
+  "license": "MIT",
+  "rho": {
+    "abi": 2,
+    "module": "./b32.wasm"
+  },
+  "private": true
+}

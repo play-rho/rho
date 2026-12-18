@@ -22,17 +22,15 @@ fn main() -> i32 {
   let mut d = deque::new(0);
   let mut i = 1;
   while i <= 5 {
-    d = deque::pushBack(d, i);
+    d.pushBack(i);
     i += 1;
   }
   let mut fifo = "fifo 1..5 =";
   let mut more = true;
   while more {
-    let p = deque::popFront(d);
-    match p.v {
+    match d.popFront() {
       Option::Some(v) => {
         fifo = "${fifo} ${v}";
-        d = p.d;
       },
       Option::None => {
         more = false;
@@ -43,17 +41,15 @@ fn main() -> i32 {
 
   let items: Array[i32] = [1, 2, 3, 4, 5];
   let e = deque::from(items);
-  println("peek front=${show(deque::front(e))} back=${show(deque::back(e))}, len=${deque::len(e)}");
+  println("peek front=${show(e.front())} back=${show(e.back())}, len=${e.len()}");
 
   let mut b = deque::from(items);
   let mut lifo = "lifo 1..5 =";
   more = true;
   while more {
-    let p = deque::popBack(b);
-    match p.v {
+    match b.popBack() {
       Option::Some(v) => {
         lifo = "${lifo} ${v}";
-        b = p.d;
       },
       Option::None => {
         more = false;
@@ -62,8 +58,8 @@ fn main() -> i32 {
   }
   println(lifo);
 
-  let empty = deque::new(0);
-  let p = deque::popFront(empty);
-  println("pop empty = ${show(p.v)}, front empty = ${show(deque::front(empty))}");
+  let mut empty = deque::new(0);
+  let popped = empty.popFront();
+  println("pop empty = ${show(popped)}, front empty = ${show(empty.front())}");
   0
 }

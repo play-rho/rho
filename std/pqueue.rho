@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 /// pqueue — a binary min-heap priority queue over an Array, written in rho.
 ///
 /// ORDER. The comparison is the caller's predicate closure `less(a, b)`
@@ -11,7 +11,7 @@
 /// is element 0; the children of slot i are 2i+1 and 2i+2; every child is
 /// NOT-less-than its parent. push appends and sifts up; pop removes the
 /// root, moves the last element there and sifts down. Both are O(log n);
-/// peek/len/isEmpty are O(1). There is no decrease-key and no arbitrary
+/// len/isEmpty/peek are O(1). There is no decrease-key and no arbitrary
 /// remove — pop and push are the whole story, as in the classic heap.
 ///
 /// STABILITY IS NOT GUARANTEED, and this is the documented determinism rule
@@ -22,75 +22,55 @@
 /// Callers who need ties broken must encode the tie-breaker into `less` (and
 /// into the element, as sort does).
 ///
-/// VALUE LAWS. rho struct fields are immutable, so a state-changing
-/// operation returns the updated heap value alongside any result:
-/// `push` returns the new Heap[T]; `pop` returns a `Popped[T]` holding the
-/// smaller heap and the popped element (`Option::None` when empty). The
-/// backing array is shared between the old and new values — one storage,
-/// two views — exactly like rho's collections. pop on an empty heap returns
-/// the heap unchanged with `v = None`; no function ever traps.
+/// STATE. A heap is a stateful object and the `impl Heap` methods are its
+/// surface: `push` and `pop` take `mut self` and advance the heap in place
+/// (the receiver must root in a `let mut` binding), `peek`/`len`/`isEmpty`
+/// take the plain `self` and only read. `pop` answers the element as
+/// `Option[T]` — `None` when the heap was empty, the heap left unchanged —
+/// so a drain spells `while let Option::Some(v) = h.pop()`. A mutation
+/// lands in the one object every alias already sees: a value copied before
+/// a push (`let e = h;`) is another view of the SAME heap, not a snapshot.
+///
+/// HOME. One home per operation (the stdalias law): the stateful surface
+/// lives on the struct. The former free spellings (`pqueue::push(h, v)`,
+/// `pqueue::pop(h)` and the `Popped` carrier that packed the two results)
+/// retired in the same minor that added the methods — break rides the
+/// minor pre-publication. `new` stays a free function: a constructor has
+/// no receiver to take.
 ///
 /// STYLE NOTE (as in std/bytesio and std/deque): bare `Option::None` in a
 /// target-typed position defaults its parameter to i32, and tuple types are
 /// not rewritten through imports, so every None is bound through an
-/// annotated local and results travel in named structs.
+/// annotated local; results travel in `Option[T]` return types.
 
-/// The heap value: dense array plus the caller's ordering predicate.
+/// The heap value: dense array plus the caller's ordering predicate. Build
+/// one with `new`; the `impl Heap` methods are the whole stateful surface —
+/// treat the fields as private otherwise.
 pub struct Heap[T] {
   a: Array[T],
   less: (T, T) -> bool,
 }
 
-/// The result of pop: the heap without the minimum, plus that minimum
-/// (`v` is None exactly when the heap was empty).
-pub struct Popped[T] {
-  h: Heap[T],
-  v: Option[T],
-}
-
 /// An empty heap ordered by `less`.
-pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
-  let a: Array[T] = Array.new();
-  Heap { a: a, less: less }
-}
-
-/// Number of elements.
-pub fn len[T](h: Heap[T]) -> i32 {
-  h.a.len()
-}
-
-/// True when there are no elements (pop would yield None).
-pub fn isEmpty[T](h: Heap[T]) -> bool {
-  h.a.len() == 0
-}
-
-/// The minimum element without removing it; None when empty.
-pub fn peek[T](h: Heap[T]) -> Option[T] {
-  if h.a.len() == 0 {
-    return Option::None;
-  }
-  Option::Some(h.a[0])
-}
-
-/// Add `v`, restoring the heap property by sifting it up. O(log n).
-pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
-  h.a.push(v);
-  let i = h.a.len() - 1;
-  siftUp(h, i);
-  Heap { a: h.a, less: h.less }
-}
-
-/// Remove and return the minimum: `popped.h` is the heap without it and
-/// `popped.v` is the element. O(log n). Equal keys pop in an unspecified
-/// order (see the module header).
+///
+/// # Params
+///
+/// - less: the strict weak ordering the heap stores and every later
+///   push/pop reuses (true exactly when `a` orders strictly before `b`)
+///
+/// # Returns
+///
+/// - an empty `Heap[T]` with no elements and the ordering `less`
+///
+/// # Panics
+///
+/// - never
 ///
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: 5
-/// // expect-print: 9
 /// // expect-print: 0
+/// // expect-print: true
 /// import "std/pqueue";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -98,88 +78,234 @@ pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
 /// }
 ///
 /// fn main() -> i32 {
-///   // The min-heap pops in ascending order under the caller's `less`,
-///   // and popping an empty heap answers the heap unchanged with None.
-///   let h = pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessInt), 5), 9), 2);
-///   let p1 = pqueue::pop(h);
-///   if let Option::Some(v) = p1.v {
-///     println(v);
-///   }
-///   let p2 = pqueue::pop(p1.h);
-///   if let Option::Some(v) = p2.v {
-///     println(v);
-///   }
-///   let p3 = pqueue::pop(p2.h);
-///   if let Option::Some(v) = p3.v {
-///     println(v);
-///   }
-///   let p4 = pqueue::pop(p3.h);
-///   if let Option::None = p4.v {
-///     println(0);
-///   }
+///   // The heap starts empty; the ordering rides in on the closure and
+///   // every later push/pop keeps it.
+///   let h = pqueue::new(lessInt);
+///   println(h.len());
+///   println(h.isEmpty());
 ///   0
 /// }
 /// ```
-pub fn pop[T](h: Heap[T]) -> Popped[T] {
-  let n = h.a.len();
-  if n == 0 {
-    return Popped { h: h, v: Option::None };
-  }
-  let top = h.a[0];
-  let last = h.a[n - 1];
-  h.a[0] = last;
-  h.a.pop();
-  siftDown(h, 0);
-  Popped { h: Heap { a: h.a, less: h.less }, v: Option::Some(top) }
+pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
+  let a: Array[T] = Array.new();
+  Heap { a: a, less: less }
 }
 
-// Swap slot i with its parent while it orders strictly before the parent.
-// Parent index (i-1)/2 is >= 0 for every i >= 1, and i starts at the last
-// slot, so every element access here is in range.
-fn siftUp[T](h: Heap[T], i: i32) {
-  let mut cur = i;
-  while cur > 0 {
-    let parent = (cur - 1) / 2;
-    if h.less(h.a[cur], h.a[parent]) {
-      let a = h.a[cur];
-      let b = h.a[parent];
-      h.a[cur] = b;
-      h.a[parent] = a;
-      cur = parent;
-    } else {
-      return;
-    }
+/// The heap's stateful surface, one home per operation: `push`/`pop` take
+/// `mut self` and advance the heap in place (a `let mut` root required),
+/// `peek`/`len`/`isEmpty` take the plain `self` and only read. See the
+/// module header's STATE section for the aliasing law.
+impl Heap[T] {
+  /// Number of elements.
+  ///
+  /// # Returns
+  ///
+  /// - the element count, 0 for an empty heap
+  pub fn len(self) -> i32 {
+    self.a.len()
   }
-}
 
-// Move the (possibly too large) element at slot i down into place: swap
-// with the smaller child while that child orders strictly before it.
-// Children 2i+1 and 2i+2 are tested against n before every access.
-fn siftDown[T](h: Heap[T], i: i32) {
-  let n = h.a.len();
-  let mut cur = i;
-  while true {
-    let left = 2 * cur + 1;
-    if left >= n {
-      return;
+  /// True when there are no elements (pop would yield None).
+  ///
+  /// # Returns
+  ///
+  /// - `true` exactly when the heap holds no elements
+  pub fn isEmpty(self) -> bool {
+    self.a.len() == 0
+  }
+
+  /// The minimum element without removing it; None when empty.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(minimum)` when the heap holds elements, `None` when empty —
+  ///   O(1) either way
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// // expect-print: 2
+  /// // expect-print: empty
+  /// import "std/pqueue";
+  ///
+  /// fn lessInt(a: i32, b: i32) -> bool {
+  ///   a < b
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // The peek answers the minimum and leaves the heap alone; the
+  ///   // empty heap peeks as None — absence is a value, never a trap.
+  ///   let mut h = pqueue::new(lessInt);
+  ///   h.push(5);
+  ///   h.push(2);
+  ///   if let Option::Some(top) = h.peek() {
+  ///     println(top);
+  ///   }
+  ///   let e = pqueue::new(lessInt);
+  ///   if let Option::None = e.peek() {
+  ///     println("empty");
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  pub fn peek(self) -> Option[T] {
+    if self.a.len() == 0 {
+      return Option::None;
     }
-    // Pick the smaller child (the right child only when it exists and
-    // strictly orders before the left one).
-    let mut small = left;
-    let right = left + 1;
-    if right < n {
-      if h.less(h.a[right], h.a[left]) {
-        small = right;
+    Option::Some(self.a[0])
+  }
+
+  /// Add `v` to the heap in place, restoring the heap property by sifting
+  /// it up. O(log n). The receiver must root in a `let mut` binding.
+  ///
+  /// # Params
+  ///
+  /// - v: the element to add
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// // expect-print: 3
+  /// // expect-print: 1
+  /// import "std/pqueue";
+  ///
+  /// fn lessInt(a: i32, b: i32) -> bool {
+  ///   a < b
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // Pushes advance the heap in place — no reassignment, `let mut` at
+  ///   // the root — and the pop drains in ascending order under `less`.
+  ///   let mut h = pqueue::new(lessInt);
+  ///   h.push(5);
+  ///   h.push(1);
+  ///   h.push(9);
+  ///   println(h.len());
+  ///   if let Option::Some(top) = h.pop() {
+  ///     println(top);
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  pub fn push(mut self, v: T) {
+    self.a.push(v);
+    self.siftUp(self.a.len() - 1);
+  }
+
+  /// Remove and return the minimum in place: `Some(minimum)` with the heap
+  /// one element smaller, or `None` when the heap was empty (the documented
+  /// no-op — the heap comes back unchanged). O(log n). Equal keys pop in an
+  /// unspecified order (see the module header). The drain loop spells
+  /// `while let Option::Some(v) = h.pop()`.
+  ///
+  /// # Returns
+  ///
+  /// - `Some(minimum)` — the element and the heap advanced past it — or
+  ///   `None` when empty
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// // expect-print: 2
+  /// // expect-print: 5
+  /// // expect-print: 9
+  /// // expect-print: 0
+  /// import "std/pqueue";
+  ///
+  /// fn lessInt(a: i32, b: i32) -> bool {
+  ///   a < b
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // The min-heap pops in ascending order under the caller's `less`,
+  ///   // and popping an empty heap answers None — the while-let drain
+  ///   // ends by itself.
+  ///   let mut h = pqueue::new(lessInt);
+  ///   h.push(5);
+  ///   h.push(9);
+  ///   h.push(2);
+  ///   while let Option::Some(v) = h.pop() {
+  ///     println(v);
+  ///   }
+  ///   if let Option::None = h.pop() {
+  ///     println(0);
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  pub fn pop(mut self) -> Option[T] {
+    let n = self.a.len();
+    if n == 0 {
+      return Option::None;
+    }
+    let top = self.a[0];
+    let last = self.a[n - 1];
+    self.a[0] = last;
+    self.a.pop();
+    self.siftDown(0);
+    Option::Some(top)
+  }
+
+  // Swap slot i with its parent while it orders strictly before the parent.
+  // Parent index (i-1)/2 is >= 0 for every i >= 1, and i starts at the last
+  // slot, so every element access here is in range.
+  fn siftUp(mut self, i: i32) {
+    let mut cur = i;
+    while cur > 0 {
+      let parent = (cur - 1) / 2;
+      if self.less(self.a[cur], self.a[parent]) {
+        let a = self.a[cur];
+        let b = self.a[parent];
+        self.a[cur] = b;
+        self.a[parent] = a;
+        cur = parent;
+      } else {
+        return;
       }
     }
-    if h.less(h.a[small], h.a[cur]) {
-      let a = h.a[cur];
-      let b = h.a[small];
-      h.a[cur] = b;
-      h.a[small] = a;
-      cur = small;
-    } else {
-      return;
+  }
+
+  // Move the (possibly too large) element at slot i down into place: swap
+  // with the smaller child while that child orders strictly before it.
+  // Children 2i+1 and 2i+2 are tested against n before every access.
+  fn siftDown(mut self, i: i32) {
+    let n = self.a.len();
+    let mut cur = i;
+    while true {
+      let left = 2 * cur + 1;
+      if left >= n {
+        return;
+      }
+      // Pick the smaller child (the right child only when it exists and
+      // strictly orders before the left one).
+      let mut small = left;
+      let right = left + 1;
+      if right < n {
+        if self.less(self.a[right], self.a[left]) {
+          small = right;
+        }
+      }
+      if self.less(self.a[small], self.a[cur]) {
+        let a = self.a[cur];
+        let b = self.a[small];
+        self.a[cur] = b;
+        self.a[small] = a;
+        cur = small;
+      } else {
+        return;
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
-// std/pqueue test driver: every public function, the heap-order law at the
+// std/pqueue test driver: every public method, the heap-order law at the
 // boundaries (empty, single, all-equal), an ascending and a descending
 // comparator, and records with tie-heavy keys. JS asserts the exact lines;
 // the seeded grid in the harness checks the pop multiset.
@@ -37,91 +37,84 @@ fn show(v: Option[i32]) -> string {
 fn main() -> i32 {
   // Empty laws.
   let e = pqueue::new(lessAsc);
-  println(
-    "empty len=${pqueue::len(e)} isEmpty=${pqueue::isEmpty(e)} peek=${show(pqueue::peek(e))}",
-  );
-  let pe = pqueue::pop(e);
-  println("popEmpty v=${show(pe.v)} len=${pqueue::len(pe.h)}");
+  println("empty len=${e.len()} isEmpty=${e.isEmpty()} peek=${show(e.peek())}");
+  let mut pe = pqueue::new(lessAsc);
+  let poppedEmpty = pe.pop();
+  println("popEmpty v=${show(poppedEmpty)} len=${pe.len()}");
 
   // Single element, from either end of the value range.
-  let o = pqueue::push(pqueue::new(lessAsc), 42);
-  println("single len=${pqueue::len(o)} peek=${show(pqueue::peek(o))}");
-  let po = pqueue::pop(o);
-  println("popSingle v=${show(po.v)} isEmpty=${pqueue::isEmpty(po.h)}");
+  let mut o = pqueue::new(lessAsc);
+  o.push(42);
+  println("single len=${o.len()} peek=${show(o.peek())}");
+  let poppedSingle = o.pop();
+  println("popSingle v=${show(poppedSingle)} isEmpty=${o.isEmpty()}");
 
-  // Ascending pops of a fixed multiset with duplicates.
-  let h = pqueue::push(
-    pqueue::push(
-      pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessAsc), 5), 3), 8), 3),
-      1,
-    ),
-    9,
-  );
-  println("filled len=${pqueue::len(h)} peek=${show(pqueue::peek(h))}");
-  let a1 = pqueue::pop(h);
-  let a2 = pqueue::pop(a1.h);
-  let a3 = pqueue::pop(a2.h);
-  let a4 = pqueue::pop(a3.h);
-  let a5 = pqueue::pop(a4.h);
-  let a6 = pqueue::pop(a5.h);
-  println(
-    "asc=${show(a1.v)},${show(a2.v)},${show(a3.v)},${show(a4.v)},${show(a5.v)},${show(a6.v)}",
-  );
-  println("drained isEmpty=${pqueue::isEmpty(a6.h)} len=${pqueue::len(a6.h)} peek=${show(pqueue::peek(a6.h))}");
+  // Ascending pops of a fixed multiset with duplicates: each pop advances
+  // the same heap in place.
+  let mut h = pqueue::new(lessAsc);
+  h.push(5);
+  h.push(3);
+  h.push(8);
+  h.push(3);
+  h.push(1);
+  h.push(9);
+  println("filled len=${h.len()} peek=${show(h.peek())}");
+  let a1 = h.pop();
+  let a2 = h.pop();
+  let a3 = h.pop();
+  let a4 = h.pop();
+  let a5 = h.pop();
+  let a6 = h.pop();
+  println("asc=${show(a1)},${show(a2)},${show(a3)},${show(a4)},${show(a5)},${show(a6)}");
+  println("drained isEmpty=${h.isEmpty()} len=${h.len()} peek=${show(h.peek())}");
 
   // Descending comparator: the same multiset pops largest first.
-  let hd = pqueue::push(
-    pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessDesc), 5), 3), 8),
-    1,
-  );
-  let d1 = pqueue::pop(hd);
-  let d2 = pqueue::pop(d1.h);
-  let d3 = pqueue::pop(d2.h);
-  let d4 = pqueue::pop(d3.h);
-  println("desc=${show(d1.v)},${show(d2.v)},${show(d3.v)},${show(d4.v)}");
+  let mut hd = pqueue::new(lessDesc);
+  hd.push(5);
+  hd.push(3);
+  hd.push(8);
+  hd.push(1);
+  let d1 = hd.pop();
+  let d2 = hd.pop();
+  let d3 = hd.pop();
+  let d4 = hd.pop();
+  println("desc=${show(d1)},${show(d2)},${show(d3)},${show(d4)}");
 
-  // Interleaved push/pop: push 4, pop two, push 3 more, drain.
+  // Interleaved push/pop: push 4, pop it, push 4 more, drain.
   let mut cur = pqueue::new(lessAsc);
-  cur = pqueue::push(cur, 4);
-  let i1 = pqueue::pop(cur);
-  cur = pqueue::push(i1.h, 0);
-  cur = pqueue::push(cur, 7);
-  cur = pqueue::push(cur, 2);
-  cur = pqueue::push(cur, 6);
-  println("inter len=${pqueue::len(cur)} peek=${show(pqueue::peek(cur))}");
+  cur.push(4);
+  let _ = cur.pop();
+  cur.push(0);
+  cur.push(7);
+  cur.push(2);
+  cur.push(6);
+  println("inter len=${cur.len()} peek=${show(cur.peek())}");
   let mut acc = "";
   let mut guard = 0;
-  while !pqueue::isEmpty(cur) && guard < 100 {
+  while !cur.isEmpty() && guard < 100 {
     guard += 1;
-    let r = pqueue::pop(cur);
-    let v = match r.v {
+    let v = match cur.pop() {
       Option::Some(x) => x,
       Option::None => 0 - 1,
     };
     acc += "${v}";
-    cur = r.h;
   }
   println("inter pops=${acc} guard=${guard}");
 
   // Records with duplicate keys: the pop KEYS must be multiset-correct;
   // the tag order among equal keys is deliberately not asserted (the
   // stability law of the module: unspecified).
-  let hr = pqueue::push(
-    pqueue::push(
-      pqueue::push(
-        pqueue::push(pqueue::new(lessRec), Rec { key: 2, tag: 0 }),
-        Rec { key: 1, tag: 1 },
-      ),
-      Rec { key: 2, tag: 2 },
-    ),
-    Rec { key: 1, tag: 3 },
-  );
-  let r1 = pqueue::pop(hr);
-  let r2 = pqueue::pop(r1.h);
-  let r3 = pqueue::pop(r2.h);
-  let r4 = pqueue::pop(r3.h);
-  let keyOf = fn(p: pqueue::Popped[Rec]) -> string {
-    match p.v {
+  let mut hr = pqueue::new(lessRec);
+  hr.push(Rec { key: 2, tag: 0 });
+  hr.push(Rec { key: 1, tag: 1 });
+  hr.push(Rec { key: 2, tag: 2 });
+  hr.push(Rec { key: 1, tag: 3 });
+  let r1 = hr.pop();
+  let r2 = hr.pop();
+  let r3 = hr.pop();
+  let r4 = hr.pop();
+  let keyOf = fn(p: Option[Rec]) -> string {
+    match p {
       Option::Some(rec) => {
         let out = "${rec.key}";
         out
@@ -130,7 +123,7 @@ fn main() -> i32 {
     }
   };
   println("recKeys=${keyOf(r1)}${keyOf(r2)}${keyOf(r3)}${keyOf(r4)}");
-  let lastTag = match r4.v {
+  let lastTag = match r4 {
     Option::Some(rec) => rec.tag,
     Option::None => 0 - 1,
   };
