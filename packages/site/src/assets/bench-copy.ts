@@ -48,6 +48,9 @@ export const BENCH_COPY: Copy = {
     "lab.th.instantiate": "Instantiate (ms)",
     "lab.th.firstCall": "First call (ms)",
     "lab.th.growth": "Memory growth (64 KiB pages)",
+    "lab.sources.title": "The kernels' rho sources",
+    "lab.sources.lede":
+      "The rho programs the tables above time, verbatim from the repository's <code>lab/kernels/</code> — the same sources the live section compiles in your browser, byte for byte. Every card opens the kernel in the playground, where it compiles and runs against the same checksum.",
     "lab.source.body":
       "The full lab — the kernels in all three languages, the lane results, the measurement notes and the wall-measurement recipe — lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>. The landing page carries the same kernel table in short form.",
     "lab.engines.title": "Engines and the wasm feature surface",
@@ -168,6 +171,9 @@ export const BENCH_COPY: Copy = {
     "lab.th.instantiate": "实例化 (ms)",
     "lab.th.firstCall": "首次调用 (ms)",
     "lab.th.growth": "内存增长（64 KiB 页）",
+    "lab.sources.title": "内核的 rho 源码",
+    "lab.sources.lede":
+      "以上各表计时的 rho 程序，逐字取自仓库的 <code>lab/kernels/</code>——与实时环节在你的浏览器里编译的源码字节相同。每张卡片都会在演练场中打开该内核：同样的编译、同样的运行、同样的校验和。",
     "lab.source.body":
       "完整的实验室——三种语言的内核、各优化线的结果、测量笔记与挂钟测量守则——都在仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。首页以简短形式载有同一张内核表。",
     "lab.engines.title": "引擎与 wasm 特性面",

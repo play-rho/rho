@@ -1385,6 +1385,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   const shared = programFromUrl(window.location.href);
+  const stdOpen = codeQuery.get("std") ?? "";
   if (shared !== undefined) {
     const option = el("option", "", t("pg.file.shared"));
     option.value = "shared";
@@ -1403,8 +1404,9 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     // decodes it). The root file rides `code`; a multi-file card's other
     // panes ride repeated `file` params, so the card opens as the same
     // project it shows on the docs page. The adoption is the shared
-    // program's flow with the extra tabs added; a link carries `?code=` or
-    // the `#c=` fragment, never both (the fragment branch above ran first).
+    // program's flow with the extra tabs added; a link carries `?code=`,
+    // `?std=`, or the `#c=` fragment, never more than one (the fragment
+    // branch above ran first).
     const option = el("option", "", t("pg.file.shared"));
     option.value = "shared";
     select.append(option);
@@ -1417,6 +1419,46 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     renderFileName();
     setShare(codeMain);
     void run();
+  } else if (stdOpen !== "") {
+    // ---- The std units' door: `?std=<unit>` ----
+    // The std unit pages' source panels link here instead of carrying a
+    // percent-encoded copy of the whole unit in every unit page's chunk:
+    // the playground already embeds every unit's source (std-embed.ts), so
+    // a ~20-byte param opens the same bytes the page shows. The unit joins
+    // as a tab under its real path and the root is the toolchain's own
+    // reading shape — a `main.rho` that imports the unit (a bare unit as
+    // the root would compile its `pub fn`s as exports, and a generic export
+    // is refused, E0201); the visitor calls the unit's functions from main.
+    // The unit's own imports — std-spelled or the bare sibling spelling a
+    // unit's source uses — resolve against the embedded layer, which the
+    // branch loads eagerly (ensureProjectStd only loads it once a
+    // std-spelled import exists, and a unit's siblings are bare). The unit's
+    // tab is the one showing (that is what the visitor clicked to read);
+    // Run compiles the project from main. A stem the sources do not carry
+    // leaves the default example standing.
+    void loadStdSources()
+      .then((sources) => {
+        const source = sources[stdOpen];
+        if (source === undefined) return;
+        stdSources = sources;
+        stdLayer = stdLayerOf(sources);
+        // The example select names what the project carries, the way the
+        // shared-program branches' option does.
+        const option = el("option", "", `std/${stdOpen}`);
+        option.value = "std";
+        select.append(option);
+        select.value = "std";
+        const unitPath = `std/${stdOpen}.rho`;
+        resetProject(`import "${unitPath}";\n\nfn main() -> i32 {\n  0\n}\n`);
+        files.set(unitPath, source);
+        renderTabs();
+        switchToFile(unitPath);
+        currentFile = undefined;
+        shown = true;
+        renderFileName();
+        void run();
+      })
+      .catch(() => undefined);
   } else if (examples[0] !== undefined) {
     void showExample(examples[0].file);
   }

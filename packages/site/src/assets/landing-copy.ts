@@ -89,7 +89,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "Real kernels, measured",
     "bench.lab.lede":
-      "The live benchmark above runs toy programs in this browser; this table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, inputs and checksum, on one quiet machine. Per-kernel ratios, the machine record and the full method: the <a href=\"./bench/\">benchmarks page</a>.",
+      "The benchmarks above run three showcase programs right here; this table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, inputs and checksum, on one quiet machine. Per-kernel ratios, the machine record and the full method: the <a href=\"./bench/\">benchmarks page</a>.",
     "bench.lab.th.kernel": "Kernel",
     "bench.lab.th.rho": "rho ms",
     "bench.lab.th.rust": "Rust→wasm ms",
@@ -181,7 +181,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "真实内核，实测数据",
     "bench.lab.lede":
-      "上面的实时基准在这个浏览器里跑的是玩具程序；这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
+      "上方的基准在这个浏览器里编译运行三个展示程序；这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
     "bench.lab.th.kernel": "内核",
     "bench.lab.th.rho": "rho (ms)",
     "bench.lab.th.rust": "Rust→wasm (ms)",

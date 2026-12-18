@@ -293,21 +293,59 @@ function playgroundHref(base, panes) {
 }
 
 /**
+ * The playground affordance's anchor, shared by every surface the build
+ * links: the runnable code cards (addPlaygroundLinks), the doc-comment
+ * fences (apiCodeBlockHtml), the vite-project trio, the bench kernels'
+ * source cards — one shape, one label (the shared copy's card.playground
+ * key, so the language switch rewrites it like every other string). The
+ * anchor ships in the prerendered HTML, so the affordance works without
+ * JavaScript; the copy button beside it is the one part that needs the
+ * page's engine (card-tools.ts). `zh` ships the label the way the parallel
+ * zh fragments do — Chinese text under the same data-i18n key — so a swap
+ * into the language region shows the right words immediately.
+ */
+function playgroundAnchorHtml(base, panes, zh = false) {
+  const label = zh ? "在演练场运行" : "Run in playground";
+  const title = zh ? "在演练场中打开这个程序" : "Open this program in the playground";
+  return (
+    `<a class="btn btn-small btn-card-pg" href="${playgroundHref(base, panes)}"` +
+    ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
+    ` title="${title}">${label}</a>`
+  );
+}
+
+/**
+ * The std source panel's affordance: a tiny `?std=<unit>` link — the
+ * playground's own door for opening a unit's embedded source — instead of
+ * a percent-encoded copy of the whole unit riding every unit page's chunk.
+ * The anchor's shape and label follow playgroundAnchorHtml; the label is
+ * the "open" wording (a unit is a library, not a runnable program).
+ */
+function playgroundStdAnchorHtml(base, unit, zh = false) {
+  const label = zh ? "在演练场打开" : "Open in playground";
+  const title = zh ? "在演练场中打开这个单元的源码" : "Open this unit's source in the playground";
+  return (
+    `<a class="btn btn-small btn-card-pg" href="${base}?std=${encodeURIComponent(unit)}"` +
+    ` data-i18n="card.playground.open" data-i18n-attr="title:card.playground.open.title"` +
+    ` title="${title}">${label}</a>`
+  );
+}
+
+/**
  * The playground affordance on a filled card: a build-time link into the
  * playground carrying the card's own program — exactly the source its code
  * element shows, read back from the filled markup (spans stripped, the
- * decoration's entities decoded). The anchor ships in the prerendered HTML,
- * so the affordance works without JavaScript; the copy button beside it is
- * the one part that needs the page's engine (card-tools.ts). `zh` ships the
- * label the way the parallel zh fragments do — Chinese text under the same
- * data-i18n key — so a swap into the language region shows the right words
- * immediately.
+ * decoration's entities decoded). Cards whose figure carries
+ * `data-open-after="<marker>"` open the program that FOLLOWS the first
+ * line starting with that marker (the marker line itself dropped): the
+ * spec page's formatter card shows a tool's before and after in one block,
+ * and only the after half is a program. A marker no line matches fails the
+ * build — a link that opens something the card does not show is a lie.
  */
 function addPlaygroundLinks(html, base, zh = false) {
-  const label = zh ? "在演练场运行" : "Run in playground";
-  const title = zh ? "在演练场中打开这个程序" : "Open this program in the playground";
   return html.replace(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g, (figure) => {
-    if (!figure.includes("btn-run")) return figure;
+    if (!figure.includes("btn-run") && !figure.includes("data-open-after")) return figure;
+    if (figure.includes("btn-card-pg")) return figure;
     const panes = [...figure.matchAll(
       /<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g,
     )].map((match) => ({
@@ -315,14 +353,26 @@ function addPlaygroundLinks(html, base, zh = false) {
       code: decodeEntities(match[2].replace(/<\/?span[^>]*>/g, "")),
     }));
     if (panes.length === 0) return figure;
-    const anchor =
-      `<a class="btn btn-small btn-card-pg" href="${playgroundHref(base, panes)}"` +
-      ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
-      ` title="${title}">${label}</a>`;
-    return figure.replace(
-      '<button class="btn btn-small btn-run"',
-      `${anchor}\n              <button class="btn btn-small btn-run"`,
-    );
+    const after = /data-open-after="([^"]*)"/.exec(figure);
+    if (after !== null) {
+      if (panes.length !== 1) {
+        throw new Error("a data-open-after card must be a single-pane figure");
+      }
+      const marker = decodeEntities(after[1]);
+      const lines = panes[0].code.split("\n");
+      const at = lines.findIndex((line) => line.startsWith(marker));
+      if (at === -1) {
+        throw new Error(`a data-open-after card's marker '${marker}' matches no line`);
+      }
+      panes[0].code = lines.slice(at + 1).join("\n").replace(/^\n+/, "");
+    }
+    const anchor = playgroundAnchorHtml(base, panes, zh);
+    // A runnable card's anchor sits beside its Run button; a static-but-rho
+    // card (no Run button) gets it at the end of the bar.
+    const [needle, placement] = figure.includes("btn-run")
+      ? ['<button class="btn btn-small btn-run"', `${anchor}\n              <button class="btn btn-small btn-run"`]
+      : ["</figcaption>", `${anchor}\n            </figcaption>`];
+    return figure.replace(needle, placement);
   });
 }
 
@@ -515,18 +565,38 @@ function renderReleases(releases) {
   return { body, toc };
 }
 
+/**
+ * Inline code spans for the changelog's prose, backtick runs handled in one
+ * pass so prose that NAMES a fence — "(```rho or bare ```)" — renders as
+ * whole code spans instead of pairing the triple's backticks into broken
+ * nested markup. Triple runs are stashed first, then single-backtick spans;
+ * placeholders (NUL never appears in esc() output) survive both passes, and
+ * the stashes land in <code> elements at the end.
+ */
+function mdInlineCodeHtml(text) {
+  const spans = [];
+  const stashed = text
+    .replace(/```(\w*)/g, (_match, tag) => {
+      spans.push(`\`\`\`${tag}`);
+      return `\u0000${spans.length - 1}\u0000`;
+    })
+    .replace(/`([^`]+)`/g, (_match, body) => {
+      spans.push(body);
+      return `\u0000${spans.length - 1}\u0000`;
+    });
+  return stashed.replace(/\u0000(\d+)\u0000/g, (_match, at) => `<code>${spans[Number(at)]}</code>`);
+}
+
 /** The one-line markdown subset the changelog's prose uses. */
 function inlineMdLine(text) {
-  return esc(text)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
+  return mdInlineCodeHtml(esc(text))
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
 }
 
 function parseChangelog(markdown) {
   const inline = (text) =>
-    esc(text)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
+    mdInlineCodeHtml(esc(text))
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
 
@@ -922,14 +992,19 @@ function apiInlineHtml(text) {
 /**
  * One fenced code block of a doc run: the site's highlighted code block
  * (the same lexer-driven highlighter every code card uses) with the cards'
- * copy affordance — the `card.copy`/`card.copied` keys are shared-copy, so
- * the button translates with the page. The button is wired at mount time
- * (src/assets/api-doc-code.ts), like every other copy control.
+ * copy affordance and the shared playground anchor — a doc fence is a full
+ * program (every doc example compiles and runs through tools/doc-examples),
+ * so its `?code=` link opens exactly the source shown. The
+ * `card.copy`/`card.copied` keys are shared-copy, so the button translates
+ * with the page; the button is wired at mount time (src/assets/api-doc-code.ts),
+ * like every other copy control. `pgBase` is the page's relative depth to
+ * /playground/ (the api page and the unit pages live at different depths).
  */
-function apiCodeBlockHtml(code) {
+function apiCodeBlockHtml(code, pgBase) {
   return (
     `<figure class="api-doc-code">\n` +
     `      <pre class="code"><code>${highlightToHtml(compiler, code)}</code></pre>\n` +
+    `      ${playgroundAnchorHtml(pgBase, [{ code }])}\n` +
     `      <button type="button" class="btn btn-small api-doc-copy" data-i18n="card.copy">${esc(SHARED_COPY.en["card.copy"])}</button>\n` +
     `    </figure>`
   );
@@ -943,7 +1018,7 @@ function apiCodeBlockHtml(code) {
  * heading outline the reference tables must not pollute), and a fenced rho
  * block as highlighted code. Prose keeps its backtick code spans.
  */
-function apiDocHtml(docText, headingTag) {
+function apiDocHtml(docText, headingTag, pgBase) {
   if (docText === undefined || docText === "") return "";
   const parsed = parseDocSections(docText);
   const parts = [];
@@ -952,7 +1027,7 @@ function apiDocHtml(docText, headingTag) {
       if (part.kind === "text") {
         parts.push(`<p class="api-doc">${apiInlineHtml(part.body)}</p>`);
       } else {
-        parts.push(apiCodeBlockHtml(part.code));
+        parts.push(apiCodeBlockHtml(part.code, pgBase));
       }
     }
   };
@@ -972,7 +1047,7 @@ function apiDocHtml(docText, headingTag) {
  * each with its own signature line and doc comment. The item's id is the
  * deep link target; the `#` beside the signature is its affordance.
  */
-function apiItemHtml(id, signature, docText, members = []) {
+function apiItemHtml(id, signature, docText, members = [], pgBase) {
   const parts = [
     `<div class="api-head">\n` +
       `    <pre class="api-sign"><code>${highlightToHtml(compiler, signature)}</code></pre>\n` +
@@ -980,7 +1055,7 @@ function apiItemHtml(id, signature, docText, members = []) {
       ` data-i18n-attr="aria-label:std-unit.anchor.aria">#</a>\n` +
       `  </div>`,
   ];
-  const doc = apiDocHtml(docText, "h3");
+  const doc = apiDocHtml(docText, "h3", pgBase);
   if (doc !== "") parts.push(doc);
   const memberLines = members.map((member) => {
     const memberDoc =
@@ -1028,6 +1103,10 @@ function implAnchorId(name, used) {
  */
 function stdUnitBodyHtml(unit, info) {
   const { doc, fnCount, typeCount, implCount, lines, version } = info;
+  // The unit pages live two directories under the site root (/std/<unit>/),
+  // so their affordances link the playground through ../../ (the site's
+  // relative-URL law: the href ships exactly as written here).
+  const pgBase = "../../playground/";
 
   const headMeta = [
     fnCount > 0
@@ -1056,7 +1135,7 @@ function stdUnitBodyHtml(unit, info) {
       labelKey: "std-unit.module",
       count: undefined,
       items: [],
-      html: apiDocHtml(info.doc.doc, "h2"),
+      html: apiDocHtml(info.doc.doc, "h2", pgBase),
     });
   }
   if (fnCount > 0) {
@@ -1065,7 +1144,9 @@ function stdUnitBodyHtml(unit, info) {
       labelKey: "std-unit.functions",
       count: fnCount,
       items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
-      html: doc.functions.map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc)).join("\n"),
+      html: doc.functions
+        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase))
+        .join("\n"),
     });
   }
   const typeItems = [
@@ -1075,6 +1156,7 @@ function stdUnitBodyHtml(unit, info) {
         item.signature,
         item.doc,
         item.fields.map((f) => ({ signature: `${f.name}: ${f.type}` })),
+        pgBase,
       ),
     ),
     ...doc.enums.map((item) =>
@@ -1085,9 +1167,10 @@ function stdUnitBodyHtml(unit, info) {
         item.variants.map((v) => ({
           signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
         })),
+        pgBase,
       ),
     ),
-    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods)),
+    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase)),
   ];
   if (typeItems.length > 0) {
     const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
@@ -1105,7 +1188,7 @@ function stdUnitBodyHtml(unit, info) {
       count: implCount,
       items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
       html: doc.impls
-        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods))
+        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase))
         .join("\n"),
     });
   }
@@ -1128,6 +1211,7 @@ function stdUnitBodyHtml(unit, info) {
       `<p class="std-desc" data-i18n="std-unit.source.note">${esc(STD_UNIT_COPY.en["std-unit.source.note"])}</p>\n` +
       `      <details class="std-src">\n` +
       `        <summary>std/${unit}.rho · ${lines} <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span></summary>\n` +
+      `        <div class="std-src-bar">${playgroundStdAnchorHtml(pgBase, unit)}</div>\n` +
       `        <pre class="code std-src-code"><code>${highlightToHtml(compiler, info.source)}</code></pre>\n` +
       `      </details>`,
   });
@@ -1319,12 +1403,14 @@ function writeStdUnitPages(unitDocs) {
 }
 
 function apiSectionsHtml(unitDocs) {
+  // The api page lives one directory under the site root (/api/).
+  const pgBase = "../playground/";
   const rowHtml = (signature, docText, members = []) => {
     // The doc cell: summary paragraphs, `# Named` sections as styled spans
     // (never heading tags — a reference table must not pollute the page's
     // heading outline), fenced rho blocks as highlighted code. Members keep
     // their one-per-line `<code>` rows.
-    const docPart = apiDocHtml(docText, "span");
+    const docPart = apiDocHtml(docText, "span", pgBase);
     const memberPart = members.map((m) => `<br><code>${esc(m)}</code>`).join("");
     return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${docPart}${memberPart}</td></tr>`;
   };
@@ -1672,6 +1758,35 @@ function benchStartupRow(kernel, entry) {
 }
 
 /**
+ * The /bench page's kernel-source cards (#kernel-sources): the lab's rho
+ * kernels, verbatim, through the same highlighted code-card shape every
+ * docs page uses — each bar carrying the shared playground anchor, so a
+ * visitor opens the exact program the tables time. One card per kernel's
+ * scalar source; the kernels with a SIMD variant (fir) carry that card too,
+ * captioned with its own lab file. The bench page's engine wires the cards'
+ * copy buttons at mount (live-bench.ts), like every other page's engine.
+ */
+function benchKernelSourceCards() {
+  const simdKernels = new Set(["fir"]);
+  const card = (name, source) =>
+    `<figure class="code-card">\n` +
+    `            <figcaption class="code-card-bar">\n` +
+    `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
+    `              <span class="name">lab/kernels/${name}</span>\n` +
+    `              ${playgroundAnchorHtml("../playground/", [{ name, code: source }])}\n` +
+    `            </figcaption>\n` +
+    `            <pre class="code"><code>${highlightToHtml(compiler, source)}</code></pre>\n` +
+    `          </figure>`;
+  return LAB_KERNELS.flatMap((kernel) => {
+    const cards = [card(`${kernel.name}.rho`, readRhoKernel(kernel.name))];
+    if (simdKernels.has(kernel.name)) {
+      cards.push(card(`${kernel.name}-simd.rho`, readRhoKernel(`${kernel.name}-simd`)));
+    }
+    return cards;
+  }).join("\n");
+}
+
+/**
  * The live bench table's idle rows, prerendered so the section renders (and
  * the tests can pin it) without JavaScript: one row per kernel in the
  * registry order, plus the SIMD row for the kernels that carry a variant
@@ -1853,6 +1968,7 @@ function benchEngineRows() {
     "<!-- @bench-engine-rows -->",
     "<!-- @bench-startup-rows -->",
     "<!-- @bench-live-rows -->",
+    "<!-- @bench-kernel-sources -->",
   ]) {
     if (!data.body.includes(marker)) {
       throw new Error(`the bench page lost its ${marker} marker`);
@@ -1872,7 +1988,8 @@ function benchEngineRows() {
       "<!-- @bench-startup-rows -->",
       LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
     )
-    .replace("<!-- @bench-live-rows -->", benchLiveRows(baseline));
+    .replace("<!-- @bench-live-rows -->", benchLiveRows(baseline))
+    .replace("<!-- @bench-kernel-sources -->", benchKernelSourceCards());
   if (body.includes("<!-- @bench-")) {
     throw new Error("the bench page still carries an unexpanded @bench marker");
   }

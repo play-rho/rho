@@ -1376,7 +1376,7 @@ fn main() -> i32 {
             up the way cargo does — a <code>[dependencies]</code> table maps a dependency NAME to a
             directory inside the project:
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-static="a manifest is project config, not a rho program">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho.toml</span>
@@ -1495,7 +1495,7 @@ geom = "vendor/geom"</code></pre>
             table the language server completes from. The website's standard-library reference is
             generated from exactly this command's machinery over <code>std/</code>.
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-static="a tool's markdown output, not rho source">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho doc — deterministic markdown</span>
@@ -1519,7 +1519,7 @@ answers -1. The decoder's per-character test.</code></pre>
 
         <section class="spec-stop" id="pipeline">
           <h2>5 · Compiler pipeline</h2>
-          <figure class="code-card">
+          <figure class="code-card" data-static="a pipeline diagram, not a program">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">from source to module</span>
@@ -1581,7 +1581,7 @@ answers -1. The decoder's per-character test.</code></pre>
             order. <code>rho fmt --check</code> verifies formatted form without writing; the
             language server and the playground's Format button share the same machinery.
           </p>
-          <figure class="code-card">
+          <figure class="code-card" data-open-after="// after `rho fmt`">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">rho fmt — before and after</span>

@@ -87,6 +87,10 @@ export const SHARED_COPY: Copy = {
     // the copy button the engines attach at mount.
     "card.playground": "Run in playground",
     "card.playground.title": "Open this program in the playground",
+    // The std source panels' wording: a unit is a library, not a runnable
+    // program, so its `?std=` link says "Open" where a program's says "Run".
+    "card.playground.open": "Open in playground",
+    "card.playground.open.title": "Open this unit's source in the playground",
     "card.copy": "Copy",
     "card.copied": "Copied",
     "card.copy.manual": "Selected — copy it from the card",
@@ -145,6 +149,8 @@ export const SHARED_COPY: Copy = {
     // SITECODE lane: appended as one contiguous block, matching the en keys above.
     "card.playground": "在演练场运行",
     "card.playground.title": "在演练场中打开这个程序",
+    "card.playground.open": "在演练场打开",
+    "card.playground.open.title": "在演练场中打开这个单元的源码",
     "card.copy": "复制",
     "card.copied": "已复制",
     "card.copy.manual": "已选中，请从卡片中复制",

@@ -98,7 +98,7 @@ export const INTEROP_COPY: Copy = {
     "viteproj.eyebrow": "The plugin, for real",
     "viteproj.title": "A multi-file project, built by the plugin",
     "viteproj.lede":
-      "Everything above is one module. This section's project is three files — <code>app.rho</code> imports <code>geometry.rho</code>, which imports <code>util.rho</code> — and the site's own build ran them through <code>@play-rho/vite-plugin</code> with a real <code>vite build</code>: the wasm size below is the plugin's emitted asset, the declarations are the files the plugin wrote beside the sources, and the run's numbers are the output of the emitted module executing in Node.",
+      "Everything above is one module. This section's project is three files — <code>app.rho</code> imports <code>geometry.rho</code>, which imports <code>util.rho</code> — and the site's own build ran them through <code>@play-rho/vite-plugin</code> with a real <code>vite build</code>: every artifact below is what that build emitted, the run's numbers included.",
     "viteproj.dts.caption":
       "One declarations file per project file, written beside each <code>.rho</code> source — the app's imports type-check with no editor plugin.",
     "viteproj.output.caption":
@@ -219,7 +219,7 @@ export const INTEROP_COPY: Copy = {
     "viteproj.eyebrow": "插件实测",
     "viteproj.title": "一个多文件项目，由插件构建",
     "viteproj.lede":
-      "上面展示的都是单模块。这一节的项目有三个文件——<code>app.rho</code> 导入 <code>geometry.rho</code>，后者再导入 <code>util.rho</code>——站点的构建用真实的 <code>vite build</code> 让它们跑过了 <code>@play-rho/vite-plugin</code>：下方的 wasm 大小来自插件发出的资源，声明文件是插件写在源码旁边的产物，运行的数字则是发出的模块在 Node 里执行的真实输出。",
+      "上面展示的都是单模块。这一节的项目有三个文件——<code>app.rho</code> 导入 <code>geometry.rho</code>，后者再导入 <code>util.rho</code>——站点的构建用真实的 <code>vite build</code> 让它们跑过了 <code>@play-rho/vite-plugin</code>：下方的每一份产物都来自那次构建，包括运行的数字。",
     "viteproj.dts.caption":
       "项目里的每个文件都会在 <code>.rho</code> 源码旁得到一份声明文件——应用里的 import 无需编辑器插件即可通过类型检查。",
     "viteproj.output.caption":
