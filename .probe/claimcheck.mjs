@@ -3477,6 +3477,65 @@ fn main() -> i32 {
   // static fold serves instead (no register exists — there is no loop), so
   // the sharing law is pinned on the 2x-unrolled runtime-bound shape where
   // the registers live.
+  // The constant-folding pass (constprop lane): the capability survey's
+  // measured tax — `x += k()` where `k() = 360.0 * pi() / 180.0` cost ~35%
+  // over the literal spelling because nothing folded the inlined constants.
+  // The firing side is exactly that shape; the twin keeps BOTH f64 binops by
+  // making the multiplicand a loop-written opaque (the fold's own law refuses
+  // it), so the pair differs exactly where the fold fired. Both sides must
+  // return the same checksum with zero leaks (the folded constant is
+  // bit-for-bit what the runtime mul/div answers — 360*pi/180 === 2*pi in
+  // IEEE doubles), and the folded loop must be measurably SMALLER code than
+  // the mul/div twin (measured gap 50 bytes; pinned at 35). A red means the
+  // fold stopped firing (silent perf rot) or folded to a different value
+  // (miscompile).
+  ["opt/constprop-folds",
+    'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
+    "OPT",
+    { twin:
+        'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad(d: f64) -> f64 { d * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut d = 360.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(d); d += 0.0; i += 1; }\n  x as i32\n}\n',
+      wantTwinBytesMore: 35 }],
+  // The folded IR shape of the same tax case, pinned exactly: main carries
+  // NO f64 mul/div anywhere (both folded), the one f64 constant the fold
+  // answers is 2*pi bit-exact (the correctly rounded double, not an
+  // intermediate), and no f64 const is writer-only — the pass's bounded
+  // cleanup must have removed the fold's own orphans (pi's literal and its
+  // carrier chain), leaving every remaining constant a reader. A red means
+  // the fold regressed to keeping the arithmetic or the orphan cleanup
+  // stopped cascading.
+  ["opt/constprop-irshape",
+    'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 5 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        const instrs = [];
+        const walk = (list) => {
+          for (const instr of list) {
+            instrs.push(instr);
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        walk(main.body);
+        expect(instrs.some((i) => i.k === "binop" && i.wasm === "f64" && (i.op === "mul" || i.op === "div")), false,
+          "no f64 mul/div survives in main");
+        const f64consts = instrs.filter((i) => i.k === "const" && i.wasm === "f64").map((i) => i.value);
+        expect(f64consts.some((v) => Object.is(v, 6.283185307179586)), true,
+          "the folded 2*pi constant present, consts " + JSON.stringify(f64consts));
+        const reads = new Set();
+        for (const instr of instrs) {
+          for (const l of [instr.src, instr.lhs, instr.rhs, instr.init, instr.cond]) {
+            if (typeof l === "number") reads.add(l);
+          }
+          for (const a of instr.args ?? []) reads.add(a);
+        }
+        const writersOnly = instrs
+          .filter((i) => i.k === "const" && i.wasm === "f64" && !reads.has(i.dst))
+          .map((i) => i.value);
+        expect(writersOnly, [], "no writer-only f64 consts (the orphan cleanup ran), got " + JSON.stringify(writersOnly));
+      } }],
   ["opt/walker-share-irshape",
     'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",

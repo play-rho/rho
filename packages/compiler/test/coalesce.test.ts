@@ -207,33 +207,50 @@ describe("coalesce: the operand copies fold", () => {
   });
 
   it("the scalar fold leaves const/declareLocal/binop/return exactly", () => {
+    // `a` is loop-written on purpose: a constant `a` would hand the whole
+    // expression to the constant-folding pass (constprop.ts, upstream of
+    // coalesce in the pipeline) and leave this test nothing to rename.
     const result = compile(`fn main() -> i32 {
-  let a = 6;
+  let mut a = 0;
+  while a < 1 { a += 1; }
   let b = a * 7;
   b + a
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     // Every operand copy renamed onto its producer's dst: the counts are the
-    // four producers/declarations plus the return — nothing else survives.
+    // four producers/declarations plus the return — nothing else survives
+    // (no loadLocal: every copy renamed or was the step's own spelling).
     assert.deepEqual(kindCounts(result.ir!, "main"), {
-      const: 2,
+      const: 4,
       declareLocal: 2,
-      binop: 2,
+      while: 1,
+      binop: 4,
+      storeLocal: 1,
       return: 1,
     });
   });
 
   it("a producer chain ((a+b)*(a+b)) collapses to its producers", () => {
+    // Opaque a/b (loop-written) keep both sums alive for coalesce: the
+    // second sum is the constant-folding pass's CSE shape when the operands
+    // are constants, and this test pins coalesce's own copy law instead.
     const result = compile(`fn main() -> i32 {
-  let a = 3;
-  let b = 4;
+  let mut a = 0;
+  let mut b = 0;
+  while a < 1 { a += 1; b += 2; }
   (a + b) * (a + b) + a
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The second (a+b) is gone: with identical opaque operands it is the
+    // constant-folding pass's CSE copy upstream, and its orphaned operand
+    // chains are what the folding pass's own bounded cleanup removes — so
+    // nothing survives for coalesce here either (no loadLocal).
     assert.deepEqual(kindCounts(result.ir!, "main"), {
-      const: 2,
+      const: 5,
       declareLocal: 2,
-      binop: 4,
+      while: 1,
+      binop: 6,
+      storeLocal: 2,
       return: 1,
     });
   });
@@ -368,5 +385,34 @@ describe("coalesce: the operand copies fold", () => {
     assert.equal(foldedBody.some((i) => i.k === "loadLocal"), false, "the fold deleted the copy");
     const foldedExtract = foldedBody.find((i) => i.k === "simdExtractLane") as { src: number };
     assert.equal(foldedExtract.src, 0, "the SIMD read renamed onto the source");
+  });
+});
+
+describe("coalesce: the reads ledger tracks renames", () => {
+  // A copy-of-copy chain with a SHARED middle reader: the GVN pass (upstream
+  // in the pipeline) rewrites a repeated `k / 64` into a loadLocal copy, the
+  // lowerer spills the first site's index into another copy, and the middle
+  // local ends up read by the spill AND the store — two readers, where the
+  // backward copy walk's earlier rename moved one onto it. The ledger must
+  // follow, or the early exit splices the middle copy with the store's index
+  // still naming it (the std/bitset clearRange corruption: the element store
+  // wrote a dangling local). Every reader renames; the run answers exactly.
+  it("a copy fed by another copy renames all of its readers", async () => {
+    const source = `fn bump(w: Array[i64], k: i32) -> i32 {
+  w.set(k / 64, w.get(k / 64) + 1i64);
+  w.get(k / 64) as i32
+}
+fn main() -> i32 {
+  let words: Array[i64] = Array.new();
+  words.push(5i64);
+  words.push(0i64);
+  bump(words, 3)
+}`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => unknown)(), 6, "the store's index renamed with the get's");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "leaked objects");
   });
 });

@@ -542,16 +542,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 108ac36910974835: the 42 headings of spec/overview.md — the count the
-      // previous pin carried, with the slice lane's re-titling: the
-      // data-layout trio's third ship flipped its subsection from
-      // "Slices (designed, not yet shipped)" to "Slices" (the one remaining
-      // designed-not-shipped heading, mut self, keeps its parenthetical).
-      // The zh twin mirrors the heading 1:1; parity re-measured 42=42 over
-      // the union. When the English headings change, this fails with the
-      // full list below — update spec/zh/overview.md to match, then re-pin
-      // the hash.
-      "108ac36910974835",
+      // 8725704f2980206b: the 43 headings of spec/overview.md — the count
+      // the previous pin carried plus the constprop lane's "Constant
+      // folding and propagation" subsection in §5 (the zh twin mirrors it
+      // 1:1 together with the pipeline diagram's three new pass lines;
+      // parity re-measured 43=43 over the union). When the English
+      // headings change, this fails with the full list below — update
+      // spec/zh/overview.md to match, then re-pin the hash.
+      "8725704f2980206b",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

@@ -7,6 +7,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **compiler: the constant folding/propagation pass lands** — the capability
+  survey's perf hole closes: a new IR pass sits directly after user-function
+  inlining and before bounds-check elision (after inlining, because inlining
+  is what turns a named-constant function and a literal argument into local
+  dataflow; before elision, because a folded index presents the range
+  analysis a plain `const` producer its chase already understands, so
+  folding only strengthens the proofs downstream). It binds non-heap scalar
+  locals to compile-time values, folds pure operations over known operands
+  into the operation's exact result, CSEs pure scalar computations within a
+  region (GVN-lite, block-local), and removes exactly the producer
+  instructions its own rewrites orphaned (the strength pass's bounded
+  seeded-sweep pattern — never a general dead-code pass). Safety laws, each
+  pinned in `constprop.test.ts`: every folded value is bit-for-bit what the
+  emitted wasm instruction answers (i32/i64 wrap, shift-count masking, the
+  byte masking law, `f32` through `Math.fround`, `-1.0 * 0.0` to bit-exact
+  `-0.0`); trap-shaped divisions never fold (`/` or `%` by a constant zero
+  and `MIN / -1` keep the binop and the kind-3 trap record names the same
+  operands; `MIN % -1` folds — wasm defines it to 0); floats fold only when
+  every operand and the result are finite, a NaN or `+-Infinity` answer
+  keeps the instruction; casts mirror the emitter's convert table exactly
+  (trunc_sat, saturating float-to-byte, unsigned byte-to-float,
+  bit-preserving reinterpret); only non-heap scalars are rewritten, so the
+  RC discipline is untouched by construction and the balance verifier
+  re-checks every module after the pass; a computation whose result feeds a
+  `storeLocal` is never rewritten to a copy (the downstream loop passes
+  match the counter's step spell one producer deep — the survey's affine
+  elision and unroll pins hold unchanged). Deliberately out of scope,
+  documented in the pass header: branch elimination, interprocedural
+  purity, SIMD folding, general DCE. The survey's motivating shape —
+  `x += k()` where `k() = 360.0 * pi() / 180.0` — folds to one `f64`
+  constant with the orphaned operand constants removed; `test/constprop.test.ts` pins the folded IR, the exactness laws, the trap records, the
+  CSE and step-spell laws, and a smoke-alarm perf pin (folded within 1.15x
+  of the literal spelling, min-of-5), and `lab/constprop-bench.mjs` is the
+  precise 200M-iteration instrument. Two companion fixes the landing's own
+  gates surfaced, both now pinned: the pass's if-join forgets a binding an
+  arm killed (a stale pre-branch constant folding a later read was a real
+  miscompile the claimcheck's std/checked digit probes caught), and
+  coalesce's reads ledger tracks the renames its backward walk makes — the
+  GVN's copy-of-copy shape was the first to expose the stale-count early
+  exit that spliced a middle copy with a reader still naming it (the
+  std/bitset clearRange corruption). spec/overview.md §5 names the pass in
+  the pipeline diagram and carries the laws in a new subsection; the zh
+  twin mirrors are pending (sections changed: §5 pipeline diagram, new
+  §5 subsection "Constant folding and propagation" before "The formatter").
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the
