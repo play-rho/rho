@@ -2659,7 +2659,7 @@ describe("std/deque", () => {
       "single len=1 isEmpty=false front=Some(1) back=Some(1)",
       "singleF front=Some(2) back=Some(2)",
       "popSingle=0 isEmpty=true",
-      "popBackSingle isEmpty=false",
+      "popBackSingle isEmpty=true",
       "cap4 len=4 cap=4 front=Some(1) back=Some(4)",
       "after2 len=2 front=Some(3)",
       "wrapBack len=4 front=Some(3) back=Some(6) cap=4",
@@ -2671,7 +2671,9 @@ describe("std/deque", () => {
       "from front=Some(7) len=2",
       "from drained isEmpty=true len=0",
       "drained pop=None",
-      "alias viewLen=1 a2Len=2 viewBack=Some(1)",
+      // The mut-method aliasing law: one deque object, every alias sees the
+      // advance (the old pin held the free-fn snapshot shape: viewLen=1).
+      "alias viewLen=2 dLen=2 viewBack=Some(2)",
       "",
     ]);
   });
@@ -2680,36 +2682,36 @@ describe("std/deque", () => {
     const rnd = makeRandom(20261214);
     const mirror = [];
     const expected = [];
-    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option::Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option::None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let d = deque::new(0);\n';
+    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option::Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option::None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque::new(0);\n';
     for (let op = 0; op < 340; op++) {
       const roll = rnd();
       if (roll < 0.3) {
         const v = Math.floor(rnd() * 101) - 50;
-        src += `  let d = deque::pushFront(d, ${v});\n`;
+        src += `  d.pushFront(${v});\n`;
         mirror.unshift(v);
       } else if (roll < 0.6) {
         const v = Math.floor(rnd() * 101) - 50;
-        src += `  let d = deque::pushBack(d, ${v});\n`;
+        src += `  d.pushBack(${v});\n`;
         mirror.push(v);
       } else if (roll < 0.8) {
-        src += '  let p = deque::popFront(d);\n  match p.v {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n  let d = p.d;\n';
+        src += '  match d.popFront() {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.shift()) : "N");
       } else {
-        src += '  let p = deque::popBack(d);\n  match p.v {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n  let d = p.d;\n';
+        src += '  match d.popBack() {\n    Option::Some(v) => {\n      println(v);\n    },\n    Option::None => {\n      println("N");\n    },\n  }\n';
         expected.push(mirror.length > 0 ? String(mirror.pop()) : "N");
       }
-      src += "  println(deque::len(d));\n";
+      src += "  println(d.len());\n";
       expected.push(String(mirror.length));
       // Front/back snapshots land in the grid every 16 ops; the values are
       // computed on the JS side, so rho must agree exactly.
       if (op % 16 === 15) {
         const f = mirror.length > 0 ? `Some(${mirror[0]})` : "None";
         const b = mirror.length > 0 ? `Some(${mirror[mirror.length - 1]})` : "None";
-        src += '  println("fb=${showOpt(deque::front(d))}/${showOpt(deque::back(d))}");\n';
+        src += '  println("fb=${showOpt(d.front())}/${showOpt(d.back())}");\n';
         expected.push(`fb=${f}/${b}`);
       }
     }
-    src += '  let arr = deque::toFrontArray(d);\n  let mut acc = "";\n  for x in arr {\n    acc += "${x}";\n  }\n  println(acc);\n  0\n}\n';
+    src += '  let arr = d.toFrontArray();\n  let mut acc = "";\n  for x in arr {\n    acc += "${x}";\n  }\n  println(acc);\n  0\n}\n';
     expected.push(mirror.join(""));
     const out = await runDriver(src, join(testsDir, "deque_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
@@ -2746,19 +2748,19 @@ describe("std/pqueue", () => {
     const rnd = makeRandom(20261215);
     const pushed = [];
     const lens = [];
-    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let h = pqueue::new(less);\n';
+    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue::new(less);\n';
     for (let i = 0; i < 220; i++) {
       const v = Math.floor(rnd() * 30) - 10; // heavy duplication on purpose
-      src += `  let h = pqueue::push(h, ${v});\n`;
+      src += `  h.push(${v});\n`;
       pushed.push(v);
       if (i % 11 === 10) {
         lens.push(String(pushed.length));
-        src += "  println(pqueue::len(h));\n";
+        src += "  println(h.len());\n";
       }
     }
     lens.push(String(pushed.length));
-    src += "  println(pqueue::len(h));\n";
-    src += '  let mut guard = 0;\n  let mut cur = h;\n  let mut acc = "";\n  while !pqueue::isEmpty(cur) && guard < 1000 {\n    guard += 1;\n    let r = pqueue::pop(cur);\n    match r.v {\n      Option::Some(v) => {\n        acc += "${v} ";\n      },\n      Option::None => {},\n    }\n    cur = r.h;\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
+    src += "  println(h.len());\n";
+    src += '  let mut guard = 0;\n  let mut acc = "";\n  while !h.isEmpty() && guard < 1000 {\n    guard += 1;\n    match h.pop() {\n      Option::Some(v) => {\n        acc += "${v} ";\n      },\n      Option::None => {},\n    }\n  }\n  println(acc);\n  println(guard);\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "pqueue_grid_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     assert.equal(lines.length, lens.length + 2, "len snapshots + pops + guard");
@@ -5384,8 +5386,8 @@ describe("std second batch: unused imports stay out of the binary", () => {
   const CASES = [
     ["bytesio", "bytesio::remaining(Bytes.new(), 0)", 400, 1000],
     ["bits", "let w = bits::putBits64MSB(bits::writerMSB(), 7, 3);\n  if bits::bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
-    ["deque", "deque::capacity(deque::new(0))", 400, 1000],
-    ["pqueue", "if pqueue::isEmpty(pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n})) {\n  1\n} else {\n  0\n}", 400, 1000],
+    ["deque", "deque::new(0).capacity()", 400, 1000],
+    ["pqueue", "if pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n}).isEmpty() {\n  1\n} else {\n  0\n}", 400, 1000],
     ["bitset", "if bitset::isEmpty(bitset::new()) {\n  1\n} else {\n  0\n}", 400, 1000],
     // The bound moved 400 -> 700 when fmt grew its text import edge (the
     // string spec cuts through text::substring now): an unused fmt import

@@ -196,6 +196,13 @@ describe("release metadata", () => {
  * drawImage, the multi-stop gradients, the coverage strokes and fills,
  * the outline-set text), built on std/image's alpha laws and
  * std/geom's Mat2d/coverage machinery with neither touched.
+ * deque 1.1.0 and pqueue 1.1.0 are the stdmut lane's landing: the
+ * stateful wrappers grow the mut-self methods (`mut self` landed
+ * 2026-12-17 with nothing in std using it) and the free spellings die in
+ * the same minor — one home per operation again, pops answer Option[T]
+ * (the survey W-9's tryPop note), break rides the minor pre-publication.
+ * omap stays 1.0.0 on purpose: its insert/remove return new map values
+ * (snapshot semantics), so there is no stateful surface to migrate.
  */
 const STD_UNIT_VERSIONS = {
   arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; still their only home (the stdalias lane deleted the sort:: spellings, docs-only here)"],
@@ -212,7 +219,7 @@ const STD_UNIT_VERSIONS = {
   color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 (the stdalias lane) — the alpha laws' one home is std/image, which overPx now calls directly"],
   design: ["1.0.0", "landed today (the image-design toolkit lane): the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],
   csv: ["1.0.0", "docs/layout/showcase only"],
-  deque: ["1.0.0", "docs + output-identical dogfood only"],
+  deque: ["1.1.0", "break->minor: the stateful surface became impl methods (pushFront/pushBack/popFront/popBack + the readers), the free spellings and the Pop carrier deleted after 1.0.0 (the stdmut lane — one home per operation, break rides the minor pre-publication)"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
   font: ["1.0.0", "fresh unit (the stdfont lane); nothing after"],
@@ -229,7 +236,7 @@ const STD_UNIT_VERSIONS = {
   omap: ["1.0.0", "behavior-identical cleanups + docs only"],
   parse: ["1.0.0", "idiom rewrites, output-identical"],
   pdf: ["1.0.0", "fresh unit (the stdpdf lane); nothing after"],
-  pqueue: ["1.0.0", "docs + output-identical dogfood only"],
+  pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (the stdmut lane — one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
