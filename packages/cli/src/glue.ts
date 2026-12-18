@@ -423,10 +423,11 @@ const LEAF_EXPECTED: Readonly<Record<string, string>> = {
  * recursively): `k` is the kind, `x` the TypeError phrase a composite
  * validates with, and the shape records spell exactly what the section
  * carries — struct fields as [name, offset, value], enum variants as
- * [name, [offset, value] slots] (a variant's tag is its index), option as
- * `in`, result as `ok`/`err`. The generated check/build/read helpers walk
- * these literals; the data is static, so the runtime cost is a property
- * read per node.
+ * [name, [offset, value] slots] (a variant's tag is its index, packed into
+ * the type-tag word's high half: the +8 word reads `tag | (variant << 16)`,
+ * payload slots from +12), option as `in`, result as `ok`/`err`. The
+ * generated check/build/read helpers walk these literals; the data is
+ * static, so the runtime cost is a property read per node.
  */
 function descNode(value: RhoAbiValueType): unknown {
   if (
@@ -456,7 +457,7 @@ function descNode(value: RhoAbiValueType): unknown {
     };
   }
   if (value.kind === "option") {
-    return { k: "option", n: "Option", s: value.size, t: value.tag, x: descExpected(value), in: descNode(value.inner) };
+    return { k: "option", n: "Option", s: value.size, t: value.tag, x: descExpected(value), o: value.offset, in: descNode(value.inner) };
   }
   return {
     k: "result",
@@ -464,6 +465,8 @@ function descNode(value: RhoAbiValueType): unknown {
     s: value.size,
     t: value.tag,
     x: descExpected(value),
+    oko: value.okOffset,
+    ero: value.errOffset,
     ok: descNode(value.ok),
     err: descNode(value.err),
   };
@@ -1218,7 +1221,9 @@ export function generateGlue(
   emit("//   crosses as the heap object it already is: one pointer. A parameter");
   emit("//   object is built through rho_abi_alloc_obj(size, tag) — the shape");
   emit("//   records below carry the size, the runtime type tag and every");
-  emit("//   field/variant offset — with heap-typed fields allocated first");
+  emit("//   field/variant offset (an enum or Option/Result variant rides the");
+  emit("//   type-tag word's high half: the +8 word reads tag | (variant << 16),");
+  emit("//   payload slots from +12) — with heap-typed fields allocated first");
   emit("//   (rho_abi_alloc for the buffer kinds, recursively alloc_obj for the");
   emit("//   composite ones); a result is read through the same records and");
   emit("//   released with one rho_abi_free of the root, whose disposal walk frees");
@@ -1565,7 +1570,8 @@ export function generateGlue(
     emit("  // n the declared name, s/t the alloc_obj size and runtime type tag, x");
     emit("  // the TypeError phrase, f the struct fields [name, offset, value], v the");
     emit("  // enum variants [name, [offset, value] slots] (a variant's tag is its");
-    emit("  // index), in/ok/err the Option/Result inner values.");
+    emit("  // index, packed into the +8 tag word's high half — tag | (i << 16) —");
+    emit("  // payload slots from +12), in/ok/err the Option/Result inner values.");
     for (const [name, literal] of descLiterals) {
       emit(`  const ${name} = ${literal};`);
     }
@@ -1698,15 +1704,15 @@ export function generateGlue(
     emit("      for (const f of d.f) setSlot(obj, f[1], f[2], v[f[0]]);");
     emit("    } else if (d.k === \"enum\") {");
     emit("      const i = typeof v === \"string\" ? d.v.findIndex((w) => w[0] === v) : d.v.findIndex((w) => w[0] === v.tag);");
-    emit("      V().view.setUint32(obj + 12, i, true);");
+    emit("      V().view.setUint32(obj + 8, d.t | (i << 16), true);");
     emit("      const slots = d.v[i][1];");
     emit("      for (let j = 0; j < slots.length; j++) setSlot(obj, slots[j][0], slots[j][1], typeof v === \"string\" ? undefined : v[\"f\" + j]);");
     emit("    } else if (d.k === \"option\") {");
-    emit("      if (v === null) { V().view.setUint32(obj + 12, 1, true); }");
-    emit("      else { V().view.setUint32(obj + 12, 0, true); setSlot(obj, 16, d.in, v); }");
+    emit("      if (v === null) { V().view.setUint32(obj + 8, d.t | (1 << 16), true); }");
+    emit("      else { setSlot(obj, d.o, d.in, v); }");
     emit("    } else {");
-    emit(`      if (v instanceof ${names.error}) { V().view.setUint32(obj + 12, 1, true); setSlot(obj, 16, d.err, v.payload); }`);
-    emit("      else { V().view.setUint32(obj + 12, 0, true); setSlot(obj, 16, d.ok, v); }");
+    emit(`      if (v instanceof ${names.error}) { V().view.setUint32(obj + 8, d.t | (1 << 16), true); setSlot(obj, d.ero, d.err, v.payload); }`);
+    emit("      else { setSlot(obj, d.oko, d.ok, v); }");
     emit("    }");
     emit("    return obj;");
     emit("  };");
@@ -1737,7 +1743,7 @@ export function generateGlue(
     emit("      return out;");
     emit("    }");
     emit("    if (d.k === \"enum\") {");
-    emit("      const i = V().view.getUint32(ptr + 12, true);");
+    emit("      const i = V().view.getUint32(ptr + 8, true) >>> 16;");
     emit("      const x = d.v[i];");
     emit("      if (x === undefined) throw new Error(\"rho enum \" + d.n + \": variant tag \" + i + \" is outside the declared set\");");
     emit("      if (x[1].length === 0) return x[0];");
@@ -1746,7 +1752,7 @@ export function generateGlue(
     emit("      return out;");
     emit("    }");
     emit("    if (d.k === \"option\") {");
-    emit("      return V().view.getUint32(ptr + 12, true) === 0 ? readSlot(d.in, ptr, 16) : null;");
+    emit("      return (V().view.getUint32(ptr + 8, true) >>> 16) === 0 ? readSlot(d.in, ptr, d.o) : null;");
     emit("    }");
     emit("    // A nested Result never crosses (the boundary rejects the shape); only a");
     emit("    // hand-built section could carry one, and it is refused, not misread.");
@@ -1918,12 +1924,12 @@ export function generateGlue(
       if (resultInfo.kind === "result") {
         emit(`    const r = ${call};`);
         emit("    const { view: rv } = V();");
-        emit("    if (rv.getUint32(r + 12, true) !== 0) {");
-        emit(`      const payload = readSlot(${resultInfo.name}.err, r, 16);`);
+        emit("    if ((rv.getUint32(r + 8, true) >>> 16) !== 0) {");
+        emit(`      const payload = readSlot(${resultInfo.name}.err, r, ${resultInfo.name}.ero);`);
         emit("      FREE(r);");
         emit(`      throw new ${names.error}(payload);`);
         emit("    }");
-        emit(`    const out = readSlot(${resultInfo.name}.ok, r, 16);`);
+        emit(`    const out = readSlot(${resultInfo.name}.ok, r, ${resultInfo.name}.oko);`);
         emit("    FREE(r);");
         emit("    return out;");
       } else {

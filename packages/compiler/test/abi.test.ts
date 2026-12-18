@@ -69,7 +69,7 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as the section (ABI v2) encodes it. */
+/** One boundary value's payload bytes, as the section (ABI v3) encodes it. */
 function valueBytes(value: RhoAbiValueType): number[] {
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
   const name = (text: string): void => {
@@ -112,17 +112,20 @@ function valueBytes(value: RhoAbiValueType): number[] {
   } else if (value.kind === "option") {
     u32(value.size);
     u32(value.tag);
+    u32(value.offset);
     out.push(...valueBytes(value.inner));
   } else if (value.kind === "result") {
     u32(value.size);
     u32(value.tag);
+    u32(value.okOffset);
+    u32(value.errOffset);
     out.push(...valueBytes(value.ok));
     out.push(...valueBytes(value.err));
   }
   return out;
 }
 
-/** An ABI v2 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v3 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
@@ -555,8 +558,8 @@ describe("abi: absent and synthetic sections", () => {
         { name: "Bare", payloads: [] },
       ],
     };
-    const option: RhoAbiValueType = { kind: "option", size: 16, tag: 18, inner: S("i32") };
-    const result: RhoAbiValueType = { kind: "result", size: 24, tag: 19, ok: S("i32"), err: { kind: "string" } };
+    const option: RhoAbiValueType = { kind: "option", size: 16, tag: 18, offset: 12, inner: S("i32") };
+    const result: RhoAbiValueType = { kind: "result", size: 24, tag: 19, okOffset: 12, errOffset: 12, ok: S("i32"), err: { kind: "string" } };
     const wasm = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "f", kind: KIND_FN, params: [point, shape], result: result }],
       imports: [{ module: "env", name: "g", params: [option] }],
@@ -651,8 +654,8 @@ describe("abi: the boundary mapping tables", () => {
 
   it("the raw spelling of the composite kinds is the pointer law; the glue names them itself", () => {
     const struct = { kind: "struct", name: "P", size: 12, tag: 1, fields: [] } as RhoAbiValueType;
-    const option = { kind: "option", size: 12, tag: 2, inner: S("i32") } as RhoAbiValueType;
-    const result = { kind: "result", size: 12, tag: 3, ok: S("i32"), err: { kind: "string" } } as RhoAbiValueType;
+    const option = { kind: "option", size: 12, tag: 2, offset: 12, inner: S("i32") } as RhoAbiValueType;
+    const result = { kind: "result", size: 12, tag: 3, okOffset: 12, errOffset: 12, ok: S("i32"), err: { kind: "string" } } as RhoAbiValueType;
     const enumValue = { kind: "enum", name: "E", size: 12, tag: 4, variants: [] } as RhoAbiValueType;
     // A direct host implements the pointer protocol, so the raw declarations
     // spell one number; the glue's own generator builds named types from the

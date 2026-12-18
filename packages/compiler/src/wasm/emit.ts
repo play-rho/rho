@@ -212,6 +212,7 @@ import {
   SET_HEAP_TYPE_TAG,
   SET_TYPE_TAG,
   STRING_TYPE_TAG,
+  TYPE_TAG_LOW_MASK,
   TYPE_TAG_OFFSET,
   WasmVal,
   flattenWasmParams,
@@ -1348,7 +1349,9 @@ function emitZeroRange(w: ByteWriter, ptrL: number, sizeL: number, curL: number,
  * leave the pointer on the stack.
  */
 function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number): void {
-  // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8)
+  // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8).
+  // Enums pass the tag word pre-packed — typeId | (variant << 16) — from the
+  // allocEnum site; every other kind passes its plain type id.
   w.byte(OP_LOCAL_GET).u32(ptrL);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_STORE).u32(2).u32(0);
@@ -1819,9 +1822,13 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(-4).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(10);
   w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(9);
 
-  // Load typeTag = *(cur + TYPE_TAG_OFFSET)
+  // Load typeTag = *(cur + TYPE_TAG_OFFSET) & 0xffff — enums pack their
+  // variant into the word's high half (ENUM_VARIANT_SHIFT, types.ts), and
+  // every dispatch compare below matches the plain type tag.
   w.byte(OP_LOCAL_GET).u32(10);
   w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK);
+  w.byte(OP_I32_AND);
   w.byte(OP_LOCAL_SET).u32(2);
 
   // Recover the object block's byte size (its free-list class at recycle
@@ -1962,9 +1969,12 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
     w.byte(OP_IF).byte(BLOCK_VOID);
     w.byte(OP_I32_CONST).s32(e.size).byte(OP_LOCAL_SET).u32(8);
 
-    // variantTag = *(cur + TYPE_TAG_OFFSET + 4)
+    // variantTag = *(cur + TYPE_TAG_OFFSET) >> 16 — the packed variant
+    // (allocEnum wrote it into the tag word's high half).
     w.byte(OP_LOCAL_GET).u32(10);
-    w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET + 4);
+    w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_SHR_U);
     w.byte(OP_LOCAL_SET).u32(3);
 
     for (const { v, idx } of heapVariants) {
@@ -3596,9 +3606,13 @@ function emitRhoStrCharAtBody(): Uint8Array {
   // locals: 4 = opt, 5 = len, 6 = i, 7 = cp, 8 = step, 9 = b, 10 = ok
   const w = new ByteWriter();
   w.raw(encodeLocals(new Array(7).fill(ValType.I32)));
-  // The Option is allocated up front; variant tag 1 (None) is its default.
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  // The Option is allocated up front under the None packing (variant 1 in
+  // the tag word's high half, see ENUM_VARIANT_SHIFT in types.ts).
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(1 << 16);
+  w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
   // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
   // huge unsigned and stays None, exactly what the walk yields), the byte at
@@ -3612,13 +3626,14 @@ function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(5);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
+  // Some(cp): tag word = optTypeId (variant 0), the scalar payload at +12.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
   w.byte(OP_LOCAL_GET).u32(4);
   w.byte(OP_LOCAL_GET).u32(0);
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_LOAD8_U).u32(0).u32(STR_DATA);
-  w.byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_RETURN);
@@ -3628,11 +3643,11 @@ function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
   emitUtf8DecodeStep(w, { s: 0, i: 6, len: 5, cp: 7, step: 8, b: 9, ok: 10 });
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
-  // Some(cp): tag 0 at +12, the scalar payload at +16. The `br 2` leaves the
-  // charAt block: depth 0 would exit the if, depth 1 would jump to the loop
-  // head (a `continue`), only depth 2 ends the walk.
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
-  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(16);
+  // Some(cp): tag word = optTypeId (variant 0), the scalar payload at +12.
+  // The `br 2` leaves the charAt block: depth 0 would exit the if, depth 1
+  // would jump to the loop head (a `continue`), only depth 2 ends the walk.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_BR).u32(2);
   w.byte(OP_END);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(1);
@@ -4029,10 +4044,9 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
   get(3);
   get(2);
+  con(1 << 16);
+  w.byte(OP_I32_ADD); // None packing: optTypeId | (1 << 16) — typeId < 2^16
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(15);
-  get(15);
-  con(1);
-  w.byte(OP_I32_STORE).u32(2).u32(12);
   get(15);
   w.byte(OP_RETURN);
   w.byte(OP_END).byte(OP_END);
@@ -4069,19 +4083,17 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   w.byte(OP_END);
   get(4);
   w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
-  // Strict mode: wrap the fresh string in Some — tag 0 at +12, the string
-  // pointer at +16. Lossy mode returns the string itself.
+  // Strict mode: wrap the fresh string in Some — the plain alloc already
+  // carries variant 0 in the tag word's high half, the string pointer rides
+  // the payload slot at +12. Lossy mode returns the string itself.
   get(1);
   w.byte(OP_IF).byte(BLOCK_VOID);
   get(3);
   get(2);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(15);
   get(15);
-  con(0);
-  w.byte(OP_I32_STORE).u32(2).u32(12);
-  get(15);
   get(14);
-  w.byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_I32_STORE).u32(2).u32(12);
   get(15);
   w.byte(OP_RETURN);
   w.byte(OP_END);
@@ -4819,7 +4831,10 @@ function emitRhoWeakDropBody(module: IrModule): Uint8Array {
   w.byte(OP_GLOBAL_GET).u32(GLOBAL_LIVE_OBJECTS).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
 
   // Recover the block size and recycle it (same law as rho_drop's push).
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET).byte(OP_LOCAL_SET).u32(2);
+  // The tag is masked to its low half first: an enum's variant rides the
+  // high half (see the drop walk's load), and the compares below match the
+  // plain type tag.
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET).byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(2);
   emitBuiltinObjSize(w, 0, 2, 3);
   for (const s of [...module.structs, ...(module.cells ?? [])]) {
     w.byte(OP_LOCAL_GET).u32(2);
@@ -4875,23 +4890,28 @@ function emitRhoWeakUpgradeBody(): Uint8Array {
   // params: 0 = ptr, 1 = optTypeId, 2 = optSize; local: 3 = optPtr
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
-  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+  // The shell allocates under the None packing (variant 1 in the tag word's
+  // high half, see ENUM_VARIANT_SHIFT in types.ts); Some rewrites the tag
+  // word with variant 0 and stores the payload at +12.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(1 << 16);
+  w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
 
   // if ptr != 0 && *(ptr + 0) > 0
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_NE);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S);
   w.byte(OP_IF).byte(BLOCK_VOID);
-  // Some(ptr): tag = 0 at +12, payload = ptr at +16
+  // Some(ptr): tag word = optTypeId (variant 0), payload = ptr at +12
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DUP));
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_ELSE);
-  // None: tag = 1 at +12
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  // None: already packed into the tag word at allocation
   w.byte(OP_END);
   w.byte(OP_ELSE);
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_END);
 
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_WEAK_DROP));
@@ -6387,9 +6407,11 @@ function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
 /**
  * Emit `rho_map_get(m, kLo, kHi, kStr, kHeap, vHeap, optTypeId, optSize) ->
  * optPtr`. A wide `valueSlot` loads the value through its Wasm type and lands
- * it in the Option's 8-byte payload slot at +16 (I64/F64_STORE align 3); the
- * narrow body stores a word. The Option layout is the same either way: the
- * single-payload variant puts its first slot at +16.
+ * it in the Option's 8-byte payload slot at +16 (I64/F64_STORE align 3 — the
+ * packed layout's 8-aligned first slot); the narrow body stores a word at
+ * +12. The Option variant rides the tag word's high half either way: the
+ * shell allocates with None packed in, Some rewrites the tag word with the
+ * plain type id and stores the payload (see ENUM_VARIANT_SHIFT, types.ts).
  */
 function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Array {
   const vWide = valueSlot.size === 8;
@@ -6408,9 +6430,13 @@ function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
     used: 19, newCap: -1, newData: -1, i: -1, live: -1, j: -1, rslot: -1, rctrl: -1, dslot: -1,
   };
 
-  // The Option is allocated up front; variant tag 1 (None) is its default.
-  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(6).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(17);
-  w.byte(OP_LOCAL_GET).u32(17).byte(OP_I32_CONST).s32(1).byte(OP_I32_STORE).u32(2).u32(12);
+  // The Option is allocated up front under the None packing (variant 1 in
+  // the tag word's high half, see ENUM_VARIANT_SHIFT in types.ts).
+  w.byte(OP_LOCAL_GET).u32(7);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_I32_CONST).s32(1 << 16);
+  w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(17);
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
   emitHtLoadHeader(w, L);
@@ -6428,13 +6454,15 @@ function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
     w.byte(OP_LOCAL_GET).u32(18).byte(OP_CALL).u32(rt(FN_RHO_DUP));
     w.byte(OP_END);
   }
-  w.byte(OP_LOCAL_GET).u32(17).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12); // Some
+  // Some: tag word = optTypeId (variant 0), payload at +12 (an 8-byte value
+  // keeps its 8-aligned slot at +16, exactly what the layout lays out).
+  w.byte(OP_LOCAL_GET).u32(17).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET);
   w.byte(OP_LOCAL_GET).u32(17).byte(OP_LOCAL_GET).u32(18);
   if (vWide) {
     const st = storeOp(valueSlot.wasm);
     w.byte(st.op).u32(st.align).u32(16);
   } else {
-    w.byte(OP_I32_STORE).u32(2).u32(16);
+    w.byte(OP_I32_STORE).u32(2).u32(12);
   }
   w.byte(OP_END);
 
@@ -8182,15 +8210,15 @@ class FuncEmitter {
       case "allocEnum": {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
+        // The variant rides the type-tag word's high half (`typeId | (variant
+        // << 16)`, see ENUM_VARIANT_SHIFT in types.ts) — one store lays the
+        // whole discriminant down and payload slots start at +12, so an
+        // enum object is `align8(12 + payload)` (16 B for any scalar or
+        // pointer payload) instead of 12 + tag + payload.
         w.byte(OP_I32_CONST).s32(instr.size);
-        w.byte(OP_I32_CONST).s32(instr.typeId);
+        w.byte(OP_I32_CONST).s32((instr.typeId & TYPE_TAG_LOW_MASK) | (instr.variantTag << 16));
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
         w.byte(OP_LOCAL_SET).u32(dst);
-
-        // Store variant tag at TYPE_TAG_OFFSET + 4
-        w.byte(OP_LOCAL_GET).u32(dst);
-        w.byte(OP_I32_CONST).s32(instr.variantTag);
-        w.byte(OP_I32_STORE).u32(2).u32(TYPE_TAG_OFFSET + 4);
 
         for (const payload of instr.payloads) {
           const src = this.wIdx(payload.src);
@@ -8644,8 +8672,12 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const loc = this.wIdx(instr.local);
         if (dst === undefined || loc === undefined) return;
+        // The variant rides the type-tag word's high half (packed by
+        // allocEnum): an unsigned shift peels it back off the +8 word.
         w.byte(OP_LOCAL_GET).u32(loc);
-        w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET + 4);
+        w.byte(OP_I32_LOAD).u32(2).u32(TYPE_TAG_OFFSET);
+        w.byte(OP_I32_CONST).s32(16);
+        w.byte(OP_I32_SHR_U);
         this.endDst(instr, dst);
         return;
       }
@@ -11125,10 +11157,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         }
       }
     } else if (value.kind === "option") {
-      abiPayload.u32(value.size).u32(value.tag);
+      abiPayload.u32(value.size).u32(value.tag).u32(value.offset);
       abiValue(value.inner, depth + 1);
     } else if (value.kind === "result") {
-      abiPayload.u32(value.size).u32(value.tag);
+      abiPayload.u32(value.size).u32(value.tag).u32(value.okOffset).u32(value.errOffset);
       abiValue(value.ok, depth + 1);
       abiValue(value.err, depth + 1);
     }

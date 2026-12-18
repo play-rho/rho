@@ -53,9 +53,9 @@ const POPULATIONS = {
   "10-map-i32-10k": { count: 10000, lawBytes: 21 },
   "11-map-string-10k": { count: 10000, lawBytes: 47 },
   "12-set-i32-10k": { count: 10000, lawBytes: 21 },
-  "13-option1-100k": { count: 100000, lawBytes: 24 },
-  "14-option3-100k": { count: 100000, lawBytes: 76 },
-  "15-result1-100k": { count: 100000, lawBytes: 24 },
+  "13-option1-100k": { count: 100000, lawBytes: 16 },
+  "14-option3-100k": { count: 100000, lawBytes: 52 },
+  "15-result1-100k": { count: 100000, lawBytes: 16 },
   "16-str-append-64k": { count: 0, lawBytes: 0 },
   "17-churn-mixed-200k": { count: 0, lawBytes: 0 },
 };

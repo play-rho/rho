@@ -32,16 +32,20 @@
  * recomputed); 5 enum (the name, then [u32 size][u32 type tag][u32 variant
  * count], then per variant the name, a u32 payload count, and per payload an
  * absolute offset plus its VALUE; the variant's tag is its declaration
- * index, riding the variant-tag word at +12); 6 option ([u32 size][u32 type
- * tag] and the inner VALUE — the Some payload's slot sits at +16, None is
- * variant tag 1); 7 result ([u32 size][u32 type tag] and the ok then the
- * err VALUE — Ok is variant tag 0 with its payload at +16, Err is variant
- * tag 1 with its payload at +16). The struct/enum names are the declared
+ * index, packed into the type-tag word's high half — the +8 word reads
+ * `tag | (variant << 16)` — and payload slots begin at +12); 6 option
+ * ([u32 size][u32 type tag][u32 Some-slot offset] and the inner VALUE — None
+ * is variant 1 packed into the tag word's high half); 7 result ([u32 size]
+ * [u32 type tag][u32 Ok-slot offset][u32 Err-slot offset] and the ok then
+ * the err VALUE — Ok is variant 0, Err is variant 1). The struct/enum names
+ * are the declared
  * names, so a declaration generator spells a named interface/union without
  * re-deriving one. The layout was numbered 1..5 while the language was in
- * development, renumbered to 1 as the first published ABI, and version 2
+ * development, renumbered to 1 as the first published ABI, version 2
  * added the parameter names (v1 carried kinds only, so a v1 module's
- * declarations cannot be spelled with source names); a reader that only
+ * declarations cannot be spelled with source names), and version 3 recorded
+ * the Option/Result slot offsets (the packed variant makes the slot
+ * width-dependent); a reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing, and this reader refuses a v1 section the same way.
  *
@@ -111,8 +115,9 @@ export interface RhoAbiEnumVariant {
   name: string;
   /**
    * The payload slots, in declaration order, each with its absolute byte
-   * offset from the object start (slots begin at +16, after the variant tag
-   * at +12). Empty for a payload-less variant.
+   * offset from the object start (slots begin at +12; the variant itself
+   * rides the type-tag word's high half — the +8 word reads
+   * `tag | (variant << 16)`). Empty for a payload-less variant.
    */
   payloads: { offset: number; value: RhoAbiValueType }[];
 }
@@ -149,6 +154,7 @@ export type RhoAbiValueType =
       /** The enum's declared name (a monomorphized generic keeps its mangled key). */
       name: string;
       size: number;
+      /** The enum's base runtime type tag (the low half of the +8 word). */
       tag: number;
       /** The variants in declaration order; a variant's tag is its index here. */
       variants: RhoAbiEnumVariant[];
@@ -156,17 +162,29 @@ export type RhoAbiValueType =
   | {
       kind: "option";
       size: number;
+      /** The base runtime type tag (Some = the tag itself, None = tag | (1 << 16)). */
       tag: number;
+      /**
+       * The `Some` payload slot's absolute byte offset from the object start
+       * (+12 for a 4-byte inner; an 8-byte inner keeps its natural alignment
+       * at +16). Recorded, never recomputed — the section's own law.
+       */
+      offset: number;
       /** The `Some` payload's value; `None` carries none (and reads as `null`). */
       inner: RhoAbiValueType;
     }
   | {
       kind: "result";
       size: number;
+      /** The base runtime type tag (Ok = the tag itself, Err = tag | (1 << 16)). */
       tag: number;
-      /** The `Ok` payload's value (variant tag 0, slot at +16). */
+      /** The `Ok` payload slot's absolute byte offset (variant 0's first slot). */
+      okOffset: number;
+      /** The `Err` payload slot's absolute byte offset (variant 1's first slot). */
+      errOffset: number;
+      /** The `Ok` payload's value (variant tag 0). */
       ok: RhoAbiValueType;
-      /** The `Err` payload's value (variant tag 1, slot at +16). */
+      /** The `Err` payload's value (variant tag 1). */
       err: RhoAbiValueType;
     };
 
@@ -445,7 +463,15 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
       const inner = type.def.typeArgs?.[0];
       if (inner === undefined || inner.kind === "enum" && inner.def.genericBase === "Option") return undefined;
       const innerValue = boundaryAbiValue(inner, true);
-      return innerValue === undefined ? undefined : { kind: "option", size: type.def.size, tag: type.def.typeId, inner: innerValue };
+      return innerValue === undefined
+        ? undefined
+        : {
+            kind: "option",
+            size: type.def.size,
+            tag: type.def.typeId,
+            offset: type.def.variants[0]!.slots[0]!.offset,
+            inner: innerValue,
+          };
     }
     if (type.kind === "struct") {
       const fields: RhoAbiStructField[] = [];
@@ -483,7 +509,15 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
       const ok = boundaryAbiValue(okType, true);
       const err = boundaryAbiValue(errType, true);
       if (ok === undefined || err === undefined) return undefined;
-      return { kind: "result", size: type.def.size, tag: type.def.typeId, ok, err };
+      return {
+        kind: "result",
+        size: type.def.size,
+        tag: type.def.typeId,
+        okOffset: type.def.variants[0]!.slots[0]!.offset,
+        errOffset: type.def.variants[1]!.slots[0]!.offset,
+        ok,
+        err,
+      };
     }
     const value = boundaryAbiValue(type, true);
     return value !== undefined && value.kind === "enum" ? value : undefined;
@@ -607,14 +641,17 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     if (kind === "option") {
       const size = readU32();
       const tag = readU32();
-      return { kind, size, tag, inner: readValue() };
+      const offset = readU32();
+      return { kind, size, tag, offset, inner: readValue() };
     }
-    // kind === "result": the ok VALUE then the err VALUE.
+    // kind === "result": the ok/err slot offsets, then the ok VALUE and the err VALUE.
     const size = readU32();
     const tag = readU32();
+    const okOffset = readU32();
+    const errOffset = readU32();
     const ok = readValue();
     const err = readValue();
-    return { kind, size, tag, ok, err };
+    return { kind, size, tag, okOffset, errOffset, ok, err };
   };
 
   try {
@@ -643,7 +680,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 2's; a different version is not guessed at
+    // The layout below is version 3's; a different version is not guessed at
     // (a v1 module names no parameter sources, so its declarations cannot be
     // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();

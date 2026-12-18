@@ -116,7 +116,7 @@ export interface StructDef {
 export interface VariantSlotLayout {
   /** Payload type stored in this slot. */
   type: RhoType;
-  /** Byte offset from the object start (after the variant tag region). */
+  /** Byte offset from the object start (payload slots begin at +12: the variant rides the tag word). */
   offset: number;
   align: number;
   size: number;
@@ -130,7 +130,7 @@ export interface VariantSlotLayout {
 export interface VariantSlotLayout {
   /** Payload type stored in this slot. */
   type: RhoType;
-  /** Byte offset from the object start (after the variant tag region). */
+  /** Byte offset from the object start (payload slots begin at +12: the variant rides the tag word). */
   offset: number;
   align: number;
   size: number;
@@ -508,6 +508,17 @@ export function typeName(type: RhoType): string {
 export const HEADER_SIZE = 8;
 /** Slot following the header for the runtime type tag (u32). */
 export const TYPE_TAG_OFFSET = 8;
+/**
+ * Enum variants ride the type-tag word's spare high half: for an enum the +8
+ * word is `typeId | (variant << ENUM_VARIANT_SHIFT)`, so the variant word
+ * disappears and payload slots start at TYPE_TAG_OFFSET + 4 (every other kind
+ * stores its plain type id there). Both halves stay below 2^16 — type ids are
+ * minted from 16 with the ENUM_VARIANT budget guard in TypeContext, and a
+ * variant count past 65536 is absurd — so add and or agree on the packing.
+ */
+export const ENUM_VARIANT_SHIFT = 16;
+/** The type-tag word's low half: the plain type tag (mask off the variant). */
+export const TYPE_TAG_LOW_MASK = 0xffff;
 /** Reserved runtime type tags for built-in heap objects. */
 export const STRING_TYPE_TAG = 0;
 export const ARRAY_TYPE_TAG = 1;
@@ -752,17 +763,18 @@ export function structFieldIndex(def: StructDef, name: string): number {
 }
 
 /**
- * Lay out enum variants. Layout: header (8) + type tag (4) + variant tag (4),
- * then the payload slots packed one after another (each aligned by its wasm
- * type, the same rule `layoutStructFields` uses). The enum size accommodates
- * the largest variant payload area.
+ * Lay out enum variants. Layout: header (8) + type tag word (4) — which packs
+ * the variant into its high half, `typeId | (variant << ENUM_VARIANT_SHIFT)`
+ * — then the payload slots packed one after another from +12 (each aligned by
+ * its wasm type, the same rule `layoutStructFields` uses). The enum size
+ * accommodates the largest variant payload area.
  */
 export function layoutEnumVariants(
   variants: { name: string; payloads?: RhoType[]; nameSpan: Span }[],
   typeId: number,
 ): EnumDef {
   const layouts: VariantLayout[] = [];
-  const payloadBase = alignTo(TYPE_TAG_OFFSET + 8, 8); // variant tag at +12, payloads from +16
+  const payloadBase = TYPE_TAG_OFFSET + 4; // payloads from +12: the variant rides the +8 word
   let maxPayloadEnd = payloadBase + 4;
   for (const variant of variants) {
     const types = variant.payloads ?? [];
@@ -958,11 +970,25 @@ export class TypeContext {
   }
 
   /**
+   * Mint the next runtime type id. Ids ride the type-tag word's low half
+   * (enums pack their variant into the high half — see ENUM_VARIANT_SHIFT),
+   * so the supply is capped at 65536 registered layouts; exceeding it is a
+   * compiler crash, not a silent tag-word corruption.
+   */
+  private mintTypeId(): number {
+    const typeId = this.nextTypeId++;
+    if (typeId > TYPE_TAG_LOW_MASK) {
+      throw new Error(`type id budget exhausted (${typeId} > ${TYPE_TAG_LOW_MASK}): the packed enum tag law caps a program at 65536 registered types`);
+    }
+    return typeId;
+  }
+
+  /**
    * Register a struct type with the given field types. The returned def is filled
    * in with name/layout so it can be referenced before field types are final.
    */
   defineStruct(name: string, nameSpan: Span, fieldTypes: { name: string; type: RhoType; nameSpan: Span }[]): StructType {
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const def = layoutStructFields(fieldTypes, typeId);
     def.name = name;
     def.nameSpan = nameSpan;
@@ -972,7 +998,7 @@ export class TypeContext {
   }
 
   defineEnum(name: string, nameSpan: Span, variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[]): EnumType {
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const def = layoutEnumVariants(variantTypes, typeId);
     def.name = name;
     def.nameSpan = nameSpan;
@@ -1025,7 +1051,7 @@ export class TypeContext {
     if (existing !== undefined && existing.kind === "struct" && existing.def.isTuple) {
       return existing;
     }
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
     const def = layoutStructFields(
       elems.map((type, index) => ({ name: String(index), type, nameSpan: zeroSpan })),
@@ -1061,7 +1087,7 @@ export class TypeContext {
     if (existing !== undefined && existing.kind === "struct" && existing.def.fixArray !== undefined) {
       return existing;
     }
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
     const def = layoutStructFields(
       Array.from({ length: n }, (_, index) => ({ name: String(index), type: elem, nameSpan: zeroSpan })),
@@ -1098,7 +1124,7 @@ export class TypeContext {
     if (existing !== undefined && isSlice(existing)) {
       return existing;
     }
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
     const def = layoutStructFields(
       [
@@ -1140,7 +1166,7 @@ export class TypeContext {
     const key = captureTypes.map(typeName).join("|");
     const existing = this.closureLayouts.get(key);
     if (existing !== undefined) return existing;
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const def = layoutClosureCaptures(captureTypes, typeId);
     this.closureLayouts.set(key, def);
     return def;
@@ -1158,7 +1184,7 @@ export class TypeContext {
     const key = typeName(valueType);
     const existing = this.cellLayouts.get(key);
     if (existing !== undefined) return existing;
-    const typeId = this.nextTypeId++;
+    const typeId = this.mintTypeId();
     const zeroSpan: Span = { start: 0, end: 0 };
     const def = layoutStructFields([{ name: "value", type: valueType, nameSpan: zeroSpan }], typeId);
     def.name = `Cell[${key}]`;

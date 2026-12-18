@@ -11,11 +11,13 @@
  * Heap object layout (little endian):
  *   +0  strong_rc: u32
  *   +4  weak_rc:   u32
- *   +8  type_tag:  u32   (0 = string, otherwise the struct/enum type id)
+ *   +8  type_tag:  u32   (0 = string; a struct/closure type id; for an enum
+ *       the id ORs its variant into the word's high half: tag | (variant << 16))
  *   +12 payload:
  *     - struct fields (each aligned)
- *     - enum: variant_tag: u32 at +12, payload slots packed from +16
- *       (each slot aligned by its wasm type)
+ *     - enum: payload slots packed from +12 (each slot aligned by its wasm
+ *       type; the variant rides the tag word — the IR's allocEnum still
+ *       names typeId + variantTag separately, the emitter packs them)
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 

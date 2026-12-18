@@ -1,10 +1,11 @@
 // expect: 0
 
 // 100k LIVE Option[Option[Option[i32]]] — three nested Some wrappers around
-// one i32. Each level is its own heap object (24 B class), so one carried
-// scalar costs 3 x 24 = 72 B plus 3 x 4 B of pointer slots. Isolates: the
-// per-level wrapper multiplication that deep optional nesting pays.
-// (Array.get returns the element itself, so this unwraps all three levels.)
+// one i32. Each level is its own heap object (16 B class under the packed
+// variant tag), so one carried scalar costs 3 x 16 = 48 B plus 3 x 4 B of
+// pointer slots. Isolates: the per-level wrapper multiplication that deep
+// optional nesting pays. (Array.get returns the element itself, so this
+// unwraps all three levels.)
 fn main() -> i32 {
   let mut keep: Array[Option[Option[Option[i32]]]] = Array.new();
   let mut i = 0;

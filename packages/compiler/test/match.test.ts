@@ -69,7 +69,7 @@ describe("match: multi-payload variants", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("lays out payload slots packed after the variant tag", () => {
+  it("packs the variant into the tag word and lays payload slots out from +12", () => {
     const res = compile(`
       enum Layout { A(i64), B(i32, i32), C(string, i64), D }
       fn main() -> i32 { 0 }
@@ -80,18 +80,80 @@ describe("match: multi-payload variants", () => {
     const b = def.variants[1]!;
     const c = def.variants[2]!;
     const d = def.variants[3]!;
+    // The variant rides the type-tag word's high half (no variant word of
+    // its own), so payload slots begin at +12; an 8-byte slot keeps its
+    // natural alignment (+16).
     assert.equal(a.payloads.length, 1);
     assert.equal(a.slots[0]!.offset, 16);
     assert.equal(a.slots[0]!.heap, false);
-    assert.equal(b.slots[0]!.offset, 16);
-    assert.equal(b.slots[1]!.offset, 20);
-    assert.equal(c.slots[0]!.offset, 16);
+    assert.equal(b.slots[0]!.offset, 12);
+    assert.equal(b.slots[1]!.offset, 16);
+    assert.equal(c.slots[0]!.offset, 12);
     assert.equal(c.slots[0]!.heap, true);
-    assert.equal(c.slots[1]!.offset, 24);
+    assert.equal(c.slots[1]!.offset, 16);
     assert.equal(d.payloads.length, 0);
     assert.equal(d.slots.length, 0);
-    // The enum size accommodates the widest variant (C ends at 32).
-    assert.equal(def.size, 32);
+    // The enum size accommodates the widest variant (A and C end at 24).
+    assert.equal(def.size, 24);
+  });
+
+  it("the packed variant survives rebinding through every variant, and the shrunken wrappers stay leak-free under churn", async () => {
+    // The variant rides the type-tag word's high half (allocEnum packs
+    // `typeId | (variant << 16)`; every tag read masks or shifts). This
+    // program rebinds ONE variable through every variant of a mixed-shape
+    // enum — each rebinding rewrites the whole tag word, each match peels
+    // the variant back off — then churns the 16-byte wrapper class (an
+    // Option[i32] wrapper is align8(12 + 4) = 16 bytes under the packed
+    // layout) so the free list recycles the shrunken blocks across variant
+    // boundaries. A mis-packed tag read or write shows up as a wrong arm,
+    // a missed drop, or live objects at exit.
+    const { value, liveObjects } = await runMain(`
+      enum Shape { Dot, Bar(string, i32), Wide(i64), Nest(Option[i32]) }
+
+      fn none() -> Option[i32] {
+        Option::None
+      }
+
+      fn label(s: Shape) -> i32 {
+        match s {
+          Shape::Dot => 1,
+          Shape::Bar(text, n) => n + str_len(text) * 10,
+          Shape::Wide(v) => if v > 7_000_000_000i64 { 300 } else { 301 },
+          Shape::Nest(o) => if o.isSome() { 400 + o.unwrapOr(-7) } else { 499 },
+        }
+      }
+
+      fn main() -> i32 {
+        let mut s = Shape::Dot;
+        let mut acc = label(s);
+        s = Shape::Bar("abc", 5);
+        acc += label(s);
+        s = Shape::Wide(8_000_000_000i64);
+        acc += label(s);
+        s = Shape::Nest(none());
+        acc += label(s);
+        s = Shape::Nest(Some(23));
+        acc += label(s);
+        // Churn the wrapper class: every arm allocates, drops and leaves the
+        // block for the next iteration's different variant.
+        let mut i = 0;
+        while i < 20000 {
+          let a = Some(i);
+          if a.isSome() { acc += 1; }
+          let b = none();
+          if b.isNone() { acc += 1; }
+          let r = Result::Ok(i);
+          if r.isOk() { acc += 1; }
+          let e = Result::Err("x");
+          if e.isErr() { acc += 1; }
+          i += 1;
+        }
+        acc
+      }
+    `);
+    // 1 + 35 + 300 + 499 + 423 = 1258, plus 4 per churn iteration.
+    assert.equal(value, 1258 + 4 * 20000);
+    assert.equal(liveObjects, 0);
   });
 
   it("handles payloads mixing a heap string and value types with zero leaks", async () => {
