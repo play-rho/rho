@@ -66,10 +66,9 @@ describe("diagnostics code census", () => {
     // fixed-array indexing family (the compile-time index law), E0216 the
     // slice laws family (the view's placement and outlives refusals) and
     // E0217 the top-level-constant family (the scalar-literal initializer
-    // law); the next new family takes E0218. (The mut-self design's text
-    // reservation re-pins with each allocation — design text, not an
-    // allocation, so the gap-free law never sees it.)
-    for (let n = 200; n <= 217; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // law) and E0218 the mutating-methods family (the mut-self lane's
+    // refusal set); the next new family takes E0219.
+    for (let n = 200; n <= 218; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0202: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the

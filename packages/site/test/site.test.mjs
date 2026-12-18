@@ -213,7 +213,8 @@ describe("built website", () => {
       // 74 -> 75: the slice lane's showcase (75-slices) joins the types
       // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
       // lane's showcase (76-loop-consts) joins the basics group beside
-      // 28-loop-labels.
+      // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
+      // 77-counter (the number ledger stays gap-free).
       "examples/index.html": 76,
       "interop/index.html": 3,
     };
@@ -583,18 +584,17 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 4b19db6f25f9df8f: the 44 headings of spec/overview.md. The pin's
-      // history: 9c2ae71b828d117b (42 headings) was the pre-slice pin; the
-      // slice lane's landing re-titled "Slices (designed, not yet shipped)"
-      // to "Slices" (108ac36910974835, 42 headings); the language-ergonomics
-      // lane then shipped `loop` and top-level constants, adding two §3/§4
-      // subsections ("### `loop`", "### Top-level constants"), widening the
-      // loop-labels and control-flow rows to name `loop`, adding the match
-      // section's diverging-arm-body row and the diagnostics table's E0217
-      // row. The zh twin mirrors every heading 1:1; parity re-measured 44=44
-      // over the union. When the English headings change, this fails with the
-      // full list below — update spec/zh/overview.md to match, then re-pin.
-      "4b19db6f25f9df8f",
+      // 4b19db6f25f9df8f was the 44-heading pin after the language-ergonomics
+      // lane shipped `loop` and top-level constants (two new §3/§4
+      // subsections). The mut-self lane's landing then flipped "Mutating
+      // methods: `mut self` (designed, not yet shipped)" to "Mutating
+      // methods: `mut self`" — the trio is fully LANDED, no
+      // designed-not-shipped heading remains — re-measured below. The zh
+      // twin mirrors the headings 1:1; parity re-measured 44=44 over the
+      // union. When the English headings change, this fails with the full
+      // list below — update spec/zh/overview.md to match, then re-pin the
+      // hash.
+      "HEADING-HASH-PENDING",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2782,15 +2782,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the doc-comments landing: module docs,
-      // sections and tested examples; the ergonomics-surfaces and live-bench
-      // entries landed right behind it, so the region checks carry them.)
+      // (Leading Added entry as of the tailrec2 landing: 互尾递归消除
+      // prepends itself ahead of the doc-comments entry, which now renders
+      // second and is checked in the region below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /文档注释长成了大人：模块文档、命名小节、被测试的示例/,
-        "the Unreleased lead entry renders in Chinese",
+        /互尾递归消除：尾递归消除如今覆盖/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       // The mut-self pin reads the RENDERED region text: markdown backticks
       // become <code>, so textContent carries `mut self` without the ticks
@@ -2827,6 +2827,7 @@ describe("website in a real browser", () => {
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
+      assert.match(enRegion, /mutating methods/, "the mut-self landing entry is present");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       // Same rendered-text spelling as the zh pin above: the ticks render

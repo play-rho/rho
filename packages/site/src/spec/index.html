@@ -1676,9 +1676,9 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0217</code>, and the next checker family takes the next number after the
-              highest allocated one (the designed-not-shipped sections reserve their refusal
-              codes in their own text — design text, not allocations).
+              <code>E0218</code> (the mutating-methods family; E0217 is the top-level-constant
+              family), and the next checker family takes the next number after the highest
+              allocated one.
             </li>
             <li>
               <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
@@ -1867,6 +1867,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>top-level constants</td>
                   <td>a <code>const</code> declaration breaking the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading <code>-</code> on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved <code>rho_</code> name</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0218</code></th>
+                  <td>type checker</td>
+                  <td>mutating methods (<code>mut self</code>)</td>
+                  <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

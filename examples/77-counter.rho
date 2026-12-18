@@ -1,0 +1,64 @@
+// title: Mutating methods: fn bump(mut self)
+// expect: 101
+
+// A `mut self` receiver hands the method a BORROWED view of the caller's
+// object: the call copies no reference and drops nothing — the caller keeps
+// ownership, its binding stays fully usable after every call, and the
+// mutation lands in the one object every alias already sees. Inside the
+// body, `self` is mutable but never moveable: field writes work, a mut call
+// on `self` or on a field of `self` re-borrows, and every whole-binding
+// mention is a read (`return self` hands out a fresh owner).
+//
+// The receiver of a mut call must be a mutable place: a `let mut` binding,
+// or a field chain over one (`m.stats.add(...)` below — the write goes
+// straight into the caller's field slot at its layout offset). A mut call
+// costs two fewer reference-count operations than an immutable method call:
+// no retain at the site, no drop in the callee.
+
+struct Stats {
+  total: i64,
+  samples: i32,
+}
+
+struct Meter {
+  name: string,
+  stats: Stats,
+}
+
+impl Stats {
+  fn add(mut self, v: i64) {
+    self.total = self.total + v;
+    self.samples = self.samples + 1;
+  }
+}
+
+impl Meter {
+  // A mut method may return values and re-borrow through `self` (a field
+  // of the receiver is itself a mutable place).
+  fn record(mut self, v: i64) -> i64 {
+    self.stats.add(v);
+    return self.stats.total;
+  }
+
+  fn observe(mut self) -> i64 {
+    let mut i = 0;
+    while i < 4 {
+      let _ = self.record(i as i64 + 1i64);
+      i += 1;
+    }
+    return self.stats.total;
+  }
+}
+
+fn main() -> i64 {
+  let mut m = Meter { name: "kern", stats: Stats { total: 0, samples: 0 } };
+  let alias = m;
+  m.record(10);
+  m.stats.add(32);
+  m.stats.samples = m.stats.samples + 1;
+  // The alias is the same object: the mutation is visible through it, and
+  // `m` is still fully usable after every call.
+  let throughAlias = alias.stats.total;
+  let observed = m.observe();
+  return throughAlias + observed + m.stats.samples as i64;
+}

@@ -402,7 +402,8 @@ function formatTypeExpr(t: TypeExpr): string {
 
 /** One parameter of a declaration or closure header, without separators. */
 function paramText(p: Param): string {
-  return p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`;
+  if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+  return `${p.name}: ${formatTypeExpr(p.type)}`;
 }
 
 function formatParams(params: Param[]): string {

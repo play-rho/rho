@@ -202,6 +202,57 @@ describe("LSP hover: one fixture per context kind", () => {
   });
 });
 
+describe("LSP hover: a mut method's signature carries `mut self`", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "struct Counter {",
+    "  n: i32,",
+    "}",
+    "",
+    "impl Counter {",
+    "  fn bump(mut self) {",
+    "    self.n = self.n + 1;",
+    "  }",
+    "  fn peek(self) -> i32 {",
+    "    return self.n;",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut c = Counter { n: 0 };",
+    "  c.bump();",
+    "  return c.peek();",
+    "}",
+  ].join("\n");
+  const uri = "file:///workspace/mutself-hover.rho";
+  h.open(uri, SOURCE);
+
+  const hoverAt = (needle: string, from?: string): string =>
+    hoverText(h.hover(uri, positionOf(SOURCE, needle, from)), needle);
+
+  // The checker-resolved spelling carries the modifier on both the
+  // declaration and its call sites; the immutable twin stays bare.
+  it("hovering the declaration name prints the `mut self` receiver", () => {
+    const text = hoverAt("bump(mut self)", "fn ");
+    assert.ok(text.includes("mut self"), `the mut hover lost the modifier: ${text}`);
+  });
+
+  it("hovering the call site resolves the receiver as `mut self: <Type>`", () => {
+    const text = hoverAt("bump();", "c.");
+    assert.ok(
+      text.includes("mut self: Counter"),
+      `the resolved hover lost the mut twin: ${text}`,
+    );
+  });
+
+  it("the immutable twin keeps the bare `self` spelling", () => {
+    const decl = hoverAt("peek(self)", "fn ");
+    assert.ok(decl.includes("(self") && !decl.includes("mut self"), `immutable twin drifted: ${decl}`);
+    const call = hoverAt("peek();", "c.");
+    assert.ok(call.includes("(self") && !call.includes("mut self"), `immutable call drifted: ${call}`);
+  });
+});
+
 describe("LSP hover: broken documents fall back to the parsed declarations", () => {
   const h = createHarness();
   const BROKEN = [

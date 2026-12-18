@@ -49,6 +49,15 @@ export interface Param {
   nameSpan: Span;
   type: TypeExpr;
   isSelf?: boolean;
+  /**
+   * True for a `mut self` receiver: the method's body may assign through
+   * `self` (fields) and the call passes the receiver as a borrowed view
+   * instead of an owned copy. Only the bare `self` spelling carries it
+   * (`mut` before the binding, the same reading of `mut` a `let mut` has);
+   * the checker refuses it on the carriers the mut-self design reserves
+   * (trait requirements and impls, operator traits, enums, value structs).
+   */
+  mutSelf?: boolean;
   span: Span;
 }
 
