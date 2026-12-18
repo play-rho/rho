@@ -109,17 +109,64 @@ export interface AnalysisDoc {
   project?: ProjectTables;
 }
 
+/** Options the per-document analysis accepts: how imports resolve. */
+export interface AnalysisDocOptions {
+  /**
+   * The import resolver the check runs with, the same one the server's
+   * project check uses. When set, the checker resolves the document's
+   * imports and the analysis tables carry the merged program's types — a
+   * binding initialized from an imported call hovers with its real type,
+   * and an imported impl's methods complete and hover. The module is the
+   * merge of the root file's own AST and every loaded import: root-file
+   * nodes keep their file coordinates, imported nodes carry composite
+   * spans past the root text's end, so every cursor-anchored walk
+   * (`findAstContext`, the scope walks) only ever matches root-file nodes,
+   * while the name-keyed tables (`typeOf`, `localTypes`, `functions`) hit
+   * for both.
+   */
+  resolve?: (path: string, importingFile: string) => string | null;
+  /**
+   * The root file's display path: the `importingFile` the resolver is called
+   * with for the document's own imports (the disk resolver answers null for
+   * a root it cannot anchor — without a path the imports never resolve).
+   */
+  path?: string;
+  /**
+   * The dependency scopes the project walk resolves imports against (the
+   * manifest chain's `[dependencies]` plus the builtin `std`): a std import
+   * resolves to an absolute candidate under the std root only when its
+   * scope is present — without one it resolves as a relative path and finds
+   * nothing.
+   */
+  scopes?: Compiler.ProjectScope[];
+  /** The std/dependency unit names the forgotten-import diagnostic reads. */
+  dependencyUnits?: ReadonlyMap<string, readonly string[]>;
+}
+
 /**
  * Tokenize and type-check `text`, falling back to the parser's own
  * diagnostics when the checker cannot run (e.g. a file nested past its
  * limit). This is the same analysis pass diagnostics, hover, completion and
  * the outline share, so one call serves all of them.
  */
-export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): AnalysisDoc {
+export function createAnalysisDoc(
+  compiler: AnalysisCompiler,
+  text: string,
+  options?: AnalysisDocOptions,
+): AnalysisDoc {
   const tokens = compiler.tokenize(text).tokens;
   const comments = compiler.scanComments(text);
   try {
-    const analysis = compiler.check(text);
+    const analysis = compiler.check(text, {
+      ...(options?.path !== undefined ? { path: options.path } : {}),
+      ...(options?.resolve !== undefined ? { resolve: options.resolve } : {}),
+      ...(options?.scopes !== undefined && options.scopes.length > 0
+        ? { scopes: options.scopes }
+        : {}),
+      ...(options?.dependencyUnits !== undefined
+        ? { dependencyUnits: options.dependencyUnits }
+        : {}),
+    });
     return withLints({
       text,
       tokens,
@@ -150,7 +197,7 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
  * than guess.
  */
 function withLints(doc: AnalysisDoc): AnalysisDoc {
-  const warnings = lintWarnings(doc);
+  const warnings = lintWarnings(doc).filter((d) => d.start < doc.text.length && d.end <= doc.text.length);
   return warnings.length === 0 ? doc : { ...doc, diagnostics: [...doc.diagnostics, ...warnings] };
 }
 
@@ -1284,10 +1331,21 @@ function collectLocalsInExpr(
         collectLocalsInExpr(elem, offset, analysis, locals);
       }
       return;
-    case "ClosureExpr":
+    case "ClosureExpr": {
       // Closure parameters shadow outer names for the rest of the signature
       // and the whole body; captured outer names were added by the caller.
-      for (const param of expr.params) {
+      // A light `fn(x) => expr` closure writes no parameter types: the
+      // checker's expected-type inference is the only place they exist, so
+      // the closure's checked fn type supplies each parameter's text (an
+      // untyped site keeps the written form).
+      const closureType = analysis?.typeOf.get(expr);
+      const inferredParams =
+        closureType !== undefined && closureType.kind === "fn"
+          ? closureType.params
+          : undefined;
+      for (let paramIndex = 0; paramIndex < expr.params.length; paramIndex++) {
+        const param = expr.params[paramIndex]!;
+        const inferred = inferredParams?.[paramIndex];
         if (
           spanContainsInclusive(param.nameSpan, offset) ||
           param.nameSpan.end <= offset
@@ -1297,7 +1355,13 @@ function collectLocalsInExpr(
             name: param.name,
             nameSpan: param.nameSpan,
             isMut: false,
-            typeText: formatTypeExpr(param.type),
+            typeText:
+              inferred !== undefined && inferred.kind !== "error"
+                ? formatRhoType(inferred)
+                : formatTypeExpr(param.type),
+            ...(inferred !== undefined && inferred.kind !== "error"
+              ? { resolvedType: inferred }
+              : {}),
           });
         }
         if (spanContainsInclusive(param.nameSpan, offset)) {
@@ -1306,6 +1370,7 @@ function collectLocalsInExpr(
       }
       collectLocalsInBlock(expr.body, offset, analysis, locals);
       return;
+    }
     default:
       return;
   }
@@ -1734,6 +1799,21 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
   switch (expr.kind) {
     case "PathExpr":
       return { kind: "path", expr };
+    case "IdentExpr":
+      // A resolved analysis's merged module rewrites every qualified use
+      // (`sort::byCmp`) into one identifier carrying the qualified name —
+      // the merge's own spelling rule. The path contexts the qualified
+      // queries read are the same spelling split on `::`, so a use under a
+      // resolved analysis answers exactly like one under a plain parse
+      // (only a merged module produces qualified-name identifiers; a plain
+      // parse keeps its PathExpr nodes).
+      if (expr.name.includes("::")) {
+        return {
+          kind: "path",
+          expr: { kind: "PathExpr", segments: expr.name.split("::"), span: expr.span },
+        };
+      }
+      return undefined;
     case "FieldExpr":
       if (spanContainsInclusive(expr.fieldSpan, offset)) {
         return {
@@ -2119,6 +2199,54 @@ function docCommentAbove(doc: AnalysisDoc, nameSpan: Span): string | undefined {
     boundary = comment.start;
   }
   return parts.length > 0 ? parts.join("\n") : undefined;
+}
+
+/**
+ * The doc comment above a declaration in an imported module's own source:
+ * the same contiguous-own-line law `docCommentAbove` walks the open
+ * document's scanned comments with, run as a plain line scan over the
+ * module's text (its comments were never scanned into `doc.comments`, and
+ * the declaration's span addresses the composite source).
+ */
+function moduleDocCommentAbove(module: Compiler.ProjectModuleInfo, nameSpan: Span): string | undefined {
+  const local = nameSpan.start - module.base;
+  const source = module.source;
+  const declLineStart = source.lastIndexOf("\n", Math.max(0, local - 1)) + 1;
+  const lines = source.slice(0, declLineStart).split("\n");
+  const parts: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const trimmed = lines[i]!.trim();
+    // Blank lines never break the walk (the scanned-comment law allows one
+    // between the block and the declaration); code ends it.
+    if (trimmed === "") continue;
+    if (!trimmed.startsWith("//")) break;
+    parts.unshift(trimmed.replace(/^\/\/+/, "").trimStart());
+  }
+  return parts.length > 0 ? parts.join("\n") : undefined;
+}
+
+/**
+ * The doc comment above the declaration `nameSpan` names: the open
+ * document's own comment scan for a root-file span, the owning imported
+ * module's source scan for a composite one (a resolved analysis's merged
+ * module carries imported declarations past the root text's end).
+ */
+function declDocComment(doc: AnalysisDoc, nameSpan: Span): string | undefined {
+  if (nameSpan.start < doc.text.length && nameSpan.end <= doc.text.length) {
+    return docCommentAbove(doc, nameSpan);
+  }
+  const modules = doc.project?.modules;
+  if (modules === undefined) return undefined;
+  // The owning module: the last one whose base is at or before the span
+  // (the same rule the compiler's locateDiagnostic applies to diagnostics;
+  // inlined here — this file imports the compiler's types only).
+  let owner: ProjectModuleInfo | undefined;
+  for (const info of modules) {
+    if (nameSpan.start >= info.base) owner = info;
+    else break;
+  }
+  if (owner === undefined || owner.base === 0) return undefined;
+  return moduleDocCommentAbove(owner, nameSpan);
 }
 
 /** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option::Some`), a user enum's resolved name stands (a module-qualified one included). */
@@ -2600,6 +2728,10 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
     if (item.kind === "EnumDecl") {
       const variant = item.variants.find((v) => v.name === word);
       if (variant !== undefined) {
+        // A merged module's imported enums qualify their variants' owners; a
+        // bare variant name stays a root-file answer (the qualified spelling
+        // resolves through the imported-module path above).
+        if (item.span.start >= doc.text.length) continue;
         const def = resolveEnumDefByName(doc, item.name);
         return {
           contents: rhoMarkdown(formatVariantSignature(item.name, variant, def)),
@@ -2781,7 +2913,7 @@ function hoverFromContext(
     case "path": {
       // Module-qualified references: `vector::helper`, `vector::Point`,
       // `vector::Color::Red` — the module segment, the item, or the variant.
-      const qualifiedSegs = ctx.expr.segments;
+      const qualifiedSegs = plainPathSegments(ctx.expr);
       const qualifiedHead = qualifiedSegs[0];
       if (
         qualifiedHead !== undefined &&
@@ -2802,8 +2934,9 @@ function hoverFromContext(
         if (itemHover !== null) return itemHover;
         return null;
       }
-      const seg0 = ctx.expr.segments[0];
-      const seg1 = ctx.expr.segments[1];
+      const plainSegs = plainPathSegments(ctx.expr);
+      const seg0 = plainSegs[0];
+      const seg1 = plainSegs[1];
       if (seg0 !== undefined && word === seg0) {
         const enumDecl = findEnumDecl(doc.module, seg0);
         if (enumDecl !== undefined) {
@@ -2915,7 +3048,7 @@ function methodHoverOf(
       const method = item.methods.find((candidate) => candidate.name === methodName);
       if (method === undefined) continue;
       return {
-        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docMarkdown(docCommentAbove(doc, method.nameSpan))),
+        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docMarkdown(declDocComment(doc, method.nameSpan))),
         range,
       };
     }
@@ -3034,6 +3167,20 @@ function hoverForQualifiedItem(
           ? set.map((member) => `(function) fn ${qualified}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
           : [`(function) fn ${qualified}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
       return { contents: rhoMarkdown(lines.join("\n")), range };
+    }
+    // A generic's own signature: the checker's tables key monomorphized
+    // instances (`sort::byCmp__i32`), so the declaration answers from the
+    // merged module's AST — the type parameters spelled as written, the
+    // merged (qualified) name on the line.
+    const decl = findFnDecl(doc.module, qualified);
+    if (decl !== undefined) {
+      return {
+        contents: rhoMarkdown(
+          `(function) ${formatFnSignature(decl, undefined)}`,
+          declDocComment(doc, decl.nameSpan),
+        ),
+        range,
+      };
     }
   }
 
@@ -3974,8 +4121,12 @@ type ReceiverInfo =
   | { kind: "array"; typeArgs?: RhoType[] }
   /** A fixed array `[T; N]`: the one-method surface (`toArray`). */
   | { kind: "fixarray"; elem: RhoType }
-  /** A slice view `Slice[T]`: the three-method view surface. */
-  | { kind: "slice"; elem: RhoType }
+  /**
+   * A slice view `Slice[T]`: the three-method view surface. `elem` is the
+   * checker's element type; the mid-edit text path knows only the `Slice[`
+   * spelling, so the generic parameter stands until the checker answers.
+   */
+  | { kind: "slice"; elem?: RhoType }
   | { kind: "set"; typeArgs?: RhoType[] }
   | { kind: "map"; typeArgs?: RhoType[] }
   | { kind: "option"; typeArgs?: RhoType[] }
@@ -4046,6 +4197,7 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   // the printed type of the binding's declaration.
   const text = local.typeText;
   if (text.startsWith("Array[")) return { kind: "array" };
+  if (text.startsWith("Slice[")) return { kind: "slice" };
   if (text.startsWith("Map[")) return { kind: "map" };
   if (text.startsWith("Set[")) return { kind: "set" };
   if (text.startsWith("Option[")) return { kind: "option" };
@@ -4161,7 +4313,7 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
     case "slice":
       methods = SLICE_METHODS;
       typeParamNames = ["T"];
-      typeArgs = [receiver.elem];
+      typeArgs = receiver.elem !== undefined ? [receiver.elem] : undefined;
       break;
     case "bytes":
       methods = BYTES_METHODS;
@@ -4429,8 +4581,11 @@ function substituteTypeTexts(
 
 /** The fields of the struct `structName`, checker layout when available. */
 function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionItem[] {
-  const structDecl = findStructDecl(doc.module, structName);
-  const structDef = resolveStructDefByName(doc, structName);
+  // A monomorphized receiver names its type with concrete arguments
+  // (`pqueue::Heap[i32]`); the declaration is authored over the base name.
+  const base = baseTypeName(structName);
+  const structDecl = findStructDecl(doc.module, structName) ?? findStructDecl(doc.module, base);
+  const structDef = resolveStructDefByName(doc, structName) ?? resolveStructDefByName(doc, base);
   if (structDef !== undefined && structDef.fields.length > 0) {
     return structDef.fields.map((f) => ({
       label: f.name,
@@ -5173,6 +5328,9 @@ export function foldingRangesOf(doc: AnalysisDoc): FoldingRange[] {
   const text = doc.text;
   const ranges: FoldingRange[] = [];
   const push = (startOffset: number, endOffset: number): void => {
+    // Imported declarations (a resolved analysis's merged module carries them
+    // at composite offsets past the root text) fold nothing in this file.
+    if (startOffset >= text.length || endOffset > text.length) return;
     const startLine = lineAtOffset(text, startOffset);
     const endLine = lineAtOffset(text, endOffset);
     if (endLine > startLine) ranges.push({ startLine, endLine });
@@ -5271,6 +5429,10 @@ export function defaultStaticCompletions(): CompletionItem[] {
 export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
   const symbols: DocumentSymbol[] = [];
   for (const item of doc.module.items) {
+    // A resolved analysis's module is the merge of the root file and every
+    // loaded import: imported declarations carry composite spans past the
+    // root text's end. The outline is the open file's own, so those stay out.
+    if (item.span.start >= doc.text.length || item.span.end > doc.text.length) continue;
     switch (item.kind) {
       case "FnDecl": {
         if (item.name === "<error>") break;
@@ -5627,6 +5789,22 @@ function importedItemTarget(
  * `vec::make` use site renames the declaration and every use across the
  * project's files.
  */
+/**
+ * A path's segments in the plain spelling: a resolved analysis's merged
+ * module rewrites `vec::Color::Red` into segments `["vec::Color", "Red"]`
+ * (the enum carrying its module qualifier) and a qualified fn's callee into
+ * one `module::fn` identifier. Splitting the rewritten head restores the
+ * plain `["vec", "Color", "Red"]` spelling the qualified queries read; a
+ * plain parse's segments pass through unchanged.
+ */
+export function plainPathSegments(expr: PathExpr): string[] {
+  const segments = expr.segments;
+  if (segments.length >= 1 && segments[0]!.includes("::")) {
+    return [...segments[0]!.split("::"), ...segments.slice(1)];
+  }
+  return segments;
+}
+
 function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): TargetLookup {
   switch (ctx.kind) {
     case "fnDecl": {
@@ -5690,24 +5868,25 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
         : null;
     }
     case "path": {
-      const seg0 = ctx.expr.segments[0];
-      const seg1 = ctx.expr.segments[1];
+      const plainSegs = plainPathSegments(ctx.expr);
+      const seg0 = plainSegs[0];
+      const seg1 = plainSegs[1];
       // Module-qualified (`vec::make`, `vec::Color::Red`): the item and the
       // variant resolve in the imported module; the module segment is a file
       // stem and stays where it is.
       if (
         seg0 !== undefined &&
-        ctx.expr.segments.length >= 2 &&
-        ctx.expr.segments.length <= 3 &&
+        plainSegs.length >= 2 &&
+        plainSegs.length <= 3 &&
         importedModule(doc, seg0) !== undefined
       ) {
         if (word === seg0) return null;
-        if (ctx.expr.segments.length === 3) {
+        if (plainSegs.length === 3) {
           if (word === seg1) {
             return importedItemTarget(doc, seg0, seg1!, undefined);
           }
-          if (word === ctx.expr.segments[2]) {
-            return importedItemTarget(doc, seg0, seg1!, ctx.expr.segments[2]!);
+          if (word === plainSegs[2]) {
+            return importedItemTarget(doc, seg0, seg1!, plainSegs[2]!);
           }
           return null;
         }
@@ -5715,7 +5894,7 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       }
       // A module loaded in the project but not imported here (the
       // "not imported" diagnostic case): equally out of reach.
-      if (seg0 !== undefined && ctx.expr.segments.length >= 2 && isProjectModuleName(doc, seg0)) {
+      if (seg0 !== undefined && plainSegs.length >= 2 && isProjectModuleName(doc, seg0)) {
         return null;
       }
       if (seg0 !== undefined && word === seg0) {
@@ -5735,7 +5914,7 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       // through the lexical scope and the top-level declarations. A qualified
       // path that matched neither segment never does — its segments name
       // module items, not locals.
-      return ctx.expr.segments.length >= 2 ? null : undefined;
+      return plainSegs.length >= 2 ? null : undefined;
     }
     case "variantPat": {
       // Qualified pattern (`vec::Color::Red`): the enum and the variant
@@ -5825,6 +6004,10 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
     if (item.kind === "EnumDecl") {
       const variant = item.variants.find((v) => v.name === word);
       if (variant !== undefined) {
+        // A merged module's imported enums qualify their variants' owners;
+        // a bare variant name never resolves across the import boundary —
+        // the qualified spelling (`json::Json::Null`) is its own target.
+        if (item.span.start >= doc.text.length) continue;
         return { kind: "variant", name: variant.name, nameSpan: variant.nameSpan };
       }
     }
@@ -5833,6 +6016,7 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
   // and impl headers (`impl Draw for Counter`) name them like any identifier.
   for (const item of doc.module.items) {
     if (item.kind === "TraitDecl" && item.name === word) {
+      if (item.span.start >= doc.text.length) continue;
       return { kind: "trait", name: item.name, nameSpan: item.nameSpan };
     }
   }
@@ -6717,6 +6901,14 @@ export function renameEditsAt(
 ): LspTextEdit[] {
   const target = resolveRenameTargetAt(doc, position);
   if (target === null) return [];
+  // A resolved analysis's merged module answers an imported name's use with
+  // the declaration's composite span (past this file's text): the edits the
+  // references collect stay in this file, but the declaration itself is
+  // another file's, so renaming here would split the name. Refuse — the same
+  // null a name with no target answers with.
+  if (target.nameSpan.start >= doc.text.length || target.nameSpan.end > doc.text.length) {
+    return [];
+  }
   return collectReferences(doc, target, true).map((span) => ({
     range: spanToRange(doc.text, span),
     newText: newName,
@@ -7556,6 +7748,11 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
   };
 
   for (const item of doc.module.items) {
+    // A resolved analysis's merged module carries the imported declarations
+    // too (composite spans, qualified names); the project walk below adds
+    // each of them in its own file's coordinates — the root-file loop keeps
+    // the open file's own.
+    if (item.span.start >= doc.text.length) continue;
     switch (item.kind) {
       case "FnDecl":
         add(0, item.name, SymbolKind.Function, item.nameSpan);
@@ -8506,8 +8703,13 @@ export function inlayHintsOf(doc: AnalysisDoc, params?: InlayHintParams): InlayH
   if (analysis === undefined) return [];
   const hints: InlayHint[] = [];
   collectInlayHints(doc.module, doc, hints);
-  hints.sort((a, b) => a.line - b.line || a.character - b.character);
-  if (params?.range === undefined) return hints;
+  // A resolved analysis's merged module walks imported declarations too;
+  // their positions are composite offsets past this file's last line. The
+  // hints this file's editor shows are the ones inside its own text.
+  const lastLine = doc.text.split("\n").length - 1;
+  const visible = hints.filter((hint) => hint.line <= lastLine);
+  visible.sort((a, b) => a.line - b.line || a.character - b.character);
+  if (params?.range === undefined) return visible;
   const range = params.range;
   const inRange = (hint: InlayHint): boolean => {
     const startLine = range.start.line;
@@ -8523,7 +8725,7 @@ export function inlayHintsOf(doc: AnalysisDoc, params?: InlayHintParams): InlayH
     if (hint.line === endLine) return hint.character <= range.end.character;
     return hint.line > startLine && hint.line < endLine;
   };
-  return hints.filter(inRange);
+  return visible.filter(inRange);
 }
 
 /** Walk one module's declarations, collecting let-type hints in source order. */
@@ -8882,14 +9084,46 @@ function namingLintFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
 }
 
 /**
+ * The open document's import declarations, read off the token stream: an
+ * `import` keyword, the path string literal, the semicolon. The token
+ * stream is this file's own lexing, so the answer is the same whether the
+ * analysis resolved the imports — a resolved check's merged module folds
+ * the declarations out of its items — or not, and it answers mid-edit
+ * while the program does not parse.
+ */
+export interface DocImportDecl {
+  path: string;
+  /** The whole `import "path";` statement, in file coordinates. */
+  span: Span;
+}
+
+export function importDeclsOf(doc: AnalysisDoc): DocImportDecl[] {
+  const out: DocImportDecl[] = [];
+  for (let i = 0; i < doc.tokens.length; i++) {
+    const token = doc.tokens[i]!;
+    if (token.kind !== "Import") continue;
+    const pathToken = doc.tokens[i + 1];
+    const semi = doc.tokens[i + 2];
+    if (pathToken === undefined || pathToken.kind !== "StringLit") continue;
+    if (semi === undefined || semi.kind !== "Semi") continue;
+    const text = pathToken.text;
+    out.push({
+      path: text.startsWith('"') && text.endsWith('"') ? text.slice(1, text.length - 1) : text,
+      span: { start: token.span.start, end: semi.span.end },
+    });
+  }
+  return out;
+}
+
+/**
  * The edit that adds `import "path";` to the document: after the last
  * existing import declaration (on its own line), or at the very top when
  * there is none. Pure — the handler decides the path from disk.
  */
 export function importInsertionEdit(doc: AnalysisDoc, path: string): LspTextEdit {
   let insertOffset = 0;
-  for (const item of doc.module.items) {
-    if (item.kind === "ImportDecl") insertOffset = Math.max(insertOffset, item.span.end);
+  for (const decl of importDeclsOf(doc)) {
+    insertOffset = Math.max(insertOffset, decl.span.end);
   }
   if (insertOffset > 0) {
     const newline = doc.text.indexOf("\n", insertOffset);

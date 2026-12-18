@@ -15,6 +15,7 @@ import {
   type LspDiagnostic,
   type PublishDiagnosticsParams,
 } from "../src/handlers.js";
+import { INLAY_HINT_KIND_TYPE } from "../src/analysis.js";
 
 /**
  * The language server's own style lints — W0204 (discarded results), W0205
@@ -751,11 +752,13 @@ describe("inlay hints (inferred let types)", () => {
       const result = h.request("textDocument/inlayHint", {
         textDocument: { uri },
       }) as InlayHint[];
-      // The hints answer from the single-file analysis, where the import is
-      // not loaded — an imported struct's binding stays unhinted rather
-      // than hint a guess. (Reading the project tables is the next step;
-      // see spec/roadmap.md, stage 10.)
-      assert.deepEqual(result, [], JSON.stringify(result));
+      // The analysis resolves the document's imports the way its project
+      // check does, so the binding's type is the checker's own answer — the
+      // hint spells the imported struct exactly as the checker keys it.
+      // Nothing is guessed: an unresolved binding still stays unhinted.
+      assert.deepEqual(result, [
+        { line: 3, character: 10, label: ": vec::Cell", kind: INLAY_HINT_KIND_TYPE, paddingLeft: false, paddingRight: false },
+      ], JSON.stringify(result));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
