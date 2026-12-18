@@ -310,12 +310,25 @@ export function wasiImports(
       if (fd !== STDIN_FD) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
-      // The same iovec law fd_write applies: table, result pointer and every
-      // span inside linear memory before any byte moves, EBADF otherwise —
-      // the fill below would otherwise write (or throw) past the memory's end.
+      // The iovec law fd_write applies, enforced before ANY byte moves: the
+      // table and the result pointer are checked below, and then a pre-pass
+      // walks EVERY span before the first pull. A lie in a later entry must
+      // not cost the honest earlier spans their input and their bytes in
+      // memory — a refused call leaves the source and the module's memory
+      // exactly as it found them, answered with the same EBADF a bad
+      // descriptor gets, never a host-side RangeError escaping into the
+      // module call. The fill loop keeps its own per-span check because an
+      // earlier span's fill can overwrite a later entry of a self-overlapping
+      // table: the pre-pass validated the original values, and every write
+      // must still be bounded by the values it actually uses.
       const size = memory.buffer.byteLength;
       if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
       if (nread < 0 || nread + 4 > size) return EBADF;
+      for (let i = 0; i < iovsLen; i++) {
+        const ptr = view.getUint32(iovs + i * 8, true);
+        const len = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + len > size) return EBADF;
+      }
       let total = 0;
       let exhausted = false;
       for (let i = 0; i < iovsLen && !exhausted; i++) {

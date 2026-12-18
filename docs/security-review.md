@@ -111,7 +111,12 @@ producer guarantee, and the shims took the numbers raw.
   (`packages/compiler/src/host.ts:309`, `packages/cli/src/wasi.ts:158`):
   before any byte moves, the table, the result pointer and every span are
   checked against linear memory; a lie is refused with the shim's own
-  `EBADF` (8), the same answer a bad descriptor gets. Pinned in
+  `EBADF` (8), the same answer a bad descriptor gets. The check is a full
+  pre-pass — every span is validated before the first pull — so a lie in a
+  later table entry cannot cost the honest earlier spans their input or
+  their bytes in memory; a later audit found the original fix checked each
+  span only as the fill reached it, which fell short of that guarantee in a
+  multi-iovec table. Pinned in
   `tools/reliability.test.mjs` ("reliability: the boundary shim's iovec
   law") for both shims — the CLI's byte-mode shim is asserted to refuse the
   same lies the same way.
