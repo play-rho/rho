@@ -1,0 +1,49 @@
+// title: Format specs in string interpolation
+// expect: 0
+// expect-print: | 3.14|ff|     +42|
+// expect-print: |0.00|FF|00000042|
+// expect-print: |hél  |377|11111111|
+// expect-print: telemetry ok
+
+fn main() -> i32 {
+  // One colon after the expression starts a format spec: `<` (left-align),
+  // `+` (explicit plus), `0` (zero fill), width, `.prec`, then the radix
+  // letter x/X/o/b/d — read left to right, each knob std/fmt::Spec's own
+  // law. A `::` path call inside the braces is never a spec.
+  let pi = 3.14159;
+  let mask = 255;
+  let code = 42;
+  let word = "héllo";
+
+  // `.2` pins a float's exact fixed digits (one rounding, ties away);
+  // a bare width right-aligns numbers.
+  println("|${pi:5.2}|${mask:x}|${code:+8}|");
+
+  // A negative whose magnitude rounds to zero snaps unsigned (-0.001 at
+  // two digits is "0.00"); `0` zero-fills after the sign.
+  let dust = -0.001;
+  println("|${dust:.2}|${mask:X}|${code:08}|");
+
+  // Width then precision cuts a string on characters (never mid-code-point)
+  // and pads what is left on the right;
+  // `o` and `b` spell octal and binary, signed like the digit law.
+  println("|${word:5.3}|${mask:o}|${mask:b}|");
+
+  // The forms are exact bytes, so they compare like any string:
+  if "${pi:.1}" != "3.1" {
+    return 1;
+  }
+  if "${code:x}" != "2a" {
+    return 2;
+  }
+  // Integers print signed in every radix: -255 in hex is "-ff".
+  let debt: i64 = -255;
+  if "${debt:x}" != "-ff" {
+    return 3;
+  }
+  if "v=${code:4}" != "v=  42" {
+    return 4;
+  }
+  println("telemetry ok");
+  return 0;
+}

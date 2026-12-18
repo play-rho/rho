@@ -43,6 +43,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "65-value-structs.rho": { en: "Value structs: small values stored inline", zh: "值结构体：内联存储的小值" },
   "74-fixed-arrays.rho": { en: "Fixed arrays: counted sequences stored inline", zh: "固定数组：内联存储的定长序列" },
   "75-slices.rho": { en: "Slices: borrowing views at no allocation", zh: "切片：零分配的借用视图" },
+  "81-format-specs.rho": { en: "Format specs in string interpolation", zh: "字符串插值的格式说明符" },
   "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
   "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },

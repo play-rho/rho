@@ -611,6 +611,8 @@ export interface IrModule {
  *               call it makes. Both syscalls share the cells because a single
  *              -threaded module never makes them at the same time.
  *      64..1084 working area of the number formatter (see wasm/fmt_float.ts)
+ *   1084..1736 working area of the interpolation spec formatters (see
+ *              wasm/fmt_spec.ts)
  *    2048..2056 raw hash-table key staging (see wasm/emit.ts)
  *      2056..2088 direct print staging: an integer's digits (at most 20 plus a
  *               sign) or a char's UTF-8 bytes, then the optional newline, so

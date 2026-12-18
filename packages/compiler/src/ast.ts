@@ -523,8 +523,37 @@ export interface StringLitExpr {
   span: Span;
 }
 
+/**
+ * The parsed format spec of a `${expr:spec}` interpolation piece: a compact
+ * field mini-grammar over the std/fmt `Spec` knobs. The parser accepts only
+ * well-formed grammars (the strict element order below); whether a spec
+ * applies to the embedded expression's type is the checker's law.
+ */
+export interface InterpFormatSpec {
+  /** The spec text exactly as written, without the leading `:`. */
+  text: string;
+  /** Span of the spec text (after the `:`, before the `}`), in file coordinates. */
+  span: Span;
+  /** `<`: pad on the right (left alignment). */
+  left: boolean;
+  /** `0`: pad numbers with zeros after the sign. */
+  zero: boolean;
+  /** `+`: a nonnegative finite number carries an explicit `+`. */
+  plus: boolean;
+  /** Minimum width of the whole result in characters (0 = no padding). */
+  width: number;
+  /** Whether `.prec` was written. */
+  hasPrec: boolean;
+  /** The digits after `.` (meaningful only when `hasPrec`). */
+  prec: number;
+  /** The radix letter, when one was written (`d` is the explicit decimal). */
+  radix: "b" | "d" | "o" | "x" | "X" | undefined;
+}
+
 /** One piece of an interpolated string: literal text, or an embedded expression in `${...}`. */
-export type InterpPart = { kind: "text"; value: string } | { kind: "expr"; expr: Expr };
+export type InterpPart =
+  | { kind: "text"; value: string }
+  | { kind: "expr"; expr: Expr; spec?: InterpFormatSpec };
 
 /** A string with at least one embedded expression, such as `"total: ${total}"`. */
 export interface InterpStringExpr {

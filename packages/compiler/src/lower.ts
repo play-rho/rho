@@ -30,6 +30,7 @@ import {
   IndexExpr,
   SliceExpr,
   IndexTarget,
+  InterpFormatSpec,
   InterpStringExpr,
   MatchArm,
   MatchExpr,
@@ -65,6 +66,7 @@ import {
 import type { Span } from "./span.js";
 import { offsetToLineCol } from "./span.js";
 import { boundaryAbiValue } from "./abi.js";
+import { SPEC_FLAG_LEFT, SPEC_FLAG_PLUS, SPEC_FLAG_UPPER, SPEC_FLAG_ZERO } from "./wasm/fmt_spec.js";
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
  * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
@@ -4934,6 +4936,164 @@ class Lowerer {
   }
 
   /**
+   * Whether a spec changes nothing against the plain interpolation of the
+   * same value: every knob at its default. Such a piece takes the plain
+   * path, so `"${v:d}"` stays byte-identical to `"${v}"` (and keeps the
+   * scalar-append fast path). The checker has already refused the specs that
+   * do not apply to the piece's type, so a surviving all-default spec means
+   * the same output on every accepted type.
+   */
+  private static specIsNoop(spec: InterpFormatSpec): boolean {
+    return (
+      !spec.left &&
+      !spec.zero &&
+      !spec.plus &&
+      spec.width === 0 &&
+      !spec.hasPrec &&
+      (spec.radix === undefined || spec.radix === "d")
+    );
+  }
+
+  /**
+   * `"${expr:spec}"`: the value's text through the spec formatters — the
+   * runtime helpers behind the mini-grammar, each a documented std/fmt law
+   * (see wasm/fmt_spec.ts). Floats take their shortest form or, with `.N`,
+   * the exact fixed digits with the snap; integers take the signed radix
+   * form; strings take truncation and spaces; bool and char (width and
+   * alignment only, per the checker) ride the string padder. Returns the
+   * formatted string as a fresh owned temp.
+   */
+  private lowerSpecPiece(expr: Expr, spec: InterpFormatSpec): IrLocal | undefined {
+    const type = this.typeOf(expr);
+    const upper = spec.radix === "X" ? SPEC_FLAG_UPPER : 0;
+    const flags =
+      (spec.left ? SPEC_FLAG_LEFT : 0) |
+      (spec.zero ? SPEC_FLAG_ZERO : 0) |
+      (spec.plus ? SPEC_FLAG_PLUS : 0) |
+      upper;
+    const width = this.i32Temp(spec.width, "spec.width");
+    const radixCode =
+      spec.radix === "x" || spec.radix === "X" ? 16 : spec.radix === "o" ? 8 : spec.radix === "b" ? 2 : 10;
+    const constTemp = (value: number, label: string): IrLocal => {
+      const temp = this.newTemp(I32_TYPE, label);
+      this.emit({ k: "const", dst: temp.index, wasm: "i32", value });
+      return temp;
+    };
+    const name = type.kind === "prim" ? type.name : undefined;
+    switch (name) {
+      case "i32":
+      case "byte":
+      case "i64": {
+        const value = this.evalToTemp(expr, "spec.value");
+        if (value === undefined) return undefined;
+        const text = this.newTemp(STRING_TYPE, "spec.text");
+        this.emit({
+          k: "call",
+          dst: text.index,
+          func: name === "i64" ? "rho_fmt_i64_spec" : name === "byte" ? "rho_fmt_byte_spec" : "rho_fmt_i32_spec",
+          args: [
+            value.index,
+            width.index,
+            constTemp(flags, "spec.flags").index,
+            constTemp(radixCode, "spec.radix").index,
+          ],
+        });
+        return text;
+      }
+      case "f64":
+      case "f32": {
+        const value = this.evalToTemp(expr, "spec.value");
+        if (value === undefined) return undefined;
+        let text = this.newTemp(STRING_TYPE, "spec.text");
+        if (spec.hasPrec) {
+          // The exact fixed digits with the snap — std/fmt::fixed's law.
+          this.emit({
+            k: "call",
+            dst: text.index,
+            func: name === "f64" ? "rho_fmt_f64_fixed" : "rho_fmt_f32_fixed",
+            args: [value.index, constTemp(spec.prec, "spec.prec").index],
+          });
+        } else {
+          // No precision: the piece keeps the plain interpolation's shortest
+          // form; only the padding knobs apply.
+          this.emit({
+            k: "call",
+            dst: text.index,
+            func: name === "f64" ? "rho_fmt_f64" : "rho_fmt_f32",
+            args: [value.index],
+          });
+        }
+        if (spec.width > 0 || flags !== 0) {
+          const padded = this.newTemp(STRING_TYPE, "spec.padded");
+          this.emit({
+            k: "call",
+            dst: padded.index,
+            func: "rho_fmt_pad",
+            args: [text.index, width.index, constTemp(flags, "spec.flags").index],
+          });
+          text = padded;
+        }
+        return text;
+      }
+      case "string": {
+        const value = this.evalToTemp(expr, "spec.value");
+        if (value === undefined) return undefined;
+        const text = this.newTemp(STRING_TYPE, "spec.text");
+        this.emit({
+          k: "call",
+          dst: text.index,
+          func: "rho_fmt_str_spec",
+          args: [
+            value.index,
+            constTemp(spec.hasPrec ? spec.prec : 0, "spec.prec").index,
+            width.index,
+            // Spec's string law absorbs the number knobs; the truncation and
+            // the spaces are all that reach the helper.
+            constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index,
+          ],
+        });
+        return text;
+      }
+      case "bool": {
+        const word = this.evalAsText(expr, "spec.value");
+        if (word === undefined) return undefined;
+        const text = this.newTemp(STRING_TYPE, "spec.text");
+        this.emit({
+          k: "call",
+          dst: text.index,
+          func: "rho_fmt_str_spec",
+          args: [word.index, constTemp(0, "spec.prec").index, width.index, constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index],
+        });
+        return text;
+      }
+      case "char": {
+        const value = this.evalToTemp(expr, "spec.value");
+        if (value === undefined) return undefined;
+        const word = this.newTemp(STRING_TYPE, "spec.word");
+        this.emit({ k: "call", dst: word.index, func: "rho_fmt_char", args: [value.index] });
+        const text = this.newTemp(STRING_TYPE, "spec.text");
+        this.emit({
+          k: "call",
+          dst: text.index,
+          func: "rho_fmt_str_spec",
+          args: [word.index, constTemp(0, "spec.prec").index, width.index, constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index],
+        });
+        return text;
+      }
+      default:
+        // Rejected by the checker: evaluate for its side effects only.
+        return this.evalAsText(expr, "spec.value");
+    }
+  }
+
+  /** A fresh i32 temp holding a constant. */
+  private i32Temp(value: number, label: string): IrLocal {
+    const temp = this.newTemp(I32_TYPE, label);
+    this.emit({ k: "const", dst: temp.index, wasm: "i32", value });
+    return temp;
+  }
+
+  /**
    * `"a${x}b"`: evaluate every piece into a temp (text pieces are static
    * immortal strings, so they cost no allocation) and join them with one
    * n-ary concat — one size pass, one allocation, one copy per piece.
@@ -4958,12 +5118,24 @@ class Lowerer {
         piece = this.newTemp(STRING_TYPE, "interp.text");
         this.emit({ k: "loadStaticString", dst: piece.index, dataOffset: entry.offset, len: entry.len });
       } else {
-        const scalarKind = this.interpScalarKind(part.expr);
-        if (scalarKind !== undefined && dst !== undefined) {
-          piece = this.evalToTemp(part.expr, "interp.part");
-          kind = scalarKind;
+        const spec = "spec" in part ? part.spec : undefined;
+        if (spec !== undefined && !Lowerer.specIsNoop(spec)) {
+          // `${expr:spec}`: the spec formatters produce the piece's text, so
+          // the piece rides the concat as a plain string. Without a
+          // destination the expression runs for its effects only.
+          if (dst === undefined) {
+            this.evalExpr(part.expr, undefined);
+          } else {
+            piece = this.lowerSpecPiece(part.expr, spec);
+          }
         } else {
-          piece = this.evalAsText(part.expr, "interp.part");
+          const scalarKind = this.interpScalarKind(part.expr);
+          if (scalarKind !== undefined && dst !== undefined) {
+            piece = this.evalToTemp(part.expr, "interp.part");
+            kind = scalarKind;
+          } else {
+            piece = this.evalAsText(part.expr, "interp.part");
+          }
         }
       }
       if (piece !== undefined) {
@@ -5042,6 +5214,9 @@ class Lowerer {
       if (part.kind === "text") {
         if (part.value.length > 0) return undefined;
       } else {
+        // A spec'd piece formats through its own helpers, not the raw-scalar
+        // append — unless the spec is a no-op, which keeps the fast path.
+        if (part.spec !== undefined && !Lowerer.specIsNoop(part.spec)) return undefined;
         if (scalar !== undefined) return undefined;
         const kind = this.interpScalarKind(part.expr);
         if (kind === undefined) return undefined;

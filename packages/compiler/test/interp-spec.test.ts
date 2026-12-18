@@ -1,0 +1,366 @@
+/**
+ * Format specs in string interpolation: `"${expr:spec}"`. Each knob is pinned
+ * against the exact bytes std/fmt's Spec produces — the fixed path's
+ * round-half-away law on the binary value (with the snap), the radix forms,
+ * zero-fill after the sign, the plus law, the string's char-safe truncation
+ * and its left default — plus the malformed-grammar and wrong-type refusals.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, formatResult, instantiateRho, parse } from "../src/index.js";
+
+/** The run's `main` and the leak counter, typed. */
+function mainOf(inst: WebAssembly.Instance): () => number {
+  return inst.exports["main"] as () => number;
+}
+
+/** Compile, run `main`, and return the collected stdout. */
+async function run(prog: string): Promise<{ out: string; ret: number }> {
+  const r = compile(prog);
+  assert.equal(r.ok, true, `compile failed: ${r.diagnostics.map((d) => d.message).join("; ")}`);
+  assert.ok(r.wasm, "expected wasm output");
+  let out = "";
+  const inst = await instantiateRho(r.wasm.slice(), (t) => {
+    out += t;
+  });
+  const ret = mainOf(inst)();
+  return { out, ret: Number(ret) };
+}
+
+/** Run a program whose body is `fn main() -> i32 { ... }`. */
+async function body(statements: string): Promise<string> {
+  const { out } = await run(`fn main() -> i32 {\n  ${statements}\n  return 0;\n}\n`);
+  return out;
+}
+
+/** Pin one interpolation's exact stdout line. `extra` declares the variables. */
+async function pin(expr: string, want: string, extra = ""): Promise<void> {
+  const out = await body(`${extra}\n  println("${expr}");`);
+  assert.equal(out, want + "\n");
+}
+
+/** The one-line program the diagnostic pins compile. */
+function diagOf(prog: string): { code: string; message: string } {
+  const r = compile(prog);
+  assert.ok(r.diagnostics.length > 0, "expected a diagnostic");
+  return { code: String(r.diagnostics[0]!.code), message: String(r.diagnostics[0]!.message) };
+}
+
+describe("interpolation format specs: precision", () => {
+  it("prints the fixed form of f64", async () => {
+    await pin("${v:.2}", "3.14", "let v = 3.14159;");
+  });
+
+  it("rounds away from zero on the exact binary value (ties included)", async () => {
+    // 0.125 · 100 is exactly 12.5, so the tie goes up; 2.675's double sits
+    // below 2.675 · 100, so it rounds down — both toFixed's law.
+    await pin("${a:.2}", "0.13", "let a = 0.125;");
+    await pin("${b:.2}", "2.67", "let b = 2.675;");
+  });
+
+  it("carries into the integer digits", async () => {
+    await pin("${n:.2}", "10.00", "let n = 9.999;");
+  });
+
+  it("truncates (not rounds) the fraction at 0 digits", async () => {
+    await pin("${v:.0}", "123", "let v = 123.456;");
+  });
+
+  it("pads the fraction out with zeros", async () => {
+    await pin("${s:.5}", "0.00100", "let s = 0.001;");
+  });
+
+  it("serves deep precision through the bignum scratch", async () => {
+    await pin("${f:.30}", "1.500000000000000000000000000", "let f = 1.5;");
+  });
+
+  it("keeps f32's own value", async () => {
+    // 2.5 is exact in f32; its fixed form has nothing to round.
+    await pin("${f:.1}", "2.5", "let f: f32 = 2.5;");
+  });
+
+  it("applies the snap: a negative rounding to zero loses its minus", async () => {
+    await pin("${n:.2}", "0.00", "let n = -0.001;");
+    await pin("${z:.2}", "0.00", "let z = -0.0;");
+  });
+
+  it("keeps the minus when the magnitude survives", async () => {
+    await pin("${m:.2}", "-1.50", "let m = -1.5;");
+  });
+
+  it("prints nan and inf bare and pads them with spaces only", async () => {
+    await pin("${nanv:8}", "     nan", "let nanv = 0.0 / 0.0;");
+    await pin("${infv:8}", "     inf", "let infv = 1.0 / 0.0;");
+    await pin("${ninfv:8}", "    -inf", "let ninfv = -1.0 / 0.0;");
+  });
+});
+
+describe("interpolation format specs: radix", () => {
+  it("prints x, X, o and b", async () => {
+    await pin("${x:x} ${x:X} ${x:o} ${x:b}", "ff FF 377 11111111", "let x = 255;");
+  });
+
+  it("prints d as the explicit decimal form", async () => {
+    await pin("${x:d}", "255", "let x = 255;");
+  });
+
+  it("prints zero as a single digit in every radix", async () => {
+    await pin("${z:x}", "0", "let z = 0;");
+  });
+
+  it("signs the i64 form like the integer law (-255 hex is -ff)", async () => {
+    await pin("${w:x}", "-ff", "let w: i64 = -255;");
+    await pin("${w:X}", "-FF", "let w: i64 = -255;");
+  });
+
+  it("refuses a radix on floats, bool and char at compile time", () => {
+    assert.equal(
+      diagOf('fn main() -> i32 { let f = 1.5; let s = "${f:x}"; println(s); return 0; }').message,
+      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'f64'",
+    );
+    assert.equal(
+      diagOf('fn main() -> i32 { let b = true; let s = "${b:x}"; println(s); return 0; }').message,
+      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'bool'",
+    );
+    assert.equal(
+      diagOf("fn main() -> i32 { let c = 'a'; let s = \"${c:x}\"; println(s); return 0; }").message,
+      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'char'",
+    );
+  });
+});
+
+describe("interpolation format specs: width and flags", () => {
+  it("right-aligns numbers by default and honors < for left", async () => {
+    await pin("${i:8}", "      42", "let i = 42;");
+    await pin("${i:<8}", "42      ", "let i = 42;");
+  });
+
+  it("zero-fills after the sign", async () => {
+    await pin("${i:08}", "00000042", "let i = 42;");
+    await pin("${i:08}", "-0000042", "let i = -42;");
+  });
+
+  it("applies the plus law: + exactly when the body prints no -", async () => {
+    await pin("${i:+8}", "     +42", "let i = 42;");
+    await pin("${i:+8}", "     -42", "let i = -42;");
+    await pin("${v:+.2}", "+3.14", "let v = 3.14159;");
+    // the snapped zero lost its '-', so the plus law puts one on
+    await pin("${n:+.2}", "+0.00", "let n = -0.001;");
+    await pin("${n:+6.2}", " +0.00", "let n = -0.001;");
+  });
+
+  it("zero-fills after the plus too", async () => {
+    await pin("${i:+08}", "+0000042", "let i = 42;");
+  });
+
+  it("pads strings and the plain forms on the right (Spec's Left default)", async () => {
+    await pin("${s:10}", "hi        ", 'let s = "hi";');
+    await pin("${s:<10}", "hi        ", 'let s = "hi";');
+    await pin("${b:5}", "true ", "let b = true;");
+    await pin("${c:3}", "a  ", "let c = 'a';");
+  });
+
+  it("refuses plus and zero on bool and char at compile time", () => {
+    assert.equal(
+      diagOf('fn main() -> i32 { let b = true; let s = "${b:+5}"; println(s); return 0; }').message,
+      "format spec '+' does not apply to 'bool'; only a width and '<' alignment do",
+    );
+    assert.equal(
+      diagOf('fn main() -> i32 { let b = true; let s = "${b:05}"; println(s); return 0; }').message,
+      "format spec '0' does not apply to 'bool'; only a width and '<' alignment do",
+    );
+    assert.equal(
+      diagOf("fn main() -> i32 { let c = 'a'; let s = \"${c:.2}\"; println(s); return 0; }").message,
+      "format spec '.2' does not apply to 'char'; only a width and '<' alignment do",
+    );
+  });
+});
+
+describe("interpolation format specs: strings", () => {
+  it("truncates on a character boundary", async () => {
+    await pin("${s:.1}", "h", 'let s = "héllo";');
+    await pin("${s:.2}", "hé", 'let s = "héllo";');
+    await pin("${s:.3}", "hél", 'let s = "héllo";');
+  });
+
+  it("counts characters, not bytes, for the width", async () => {
+    await pin("${e:3}", "é  ", 'let e = "é";');
+    await pin("${u:8}", "héllo   ", 'let u = "héllo";');
+  });
+
+  it("leaves a string shorter than the width alone", async () => {
+    await pin("${s:.4}", "hi", 'let s = "hi";');
+    await pin("${s:10.3}", "hi        ", 'let s = "hi";');
+  });
+});
+
+describe("interpolation format specs: combined forms", () => {
+  it("reads the knobs left to right like Rust's order", async () => {
+    await pin("${v:+8.2}", "   +3.14", "let v = 3.14159;");
+    await pin("${v:08.2}", "00003.14", "let v = 3.14159;");
+    await pin("${v:<8.2}", "3.14    ", "let v = 3.14159;");
+    await pin("${n:08.2}", "00000.00", "let n = -0.001;");
+    await pin("${x:+8x}", "     +ff", "let x = 255;");
+    await pin("${i:<+8}", "+42     ", "let i = 42;");
+  });
+
+  it("keeps several spec'd pieces and plain text in one string", async () => {
+    const out = await body(
+      'let v = 3.14159; let x = 255; println("[${x:X}] v=${v:.1} done");',
+    );
+    assert.equal(out, "[FF] v=3.1 done\n");
+  });
+});
+
+describe("interpolation format specs: what is not a spec", () => {
+  it("keeps a colon in plain string text", async () => {
+    await pin("a:b:c", "a:b:c");
+  });
+
+  it("keeps a :: path call inside an interpolation", () => {
+    // The spec scan must not take the first colon of `a::b` for a spec; the
+    // single-file pipeline cannot resolve a path, so this pins the syntax:
+    // no E0100 from the body, the name is left to the checker.
+    const parsed = parse('fn main() -> i32 { let s = "${a::b(1)}"; return 0; }');
+    const syntax = parsed.diagnostics.filter((d) => d.code === "E0100");
+    assert.deepEqual(syntax, []);
+  });
+
+  it("keeps a typed closure literal's parameter colon inside an interpolation", async () => {
+    // The parameter colon sits inside the closure's own parentheses, so it
+    // never reads as a spec: the immediate call still embeds its result.
+    await pin("v=${fn(x: i32) -> i32 { x * 2 }(21)}", "v=42");
+  });
+
+  it("keeps a struct literal's field colons inside an interpolation", async () => {
+    const prog = [
+      "struct P {",
+      "  x: i32",
+      "}",
+      "fn main() -> i32 {",
+      '  let s = "v=${ P { x: 9 }.x }";',
+      '  if s != "v=9" {',
+      "    return 1;",
+      "  }",
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const { ret } = await run(prog);
+    assert.equal(ret, 0);
+  });
+});
+
+describe("interpolation format specs: refusals", () => {
+  it("rejects an empty spec", () => {
+    assert.equal(
+      diagOf('fn main() -> i32 { let s = "${1:}"; println(s); return 0; }').message,
+      "empty format spec after ':'",
+    );
+  });
+
+  it("rejects an unknown spec letter", () => {
+    const d = diagOf('fn main() -> i32 { let s = "${1:z}"; println(s); return 0; }');
+    assert.equal(d.code, "E0100");
+    assert.equal(d.message, "unknown format spec character 'z'");
+  });
+
+  it("rejects a dot with no digits", () => {
+    assert.equal(
+      diagOf('fn main() -> i32 { let s = "${1:.}"; println(s); return 0; }').message,
+      "expected digits after '.' in format spec",
+    );
+  });
+
+  it("rejects a misplaced flag and names the order", () => {
+    assert.equal(
+      diagOf('fn main() -> i32 { let s = "${1:3<}"; println(s); return 0; }').message,
+      "misplaced '<' in format spec; the order is <, +, 0, width, .prec, radix",
+    );
+  });
+
+  it("refuses heap-typed expressions and points at the fields", () => {
+    const d = diagOf(
+      'fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let s = "${a:.2}"; println(s); return 0; }',
+    );
+    assert.equal(d.code, "E0200");
+    assert.equal(
+      d.message,
+      "cannot put a value of type '[i32; 3]' in a string; only numbers, bool, char and string can be embedded (no Debug for '[i32; 3]' yet — format its fields directly)",
+    );
+  });
+});
+
+describe("interpolation format specs: formatter and parser round trip", () => {
+  it("formats a spec'd interpolation and stays idempotent", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let v = 3.14159;",
+      '  let s = "v=${v:+8.2} h=${v:.2}";',
+      "  println(s);",
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const once = formatResult(source);
+    assert.deepEqual(once.diagnostics, []);
+    const twice = formatResult(once.text);
+    assert.deepEqual(twice.diagnostics, []);
+    assert.equal(twice.text, once.text);
+  });
+
+  it("parses the spec into the AST knobs", () => {
+    const parsed = parse('fn main() -> i32 { let s = "${x:+08.2}"; println(s); return 0; }');
+    assert.deepEqual(parsed.diagnostics, []);
+    let spec: unknown;
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (node === null || typeof node !== "object") return;
+      const rec = node as Record<string, unknown>;
+      if (rec.kind === "expr" && rec.spec !== undefined) spec = rec.spec;
+      for (const value of Object.values(rec)) walk(value);
+    };
+    walk(parsed.module);
+    assert.ok(spec && typeof spec === "object", "expected one spec'd piece");
+    const knobs = spec as Record<string, unknown>;
+    assert.equal(knobs.left, false);
+    assert.equal(knobs.zero, true);
+    assert.equal(knobs.plus, true);
+    assert.equal(knobs.width, 8);
+    assert.equal(knobs.hasPrec, true);
+    assert.equal(knobs.prec, 2);
+    assert.equal(knobs.radix, undefined);
+  });
+});
+
+describe("interpolation format specs: ownership", () => {
+  it("spec'd interpolations in compares and concats end leak-free", async () => {
+    const prog = [
+      "fn main() -> i32 {",
+      "  let v = 3.14159;",
+      '  if "${v:8.2}" != "    3.14" {',
+      "    return 1;",
+      "  }",
+      '  let line = "[${v:.2}]";',
+      '  if line != "[3.14]" {',
+      "    return 2;",
+      "  }",
+      '  println("ok ${v:.1}");',
+      "  return 0;",
+      "}",
+      "",
+    ].join("\n");
+    const r = compile(prog);
+    assert.equal(r.ok, true, `compile failed: ${r.diagnostics.map((d) => d.message).join("; ")}`);
+    assert.ok(r.wasm, "expected wasm output");
+    let out = "";
+    const inst = await instantiateRho(r.wasm.slice(), (t) => {
+      out += t;
+    });
+    assert.equal(Number(mainOf(inst)()), 0);
+    assert.equal(out, "ok 3.1\n");
+    const live = inst.exports["__rho_live_objects"] as () => number;
+    assert.equal(live(), 0);
+  });
+});

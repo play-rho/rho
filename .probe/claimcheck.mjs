@@ -488,6 +488,14 @@ const P = [
   ["print/interp-all", 'fn main() -> i32 {\n  let i: i64 = 7;\n  let f: f64 = 2.5;\n  print("i" + "${i}" + " f" + "${f}" + " c" + "${\'q\'}" + " b" + "${true}");\n  return 0;\n}\n', "i7 f2.5 cq btrue", 0],
   ["interp/braces", 'fn main() -> i32 {\n  let s = "x=${ {5} }";\n  if s == "x=5" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["interp/struct-literal", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let s = "v=${ P { x: 9 }.x }";\n  if s == "v=9" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // Format specs in interpolation: each knob against std/fmt::Spec's law —
+  // exact fixed rounding with the snap, radix forms, zero-fill after the
+  // sign, the plus law (+ on any value that prints no '-'), the string's
+  // char-safe truncation and right padding, the left-to-right combined
+  // order, a `::` path inside an interpolation staying an expression, and a
+  // text colon that is not a spec. Every result string flows through the
+  // concat machinery, so the whole print path must end leak-free.
+  ["interp/format-specs", 'fn main() -> i32 {\n  let v = 3.14159;\n  let s = "${v:.2}";\n  if s != "3.14" {\n    return 1;\n  }\n  let neg = -0.001;\n  if "${neg:.2}" != "0.00" {\n    return 2;\n  }\n  let x = 255;\n  if "${x:x} ${x:X} ${x:o} ${x:b}" != "ff FF 377 11111111" {\n    return 3;\n  }\n  if "${42:08}" != "00000042" {\n    return 4;\n  }\n  if "${-42:08}" != "-0000042" {\n    return 5;\n  }\n  let name = "hi";\n  if "${name:10}" != "hi        " {\n    return 6;\n  }\n  if "${name:.1}" != "h" {\n    return 7;\n  }\n  if "${v:+8.2}" != "   +3.14" {\n    return 8;\n  }\n  let wide: i64 = -255;\n  if "${wide:x}" != "-ff" {\n    return 9;\n  }\n  if "a:b ${x:d}" != "a:b 255" {\n    return 10;\n  }\n  println("specs ok ${x:X}");\n  return 0;\n}\n', "specs ok FF\n", 0],
   ["print/byte-value", 'fn main() -> i32 {\n  let b: byte = 200;\n  let c: byte = 100;\n  println(b + c);\n  return 0;\n}\n', "44\n", 0],
   ["string/eq-and-concat", 'fn main() -> i32 {\n  let s = "a" + "b" + "c";\n  if s == "abc" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["string/len", 'fn main() -> i32 {\n  let s = "héllo";\n  return s.len();\n}\n', "", 6],
