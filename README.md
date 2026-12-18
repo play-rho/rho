@@ -938,8 +938,9 @@ Install the `rho` command from npm — Node.js 24 or later is the only requireme
 npm install -g @play-rho/cli
 ```
 
-`rho init` scaffolds a project — `rho.toml`, `src/main.rho`, a `.gitignore` for
-`/target` — and `rho run` inside it compiles the project and runs the built module:
+`rho init` scaffolds a project — `rho.toml`, `src/main.rho`, a
+`src/main.test.rho`, a README and a `.gitignore` for `/target` — and `rho run`
+inside it compiles the project and runs the built module:
 
 ```sh
 rho init hello
@@ -1070,9 +1071,9 @@ version = "0.1.0"
 ```
 
 `rho init <dir>` (or `rho init .` for the current directory, `rho new` as an alias)
-scaffolds a hello-world project — `rho.toml`, `src/main.rho`, a `.gitignore` for `/target` —
-refusing a non-empty directory without `--force`, and even `--force` only ever adds the
-missing scaffold files. An optional `[dependencies]` table declares dependencies
+scaffolds the same hello-world project — the manifest, the sources, the README and the
+`.gitignore` — refusing a non-empty directory without `--force`, and even `--force`
+only ever adds the missing scaffold files. An optional `[dependencies]` table declares dependencies
 (the law is in "Imports" above: a string value is a bare relative path inside the
 project, a `{ npm = "..." }` table is an npm-installed package, an explicit
 `name/…` first segment in the import, transitive through a dependency's own
@@ -1204,58 +1205,62 @@ line.
 
 ### The standard library
 
-`std/` is 41 units of verified rho — ~29,500 lines, every public
+`std/` is 45 units of verified rho — ~36,700 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
 floats, the WHATWG decoder for UTF-8, BigInt reimplementations for the
 hash and random laws, Node's zlib for the inflate fixtures). Each unit
-ends its header with a `// version:` line and a determinism statement.
+opens with a `// version:` line, and its header states the unit's law —
+the exactness and determinism claims the drivers pin.
 
 | Unit | Lines | What it is |
 | --- | --- | --- |
-| `inflate` | ~1,810 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
-| `image` | ~1,680 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), the alpha-preserving twins `decodeRgba` (palette tRNS honored) and `encodePngRgba`, `readPpm`/`writePpm`, the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3`, and the compositing surface: the exact integer alpha laws (`alphaOf`/`combineAlpha`/`blendChannel`), the `Mask` coverage type (`maskClear`/`maskGet`/`maskSet`/`maskOver`/`maskFromAlpha`, filled by std/geom's `fillRingsCov`), and `Rgba` with `over`/`plus`/`erase`/`maskOnto`/`rgbaFromImage`/`imageFromRgba` — RGB8 stays the canonical opaque exchange format, and color management and float premultiplied alpha are honestly out |
-| `geom` | ~1,880 | 2D vector geometry over f64: affine `Mat2d` transforms (compose, exact inverse refusing the exactly-singular determinant), quadratic/cubic Bezier evaluators and adaptive flattening, bounding boxes, line clipping against a frame, polyline stroking (`strokeOutline`/`strokePath`, caps and joins, the SVG miter-limit law), the scanline polygon fill (nonzero and even-odd winding) onto a std/image Image, and its coverage twin `fillRingsCov` — the same ring walk painting exact per-pixel coverage bytes (4x vertical supersampling, exact horizontal integral) into a std/image Mask — every failure a `Result[_, GeomErr]`, nothing traps |
-| `svg` | ~876 | the fill half of SVG path data: the `d`-attribute subset (M L H V C S Q T Z and their relative twins) parsed with SVG's exact number syntax, walked into std/geom rings under the S/T reflection and implicit-close laws, and scanline-filled onto a std/image Image — any other command refused as a positioned `Unsupported`, never guessed |
-| `json` | ~2,040 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
-| `math` | ~1,480 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, pi and e, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
-| `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
-| `parse` | ~910 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
-| `ini` | ~820 | INI parser and writers, last-value-wins, round-trip fixed point |
-| `iter` | ~280 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, clamping `take`/`drop`, and `forEach`. No lazy iterators: each combinator allocates its answer and the RC releases it, pinned leak-free through a chained pipeline; `reverse` lives in std/sort, one home per function across the array units |
-| `csv` | ~570 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~1,130 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
-| `bigint` | ~450 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
-| `hash` | ~580 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
-| `fmt` | ~600 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
-| `bits` | ~460 | MSB/LSB bit-level readers and writers over `Bytes`, plus the unsigned views (unsigned compare and decimal render for u32/u64) |
-| `bytesio` | ~440 | endian-aware readers and writers for every width |
-| `case` | ~960 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
-| `bitset` | ~320 | word-packed sets with range and set operations |
-| `base64` | ~250 | RFC 4648 encode/decode with strict errors |
-| `deque` | ~250 | ring-buffer double-ended queue |
-| `design` | ~1330 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
-| `random` | ~380 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
-| `sort` | ~280 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf live in std/arrays, one home per function across the array units |
-| `pqueue` | ~150 | binary heap over a caller ordering |
-| `omap` | ~220 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
-| `hex` | ~140 | hex encode/decode |
-| `checked` | ~290 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
-| `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
-| `props` | ~380 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
-| `bench` | ~130 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
-| `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
-| `wav` | ~350 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
-| `arrays` | ~170 | the array construction-and-combination half of the everyday surface: `concat`/`slice`/`copyOf` (their only home — std/sort re-exports none of them), `repeat`, `range` with its pinned step law (step 0 answers empty, direction mismatches answer empty, end exclusive), and `joinChars` for the char arrays `str.chars()` hands over |
+| `inflate` | ~1,860 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
+| `image` | ~1,740 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), the alpha-preserving twins `decodeRgba` (palette tRNS honored) and `encodePngRgba`, `readPpm`/`writePpm`, the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3`, and the compositing surface: the exact integer alpha laws (`alphaOf`/`combineAlpha`/`blendChannel`), the `Mask` coverage type (`maskClear`/`maskGet`/`maskSet`/`maskOver`/`maskFromAlpha`, filled by std/geom's `fillRingsCov`), and `Rgba` with `over`/`plus`/`erase`/`maskOnto`/`rgbaFromImage`/`imageFromRgba` — RGB8 stays the canonical opaque exchange format, and color management and float premultiplied alpha are honestly out |
+| `geom` | ~1,930 | 2D vector geometry over f64: affine `Mat2d` transforms (compose, exact inverse refusing the exactly-singular determinant), quadratic/cubic Bezier evaluators and adaptive flattening, bounding boxes, line clipping against a frame, polyline stroking (`strokeOutline`/`strokePath`, caps and joins, the SVG miter-limit law), the scanline polygon fill (nonzero and even-odd winding) onto a std/image Image, and its coverage twin `fillRingsCov` — the same ring walk painting exact per-pixel coverage bytes (4x vertical supersampling, exact horizontal integral) into a std/image Mask — every failure a `Result[_, GeomErr]`, nothing traps |
+| `svg` | ~1,410 | the fill and stroke halves of SVG path data: the `d`-attribute subset (M L H V C S Q T A Z and their relative twins, the elliptical arc included) parsed with SVG's exact number syntax, walked into std/geom rings and outlines under the S/T reflection and implicit-close laws, then scanline-filled or stroked (caps, joins, the miter limit) onto a std/image Image — any other command refused as a positioned `Unsupported`, never guessed |
+| `json` | ~2,110 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `math` | ~1,520 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, pi and e, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `simd` | ~230 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
+| `parse` | ~1,020 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
+| `ini` | ~990 | INI parser and writers, last-value-wins, round-trip fixed point |
+| `iter` | ~360 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, clamping `take`/`drop`, and `forEach`. No lazy iterators: each combinator allocates its answer and the RC releases it, pinned leak-free through a chained pipeline; `reverse` lives in std/sort, one home per function across the array units |
+| `csv` | ~740 | RFC 4180-shaped parser and JSON/CSV writers over byte ranges, strict positioned errors |
+| `text` | ~1,450 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), padding and repeat, ASCII char classification, ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption), and the CJK-aware line-breaking helpers (`breakPoints`/`lineBreaks`) |
+| `bigint` | ~490 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
+| `hash` | ~620 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
+| `fmt` | ~710 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
+| `bits` | ~520 | MSB/LSB bit-level readers and writers over `Bytes`, plus the unsigned views (unsigned compare and decimal render for u32/u64) |
+| `bytesio` | ~490 | endian-aware readers and writers for every width |
+| `case` | ~990 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
+| `bitset` | ~630 | word-packed sets with range and set operations |
+| `base64` | ~300 | RFC 4648 encode/decode with strict errors |
+| `deque` | ~440 | ring-buffer double-ended queue |
+| `design` | ~1,320 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
+| `random` | ~440 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
+| `sort` | ~380 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf live in std/arrays, one home per function across the array units |
+| `pqueue` | ~310 | binary heap over a caller ordering |
+| `omap` | ~440 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
+| `hex` | ~200 | hex encode/decode |
+| `checked` | ~360 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
+| `time` | ~630 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
+| `props` | ~410 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
+| `bench` | ~160 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
+| `clock` | ~170 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
+| `wav` | ~370 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `arrays` | ~270 | the array construction-and-combination half of the everyday surface: `concat`/`slice`/`copyOf` (their only home — std/sort re-exports none of them), `repeat`, `range` with its pinned step law (step 0 answers empty, direction mismatches answer empty, end exclusive), and `joinChars` for the char arrays `str.chars()` hands over |
 | `color` | ~1,000 | RGB8 colors: the named constructor and the CSS named set (24 constants), hex parse and format both alpha-keeping and alpha-dropping (decodePng's drop law) with character-indexed refusals that never trap on hostile bytes, the integer HSL pair (round-half-up, tie order r→g→b, total `fromHsl`), fixed-point `mix` at t 0..255, the WCAG contrast ratio ×100 over a 256-entry sRGB linearization table (within half a point of the f64 spec), and the terminal `ansi256`/`ansi16` nearest-match law whose base 16 read FROM the named constants — the alpha arithmetic lives in std/image, one home per law |
-| `font` | ~1,311 | TrueType (sfnt) outline fonts: the table walk (`head`/`hhea`/`maxp`/`hmtx`), `cmap` formats 4 and 12, both `loca` forms, quadratic `glyf` outlines (composite glyphs under xy offsets and F2Dot14 transforms), `kern` format 0 pair kerning — every read bounds-checked against its span so truncated or corrupted tables answer a named `FontErr`, never a trap; outlines flatten through std/geom straight to `fillRings` |
-| `regex` | ~1,691 | linear-time regular expressions: Thompson NFA construction + Pike VM simulation in pure rho — the honest answer for a language whose whole program is one linear-memory module |
-| `audio` | ~890 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
-| `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
-| `video` | ~570 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, the global frame-difference motion score, and the canonical writer — the header line in ffmpeg's own parameter order (verified byte for byte against ffmpeg-generated files), bare FRAME lines, exact planar bytes over bytesio's accumulator; the reader parses the writer's output back |
-| `nn` | ~1,500 | neural-network operators over row-major f32 matrices: i-k-j matmul (plus a bit-identical blocked twin), transpose, the elementwise family, sigmoid/tanh/row-stable softmax, argmax/sum/mean/mse, the dense layer, k x k conv2d (valid and same) and the 2x2 max pool, and the seeded xavier/he init pair over std/random's state-passing streams |
-| `test` | ~290 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
+| `font` | ~1,340 | TrueType (sfnt) outline fonts: the table walk (`head`/`hhea`/`maxp`/`hmtx`), `cmap` formats 4 and 12, both `loca` forms, quadratic `glyf` outlines (composite glyphs under xy offsets and F2Dot14 transforms), `kern` format 0 pair kerning — every read bounds-checked against its span so truncated or corrupted tables answer a named `FontErr`, never a trap; outlines flatten through std/geom straight to `fillRings` |
+| `tex` | ~1,660 | the typesetting kernel: TeX's node model, kerning-aware horizontal assembly, the Knuth-Plass line breaker (the real 1981 dynamic program), and SVG ink that draws real glyph outlines through std/font — hyphenation rides std/hyphen |
+| `pdf` | ~700 | PDF 1.4 document writing: pages, vector-path content streams, base-14 quick text, embedded-glyph honest text and the xref'd object table, over std/font, std/geom and std/fmt |
+| `hyphen` | ~420 | Liang's English hyphenation patterns — TeX's own en-US pattern set with the exact tex.web matcher, the discretionary breaks std/tex builds on |
+| `regex` | ~1,770 | linear-time regular expressions: Thompson NFA construction + Pike VM simulation in pure rho — the honest answer for a language whose whole program is one linear-memory module |
+| `audio` | ~950 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
+| `dsp` | ~360 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
+| `video` | ~610 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, the global frame-difference motion score, and the canonical writer — the header line in ffmpeg's own parameter order (verified byte for byte against ffmpeg-generated files), bare FRAME lines, exact planar bytes over bytesio's accumulator; the reader parses the writer's output back |
+| `nn` | ~1,570 | neural-network operators over row-major f32 matrices: i-k-j matmul (plus a bit-identical blocked twin), transpose, the elementwise family, sigmoid/tanh/row-stable softmax, argmax/sum/mean/mse, the dense layer, k x k conv2d (valid and same) and the 2x2 max pool, and the seeded xavier/he init pair over std/random's state-passing streams |
+| `test` | ~350 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
 
 An unused unit contributes nothing: dead-code elimination runs per
 function from the program's roots, and the std suite pins it (a
