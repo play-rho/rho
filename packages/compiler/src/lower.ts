@@ -7898,10 +7898,25 @@ class Lowerer {
 
     const read = (dstLocal: IrLocal | undefined, checked: boolean): void => {
       const { owner, addr } = this.emitSliceAccessParts(slice!, idx!, trapSpan, checked);
+      if (bytesView) {
+        const instr: IrInstr =
+          dstLocal !== undefined
+            ? { k: "call", dst: dstLocal.index, func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: trapSpan }
+            : { k: "call", func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: trapSpan };
+        this.emit(instr);
+        return;
+      }
+      // The array read carries the element's heap flag: the helper's
+      // in-place expansion is defined only over the three-arg shape (recv,
+      // address, flag) and dups a heap element into the fresh owning
+      // reference the read yields — the same law as `a[i]` and the
+      // for-over-slice loop variable (the write-back's set then releases
+      // the slot's old reference, so the read-modify-write stays balanced).
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
       const instr: IrInstr =
         dstLocal !== undefined
-          ? { k: "call", dst: dstLocal.index, func: bytesView ? "rho_bytes_get_unchecked" : `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
-          : { k: "call", func: bytesView ? "rho_bytes_get_unchecked" : `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: trapSpan };
+          ? { k: "call", dst: dstLocal.index, func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
+          : { k: "call", func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: trapSpan };
       this.emit(instr);
     };
     const write = (value: IrLocal, checked: boolean): void => {

@@ -2079,9 +2079,11 @@ function genSimdProgram(r) {
  * kernel idiom — one root slice before a loop, a fresh re-slice of it per
  * iteration. One binding yields exactly ONE root view (the move law); every
  * further window re-slices. Whole-element writes are plain `t[i] = v`
- * only — the compound `t[i] += v` shape is the recorded bug-seeds/1 throw
- * and is never emitted. Every index is in range by construction, so the
- * program terminates and mirrors exactly.
+ * only — the compound `t[i] += v` shape (bug-seeds/1, fixed in the
+ * compiler since) stays out of the generated set because a byte-carrier
+ * compound wraps modulo 256 and the mirror would have to model that
+ * masking law. Every index is in range by construction, so the program
+ * terminates and mirrors exactly.
  */
 function genSliceProgram(r) {
   const bytesRoot = r.chance(0.25);
@@ -2126,8 +2128,9 @@ function genSliceProgram(r) {
   x0 += vals[vals.length - 1];
   if (vals.length > 1) {
     // A plain whole-element write through the view lands in the shared
-    // owner: s reads the write back (the alias law). No compound `+=` —
-    // bug-seeds/1.
+    // owner: s reads the write back (the alias law). Plain only — a
+    // compound would need the byte-carrier masking law in the mirror
+    // (bug-seeds/1's shape, fixed in the compiler since).
     const wv = r.int(100, 199);
     main += `  s[0] = ${wv};\n`;
     vals[0] = wv;
@@ -2395,8 +2398,9 @@ function genPunningProgram(r) {
 // run of every variant spelling. Known laws respected: light closures take a
 // single expression body (a block body needs the typed form), one binding
 // yields exactly one ROOT slice view (re-slice the view for a second window),
-// compound element assignment through a view is the bug-seeds/ throw case and
-// is never emitted, and specs follow std/fmt's knob order <, +, 0, width,
+// compound element assignment through a view stays unemitted (bug-seeds/1's
+// shape, fixed in the compiler since; the byte-carrier masking law is not in
+// the mirror), and specs follow std/fmt's knob order <, +, 0, width,
 // .prec, radix with the snap / signed-radix / zero-after-sign laws below.
 
 /**

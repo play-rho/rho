@@ -107,6 +107,83 @@ describe("slices: the borrowing view surface", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("compound element assign through a view: root, re-slice, heap and byte carriers", async () => {
+    const src = `
+      fn main() -> i32 {
+        let xs: Array[i32] = [10, 20, 30, 40];
+        let s = xs[0..4];
+        s[0] += 100;
+        s[1] -= 3;
+        s[2] *= 2;
+        let t = s[1..4];
+        t[0] -= 1;
+        t[2] /= 2;
+        // The owner sees every write (the alias law), the re-slice's
+        // slots included: 110 + 16 + 60 + 20.
+        let acc = s[0] + s[1] + s[2] + s[3];
+        // A heap-element compound: the read hands a fresh owning
+        // reference to the concat, the write releases the slot's old
+        // string (the read must not double-count it).
+        let ws: Array[string] = ["ab", "cd"];
+        let w = ws[0..2];
+        w[1] += "xy";
+        // A byte view compounds through the bytes helpers, mask applied.
+        let bs: Array[byte] = [200, 5];
+        let b = bs[0..2];
+        b[0] += 10;
+        b[1] *= 3;
+        acc + w[1].len() as i32 + b[0] as i32 + b[1] as i32
+      }
+    `;
+    const compiled = compile(src, { path: "slices-compound.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const { ret, liveObjects } = await run(src);
+    // 206 from the i32 views; the string compound lengthens "cd" -> "cdxy"
+    // (4); the byte compounds mask: 200 + 10 = 210, 5 * 3 = 15.
+    assert.equal(ret, 206 + 4 + 210 + 15);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("compound assign inside a loop over a slice stays RC-balanced", async () => {
+    const src = `
+      fn bump(v: Slice[i32], by: i32) -> i32 {
+        let mut i = 0;
+        while i < v.len() {
+          v[i] += by;
+          i += 1;
+        }
+        let mut total = 0;
+        for x in v { total += x; }
+        total
+      }
+      fn main() -> i32 {
+        let xs: Array[i32] = Array.new();
+        let mut k = 0;
+        while k < 5 { xs.push(k); k += 1; }
+        let s = xs[0..5];
+        let mut acc = 0;
+        for j in 0..s.len() {
+          s[j] += j;
+          acc += s[j];
+        }
+        let t = s[1..4];
+        let mut m = 0;
+        while m < t.len() {
+          t[m] *= 2;
+          m += 1;
+        }
+        bump(t, 3) + acc
+      }
+    `;
+    // xs = [0,1,2,3,4]; s[j] += j makes [0,2,4,6,8] with acc = 20; the
+    // re-slice t = [2,4,6] doubles in a while loop to [4,8,12]; bump adds
+    // 3 per element through the parameter view -> 33. 33 + 20 = 53.
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 53);
+    assert.equal(liveObjects, 0);
+  });
+
   it("an empty range is legal and yields the empty slice", async () => {
     const src = `
       fn main() -> i32 {

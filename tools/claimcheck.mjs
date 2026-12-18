@@ -1809,6 +1809,13 @@ fn main() -> i32 {
   // check must fire there with the record naming both (the pre-step first
   // site still elides, pinned by the IR-shape probe below).
   ["bounds/slice-poststep-traps", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n    acc += s[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
+  // The compound element spelling through a view (`s[j] *= 2`, `v[i] += b`)
+  // is the read-modify-write of the slice law: the read carries the element's
+  // heap flag (the same three-arg shape `s[i]` and the for-in loop variable
+  // read through), the write-back is the plain form's unchecked set, and the
+  // counting proof elides both in-loop checks. Root and re-slice legs, the
+  // leak counter stays at zero (the read dups, the write releases the slot).
+  ["bounds/slice-compound-assign", 'fn bump(v: Slice[i32], by: i32) -> i32 {\n  let mut i = 0;\n  while i < v.len() {\n    v[i] += by;\n    i += 1;\n  }\n  let mut total = 0;\n  for x in v { total += x; }\n  total\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  let s = a[1..5];\n  let mut j = 0;\n  while j < s.len() {\n    s[j] *= 2;\n    j += 1;\n  }\n  let t = s[1..4];\n  bump(t, 3) + s[0]\n}\n', "", 69],
   // The counting law's own post-step twin (the gap-spelled bound): the law
   // used to rename by index identity alone and read a[n] unchecked where the
   // contract — and the interval path's twin above in this file — traps. The
