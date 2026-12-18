@@ -2821,8 +2821,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /doc comments grow up: module docs, named sections, and tested/,
-        "the English body is restored (the lead entry as of the docverb landing)",
+        /Mutual tail-recursion elimination: the tail-recursion pass now covers/,
+        "the English body is restored (the lead entry as of the tailrec2 landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");

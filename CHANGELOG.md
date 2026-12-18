@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-<<<<<<< HEAD
 - **Mutual tail-recursion elimination: the tail-recursion pass now covers
   strongly-connected components, not just self-recursion** — a component of
   the module's direct-call graph whose every intra-component call is a tail
@@ -40,7 +39,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ping/pong, a 3-fn cycle, unit and heap-carrying components, mixed
   self+mutual modules, the disqualifying fallbacks, and the emitted IR
   shape.
-=======
 - **doc comments grow up: module docs, named sections, and tested
   examples** — a `///` run opening a file (blank lines and comments above
   it only, separated from the first item — a run glued onto the first
@@ -242,7 +240,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the quarter-grid corner/edge bytes, the half-alpha overlap blend, the
   RGBA PNG round trip with alpha intact — every byte the alpha laws
   answer, hand-recomputed and pinned.
->>>>>>> master
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the
