@@ -19,7 +19,7 @@ import {
   compileProject,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
-import { buildFont, toBase64 } from "./mkfont.mjs";
+import { buildFont, toBase64 } from "../std/font/tools/mkfont.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -218,7 +218,7 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
 });
 
 // --- font: the sfnt parser's hostile-input law --------------------------
-// Every corruption is byte surgery on tools/mkfont.mjs's valid fixture
+// Every corruption is byte surgery on std/font/tools/mkfont.mjs's valid fixture
 // (the builder is ground truth, the surgery is the hostile input), each
 // refused with its pointed FontErr through the REAL compiler and wasm,
 // leaks zero. The driver prints "face=<...>" then "glyph=<...>" so a

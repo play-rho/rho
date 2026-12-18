@@ -21,7 +21,7 @@
  *
  * NEW in this build: the interop page's "vite plugin, for real" section is
  * produced by an actual `vite build` (see buildVitePluginProbe) over the
- * three-file project in `interop-demo/` — app.rho imports geometry.rho,
+ * three-file project in `test/fixtures/interop-demo/` — app.rho imports geometry.rho,
  * geometry.rho imports util.rho — through @play-rho/vite-plugin's own
  * rhoPlugin. The probe imports the emitted chunk in Node, crosses the
  * boundary, and every number the page shows is that run's real output.
@@ -1490,14 +1490,14 @@ function declaredImportsOf(wasm) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Build the multi-file project in `interop-demo/` through the real
- * @play-rho/vite-plugin, then import the emitted chunk in Node and cross
- * the boundary. Returns the real artifacts the interop page renders:
+ * Build the multi-file project in `test/fixtures/interop-demo/` through the
+ * real @play-rho/vite-plugin, then import the emitted chunk in Node and
+ * cross the boundary. Returns the real artifacts the interop page renders:
  * the three sources (as written), the generated `app.rho.d.ts` verbatim,
  * the emitted wasm's size, and the probe run's own output.
  */
 async function buildVitePluginProbe() {
-  const root = join(SITE, "interop-demo");
+  const root = join(SITE, "test", "fixtures", "interop-demo");
   process.chdir(root);
   const { rhoPlugin } = await import("@play-rho/vite-plugin");
   await viteBuild({
@@ -2097,7 +2097,7 @@ function benchEngineRows() {
   if (viteGenerated === undefined) throw new Error("the vite section's module carries no rho_abi section");
 
   /* The newest section: the real @play-rho/vite-plugin build over the
-     three-file project in interop-demo/ (see buildVitePluginProbe). */
+     three-file project in test/fixtures/interop-demo/ (see buildVitePluginProbe). */
   const probe = await buildVitePluginProbe();
   const probeOutput = [
     `scaled(3) → ${probe.run.scaled}`,

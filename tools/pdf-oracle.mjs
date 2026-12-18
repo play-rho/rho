@@ -1,4 +1,4 @@
-// pdf-oracle — the ground truth for std/pdf, the same role tools/fontoracle.mjs
+// pdf-oracle — the ground truth for std/pdf, the same role std/font/tools/fontoracle.mjs
 // plays for std/font. Three halves:
 //
 //   1. THE TWIN. `fixed3`, `num3`, `chan3`, `flattenQuad`, `glyphOps`,

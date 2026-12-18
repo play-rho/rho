@@ -407,7 +407,7 @@ describe("missing-import suggestions through dependency roots", () => {
   const MAIN_USES_DOT = ["fn main() -> i32 {", "  dot(3, 4, 5, 6)", "}", ""].join("\n");
 
   /**
-   * A project mirroring examples/geometry's layout: rho.toml with
+   * A project mirroring examples/projects/geometry's layout: rho.toml with
    * `[dependencies] geom = "vendor/geom"`, the dependency file under
    * vendor/geom, and the open document at src/main.rho. Tests vary main.rho's
    * text (and anything else) with `put`.

@@ -23,7 +23,7 @@ import {
   instantiateRho,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
-import { buildFont, fontSpec, toBase64 } from "./mkfont.mjs";
+import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
 import {
   advance as oracleAdvance,
   codepointForGlyph,
@@ -32,7 +32,7 @@ import {
   glyphPathById as oraclePath,
   kernValue,
   parseFace,
-} from "./fontoracle.mjs";
+} from "../std/font/tools/fontoracle.mjs";
 import {
   bytesText,
   crc32 as oracleCrc32,
@@ -8652,7 +8652,7 @@ describe("std/color", () => {
 // The pdf fixture glyphs, as the pdf-oracle's glyphOps twin takes them:
 // codepoint -> { segments (six numbers per quad), rings (each contour's
 // cumulative END segment index), advance, kern } — the fontSpec's own
-// numbers (tools/mkfont.mjs, the ground truth std/font pins), so the
+// numbers (std/font/tools/mkfont.mjs, the ground truth std/font pins), so the
 // glyph walks below are recomputed, never hand-copied.
 function pdfFixtureGlyphs() {
   const spec = fontSpec();

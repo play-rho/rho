@@ -131,7 +131,7 @@ A compiled module becomes a library, not only a program.
 - [x] **Exported functions.** Any top-level function can be exported, with parameters and a
   result, next to today's program entry. Scalars and byte or primitive buffers come first;
   the full type mapping arrives with section 2.
-  *(done — root `pub fn` compiles to a wasm export under its own name; scalars plus `char`, `string`, `Bytes`, `Array[byte]` and the composite kinds cross, and exports root the dead-code walk — pinned in `tools/reliability.test.mjs` and `tools/browser-contract.test.mjs`, driven end to end by `demo/js-caller` and `examples/library`.)*
+  *(done — root `pub fn` compiles to a wasm export under its own name; scalars plus `char`, `string`, `Bytes`, `Array[byte]` and the composite kinds cross, and exports root the dead-code walk — pinned in `tools/reliability.test.mjs` and `tools/browser-contract.test.mjs`, driven end to end by `demo/js-caller` and `examples/projects/library`.)*
 - [x] **Library build.** A build with no entry point, no `_start` and no WASI imports: only
   the exported functions, memory, and what they reach.
   *(done — a no-main library imports nothing and instantiates from the empty import object; `rho build --lib` ships the artifact set — pinned in `tools/reliability.test.mjs` and `tools/wasi-interop.mjs`.)*
@@ -1219,7 +1219,7 @@ Option/Result combinators (row 2); §10's linter rows.
 Coverage note from the same audit — closed the same day: `std/bits`, `std/bitset`,
 `std/checked`, `std/hex`, `std/ini`, `std/props`, `std/test` and `std/time` had no
 showcased example then (the examples taught 26 of the 34 units); examples/54..61 now
-showcase each of them, and with `std/bigint` covered by examples/odds the examples teach
+showcase each of them, and with `std/bigint` covered by examples/projects/odds the examples teach
 all 34 units (`tools/examples.test.mjs` compiles and runs every one).
 `panic` is deliberately unexampled — the suite only runs green programs, and
 the style guide reserves panic for broken invariants, so there is nothing honest to

@@ -19,7 +19,7 @@
 ## Showing the Language
 
 - **A feature may be called working only when a test compiles and runs it.** Before a document, page or example claims something, run it through the real compiler.
-- **`examples/*.rho` are the only place showcased programs are written.** Each file starts with `// title:` and `// expect:` headers. The README, the playground, the website and the benchmarks read them, and `tools/examples.test.mjs` compiles and runs every one, checks its result, checks the stdout lines in its optional `// expect-print:` header, and checks that it is in formatted form.
+- **`examples/*.rho` are the only place showcased programs are written.** Each file starts with `// title:` and `// expect:` headers. The README, the playground, the website and the benchmarks read them, and `tools/examples.test.mjs` compiles and runs every one, checks its result, checks the stdout lines in its optional `// expect-print:` header, and checks that it is in formatted form. A number means one file: a multi-file example is a `rho.toml` project under `examples/projects/<name>/`, never a numbered directory.
 - **Every fenced `rho` block in `README.md` is compiled** (and run when it has a `main`) by `tools/readme.test.mjs`. A `<!-- result: N -->` comment after a block states what `main()` returns.
 - **Keep test counts out of prose.** They go stale; the test runner is the source of truth.
 - **The formatter must never lose a comment.** When the printer cannot place a comment, `formatResult` returns the source untouched with `unplacedComments` set, and `rho fmt` leaves the file alone. Do not "fix" a failing case by dropping the comment.

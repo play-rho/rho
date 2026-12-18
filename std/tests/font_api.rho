@@ -1,4 +1,4 @@
-// std/font test driver: the builder-built fixture (tools/mkfont.mjs —
+// std/font test driver: the builder-built fixture (std/font/tools/mkfont.mjs —
 // the base64 constants below are its exact output, kept in sync by the
 // fixture pin in tools/std.test.mjs) walked through faceNew, metrics,
 // advance, kern and glyphPath: the 'A' triangle with its implied

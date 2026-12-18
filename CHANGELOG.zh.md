@@ -417,7 +417,7 @@
   所以每段展平不变）成调用者 `Mat2d` 之下的 `geom::Poly`，直接可喂
   `geom::fillRings`：轮廓 -> 展平多边形 -> 填充零胶水（展示项目
   需要的那条链，由 claimcheck 探针 font/parse-flatten-fill-leakfree
-  钉住）。地面真值：tools/mkfont.mjs 构建一个最小合法夹具字体
+  钉住）。地面真值：std/font/tools/mkfont.mjs 构建一个最小合法夹具字体
   （带隐含中点的三角 'A'、二乘二之下的复合 'B'、带内计数器的双轮廓
   'C'），对 CoreText 本尊验证过，驱动程序嵌入其字节、夹具钉保持
   构建器与驱动同步；敌意输入钉（tools/std-malformed.test.mjs）用
@@ -425,7 +425,7 @@
   numGlyphs 的 cmap、反向 loca、被裁的 glyf、格式 1 的 kern 子表、
   复合环——每一个都以精确消息拒绝；真字体腿解析本机的 Arial Narrow
   （短 loca、格式 0 kern）与 Geneva（格式 12），与一个独立的 JS
-  神谕（tools/fontoracle.mjs）逐位一致，缺文件的机器跳过（本机
+  神谕（std/font/tools/fontoracle.mjs）逐位一致，缺文件的机器跳过（本机
   有跑）。std/font 加入站点的单元清单（manifest、资产、双语标语），
   /std/font 参考页从单元自己的文档生成。
 
@@ -1581,7 +1581,7 @@
   重复；俱乐部排行榜以成员号为键在 omap 中保持滚动总分，一次稳定的
   sortBy 之后打印前四名，平局保持名册顺序（打印出的平局行展示法则）；
   天气表读取一份 RFC 4180 CSV（一个带逗号的带引号站名），转换华氏读数，
-  并经 csv、json 与 parse 协同发出一份 JSON 文档；examples/odds 是一个
+  并经 csv、json 与 parse 协同发出一份 JSON 文档；examples/projects/odds 是一个
   完整的 rho 项目——rho.toml、一个 comb 模块、一张入口卡片——其彩票
   赔率计算 C(67, 33)，一个超过任何机器字长的系数，在 std/bigint 的
   大数上精确完成。审计的死展示清单从 19 个单元缩到 7 个（bits、bitset、
@@ -2254,7 +2254,7 @@
   闭包的 `fn` 关键字上拼出 fn 类型——轻量形式给出推断结果，那是它
   的参数类型唯一存在的地方。端到端钉死：56 条新编译器钉（变体 12、
   From 22、轻量闭包 22），逐条精确消息声音，泄漏计数为零，
-  `examples/78-errgo`（两个模块、相异错误枚举、From impl、全程 `?`、
+  `examples/projects/errgo`（两个模块、相异错误枚举、From impl、全程 `?`、
   一张变体即构造器的回退表和一个轻量闭包比较器；编译、跑到钉死的
   104492、打印三条钉住的行、泄漏计数 0、格式器干净）、经真实管线的
   `errgo/from-conversion` claimcheck 探针，以及覆盖新形状的 LSP 套件
@@ -2593,7 +2593,7 @@
   `import loadGeomlib from "geomlib"`）。README 的互通一节以安装式拼写
   记录这条流程（`npm install @play-rho/cli`，绝无检出路径），
   `demo/js-caller` 的构建现在经包依赖图解析 CLI（workspace 构建仅作为
-  检出回退保留），`examples/library` 则是整对故事的缩影——一个无 main
+  检出回退保留），`examples/projects/library` 则是整对故事的缩影——一个无 main
   的 vendored 库与一个消费者——其 vendor 经同一条命令构建。证明是真实的
   而非文字：两个打包的库一起安装，在同一个 strict TypeScript 程序下通过
   类型检查、跨两条边界传值并在 Node 里运行（类型错误的孪生被拒绝）；打包

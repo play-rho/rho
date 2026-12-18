@@ -33,7 +33,7 @@ pnpm --filter @play-rho/site typecheck # react-router typegen + tsc
    own generator, the std reference generated from the unit sources, the
    style guide rendered from `spec/style.md`, the interop page's generated
    files, and the interop page's real `@play-rho/vite-plugin` build of the
-   three-file project in `interop-demo/` (its emitted wasm and its Node run's
+   three-file project in `test/fixtures/interop-demo/` (its emitted wasm and its Node run's
    real numbers land on the page).
 2. **`react-router build`** (vite, `base: "./"`) compiles the React app and
    prerenders every route to `dist/<route>/index.html`.
@@ -70,7 +70,7 @@ The rho code shown anywhere comes from the real sources:
 - the interop page compiles its own demo module at build time and shows the
   `.d.ts` and glue excerpt `rho build --web` generates for it, byte for byte
   (glue generation comes from `@play-rho/cli`), and its newest section is a
-  real vite-plugin build over `interop-demo/` — app.rho imports
+  real vite-plugin build over `test/fixtures/interop-demo/` — app.rho imports
   geometry.rho imports util.rho — whose emitted module the build executes
   in Node, so every number the page shows is real output.
 

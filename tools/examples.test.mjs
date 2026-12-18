@@ -133,15 +133,15 @@ describe("showcased examples (examples/)", () => {
 });
 
 /**
- * The example projects: directories under `examples/` holding a
+ * The example projects: directories under `examples/projects/` holding a
  * `rho.toml` manifest. A project is a multi-file program — an entry
  * file, local modules and possibly path dependencies — exactly the
  * shape `rho run` builds inside such a directory.
  */
-function listProjects(examplesDir) {
-  return readdirSync(examplesDir, { withFileTypes: true })
+function listProjects(projectsDir) {
+  return readdirSync(projectsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => join(examplesDir, entry.name, "rho.toml"))
+    .map((entry) => join(projectsDir, entry.name, "rho.toml"))
     .filter((manifestPath) => statSync(manifestPath, { throwIfNoEntry: false })?.isFile() === true)
     .sort()
     .map((manifestPath) => loadProject(manifestPath));
@@ -208,11 +208,11 @@ function rhoFiles(root) {
   return found.sort();
 }
 
-describe("showcased example projects (examples/*/rho.toml)", () => {
-  const projects = listProjects(fileURLToPath(new URL("../examples/", import.meta.url)));
+describe("showcased example projects (examples/projects/*/rho.toml)", () => {
+  const projects = listProjects(fileURLToPath(new URL("../examples/projects/", import.meta.url)));
 
   it("has at least one multi-file example project to show", () => {
-    assert.ok(projects.length >= 1, "expected at least one examples/* project with a rho.toml");
+    assert.ok(projects.length >= 1, "expected at least one examples/projects/* project with a rho.toml");
   });
 
   for (const project of projects) {
