@@ -1457,7 +1457,7 @@ Source (.rho)  — one file, or a project: the root plus every imported file
   -> Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
   -> Type Checker & Exhaustiveness Checker
   -> Lowering to Mid-level IR
-  -> Tail-Recursion Pass (self tail calls -> loops)
+  -> Tail-Recursion Pass (self and mutual tail calls -> loops)
   -> RC Insertion Pass (dup/drop) + IR Balance Verifier
   -> Wasm Binary Emitter (.wasm)
 ```
@@ -1519,16 +1519,28 @@ the payload layout's id, dropping a box runs the ordinary capture-disposal law: 
 payload reference is released through its own type's tag, recursively, by the iterative
 drop walk.
 
-### Self-tail-recursion elimination
+### Tail-recursion elimination (self and mutual)
 
 Because 0.1.x targets standard WebAssembly without the tail-call proposal, a
-self tail call can only become a loop. After lowering, a dedicated pass rewrites
+tail call can only become a loop. After lowering, a dedicated pass rewrites
 every function whose recursive calls are ALL tail calls: the body is wrapped in
 one `while` loop and each self call is replaced by binding its arguments to the
 parameter locals followed by a jump back to the function entry. A run of N tail
 iterations therefore uses one stack frame instead of N; the depth proof is a
 tail-recursive count to 1,000,000 that completes where plain recursion overflows
-the stack.
+the stack. The same rewrite covers mutual tail recursion: a strongly-connected
+component of the module's direct-call graph where every member's calls to its
+fellow members (itself included) are tail calls eliminates into one hidden
+`$tco$…` trampoline — its parameters are the members' parameters concatenated
+plus a selector naming which member's body to run, the loop dispatches on the
+selector, and each cross-member tail call becomes the re-binding of the
+callee's parameter slots, a selector store, and the same back-edge. Each
+original function keeps its name, signature and export identity and becomes a
+thin entry wrapper that seeds the trampoline's slots at one ordinary call; a
+ping/pong run of 1,000,000 alternating tail calls completes in constant stack
+where the plain form traps at the depth limit. All members of an eliminated
+component share one return shape — a well-typed tail call forces the callee's
+return onto the caller's, and connectivity spreads it across the component.
 
 A call to the function itself qualifies as a tail call exactly when its result
 flows to the function's return value unchanged: `return f(...)`, the function's
@@ -1540,21 +1552,29 @@ flag-write discipline, and anything that does not match that exact shape keeps
 plain recursion. In every other match arm — literal, variant, struct or guarded
 — only the `return f(...)` form qualifies; an arm expression there stays a
 plain call. In a unit-returning function a trailing self call in statement
-position qualifies as well. Calls that do not qualify: a self call under
-`+`/`*`/any further computation, a self call inside a `while` body (that
-position loops, it does not return), mutual recursion (a call to a different
-function, even a mutually recursive one), and calls through function values.
+position qualifies as well. Calls that do not qualify: a call under
+`+`/`*`/any further computation, a call inside a `while` body (that
+position loops, it does not return), and calls through function values.
 
-The pass bails per function — leaving plain, correct recursion in place — when
-a parameter's value is captured by any closure created inside the function,
-when a self call's argument shape cannot be re-bound safely, or when the
-transformed body would exceed 25,000 instructions (a machine-generated
-multi-thousand-arm match would otherwise collapse into one loop body past what
-engines instantiate as a single code object). The rewrite keeps the RC
+The qualification law is all-or-nothing per component: a component with any
+non-tail edge between its members — a call under further computation, a call
+inside a loop body, a re-binding the argument shapes cannot admit — keeps the
+depth bound everywhere. That is the honest wall of the 0.1.x lowering: the
+fallback stays correct, and a run that needs unbounded depth through such a
+component traps at the configured depth limit rather than misexecuting, while
+self-recursion inside its members still eliminates through the singleton path.
+
+The pass bails — leaving plain, correct recursion in place — when a
+parameter's value is captured by any closure created inside the function
+(disqualifying the whole component), when a call's argument shape cannot be
+re-bound safely, or when the transformed body would exceed 25,000 instructions
+(a machine-generated multi-thousand-arm match would otherwise collapse into one
+loop body past what engines instantiate as a single code object; the
+trampoline's bound sums its members' bodies). The rewrite keeps the RC
 discipline: re-binding
 a heap-typed parameter drops the reference it replaced, loop iterations release
 their own temporaries at the back-edge, and `verifyRcBalance` checks the
-transformed bodies like any lowered loop.
+transformed bodies — trampolines included — like any lowered loop.
 
 ### Diagnostics
 

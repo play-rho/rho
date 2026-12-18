@@ -2825,6 +2825,7 @@ describe("website in a real browser", () => {
         "the English body is restored (the lead entry as of the docverb landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /Mutual tail-recursion elimination/, "the tailrec2 entry is present");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
