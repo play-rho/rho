@@ -1,0 +1,78 @@
+// b32 — base32 encoding and decoding, the package this demo publishes to
+// npm. Two alphabets, one API shape: RFC 4648's standard base32 (A-Z,
+// 2-7, padded) and Crockford's human transcription (no I/L/O/U, no
+// padding, hyphens and case folded on input). Neither is in the
+// toolchain's std — std ships base64 and hex, and this module fills the
+// base32 gap — which is the point of the demo: a small, genuinely useful
+// rho library, packaged with `rho build --lib` and consumed by a plain
+// Node project through npm.
+//
+// THE PACKAGE SHAPE. This entry module carries the pub API: every `pub
+// fn` here is a wasm export of the lib build (the reachability roots are
+// the pub exports alone, so nothing else ships). The two encoding units
+// beside it — rfc4648.rho and crockford.rho — hold the real work, and
+// the pub fns below are one-line delegations to them, the same way
+// std/clock fronts the rho_clock externs. A package consumer never sees
+// the units: the exports' names, signatures and the DecodeErr shape are
+// the whole surface.
+//
+// THE BOUNDARY. Every call a Node consumer makes crosses the glue: a
+// `Bytes` parameter arrives as a Uint8Array (copied in), a string result
+// returns as a JS string, a `Result[Bytes, DecodeErr]` resolves to the
+// Ok value or THROWS the glue's error carrying the DecodeErr { msg, pos
+// } — the pinned run in the consumer proves each row.
+//
+// Deterministic behavior: pure functions of the input; no function
+// traps; the empty input round-trips to the empty output both ways.
+// version: 1.0.0
+
+import "crockford.rho";
+import "rfc4648.rho";
+
+// ---- RFC 4648 base32 (standard alphabet, with padding) ---------------
+
+/// `b` in RFC 4648 base32: the standard alphabet (A-Z, 2-7) with
+/// padding — the spelling std/base64's encode speaks for base64.
+pub fn encode(b: Bytes) -> string {
+  rfc4648::encodeAll(b)
+}
+
+/// The base32 of the UTF-8 bytes of `s`.
+pub fn encodeStr(s: string) -> string {
+  rfc4648::encodeStrAll(s)
+}
+
+/// Strictly decode `s`: only the standard alphabet, only padded input,
+/// only the canonical spelling (`encode`'s exact output). A failure comes
+/// back as Err(DecodeErr { msg, pos }) with `pos` the CHARACTER index of
+/// the rejection.
+pub fn decode(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
+  rfc4648::decodeAll(s)
+}
+
+/// Decode `s` and read the bytes as ASCII text; a decoded byte >= 0x80
+/// is the "non-ascii content" rejection (rho 0.1 has no code-point cast).
+pub fn decodeToStr(s: string) -> Result[string, rfc4648::DecodeErr] {
+  rfc4648::decodeToStrAll(s)
+}
+
+// ---- Crockford base32 (no padding, transcription-friendly) -----------
+
+/// `b` in Crockford base32: the 0-9/A-Z-minus-ILOU alphabet, no padding
+/// — the spelling for human-transcribed identifiers.
+pub fn encodeCrockford(b: Bytes) -> string {
+  crockford::encodeAll(b)
+}
+
+/// The Crockford base32 of the UTF-8 bytes of `s`.
+pub fn encodeCrockfordStr(s: string) -> string {
+  crockford::encodeStrAll(s)
+}
+
+/// Decode a Crockford spelling: case folded, 'O' reads 0, 'I' and 'L'
+/// read 1, hyphens ignored (the spec's display grouping). There is no
+/// canonical-form law on this variant — any trailing bit pattern the
+/// characters carry is accepted and truncated to whole bytes.
+pub fn decodeCrockford(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
+  crockford::decodeAll(s)
+}

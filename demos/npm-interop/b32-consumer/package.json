@@ -1,0 +1,9 @@
+{
+  "name": "b32-consumer",
+  "private": true,
+  "type": "module",
+  "description": "a plain Node project consuming the rho-demo-b32 artifact set through npm",
+  "dependencies": {
+    "rho-demo-b32": "file:../b32-pkg"
+  }
+}
