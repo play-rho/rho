@@ -227,8 +227,7 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
   let blo = b - bhi;
   let p = a * b;
   let err = ahi * bhi - p + ahi * blo + alo * bhi + alo * blo;
-  let out = (p, err);
-  out
+  (p, err)
 }
 
 /// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
@@ -432,8 +431,7 @@ fn logReduce(x: f64) -> (i32, f64) {
     k += 1;
   }
   let f = m - 1.0;
-  let out = (k, f);
-  out
+  (k, f)
 }
 
 /// ln(x): natural log. ln(0) = -inf, ln(-x) = NaN, ln(inf) = inf.
@@ -811,8 +809,7 @@ fn reduce(x: f64) -> (i32, f64, f64) {
   let r2 = r1 - nf * 7.44293515708704944700e-13;
   let r = r2 - nf * 6.12323399573676603587e-17;
   let tail = r2 - r - nf * 6.12323399573676603587e-17;
-  let out = (n, r, tail);
-  out
+  (n, r, tail)
 }
 
 // ----------------------------------------------------------------- sin --

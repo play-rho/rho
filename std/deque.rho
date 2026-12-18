@@ -227,8 +227,7 @@ pub fn popFront[T](d: Deque[T]) -> Pop[T] {
     Option::Some(v) => {
       d.buf[slot] = Option::None;
       let nd = Deque { buf: d.buf, head: (slot + 1) % cap, len: d.len - 1 };
-      let out = Pop { d: nd, v: Option::Some(v) };
-      out
+      Pop { d: nd, v: Option::Some(v) }
     },
     Option::None => {
       // Unreachable for a deque whose `len` is truthful; kept so the match
@@ -249,40 +248,35 @@ pub fn popBack[T](d: Deque[T]) -> Pop[T] {
     Option::Some(v) => {
       d.buf[slot] = Option::None;
       let nd = Deque { buf: d.buf, head: d.head, len: d.len - 1 };
-      let out = Pop { d: nd, v: Option::Some(v) };
-      out
+      Pop { d: nd, v: Option::Some(v) }
     },
     Option::None => {
-      let none: Option[T] = Option::None;
-      let out = Pop { d: d, v: none };
-      out
+      Pop { d: d, v: Option::None }
     },
   }
 }
 
 /// The front element without popping; None when empty.
 pub fn front[T](d: Deque[T]) -> Option[T] {
-  let none: Option[T] = Option::None;
   if d.len == 0 {
-    return none;
+    return Option::None;
   }
   let slot = d.head % d.buf.len();
   match d.buf[slot] {
     Option::Some(v) => Option::Some(v),
-    Option::None => none,
+    Option::None => Option::None,
   }
 }
 
 /// The back element without popping; None when empty.
 pub fn back[T](d: Deque[T]) -> Option[T] {
-  let none: Option[T] = Option::None;
   if d.len == 0 {
-    return none;
+    return Option::None;
   }
   let slot = (d.head + d.len - 1) % d.buf.len();
   match d.buf[slot] {
     Option::Some(v) => Option::Some(v),
-    Option::None => none,
+    Option::None => Option::None,
   }
 }
 

@@ -40,6 +40,24 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 
 const jsonSource = () => readFileSync(join(stdDir, "json.rho"), "utf8");
 
+/**
+ * The std-exercise drivers (`demo/<unit>/main.rho`): self-contained roots
+ * that put the std units with no other demo presence — base64, checked,
+ * deque, inflate, parse, time, wav — on the runnable showcase, each pinning
+ * its unit's headline laws in its `// expect-print:` header. Same law as
+ * the roots below: compile as a multi-file project, run in wasm, honor the
+ * headers, end with zero live heap objects.
+ */
+const STD_EXERCISE_ROOTS = [
+  "base64/main.rho",
+  "checked/main.rho",
+  "deque/main.rho",
+  "inflate/main.rho",
+  "parse/main.rho",
+  "time/main.rho",
+  "wav/main.rho",
+];
+
 /** A compileProject resolver reading imports from disk, like the CLI. */
 function diskResolver() {
   return (path, importingFile) => {
@@ -96,8 +114,8 @@ function runCli(args) {
 
 // ------------------------------------------------------------- programs --
 
-describe("json demo programs", () => {
-  for (const file of ["main.rho", "json.test.rho"]) {
+describe("demo root programs", () => {
+  for (const file of ["main.rho", "json.test.rho", ...STD_EXERCISE_ROOTS]) {
     it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
       const source = readFileSync(join(demoDir, file), "utf8");
       const header = readHeader(source);
@@ -126,6 +144,7 @@ describe("json demo programs", () => {
       join(demoDir, "json.test.rho"),
       join(demoDir, "bench-json.rho"),
       join(demoDir, "bench-build.rho"),
+      ...STD_EXERCISE_ROOTS.map((f) => join(demoDir, f)),
     ]) {
       const source = readFileSync(file, "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);
