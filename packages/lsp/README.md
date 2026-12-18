@@ -21,10 +21,12 @@ Diagnostics, hover with types and signatures, go to definition (across
 after a dot the receiver's impl methods and built-in collection methods with
 concrete type arguments; where a type is written only types, a trait among
 them as the `dyn Trait` item; after `dyn`, in a bound and after `impl` the
-trait names — document symbols, document highlights, references, rename (with
-`prepareRename`, within the open document) and whole-document formatting that
-follows the same contract as `rho fmt`: a comment the formatter cannot place
-leaves the text untouched.
+trait names — signature help at call sites, inlay hints printing the
+checker's resolved type after each unannotated `let` binding, document
+symbols, document links over the import paths, folding ranges, document
+highlights, references, rename (with `prepareRename`, within the open
+document) and whole-document formatting that follows the same contract as
+`rho fmt`: a comment the formatter cannot place leaves the text untouched.
 
 On top of that: semantic tokens (a small, honest legend driven by the real
 token stream and the analysis tables), quick fixes whose every edit is exact —
@@ -41,8 +43,10 @@ republishes every open importer's diagnostics.
 
 ## Library use
 
-The server entry (`@play-rho/lsp`) speaks JSON-RPC over stdio and has no
-runtime dependencies beyond `@play-rho/compiler`. The pure analysis behind
+The server entry (`@play-rho/lsp`) speaks JSON-RPC over stdio; its runtime
+dependencies are `@play-rho/compiler` and `@play-rho/cli` (the std
+dependency the CLI's `@play-rho/cli/std` module resolves for a project —
+the same resolution order `rho` applies). The pure analysis behind
 hover, completion, document symbols, references, rename and diagnostics is
 imported from `@play-rho/lsp/analysis`: it is free of Node APIs and takes the
 compiler as a parameter, so an embedder (the playground, an editor extension)

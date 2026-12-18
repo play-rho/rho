@@ -36,11 +36,26 @@ pointer, so the shim implements the boundary's borrow/alloc law itself). The
 namespace spelled alone is `env`; `wasi_snapshot_preview1` and `rho` are the
 run's own namespaces and refuse the flag; a wanted function no shim exports is
 a clean error naming every missing pair; `--extern` repeats per namespace and
-is refused together with `--wasmtime`, which cannot link host functions.
+is refused together with `--wasmtime`, which cannot link host functions. A
+built-in `rho_clock` namespace carries the monotonic/wall clock pair
+`std/clock` wraps, so a clock-reading program runs with no flag —
+`--extern rho_clock=<module.mjs>` replaces it, and `--wasmtime` refuses a
+clock-reading module outright.
 `rho test` runs `*.test.rho` files and
 checks their `// expect:` and `// expect-print:` headers; `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a
-comment: a file whose comment it cannot place is left untouched.
+comment: a file whose comment it cannot place is left untouched. Every
+command has a manual (`rho build --help` or `rho help build`) spelling its
+flags and laws; `rho version` prints the toolchain version.
+
+The compiler also emits more than a bare module: `rho build --dts` writes
+TypeScript declarations for the exported `pub fn`s beside the module,
+`rho build --web` writes a browser-ready ES-module glue instead (one
+validated method per export — the glue
+[`@play-rho/vite-plugin`](https://github.com/play-rho/rho/tree/master/packages/vite-plugin)
+serves for `.rho` imports), and `rho build --lib` writes the publishable
+library package (wasm + glue + declarations + a `package.json` skeleton).
+`rho check` and `rho build` accept `--diagnostics json` for tooling.
 
 `rho doc` writes the module's public API — pub fns with signatures, structs,
 enums, traits and impl blocks — as markdown on stdout (or to `--out <file>`),
@@ -71,6 +86,15 @@ rho run               # builds, then runs the built module
 rho test              # runs every *.test.rho under the project
 rho package           # writes target/package/hello-0.1.0.zip (wasm + sources + manifest)
 ```
+
+A `[dependencies]` table in `rho.toml` maps a name to a directory inside the
+project (`geom = "vendor/geom"`) or to an npm-installed package
+(`words = { npm = "^4.0.0" }` — resolved against the nearest
+`node_modules/words`, which `npm install` put there). An import whose first
+path segment names a dependency routes into it: `import "geom/vec.rho";`.
+There is no registry of rho's own, no git resolution and no lockfile: a path
+dependency is vendored into the project, an npm dependency is fetched by
+npm, and the toolchain itself never fetches.
 
 ### Build options
 
@@ -116,7 +140,8 @@ matrix rejects the unsafe ones: `fixed-memory` with an explicit
 `max-pages` (in one table, or across `[build]` and a profile — a flag
 stays an override), `oom = "hook"` under `--wasmtime`, and `simd = false`
 against a program that calls a SIMD builtin. The CLI's `--help` spells the
-whole law, and the guide's Build profiles section shows an example.
+whole law, and the [guide's Build profiles
+section](https://play-rho.github.io/rho/docs/guide/) shows an example.
 
 ## License
 

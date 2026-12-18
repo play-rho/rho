@@ -67,7 +67,9 @@ Options (all optional):
   `not dead`, `dead`, versioned targets, `last N versions`, usage,
   `since <year>`, `<browser> ESR`) is a build error naming it, never a
   silent guess. A project with no browserslist anywhere up the tree keeps
-  the compiler's default (SIMD on), silently.
+  the compiler's default (SIMD on), silently. The mapping itself is
+  exported — `browserslistForRoot` and `browserslistSimdDecision` — so a
+  tool can ask the same question the build asks.
 
 ## The boundary
 
@@ -77,7 +79,7 @@ wrappers, and the same per-call validation — a wrong call raises `TypeError`
 naming the parameter, never a trap. Scalars cross as numbers/`bigint`/`boolean`
 (a `char` as its code point number), a `string` as a JS string over UTF-8,
 `Bytes` and `Array[byte]` as `Uint8Array` copies. See the
-[interop page](https://play-rho.github.io/rho/interop/) for the whole mapping.
+[interop page](https://play-rho.github.io/rho/docs/interop/) for the whole mapping.
 
 Multi-file projects work like the CLI's: `import "lib.rho";` resolves against
 the importing file's directory, the modules are flattened and checked together,
@@ -91,7 +93,7 @@ project's wasm exports only the root's `pub fn`s).
 
 A library built with `rho build --lib` is consumed by bare specifier, with no
 compile step: the plugin recognizes an installed rho package by the `rho`
-field its `package.json` carries (`{ "abi": 1, "module": "./geomlib.wasm" }`,
+field its `package.json` carries (`{ "abi": 3, "module": "./geomlib.wasm" }`,
 the artifact set's own marker), reads that prebuilt wasm, and serves it
 through the same glue — so the import keeps its package shape and the
 TypeScript types come from the package's shipped `.d.ts` (the `exports.types`
