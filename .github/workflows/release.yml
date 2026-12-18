@@ -12,8 +12,8 @@
 #     every one of these against the tag and fails on any mismatch:
 #       - packages/compiler/package.json, packages/cli/package.json,
 #         packages/lsp/package.json, packages/playground/package.json,
-#         packages/vite-plugin/package.json, packages/vscode/package.json,
-#         packages/site/package.json
+#         packages/vite-plugin/package.json, packages/std/package.json,
+#         packages/vscode/package.json, packages/site/package.json
 #       - packages/compiler/src/index.ts (`export const VERSION = "..."`,
 #         the single source of truth; tools/versions.test.mjs enforces the
 #         package.json alignment at test time)
@@ -98,7 +98,7 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.TAG.replace(/^v/, "");
             const problems = [];
-            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode", "site"]) {
+            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "std", "vscode", "site"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
