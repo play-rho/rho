@@ -280,14 +280,16 @@ describe("interpolation format specs: refusals", () => {
     );
   });
 
-  it("refuses heap-typed expressions and points at the fields", () => {
+  it("refuses a type with neither a builtin form nor Show, naming the trait", () => {
     const d = diagOf(
       'fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; let s = "${a:.2}"; println(s); return 0; }',
     );
     assert.equal(d.code, "E0200");
+    // Show-era voice: fixed arrays have no default printer yet, but Show is
+    // the path a type takes to become printable, so the refusal names it.
     assert.equal(
       d.message,
-      "cannot put a value of type '[i32; 3]' in a string; only numbers, bool, char and string can be embedded (no Debug for '[i32; 3]' yet — format its fields directly)",
+      "cannot put a value of type '[i32; 3]' in a string; implement 'Show' (fn show(self) -> string) to print it",
     );
   });
 });

@@ -1165,7 +1165,7 @@ line.
 
 ### The standard library
 
-`std/` is 39 units of verified rho — ~26,200 lines, every public
+`std/` is 41 units of verified rho — ~29,500 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1208,6 +1208,9 @@ ends its header with a `// version:` line and a determinism statement.
 | `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
 | `wav` | ~350 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
 | `arrays` | ~170 | the array construction-and-combination half of the everyday surface: `concat`/`slice`/`copyOf` (moved here from std/sort, whose three spellings now delegate), `repeat`, `range` with its pinned step law (step 0 answers empty, direction mismatches answer empty, end exclusive), and `joinChars` for the char arrays `str.chars()` hands over |
+| `color` | ~1,015 | RGB8 colors: the named constructor and the CSS named set (24 constants), hex parse and format both alpha-keeping and alpha-dropping (decodePng's drop law) with character-indexed refusals that never trap on hostile bytes, the integer HSL pair (round-half-up, tie order r→g→b, total `fromHsl`), fixed-point `mix` at t 0..255, the WCAG contrast ratio ×100 over a 256-entry sRGB linearization table (within half a point of the f64 spec), and the terminal `ansi256`/`ansi16` nearest-match law whose base 16 read FROM the named constants — the alpha arithmetic delegates to std/image, one source of truth |
+| `font` | ~1,311 | TrueType (sfnt) outline fonts: the table walk (`head`/`hhea`/`maxp`/`hmtx`), `cmap` formats 4 and 12, both `loca` forms, quadratic `glyf` outlines (composite glyphs under xy offsets and F2Dot14 transforms), `kern` format 0 pair kerning — every read bounds-checked against its span so truncated or corrupted tables answer a named `FontErr`, never a trap; outlines flatten through std/geom straight to `fillRings` |
+| `regex` | ~1,691 | linear-time regular expressions: Thompson NFA construction + Pike VM simulation in pure rho — the honest answer for a language whose whole program is one linear-memory module |
 | `audio` | ~890 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
 | `video` | ~570 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, the global frame-difference motion score, and the canonical writer — the header line in ffmpeg's own parameter order (verified byte for byte against ffmpeg-generated files), bare FRAME lines, exact planar bytes over bytesio's accumulator; the reader parses the writer's output back |

@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std/color: the color unit the showcases hand-rolled around** — `Color { r, g, b }`
+  with the strict constructor (`rgb(r, g, b) -> Result[Color, ColorErr]`, out of
+  range refused with the channel named and indexed), 24 named constants (CSS
+  base 16 + the compact set, the nullary-fn shape), hex parse and format both
+  alpha-keeping and alpha-dropping (decodePng's drop law) with character-indexed
+  refusal voices that never trap on hostile bytes (fullwidth digits, emoji,
+  controls — 22 spellings pinned), the integer HSL pair (round-half-up, tie
+  order r->g->b, the 360 wrap, total `fromHsl`), fixed-point `mix(a, b, t)`
+  at t 0..255, the WCAG contrast ratio x100 over the 256-entry sRGB
+  linearization table (within half a point of the f64 spec, symmetric,
+  black/white exactly 2100), and the terminal `ansi256`/`ansi16` nearest-match
+  law whose base 16 read FROM the named constants — one source of truth. The
+  alpha arithmetic delegates to std/image's laws (called, never copied).
+  ~90 pinned lines every value recomputed by JS twins, the
+  `color/hex-mix-law` claimcheck probe leak-free, the /std/color unit page
+  generated from the unit's own docs.
+
 - **format specs in string interpolation (`"${expr:spec}"`)** — the one colon that
   could only end an interpolation now starts a format spec when it begins a valid
   one, with std/fmt::Spec's semantics per knob: `.N` is the exact fixed form on
