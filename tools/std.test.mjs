@@ -365,6 +365,18 @@ describe("std/iter", () => {
       "all-vacuous=true", // all of empty is true
       "pos=2", // the FIRST even element's index
       "pos-empty=none",
+      // find: the element-shaped twin of position — the first match whole,
+      // the miss and the empty array None, the walk agreeing with position
+      "find=to", // the first 2-character word stops the walk
+      "find-miss=none",
+      "find-empty=none",
+      "find-num=4",
+      "find-pos-agree=true", // find's element sits at position's index
+      // flatMap: map-to-arrays concatenated in input order, one walk
+      "flatmap=1 2 3 1 1 2", // each n expands to its own run, runs in order
+      "flatmap-empty-run=5", // an empty run contributes nothing
+      "flatmap-empty-in=0",
+      "flatmap-input=3 5", // the inputs keep their lengths (never mutated)
       "fcontains-nan=false", // the builtin membership law over floats: the machine's f64 equality
       "findexof-nan=-1", // NaN is found by nothing
       "feq-zero=true", // -0.0 IS 0.0 element-wise
@@ -474,6 +486,13 @@ describe("std/text", () => {
       "al=11110000000",
       "hx=11111100000",
       "ws=111100000",
+      // isAsciiUpper / isAsciiLower / isAsciiAlnum (since 1.8): the case
+      // split accepts its own case only, the other case and every gap
+      // character answering 0; alnum is the alpha/digit disjunction, the
+      // underscore NOT a member, the EOF ride 0 everywhere.
+      "up=11000000000",
+      "lo=11000000000",
+      "an=11111100000",
       // lastIndexOf: the right-to-left twin — last "na", empty needle at
       // the END, miss, the emoji's char index, empty haystack, the last
       // dot, and "aaa"/"aa" where the rightmost start wins.
@@ -2187,6 +2206,19 @@ describe("std/math", () => {
       // fmod: |x| < |y| passes through signed; the result's sign follows the
       // dividend regardless of the divisor's sign; 1e308 wraps to a small +2.
       "2", "-2", "0", "-0", "2", "-2", "2",
+      // The scalar-integer family (since 1.3): abs/min/max/clamp over the
+      // widths, the f64 clamp's float corners, and the method-sugar seam.
+      "7", "7", "0", // abs: magnitude, zero
+      "-2147483648", // abs(i32 MIN) wraps to itself — the negative corner
+      "-9223372036854775808", "3000000000", // absI64: MIN corner, wide magnitude
+      "3", "3", "-4", // min: first-arg wins ties, negatives
+      "9", "9", "5", // max: mirrored, tie answers the first argument
+      "-3000000000", "5", "7", // minI64/maxI64: the wide twins, wide tie
+      "0", "0", "255", "255", "200", // clamp: under, both edges, over, inside
+      "2", "5", "-2", // inverted ranges answer by the same two tests in order
+      "0", "3000000000", // clampI64: under, wide inside
+      "-0.5", "1", "-1", "nan", "-0", "-1", "1", // clampF64: NaN passes, -0 passes, ±inf clamp
+      "12", "-5", "2", "-5", // the sugar seam: x.abs(), x.clamp, i32 max/min
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);

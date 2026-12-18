@@ -2,6 +2,9 @@
 // order laws included (stability of first-of-equal maxima, fold's
 // left-to-right shape, position's first index), plus the leak-freedom of a
 // chained pipeline (map of filter of map) through the real compiler.
+// std/arrays rides along only as flatMap's expansion vocabulary
+// (range/repeat building each element's run).
+import "../arrays.rho";
 import "../iter.rho";
 
 fn line(label: string, v: string) {
@@ -71,6 +74,8 @@ struct Rec {
 
 fn main() -> i32 {
   let xs: Array[i32] = [3, 1, 4, 1, 5];
+  let words: Array[string] = ["rho", "to", "wasm"];
+  let nums: Array[i32] = [3, 1, 2];
 
   // map/filter/take/drop: order preserved, exact element answers.
   line("map", show(iter::map(xs, double)));
@@ -163,6 +168,48 @@ fn main() -> i32 {
     Some(_) => line("pos-empty", "some"),
     None => line("pos-empty", "none"),
   }
+
+  // find: the element-shaped twin of position — the FIRST match carried
+  // whole, the walk stopping at the hit (pred is never called past it),
+  // None on no-match and on the empty array. The strings spell the
+  // answer directly; the i32 array rides the Option shower beside a
+  // position cross-check (the same walk, the index instead).
+  match iter::find(words, fn(w: string) -> bool {
+    w.charsCount() == 2
+  }) {
+    Some(w) => line("find", w),
+    None => line("find", "none"),
+  }
+  match iter::find(words, fn(w: string) -> bool {
+    w.charsCount() == 9
+  }) {
+    Some(_) => line("find-miss", "some"),
+    None => line("find-miss", "none"),
+  }
+  line("find-empty", optI32(iter::find(empties, isEven)));
+  line("find-num", optI32(iter::find(xs, isEven)));
+  match iter::find(xs, isEven) {
+    Some(v) => line("find-pos-agree", "${iter::position(xs, isEven).unwrapOr(0 - 1) == xs.indexOf(v)}"),
+    None => line("find-pos-agree", "?"),
+  }
+
+  // flatMap: map-to-arrays concatenated in input order in ONE walk —
+  // each n expanding to its own run, the empty run contributing
+  // nothing, the answer's length the runs' total (no array-of-arrays
+  // survives, the leak check rides every run).
+  let runs = iter::flatMap(nums, fn(n: i32) -> Array[i32] {
+    arrays::range(1, n + 1, 1)
+  });
+  line("flatmap", show(runs));
+  line(
+    "flatmap-empty-run",
+    "${iter::flatMap([3, 0, 2], fn(n: i32) -> Array[i32] { arrays::repeat(7, n) }).len()}",
+  );
+  line(
+    "flatmap-empty-in",
+    "${iter::flatMap(empties, fn(n: i32) -> Array[i32] { arrays::repeat(7, 2) }).len()}",
+  );
+  line("flatmap-input", "${nums.len()} ${xs.len()}");
 
   // The builtin membership law over floats (contains/indexOf/==, the value
   // walks position's docs point at): the machine's f64 equality end to end —

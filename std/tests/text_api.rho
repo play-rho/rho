@@ -263,6 +263,16 @@ fn main() -> i32 {
   println("hx=${flag01(text::isAsciiHex('0'))}${flag01(text::isAsciiHex('9'))}${flag01(text::isAsciiHex('A'))}${flag01(text::isAsciiHex('F'))}${flag01(text::isAsciiHex('a'))}${flag01(text::isAsciiHex('f'))}${flag01(text::isAsciiHex('@'))}${flag01(text::isAsciiHex('G'))}${flag01(text::isAsciiHex('`'))}${flag01(text::isAsciiHex('g'))}${flag01(text::isAsciiHex((0 - 1) as byte as char))}");
   println("ws=${flag01(text::isAsciiWhitespace(' '))}${flag01(text::isAsciiWhitespace('\t'))}${flag01(text::isAsciiWhitespace('\n'))}${flag01(text::isAsciiWhitespace('\r'))}${flag01(text::isAsciiWhitespace('\u{0B}'))}${flag01(text::isAsciiWhitespace('\u{0C}'))}${flag01(text::isAsciiWhitespace('a'))}${flag01(text::isAsciiWhitespace('é'))}${flag01(text::isAsciiWhitespace((0 - 1) as byte as char))}");
 
+  // isAsciiUpper / isAsciiLower / isAsciiAlnum: the case split and the
+  // combined continuation test (since 1.8). Each line walks the accepted
+  // set, the characters either side of every range, the other case, and
+  // the byte scanner's EOF ride ('A' 'Z' '[' '@' 'a' 'z' '{' '`' '0' ':'
+  // '_' 'é' EOF); alnum is the alpha/digit disjunction, the underscore
+  // NOT a member (the identifier law spells it on top).
+  println("up=${flag01(text::isAsciiUpper('A'))}${flag01(text::isAsciiUpper('Z'))}${flag01(text::isAsciiUpper('['))}${flag01(text::isAsciiUpper('@'))}${flag01(text::isAsciiUpper('a'))}${flag01(text::isAsciiUpper('z'))}${flag01(text::isAsciiUpper('{'))}${flag01(text::isAsciiUpper('`'))}${flag01(text::isAsciiUpper('0'))}${flag01(text::isAsciiUpper('é'))}${flag01(text::isAsciiUpper((0 - 1) as byte as char))}");
+  println("lo=${flag01(text::isAsciiLower('a'))}${flag01(text::isAsciiLower('z'))}${flag01(text::isAsciiLower('{'))}${flag01(text::isAsciiLower('`'))}${flag01(text::isAsciiLower('A'))}${flag01(text::isAsciiLower('Z'))}${flag01(text::isAsciiLower('['))}${flag01(text::isAsciiLower('@'))}${flag01(text::isAsciiLower('0'))}${flag01(text::isAsciiLower('é'))}${flag01(text::isAsciiLower((0 - 1) as byte as char))}");
+  println("an=${flag01(text::isAsciiAlnum('0'))}${flag01(text::isAsciiAlnum('9'))}${flag01(text::isAsciiAlnum('a'))}${flag01(text::isAsciiAlnum('z'))}${flag01(text::isAsciiAlnum('A'))}${flag01(text::isAsciiAlnum('Z'))}${flag01(text::isAsciiAlnum('_'))}${flag01(text::isAsciiAlnum('@'))}${flag01(text::isAsciiAlnum(':'))}${flag01(text::isAsciiAlnum('é'))}${flag01(text::isAsciiAlnum((0 - 1) as byte as char))}");
+
   // lastIndexOf: the right-to-left twin — last match, empty needle at the
   // END (indexOfFrom's law seen from the other end), miss, too-long
   // needle, multibyte char index, extension cut, rightmost-first scan.
