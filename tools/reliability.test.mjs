@@ -1395,6 +1395,8 @@ function hostileCall(fnIndex, fd, iovs, iovsLen, nr) {
 
 /** WASI errno: bad file descriptor — the shims' one refusal value. */
 const HOSTILE_EBADF = 8;
+/** The stack discard, so a body can chain two calls and return the last errno. */
+const HOSTILE_DROP = 0x1a;
 
 describe("reliability: the boundary shim's iovec law", () => {
   it("fd_write with an honest iovec writes the span and answers 0 (the law's control)", async () => {
@@ -1519,27 +1521,70 @@ describe("reliability: the boundary shim's iovec law", () => {
     for (const chunk of chunks) assert.deepEqual([...chunk], [..."rho"].map((c) => c.charCodeAt(0)));
   });
 
-  it("fd_read refuses a table whose second span lies after consuming the honest one", async () => {
-    // fd_read's fill is STREAMING: spans are checked as the walk reaches
-    // them, so a lie in a later entry is seen only after the honest
-    // earlier spans pulled their bytes (and their input) — pinned as it
-    // behaves, including the write-only-on-success law for the nread
-    // cell (the EBADF return skips it, so the sentinel survives).
-    const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 2, 32), [
+  it("fd_read refuses a table whose second span lies without consuming anything from the source", async () => {
+    // The span law is a PRE-PASS: every span is validated before the first
+    // pull, so a lie in a later entry must not cost the honest earlier spans
+    // their input. The body makes the lying two-span call and then an honest
+    // single-span call, returning the second errno; the honest call must
+    // receive the stream's FIRST chunk — the refused call consumed nothing
+    // and left the memory exactly as it found it. (Before the pre-pass the
+    // fill pulled as the walk reached each span: the lying call ate the
+    // first chunk and landed its bytes before the lie was seen, and the
+    // follow-up call got the second chunk.)
+    const wasm = buildHostileWasiModule("fd_read",
+      [...hostileCall(0, 0, 16, 2, 32), HOSTILE_DROP, ...hostileCall(0, 0, 16, 1, 52)], [
       [16, [...hostileIovec(40, 8), ...hostileIovec(40, 0xfffffff0)]],
-      [32, [0xaa, 0xbb, 0xcc, 0xdd]], // the nread sentinel, never overwritten
-      [40, new Array(8).fill(0)],
+      [32, [0xaa, 0xbb, 0xcc, 0xdd]], // call 1's nread sentinel, never overwritten
+      [40, new Array(8).fill(0)], // the span both calls fill
+      [52, [0xee, 0xee, 0xee, 0xee]], // call 2's nread sentinel
     ]);
+    const chunks = [new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), new Uint8Array([9, 10, 11, 12, 13, 14, 15, 16])];
     let consulted = 0;
     const instance = await instantiateRho(wasm, () => {}, () => {
       consulted += 1;
-      return new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+      return chunks.shift() ?? null;
     });
-    assert.equal(instance.exports.main(), HOSTILE_EBADF);
-    assert.equal(consulted, 1, "the honest span's single pull happened");
+    assert.equal(instance.exports.main(), 0, "the honest follow-up call succeeds");
+    assert.equal(consulted, 1, "the refused call consulted the source zero times");
+    assert.equal(chunks.length, 1, "the stream's second chunk was never needed");
     const bytes = new Uint8Array(instance.exports.memory.buffer);
-    assert.deepEqual([...bytes.subarray(40, 48)], [1, 2, 3, 4, 5, 6, 7, 8], "the honest span's bytes landed");
-    assert.deepEqual([...bytes.subarray(32, 36)], [0xaa, 0xbb, 0xcc, 0xdd], "nread is written only on success");
+    assert.deepEqual([...bytes.subarray(40, 48)], [1, 2, 3, 4, 5, 6, 7, 8],
+      "the stream's first chunk was still there for the next call");
+    assert.deepEqual([...bytes.subarray(32, 36)], [0xaa, 0xbb, 0xcc, 0xdd],
+      "the refused call left its nread cell untouched");
+    assert.deepEqual([...bytes.subarray(52, 56)], [8, 0, 0, 0], "the honest call's nread counts its span");
+  });
+
+  it("the CLI's byte-mode fd_read refuses a later lie without consuming anything either", async () => {
+    // The byte shim's mirror of the pre-pass pin above: its fd_read shares
+    // the compiler shim's law, so the same two-call module must behave the
+    // same — the refused call consumes nothing and the honest follow-up call
+    // gets the stream's first chunk.
+    const { wasiByteImports } = await import("../packages/cli/dist/wasi.js");
+    const wasm = buildHostileWasiModule("fd_read",
+      [...hostileCall(0, 0, 16, 2, 32), HOSTILE_DROP, ...hostileCall(0, 0, 16, 1, 52)], [
+      [16, [...hostileIovec(40, 8), ...hostileIovec(40, 0xfffffff0)]],
+      [32, [0xaa, 0xbb, 0xcc, 0xdd]], // call 1's nread sentinel, never overwritten
+      [40, new Array(8).fill(0)], // the span both calls fill
+      [52, [0xee, 0xee, 0xee, 0xee]], // call 2's nread sentinel
+    ]);
+    const chunks = [new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), new Uint8Array([9, 10, 11, 12, 13, 14, 15, 16])];
+    let consulted = 0;
+    const host = wasiByteImports(() => {}, () => {
+      consulted += 1;
+      return chunks.shift() ?? null;
+    });
+    const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+    host.attach(instance);
+    assert.equal(instance.exports.main(), 0, "the honest follow-up call succeeds");
+    assert.equal(consulted, 1, "the refused call consulted the source zero times");
+    assert.equal(chunks.length, 1, "the stream's second chunk was never needed");
+    const bytes = new Uint8Array(instance.exports.memory.buffer);
+    assert.deepEqual([...bytes.subarray(40, 48)], [1, 2, 3, 4, 5, 6, 7, 8],
+      "the stream's first chunk was still there for the next call");
+    assert.deepEqual([...bytes.subarray(32, 36)], [0xaa, 0xbb, 0xcc, 0xdd],
+      "the refused call left its nread cell untouched");
+    assert.deepEqual([...bytes.subarray(52, 56)], [8, 0, 0, 0], "the honest call's nread counts its span");
   });
 
   it("the CLI's byte-mode fd_read refuses the same lies the same way", async () => {
