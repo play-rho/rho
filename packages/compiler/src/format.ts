@@ -491,12 +491,36 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
   }
 }
 
+/**
+ * True when printing `object.field` joined (`obj.field` with no separator)
+ * would fuse the dot into the object's token on re-lex. That happens only
+ * when the object is a bare decimal integer literal — digits and `_`
+ * separators, no `0x`/`0b` prefix and no suffix — because the lexer scan of
+ * such a token absorbs a following `.` + digit as a fractional part: the
+ * joined spelling `1.0` re-parses as a FloatLitExpr, a different program.
+ * The field must start with a digit too (tuple-element access); a named
+ * field can never fuse (`1.x` keeps IntLit, Dot, Ident). Every other object
+ * ending stops its scan at the dot — hex/binary/float/suffixed literals end
+ * their digit run before it — and a numeral chain like `t.0.1` re-lexes as
+ * Dot + FloatLit("0.1"), which the parser's dotted-field splitter turns back
+ * into the same chain. So exactly this one shape prints with the separator:
+ * `1. 0`, the spelling that keeps IntLit, Dot, IntLit on re-lex.
+ */
+function fieldDotNeedsSpace(object: Expr, field: string): boolean {
+  return (
+    object.kind === "IntLitExpr" &&
+    /^\d[\d_]*$/.test(object.raw) &&
+    /^\d/.test(field)
+  );
+}
+
 function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: number): string {
   if (target.kind === "VarTarget") return target.name;
   if (target.kind === "IndexTarget") {
     return `${formatExpr(ctx, target.object, level)}[${formatExpr(ctx, target.index, level)}]`;
   }
-  return `${formatExpr(ctx, target.object, level)}.${target.field}`;
+  const dot = fieldDotNeedsSpace(target.object, target.field) ? ". " : ".";
+  return `${formatExpr(ctx, target.object, level)}${dot}${target.field}`;
 }
 
 function formatBlock(ctx: FormatContext, block: BlockExpr, level: number): string {
@@ -763,7 +787,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
           ? `(${formatExpr(ctx, expr.object, level)})`
           : formatExpr(ctx, expr.object, level);
-      return `${obj}.${expr.field}`;
+      // `1 . 0` must not print joined: `1.0` re-lexes as one float token and
+      // re-parses as a different program (fieldDotNeedsSpace).
+      const dot = fieldDotNeedsSpace(expr.object, expr.field) ? ". " : ".";
+      return `${obj}${dot}${expr.field}`;
     }
     case "IndexExpr": {
       // Indexing is postfix like field access: only operands that re-parse
