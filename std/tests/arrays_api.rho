@@ -22,6 +22,19 @@ fn show(a: Array[i32]) -> string {
   out
 }
 
+fn showPairs(pairs: Array[(i32, string)]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < pairs.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "${pairs[i].0}:${pairs[i].1}";
+    i += 1;
+  }
+  out
+}
+
 fn main() -> i32 {
   // concat: both halves, the empty laws, and copy independence (filling the
   // copy leaves the inputs alone).
@@ -81,5 +94,22 @@ fn main() -> i32 {
   // points there); pin the two answers agree in shape on the same parts.
   let parts: Array[string] = ["x", "yy"];
   line("text-join", text::join(parts, "-"));
+
+  // zip: position-wise pairs to the SHORTER side (the truncation law —
+  // no fill value exists for a generic T), either side empty answers
+  // empty, and neither input is touched.
+  let names: Array[string] = ["a", "b", "c"];
+  line("zip", showPairs(arrays::zip([1, 2], names)));
+  line("zip-short", "${arrays::zip([1, 2, 3, 4], names).len()}");
+  line("zip-empty", "${arrays::zip([1], Array.new()).len()}");
+  line("zip-input", "${names.len()} ${names[0]}");
+
+  // flatten: one level of nesting removed, inner arrays in order, an
+  // empty inner contributes nothing, the empty nest answers empty.
+  let nest: Array[Array[i32]] = [[1, 2], Array.new(), [3]];
+  line("flat", show(arrays::flatten(nest)));
+  let noNest: Array[Array[i32]] = Array.new();
+  line("flat-empty", "${arrays::flatten(noNest).len()}");
+  line("flat-input", "${nest.len()} ${nest[0].len()}");
   return 0;
 }

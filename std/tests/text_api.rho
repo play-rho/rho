@@ -23,6 +23,14 @@ fn showOpt(v: Option[i32]) -> string {
   }
 }
 
+// Option[string] shower for the strip family; "none" is the miss answer.
+fn showOptS(v: Option[string]) -> string {
+  match v {
+    Some(s) => "[${s}]",
+    None => "none",
+  }
+}
+
 // "1"/"0" spelling of a bool, so the ASCII predicate tables print one
 // compact digit per case; tools/std.test.mjs pins the digits.
 fn flag01(v: bool) -> string {
@@ -254,6 +262,63 @@ fn main() -> i32 {
   println("al=${flag01(text::isAsciiAlpha('a'))}${flag01(text::isAsciiAlpha('z'))}${flag01(text::isAsciiAlpha('A'))}${flag01(text::isAsciiAlpha('Z'))}${flag01(text::isAsciiAlpha('@'))}${flag01(text::isAsciiAlpha('['))}${flag01(text::isAsciiAlpha('`'))}${flag01(text::isAsciiAlpha('{'))}${flag01(text::isAsciiAlpha('0'))}${flag01(text::isAsciiAlpha('_'))}${flag01(text::isAsciiAlpha((0 - 1) as byte as char))}");
   println("hx=${flag01(text::isAsciiHex('0'))}${flag01(text::isAsciiHex('9'))}${flag01(text::isAsciiHex('A'))}${flag01(text::isAsciiHex('F'))}${flag01(text::isAsciiHex('a'))}${flag01(text::isAsciiHex('f'))}${flag01(text::isAsciiHex('@'))}${flag01(text::isAsciiHex('G'))}${flag01(text::isAsciiHex('`'))}${flag01(text::isAsciiHex('g'))}${flag01(text::isAsciiHex((0 - 1) as byte as char))}");
   println("ws=${flag01(text::isAsciiWhitespace(' '))}${flag01(text::isAsciiWhitespace('\t'))}${flag01(text::isAsciiWhitespace('\n'))}${flag01(text::isAsciiWhitespace('\r'))}${flag01(text::isAsciiWhitespace('\u{0B}'))}${flag01(text::isAsciiWhitespace('\u{0C}'))}${flag01(text::isAsciiWhitespace('a'))}${flag01(text::isAsciiWhitespace('é'))}${flag01(text::isAsciiWhitespace((0 - 1) as byte as char))}");
+
+  // lastIndexOf: the right-to-left twin — last match, empty needle at the
+  // END (indexOfFrom's law seen from the other end), miss, too-long
+  // needle, multibyte char index, extension cut, rightmost-first scan.
+  println(showOpt(text::lastIndexOf("banana", "na")));
+  println(showOpt(text::lastIndexOf("hello", "")));
+  println(showOpt(text::lastIndexOf("hello", "z")));
+  println(showOpt(text::lastIndexOf("héllo 😀", "😀")));
+  println(showOpt(text::lastIndexOf("", "a")));
+  println(showOpt(text::lastIndexOf("a.tar.gz", ".")));
+  println(showOpt(text::lastIndexOf("aaa", "aa")));
+
+  // stripPrefix / stripSuffix: hit, whole-string affix, miss, empty
+  // affix, multibyte affix, the extension and line-ending cuts.
+  println(showOptS(text::stripPrefix("rho-lang", "rho")));
+  println(showOptS(text::stripPrefix("rho", "rho")));
+  println(showOptS(text::stripPrefix("rho", "rho-lang")));
+  println(showOptS(text::stripPrefix("hello", "")));
+  println(showOptS(text::stripPrefix("héllo!", "hél")));
+  println(showOptS(text::stripSuffix("data.tar.gz", ".gz")));
+  println(showOptS(text::stripSuffix("data", "data")));
+  println(showOptS(text::stripSuffix("data", ".gz")));
+  println(showOptS(text::stripSuffix("hello", "")));
+  println(showOptS(text::stripSuffix("file.txt", ".txt")));
+
+  // splitWhitespace: runs of the six ASCII whitespace characters act as
+  // ONE separator, edges produce nothing, U+00A0 is data (the trim
+  // family's rule).
+  println(showArr(text::splitWhitespace("  a  b ")));
+  println(showArr(text::splitWhitespace("")));
+  println(showArr(text::splitWhitespace(" \t\n\r ")));
+  println(showArr(text::splitWhitespace("x")));
+  println(showArr(text::splitWhitespace("a\tb\nc")));
+  println(showArr(text::splitWhitespace("héllo wörld")));
+  println(showArr(text::splitWhitespace("a b")));
+
+  // lines: \r before a cut \n dropped, final \n adds no line, empty
+  // string holds no lines, a lone \n holds one empty line, \r elsewhere
+  // is data (pinned by count, never printed as a raw control byte).
+  println("${text::lines("a\r\nb\n").len()} ${showArr(text::lines("a\r\nb\n"))}");
+  println("${text::lines("").len()}");
+  println("${text::lines("\n").len()} ${showArr(text::lines("\n"))}");
+  println(showArr(text::lines("a")));
+  println(showArr(text::lines("a\nb")));
+  println(showArr(text::lines("x\n\ny")));
+  println("${text::lines("a\rb\n").len()}");
+  println("${text::lines("\r\n").len()}");
+
+  // eqIgnoreCase: the case rule answers without building two strings —
+  // ASCII and the Latin-1 one-delta pairs fold, ÿ (0xFF, outside the
+  // table) and Greek compare exactly, lengths must match.
+  println(
+    "${flag01(text::eqIgnoreCase("Hello", "hello"))}${flag01(text::eqIgnoreCase("HELLO", "hello"))}${flag01(text::eqIgnoreCase("", ""))}${flag01(text::eqIgnoreCase("abc", "ab"))}",
+  );
+  println(
+    "${flag01(text::eqIgnoreCase("héllo", "HÉLLO"))}${flag01(text::eqIgnoreCase("\u{FF}", "\u{178}"))}${flag01(text::eqIgnoreCase("ω", "Ω"))}${flag01(text::eqIgnoreCase("a", "A"))}",
+  );
 
   // isValidUtf8: the RFC 3629 boundary table — every valid boundary
   // encoding, every overlong form, both surrogate spellings, above

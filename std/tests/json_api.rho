@@ -297,6 +297,50 @@ fn main() -> i32 {
     Result::Err(_) => {},
   }
 
+  // --- string-key spellings: get / asText / member (since 1.1) ---
+  // get is findMember with a string key (the .intoBytes() tax carried at
+  // the boundary); asText is asStr plus the UTF-8 decode in one Option;
+  // member is the builder twin. The Bytes spellings stay available.
+  match json::parse(doc("{\"name\":\"pièce\",\"r\":[1,2]}")) {
+    Result::Ok(v) => {
+      match json::get(v, "name") {
+        Option::Some(x) => {
+          match json::asText(x) {
+            Option::Some(s) => println("g1=${s}"),
+            Option::None => println("g1=notext"),
+          }
+        },
+        Option::None => println("g1=miss"),
+      }
+      println("g2=${hasSome(json::get(v, "absent"))}");
+      println("g3=${hasSome(json::get(v, "r"))}"); // an array-valued member found
+      println("g4=${hasSome(json::get(json::Json::Null, "x"))}"); // non-object receiver
+      match json::asText(json::Json::Int(3)) {
+        Option::Some(_) => println("g5=some"),
+        Option::None => println("g5=none"),
+      }
+      // The builder path: members hand-built in key order (the tree's
+      // own invariant — serialize does not sort), read back through get.
+      let built = json::Json::Obj(
+        [
+          json::member("a", json::Json::Str("w".intoBytes())),
+          json::member("z", json::Json::Int(1)),
+        ],
+      );
+      println("g6=${show(json::serialize(built))}");
+      match json::get(built, "z") {
+        Option::Some(x) => {
+          match json::asInt(x) {
+            Option::Some(n) => println("g7=${n}"),
+            Option::None => println("g7=none"),
+          }
+        },
+        Option::None => println("g7=miss"),
+      }
+    },
+    Result::Err(_) => {},
+  }
+
   // --- serialize constructed values; bytesCompare on keys ---
   println("s1=${show(json::serialize(json::Json::Null))}");
   println("s2=${show(json::serialize(json::Json::Bool(false)))}");
