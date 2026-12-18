@@ -10,7 +10,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "node --test $(ls tools/*.test.mjs | grep -v browser-contract) && pnpm -r test:fast",
-    "test:browser": "node --test tools/browser-contract.test.mjs && pnpm --filter @play-rho/site test:browser",
+    "test:browser": "node --test tools/browser-contract.test.mjs && pnpm --filter @play-rho/site test:browser && pnpm --filter @play-rho/vite-plugin test:browser",
     "test:soak": "pnpm --filter @play-rho/compiler test:soak",
     "test:all": "pnpm test && pnpm test:browser && pnpm test:soak",
     "coverage": "node tools/coverage.mjs",

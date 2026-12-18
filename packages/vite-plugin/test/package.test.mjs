@@ -25,6 +25,13 @@ import { rhoPlugin } from "../dist/index.js";
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 
+/**
+ * npm's environment for one scratch dir: the cache lives under it, so a
+ * hermetic run never needs a writable ~/.npm — a sandboxed or locked-down
+ * machine refuses that, and npm misreports the refusal as root-owned files.
+ */
+const npmEnv = (dir) => ({ ...process.env, npm_config_cache: join(dir, "npm-cache") });
+
 /** One `rho build --lib` library project, written and built into `dir`. */
 function makeLib(dir, name, source) {
   const project = join(dir, name);
@@ -40,6 +47,7 @@ function makeLib(dir, name, source) {
   const packed = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
     cwd: join(project, "dist"),
     encoding: "utf8",
+    env: npmEnv(dir),
   });
   assert.equal(packed.status, 0, `npm pack of ${name} failed:\n${packed.stderr}`);
   return join(dir, "tarballs", `${name}-0.0.0.tgz`);
@@ -71,7 +79,7 @@ function makeApp(dir, tarballs) {
   const installed = spawnSync(
     "npm",
     ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error", ...tarballs],
-    { encoding: "utf8" },
+    { encoding: "utf8", env: npmEnv(dir) },
   );
   assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
   return app;

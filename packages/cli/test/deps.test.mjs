@@ -549,15 +549,25 @@ describe("rho npm dependencies ({ npm = ... })", () => {
     "",
   ].join("\n");
 
-  /** npm pack `pkgDir` and npm install the tarball into `consumer` (no save, offline flags). */
   /** npm pack `pkgDir` into `consumer`, returning the tarball's path. */
   function npmPack(pkgDir, consumer, name, version) {
     const packed = spawnSync("npm", ["pack", "--pack-destination", consumer], {
       cwd: pkgDir,
       encoding: "utf8",
+      env: npmEnv(consumer),
     });
     assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
     return join(consumer, `${name}-${version}.tgz`);
+  }
+
+  /**
+   * npm's environment for a consumer under the test's scratch dir: the cache
+   * lives beside it, so a hermetic run never needs a writable ~/.npm — a
+   * sandboxed or locked-down machine refuses that, and npm misreports the
+   * refusal as root-owned cache files.
+   */
+  function npmEnv(consumer) {
+    return { ...process.env, npm_config_cache: join(consumer, "..", "npm-cache") };
   }
 
   /**
@@ -569,7 +579,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
     const installed = spawnSync(
       "npm",
       ["install", "--no-save", "--no-audit", "--no-fund", "--loglevel=error", ...tarballs],
-      { cwd: consumer, encoding: "utf8" },
+      { cwd: consumer, encoding: "utf8", env: npmEnv(consumer) },
     );
     assert.equal(installed.status, 0, `npm install failed: ${installed.stderr}`);
   }

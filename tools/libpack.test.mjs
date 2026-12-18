@@ -29,6 +29,13 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
+/**
+ * npm's environment for one scratch dir: the cache lives under it, so a
+ * hermetic run never needs a writable ~/.npm — a sandboxed or locked-down
+ * machine refuses that, and npm misreports the refusal as root-owned files.
+ */
+const npmEnv = (dir) => ({ ...process.env, npm_config_cache: join(dir, "npm-cache") });
+
 const GEOMLIB = [
   "// The geometry library of the pair: no main, three pub exports.",
   "struct Vec2 {",
@@ -88,6 +95,7 @@ function buildAndPack(dir, name, source) {
   const packed = spawnSync("npm", ["pack", "--pack-destination", join(dir, "tarballs")], {
     cwd: join(project, "dist"),
     encoding: "utf8",
+    env: npmEnv(dir),
   });
   assert.equal(packed.status, 0, `npm pack of ${name} failed:\n${packed.stderr}`);
   return join(dir, "tarballs", `${name}-0.0.0.tgz`);
@@ -154,7 +162,7 @@ describe("packaged rho libraries: the TypeScript proof", () => {
     const installed = spawnSync(
       "npm",
       ["install", "--prefix", app, "--no-audit", "--no-fund", "--loglevel=error", geomTgz, strTgz],
-      { encoding: "utf8" },
+      { encoding: "utf8", env: npmEnv(work) },
     );
     assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
   });
@@ -230,7 +238,7 @@ describe("packaged rho libraries: the isolated-prefix install", () => {
     const installed = spawnSync(
       "npm",
       ["install", "--prefix", prefix, "--no-audit", "--no-fund", "--loglevel=error", tgz],
-      { encoding: "utf8" },
+      { encoding: "utf8", env: npmEnv(work) },
     );
     assert.equal(installed.status, 0, `npm install failed:\n${installed.stderr}`);
   });

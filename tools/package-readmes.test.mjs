@@ -455,7 +455,14 @@ describe("@play-rho/std README", () => {
       const run = spawnSync("sh", ["-c", recipeBlock], {
         cwd: join(ROOT, "packages", "std"),
         encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        // The recipe's npm keeps its cache under this test's scratch dir: a
+        // hermetic run never needs a writable ~/.npm, which a sandboxed or
+        // locked-down machine refuses.
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          npm_config_cache: join(s.dir, "npm-cache"),
+        },
       });
       assert.equal(run.status, 0, `the documented recipe failed:\n${run.stderr || run.stdout}`);
       assert.match(run.stdout, /4e6f/, "the run must print the documented hex");

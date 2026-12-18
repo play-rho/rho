@@ -291,7 +291,14 @@ describe("publish gate", () => {
               "--no-audit", "--no-fund", "--loglevel=error",
               ...tarballs,
             ],
-            { encoding: "utf8" },
+            {
+              encoding: "utf8",
+              // The install keeps its own npm cache under this test's scratch
+              // dir: a hermetic run never needs a writable ~/.npm, which a
+              // sandboxed or locked-down machine refuses (npm misreports that
+              // refusal as root-owned cache files).
+              env: { ...process.env, npm_config_cache: join(work, "npm-cache") },
+            },
           );
           assert.equal(
             installed.status, 0,

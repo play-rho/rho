@@ -214,16 +214,22 @@ describe("node_modules resolution: a third-party rho npm package", () => {
 
   /** npm pack the package dir, npm install the tarball into `consumer`. */
   function install(pkgDir: string, consumer: string): void {
+    // Both npm calls keep their cache beside the consumer, under the test's
+    // own scratch dir: a hermetic run never needs a writable ~/.npm (a
+    // sandboxed or locked-down machine refuses it, and npm misreports the
+    // refusal as root-owned cache files).
+    const env = { ...process.env, npm_config_cache: join(consumer, "..", "npm-cache") };
     const packed = spawnSync("npm", ["pack", "--pack-destination", consumer], {
       cwd: pkgDir,
       encoding: "utf8",
+      env,
     });
     assert.equal(packed.status, 0, `npm pack failed: ${packed.stderr}`);
     const tarball = join(consumer, `rho-nmres-pkg-1.0.0.tgz`);
     const installed = spawnSync(
       "npm",
       ["install", "--no-save", "--no-audit", "--no-fund", "--loglevel=error", tarball],
-      { cwd: consumer, encoding: "utf8" },
+      { cwd: consumer, encoding: "utf8", env },
     );
     assert.equal(installed.status, 0, `npm install failed: ${installed.stderr}`);
   }

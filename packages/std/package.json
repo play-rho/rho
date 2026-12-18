@@ -33,6 +33,7 @@
   "scripts": {
     "build": "node scripts/copy-std.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build && pnpm test",
     "clean": "rm -rf std"
   }

@@ -1,6 +1,6 @@
 /**
  * The @play-rho/std package's own proofs, run by `pnpm --filter @play-rho/std
- * test` (and by the workspace's `pnpm -r test` after a build):
+ * test` (and by the workspace's `pnpm test` after a build, through `test:fast`):
  *
  * 1. The copy is fresh: `std/` inside the package is exactly the repo's
  *    `std/*.rho` set — same names, byte-identical contents. The repo's std/
@@ -14,7 +14,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,20 +48,29 @@ describe("the std package copy", () => {
 
 describe("npm pack --dry-run", () => {
   it("ships exactly the units, the manifest, the README and the license", () => {
-    const packed = spawnSync("npm", ["pack", "--dry-run", "--json"], {
-      cwd: PKG,
-      encoding: "utf8",
-    });
-    assert.equal(packed.status, 0, `npm pack --dry-run failed: ${packed.stderr}`);
-    const [tarball] = JSON.parse(packed.stdout);
-    const paths = tarball.files.map((f) => f.path).sort();
-    const expected = [
-      "package.json",
-      "README.md",
-      "LICENSE",
-      ...repoUnits.map((u) => `std/${u}`),
-    ].sort();
-    assert.deepEqual(paths, expected);
-    assert.equal(tarball.name, "@play-rho/std");
+    // npm touches its cache even for a dry run, so the cache lives under a
+    // scratch dir of this test's own: a hermetic run never needs a writable
+    // ~/.npm, which a sandboxed or locked-down machine refuses.
+    const scratch = mkdtempSync(join(tmpdir(), "rho-stdpack-"));
+    try {
+      const packed = spawnSync("npm", ["pack", "--dry-run", "--json"], {
+        cwd: PKG,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(scratch, "npm-cache") },
+      });
+      assert.equal(packed.status, 0, `npm pack --dry-run failed: ${packed.stderr}`);
+      const [tarball] = JSON.parse(packed.stdout);
+      const paths = tarball.files.map((f) => f.path).sort();
+      const expected = [
+        "package.json",
+        "README.md",
+        "LICENSE",
+        ...repoUnits.map((u) => `std/${u}`),
+      ].sort();
+      assert.deepEqual(paths, expected);
+      assert.equal(tarball.name, "@play-rho/std");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
