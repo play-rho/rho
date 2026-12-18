@@ -405,3 +405,242 @@ describe("method sugar over imported units", () => {
     );
   });
 });
+
+describe("method sugar on a generic call's result", () => {
+  /**
+   * The receiver here is a GENERIC call whose argument is a closure literal
+   * (`iter::map(xs, fn(s) => ...)`): the receiver's instantiated element type
+   * enters the same sugar resolution as any other call result. The closure
+   * argument was what refused the sugar — the receiver's replay re-checks it,
+   * so only a closure whose own check was clean may replay (and its capture
+   * moves attribute to it, keeping the replayed capture record intact).
+   */
+
+  it("sugars with a light closure argument and runs end to end", async () => {
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[string] = ["a", "b"];
+        let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
+        if line == "a! b!" { return line.len(); }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+
+  it("sugars on a generic call whose type arguments are explicitly written", async () => {
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[string] = ["x", "y"];
+        let line = iter::map[string, string](xs, fn(s) => "\${s}?").join("-");
+        if line == "x?-y?" { return line.len(); }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+
+  it("sugars with a typed block closure argument", async () => {
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[string] = ["m", "n"];
+        let line = iter::map(xs, fn(s: string) -> string { "\${s}#" }).join(".");
+        if line == "m#.n#" { return line.len(); }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(value, 5);
+    assert.equal(live, 0);
+  });
+
+  it("sugars over a non-generic call with a closure argument too (the law is the replay, not genericity)", async () => {
+    const { value, live } = await runProject(
+      `
+      import "num.rho";
+      fn apply(f: () -> i32) -> i32 { return f(); }
+      fn main() -> i32 {
+        return apply(fn() => 5).twice();
+      }
+      `,
+      { "num.rho": `pub fn twice(x: i32) -> i32 { return x * 2; }` },
+    );
+    assert.equal(value, 10);
+    assert.equal(live, 0);
+  });
+
+  it("a scalar captured by the receiver call's closure survives the sugar", async () => {
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let base = 100;
+        let xs: Array[string] = ["a", "b"];
+        let line = iter::map(xs, fn(s) => "\${base}\${s}").join(",");
+        if line == "100a,100b" { return line.len(); }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(value, 9);
+    assert.equal(live, 0);
+  });
+
+  it("a struct captured by the receiver call's closure keeps its env slot through the replay", async () => {
+    // The aggregate capture MOVES `p` at the first check; the sugar's replay
+    // re-records the capture into its own environment (the move attributes to
+    // this closure), so the lowered env keeps the slot and the answer is the
+    // captured value's — a wiped record would read an empty env instead.
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      import "std/text";
+      struct P { n: i32 }
+      fn main() -> i32 {
+        let p = P { n: 7 };
+        let xs: Array[string] = ["a", "b"];
+        let line = iter::map(xs, fn(s) => "\${p.n + 1}\${s}").join("-");
+        if line == "8a-8b" { return line.len() * 10 + 1; }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(value, 51);
+    assert.equal(live, 0);
+  });
+
+  it("the capture move is real: a later use of the moved binding refuses, exactly once", () => {
+    const project = compileProject(
+      `
+      import "std/iter";
+      import "std/text";
+      struct P { n: i32 }
+      fn main() -> i32 {
+        let p = P { n: 7 };
+        let xs: Array[string] = ["a"];
+        let line = iter::map(xs, fn(s) => "\${p.n}\${s}").join(" ");
+        println(line);
+        println("\${p.n}");
+        0
+      }
+      `,
+      { resolve: files({ "std/iter": STD_ITER, "std/text": STD_TEXT }) },
+    );
+    assert.equal(project.result.ok, false, "the later use of the moved binding must refuse");
+    const moved = project.result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message.includes("it was moved into a closure"),
+    );
+    assert.equal(moved.length, 1, `the move reports once, got ${JSON.stringify(moved)}`);
+    const noMethod = project.result.diagnostics.filter((d) => d.message.includes("has no method 'join'"));
+    assert.equal(noMethod.length, 0, "the sugar must have resolved the call");
+  });
+
+  it("a dirty closure argument keeps the hint and fires its own error once", () => {
+    // The closure's check refused (capturing `self` inside a mut method,
+    // E0218) but the receiver's type is still Array[string]: the replay is
+    // refused, so the E0218 fires once and the E0206 keeps the qualified
+    // hint — one diagnostic per root cause on each carrier.
+    const project = compileProject(
+      `
+      import "std/iter";
+      import "std/text";
+      struct Ctx { tag: string }
+      impl Ctx {
+        fn build(mut self) -> i32 {
+          let xs: Array[string] = ["a", "b"];
+          return iter::map(xs, fn(s) => self.tag).join(" ").len();
+        }
+      }
+      fn main() -> i32 {
+        let mut c = Ctx { tag: "t" };
+        return c.build();
+      }
+      `,
+      { resolve: files({ "std/iter": STD_ITER, "std/text": STD_TEXT }) },
+    );
+    assert.equal(project.result.ok, false, "the self capture must refuse");
+    const selfCapture = project.result.diagnostics.filter(
+      (d) => d.severity === "error" && d.code === "E0218" && d.message.includes("cannot capture 'self'"),
+    );
+    assert.equal(selfCapture.length, 1, `E0218 fires once, got ${JSON.stringify(selfCapture)}`);
+    const hints = project.result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message.includes("'text::join' is a free function"),
+    );
+    assert.equal(hints.length, 1, `the E0206 hint keeps the qualified spelling, got ${JSON.stringify(hints)}`);
+  });
+
+  it("two units fitting the generic result are an ambiguity naming both", () => {
+    expectProjectError(
+      `
+      import "std/iter";
+      import "std/text";
+      import "dup.rho";
+      fn main() -> i32 {
+        let xs: Array[string] = ["a", "b"];
+        return iter::map(xs, fn(s) => s).join(" ").len();
+      }
+      `,
+      {
+        "std/iter": STD_ITER,
+        "std/text": STD_TEXT,
+        "dup.rho": `pub fn join(parts: Array[string], sep: string) -> string {
+          return parts.get(0);
+        }`,
+      },
+      ["ambiguous between", "'text::join(Array[string], string) -> string'", "'dup::join(Array[string], string) -> string'", "E0205"],
+    );
+  });
+
+  it("a name no unit ships keeps the plain no-method error on a generic result", () => {
+    expectProjectError(
+      `
+      import "std/iter";
+      fn main() -> i32 {
+        let xs: Array[string] = ["a"];
+        return iter::map(xs, fn(s) => s).nosuch().len();
+      }
+      `,
+      { "std/iter": STD_ITER },
+      ["type 'Array[string]' has no method 'nosuch'"],
+    );
+  });
+
+  it("a unit shipping the name but taking no receiver keeps the hint", () => {
+    expectProjectError(
+      `
+      import "std/iter";
+      import "weird.rho";
+      fn main() -> i32 {
+        let xs: Array[string] = ["a"];
+        return iter::map(xs, fn(s) => s).join(",").len();
+      }
+      `,
+      {
+        "std/iter": STD_ITER,
+        "weird.rho": `pub fn join(sep: string, parts: Array[string]) -> string {
+          return parts.get(0);
+        }`,
+      },
+      ["has no method 'join'", "'weird::join' is a free function of an imported unit", "call it qualified"],
+    );
+  });
+});

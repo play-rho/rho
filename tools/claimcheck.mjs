@@ -3812,6 +3812,22 @@ fn main() -> i32 {
     "CODE-EQ",
     { twin: 'fn main() -> i32 {\n  let seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
       maxDiffBytes: 120 }],
+  // Method sugar on a GENERIC call's result whose argument is a light
+  // closure: the receiver's instantiated element type enters the same sugar
+  // resolution as any other call result (the closure replays cleanly and its
+  // capture record survives the sugar's second receiver check). A red here
+  // means the sugar stopped resolving over generic results — the site falls
+  // back to the E0206 "call it qualified" hint.
+  ["sugar/generic-result-closure", "STDDEP " + `import "std/iter";
+import "std/text";
+
+fn main() -> i32 {
+  let xs: Array[string] = ["a", "b"];
+  let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
+  if line != "a! b!" { return 1; }
+  return line.len() - 5;
+}
+`, "", 0],
   // The capacity claim made observable: preallocating 200k appends costs
   // materially fewer memory pages than growing from the 8-byte starter
   // (doubling reallocates ~15 times and briefly holds old + new buffers;
