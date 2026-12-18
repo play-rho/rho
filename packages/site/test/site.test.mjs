@@ -278,7 +278,10 @@ describe("built website", () => {
       // (77-counter, 79-struct-punning), and the strings stop's Show and
       // format-specs cards (80-show-trait, 81-format-specs). Each links the
       // playground like every example card.
-      "docs/guide/index.html": 36,
+      // 36 -> 38: the docsync round — consts.rho (the variables stop) and
+      // text-sugar.rho (the strings stop, method-call sugar over std/text)
+      // join as inline cards; the modules project card keeps its one link.
+      "docs/guide/index.html": 38,
       // 5 -> 6: the spec page's formatter card (rho fmt — before and after)
       // now links too — its `data-open-after` marker opens the AFTER program,
       // the deterministic form the tool produces; the card shows both halves,
@@ -528,10 +531,11 @@ describe("built website", () => {
     // documented surface; 93 -> 104: the item-level doc examples
     // joined the cells, eleven new `# Example` fences on
     // std/omap, std/bitset, std/csv and std/ini pub fns (each pinned by
-    // tools/doc-examples.test.mjs).
+    // tools/doc-examples.test.mjs); 104 -> 108: the usability round's
+    // why-doc examples joined four more cells (text, iter, arrays, json).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 104, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 108, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -2380,13 +2384,20 @@ describe("built website", () => {
       // joins the embedded source (33.03 measured on the merged tree —
       // the addition reached master without running the site suite; recorded, not
       // chased).
-      ["text", 34],
+      // 34 -> 39: the usability round's five boilerplate fns (text 1.7:
+      // lastIndexOf, stripPrefix/stripSuffix, splitWhitespace, lines,
+      // eqIgnoreCase) join the embedded source (38.39 measured — again
+      // surfaced only by the full site suite; recorded, not chased).
+      ["text", 39],
       // 21 -> 22: the docs IA merged tree re-measures inflate at 21.02 —
       // a hair over the old ceiling (recorded, not chased).
       ["inflate", 22],
       // 21 -> 23: the clickcode landing's playground links ride json's doc
       // fences (21.92 measured).
-      ["json", 23],
+      // 23 -> 26: the usability round's json 1.1 surface (get/member's
+      // string keys, asText) joins the embedded source (24.84 measured;
+      // recorded, not chased).
+      ["json", 26],
       // 21 -> 23: the stddocs docs join regex's embedded source (21.41
       // measured).
       ["regex", 23],
@@ -2428,7 +2439,10 @@ describe("built website", () => {
     // 120 -> 121: stale at master 9831fd6b — the texcore merge's tex and
     // hyphen sections ride the generated reference (120.38 measured on the
     // pristine tree; the earlier pin never ran after std-unit-copy's red).
-    assert.ok(gzipKb("api") < 121, "api grew past its budget");
+    // 121 -> 125: the usability round's why-doc examples ride four more
+    // cells (123.41 measured — surfaced only by the full site suite;
+    // recorded, not chased).
+    assert.ok(gzipKb("api") < 125, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
@@ -2951,7 +2965,12 @@ describe("website in a real browser", () => {
       // stop), 77-counter and 79-struct-punning (the traits stop's mut-self
       // and punning cards), 80-show-trait and 81-format-specs (the strings
       // stop's Show and format-specs cards).
-      assert.equal(report.cards.length, 36, "every guide card runs");
+      // 36 -> 38: the docsync round — consts.rho (the variables stop's
+      // top-level-const card its extended body teaches) and text-sugar.rho
+      // (the strings stop's method-call-sugar card over std/text); the
+      // modules card grew the sugar call over the imported user unit, so its
+      // badge moved 12 -> 36 with it.
+      assert.equal(report.cards.length, 38, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
@@ -3186,7 +3205,7 @@ describe("website in a real browser", () => {
       // header — the panel shows whichever the source carries).
       assert.match(
         await page.evaluate("document.querySelector('.std-src-code code').textContent.slice(0, 120)"),
-        /^\/\/ version: 1\.0\.0\n\/\/\/ json — a JSON parser/,
+        /^\/\/ version: 1\.1\.0\n\/\/\/ json — a JSON parser/,
         "the opened source panel shows the unit's own source",
       );
       // The switch translates the page's frame and labels; the generated
