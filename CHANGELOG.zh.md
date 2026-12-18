@@ -58,6 +58,37 @@
   mut-self 小节翻到 LANDED（中英双语），诊断表在双语中新增 E0218 行，todo
   第 7 行勾销。
 
+- **集合工效学落地：内建 Array 相等、八个 Array 方法、std/arrays + std/iter** ——
+  能力调查的 P1-9 与 P1-10 两行。内建结构相等（`==`/`!=`）如今对 `Array[T]`、
+  `[T; N]` 与 `Bytes` 生效，走元组比较自己的元素法则，每类结构载体一次拼写：
+  长度不等不碰元素即答 false；长度相等则逐对行走元素（字符串按内容、Bytes
+  按字节、嵌套数组与元组递归）；struct/enum 元素——即使带着 `impl Eq`——也在
+  编译期以元组措辞的消息拒绝，因为合成比较内部的元素比较尚未接通用户 impl。
+  `[T; N]` 逐成员比较（定长数组是内联组，展开是直线比较，无循环）；`Bytes`
+  骑哈希表自己的借用键比较器。Array 方法面新增 `insert(at, v)`（push 的增长
+  法则，尾部上滑，最终存储携带边界记录）、`removeAt(at)` -> T（take 带同一
+  边界记录族——空数组陷阱 "index 0 out of bounds (length 0)"，pop 的空法则
+  推广到点名的下标）、`contains(v)`/`indexOf(v)`（等值行走，值无谓词；不支持
+  的元素类型以点名的搜索消息拒绝）、`first()`/`last()` -> Option[T]、
+  `clear()`，以及 `truncate(n)`（std 钳位法则：n 钳进 0..len，从不陷阱，
+  堆上的尾部经 pop 的法则死亡）。八个方法全部写进内建表（d.ts ABI 法则
+  骑在其上的参数名），LSP 双向以元素类型替换补全，编译器套件钉住每条
+  法则，含陷阱记录与无泄漏。std 侧：std/arrays 1.0.0（concat/slice/copyOf
+  自 std/sort 1.2.0 -> 1.3.0 迁出，三个 `sort::` 拼写保留为委托别名，调用方
+  零破坏；外加 `repeat`、钉死步进法则的 `range`——步进 0 答空、方向到不了
+  终点答空、终点不含——以及 `joinChars`，std/text::join 的 Array[char] 孪生，
+  后者保持它一直是的 Array[string] 拼写），以及 std/iter 1.0.0（Array[T]
+  上的急切组合子：map/filter/fold，三个具体求和 i32/i64/f64 并在单元头部
+  诚实标注无数值 trait 的范围，maxBy/minBy 按调用者的严格弱序带首见相等
+  法则，count/any/all/position，钳位的 take/drop，reverse 委托 sort 的，
+  forEach；没有懒惰迭代器——单元头部自己陈述每组合子一次分配的法则，
+  链式管线驱动钉住零存活对象）。驱动 std/tests/arrays_api.rho 与
+  iter_api.rho 钉死精确标准输出且无泄漏；两条 claimcheck 探针
+  （std-law/arrays-unit-surface、std-law/iter-unit-surface）把两个单元经
+  真实管线走完。tools 钉住驱动，版本审计带上两条落地行与 sort 的次版本；
+  站点的单元清单、标语与卡片需求（sort 如今够到 std/arrays）在 39 单元
+  处保持同步。compiler 3146/0（含 37 条新集合相等钉），lsp 以方法面行
+  替换保持绿，claimcheck 486/0。
 - **文档注释长成了大人：模块文档、命名小节、被测试的示例** —— 打开
   文件的那段 `///` 连续行（其上只允许空行与其他注释，且与第一个项
   之间有空行分隔——紧贴第一个项的段落仍是那个项的文档，逐字节与
