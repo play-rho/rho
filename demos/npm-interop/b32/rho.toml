@@ -1,0 +1,14 @@
+# The base32 library this demo publishes to npm. The manifest's name is the
+# wasm module's name — and therefore the prefix of every TypeScript name the
+# generated glue declares (B32RhoModule, B32DecodeErr, loadB32, ...) — while
+# the npm package's real name (rho-demo-b32) is filled in one step later,
+# into the package.json skeleton `rho build --lib` writes (see build.mjs
+# beside this file). Keeping the two names apart is the honest shape: the
+# module name rides the ABI and the glue, the npm name rides the registry.
+[package]
+name = "b32"
+version = "0.1.0"
+
+# The entry module's pub fns are the exports the lib build ships; src/
+# carries the two encoding units they delegate to.
+entry = "src/main.rho"

@@ -1,0 +1,279 @@
+// rfc4648 — the RFC 4648 base32 core of the b32 package: the standard
+// alphabet (A-Z, 2-7) WITH padding, byte groups of five encoding to eight
+// characters. Written in rho; the package's entry module re-exports this
+// surface as its own pub API, so `rho build --lib` ships these functions
+// as the wasm exports an npm consumer calls.
+//
+// ENCODING. The byte count modulo 5 selects the trailing padding of the
+// final group — 1 byte adds "======", 2 add "====", 3 add "===", 4 add "=",
+// and a whole group adds none. An empty input encodes as the empty string.
+// The 40-bit group accumulator is an i64 (five bytes do not fit an i32).
+//
+// DECODING IS STRICT — a failed decode is an expected outcome and comes
+// back as `Result::Err(DecodeErr { msg, pos })`, following std/parse's
+// ParseErr shape; `pos` is the CHARACTER index into the input where the
+// failure sits. Each rejection:
+// - length not a multiple of 8, or a padding run starting at position 1,
+//   3 or 6 of the final group (no byte count encodes to that shape):
+//   "invalid base32 length", at pos = the character count or the pad start;
+// - '=' anywhere but the padding run at the end: "invalid character", at
+//   the offending character;
+// - any character outside the alphabet: "invalid character", at its index;
+// - the final group's unused bits not zero ("MY======" whose first
+//   character carries nonzero low bits): "non-canonical trailing bits",
+//   at the position of the LAST DATA CHARACTER of the group — the same
+//   canonical-form law RFC 4648 §3.5 sets for base64, so only the exact
+//   spelling `encode` produces decodes.
+// Decoding accepts only padded input and only the standard alphabet.
+//
+// STRINGS. `encodeStr` encodes the string's UTF-8 bytes (through
+// std/text's utf8Push, the same first-class std import every host
+// registers). `decodeToStr` reads the decoded bytes as text — which rho
+// 0.1 can only express for ASCII (byte -> char is Latin-1 and there is no
+// code-point cast), so it REJECTS any decoded byte >= 0x80 with
+// "non-ascii content" at that byte's index.
+//
+// Deterministic behavior: pure functions of the input; no function traps;
+// the empty input round-trips to the empty output both ways.
+// version: 1.0.0
+
+import "std/text";
+
+// One decode failure: `msg` is one of the header's reason tags and `pos`
+// is the CHARACTER index into the input where the failure sits.
+pub struct DecodeErr {
+  msg: string,
+  pos: i32,
+}
+
+// The RFC 4648 standard alphabet, one char per value 0..31 (A-Z, then 2-7).
+fn alphabet(c: i32) -> char {
+  if c < 26 {
+    (c + 65) as byte as char
+  } else {
+    (c + 24) as byte as char
+  }
+}
+
+// The value of one standard-alphabet character, or -1 when `c` is not a
+// data character ('=' handled by the callers).
+fn dataVal(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 65 && v <= 90 {
+    return v - 65;
+  }
+  if v >= 50 && v <= 55 {
+    return v - 24;
+  }
+  0 - 1
+}
+
+// The eight base32 characters of one whole 5-byte group (an i64 holding
+// the 40 bits).
+fn pushGroup(out: string, v: i64) -> string {
+  let mut s = out;
+  s += "${alphabet((v >> 35 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 30 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 25 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 20 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 15 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 10 & 0x1F) as i32)}";
+  s += "${alphabet((v >> 5 & 0x1F) as i32)}";
+  s += "${alphabet((v & 0x1F) as i32)}";
+  s
+}
+
+// The RFC 4648 base32 of `b`: standard alphabet, with padding.
+pub fn encodeAll(b: Bytes) -> string {
+  let mut out = "";
+  let n = b.len();
+  let mut i = 0;
+  while i + 5 <= n {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16 |
+      b[i + 3] as i64 << 8 |
+      b[i + 4] as i64;
+    out = pushGroup(out, v);
+    i += 5;
+  }
+  let rest = n - i;
+  if rest == 1 {
+    let v = b[i] as i64 << 32;
+    out += "${alphabet((v >> 35 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 30 & 0x1F) as i32)}";
+    out += "======";
+  } else if rest == 2 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24;
+    out += "${alphabet((v >> 35 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 30 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 25 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 20 & 0x1F) as i32)}";
+    out += "====";
+  } else if rest == 3 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16;
+    out += "${alphabet((v >> 35 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 30 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 25 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 20 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 15 & 0x1F) as i32)}";
+    out += "===";
+  } else if rest == 4 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16 |
+      b[i + 3] as i64 << 8;
+    out += "${alphabet((v >> 35 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 30 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 25 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 20 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 15 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 10 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 5 & 0x1F) as i32)}";
+    out += "=";
+  }
+  out
+}
+
+// The base32 of the UTF-8 bytes of `s` — the string flavor of encodeAll,
+// through std/text's utf8Push exactly like std/base64's encodeStr.
+pub fn encodeStrAll(s: string) -> string {
+  let b: Bytes = Bytes.new(s.chars().len());
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    text::utf8Push(b, cs[i] as i32);
+    i += 1;
+  }
+  encodeAll(b)
+}
+
+// Strictly decode `s` into a NEW `Bytes` (every rejection is in the
+// module header).
+pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  if n % 8 != 0 {
+    return Result::Err(DecodeErr { msg: "invalid base32 length", pos: n });
+  }
+  let groups = n / 8;
+  // Room for every group fully decoded; padding only shortens the output.
+  let out: Bytes = Bytes.new(groups * 5);
+  let mut g = 0;
+  while g < groups {
+    let base = g * 8;
+    let last = g == groups - 1;
+    // Data characters up to the padding of the final group.
+    let mut vals: Array[i32] = Array.new();
+    let mut padAt = 8;
+    let mut k = 0;
+    while k < 8 {
+      let c = cs[base + k];
+      if c == '=' {
+        padAt = k;
+        break;
+      }
+      let d = dataVal(c);
+      if d < 0 {
+        return Result::Err(DecodeErr { msg: "invalid character", pos: base + k });
+      }
+      vals.push(d);
+      k += 1;
+    }
+    if !last && padAt < 8 {
+      // Padding is only legal in the final group.
+      return Result::Err(DecodeErr { msg: "invalid character", pos: base + padAt });
+    }
+    if last && padAt < 8 {
+      // '=' may only sit at position 2, 4, 5, 6 or 7 of the final group
+      // (the five shapes a real byte count encodes to); from the first
+      // '=' on, every character must BE '=' — "MY=X=====" is malformed,
+      // not padded.
+      if padAt == 1 || padAt == 3 || padAt == 6 {
+        return Result::Err(DecodeErr { msg: "invalid base32 length", pos: base + padAt });
+      }
+      let mut k2 = padAt;
+      while k2 < 8 {
+        if cs[base + k2] != '=' {
+          return Result::Err(DecodeErr { msg: "invalid character", pos: base + k2 });
+        }
+        k2 += 1;
+      }
+    }
+    // Reassemble the group's bytes from however many data characters
+    // survived, checking the canonical-form law on the unused bits.
+    let nData = vals.len();
+    let mut v: i64 = 0;
+    let mut j = 0;
+    while j < nData {
+      v = v << 5 | vals[j] as i64;
+      j += 1;
+    }
+    if nData == 8 {
+      // A whole 5-byte group: the 40 bits sit top-aligned, one byte per
+      // 8-bit window from bit 39 down.
+      out.push((v >> 32 & 0xFF) as i32);
+      out.push((v >> 24 & 0xFF) as i32);
+      out.push((v >> 16 & 0xFF) as i32);
+      out.push((v >> 8 & 0xFF) as i32);
+      out.push((v & 0xFF) as i32);
+    } else if nData == 7 {
+      // 35 bits carried, 32 consumed: the low 3 bits of the last data
+      // character are unused and must be zero.
+      if vals[6] & 0x07 != 0 {
+        return Result::Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 6 });
+      }
+      // The 35 bits sit low-aligned (the last character ends at bit 0),
+      // so the four bytes read from the TOP of the carried field: the
+      // first byte starts at bit 34, not 39.
+      out.push((v >> 27 & 0xFF) as i32);
+      out.push((v >> 19 & 0xFF) as i32);
+      out.push((v >> 11 & 0xFF) as i32);
+      out.push((v >> 3 & 0xFF) as i32);
+    } else if nData == 6 {
+      // A first '=' at position 6 is unreachable from a legal encoding:
+      // 30 bits carried, no whole extra byte — the length law above
+      // already refused the shape; this arm exists for totality only.
+      return Result::Err(DecodeErr { msg: "invalid base32 length", pos: base + 6 });
+    } else if nData == 5 {
+      // 25 bits carried, 24 consumed: the low 1 bit must be zero.
+      if vals[4] & 0x01 != 0 {
+        return Result::Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 4 });
+      }
+      out.push((v >> 17 & 0xFF) as i32);
+      out.push((v >> 9 & 0xFF) as i32);
+      out.push((v >> 1 & 0xFF) as i32);
+    } else if nData == 4 {
+      // 20 bits carried, 16 consumed: the low 4 bits must be zero.
+      if vals[3] & 0x0F != 0 {
+        return Result::Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 3 });
+      }
+      out.push((v >> 12 & 0xFF) as i32);
+      out.push((v >> 4 & 0xFF) as i32);
+    } else if nData == 2 {
+      // 10 bits carried, 8 consumed: the low 2 bits must be zero.
+      if vals[1] & 0x03 != 0 {
+        return Result::Err(DecodeErr { msg: "non-canonical trailing bits", pos: base + 1 });
+      }
+      out.push((v >> 2 & 0xFF) as i32);
+    } else {
+      // Unreachable under the padding law above (kept for totality).
+      return Result::Err(DecodeErr { msg: "invalid base32 length", pos: n });
+    }
+    g += 1;
+  }
+  Result::Ok(out)
+}
+
+// Decode `s` and read the bytes as ASCII text — see the module header for
+// the non-ASCII rejection law.
+pub fn decodeToStrAll(s: string) -> Result[string, DecodeErr] {
+  let b = decodeAll(s)?;
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let byte = b[i];
+    if byte >= 0x80 {
+      return Result::Err(DecodeErr { msg: "non-ascii content", pos: i });
+    }
+    out += "${byte as byte as char}";
+    i += 1;
+  }
+  Result::Ok(out)
+}

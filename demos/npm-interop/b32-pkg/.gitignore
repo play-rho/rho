@@ -1,0 +1,5 @@
+# Generated — `b32/build.mjs` (rho build --lib + the package.json
+# completion) regenerates the whole artifact set. Nothing here is
+# hand-written; the sources live in ../b32/src.
+/*
+!/.gitignore

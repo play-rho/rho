@@ -1,0 +1,198 @@
+// crockford — the Crockford base32 variant of the b32 package: the
+// human-transcription alphabet (0-9 and A-Z minus I, L, O, U), no padding,
+// hyphens allowed on input. Written in rho; the package's entry module
+// re-exports this surface as its own pub API alongside the RFC 4648 one.
+//
+// ENCODING. The same 5-bit groups as the RFC alphabet, spelled in
+// Crockford's order (0123456789ABCDEFGHJKMNPQRSTVWXYZ) and WITHOUT
+// padding: the byte count modulo 5 selects the final group's length —
+// 1 byte encodes to 2 characters, 2 to 4, 3 to 5, 4 to 7 — and the last
+// character's unused low bits are zero, exactly what `decodeAll` reads
+// back. An empty input encodes as the empty string.
+//
+// DECODING. Case-insensitive (ASCII lower case folds first), and
+// Crockford's transliteration map applies: 'O' reads 0, 'I' and 'L' read
+// 1 ('U' is not in the alphabet — it reserves the checksum position this
+// module does not implement, and a 'U' is refused like any other
+// stranger). Hyphens are ignored everywhere: the spec's display grouping
+// ("3SX4-48CS" style) is presentation, and `pos` in every DecodeErr
+// counts the ORIGINAL string's characters, hyphens included. There is no
+// length law and no canonical-form law: Crockford encodings are unpadded
+// and every trailing bit pattern is accepted (the final partial group
+// simply truncates), so the one rejection left is a character outside the
+// alphabet after the map — "invalid character", at its original index.
+//
+// Deterministic behavior: pure functions of the input; no function traps;
+// the empty input round-trips to the empty output both ways.
+// version: 1.0.0
+
+import "rfc4648.rho";
+import "std/text";
+
+// The Crockford alphabet, one char per value 0..31 (digits first, then
+// A-Z minus I, L, O, U). The gaps in the ASCII arithmetic are the
+// alphabet's own: I and L sit between H and J on the code-point line but
+// not in the alphabet, likewise O between N and P, U between T and V.
+fn alphabet(c: i32) -> char {
+  if c < 10 {
+    (c + 48) as byte as char
+  } else if c < 18 {
+    // 10..17 -> A..H
+    (c + 55) as byte as char
+  } else if c < 20 {
+    // 18..19 -> J, K
+    (c + 56) as byte as char
+  } else if c < 22 {
+    // 20..21 -> M, N
+    (c + 57) as byte as char
+  } else if c < 27 {
+    // 22..26 -> P, Q, R, S, T
+    (c + 58) as byte as char
+  } else {
+    // 27..31 -> V, W, X, Y, Z
+    (c + 59) as byte as char
+  }
+}
+
+// The value of one Crockford character after the case fold and the
+// transliteration map, or -1 when `c` is not a data character ('-' and
+// 'U' handled by the callers).
+fn dataVal(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 48 && v <= 57 {
+    return v - 48;
+  }
+  if v >= 65 && v <= 72 {
+    return v - 55;
+  }
+  if v >= 74 && v <= 75 {
+    // J, K
+    return v - 56;
+  }
+  if v >= 77 && v <= 78 {
+    // M, N
+    return v - 57;
+  }
+  if v >= 80 && v <= 84 {
+    // P, Q, R, S, T
+    return v - 58;
+  }
+  if v >= 86 && v <= 90 {
+    // V, W, X, Y, Z
+    return v - 59;
+  }
+  0 - 1
+}
+
+// The Crockford base32 of `b`: no padding, the final group truncated to
+// its real characters.
+pub fn encodeAll(b: Bytes) -> string {
+  let mut out = "";
+  let n = b.len();
+  let mut i = 0;
+  while i + 5 <= n {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16 |
+      b[i + 3] as i64 << 8 |
+      b[i + 4] as i64;
+    let mut k = 0;
+    while k < 8 {
+      out += "${alphabet((v >> (35 - k * 5) & 0x1F) as i32)}";
+      k += 1;
+    }
+    i += 5;
+  }
+  let rest = n - i;
+  if rest == 1 {
+    let v = b[i] as i64 << 32;
+    out += "${alphabet((v >> 35 & 0x1F) as i32)}";
+    out += "${alphabet((v >> 30 & 0x1F) as i32)}";
+  } else if rest == 2 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24;
+    let mut k = 0;
+    while k < 4 {
+      out += "${alphabet((v >> (35 - k * 5) & 0x1F) as i32)}";
+      k += 1;
+    }
+  } else if rest == 3 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16;
+    let mut k = 0;
+    while k < 5 {
+      out += "${alphabet((v >> (35 - k * 5) & 0x1F) as i32)}";
+      k += 1;
+    }
+  } else if rest == 4 {
+    let v = b[i] as i64 << 32 | b[i + 1] as i64 << 24 | b[i + 2] as i64 << 16 |
+      b[i + 3] as i64 << 8;
+    let mut k = 0;
+    while k < 7 {
+      out += "${alphabet((v >> (35 - k * 5) & 0x1F) as i32)}";
+      k += 1;
+    }
+  }
+  out
+}
+
+// The Crockford base32 of the UTF-8 bytes of `s` — the string flavor,
+// through std/text's utf8Push exactly like the RFC flavor's.
+pub fn encodeStrAll(s: string) -> string {
+  let b: Bytes = Bytes.new(s.chars().len());
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    text::utf8Push(b, cs[i] as i32);
+    i += 1;
+  }
+  encodeAll(b)
+}
+
+// Decode `s` (see the module header for the accepted spellings) into a
+// NEW `Bytes`.
+pub fn decodeAll(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
+  let cs = s.chars();
+  let n = cs.len();
+  // Capacity is the input's own upper bound: every data character yields
+  // at most 5 bits, and hyphens (counted in `n`) yield none.
+  let out: Bytes = Bytes.new(n * 5 / 8);
+  // The bit accumulator: its low `bits` bits are live, drained into `out`
+  // as whole bytes arrive. After every drain the accumulator is masked
+  // back to the live width, so arbitrarily long inputs cannot walk it out
+  // of the i64 (the live width never passes 4 bits).
+  let mut acc: i64 = 0;
+  let mut bits = 0;
+  let mut i = 0;
+  while i < n {
+    let c = cs[i];
+    if c == '-' {
+      i += 1;
+      continue;
+    }
+    let mut v = c as i32;
+    if v >= 97 && v <= 122 {
+      // ASCII lower case folds first.
+      v -= 32;
+    }
+    if v == 73 || v == 76 {
+      // I and L read 1.
+      v = 49;
+    } else if v == 79 {
+      // O reads 0.
+      v = 48;
+    } else if v == 85 {
+      // U reserves the checksum position this module does not implement.
+      return Result::Err(rfc4648::DecodeErr { msg: "invalid character", pos: i });
+    }
+    let d = dataVal(v as byte as char);
+    if d < 0 {
+      return Result::Err(rfc4648::DecodeErr { msg: "invalid character", pos: i });
+    }
+    acc = acc << 5 | d as i64;
+    bits += 5;
+    if bits >= 8 {
+      out.push((acc >> bits - 8 & 0xFF) as i32);
+      bits -= 8;
+      acc = acc & (1 << bits) - 1;
+    }
+    i += 1;
+  }
+  Result::Ok(out)
+}

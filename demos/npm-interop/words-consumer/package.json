@@ -1,0 +1,10 @@
+{
+  "name": "words-consumer",
+  "private": true,
+  "type": "module",
+  "description": "a plain Node project feeding real npm packages into a rho program's wasm imports",
+  "dependencies": {
+    "pluralize": "8.0.0",
+    "leven": "4.0.0"
+  }
+}

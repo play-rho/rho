@@ -1,0 +1,82 @@
+// words-demo — the npm -> rho direction, run from the rho side: a report
+// whose every interesting word came THROUGH the wasm boundary from real
+// npm packages. The program declares no plural rules and no edit
+// distance; it calls the host — a Node consumer running `pluralize` and
+// `leven` — through the extern wrappers of words.rho, and assembles the
+// answers into rho strings it prints.
+//
+//   inventory: one call per (count, noun) pair; the count is an i32 that
+//   crosses OUT, the plural form is a string that crosses BACK — the
+//   count-aware npm shape, irregulars included (children, sheep, leaves,
+//   people, cacti).
+//
+//   back to singular: strings out, strings back, no count.
+//
+//   spell-check: a typo and its candidate corrections, distances
+//   computed by the host and returned as plain i32s, the nearest chosen
+//   by rho-side logic over the host's numbers (ties to the earlier
+//   candidate).
+//
+// report() returns 0 when every host answer arrived — the consumer pins
+// these exact lines and refuses a drift. Running the program under
+// `rho run` needs the same hosts supplied as shims (`--extern
+// pluralize=... --extern leven=...`), and a raw shim implements the
+// pointer law itself; the demo's real runner is the Node consumer beside
+// this project, where the generated glue does the conversions around the
+// npm functions.
+
+import "words.rho";
+
+// The report is the CALLABLE surface: the root module's pub fns are the
+// wasm exports the generated glue exposes (one validated JS method per
+// pub fn), so the Node consumer calls `app.report()` and pins what the
+// calls print. `main` below runs the same report for `rho run` — but a
+// main-only program exposes no methods through the glue at all, the
+// generated declarations treat main as plumbing (`_start`'s entry), not
+// API — which is why the report lives in a pub fn, the demo's one
+// structural nod to the boundary.
+pub fn report() -> i32 {
+  // Count-aware plurals: a number and a string cross out together, one
+  // string crosses back per pair.
+  let mut line = "inventory:";
+  let nouns: Array[string] = ["box", "child", "sheep", "leaf", "person", "cactus"];
+  let counts: Array[i32] = [1, 2, 3, 4, 5, 6];
+  for i, noun in nouns {
+    if i > 0 {
+      line += ",";
+    }
+    line += " ${counts[i]} ${words::plural(noun, counts[i])}";
+  }
+  println(line);
+
+  // Strings both ways, no count this time: the npm package's singular
+  // table undoes its own plurals.
+  println(
+    "back to singular: children=${words::singular("children")} leaves=${words::singular("leaves")} people=${words::singular("people")}",
+  );
+
+  // Numbers come back: the Levenshtein distance of a typo to each
+  // candidate, computed by the host.
+  let typo = "acheive";
+  let candidates: Array[string] = ["receive", "believe", "achieve"];
+  let mut report = "spell-check ${typo}:";
+  for i, c in candidates {
+    if i > 0 {
+      report += ",";
+    }
+    report += " ${c}=${words::distance(typo, c)}";
+  }
+  println(report);
+
+  // The rho-side fold over the host's numbers picks the correction.
+  let best = words::nearest(typo, candidates);
+  println("nearest: ${best.word} (distance ${best.distance})");
+
+  0
+}
+
+// The program entry `rho run` executes; every interesting word in its
+// output came through the boundary the same way `report`'s does.
+fn main() -> i32 {
+  report()
+}

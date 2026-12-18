@@ -1,0 +1,82 @@
+// words — the npm boundary of this demo, the way rho spells it: `extern`
+// declarations name the host functions a program needs, the compiled
+// module carries them as typed wasm imports, and the HOST — a Node
+// consumer here — supplies the implementations. The hosts in this demo
+// are two real npm packages: `pluralize` (count-aware English plurals,
+// irregulars included) and `leven` (Levenshtein edit distance). Neither
+// is in the toolchain's std — std/random is a seeded, bit-exact
+// generator with no host entropy and no English morphology, and
+// std/text has string machinery but no spelling distance — which is the
+// demo's point: reach for the npm ecosystem exactly where the language
+// ends.
+//
+// THE EXTERN SURFACE. Three declarations, two namespaces — the namespace
+// (`"pluralize"`, `"leven"`) is the wasm import MODULE and the declared
+// name is the import FIELD. Because these declarations live in an
+// imported unit (not the program root), each field carries the unit's
+// prefix: `words::pluralizeRaw` and friends — two units could declare
+// same-named externs without colliding, and the generated glue's imports
+// interface spells the exact keys the consumer must supply. Every
+// signature keeps to the boundary value set: strings and i32s cross as
+// heap pointers and scalars, the same encoding the exports use, in the
+// opposite direction — a string PARAMETER is a borrow the module reads
+// for the call's duration only, and a string RESULT is an object the
+// host allocates through the module's own exported rho_abi_alloc before
+// the pointer comes back (the glue does both conversions around the
+// host's plain JS function, so the implementations below stay plain).
+//
+// THE WRAPPERS. The pub fns below are the vocabulary main.rho reads:
+// the raw externs return, and `nearest` composes the distance extern
+// into rho-side logic — a fold over the candidates that keeps the
+// minimum, the tie broken to the earlier candidate — so the npm call is
+// one word inside a rho sentence, not the program's whole shape.
+//
+// Deterministic behavior: pluralize and leven are pure and
+// version-pinned by the consumer, so the same inputs always yield the
+// same strings and distances and the pinned run is honest.
+// version: 1.0.0
+
+// Count-aware plural: `pluralizeRaw(word, n)` is the npm package's
+// `pluralize(word, n)` — the singular form at n == 1, the plural form
+// otherwise, irregulars and all.
+extern "pluralize" fn pluralizeRaw(word: string, count: i32) -> string;
+
+// The npm package's `pluralize.singular(word)`.
+extern "pluralize" fn singularRaw(word: string) -> string;
+
+// The npm package's `leven(a, b)`: the Levenshtein edit distance, a
+// plain i32 coming back the other way.
+extern "leven" fn distanceRaw(a: string, b: string) -> i32;
+
+/// The count-aware plural of `word` for `count` items.
+pub fn plural(word: string, count: i32) -> string {
+  pluralizeRaw(word, count)
+}
+
+/// The singular form of `word`.
+pub fn singular(word: string) -> string {
+  singularRaw(word)
+}
+
+/// The Levenshtein distance between `a` and `b`.
+pub fn distance(a: string, b: string) -> i32 {
+  distanceRaw(a, b)
+}
+
+/// The candidate closest to `word` by edit distance — ties break to the
+/// earlier candidate. `distance` is -1 only when `candidates` is empty.
+pub struct Nearest {
+  word: string,
+  distance: i32,
+}
+
+pub fn nearest(word: string, candidates: Array[string]) -> Nearest {
+  let mut best = Nearest { word: "", distance: -1 };
+  for i, c in candidates {
+    let d = distance(word, c);
+    if best.distance < 0 || d < best.distance {
+      best = Nearest { word: c, distance: d };
+    }
+  }
+  best
+}
