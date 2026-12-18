@@ -2215,16 +2215,33 @@ function structLiteralFieldCompletionsAt(
   // anywhere at the literal's own depth means the base expression's slot;
   // otherwise only the opening `{` or a `,` directly before the caret is a
   // field name. Every `name :` pair already written at this depth is a
-  // provided field.
+  // provided field, and so is every punned one: a bare name that OPENS a
+  // field slot (after the brace or a comma) and ends it (before a comma or
+  // the brace) — `P { x, y }` provides both. A bare name after a `:` is a
+  // longhand value (`P { x: y }`) and stays out.
   const count = tokenCountBefore(tokens, prefixStart);
   const provided = new Set<string>();
   let fieldSlot = true;
+  // The literal's own brace opens the first field slot; every token since
+  // updates the previous kind (a `,` IS a slot opener), so a bare name
+  // reads as punned only when a slot opener directly precedes it.
+  let prevKind: string = "LBrace";
   for (let i = inner + 1; i < count; i++) {
     const kind = tokens[i]!.kind;
     if (kind === "LBrace" || kind === "LParen" || kind === "LBracket") continue;
     if (kind === "RBrace" || kind === "RParen" || kind === "RBracket") continue;
     if (kind === "DotDot") return undefined;
-    if (kind === "Ident" && tokens[i + 1]?.kind === "Colon") provided.add(tokens[i]!.text);
+    const nextKind = tokens[i + 1]?.kind;
+    if (kind === "Ident" && nextKind === "Colon") {
+      provided.add(tokens[i]!.text);
+    } else if (
+      kind === "Ident" &&
+      (nextKind === "Comma" || nextKind === "RBrace") &&
+      (prevKind === "LBrace" || prevKind === "Comma")
+    ) {
+      provided.add(tokens[i]!.text);
+    }
+    prevKind = kind;
     fieldSlot = kind === "Comma";
   }
   if (!fieldSlot) return undefined;
@@ -6753,6 +6770,20 @@ function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassificati
     }
     if (opensDeclBody(tokens, inner!, "Enum")) {
       return { type: "enumMember", mods: declMods };
+    }
+    // A struct literal's punned fields (`P { x, y }`): a bare name at a
+    // field slot — opened by the brace or a comma, closed by `,` or `}` —
+    // colors exactly like the longhand field name it abbreviates
+    // (`P { x: x, y: y }`). The base expression after `..` is no field slot
+    // (it opens with the `..` token) and keeps the use classification.
+    if (
+      isStructLiteralBrace(doc, tokens, inner!) &&
+      prev !== undefined &&
+      (prev.kind === "LBrace" || prev.kind === "Comma") &&
+      next !== undefined &&
+      (next.kind === "Comma" || next.kind === "RBrace")
+    ) {
+      return { type: "property", mods: new Set<string>() };
     }
     // A struct literal's fields: the brace follows the struct's name — plain,
     // generic (`Pair[i32] { ... }`) or module-qualified (`vec::Cell { ... }`).

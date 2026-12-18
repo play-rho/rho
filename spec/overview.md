@@ -126,6 +126,22 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   base may be any expression, a call included: an API hands its knob defaults
   over as a function result for the literal to override, so one immutable
   literal (`Spec { prec: 3, ..spec() }`) names exactly the knobs it departs from.
+  Inside a struct literal (and a struct update's listed fields), a field may be
+  written PUNNED: a bare identifier `field` means `field: field`, the field name
+  bound to the in-scope value of the same name — `Vec3 { x, y, z }` spells what
+  `Vec3 { x: x, y: y, z: z }` spells, and the two forms mix freely in one
+  literal. The scope law: a pun needs the name to resolve as a binding in scope
+  (a local, a parameter, a first-class function) — the pun IS the longhand copy,
+  so the field's ordinary type check applies to that binding, and a bare
+  identifier that is neither a field of the struct nor a binding in scope is one
+  pointed diagnostic (`'z' is not a field of struct 'P' and there is no binding
+  'z' to pun`), never a cascade. Struct patterns keep their own shorthand (a
+  bare field binds a NEW local), so the two bare-identifier forms never meet.
+  Canonical form: punned and longhand are both accepted input and the formatter
+  preserves the written form — a punned field prints punned, and longhand
+  `x: x` does NOT normalize to `x` (matching rustfmt; the pun is sugar whose
+  lowering is byte-for-byte the longhand's, so neither spelling outranks the
+  other on the page).
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
   Enums can be generic (`enum Tree[T]`) and recursive.
 - Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.

@@ -620,7 +620,13 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
           ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
           : "";
       if (expr.fields.length === 0 && expr.base === undefined) return `${expr.name}${tyArgs} {}`;
-      const parts = expr.fields.map((f) => `${f.name}: ${formatExpr(ctx, f.value, level)}`);
+      // Punned fields print as the bare name; longhand prints verbatim.
+      // The canonical-form law: punned is the output spelling only for
+      // input written punned — `x: x` does not normalize to `x` (matching
+      // rustfmt: both spellings stay accepted, the written form round-trips).
+      const parts = expr.fields.map((f) =>
+        f.punned === true ? f.name : `${f.name}: ${formatExpr(ctx, f.value, level)}`,
+      );
       if (expr.base !== undefined) parts.push(`..${formatExpr(ctx, expr.base, level)}`);
       return `${expr.name}${tyArgs} { ${parts.join(", ")} }`;
     }
@@ -744,9 +750,12 @@ function fmtW(
         expr.typeArgs !== undefined && expr.typeArgs.length > 0
           ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
           : "";
-      const lines = expr.fields.map(
-        (f) =>
-          `${pad(deep)}${f.name}: ${fmtW(ctx, f.value, level + 1, deep + f.name.length + 2, 0, 1)},`,
+      // Punned fields print as the bare name (the flat printer's law above
+      // holds here too: longhand stays longhand).
+      const lines = expr.fields.map((f) =>
+        f.punned === true
+          ? `${pad(deep)}${f.name},`
+          : `${pad(deep)}${f.name}: ${fmtW(ctx, f.value, level + 1, deep + f.name.length + 2, 0, 1)},`,
       );
       if (expr.base !== undefined) {
         lines.push(`${pad(deep)}..${fmtW(ctx, expr.base, level + 1, deep + 2, 0, 1)},`);

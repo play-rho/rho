@@ -1948,8 +1948,13 @@ class Parser {
     if (t1 === "RBrace") return true;
     // The struct update's base-only head: `P { ..base }`.
     if (t1 === "DotDot") return true;
+    if (t1 !== "Ident") return false;
     const t2 = this.peek(2).kind;
-    return t1 === "Ident" && t2 === "Colon";
+    // Longhand field head: `P { x: ... }`. The punned heads too: a bare
+    // field name ends the list (`P { x }`) or a comma continues it
+    // (`P { x, y }`). Nothing else reads as a field — an ident followed by
+    // `..` is no field list (the base rides its own comma after a field).
+    return t2 === "Colon" || t2 === "Comma" || t2 === "RBrace";
   }
 
   /**
@@ -2215,13 +2220,44 @@ class Parser {
         this.eat("Comma");
         continue;
       }
-      this.expect("Colon", "':' after field name");
-      const value = this.parseExpr(true);
+      if (this.eat("Colon")) {
+        const value = this.parseExpr(true);
+        fields.push({
+          name: fName.text,
+          nameSpan: fName.span,
+          value,
+          span: mergeSpans(fName.span, value.span),
+        });
+        if (!this.eat("Comma")) {
+          break;
+        }
+        continue;
+      }
+      // Punned field: a bare identifier names the field and the in-scope
+      // binding of the same name — `P { x, y }` spells `P { x: x, y: y }`.
+      // The value is the identifier itself at the name's span, so every
+      // stage below (the checker's binding resolution and field-type
+      // unification, the RC pass, the lowering) sees exactly the longhand
+      // the pun abbreviates; the `punned` flag exists so the formatter
+      // prints the bare name back and the checker can extend the
+      // missing-field voice when no binding is there to pun.
+      if (!this.at("Comma") && !this.at("RBrace") && !this.at("DotDot") && !this.atEof()) {
+        const bad = this.peek();
+        this.error(
+          `expected ':' after field name, found ${this.tokenDesc(bad)}; a bare '${fName.text}' is a punned field (the binding of the same name), and an explicit value needs '${fName.text}:'`,
+          bad.span,
+        );
+        while (!this.at("Comma") && !this.at("RBrace") && !this.at("DotDot") && !this.atEof()) {
+          this.advance();
+        }
+      }
+      const punnedValue: Expr = { kind: "IdentExpr", name: fName.text, span: fName.span };
       fields.push({
         name: fName.text,
         nameSpan: fName.span,
-        value,
-        span: mergeSpans(fName.span, value.span),
+        value: punnedValue,
+        punned: true,
+        span: fName.span,
       });
       if (!this.eat("Comma")) {
         break;

@@ -8475,6 +8475,21 @@ class Checker {
         );
       }
     };
+    // A punned field (`P { x }` for `P { x: x }`) puns the binding of the
+    // same name: the parser desugared it to the longhand ident, so the pun
+    // needs that name to resolve in scope. Every name the identifier could
+    // resolve to counts — a local, a function value, an overload set, a
+    // generic function (the pun then fails like the longhand: the value is
+    // checked and the ordinary diagnostics fire). The distinction only
+    // shapes the missing-field voice below, where neither field nor binding
+    // is one pointed diagnostic instead of the longhand pair; everywhere
+    // else the pun behaves exactly like the longhand it abbreviates.
+    const punnableBinding = (name: string): boolean =>
+      this.lookupLocal(name) !== undefined ||
+      this.functions.has(name) ||
+      this.overloadSets.has(name) ||
+      this.genericFns.has(name) ||
+      (name === "None" && !this.functions.has("None") && !this.hasUserVariantNamed("None"));
 
     if (expr.typeArgs !== undefined && expr.typeArgs.length > 0 && expr.name === "Slice") {
       // `Slice[T] { ... }` with explicit arguments names the view's
@@ -8565,7 +8580,14 @@ class Checker {
           for (const field of expr.fields) {
             const declField = declFieldsByName.get(field.name);
             if (declField === undefined) {
-              this.checkExpr(field.value, undefined); // unknown-field error below
+              // Unknown-field error below — but a punned name with no
+              // binding to pun stays silent here: the missing-field
+              // diagnostic below names the pun in its extended voice, and
+              // the desugared value's undefined-variable would only double
+              // it.
+              if (!(field.punned === true && !punnableBinding(field.name))) {
+                this.checkExpr(field.value, undefined);
+              }
               continue;
             }
             const valueType = this.checkExpr(field.value, undefined);
@@ -8620,11 +8642,23 @@ class Checker {
       provided.set(field.name, 1);
       const defFieldIndex = structFieldIndex(structType.def, field.name);
       if (defFieldIndex < 0) {
-        this.error(
-          `struct '${expr.name}' has no field '${field.name}'`,
-          field.nameSpan,
-        );
-        this.checkExpr(field.value, undefined);
+        if (field.punned === true && !punnableBinding(field.name)) {
+          // A bare identifier that is neither a field of the struct nor a
+          // binding in scope: one pointed diagnostic names both failures of
+          // the pun instead of the longhand pair (no such field + an
+          // undefined variable for the desugared value, which stays
+          // unchecked here).
+          this.error(
+            `'${field.name}' is not a field of struct '${expr.name}' and there is no binding '${field.name}' to pun`,
+            field.nameSpan,
+          );
+        } else {
+          this.error(
+            `struct '${expr.name}' has no field '${field.name}'`,
+            field.nameSpan,
+          );
+          this.checkExpr(field.value, undefined);
+        }
       } else {
         const defField = structType.def.fields[defFieldIndex]!;
         const valueType =

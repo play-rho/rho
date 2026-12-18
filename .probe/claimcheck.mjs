@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6698,6 +6698,107 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
+  }
+}
+
+// FIELD PUNNING: `P { x, y }` is sugar for `P { x: x, y: y }` — the parser
+// desugars each pun to the longhand ident at the name's span, so the
+// checker, the RC pass and the lowering see exactly the expression the pun
+// abbreviates and the balance verifier has nothing new to see. The probe
+// compiles a punning-heavy construction path through the real pipeline:
+// plain literals, the struct update's listed fields, nested mixed
+// punned/longhand literals, a generic struct body, a value struct's
+// copy law, and the move law staying put (`vx` reads back 30 after `v.x`
+// is written — the pun copied, it did not alias). It also pins the
+// formatter's canonical form: punned prints punned, longhand `x: x` stays
+// longhand, fmt-of-fmt is a fixpoint.
+{
+  const name = "structlit/field-punning-law";
+  const src = [
+    "struct P {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "",
+    "struct Inner { a: i32, b: i32 }",
+    "",
+    "struct Outer { in: Inner, tag: string }",
+    "",
+    "struct Pair[T] { lo: T, hi: T }",
+    "",
+    "value struct V { x: i32, y: i32 }",
+    "",
+    "fn main() -> i32 {",
+    "  let x = 3;",
+    "  let y = 4;",
+    "  let p = P { x, y };",
+    "  let b = P { y, x: 10, ..p };",
+    "  if b.x != 10 || b.y != 4 { return -1; }",
+    "  let a = 5;",
+    "  let tag = \"t\";",
+    "  let o = Outer { in: Inner { a, b: 9 }, tag };",
+    "  if o.in.a + o.in.b != 14 || o.tag != \"t\" { return -2; }",
+    "  let lo = 1;",
+    "  let hi = 2;",
+    "  let pr = Pair { lo, hi };",
+    "  if pr.lo + pr.hi != 3 { return -3; }",
+    "  let vx = 30;",
+    "  let vy = 40;",
+    "  let mut v = V { x: vx, y: vy };",
+    "  v.x = 300;",
+    "  if v.x != 300 || vx != 30 { return -4; }",
+    "  p.x * 10000 + p.y * 1000 + b.x + b.y + v.x + v.y",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-structlit-field-punning.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 30000 + 4000 + 10 + 4 + 300 + 40 = 34354.
+    if (instance.exports.main() !== 34354) {
+      why.push("main()=" + instance.exports.main() + ", want 34354");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+    // The longhand-identity law, pinned on the IR: the punned program's
+    // function bodies must equal its longhand twin's byte-for-byte.
+    const longhand = src
+      .replace("P { x, y }", "P { x: x, y: y }")
+      .replace("P { y, x: 10, ..p }", "P { y: y, x: 10, ..p }")
+      .replace("Inner { a, b: 9 }", "Inner { a: a, b: 9 }")
+      .replace("Pair { lo, hi }", "Pair { lo: lo, hi: hi }");
+    const c2 = compile(longhand, { path: "probe-structlit-field-punning-longhand.rho" });
+    if (!c2.ok) {
+      why.push("longhand twin did not compile: " + c2.diagnostics.map((d) => d.message).join("; "));
+    } else if (c.ir !== undefined && c2.ir !== undefined) {
+      const shape = (ir) => JSON.stringify(ir.funcs.filter((f) => f.extern === undefined).map((f) => f.body));
+      if (shape(c.ir) !== shape(c2.ir)) {
+        why.push("the punned IR differs from the longhand twin's IR");
+      }
+    }
+    // The formatter's canonical form: punned stays punned, longhand stays
+    // longhand, and reformatting the output is a fixpoint.
+    const fmt = formatResult(src);
+    if (fmt.unplacedComments !== 0) why.push("formatter lost a comment");
+    if (fmt.changed && fmt.text !== formatResult(fmt.text).text) {
+      why.push("fmt-of-fmt is not idempotent");
+    }
+    if (fmt.text.includes("P { x: x") || fmt.text.includes("lo: lo")) {
+      why.push("the formatter normalized a punned field to longhand");
+    }
+    const fmtLonghand = formatResult(longhand);
+    if (fmtLonghand.text.includes("P { x, y }") || fmtLonghand.text.includes("Pair { lo, hi }")) {
+      why.push("the formatter normalized a longhand field to punned");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> puns construct, update, nest and instantiate like their longhands (34354), the IR is the longhand twin's byte-for-byte, the formatter's canonical form holds, leak counter 0");
   }
 }
 

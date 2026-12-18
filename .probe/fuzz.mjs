@@ -227,7 +227,17 @@ function genClassicProgram(r) {
     // through the impls; the generated comparisons exercise the sign-only
     // dispatch and the assign-back paths.
     s = `struct P {\n  x: i32,\n  y: i32\n}\nimpl Cmp for P {\n  fn cmp(self, other: P) -> i32 {\n    return self.x - other.x;\n  }\n}\nimpl Add for P {\n  fn add(self, other: P) -> P {\n    P { x: self.x + other.x, y: self.y + other.y }\n  }\n}\n` + s;
-    s += `  let p1 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  let p2 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  p1 += p2;\n  if p1 < p2 {\n    x0 += 1;\n  }\n  if p1 > p2 {\n    x0 += 2;\n  }\n`;
+    // Punning shape: when the coin says so, one constructor puns — locals
+    // spelled to match the fields, the literal spelling the bare names —
+    // and the struct update puns the field it overrides. Punned and
+    // longhand must behave identically (the pun desugars to the longhand)
+    // and the formatter must print each back as written.
+    if (r.chance(0.5)) {
+      s += `  let x = ${r.int(0, 5)};\n  let y = ${r.int(0, 5)};\n  let p1 = P { x, y };\n  let p2 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  let p3 = P { y, x: ${r.int(0, 5)}, ..p1 };\n  x0 += p3.x + p3.y;\n`;
+    } else {
+      s += `  let p1 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  let p2 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n`;
+    }
+    s += `  p1 += p2;\n  if p1 < p2 {\n    x0 += 1;\n  }\n  if p1 > p2 {\n    x0 += 2;\n  }\n`;
   }
   if (r.chance(0.3)) {
     s = `trait Area {\n  fn area(self) -> i32;\n}\nstruct C {\n  r: i32\n}\nimpl Area for C {\n  fn area(self) -> i32 {\n    return self.r * self.r;\n  }\n}\nstruct S {\n  w: i32\n}\nimpl Area for S {\n  fn area(self) -> i32 {\n    return self.w;\n  }\n}\n` + s;

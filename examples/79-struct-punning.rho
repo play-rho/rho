@@ -1,0 +1,64 @@
+// title: Field punning
+// expect: 369
+// expect-print: Vec3(3, 6, 9) span=18 cells=3
+// expect-print: Cell(v=7, span=6, tag=seed)
+
+// Inside a struct literal, a bare identifier field means `field: field` —
+// the field name stands for the in-scope value of the same name, so a
+// constructor reads like the locals it gathers: `Vec3 { x, y, z }` instead
+// of `Vec3 { x: x, y: y, z: z }`. The pun is exactly the longhand copy —
+// same check, same lowering, same reference counting — and punned and
+// longhand fields mix freely in one literal, including the struct update's
+// listed fields (`Cell { v, span, ..base }` overrides the two it names and
+// reads the rest from the base). The formatter prints a field back punned
+// when it was written punned; the longhand spelling `x: x` stays longhand.
+
+struct Vec3 {
+  x: i32,
+  y: i32,
+  z: i32,
+}
+
+struct Cell {
+  v: i32,
+  span: i32,
+  tag: string,
+}
+
+impl Vec3 {
+  fn show(self) -> string {
+    "Vec3(${self.x}, ${self.y}, ${self.z})"
+  }
+}
+
+impl Cell {
+  fn show(self) -> string {
+    "Cell(v=${self.v}, span=${self.span}, tag=${self.tag})"
+  }
+}
+
+fn scale(v: Vec3, k: i32) -> Vec3 {
+  let x = v.x * k;
+  let y = v.y * k;
+  let z = v.z * k;
+  Vec3 { x, y, z }
+}
+
+fn main() -> i32 {
+  let x = 1;
+  let y = 2;
+  let z = 3;
+  let vec = Vec3 { x, y, z };
+  let d = scale(vec, 3);
+  println("${d.show()} span=${d.x + d.y + d.z} cells=${vec.z}");
+
+  // Punned and longhand fields mix, and the struct update puns the two
+  // fields it overrides while reading the rest from the base.
+  let base = Cell { v: 7, span: 4, tag: "seed" };
+  let v = 7;
+  let span = 6;
+  let cell = Cell { v, span, ..base };
+  println(cell.show());
+
+  d.x * 100 + d.y * 10 + d.z
+}

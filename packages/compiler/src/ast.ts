@@ -631,6 +631,16 @@ export interface StructLitField {
   name: string;
   nameSpan: Span;
   value: Expr;
+  /**
+   * Punned field: written as a bare identifier (`P { x, y }`), the field
+   * name standing for the in-scope binding of the same name. The parser
+   * desugars the pun to exactly the longhand `field: field` — `value` is
+   * the identifier at `nameSpan` — so the checker, the RC pass and the
+   * lowering all see the expression the pun abbreviates. Absent on a
+   * longhand field (`P { x: x }` stays longhand; the formatter prints it
+   * back verbatim, punned only for input written punned).
+   */
+  punned?: true;
   span: Span;
 }
 
