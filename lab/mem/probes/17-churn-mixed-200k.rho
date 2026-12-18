@@ -1,0 +1,18 @@
+// expect: 0
+
+// Churn continuity probe from lab/notes/mem-levers.md: 400k mixed-size
+// string builds dropped immediately. Expected: +0 peak pages over baseline
+// (free-list reuse is airtight); wall time reported for sanity only.
+fn main() -> i32 {
+  let mut base1 = "aaaaaaaaaaaaaaaaaaaa";
+  let mut base2 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let mut sum = 0;
+  let mut i = 0;
+  while i < 200000 {
+    let s = base1 + "x";
+    let t = base2 + "x";
+    sum += s.len() + t.len();
+    i += 1;
+  }
+  sum * 0
+}

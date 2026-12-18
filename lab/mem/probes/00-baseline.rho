@@ -1,0 +1,7 @@
+// expect: 0
+
+// The floor every other probe subtracts: minimal module bytes, one initial
+// page, zero heap traffic.
+fn main() -> i32 {
+  0
+}

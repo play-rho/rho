@@ -1,0 +1,18 @@
+// expect: 0
+
+// 50k LIVE one-i32-field heap structs. Layout law: header 12 + field 4 = 16
+// -> align8 -> 16 B class exactly. Isolates: the pure header cost of a
+// boxed scalar — 12 of every 16 bytes are RC/tag header (75%).
+fn main() -> i32 {
+  let mut keep: Array[S1] = Array.new();
+  let mut i = 0;
+  while i < 50000 {
+    keep.push(S1 { a: i });
+    i += 1;
+  }
+  keep.get(0).a + keep.get(49999).a - 49999
+}
+
+struct S1 {
+  a: i32,
+}

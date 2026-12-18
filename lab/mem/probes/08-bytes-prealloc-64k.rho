@@ -1,0 +1,15 @@
+// expect: 65536
+
+// ONE Bytes.new(65536) capacity preallocation, then 65536 pushes (no
+// reallocation — the pinned bytes/new-cap law). Isolates: the exact-prealloc
+// floor — object 24 B request (16-class under the fine band) + one data
+// buffer request align8(65536) = 65536 -> the 64 KiB class.
+fn main() -> i32 {
+  let mut b = Bytes.new(65536);
+  let mut i = 0;
+  while i < 65536 {
+    b.push(72);
+    i += 1;
+  }
+  b.len() - 65536 + 65536
+}

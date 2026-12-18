@@ -1,0 +1,14 @@
+// expect: 1
+
+// ONE Array[i32] pushed to 65537 — one element PAST a doubling boundary.
+// Isolates: the worst-case doubling overshoot (a fresh 512 KiB buffer on top
+// of the retired chain). Pair with 06-bigarray-65536.
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 65537 {
+    a.push(i);
+    i += 1;
+  }
+  a.get(65536) - a.get(65535)
+}

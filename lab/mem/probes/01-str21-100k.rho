@@ -1,0 +1,16 @@
+// expect: 42
+
+// 100k LIVE 21-char strings (request align8(20 + 21) = 41 -> the 48 B class).
+// Isolates: per-string block cost = header 12 + len/cap 8 + bytes + class
+// rounding. Continuity probe with lab/notes/mem-levers.md (fine-band lever
+// landed: 64-class there, 48-class now).
+fn main() -> i32 {
+  let mut keep: Array[string] = Array.new();
+  let mut base = "aaaaaaaaaaaaaaaaaaaa";
+  let mut i = 0;
+  while i < 100000 {
+    keep.push(base + "x");
+    i += 1;
+  }
+  keep.get(0).len() + keep.get(99999).len()
+}

@@ -1,0 +1,36 @@
+// expect: 0
+
+// 100k LIVE Option[Option[Option[i32]]] — three nested Some wrappers around
+// one i32. Each level is its own heap object (24 B class), so one carried
+// scalar costs 3 x 24 = 72 B plus 3 x 4 B of pointer slots. Isolates: the
+// per-level wrapper multiplication that deep optional nesting pays.
+// (Array.get returns the element itself, so this unwraps all three levels.)
+fn main() -> i32 {
+  let mut keep: Array[Option[Option[Option[i32]]]] = Array.new();
+  let mut i = 0;
+  while i < 100000 {
+    keep.push(Option::Some(Option::Some(Option::Some(i))));
+    i += 1;
+  }
+  let a = match keep.get(0) {
+    Some(v) => match v {
+      Some(v) => match v {
+        Some(inner) => inner,
+        None => -1,
+      },
+      None => -1,
+    },
+    None => -1,
+  };
+  let b = match keep.get(99999) {
+    Some(v) => match v {
+      Some(v) => match v {
+        Some(inner) => inner,
+        None => -1,
+      },
+      None => -1,
+    },
+    None => -1,
+  };
+  a + b - a - b
+}
