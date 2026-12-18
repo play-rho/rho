@@ -1299,8 +1299,8 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "color", "csv",
-      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
+      "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav", "tex",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -1864,13 +1864,16 @@ describe("built website", () => {
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 490 -> 535: the stddocs docs join every unit's embedded
+    // 420 -> 490 -> 535 -> 620: the stddocs docs join every unit's embedded
     // source (the docs ARE the payload these pages render) and the
     // clickcode landing's playground links ride every doc fence (531.63
     // measured for the 41-unit total on the merged tree; recorded, not
-    // chased).
+    // chased), then the texcore lane's two units land — std/hyphen's
+    // bucketed pattern set and std/tex's kernel carry the two heaviest
+    // sources in the library (607.71 measured for the 43-unit tree;
+    // recorded, not chased).
     assert.ok(
-      unitChunkTotal < 535,
+      unitChunkTotal < 620,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2568,7 +2571,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 41, "one card per std unit");
+      assert.equal(cards.length, 43, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2582,7 +2585,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 43, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2727,7 +2730,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        42,
+        44,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2774,7 +2777,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 43, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",

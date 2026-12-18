@@ -4,6 +4,7 @@
 import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { buildFont, toBase64 } from "../tools/mkfont.mjs";
+import { texFontB64, corpus as texCorpus } from "../tools/texfixture.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
@@ -2535,6 +2536,137 @@ fn probe(img: image::Image, x: i32, y: i32) -> i32 {
     return 1;
   }
   0
+}
+`, "", 0],
+  ["tex/paragraph-typeset-svg-leakfree", "STDDEP " + `import "std/tex";
+import "std/hyphen";
+import "std/font";
+import "std/base64";
+import "std/svg";
+import "std/geom";
+
+// The whole kernel on the committed fixture: assemble, break (the DP),
+// place, render, re-parse every path — leak-free.
+fn main() -> i32 {
+  match base64::decode("${texFontB64}") {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(data) => {
+      match font::faceNew(data) {
+        Result::Err(_) => {
+          return 2;
+        },
+        Result::Ok(face) => {
+          match tex::fontNew(face, 10.0) {
+            Result::Err(_) => {
+              return 3;
+            },
+            Result::Ok(f) => {
+              match tex::typesetNew(f, 300.0, 120.0) {
+                Result::Err(_) => {
+                  return 4;
+                },
+                Result::Ok(t) => {
+                  let nodes = tex::paraOf(t, "${texCorpus.golden}");
+                  if nodes.len() == 0 || nodes.len() % 7 != 0 {
+                    return 5;
+                  }
+                  match tex::breakPara(t, nodes) {
+                    Result::Err(_) => {
+                      return 6;
+                    },
+                    Result::Ok(b) => {
+                      if tex::overfullCount(b) != 0 || b.at.len() < 2 || b.total <= 0 {
+                        return 7;
+                      }
+                      match tex::layout(t, nodes, b) {
+                        Result::Err(_) => {
+                          return 8;
+                        },
+                        Result::Ok(laid) => {
+                          if laid.cp.len() == 0 || laid.lineStart.len() != b.at.len() {
+                            return 9;
+                          }
+                          if laid.totalDemerits != b.total {
+                            return 10;
+                          }
+                          let svg = tex::svgOf(t, laid, 0, 24.0);
+                          if svg.len() < 1000 {
+                            return 11;
+                          }
+                          // Every emitted path re-parses through std/svg.
+                          let paths = countPaths(svg, 0);
+                          if paths != laid.cp.len() {
+                            return 12;
+                          }
+                          return 0;
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+    },
+  }
+}
+
+// Count <path d="..."> elements and parse each d.
+fn countPaths(svg: string, from: i32) -> i32 {
+  let at = indexOfFrom(svg, "<path d=\\\"", from);
+  if at < 0 {
+    return 0;
+  }
+  let cs = svg.chars();
+  let dStart = at + 9;
+  let mut dEnd = dStart;
+  while cs[dEnd] as i32 != 34 {
+    dEnd += 1;
+  }
+  let d = sliceOf(svg, dStart, dEnd);
+  match svg::pathPoly(d, geom::matIdentity(), 0.25) {
+    Result::Err(_) => {
+      return -1000000;
+    },
+    Result::Ok(_) => {},
+  }
+  1 + countPaths(svg, dEnd)
+}
+
+fn indexOfFrom(s: string, needle: string, from: i32) -> i32 {
+  let cs = s.chars();
+  let nd = needle.chars();
+  let mut i = from;
+  while i + nd.len() <= cs.len() {
+    let mut ok = true;
+    let mut k = 0;
+    while k < nd.len() {
+      if cs[i + k] != nd[k] {
+        ok = false;
+      }
+      k += 1;
+    }
+    if ok {
+      return i;
+    }
+    i += 1;
+  }
+  -1
+}
+
+fn sliceOf(s: string, from: i32, to: i32) -> string {
+  let cs = s.chars();
+  let mut out = "";
+  let mut i = from;
+  while i < to {
+    out += "\${cs[i]}";
+    i += 1;
+  }
+  out
 }
 `, "", 0],
   ["case/simple-pairs-leakfree", "STDDEP " + `import "std/case";
