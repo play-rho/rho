@@ -148,6 +148,55 @@ describe("built website", () => {
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     assert.ok(api.includes('class="api-doc-sec"'), "the api page renders no doc sections");
     assert.ok(!/<h[1-6] class="api-doc-sec"/.test(api), "the api page's table cells must not emit heading tags");
+
+    // Doc cross-references: a code span naming a real unit::item renders
+    // as an anchor to that item's page anchor (resolved at build time over
+    // the same table tools/doc-links.test.mjs holds honest); a span that
+    // is not a reference shape — `Json::Int`, an enum-constructor mention
+    // — stays a plain code span.
+    const omap = readFileSync(join(DIST, "std", "omap", "index.html"), "utf8");
+    assert.ok(
+      omap.includes('<a class="api-doc-link" href="../sort/#fn-lowerBound"><code>sort::lowerBound</code></a>'),
+      "std/omap's module doc does not link sort::lowerBound",
+    );
+    assert.ok(
+      omap.includes('href="#fn-omapPairs"'),
+      "std/omap's bare same-item mentions do not link the page's own anchors",
+    );
+    const json = readFileSync(join(DIST, "std", "json", "index.html"), "utf8");
+    assert.ok(
+      json.includes("<code>Json::Int</code>") && !json.includes("<code>Json::Int</code></a>"),
+      "`Json::Int` must render as a plain code span, not a link",
+    );
+    const csv = readFileSync(join(DIST, "std", "csv", "index.html"), "utf8");
+    assert.ok(
+      csv.includes('<a class="api-doc-link" href="../bytesio/#fn-bomSkip"><code>bytesio::bomSkip</code></a>'),
+      "std/csv's module doc does not link bytesio::bomSkip",
+    );
+    assert.ok(
+      api.includes('href="../std/wav/#fn-write"'),
+      "the api page's doc cells do not resolve cross-references to the unit pages",
+    );
+
+    // The per-item field sections: a `# Params` / `# Returns` / `# Errors` /
+    // `# Panics` body that parses as a field list renders as a definition
+    // list on the item entry (the doc-examples law pins the examples; this
+    // pins the contract rows).
+    for (const [unit, fields] of [
+      ["omap", 1],
+      ["bitset", 1],
+      ["csv", 1],
+      ["ini", 1],
+    ]) {
+      const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
+      assert.ok(html.includes('<dl class="api-fields">'), `std/${unit}'s item entries render no field lists`);
+      const count = html.split('<dl class="api-fields">').length - 1;
+      assert.ok(count >= fields, `std/${unit}'s field lists dropped to ${count}`);
+    }
+    assert.ok(
+      omap.includes('<dt><code>sample</code></dt>'),
+      "omapNew's Params entry lost its named field row",
+    );
   });
 
   it("every runnable code card links the playground, and every link round-trips its card's source", () => {
@@ -436,15 +485,17 @@ describe("built website", () => {
     }
 
     // The api page's doc fences round-trip with the depth-1 base (the
-    // loop above checked payloads; here the base and the count).
-    // 9 -> 89: stale at master ec75d7b3 — the stddocs merge renders every
-    // pub item's /// run on the api page (the fences stopped being the nine
-    // example blocks and became the whole reference's doc examples) and
-    // re-pinned the per-unit ceilings, but this count. 89 measured on the
-    // merged tree; the tripwire keeps the exact count.
+    // loop above checked payloads; here the base and the count). The old
+    // pin of 9 was stale behind the payload assert above — it had never
+    // been reached since the doc-cell fill landed (89 figures measured at
+    // the siterewrite base) — 89 -> 93: std/pdf and std/design join the
+    // documented surface; 93 -> 104: the doc-power lane's item-level
+    // examples joined the cells, eleven new `# Example` fences on
+    // std/omap, std/bitset, std/csv and std/ini pub fns (each pinned by
+    // tools/doc-examples.test.mjs).
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 93, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 104, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1053,6 +1104,19 @@ describe("built website", () => {
     const bitsetImpls = entries.filter((entry) => entry.u.startsWith("std/bitset/#impl-"));
     assert.ok(bitsetImpls.length > 0, "std/bitset's impl blocks are not searchable");
     assert.match(bitsetImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
+    // An item entry leads with the item's signature: a query naming a
+    // parameter or a return type matches the entry, and the exact-title
+    // rule (the client ranks exact matches first) has exactly one entry to
+    // land on for `fixed` — fmt's own fn, not a page mentioning the word.
+    const fixed = byUrl.get("std/fmt/#fn-fixed");
+    assert.ok(fixed !== undefined, "no search entry for fmt::fixed");
+    assert.match(fixed.x, /^pub fn fixed\b/, "fmt::fixed's entry does not lead with its signature");
+    const exactFixed = entries.filter((entry) => entry.t.toLowerCase() === "fixed");
+    assert.deepEqual(
+      exactFixed.map((entry) => entry.u),
+      ["std/fmt/#fn-fixed"],
+      "the exact-title matches for 'fixed' moved",
+    );
     // One entry per example in the gallery: the title lands on the example.
     const gallery = readFileSync(join(DIST, "examples/index.html"), "utf8");
     const titles = [...gallery.matchAll(/<h3[^>]*data-example-title="([^"]+)"[^>]*>([\s\S]*?)<\/h3>/g)];

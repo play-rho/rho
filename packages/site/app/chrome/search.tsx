@@ -57,6 +57,26 @@ function matches(entry: SearchEntry, query: string): boolean {
   return `${entry.t}\n${entry.x ?? ""}\n${entry.u}`.toLowerCase().includes(query);
 }
 
+/**
+ * Rank the matching entries so the item a query NAMES lands first: an
+ * exact title match (searching "fixed" lands on std/fmt's `fixed` fn, not
+ * the first page whose prose contains the word), then a title that starts
+ * with the query, then everything else — each group in the index's own
+ * order (a stable sort never reorders equals).
+ */
+function ranked(entries: SearchEntry[], query: string): SearchEntry[] {
+  const exact: SearchEntry[] = [];
+  const prefix: SearchEntry[] = [];
+  const rest: SearchEntry[] = [];
+  for (const entry of entries) {
+    const title = entry.t.toLowerCase();
+    if (title === query) exact.push(entry);
+    else if (title.startsWith(query)) prefix.push(entry);
+    else rest.push(entry);
+  }
+  return [...exact, ...prefix, ...rest];
+}
+
 function openEntryUrl(entry: SearchEntry): string {
   return new URL(entry.u, SITE_ROOT).toString();
 }
@@ -199,7 +219,7 @@ function SearchDialog({ open, close }: { open: boolean; close: () => void }) {
   const results = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
     if (trimmed === "" || entries === undefined) return [];
-    return entries.filter((entry) => matches(entry, trimmed)).slice(0, 20);
+    return ranked(entries.filter((entry) => matches(entry, trimmed)), trimmed).slice(0, 20);
   }, [query, entries]);
 
   const status =

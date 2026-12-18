@@ -64,6 +64,10 @@ impl Eq for Bitset {
 }
 
 /// The empty set.
+///
+/// # Returns
+///
+/// - a `Bitset` with no allocated words
 pub fn new() -> Bitset {
   let words: Array[i64] = Array.new();
   Bitset { words: words }
@@ -71,12 +75,28 @@ pub fn new() -> Bitset {
 
 /// Number of words currently allocated (0 for the empty set); one word per
 /// 64 indices.
+///
+/// # Params
+///
+/// - s: the set to measure
+///
+/// # Returns
+///
+/// - the allocated word count; the span's top is allocatedWords * 64
 pub fn allocatedWords(s: Bitset) -> i32 {
   s.words.len()
 }
 
 /// Number of set bits (population count), one `popcount` intrinsic per
 /// word (a single wasm instruction). O(words).
+///
+/// # Params
+///
+/// - s: the set to count
+///
+/// # Returns
+///
+/// - the population count, 0 for the empty set
 pub fn count(s: Bitset) -> i32 {
   let mut total = 0;
   let mut i = 0;
@@ -88,11 +108,48 @@ pub fn count(s: Bitset) -> i32 {
 }
 
 /// True when the set holds no bits. O(1).
+///
+/// # Params
+///
+/// - s: the set to read
+///
+/// # Returns
+///
+/// - true when the trimmed words array is empty — the trimmed-layout law
 pub fn isEmpty(s: Bitset) -> bool {
   s.words.len() == 0
 }
 
 /// Is bit `i` set? False for a negative index or one beyond the span.
+///
+/// # Params
+///
+/// - s: the set to read
+/// - i: the bit index to test
+///
+/// # Returns
+///
+/// - true when bit `i` is set, false for a negative index, one beyond the
+///   span, or an unset bit
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: true
+/// // expect-print: false
+/// // expect-print: false
+/// import "std/bitset";
+///
+/// fn main() -> i32 {
+///   // Out-of-span and negative indexes answer false, never a trap: the
+///   // test only reads what the words array actually holds.
+///   let s = bitset::set(bitset::set(bitset::new(), 3), 70);
+///   println(bitset::test(s, 3));
+///   println(bitset::test(s, 4));
+///   println(bitset::test(s, -1));
+///   0
+/// }
+/// ```
 pub fn test(s: Bitset, i: i32) -> bool {
   if i < 0 {
     return false;
@@ -106,6 +163,21 @@ pub fn test(s: Bitset, i: i32) -> bool {
 
 /// Set bit `i`; grows the span to cover it when needed. A negative `i` is
 /// ignored.
+///
+/// # Params
+///
+/// - s: the set to update
+/// - i: the bit index to set; a negative index is ignored, one past the
+///   span grows the words array by whole zero words first
+///
+/// # Returns
+///
+/// - the set with bit `i` set (the same value: the words array is shared,
+///   the established std convention for in-place growth)
+///
+/// # Panics
+///
+/// - never
 ///
 /// # Example
 ///
@@ -140,6 +212,16 @@ pub fn set(s: Bitset, i: i32) -> Bitset {
 }
 
 /// Clear bit `i` (no-op when negative or beyond the span) and trim.
+///
+/// # Params
+///
+/// - s: the set to update
+/// - i: the bit index to clear; outside the span (or negative) there is
+///   nothing to clear
+///
+/// # Returns
+///
+/// - the set with bit `i` cleared, trailing all-zero words trimmed away
 pub fn clear(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -156,6 +238,16 @@ pub fn clear(s: Bitset, i: i32) -> Bitset {
 
 /// Flip bit `i` (a negative `i` is ignored; flipping past the span sets it,
 /// since absent bits are zero).
+///
+/// # Params
+///
+/// - s: the set to update
+/// - i: the bit index to flip
+///
+/// # Returns
+///
+/// - the set with bit `i` inverted; a bit past the span flips up from the
+///   zero it reads as
 pub fn flip(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -166,9 +258,51 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
   s
 }
 
-/// Set every bit in [lo, hi) (range ends exclusive, like sort::fill). An
+/// Set every bit in [lo, hi) (range ends exclusive, like `sort::fill`). An
 /// empty or inverted range does nothing; a negative `lo` starts at 0; `hi`
 /// above the span grows the set to cover it.
+///
+/// # Params
+///
+/// - s: the set to update
+/// - lo: the first index to set, clamped up to 0
+/// - hi: the end of the range, exclusive; `hi <= lo` does nothing
+///
+/// # Returns
+///
+/// - the set with 0..len(lo..hi) filled (the range law the module header
+///   pins: callers bound their ranges the way they bound any allocation)
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 5
+/// // expect-print: 10 11 12 13 14
+/// import "std/bitset";
+///
+/// fn show(xs: Array[i32]) -> string {
+///   let mut out = "";
+///   let mut i = 0;
+///   while i < xs.len() {
+///     if i > 0 {
+///       out += " ";
+///     }
+///     out += "${xs[i]}";
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // A range ends exclusive, like `sort::fill`: setRange(new, 10, 15)
+///   // sets exactly 10..14, and the whole fill is one pass over the
+///   // span's words.
+///   let s = bitset::setRange(bitset::new(), 10, 15);
+///   println(bitset::count(s));
+///   println(show(bitset::bits(s)));
+///   0
+/// }
+/// ```
 pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
@@ -188,6 +322,17 @@ pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
 
 /// Clear every bit in [lo, hi) within the allocated span (the range is
 /// clamped to it; bits beyond the span are already clear) and trim.
+///
+/// # Params
+///
+/// - s: the set to update
+/// - lo: the first index to clear, clamped up to 0
+/// - hi: the end of the range, exclusive, clamped down to the allocated
+///   span (clearing never grows the set)
+///
+/// # Returns
+///
+/// - the set with 0..len(lo..hi) cleared within the span, trimmed
 pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
@@ -210,6 +355,16 @@ pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
 }
 
 /// a | b as a NEW set.
+///
+/// # Params
+///
+/// - a: the first set
+/// - b: the second set
+///
+/// # Returns
+///
+/// - a fresh `Bitset` with every bit of either set; neither argument is
+///   modified and the result shares no storage with the inputs
 ///
 /// # Example
 ///
@@ -257,6 +412,34 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
 }
 
 /// a & b as a NEW set (the shorter span bounds it).
+///
+/// # Params
+///
+/// - a: the first set
+/// - b: the second set
+///
+/// # Returns
+///
+/// - a fresh `Bitset` with exactly the bits both sets hold
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1
+/// // expect-print: 2
+/// import "std/bitset";
+///
+/// fn main() -> i32 {
+///   // {0, 1, 2} meet {2, 3, 4} in exactly {2}: the shorter span bounds
+///   // the word scan, so the answer costs no more than the smaller set.
+///   let a = bitset::setRange(bitset::new(), 0, 3);
+///   let b = bitset::setRange(bitset::new(), 2, 5);
+///   let both = bitset::intersection(a, b);
+///   println(bitset::count(both));
+///   println(bitset::bits(both)[0]);
+///   0
+/// }
+/// ```
 pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   let n = if a.words.len() < b.words.len() {
     a.words.len()
@@ -275,6 +458,49 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
 }
 
 /// a & ~b as a NEW set: bits in `a` that are not in `b`.
+///
+/// # Params
+///
+/// - a: the set to subtract from
+/// - b: the set whose bits are subtracted
+///
+/// # Returns
+///
+/// - a fresh `Bitset` with a's bits that b lacks
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0 1
+/// // expect-print: 0
+/// // expect-print: 3
+/// import "std/bitset";
+///
+/// fn show(xs: Array[i32]) -> string {
+///   let mut out = "";
+///   let mut i = 0;
+///   while i < xs.len() {
+///     if i > 0 {
+///       out += " ";
+///     }
+///     out += "${xs[i]}";
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // {0, 1, 2} minus {2, 3, 4} keeps {0, 1}, and a minus itself is
+///   // empty — the difference never touches its arguments, so `a` still
+///   // answers its own count after.
+///   let a = bitset::setRange(bitset::new(), 0, 3);
+///   let b = bitset::setRange(bitset::new(), 2, 5);
+///   println(show(bitset::bits(bitset::difference(a, b))));
+///   println(bitset::count(bitset::difference(a, a)));
+///   println(bitset::count(a));
+///   0
+/// }
+/// ```
 pub fn difference(a: Bitset, b: Bitset) -> Bitset {
   let mut words: Array[i64] = Array.new();
   let mut i = 0;
@@ -294,6 +520,15 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
 
 /// ~a over the allocated span [0, words * 64), trimmed — the universe law
 /// in the module header.
+///
+/// # Params
+///
+/// - a: the set to invert
+///
+/// # Returns
+///
+/// - a fresh `Bitset` with every bit of a's allocated span flipped and
+///   trailing all-zero words trimmed
 ///
 /// # Example
 ///
@@ -330,6 +565,34 @@ pub fn complement(a: Bitset) -> Bitset {
 /// winner over a ctz/clear-lowest walk except at very sparse fills (the
 /// walk chains a dependent ctz per set bit; the scan pipelines), so this
 /// keeps the simple loop.
+///
+/// # Params
+///
+/// - s: the set to walk
+///
+/// # Returns
+///
+/// - the set indices ascending in a fresh array — exactly what a
+///   `for x in bitset::bits(s)` loop wants
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 5
+/// // expect-print: 1
+/// import "std/bitset";
+///
+/// fn main() -> i32 {
+///   // bits() is the snapshot the loop walks: setting 5 then 70, clearing
+///   // 70 back trims the second word away, so the snapshot holds one index
+///   // and the set is back to one allocated word.
+///   let mut s = bitset::set(bitset::set(bitset::new(), 5), 70);
+///   s = bitset::clear(s, 70);
+///   println(bitset::bits(s)[0]);
+///   println(bitset::allocatedWords(s));
+///   0
+/// }
+/// ```
 pub fn bits(s: Bitset) -> Array[i32] {
   let out: Array[i32] = Array.new();
   let mut w = 0;

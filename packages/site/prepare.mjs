@@ -48,7 +48,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
-import { parseDocSections, splitDocFences } from "@play-rho/compiler/doc-text";
+import { docFieldsOf, docRefOf, isDocFieldSection, parseDocSections, splitDocFences } from "@play-rho/compiler/doc-text";
+import { buildDocLinkTable, docFieldsHtml, docInlineHtml, resolveDocRefHref } from "./src/assets/doc-links.ts";
 import { generateGlue } from "@play-rho/cli/glue";
 import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
@@ -982,13 +983,28 @@ function stdIndexHtml(unitDocs) {
 /**
  * One doc-comment run's inline HTML: escaped prose with its backtick code
  * spans as real `<code>` elements (the convention the std sources' `///`
- * comments follow), paragraph breaks preserved.
+ * comments follow), paragraph breaks preserved — and a span whose text
+ * resolves against the std surface (a `unit::item` reference, a unit path,
+ * a bare name of the enclosing unit's own item) renders as an anchor
+ * around its code (src/assets/doc-links.ts). `hrefOf` is undefined away
+ * from a link table (no consumer passes undefined today; every caller
+ * resolves against the same table).
  */
-function apiInlineHtml(text) {
-  return esc(text)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\s+/g, " ")
-    .trim();
+function apiInlineHtml(text, hrefOf = undefined) {
+  return docInlineHtml(text, esc, hrefOf ?? (() => undefined));
+}
+
+/**
+ * The doc cross-reference resolver for one context: `fromUnit` is the unit
+ * whose docs are being rendered (bare names resolve to its own items
+ * first), `unitBase` spells a unit page's URL relative to the linking
+ * page. `table` is the std-wide link table (built once per build).
+ */
+function makeDocHrefOf(table, fromUnit, unitBase) {
+  return (span) => {
+    const ref = docRefOf(span);
+    return ref !== undefined ? resolveDocRefHref(ref, table, fromUnit, unitBase) : undefined;
+  };
 }
 
 /**
@@ -1018,16 +1034,20 @@ function apiCodeBlockHtml(code, pgBase) {
  * `# Named` section under a `headingTag` sub-heading (a real heading on the
  * unit pages; a styled span inside the api page's table cells, whose
  * heading outline the reference tables must not pollute), and a fenced rho
- * block as highlighted code. Prose keeps its backtick code spans.
+ * block as highlighted code. Prose keeps its backtick code spans, linked
+ * through `hrefOf` when the span resolves. A `# Params` / `# Returns` /
+ * `# Errors` / `# Panics` section whose body parses as a field list
+ * renders its title plus a definition list (doc-links.ts) instead of a
+ * prose paragraph; any other body keeps the free-form rendering.
  */
-function apiDocHtml(docText, headingTag, pgBase) {
+function apiDocHtml(docText, headingTag, pgBase, hrefOf = undefined) {
   if (docText === undefined || docText === "") return "";
   const parsed = parseDocSections(docText);
   const parts = [];
   const pushBody = (body) => {
     for (const part of splitDocFences(body)) {
       if (part.kind === "text") {
-        parts.push(`<p class="api-doc">${apiInlineHtml(part.body)}</p>`);
+        parts.push(`<p class="api-doc">${apiInlineHtml(part.body, hrefOf)}</p>`);
       } else {
         parts.push(apiCodeBlockHtml(part.code, pgBase));
       }
@@ -1036,7 +1056,12 @@ function apiDocHtml(docText, headingTag, pgBase) {
   pushBody(parsed.summary);
   for (const section of parsed.sections) {
     parts.push(`<${headingTag} class="api-doc-sec">${esc(section.title)}</${headingTag}>`);
-    pushBody(section.body);
+    const fields = isDocFieldSection(section.title) ? docFieldsOf(section.body) : undefined;
+    if (fields !== undefined) {
+      parts.push(docFieldsHtml(fields, esc));
+    } else {
+      pushBody(section.body);
+    }
   }
   return parts.join("\n");
 }
@@ -1049,7 +1074,7 @@ function apiDocHtml(docText, headingTag, pgBase) {
  * each with its own signature line and doc comment. The item's id is the
  * deep link target; the `#` beside the signature is its affordance.
  */
-function apiItemHtml(id, signature, docText, members = [], pgBase) {
+function apiItemHtml(id, signature, docText, members = [], pgBase, hrefOf = undefined) {
   const parts = [
     `<div class="api-head">\n` +
       `    <pre class="api-sign"><code>${highlightToHtml(compiler, signature)}</code></pre>\n` +
@@ -1057,12 +1082,12 @@ function apiItemHtml(id, signature, docText, members = [], pgBase) {
       ` data-i18n-attr="aria-label:std-unit.anchor.aria">#</a>\n` +
       `  </div>`,
   ];
-  const doc = apiDocHtml(docText, "h3", pgBase);
+  const doc = apiDocHtml(docText, "h3", pgBase, hrefOf);
   if (doc !== "") parts.push(doc);
   const memberLines = members.map((member) => {
     const memberDoc =
       member.doc !== undefined && member.doc !== ""
-        ? `<span class="api-mem-doc">${apiInlineHtml(member.doc)}</span>`
+        ? `<span class="api-mem-doc">${apiInlineHtml(member.doc, hrefOf)}</span>`
         : "";
     return `<li><code>${highlightToHtml(compiler, member.signature)}</code>${memberDoc}</li>`;
   });
@@ -1103,12 +1128,16 @@ function implAnchorId(name, used) {
  * page is generated from the unit source through rho doc and the same
  * highlighter the code cards use.
  */
-function stdUnitBodyHtml(unit, info) {
+function stdUnitBodyHtml(unit, info, linkTable) {
   const { doc, fnCount, typeCount, implCount, lines, version } = info;
   // The unit pages live two directories under the site root (/std/<unit>/),
   // so their affordances link the playground through ../../ (the site's
   // relative-URL law: the href ships exactly as written here).
   const pgBase = "../../playground/";
+  // Doc cross-references resolve from this page: another unit through the
+  // sibling path (../<unit>/), this unit's own bare names to the page's
+  // own anchors.
+  const hrefOf = makeDocHrefOf(linkTable, unit, (linked) => `../${linked}/`);
 
   const headMeta = [
     fnCount > 0
@@ -1137,7 +1166,7 @@ function stdUnitBodyHtml(unit, info) {
       labelKey: "std-unit.module",
       count: undefined,
       items: [],
-      html: apiDocHtml(info.doc.doc, "h2", pgBase),
+      html: apiDocHtml(info.doc.doc, "h2", pgBase, hrefOf),
     });
   }
   if (fnCount > 0) {
@@ -1147,7 +1176,7 @@ function stdUnitBodyHtml(unit, info) {
       count: fnCount,
       items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
       html: doc.functions
-        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase))
+        .map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc, [], pgBase, hrefOf))
         .join("\n"),
     });
   }
@@ -1159,6 +1188,7 @@ function stdUnitBodyHtml(unit, info) {
         item.doc,
         item.fields.map((f) => ({ signature: `${f.name}: ${f.type}` })),
         pgBase,
+        hrefOf,
       ),
     ),
     ...doc.enums.map((item) =>
@@ -1170,9 +1200,10 @@ function stdUnitBodyHtml(unit, info) {
           signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
         })),
         pgBase,
+        hrefOf,
       ),
     ),
-    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase)),
+    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods, pgBase, hrefOf)),
   ];
   if (typeItems.length > 0) {
     const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
@@ -1190,7 +1221,7 @@ function stdUnitBodyHtml(unit, info) {
       count: implCount,
       items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
       html: doc.impls
-        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase))
+        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods, pgBase, hrefOf))
         .join("\n"),
     });
   }
@@ -1292,7 +1323,7 @@ function stdUnitBodyHtml(unit, info) {
  * one page module per unit — the module the router loads for /std/<unit>,
  * carrying exactly that unit's data on its own route chunk.
  */
-function writeStdUnitPages(unitDocs) {
+function writeStdUnitPages(unitDocs, linkTable) {
   const apiDir = join(GENERATED, "std-api");
   mkdirSync(apiDir, { recursive: true });
   mkdirSync(join(SITE, "app", "pages", "std-units"), { recursive: true });
@@ -1319,7 +1350,7 @@ function writeStdUnitPages(unitDocs) {
 
     writeFileSync(
       join(apiDir, `${unit}.json`),
-      `${JSON.stringify({ mainClass: "", body: stdUnitBodyHtml(unit, info) })}\n`,
+      `${JSON.stringify({ mainClass: "", body: stdUnitBodyHtml(unit, info, linkTable) })}\n`,
     );
 
     const moduleId = `pages/std-units/unit-${unit}.tsx`;
@@ -1404,15 +1435,19 @@ function writeStdUnitPages(unitDocs) {
   );
 }
 
-function apiSectionsHtml(unitDocs) {
+function apiSectionsHtml(unitDocs, linkTable) {
   // The api page lives one directory under the site root (/api/).
   const pgBase = "../playground/";
+  // Doc cross-references resolve from here: another unit's page is one
+  // std/ hop away; no unit is "enclosing", so bare names link only when
+  // they name a unit.
+  const hrefOf = makeDocHrefOf(linkTable, undefined, (linked) => `../std/${linked}/`);
   const rowHtml = (signature, docText, members = []) => {
     // The doc cell: summary paragraphs, `# Named` sections as styled spans
     // (never heading tags — a reference table must not pollute the page's
     // heading outline), fenced rho blocks as highlighted code. Members keep
     // their one-per-line `<code>` rows.
-    const docPart = apiDocHtml(docText, "span", pgBase);
+    const docPart = apiDocHtml(docText, "span", pgBase, hrefOf);
     const memberPart = members.map((m) => `<br><code>${esc(m)}</code>`).join("");
     return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${docPart}${memberPart}</td></tr>`;
   };
@@ -2183,6 +2218,9 @@ function benchEngineRows() {
    The api page's sections, the /std index and the per-unit pages all read
    this one map. */
 const unitDocs = stdUnitDocs();
+/* The doc cross-reference table over the same documents: every unit's pub
+   fns and types, the names the unit pages anchor and the doc spans link. */
+const docLinkTable = buildDocLinkTable([...unitDocs].map(([unit, info]) => [unit, info.doc]));
 
 /* The API reference page: `rho doc`'s generator runs over every std unit's
    source at build time. */
@@ -2191,7 +2229,7 @@ const unitDocs = stdUnitDocs();
   for (const marker of ["<!-- @api-toc -->", "<!-- @api-builtins -->", "<!-- @api-units -->"]) {
     if (!data.body.includes(marker)) throw new Error(`the api page has no ${marker} marker`);
   }
-  const api = apiSectionsHtml(unitDocs);
+  const api = apiSectionsHtml(unitDocs, docLinkTable);
   pages.set("api", {
     ...data,
     // Replacer functions, not replacement strings: the generated doc HTML
@@ -2217,7 +2255,7 @@ const unitDocs = stdUnitDocs();
     ...data,
     body: data.body.replace("<!-- @std-units -->", () => unitsHtml),
   });
-  writeStdUnitPages(unitDocs);
+  writeStdUnitPages(unitDocs, docLinkTable);
 }
 
 /* The style guide page (/spec/style): spec/style.md rendered into the

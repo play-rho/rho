@@ -5,9 +5,9 @@
 /// at LF; fields end at a comma; a field may be quoted with `"`, and a
 /// quoted field may contain commas, newlines and `""` (an escaped quote).
 /// Whitespace is data, everywhere. A UTF-8 BOM at the very start is
-/// skipped (the byte offset positions of line 1 count from the document
-/// start regardless). Callers that read text lines normalize CRLF before
-/// parsing, and a lone `\r` is ordinary data.
+/// skipped (`bytesio::bomSkip`; the byte offset positions of line 1 count
+/// from the document start regardless). Callers that read text lines
+/// normalize CRLF before parsing, and a lone `\r` is ordinary data.
 ///
 /// STRICTNESS. Strict where RFC 4180 is silent: a `"` inside an unquoted
 /// field is an error, and any byte other than `,` or a record end after a
@@ -41,7 +41,7 @@
 ///
 /// WRITERS. `writeJson` emits the document the csvjson tool prints: the
 /// first record as "header", the rest as rows of "rows", one line ending
-/// in a newline — the same escaping law as std/json's serializer (`"`,
+/// in a newline — the same escaping law `json::serialize` applies (`"`,
 /// `\\` and control characters escaped, everything else raw). `writeCsv`
 /// emits RFC 4180 text: a field is quoted exactly when it contains a
 /// quote, comma, LF or CR (leading and trailing spaces are data and do
@@ -51,7 +51,8 @@
 ///
 /// Deterministic behavior: every function is a pure function of its
 /// input; the same bytes always yield the same Result or output; no
-/// input traps, and every run is leak-free.
+/// input traps, and every run is leak-free. The table record it serves,
+/// `csv::CsvPlan`, is the one value every access function reads.
 
 import "bytesio.rho";
 import "hex.rho";
@@ -100,6 +101,23 @@ fn closeUnquotedField(
 /// Parse the source into a `CsvPlan`: RFC 4180 records, quoted fields with
 /// doubled-quote escapes, `\r\n` or `\n` rows. `Result::Err(CsvErr)` carries
 /// the message and the 1-based line and byte column of the offending byte.
+///
+/// # Params
+///
+/// - src: the document's bytes; a leading UTF-8 BOM is skipped
+///
+/// # Returns
+///
+/// - `Result::Ok(plan)` for a complete document, `Result::Err(CsvErr)` for
+///   the first malformed byte — complete-document-or-nothing, never a trap
+///
+/// # Errors
+///
+/// - a `"` inside an unquoted field (strict where RFC 4180 is silent)
+/// - a byte other than `,` or a record end after a closing quote
+/// - a quoted field that never closes (the column of its opening quote)
+/// - a record whose field count deviates from the first record's (the
+///   error names the row)
 ///
 /// # Example
 ///
@@ -328,6 +346,14 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
 // -------------------------------------------------------------- access --
 
 /// The number of records, header included. Zero for an empty document.
+///
+/// # Params
+///
+/// - p: the plan to read
+///
+/// # Returns
+///
+/// - the record count; record 0 is the header, whatever it carries
 pub fn recordCount(p: CsvPlan) -> i32 {
   if p.rowField.len() > 0 {
     p.rowField.len() - 1
@@ -337,6 +363,15 @@ pub fn recordCount(p: CsvPlan) -> i32 {
 }
 
 /// The number of fields of record `r`, 0 when r is out of range.
+///
+/// # Params
+///
+/// - p: the plan to read
+/// - r: the record index, 0-based (0 is the header)
+///
+/// # Returns
+///
+/// - the record's field count, 0 for an out-of-range record
 pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
   if r < 0 || r + 1 >= p.rowField.len() {
     return 0;
@@ -347,6 +382,47 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 /// The bytes of one field, unescaped: `""` inside a quoted field becomes
 /// one quote byte. Empty when the record, the field, or the field content
 /// does not exist.
+///
+/// # Params
+///
+/// - src: the original document bytes the plan indexes into
+/// - p: the plan `parse` returned
+/// - r: the record index, 0-based (0 is the header)
+/// - f: the field index within the record, 0-based
+///
+/// # Returns
+///
+/// - the field's unescaped bytes in a fresh buffer; empty for any
+///   out-of-range record or field
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 records
+/// // expect-print: rho, "wasm"
+/// // expect-print: 0
+/// import "std/csv";
+///
+/// fn show(b: Bytes) -> string {
+///   if let Option::Some(s) = string::from_bytes(b) {
+///     s
+///   } else {
+///     "?"
+///   }
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // fieldBytes hands back the UNESCAPED bytes — the doubled quote
+///   // inside the quoted field reads as one quote — and a field outside
+///   // the document is empty (a length, never a trap).
+///   let doc = "lang\n\"rho, \"\"wasm\"\"\"\n".intoBytes();
+///   let p = csv::parse(doc).mapErr(fn(e: csv::CsvErr) -> string { e.msg })?;
+///   println("${csv::recordCount(p)} records");
+///   println(show(csv::fieldBytes(doc, p, 1, 0)));
+///   println(csv::fieldBytes(doc, p, 5, 9).len());
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   let out = Bytes.new();
   if r < 0 || r + 1 >= p.rowField.len() {
@@ -476,7 +552,37 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 /// The JSON document the csvjson tool prints: the first record as
 /// "header", every following record as a row of "rows", one line, ending
 /// in a newline. An empty document is {"header":[],"rows":[]}\n. The
-/// output reparses with std/json::parse to the same records.
+/// output reparses with `json::parse` to the same records, under the same
+/// escaping law `json::serialize` applies.
+///
+/// # Params
+///
+/// - src: the original document bytes the plan indexes into
+/// - p: the plan `parse` returned
+///
+/// # Returns
+///
+/// - the csvjson document's bytes, one line ending in LF
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: {"header":["n","lang"],"rows":[["1","rho"]]}
+/// import "std/csv";
+///
+/// fn main() -> Result[i32, string] {
+///   // The csvjson shape: the first record names the header, the rest
+///   // ride "rows", and the document reparses with `json::parse` to the
+///   // same records.
+///   let doc = "n,lang\n1,\"rho\"\n".intoBytes();
+///   let p = csv::parse(doc).mapErr(fn(e: csv::CsvErr) -> string { e.msg })?;
+///   let out = csv::writeJson(doc, p);
+///   if let Option::Some(s) = string::from_bytes(out) {
+///     print(s);
+///   }
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
   let out = Bytes.new();
   let records = recordCount(p);
@@ -577,6 +683,16 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 /// comma-separated, every record ended with LF (which parse treats as "no
 /// extra record"). An empty document writes zero bytes. The output
 /// reparses to the same records: parse(writeCsv(src, p)) == p in content.
+///
+/// # Params
+///
+/// - src: the original document bytes the plan indexes into
+/// - p: the plan `parse` returned
+///
+/// # Returns
+///
+/// - the RFC 4180 bytes: a field is quoted exactly when it carries a
+///   quote, comma, LF or CR, quotes doubled inside quoted fields
 ///
 /// # Example
 ///
