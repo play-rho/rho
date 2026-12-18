@@ -1,39 +1,39 @@
-// pqueue — a binary min-heap priority queue over an Array, written in rho.
-//
-// ORDER. The comparison is the caller's predicate closure `less(a, b)`
-// (true exactly when `a` orders strictly before `b`), std/sort's closure
-// style; it is stored in the heap value at construction, so every later
-// push/pop uses the same ordering. `less` must be a strict weak ordering —
-// anything else makes the heap property meaningless but never traps.
-//
-// SHAPE. The classic implicit binary tree in one dense array: the minimum
-// is element 0; the children of slot i are 2i+1 and 2i+2; every child is
-// NOT-less-than its parent. push appends and sifts up; pop removes the
-// root, moves the last element there and sifts down. Both are O(log n);
-// peek/len/isEmpty are O(1). There is no decrease-key and no arbitrary
-// remove — pop and push are the whole story, as in the classic heap.
-//
-// STABILITY IS NOT GUARANTEED, and this is the documented determinism rule
-// of the module: when several elements compare equal, their relative order
-// at pop time is UNSPECIFIED — sift-up/down swap freely across equal keys,
-// so pops of equal keys may come out in any order (a seeded grid with
-// duplicate keys in the test suite asserts multiset equality, not order).
-// Callers who need ties broken must encode the tie-breaker into `less` (and
-// into the element, as sort does).
-//
-// VALUE LAWS. rho struct fields are immutable, so a state-changing
-// operation returns the updated heap value alongside any result:
-// `push` returns the new Heap[T]; `pop` returns a `Popped[T]` holding the
-// smaller heap and the popped element (`Option::None` when empty). The
-// backing array is shared between the old and new values — one storage,
-// two views — exactly like rho's collections. pop on an empty heap returns
-// the heap unchanged with `v = None`; no function ever traps.
-//
-// STYLE NOTE (as in std/bytesio and std/deque): bare `Option::None` in a
-// target-typed position defaults its parameter to i32, and tuple types are
-// not rewritten through imports, so every None is bound through an
-// annotated local and results travel in named structs.
 // version: 1.0.0
+/// pqueue — a binary min-heap priority queue over an Array, written in rho.
+///
+/// ORDER. The comparison is the caller's predicate closure `less(a, b)`
+/// (true exactly when `a` orders strictly before `b`), std/sort's closure
+/// style; it is stored in the heap value at construction, so every later
+/// push/pop uses the same ordering. `less` must be a strict weak ordering —
+/// anything else makes the heap property meaningless but never traps.
+///
+/// SHAPE. The classic implicit binary tree in one dense array: the minimum
+/// is element 0; the children of slot i are 2i+1 and 2i+2; every child is
+/// NOT-less-than its parent. push appends and sifts up; pop removes the
+/// root, moves the last element there and sifts down. Both are O(log n);
+/// peek/len/isEmpty are O(1). There is no decrease-key and no arbitrary
+/// remove — pop and push are the whole story, as in the classic heap.
+///
+/// STABILITY IS NOT GUARANTEED, and this is the documented determinism rule
+/// of the module: when several elements compare equal, their relative order
+/// at pop time is UNSPECIFIED — sift-up/down swap freely across equal keys,
+/// so pops of equal keys may come out in any order (a seeded grid with
+/// duplicate keys in the test suite asserts multiset equality, not order).
+/// Callers who need ties broken must encode the tie-breaker into `less` (and
+/// into the element, as sort does).
+///
+/// VALUE LAWS. rho struct fields are immutable, so a state-changing
+/// operation returns the updated heap value alongside any result:
+/// `push` returns the new Heap[T]; `pop` returns a `Popped[T]` holding the
+/// smaller heap and the popped element (`Option::None` when empty). The
+/// backing array is shared between the old and new values — one storage,
+/// two views — exactly like rho's collections. pop on an empty heap returns
+/// the heap unchanged with `v = None`; no function ever traps.
+///
+/// STYLE NOTE (as in std/bytesio and std/deque): bare `Option::None` in a
+/// target-typed position defaults its parameter to i32, and tuple types are
+/// not rewritten through imports, so every None is bound through an
+/// annotated local and results travel in named structs.
 
 /// The heap value: dense array plus the caller's ordering predicate.
 pub struct Heap[T] {
@@ -83,6 +83,43 @@ pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
 /// Remove and return the minimum: `popped.h` is the heap without it and
 /// `popped.v` is the element. O(log n). Equal keys pop in an unspecified
 /// order (see the module header).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: 5
+/// // expect-print: 9
+/// // expect-print: 0
+/// import "std/pqueue";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The min-heap pops in ascending order under the caller's `less`,
+///   // and popping an empty heap answers the heap unchanged with None.
+///   let h = pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessInt), 5), 9), 2);
+///   let p1 = pqueue::pop(h);
+///   if let Option::Some(v) = p1.v {
+///     println(v);
+///   }
+///   let p2 = pqueue::pop(p1.h);
+///   if let Option::Some(v) = p2.v {
+///     println(v);
+///   }
+///   let p3 = pqueue::pop(p2.h);
+///   if let Option::Some(v) = p3.v {
+///     println(v);
+///   }
+///   let p4 = pqueue::pop(p3.h);
+///   if let Option::None = p4.v {
+///     println(0);
+///   }
+///   0
+/// }
+/// ```
 pub fn pop[T](h: Heap[T]) -> Popped[T] {
   let none: Option[T] = Option::None;
   let n = h.a.len();

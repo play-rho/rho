@@ -1,47 +1,47 @@
-// audio — mixing, gain, metering, resampling, structure, tone generation
-// and effects over f32 clips, written in rho on top of std/wav and std/dsp.
-//
-// THE DOMAIN. Every sample is an f32 in [-1, 1], the unit's stated domain.
-// Any function that writes a sample clamps its output into the domain (the
-// clip law), so a chain of calls can never leave it and never traps: mix
-// adds with the clamp, applyGain multiplies with it, echo sums its taps
-// with it, and the tone generators stay inside by construction.
-//
-// THE CLIP. A `Clip` carries the interleaved samples (frame k's channel c
-// at index k * channels + c), the sample rate in Hz, and the channel
-// count — the audio-domain twin of `wav::WavData`, whose i32-normalized
-// lane it bridges. Frames are the unit of time everywhere a length of
-// time appears (fades, ADSR, the echo delay), so a stereo clip's
-// channels always move together.
-//
-// THE ERROR LAWS. Every fallible function answers an `AudioErr` and never
-// panics. The checks run in one stated order: an empty clip answers
-// `EmptyBuffer` first, a rate mismatch between two clips answers
-// `RateMismatch` second, and every other rejection — unequal lengths, a
-// wrong channel count, a fade longer than its clip, a zero peak, a
-// frequency at or above Nyquist, a width `toWav` does not take, an
-// output length past the i32 frame domain — answers
-// `BadParams` last. `fromWav` is the one infallible entry (it accepts
-// exactly what `wav::read` produced, including an empty data chunk,
-// which every other function then refuses).
-//
-// THE BRIDGES. Nothing here re-parses a wave file or re-implements a
-// transform: `fromWav` and `toWav` cross to std/wav's i32 lane (the same
-// left-aligned normalization law, converted at full scale), and
-// `spectrum` hands a clip's samples to std/dsp's radix-2 FFT and
-// magnitude, mapping dsp's size law onto `AudioErr`.
-//
-// THE QUALITY LAW (resample). `resample` is linear interpolation — the
-// honest baseline, not transparent. A position between two source
-// samples blends them; a position whose next sample would fall past the
-// end holds the last sample; the exact 1:1 ratio copies values bit-exact.
-//
-// Deterministic behavior: every function is a pure function of its input
-// (`mixInto` writes its destination in place, the tone generators are
-// functions of the absolute sample index, so a segment cut from one
-// continues the phase of the next); no input traps, and every run is
-// leak-free.
 // version: 1.0.1
+/// audio — mixing, gain, metering, resampling, structure, tone generation
+/// and effects over f32 clips, written in rho on top of std/wav and std/dsp.
+///
+/// THE DOMAIN. Every sample is an f32 in [-1, 1], the unit's stated domain.
+/// Any function that writes a sample clamps its output into the domain (the
+/// clip law), so a chain of calls can never leave it and never traps: mix
+/// adds with the clamp, applyGain multiplies with it, echo sums its taps
+/// with it, and the tone generators stay inside by construction.
+///
+/// THE CLIP. A `Clip` carries the interleaved samples (frame k's channel c
+/// at index k * channels + c), the sample rate in Hz, and the channel
+/// count — the audio-domain twin of `wav::WavData`, whose i32-normalized
+/// lane it bridges. Frames are the unit of time everywhere a length of
+/// time appears (fades, ADSR, the echo delay), so a stereo clip's
+/// channels always move together.
+///
+/// THE ERROR LAWS. Every fallible function answers an `AudioErr` and never
+/// panics. The checks run in one stated order: an empty clip answers
+/// `EmptyBuffer` first, a rate mismatch between two clips answers
+/// `RateMismatch` second, and every other rejection — unequal lengths, a
+/// wrong channel count, a fade longer than its clip, a zero peak, a
+/// frequency at or above Nyquist, a width `toWav` does not take, an
+/// output length past the i32 frame domain — answers
+/// `BadParams` last. `fromWav` is the one infallible entry (it accepts
+/// exactly what `wav::read` produced, including an empty data chunk,
+/// which every other function then refuses).
+///
+/// THE BRIDGES. Nothing here re-parses a wave file or re-implements a
+/// transform: `fromWav` and `toWav` cross to std/wav's i32 lane (the same
+/// left-aligned normalization law, converted at full scale), and
+/// `spectrum` hands a clip's samples to std/dsp's radix-2 FFT and
+/// magnitude, mapping dsp's size law onto `AudioErr`.
+///
+/// THE QUALITY LAW (resample). `resample` is linear interpolation — the
+/// honest baseline, not transparent. A position between two source
+/// samples blends them; a position whose next sample would fall past the
+/// end holds the last sample; the exact 1:1 ratio copies values bit-exact.
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (`mixInto` writes its destination in place, the tone generators are
+/// functions of the absolute sample index, so a segment cut from one
+/// continues the phase of the next); no input traps, and every run is
+/// leak-free.
 
 import "dsp.rho";
 import "math.rho";
@@ -128,6 +128,35 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
 /// two inputs' samples at that position, clamped into [-1, 1] (the clip
 /// law). The clips must share rate and channel count and have equal
 /// lengths; the answer is a fresh clip at `a`'s rate and channels.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1
+/// // expect-print: 0.5
+/// import "std/audio";
+///
+/// fn main() -> i32 {
+///   // THE DOMAIN: samples live in [-1, 1] and every write clamps —
+///   // mixing 0.8 with 0.7 answers 1 (the clip law, never a wrap), and
+///   // gain at half clips nothing.
+///   let sa: Array[f32] = [0.8];
+///   let sb: Array[f32] = [0.7];
+///   let a = audio::Clip { samples: sa, rate: 8000, channels: 1 };
+///   let b = audio::Clip { samples: sb, rate: 8000, channels: 1 };
+///   match audio::mix(a, b) {
+///     Result::Ok(m) => {
+///       println(m.samples[0]);
+///       match audio::applyGain(m, 0.5) {
+///         Result::Ok(g) => println(g.samples[0]),
+///         Result::Err(_) => println("refused"),
+///       }
+///     },
+///     Result::Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
 pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
   let ok = checkPair(a, b);
   match ok {
@@ -408,6 +437,30 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
 /// The root-mean-square of every sample (all channels folded): the
 /// square root of the mean of the squares, accumulated in f64 and stored
 /// as f32. An empty clip is an `EmptyBuffer`.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0.70710677
+/// import "std/audio";
+///
+/// fn main() -> i32 {
+///   // A full-scale sine's RMS is 1/sqrt(2) in f32: the metering is
+///   // exact arithmetic over generated samples, and the tone's phase is
+///   // a function of the absolute sample index (a cut of a tone
+///   // continues the phase of the next).
+///   match audio::sine(440.0, 0.125, 8000) {
+///     Result::Ok(tone) => {
+///       match audio::rms(tone) {
+///         Result::Ok(v) => println(v),
+///         Result::Err(_) => println("no reading"),
+///       }
+///     },
+///     Result::Err(_) => println("refused"),
+///   }
+///   0
+/// }
+/// ```
 pub fn rms(c: Clip) -> Result[f32, AudioErr] {
   let ok = checkOne(c);
   match ok {

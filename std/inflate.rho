@@ -1,81 +1,81 @@
-// inflate — the complete DEFLATE codec, written in rho.
-//
-// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
-// types: stored (BTYPE 00), fixed-Huffman (01) and dynamic-Huffman (10).
-// Huffman tables are canonical, decoded with the count/offset method of
-// Mark Adler's reference `puff.c`: `count[len]` codes of each length,
-// `symbol[]` the symbols sorted by (length, symbol); a symbol decodes bit
-// by bit in at most 15 steps with no lookup table. LZ77 back-references
-// copy byte by byte straight out of the output buffer, so overlapping
-// copies (distance < length, the run-length idiom) work as the spec
-// requires. The deflate window is the output buffer itself: a distance
-// larger than the bytes emitted so far is the error "distance too far
-// back" (the stream references data before the start of the output).
-//
-// WRAPPERS. `inflateZlib` checks the two-byte RFC 1950 header (CM = 8,
-// CINFO <= 7, the FCHECK remainder, FDICT refused) and verifies the
-// big-endian Adler-32 trailer. `inflateGzip` parses the full RFC 1952
-// header — magic, CM = 8, the reserved flag bits refused, MTIME/XFL/OS
-// skipped, FEXTRA, FNAME, FCOMMENT and FHCRC (verified) honored — then
-// verifies the little-endian CRC-32 and ISIZE trailer. Both refuse
-// TRAILING DATA after the wrapper's own trailer: one member per call,
-// nothing hidden behind it (concatenated gzip members can be decoded by
-// slicing and calling again). `inflateRaw` decodes bare deflate.
-//
-// ERRORS. Malformed input never traps: every failure is
-// `Result[Bytes, InflateErr]`, `msg` one short reason tag and `pos` the
-// byte offset in the INPUT (wrapper bytes included) where the failure was
-// detected. Truncated input, bad check values, over-subscribed or
-// incomplete code-length sets, invalid codes, out-of-range length or
-// distance codes, distance too far back and stored-length mismatches are
-// all clean errors.
-//
-// COMPLETENESS LAW (dynamic tables). The code-length code must be
-// COMPLETE. The literal/length and distance tables accept the special
-// single-code form zlib accepts: an incomplete set is an error UNLESS it
-// holds exactly one code and that code has length 1 (every real encoder's
-// "one distance code" case; `zlib`'s inftrees law).
-//
-// COMPRESSION. The encode half of RFC 1951 lives beside the decode half:
-// a greedy LZ77 pass over hash chains (32 KiB window, 3-byte minimum
-// matches, 128-step chain cap, 258-byte maximum) feeds three full encodings
-// of the same symbol stream — stored, fixed-Huffman and dynamic-Huffman —
-// and `deflateRaw` returns the smallest (ties prefer stored, then fixed,
-// then dynamic); `zlibCompress` and `gzipCompress` wrap that choice with
-// their envelopes and check values. The two Huffman tables of a dynamic
-// block are complete, length-limited codes built by classic Huffman over
-// the block's own frequencies with a rescale-and-rebuild limiter, and the
-// header's code lengths are run-length packed through the 16/17/18 repeat
-// codes exactly as the decoder above reads them. The one-code forms zlib
-// itself emits (a literal/length or distance table holding a single
-// length-1 code) use the decoder's documented escape. The stored-only
-// spellings remain available (`deflateStoreRaw`, `zlibCompressStored`,
-// `gzipCompressStored`) for callers that want the flat stream, and the
-// gzip header carries MTIME = 0 and OS = 255 so every compressed output
-// is a pure function of its input: same bytes in, same bytes out, bit for
-// bit. Every encoder function is total — no error cases exist, nothing
-// traps — and every round-trip claim is checked twice: through this
-// module's own decoder and through Node's zlib (the tests feed each
-// compressed byte stream to `zlib.inflateSync` and require the input
-// back, then feed Node-compressed streams to the decoders here).
-//
-// MEASURED (2026-12-13, Node 24.1.0 / V8 on an Apple M4 Pro, arm64, through
-// the real compile-and-run pipeline, 50 warm calls on a live instance):
-// the 60,005-byte dynamic-Huffman prose fixture (13,823 compressed bytes)
-// decompresses in 5-14 ms per call depending on machine load, including
-// the base64 decode of the input and the CRC-32 over the output; the
-// 50,139-byte multi-block fixture takes ~1-2 ms and a 100,000-byte
-// all-zeros gzip stream ~2 ms the same way. Everything here is far under
-// a second; the reported range spans repeated runs, not a bound.
-//
-// Deterministic behavior: every function is a pure function of its input;
-// the same bytes always yield the same output bytes or the same error;
-// no input traps, and every run is leak-free (the test drivers end at
-// zero live objects). Outputs are exact: decompression is the bit-exact
-// inverse of any conforming compressor, verified against streams produced
-// by independent tools (Node's zlib) and against hand-crafted streams for
-// every documented error path.
 // version: 1.1.0
+/// inflate — the complete DEFLATE codec, written in rho.
+///
+/// THE DECODER. The raw DEFLATE core (RFC 1951) handles all three block
+/// types: stored (BTYPE 00), fixed-Huffman (01) and dynamic-Huffman (10).
+/// Huffman tables are canonical, decoded with the count/offset method of
+/// Mark Adler's reference `puff.c`: `count[len]` codes of each length,
+/// `symbol[]` the symbols sorted by (length, symbol); a symbol decodes bit
+/// by bit in at most 15 steps with no lookup table. LZ77 back-references
+/// copy byte by byte straight out of the output buffer, so overlapping
+/// copies (distance < length, the run-length idiom) work as the spec
+/// requires. The deflate window is the output buffer itself: a distance
+/// larger than the bytes emitted so far is the error "distance too far
+/// back" (the stream references data before the start of the output).
+///
+/// WRAPPERS. `inflateZlib` checks the two-byte RFC 1950 header (CM = 8,
+/// CINFO <= 7, the FCHECK remainder, FDICT refused) and verifies the
+/// big-endian Adler-32 trailer. `inflateGzip` parses the full RFC 1952
+/// header — magic, CM = 8, the reserved flag bits refused, MTIME/XFL/OS
+/// skipped, FEXTRA, FNAME, FCOMMENT and FHCRC (verified) honored — then
+/// verifies the little-endian CRC-32 and ISIZE trailer. Both refuse
+/// TRAILING DATA after the wrapper's own trailer: one member per call,
+/// nothing hidden behind it (concatenated gzip members can be decoded by
+/// slicing and calling again). `inflateRaw` decodes bare deflate.
+///
+/// ERRORS. Malformed input never traps: every failure is
+/// `Result[Bytes, InflateErr]`, `msg` one short reason tag and `pos` the
+/// byte offset in the INPUT (wrapper bytes included) where the failure was
+/// detected. Truncated input, bad check values, over-subscribed or
+/// incomplete code-length sets, invalid codes, out-of-range length or
+/// distance codes, distance too far back and stored-length mismatches are
+/// all clean errors.
+///
+/// COMPLETENESS LAW (dynamic tables). The code-length code must be
+/// COMPLETE. The literal/length and distance tables accept the special
+/// single-code form zlib accepts: an incomplete set is an error UNLESS it
+/// holds exactly one code and that code has length 1 (every real encoder's
+/// "one distance code" case; `zlib`'s inftrees law).
+///
+/// COMPRESSION. The encode half of RFC 1951 lives beside the decode half:
+/// a greedy LZ77 pass over hash chains (32 KiB window, 3-byte minimum
+/// matches, 128-step chain cap, 258-byte maximum) feeds three full encodings
+/// of the same symbol stream — stored, fixed-Huffman and dynamic-Huffman —
+/// and `deflateRaw` returns the smallest (ties prefer stored, then fixed,
+/// then dynamic); `zlibCompress` and `gzipCompress` wrap that choice with
+/// their envelopes and check values. The two Huffman tables of a dynamic
+/// block are complete, length-limited codes built by classic Huffman over
+/// the block's own frequencies with a rescale-and-rebuild limiter, and the
+/// header's code lengths are run-length packed through the 16/17/18 repeat
+/// codes exactly as the decoder above reads them. The one-code forms zlib
+/// itself emits (a literal/length or distance table holding a single
+/// length-1 code) use the decoder's documented escape. The stored-only
+/// spellings remain available (`deflateStoreRaw`, `zlibCompressStored`,
+/// `gzipCompressStored`) for callers that want the flat stream, and the
+/// gzip header carries MTIME = 0 and OS = 255 so every compressed output
+/// is a pure function of its input: same bytes in, same bytes out, bit for
+/// bit. Every encoder function is total — no error cases exist, nothing
+/// traps — and every round-trip claim is checked twice: through this
+/// module's own decoder and through Node's zlib (the tests feed each
+/// compressed byte stream to `zlib.inflateSync` and require the input
+/// back, then feed Node-compressed streams to the decoders here).
+///
+/// MEASURED (2026-12-13, Node 24.1.0 / V8 on an Apple M4 Pro, arm64, through
+/// the real compile-and-run pipeline, 50 warm calls on a live instance):
+/// the 60,005-byte dynamic-Huffman prose fixture (13,823 compressed bytes)
+/// decompresses in 5-14 ms per call depending on machine load, including
+/// the base64 decode of the input and the CRC-32 over the output; the
+/// 50,139-byte multi-block fixture takes ~1-2 ms and a 100,000-byte
+/// all-zeros gzip stream ~2 ms the same way. Everything here is far under
+/// a second; the reported range spans repeated runs, not a bound.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same bytes always yield the same output bytes or the same error;
+/// no input traps, and every run is leak-free (the test drivers end at
+/// zero live objects). Outputs are exact: decompression is the bit-exact
+/// inverse of any conforming compressor, verified against streams produced
+/// by independent tools (Node's zlib) and against hand-crafted streams for
+/// every documented error path.
 
 import "bytesio.rho";
 import "hash.rho";
@@ -842,6 +842,52 @@ fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr]
 
 /// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
 /// FCOMMENT, FHCRC), raw deflate, little-endian CRC-32 and ISIZE.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: true
+/// // expect-print: trailing data after stream
+/// import "std/inflate";
+///
+/// fn bytesEq(a: Bytes, b: Bytes) -> bool {
+///   if a.len() != b.len() {
+///     return false;
+///   }
+///   let mut i = 0;
+///   while i < a.len() {
+///     if a[i] != b[i] {
+///       return false;
+///     }
+///     i += 1;
+///   }
+///   true
+/// }
+///
+/// fn main() -> i32 {
+///   // The encoder is total and its output a pure function of the input
+///   // (MTIME 0, OS 255); the decoder is its bit-exact inverse and
+///   // refuses anything hidden after the member's trailer.
+///   let src = "hello hello hello deflate".intoBytes();
+///   let g = inflate::gzipCompress(src);
+///   match inflate::inflateGzip(g) {
+///     Result::Ok(back) => println(bytesEq(src, back)),
+///     Result::Err(e) => println("${e.msg} at ${e.pos}"),
+///   }
+///   let mut bad = Bytes.new();
+///   let mut i = 0;
+///   while i < g.len() {
+///     bad.push(g[i]);
+///     i += 1;
+///   }
+///   bad.push(0);
+///   match inflate::inflateGzip(bad) {
+///     Result::Ok(_) => println("ok"),
+///     Result::Err(e) => println(e.msg),
+///   }
+///   0
+/// }
+/// ```
 pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 10 {
     return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });

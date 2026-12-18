@@ -1,49 +1,49 @@
-// parse — string to number conversions, written in rho.
-//
-// Everything returns `Result[.., ParseErr]`: rho has no exceptions, and a
-// failed parse is an expected, recoverable outcome. `ParseErr.pos` is the
-// CHARACTER index (the positions `chars()` yields) where parsing stopped.
-//
-// WHITESPACE LAW: the input must be exactly the literal. No leading or
-// trailing whitespace is skipped, and an empty string is always an error.
-// Callers who want lenient input trim it first (std/text).
-//
-// parseI32 / parseI64 / parseI32In / parseI64In
-//   - Optional leading '+' or '-', then digits per the radix, then end of
-//     string. Leading zeros are fine ("007" is 7).
-//   - Radix 10 or 16 only (anything else is an `unsupported radix` error);
-//     radix 16 additionally accepts a leading "0x" / "0X", and mixes upper
-//     and lower case hex digits.
-//   - Overflow is detected digit by digit (the accumulation runs in the
-//     negative i64 space, Java-style, so the most negative value of each
-//     type is reachable): parseI32 accepts -2147483648..2147483647,
-//     parseI64 accepts -9223372036854775808..9223372036854775807, and
-//     everything beyond is `integer out of range`.
-//
-// parseF64
-//   - Grammar: [+|-] digits [ . digits ] [ (e|E) [+|-] digits ], where a
-//     lone "." needs digits on at least one side (".5" and "5." both
-//     parse), the exponent needs at least one digit, and "inf"/"nan" are
-//     NOT accepted (spell them yourself if you need them).
-//   - Conversion is CORRECTLY ROUNDED (round to nearest, ties to even —
-//     the IEEE 754 default), the same law JavaScript's parseFloat follows:
-//   - Fast path: a mantissa below 2^53 with a decimal exponent in
-//     [-22, 22] is one exactly-rounded multiply/divide against a table of
-//     the exactly-representable powers 10^0..10^22 (Clinger's bound).
-//   - Slow path: an exact small bignum (30-bit limbs) computes the value
-//     as an integer or a rational times a power of two, and rounds ONCE,
-//     directly at the final precision — no double rounding. Subnormals
-//     (down to 5e-324) and overflow to ±inf are part of the exact path.
-//     Inputs with more than 1080 significant digits are capped with a
-//     sticky tail, which per the classical analysis cannot change the
-//     correctly rounded binary64 result.
-//   - The test harness compiles drivers that print parsed values and
-//     compares them bit-for-bit against Node's own parseFloat on a grid
-//     spanning 1e-324 .. 1e308.
-//
-// Deterministic behavior: every function is a pure function of its input;
-// the same string always yields the same Result, and no input traps.
 // version: 1.0.0
+/// parse — string to number conversions, written in rho.
+///
+/// Everything returns `Result[.., ParseErr]`: rho has no exceptions, and a
+/// failed parse is an expected, recoverable outcome. `ParseErr.pos` is the
+/// CHARACTER index (the positions `chars()` yields) where parsing stopped.
+///
+/// WHITESPACE LAW: the input must be exactly the literal. No leading or
+/// trailing whitespace is skipped, and an empty string is always an error.
+/// Callers who want lenient input trim it first (std/text).
+///
+/// parseI32 / parseI64 / parseI32In / parseI64In
+///   - Optional leading '+' or '-', then digits per the radix, then end of
+///     string. Leading zeros are fine ("007" is 7).
+///   - Radix 10 or 16 only (anything else is an `unsupported radix` error);
+///     radix 16 additionally accepts a leading "0x" / "0X", and mixes upper
+///     and lower case hex digits.
+///   - Overflow is detected digit by digit (the accumulation runs in the
+///     negative i64 space, Java-style, so the most negative value of each
+///     type is reachable): parseI32 accepts -2147483648..2147483647,
+///     parseI64 accepts -9223372036854775808..9223372036854775807, and
+///     everything beyond is `integer out of range`.
+///
+/// parseF64
+///   - Grammar: [+|-] digits [ . digits ] [ (e|E) [+|-] digits ], where a
+///     lone "." needs digits on at least one side (".5" and "5." both
+///     parse), the exponent needs at least one digit, and "inf"/"nan" are
+///     NOT accepted (spell them yourself if you need them).
+///   - Conversion is CORRECTLY ROUNDED (round to nearest, ties to even —
+///     the IEEE 754 default), the same law JavaScript's parseFloat follows:
+///   - Fast path: a mantissa below 2^53 with a decimal exponent in
+///     [-22, 22] is one exactly-rounded multiply/divide against a table of
+///     the exactly-representable powers 10^0..10^22 (Clinger's bound).
+///   - Slow path: an exact small bignum (30-bit limbs) computes the value
+///     as an integer or a rational times a power of two, and rounds ONCE,
+///     directly at the final precision — no double rounding. Subnormals
+///     (down to 5e-324) and overflow to ±inf are part of the exact path.
+///     Inputs with more than 1080 significant digits are capped with a
+///     sticky tail, which per the classical analysis cannot change the
+///     correctly rounded binary64 result.
+///   - The test harness compiles drivers that print parsed values and
+///     compares them bit-for-bit against Node's own parseFloat on a grid
+///     spanning 1e-324 .. 1e308.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same string always yields the same Result, and no input traps.
 
 // ------------------------------------------------------------- errors --
 
@@ -160,6 +160,34 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
 /// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
 /// the literal (see the whitespace law): "-2147483648" parses, " -1" and
 /// "12x" and "" are errors carrying the stopping position.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: -2147483648
+/// // expect-print: err at 0: integer out of range
+/// // expect-print: err at 0: invalid digit
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // The negative-space accumulation reaches the most negative i32 —
+///   // one step beyond is the documented error, and the whitespace law
+///   // refuses a leading space outright (pos 0, where parsing stopped).
+///   match parse::parseI32("-2147483648") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI32("-2147483649") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI32(" 1") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
   Result::Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
 }
@@ -176,6 +204,33 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 }
 
 /// Parse `s` as a 64-bit signed integer in radix 10 or 16.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 255
+/// // expect-print: -9223372036854775808
+/// // expect-print: err at 0: unsupported radix (use 10 or 16)
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // Radix 16 accepts a leading 0x and mixes hex cases; radix 10
+///   // reaches both ends of i64; any other radix is refused outright.
+///   match parse::parseI64In("0xFF", 16) {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI64("-9223372036854775808") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseI64In("10", 8) {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
   parseIntIn(s, radix, -9223372036854775807i64, -9223372036854775807i64 - 1)
 }
@@ -598,6 +653,36 @@ fn pow2(k: i32) -> f64 {
 }
 
 /// The one-stop float conversion: correctly rounded, ties to even.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0.1
+/// // expect-print: 0.0025
+/// // expect-print: err at 0: no digits
+/// import "std/parse";
+///
+/// fn main() -> i32 {
+///   // Correctly rounded like JavaScript's parseFloat: 0.1 is the same
+///   // double JS spells 0.1, and an exponent shifts the point exactly
+///   // (rho prints the fixed form, never an exponent spelling);
+///   // "inf"/"nan" are NOT accepted — spell them yourself if you need
+///   // them — and the whitespace law refuses a leading space.
+///   match parse::parseF64("0.1") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseF64("2.5e-3") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   match parse::parseF64(" 1") {
+///     Result::Ok(v) => println(v),
+///     Result::Err(e) => println("err at ${e.pos}: ${e.msg}"),
+///   }
+///   0
+/// }
+/// ```
 pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let sc = scanNumber(s)?;
   let neg = sc.neg;

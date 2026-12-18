@@ -1,37 +1,37 @@
-// case — the full simple case mappings of Unicode, written in rho.
-//
-// FAMILY. std/text's toUpper and toLower carry the mappings a byte-cast
-// can name (ASCII and the Latin-1 accented letters). This unit carries
-// the rest: the simple (one-to-one) case mappings of the Latin-1
-// Supplement, Latin Extended-A and -B, Greek and Coptic, and the Cyrillic
-// blocks — sources U+00A0..U+024F, U+0370..U+03FF and U+0400..U+052F,
-// 394 upper pairs and 405 lower pairs, from µ to Я, ÿ to Ÿ. It is opt-in
-// on purpose: the mapping targets are characters no byte-cast can name
-// (U+039C and above), so the tables ride in string literals that the
-// compiler retains module-wide, and this unit keeps that weight off
-// std/text's own import edge (the DCE budget the std suite pins).
-//
-// THE LAW. The tables are Unicode's SIMPLE mappings — the UnicodeData.txt
-// field-12/13 pairs, one character to one character, no context: characters
-// whose full mapping is not one-to-one pass through untouched (ß stays ß —
-// its full upper is "SS"; İ's full lower adds a combining dot — its SIMPLE
-// lower, i, is what the table answers). Locale-specific rules are out of
-// scope (Turkish ı/İ preference, Greek final-sigma context: ς maps to Σ by
-// the table wherever it stands). ASCII takes the same fast path text's
-// functions use; Latin-1's accented letters map here too, so a caller of
-// this unit needs no other case path.
-//
-// REPRESENTATION. Keys travel in ascending Array[i32] literals; the
-// targets travel in a string literal whose character i is the mapping of
-// keys[i] — sliced out by character index (substring), the only way pure
-// rho 0.1 can name a non-Latin-1 character, since `as char` accepts bytes
-// only. A binary search finds the pair (at most nine steps over 394
-// entries); a miss passes the character through.
-//
-// Deterministic behavior: pure functions of the input; the same string
-// always yields the same result; no input traps, and every run is
-// leak-free (the test driver ends at zero live objects).
 // version: 1.0.0
+/// case — the full simple case mappings of Unicode, written in rho.
+///
+/// FAMILY. std/text's toUpper and toLower carry the mappings a byte-cast
+/// can name (ASCII and the Latin-1 accented letters). This unit carries
+/// the rest: the simple (one-to-one) case mappings of the Latin-1
+/// Supplement, Latin Extended-A and -B, Greek and Coptic, and the Cyrillic
+/// blocks — sources U+00A0..U+024F, U+0370..U+03FF and U+0400..U+052F,
+/// 394 upper pairs and 405 lower pairs, from µ to Я, ÿ to Ÿ. It is opt-in
+/// on purpose: the mapping targets are characters no byte-cast can name
+/// (U+039C and above), so the tables ride in string literals that the
+/// compiler retains module-wide, and this unit keeps that weight off
+/// std/text's own import edge (the DCE budget the std suite pins).
+///
+/// THE LAW. The tables are Unicode's SIMPLE mappings — the UnicodeData.txt
+/// field-12/13 pairs, one character to one character, no context: characters
+/// whose full mapping is not one-to-one pass through untouched (ß stays ß —
+/// its full upper is "SS"; İ's full lower adds a combining dot — its SIMPLE
+/// lower, i, is what the table answers). Locale-specific rules are out of
+/// scope (Turkish ı/İ preference, Greek final-sigma context: ς maps to Σ by
+/// the table wherever it stands). ASCII takes the same fast path text's
+/// functions use; Latin-1's accented letters map here too, so a caller of
+/// this unit needs no other case path.
+///
+/// REPRESENTATION. Keys travel in ascending Array[i32] literals; the
+/// targets travel in a string literal whose character i is the mapping of
+/// keys[i] — sliced out by character index (substring), the only way pure
+/// rho 0.1 can name a non-Latin-1 character, since `as char` accepts bytes
+/// only. A binary search finds the pair (at most nine steps over 394
+/// entries); a miss passes the character through.
+///
+/// Deterministic behavior: pure functions of the input; the same string
+/// always yields the same result; no input traps, and every run is
+/// leak-free (the test driver ends at zero live objects).
 
 import "text.rho";
 
@@ -885,6 +885,23 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 /// no one-to-one mapping (ß, the multi-character full mappings) and the
 /// whole rest of Unicode pass through untouched. Pure and total: no
 /// input traps, no error cases.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: Ω Ω Я Ж
+/// // expect-print: STRAßE
+/// import "std/case";
+///
+/// fn main() -> i32 {
+///   // The tables answer Greek and Cyrillic: ω to Ω, ж to Ж — the pairs
+///   // no byte-cast can name. ß has no SIMPLE upper mapping (its full
+///   // mapping is "SS", two characters), so it passes through untouched.
+///   println(case::upper("Ω ω Я ж"));
+///   println(case::upper("straße"));
+///   0
+/// }
+/// ```
 pub fn upper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -925,6 +942,23 @@ pub fn upper(s: string) -> string {
 /// mapping while its full mapping adds a combining dot, and that
 /// expansion is out of scope). Characters with no one-to-one mapping and
 /// the whole rest of Unicode pass through untouched. Pure and total.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: ÿ ω ж я
+/// // expect-print: i
+/// import "std/case";
+///
+/// fn main() -> i32 {
+///   // The simple lower of Ÿ, Ω, Ж and Я; İ lowers to plain i — its
+///   // simple mapping — while the full mapping's combining dot is out
+///   // of scope by the module header's law.
+///   println(case::lower("Ÿ Ω Ж Я"));
+///   println(case::lower("İ"));
+///   0
+/// }
+/// ```
 pub fn lower(s: string) -> string {
   let cs = s.chars();
   let mut out = "";

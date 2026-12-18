@@ -1,103 +1,103 @@
-// svg — SVG path data's fill and stroke halves: the `d` attribute subset
-// walked into std/geom rings and outlines, rasterized onto a std/image
-// Image, written in rho.
-//
-// THE SUBSET. The command letters M L H V C S Q T A Z and their lowercase
-// relative twins — moveto, lineto, the horizontal and vertical shorthands,
-// the two bezier families with their smooth continuations, the elliptical
-// arc, and closepath. NOTHING ELSE, and nothing silently: any other
-// letter parses as a pointed `SvgErr::Unsupported` naming the letter and
-// its character position, and the renderer refuses — never a guessed
-// shape, never a silently wrong output. No <text>, no gradients, no
-// transform attribute (the caller carries the transform in std/geom's
-// `Mat2d`), no fill-rule attribute (the caller picks `geom::FillRule`).
-//
-// THE GRAMMAR. Numbers follow the SVG number syntax exactly: an optional
-// sign, digits with an optional fraction, an optional exponent — and the
-// implicit separators (a new sign or a fresh dot ends the previous
-// number), so "M1-2", "0.5.5" and "1e2" all read as their SVG values.
-// Whitespace and commas separate tokens anywhere. The mantissa parses as
-// an exact digit accumulation and the fraction as a scaled division, so
-// ordinary coordinates land on the nearest f64; a digit run whose
-// significant bits pass f64's 53 (or an exponent past the overflow line)
-// rounds like any float parse would — deterministic, documented, and far
-// from anything a real path carries. A number that overflows to an
-// infinity (or any NaN spelling) is refused as `Malformed` at the number's
-// first character.
-//
-// THE WALK. The SVG laws this renderer implements: a moveto starts a ring
-// (the previous ring, if any, closes); extra coordinate pairs after a
-// moveto are implicit relative-flavored linetos; H/V move one axis only;
-// C/S/Q/T repeat per full parameter set; S and T reflect the previous
-// cubic/quad control through the current point (a control the previous
-// command did not leave reflects to the current point itself, and M, L,
-// H, V, A and Z clear the reflection); Z closes the ring, parks the
-// current point on the subpath's start, and the next drawing command
-// opens a new ring there; a drawing command before any moveto starts the
-// subpath at (0, 0) — the browser behavior. Rings close implicitly at the
-// end of `d` and at every ring boundary, so an open subpath fills exactly
-// as SVG fills it: as if a Z closed it. Geometry lives in USER space
-// while the path walks (the reflection math must), and every point
-// crosses the caller's `Mat2d` on its way into the ring — so the
-// flattening tolerance is in DEVICE pixels, where it means something.
-//
-// THE ARC. `A rx ry rot large-arc sweep x y` walks the W3C SVG
-// implementation notes' endpoint-to-center conversion, in SVG's own
-// order: identical endpoints omit the segment entirely; a zero radius
-// degrades the segment to a lineto (spelled exactly like L, so a
-// same-point arc leaves the zero-length segment a stroker collapses); a
-// negative radius is taken as its absolute value; then the out-of-range
-// radii correction — if Lambda = (x1'/rx)^2 + (y1'/ry)^2 exceeds 1, the
-// radii cannot span the endpoints and SVG's own law scales them up by
-// sqrt(Lambda) (after it the center's radicand is exactly zero and there
-// is exactly one solution). The flags pick the arc out of the four
-// candidates: the center's sign is + when large-arc != sweep and - when
-// they are equal, and the sweep angle (signed by atan2) adjusts by 2pi so
-// that sweep=1 always sweeps positively and sweep=0 negatively, with
-// large-arc taking the long way. `rot` is DEGREES in the path data and
-// rides the conversion's cosine and sine. The arc then splits into at
-// most ceil(|sweep| / 90deg) cubic slices — a slice of an elliptical
-// parameterization is EXACTLY a cubic bezier (the k = 4/3 tan(span/4)
-// control points) — and every slice goes through the same transform +
-// flatten machinery as a C command, so the tolerance law carries over
-// untouched; the declared endpoints stay bit-exact ring joints (the
-// trig's re-derivation of them shifts onto the outer control points, a
-// sub-tolerance move). The two flags are the grammar's single characters
-// 0 and 1 — any other number refuses `Malformed` at the flag's own
-// character. A conversion whose arithmetic overflows f64 (an absurd
-// radius beside an absurd coordinate) refuses `Malformed` at the arc
-// letter: the geometry the numbers describe is not representable, and
-// the unit never answers a guessed shape.
-//
-// THE RENDER. `fillPath` = parse + transform + flatten (`geom::flattenQuad`
-// / `flattenCubic` at the caller's tolerance) + `geom::fillRings` (the
-// caller's fill rule and color). `strokePath` = the same walk with the
-// subpaths kept open and their Z state recorded, then every subpath's
-// outline built through `geom::strokeOutline` at the recipe's width. The
-// stroke width is a DEVICE width — the same law `tol` follows: a
-// transformed path strokes at the width given, not a scaled one (the
-// canvas-transform model; SVG's own user-unit stroke scaling is
-// deliberately not claimed). The path walk completes ENTIRELY before one
-// pixel moves — and so does the stroke half's outline building: every
-// subpath's outline is checked finite before the first fill, so a miter
-// tip past f64's range refuses the whole path up front and a refusal
-// never leaves a half-painted image behind (the std/video writer's law,
-// mirrored).
-//
-// THE REFUSAL LAW. Every failure is a positioned `SvgErr` — `pos` is the
-// CHARACTER index in `d` where the failure sits (0 for the argument-level
-// refusals: a non-positive tolerance, a zero-sided image, a non-positive
-// width, a negative miter limit). Variants: `Unsupported` names a command
-// letter outside THE SUBSET; `Malformed` names broken path data — a bad
-// number, a truncated parameter set, a stray character, a non-finite
-// value, an arc flag past 0 or 1, an arc conversion that overflows;
-// `BadArgs` names argument-level refusals that have no path position.
-// `errMsg`/`errPos` read the payload without matching.
-//
-// Deterministic behavior: every function is a pure function of its input
-// (fillPath's and strokePath's purity excludes the documented mutation of
-// the image's pixel buffer); no input traps, and every run is leak-free.
 // version: 1.1.0
+/// svg — SVG path data's fill and stroke halves: the `d` attribute subset
+/// walked into std/geom rings and outlines, rasterized onto a std/image
+/// Image, written in rho.
+///
+/// THE SUBSET. The command letters M L H V C S Q T A Z and their lowercase
+/// relative twins — moveto, lineto, the horizontal and vertical shorthands,
+/// the two bezier families with their smooth continuations, the elliptical
+/// arc, and closepath. NOTHING ELSE, and nothing silently: any other
+/// letter parses as a pointed `SvgErr::Unsupported` naming the letter and
+/// its character position, and the renderer refuses — never a guessed
+/// shape, never a silently wrong output. No <text>, no gradients, no
+/// transform attribute (the caller carries the transform in std/geom's
+/// `Mat2d`), no fill-rule attribute (the caller picks `geom::FillRule`).
+///
+/// THE GRAMMAR. Numbers follow the SVG number syntax exactly: an optional
+/// sign, digits with an optional fraction, an optional exponent — and the
+/// implicit separators (a new sign or a fresh dot ends the previous
+/// number), so "M1-2", "0.5.5" and "1e2" all read as their SVG values.
+/// Whitespace and commas separate tokens anywhere. The mantissa parses as
+/// an exact digit accumulation and the fraction as a scaled division, so
+/// ordinary coordinates land on the nearest f64; a digit run whose
+/// significant bits pass f64's 53 (or an exponent past the overflow line)
+/// rounds like any float parse would — deterministic, documented, and far
+/// from anything a real path carries. A number that overflows to an
+/// infinity (or any NaN spelling) is refused as `Malformed` at the number's
+/// first character.
+///
+/// THE WALK. The SVG laws this renderer implements: a moveto starts a ring
+/// (the previous ring, if any, closes); extra coordinate pairs after a
+/// moveto are implicit relative-flavored linetos; H/V move one axis only;
+/// C/S/Q/T repeat per full parameter set; S and T reflect the previous
+/// cubic/quad control through the current point (a control the previous
+/// command did not leave reflects to the current point itself, and M, L,
+/// H, V, A and Z clear the reflection); Z closes the ring, parks the
+/// current point on the subpath's start, and the next drawing command
+/// opens a new ring there; a drawing command before any moveto starts the
+/// subpath at (0, 0) — the browser behavior. Rings close implicitly at the
+/// end of `d` and at every ring boundary, so an open subpath fills exactly
+/// as SVG fills it: as if a Z closed it. Geometry lives in USER space
+/// while the path walks (the reflection math must), and every point
+/// crosses the caller's `Mat2d` on its way into the ring — so the
+/// flattening tolerance is in DEVICE pixels, where it means something.
+///
+/// THE ARC. `A rx ry rot large-arc sweep x y` walks the W3C SVG
+/// implementation notes' endpoint-to-center conversion, in SVG's own
+/// order: identical endpoints omit the segment entirely; a zero radius
+/// degrades the segment to a lineto (spelled exactly like L, so a
+/// same-point arc leaves the zero-length segment a stroker collapses); a
+/// negative radius is taken as its absolute value; then the out-of-range
+/// radii correction — if Lambda = (x1'/rx)^2 + (y1'/ry)^2 exceeds 1, the
+/// radii cannot span the endpoints and SVG's own law scales them up by
+/// sqrt(Lambda) (after it the center's radicand is exactly zero and there
+/// is exactly one solution). The flags pick the arc out of the four
+/// candidates: the center's sign is + when large-arc != sweep and - when
+/// they are equal, and the sweep angle (signed by atan2) adjusts by 2pi so
+/// that sweep=1 always sweeps positively and sweep=0 negatively, with
+/// large-arc taking the long way. `rot` is DEGREES in the path data and
+/// rides the conversion's cosine and sine. The arc then splits into at
+/// most ceil(|sweep| / 90deg) cubic slices — a slice of an elliptical
+/// parameterization is EXACTLY a cubic bezier (the k = 4/3 tan(span/4)
+/// control points) — and every slice goes through the same transform +
+/// flatten machinery as a C command, so the tolerance law carries over
+/// untouched; the declared endpoints stay bit-exact ring joints (the
+/// trig's re-derivation of them shifts onto the outer control points, a
+/// sub-tolerance move). The two flags are the grammar's single characters
+/// 0 and 1 — any other number refuses `Malformed` at the flag's own
+/// character. A conversion whose arithmetic overflows f64 (an absurd
+/// radius beside an absurd coordinate) refuses `Malformed` at the arc
+/// letter: the geometry the numbers describe is not representable, and
+/// the unit never answers a guessed shape.
+///
+/// THE RENDER. `fillPath` = parse + transform + flatten (`geom::flattenQuad`
+/// / `flattenCubic` at the caller's tolerance) + `geom::fillRings` (the
+/// caller's fill rule and color). `strokePath` = the same walk with the
+/// subpaths kept open and their Z state recorded, then every subpath's
+/// outline built through `geom::strokeOutline` at the recipe's width. The
+/// stroke width is a DEVICE width — the same law `tol` follows: a
+/// transformed path strokes at the width given, not a scaled one (the
+/// canvas-transform model; SVG's own user-unit stroke scaling is
+/// deliberately not claimed). The path walk completes ENTIRELY before one
+/// pixel moves — and so does the stroke half's outline building: every
+/// subpath's outline is checked finite before the first fill, so a miter
+/// tip past f64's range refuses the whole path up front and a refusal
+/// never leaves a half-painted image behind (the std/video writer's law,
+/// mirrored).
+///
+/// THE REFUSAL LAW. Every failure is a positioned `SvgErr` — `pos` is the
+/// CHARACTER index in `d` where the failure sits (0 for the argument-level
+/// refusals: a non-positive tolerance, a zero-sided image, a non-positive
+/// width, a negative miter limit). Variants: `Unsupported` names a command
+/// letter outside THE SUBSET; `Malformed` names broken path data — a bad
+/// number, a truncated parameter set, a stray character, a non-finite
+/// value, an arc flag past 0 or 1, an arc conversion that overflows;
+/// `BadArgs` names argument-level refusals that have no path position.
+/// `errMsg`/`errPos` read the payload without matching.
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (fillPath's and strokePath's purity excludes the documented mutation of
+/// the image's pixel buffer); no input traps, and every run is leak-free.
 
 import "geom.rho";
 import "image.rho";
@@ -1252,6 +1252,37 @@ fn arcSegment(
 /// fill's rule and color. The image's pixel buffer mutates in place; a
 /// refused path never leaves it half-painted. Answers the number of
 /// pixels written.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 3
+/// // expect-print: 255 0 0
+/// import "std/image";
+/// import "std/svg";
+/// import "std/geom";
+///
+/// fn main() -> Result[i32, string] {
+///   // A moveto opens a ring, H and V draw the axis shorthands, Z
+///   // closes; fillPath rasterizes the ring and answers the painted
+///   // pixel count (the unit square [1,3]x[1,3] covers three pixels
+///   // under the sampling rule).
+///   let img = image::newImage(4, 4);
+///   let fill = svg::SvgFill {
+///     transform: geom::matIdentity(),
+///     rule: geom::FillRule::Nonzero,
+///     tol: 0.25,
+///     r: 255,
+///     g: 0,
+///     b: 0,
+///   };
+///   let painted = svg::fillPath(img, "M1 1H3V3Z", fill).mapErr(fn(e: svg::SvgErr) -> string { svg::errMsg(e) })?;
+///   println(painted);
+///   // Pixel (1, 1) rides the buffer as three bytes: red, green, blue.
+///   println("${img.pixels[15]} ${img.pixels[16]} ${img.pixels[17]}");
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
     return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));

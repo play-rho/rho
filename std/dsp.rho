@@ -1,49 +1,49 @@
-// dsp — audio analysis and processing over Array[f64], written in rho on
-// top of std/math's trigonometry.
-//
-// THE REPRESENTATION. A complex sequence is TWO PARALLEL ARRAYS of one
-// length: `re[k]` carries bin k's real part and `im[k]` its imaginary part.
-// Every function takes (or returns) the pair side by side — no complex
-// struct, no interleaving — and the FFTs transform the caller's arrays IN
-// PLACE: the arguments come back holding the spectrum. A caller that needs
-// the signal preserved passes copies (analysis helpers below never mutate:
-// magnitude, hann, convolve and biquadApply allocate fresh outputs).
-//
-// THE SIZE LAW. fft/ifft are the iterative radix-2 Cooley-Tukey: the
-// length must be a power of two (1 counts, as 2^0). A length that is not,
-// or a re/im pair of different lengths, is a `DspErr` answered BEFORE any
-// element is touched — a rejected call leaves the arrays exactly as they
-// were — and never a trap.
-//
-// THE TWIDDLES. One table of exp(-i*2*pi*k/n) (k < n/2) is built per call
-// from std/math's cos/sin, and every stage of every size reads it at the
-// stride n/len — so bin k's phase error stays at the trigonometry's own
-// few-ulp bound instead of accumulating along a recurrence.
-//
-// THE SIMD REFUSAL. The FFT is the unit a reader expects std/simd to speed
-// up — one stage group's butterflies are independent, so four of them fit
-// one vector — but every butterfly multiplies and adds in f64, and the
-// V128 surface carries f32x4/i32x4 lanes only: there is no f64x2 load, add
-// or multiply to land the butterfly bit-exactly, and an i32-pair emulation
-// would neither round like f64 hardware nor win the A/B. The stage loop
-// stays scalar (magnitude, convolve and biquadApply are f64 for the same
-// reason; the biquad is additionally a dependency chain one sample deep).
-// (Re-examined after the coalescing pass landed: it coalesces v128 temp
-// locals and adds no lane types. An f32 FFT would be a DIFFERENT numeric
-// contract — its own bins, its own oracle — and this module documents no
-// such function, so the refusal stands whole.)
-//
-// THE COEFFICIENT FORM (biquads). One `Biquad` holds the five normalized
-// coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -
-// a2*y[n-2] with a0 divided out (a0 == 1 always). lowPass/highPass are the
-// RBJ audio-EQ-cookbook shapes at q: cutoff strictly inside (0, Fs/2) and
-// a positive q, anything else a `DspErr`. biquadApply runs direct form I
-// with zero initial state over a fresh output.
-//
-// Deterministic behavior: every function is a pure function of its input
-// (the in-place FFTs of the same arrays always land on the same values);
-// no input traps, and every run is leak-free.
 // version: 1.0.0
+/// dsp — audio analysis and processing over Array[f64], written in rho on
+/// top of std/math's trigonometry.
+///
+/// THE REPRESENTATION. A complex sequence is TWO PARALLEL ARRAYS of one
+/// length: `re[k]` carries bin k's real part and `im[k]` its imaginary part.
+/// Every function takes (or returns) the pair side by side — no complex
+/// struct, no interleaving — and the FFTs transform the caller's arrays IN
+/// PLACE: the arguments come back holding the spectrum. A caller that needs
+/// the signal preserved passes copies (analysis helpers below never mutate:
+/// magnitude, hann, convolve and biquadApply allocate fresh outputs).
+///
+/// THE SIZE LAW. fft/ifft are the iterative radix-2 Cooley-Tukey: the
+/// length must be a power of two (1 counts, as 2^0). A length that is not,
+/// or a re/im pair of different lengths, is a `DspErr` answered BEFORE any
+/// element is touched — a rejected call leaves the arrays exactly as they
+/// were — and never a trap.
+///
+/// THE TWIDDLES. One table of exp(-i*2*pi*k/n) (k < n/2) is built per call
+/// from std/math's cos/sin, and every stage of every size reads it at the
+/// stride n/len — so bin k's phase error stays at the trigonometry's own
+/// few-ulp bound instead of accumulating along a recurrence.
+///
+/// THE SIMD REFUSAL. The FFT is the unit a reader expects std/simd to speed
+/// up — one stage group's butterflies are independent, so four of them fit
+/// one vector — but every butterfly multiplies and adds in f64, and the
+/// V128 surface carries f32x4/i32x4 lanes only: there is no f64x2 load, add
+/// or multiply to land the butterfly bit-exactly, and an i32-pair emulation
+/// would neither round like f64 hardware nor win the A/B. The stage loop
+/// stays scalar (magnitude, convolve and biquadApply are f64 for the same
+/// reason; the biquad is additionally a dependency chain one sample deep).
+/// (Re-examined after the coalescing pass landed: it coalesces v128 temp
+/// locals and adds no lane types. An f32 FFT would be a DIFFERENT numeric
+/// contract — its own bins, its own oracle — and this module documents no
+/// such function, so the refusal stands whole.)
+///
+/// THE COEFFICIENT FORM (biquads). One `Biquad` holds the five normalized
+/// coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -
+/// a2*y[n-2] with a0 divided out (a0 == 1 always). lowPass/highPass are the
+/// RBJ audio-EQ-cookbook shapes at q: cutoff strictly inside (0, Fs/2) and
+/// a positive q, anything else a `DspErr`. biquadApply runs direct form I
+/// with zero initial state over a fresh output.
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (the in-place FFTs of the same arrays always land on the same values);
+/// no input traps, and every run is leak-free.
 
 import "math.rho";
 
@@ -149,6 +149,30 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// The forward DFT, in place: bin k of the spectrum lands in re[k]/im[k].
 /// The length must be a power of two and the arrays must match; anything
 /// else is a `DspErr` and the arrays stay untouched.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: 0
+/// // expect-print: 0 1 0 -1
+/// import "std/dsp";
+///
+/// fn main() -> Result[i32, string] {
+///   // fft transforms IN PLACE (radix-2, power-of-two length): a real
+///   // one-cycle sine carries magnitude 2 in bin 1 and its mirrored
+///   // bin 3. ifft is the inverse — the samples come back bit-exact.
+///   let re: Array[f64] = [0.0, 1.0, 0.0, 0.0 - 1.0];
+///   let im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
+///   dsp::fft(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
+///   let mag = dsp::magnitude(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
+///   println(mag[1]);
+///   println(mag[2]);
+///   dsp::ifft(re, im).mapErr(fn(e: dsp::DspErr) -> string { e.msg })?;
+///   println("${re[0]} ${re[1]} ${re[2]} ${re[3]}");
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, 1);
@@ -211,6 +235,23 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// The direct real convolution: out[n] = sum_k a[k] * b[n - k], length
 /// a.len() + b.len() - 1. Either argument empty answers an empty array.
 /// O(n*m) — the honest baseline the FFT route must beat.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 4
+/// // expect-print: 3 10 13 10
+/// import "std/dsp";
+///
+/// fn main() -> i32 {
+///   // The full convolution of a length-2 signal with a length-3
+///   // kernel answers 2 + 3 - 1 samples, taps summed exactly.
+///   let c = dsp::convolve([1.0, 2.0], [3.0, 4.0, 5.0]);
+///   println(c.len());
+///   println("${c[0]} ${c[1]} ${c[2]} ${c[3]}");
+///   0
+/// }
+/// ```
 pub fn convolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
   let out: Array[f64] = Array.new();
   let na = a.len();

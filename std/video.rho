@@ -1,76 +1,76 @@
-// video — the y4m raw-video container, read and written in rho.
-//
-// THE FORMAT. "YUV4MPEG2", then space-separated header parameters on one
-// \n-terminated line, then any number of frames, each a "FRAME" line (bare
-// or carrying skipped parameters) followed by the raw planar bytes. The
-// accepted subset: W and H (required, at least 1), F num:den (required —
-// exactly one frame rate), C (the color mode: C420, C420mpeg2 or Cmono;
-// absent defaults to the 4:2:0 plane layout), I (progressive when its
-// value starts with 'p', non-progressive otherwise; absent is
-// progressive), A (aspect, accepted and ignored) and the X-prefixed
-// extension parameters (skipped). Any other parameter letter, a duplicate
-// of W/H/F/C/I, a bad or overflowing value, a missing required parameter,
-// a frame region that does not decompose into whole frames — every failure
-// is a positioned `Y4mErr`, never a trap, and nothing is decoded before
-// the whole header and frame walk has checked out.
-//
-// THE PLANES. A 4:2:0 stream stores each frame as luma first (width *
-// height bytes), then the two chroma planes at ceil(width/2) by
-// ceil(height/2) each; Cmono stores luma only. yPlane/uPlane/vPlane copy
-// one frame's plane into a fresh Array[byte] (the decoded stream itself
-// never mutates); uPlane and vPlane answer None on a Cmono stream or an
-// out-of-range frame. Frame k's planes start at the offsets recorded by
-// the read-time walk, so plane access never rescans the stream.
-//
-// THE ANALYSIS. meanLuma is a byte plane's mean on the 0..255 scale (an
-// empty plane answers 0.0). motionScore runs over the WHOLE stream: the
-// mean absolute luma difference of every consecutive frame pair, averaged
-// over the pairs — 0.0 for a constant stream, 255.0 for frames flipping
-// between all-black and all-white, 0.0 when there are fewer than two
-// frames. It reads the Y planes in place (no per-frame copies) with an
-// i64 accumulator, so a stream of any frame count is summed without i32
-// overflow.
-//
-// THE WRITER. `write` emits exactly one canonical stream: the header line
-// "YUV4MPEG2 W H F Ip C", in that parameter order — the order ffmpeg's own
-// y4m output uses (verified byte for byte against ffmpeg-generated files;
-// the A aspect and X extension parameters the reader merely skips are not
-// written) — then one bare "FRAME" line plus the planar bytes per frame.
-// A 4:2:0 stream says C420mpeg2 and a mono stream Cmono: the two color
-// tags the reader accepts. The siting variants the std does not model
-// (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream read
-// from them rewrites as C420mpeg2 — the siting fact is the one header
-// detail a rewrite does not carry, and it is documented rather than
-// guessed. A non-progressive stream fact is refused ("non-progressive
-// interlacing"): the reader collapses It/Ib to `progressive = false`, so
-// the writer cannot spell either back and refuses instead of upgrading a
-// stream to progressive by omission. Every fact and every frame's plane
-// lengths are checked before the first byte is emitted — nothing is
-// written before the whole stream has checked out (the reader's law,
-// mirrored). The stream is built on std/bytesio's accumulator
-// (`extendFrom`, the blessed concatenation path) into one preallocated
-// buffer: the final size is known before the first append (the
-// known-size-builder law), so the appends never reallocate. Same
-// arguments, same bytes — the output is a pure function of its input,
-// with no timestamps or host state, and rewriting a parsed stream
-// canonicalizes it (ignored parameters drop, absent and explicit C420
-// both become C420mpeg2).
-//
-// THE SIMD REFUSAL (re-examined after the coalescing pass and the
-// scalar-append lever landed). meanLuma's sum is exact integer arithmetic
-// — every partial total is a f64-exact integer, so ANY summation order
-// lands the same bits and the reduction law does NOT block a vector walk.
-// What blocks it is the op surface: the plane is bytes, and the V128
-// surface has no byte-widening load (16 bytes come back as four PACKED
-// i32 lanes), so the bytes cannot reach the f32x4 lanes. motionScore is
-// blocked twice over — the per-byte absolute difference needs per-byte
-// lanes (i8x16) or the same widening the surface lacks. Both stay scalar
-// until the surface grows a widening load.
-//
-// Deterministic behavior: every function is a pure function of its input
-// (the writer's purity excludes the documented construction of its output
-// buffer); no input traps, and every run is leak-free.
 // version: 1.1.0
+/// video — the y4m raw-video container, read and written in rho.
+///
+/// THE FORMAT. "YUV4MPEG2", then space-separated header parameters on one
+/// \n-terminated line, then any number of frames, each a "FRAME" line (bare
+/// or carrying skipped parameters) followed by the raw planar bytes. The
+/// accepted subset: W and H (required, at least 1), F num:den (required —
+/// exactly one frame rate), C (the color mode: C420, C420mpeg2 or Cmono;
+/// absent defaults to the 4:2:0 plane layout), I (progressive when its
+/// value starts with 'p', non-progressive otherwise; absent is
+/// progressive), A (aspect, accepted and ignored) and the X-prefixed
+/// extension parameters (skipped). Any other parameter letter, a duplicate
+/// of W/H/F/C/I, a bad or overflowing value, a missing required parameter,
+/// a frame region that does not decompose into whole frames — every failure
+/// is a positioned `Y4mErr`, never a trap, and nothing is decoded before
+/// the whole header and frame walk has checked out.
+///
+/// THE PLANES. A 4:2:0 stream stores each frame as luma first (width *
+/// height bytes), then the two chroma planes at ceil(width/2) by
+/// ceil(height/2) each; Cmono stores luma only. yPlane/uPlane/vPlane copy
+/// one frame's plane into a fresh Array[byte] (the decoded stream itself
+/// never mutates); uPlane and vPlane answer None on a Cmono stream or an
+/// out-of-range frame. Frame k's planes start at the offsets recorded by
+/// the read-time walk, so plane access never rescans the stream.
+///
+/// THE ANALYSIS. meanLuma is a byte plane's mean on the 0..255 scale (an
+/// empty plane answers 0.0). motionScore runs over the WHOLE stream: the
+/// mean absolute luma difference of every consecutive frame pair, averaged
+/// over the pairs — 0.0 for a constant stream, 255.0 for frames flipping
+/// between all-black and all-white, 0.0 when there are fewer than two
+/// frames. It reads the Y planes in place (no per-frame copies) with an
+/// i64 accumulator, so a stream of any frame count is summed without i32
+/// overflow.
+///
+/// THE WRITER. `write` emits exactly one canonical stream: the header line
+/// "YUV4MPEG2 W H F Ip C", in that parameter order — the order ffmpeg's own
+/// y4m output uses (verified byte for byte against ffmpeg-generated files;
+/// the A aspect and X extension parameters the reader merely skips are not
+/// written) — then one bare "FRAME" line plus the planar bytes per frame.
+/// A 4:2:0 stream says C420mpeg2 and a mono stream Cmono: the two color
+/// tags the reader accepts. The siting variants the std does not model
+/// (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream read
+/// from them rewrites as C420mpeg2 — the siting fact is the one header
+/// detail a rewrite does not carry, and it is documented rather than
+/// guessed. A non-progressive stream fact is refused ("non-progressive
+/// interlacing"): the reader collapses It/Ib to `progressive = false`, so
+/// the writer cannot spell either back and refuses instead of upgrading a
+/// stream to progressive by omission. Every fact and every frame's plane
+/// lengths are checked before the first byte is emitted — nothing is
+/// written before the whole stream has checked out (the reader's law,
+/// mirrored). The stream is built on std/bytesio's accumulator
+/// (`extendFrom`, the blessed concatenation path) into one preallocated
+/// buffer: the final size is known before the first append (the
+/// known-size-builder law), so the appends never reallocate. Same
+/// arguments, same bytes — the output is a pure function of its input,
+/// with no timestamps or host state, and rewriting a parsed stream
+/// canonicalizes it (ignored parameters drop, absent and explicit C420
+/// both become C420mpeg2).
+///
+/// THE SIMD REFUSAL (re-examined after the coalescing pass and the
+/// scalar-append lever landed). meanLuma's sum is exact integer arithmetic
+/// — every partial total is a f64-exact integer, so ANY summation order
+/// lands the same bits and the reduction law does NOT block a vector walk.
+/// What blocks it is the op surface: the plane is bytes, and the V128
+/// surface has no byte-widening load (16 bytes come back as four PACKED
+/// i32 lanes), so the bytes cannot reach the f32x4 lanes. motionScore is
+/// blocked twice over — the per-byte absolute difference needs per-byte
+/// lanes (i8x16) or the same widening the surface lacks. Both stay scalar
+/// until the surface grows a widening load.
+///
+/// Deterministic behavior: every function is a pure function of its input
+/// (the writer's purity excludes the documented construction of its output
+/// buffer); no input traps, and every run is leak-free.
 
 import "bytesio.rho";
 
@@ -198,6 +198,42 @@ fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
 
 /// Parse a y4m stream: strict on every accepted parameter, the whole
 /// header and frame walk checked before anything is answered.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: 255
+/// // expect-print: 255
+/// import "std/video";
+///
+/// fn main() -> Result[i32, string] {
+///   // The writer emits the canonical header order and checks every
+///   // plane length before the first byte; the reader is its strict
+///   // inverse, and motionScore is the mean absolute luma step across
+///   // frames — all-black to all-white here.
+///   let spec = video::Y4mSpec { width: 2, height: 1, rateNum: 30, rateDen: 1, mono: true, progressive: true };
+///   let y0 = Bytes.new();
+///   y0.push(0);
+///   y0.push(0);
+///   let y1 = Bytes.new();
+///   y1.push(255);
+///   y1.push(255);
+///   let zero = Bytes.new();
+///   let f0 = video::Y4mFrame { y: y0, u: zero, v: zero };
+///   let f1 = video::Y4mFrame { y: y1, u: zero, v: zero };
+///   let frames: Array[video::Y4mFrame] = [f0, f1];
+///   let data = video::write(spec, frames).mapErr(fn(e: video::Y4mErr) -> string { e.msg })?;
+///   let v = video::read(data).mapErr(fn(e: video::Y4mErr) -> string { e.msg })?;
+///   println(video::frameCount(v));
+///   match video::yPlane(v, 1) {
+///     Result::Ok(p) => println(video::meanLuma(p)),
+///     Result::Err(e) => println(e.msg),
+///   }
+///   println(video::motionScore(v));
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
   if data.len() < 10 || !matches(data, 0, "YUV4MPEG2") {
     return fail("not a y4m file", 0);

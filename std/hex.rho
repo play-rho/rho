@@ -1,27 +1,27 @@
-// hex — hexadecimal encoding and decoding for `Bytes`, written in rho.
-//
-// ENCODING. Two digits per byte, most significant nibble first, no
-// separator, no prefix: bytes 0x00 0xFF encode as "00ff" (lower case, the
-// default) or "00FF" (upper, via the `upper` flag). `encodeStr` is the
-// string flavor: it hexes the string's UTF-8 bytes, so the same text
-// encodes identically through either entry point, like std/hash's digest
-// pair.
-//
-// DECODING IS STRICT — a failed decode is an expected outcome and comes
-// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
-// `ParseErr` shape; `pos` is the CHARACTER index into the input string
-// where the failure sits:
-// - odd length: "odd length", at `pos = charsCount(s)` — the index one
-//   past the last character, where the missing digit would have to be;
-// - a character outside 0-9 a-f A-F: "invalid hex digit", at its index.
-// Both digits of a pair accept either case, mixed freely ("Ff" is 0xFF);
-// only the ENCODER's case is selectable. The whole string must be the
-// literal: no "0x" prefix, no separators, no whitespace — trim first if
-// the caller wants leniency.
-//
-// Deterministic behavior: pure functions of the input; no function traps;
-// the empty input round-trips to the empty output both ways.
 // version: 1.1.0
+/// hex — hexadecimal encoding and decoding for `Bytes`, written in rho.
+///
+/// ENCODING. Two digits per byte, most significant nibble first, no
+/// separator, no prefix: bytes 0x00 0xFF encode as "00ff" (lower case, the
+/// default) or "00FF" (upper, via the `upper` flag). `encodeStr` is the
+/// string flavor: it hexes the string's UTF-8 bytes, so the same text
+/// encodes identically through either entry point, like std/hash's digest
+/// pair.
+///
+/// DECODING IS STRICT — a failed decode is an expected outcome and comes
+/// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
+/// `ParseErr` shape; `pos` is the CHARACTER index into the input string
+/// where the failure sits:
+/// - odd length: "odd length", at `pos = charsCount(s)` — the index one
+///   past the last character, where the missing digit would have to be;
+/// - a character outside 0-9 a-f A-F: "invalid hex digit", at its index.
+/// Both digits of a pair accept either case, mixed freely ("Ff" is 0xFF);
+/// only the ENCODER's case is selectable. The whole string must be the
+/// literal: no "0x" prefix, no separators, no whitespace — trim first if
+/// the caller wants leniency.
+///
+/// Deterministic behavior: pure functions of the input; no function traps;
+/// the empty input round-trips to the empty output both ways.
 
 import "text.rho";
 
@@ -85,6 +85,28 @@ pub fn digitChar(d: i32, upper: bool) -> i32 {
 
 /// `b` as lower-case ("00ff") or upper-case ("00FF") hex, two digits per
 /// byte, most significant nibble first.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 00ff
+/// // expect-print: 00FF
+/// // expect-print: 72686f
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // Two digits per byte, most significant nibble first; only the
+///   // ENCODER's case is selectable. encodeStr is the string flavor:
+///   // the UTF-8 bytes of "rho".
+///   let b = Bytes.new();
+///   b.push(0x00);
+///   b.push(0xFF);
+///   println(hex::encode(b, false));
+///   println(hex::encode(b, true));
+///   println(hex::encodeStr("rho", false));
+///   0
+/// }
+/// ```
 pub fn encode(b: Bytes, upper: bool) -> string {
   let mut out = "";
   let mut i = 0;
@@ -114,6 +136,39 @@ pub fn encodeStr(s: string, upper: bool) -> string {
 /// Strictly decode `s` into a NEW `Bytes` (the rejection law is in the
 /// module header). Accepts mixed case, rejects odd length and any
 /// non-hex character, at the documented positions.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: fo
+/// // expect-print: err at 3: odd length
+/// // expect-print: err at 1: invalid hex digit
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // Decoding is strict: odd length fails at one past the last
+///   // character (where the missing digit would sit), a non-hex digit
+///   // at its index — and either case is accepted per digit, mixed
+///   // freely ("Ff" is 0xFF).
+///   match hex::decode("666F") {
+///     Result::Ok(b) => {
+///       if let Option::Some(s) = string::from_bytes(b) {
+///         println(s);
+///       }
+///     },
+///     Result::Err(e) => println("err: ${e.msg}"),
+///   }
+///   let bad = ["abc", "6z"];
+///   let mut i = 0;
+///   while i < bad.len() {
+///     if let Result::Err(e) = hex::decode(bad[i]) {
+///       println("err at ${e.pos}: ${e.msg}");
+///     }
+///     i += 1;
+///   }
+///   0
+/// }
+/// ```
 pub fn decode(s: string) -> Result[Bytes, HexErr] {
   let cs = s.chars();
   let n = cs.len();

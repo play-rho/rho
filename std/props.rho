@@ -1,41 +1,41 @@
-// props — property-based testing support, written in rho on top of the
-// seeded generators of std/random.
-//
-// THE SHAPE. A `Gen[T]` pairs a draw function with a shrink function. Draw
-// consumes RNG state (an `Xo` from std/random, threaded through every
-// call — the same value-threading style the random module itself uses)
-// plus a size hint (0..~100: how large the values of this draw may be)
-// and returns the advanced state with the value. Shrink proposes simpler
-// values toward the generator's origin — integers toward 0, arrays and
-// bytes toward empty, strings toward "a", floats toward 0.0 — never
-// modifying its argument.
-//
-// THE RUNNER. `check(prop, gen, iterations, seed)` draws `iterations`
-// values from one seeded stream and applies `prop` to each. On the first
-// failure it SHRINKS: repeatedly take the first failing candidate of
-// `shrink` until no candidate fails or a 200-step cap runs out, so the
-// report carries a minimal (not minimal-unique) counterexample. The
-// `Report` carries pass/fail, the number of values actually drawn, and
-// the failing and shrunk cases when there was a failure. Same seed, same
-// values, same verdict — a property failure is exactly reproducible, and
-// both the property tests shipped here and any caller's suite depend on
-// that.
-//
-// SIZE. The size hint grows with the iteration index (1, then ~1/10th of
-// the iteration count, capped at 100), so short runs mostly see small
-// values and long runs see the full ranges.
-//
-// THE STRING/CHAR LIMIT (rho 0.1). `genChar` draws from the CONSTRUCTIBLE
-// character range U+0020..U+00FF: rho cannot synthesize a character above
-// U+00FF (`byte as char` is the only cast into char), the same law
-// std/text documents. Strings are therefore Latin-1 printable text; the
-// generator laws (length, shrinks, round trips) hold over that range and
-// the suite pins them there.
-//
-// Deterministic behavior: every function is a pure function of its
-// inputs; the same seed and arguments always produce the same values,
-// verdicts and shrunk cases; no function traps.
 // version: 1.1.0
+/// props — property-based testing support, written in rho on top of the
+/// seeded generators of std/random.
+///
+/// THE SHAPE. A `Gen[T]` pairs a draw function with a shrink function. Draw
+/// consumes RNG state (an `Xo` from std/random, threaded through every
+/// call — the same value-threading style the random module itself uses)
+/// plus a size hint (0..~100: how large the values of this draw may be)
+/// and returns the advanced state with the value. Shrink proposes simpler
+/// values toward the generator's origin — integers toward 0, arrays and
+/// bytes toward empty, strings toward "a", floats toward 0.0 — never
+/// modifying its argument.
+///
+/// THE RUNNER. `check(prop, gen, iterations, seed)` draws `iterations`
+/// values from one seeded stream and applies `prop` to each. On the first
+/// failure it SHRINKS: repeatedly take the first failing candidate of
+/// `shrink` until no candidate fails or a 200-step cap runs out, so the
+/// report carries a minimal (not minimal-unique) counterexample. The
+/// `Report` carries pass/fail, the number of values actually drawn, and
+/// the failing and shrunk cases when there was a failure. Same seed, same
+/// values, same verdict — a property failure is exactly reproducible, and
+/// both the property tests shipped here and any caller's suite depend on
+/// that.
+///
+/// SIZE. The size hint grows with the iteration index (1, then ~1/10th of
+/// the iteration count, capped at 100), so short runs mostly see small
+/// values and long runs see the full ranges.
+///
+/// THE STRING/CHAR LIMIT (rho 0.1). `genChar` draws from the CONSTRUCTIBLE
+/// character range U+0020..U+00FF: rho cannot synthesize a character above
+/// U+00FF (`byte as char` is the only cast into char), the same law
+/// std/text documents. Strings are therefore Latin-1 printable text; the
+/// generator laws (length, shrinks, round trips) hold over that range and
+/// the suite pins them there.
+///
+/// Deterministic behavior: every function is a pure function of its
+/// inputs; the same seed and arguments always produce the same values,
+/// verdicts and shrunk cases; no function traps.
 
 import "random.rho";
 import "text.rho";
@@ -355,6 +355,34 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 /// Run the property: `iterations` seeded draws, each checked; on the first
 /// failure, shrink. Same seed, same run, same report — exactly
 /// reproducible.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: fail
+/// // expect-print: -487825820
+/// // expect-print: -1
+/// import "std/props";
+///
+/// fn main() -> i32 {
+///   // A negative draw fails `v >= 0`, and the shrink walks it to the
+///   // origin: halving toward zero until only -1 still fails. Same seed,
+///   // same failing and shrunk cases, every run.
+///   let r = props::check(fn(v: i32) -> bool { v >= 0 }, props::genI32(), 200, 42);
+///   if r.pass {
+///     println("pass");
+///   } else {
+///     println("fail");
+///     if let Option::Some(v) = r.failure {
+///       println(v);
+///     }
+///     if let Option::Some(v) = r.shrunk {
+///       println(v);
+///     }
+///   }
+///   0
+/// }
+/// ```
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
   let mut st = random::xoshiro256new(seed);
   let mut i = 0;

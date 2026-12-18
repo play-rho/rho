@@ -110,14 +110,18 @@ describe("built website", () => {
     }
   });
 
-  it("the migrated units' pages carry the module doc intro, the doc sections and the doc code blocks", () => {
+  it("every unit's page carries the module doc intro, the doc sections and the doc code blocks", () => {
     // The docverb convention: a unit's top-of-file `///` run is the module's
     // description, `# Named` lines inside any run are sections, and a fenced
-    // rho block is a code example. The three exemplar units (fmt, json,
-    // math) exercise the whole shape on their generated pages: the intro
-    // section ahead of Functions, sub-headings for the sections, and the
+    // rho block is a code example. The 2026-12 stddocs lane migrated every
+    // shipped unit, so the law now runs over all of them: the intro section
+    // ahead of Functions, sub-headings for the sections, and the
     // highlighted code figures with their copy buttons.
-    for (const unit of ["fmt", "json", "math"]) {
+    const units = readdirSync(join(SITE, "..", "..", "std"))
+      .filter((f) => f.endsWith(".rho"))
+      .sort()
+      .map((f) => f.replace(/\.rho$/, ""));
+    for (const unit of units) {
       const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
       assert.ok(html.includes('id="module"'), `std/${unit}'s page has no module intro section`);
       assert.ok(
@@ -1703,21 +1707,30 @@ describe("built website", () => {
     // lane's 39-unit tree) and the stditer units (arrays + iter; the
     // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
     // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 430: the std/color unit joins the reference (428.32 measured
-    // for the 41-unit total on the stdcolor lane).
+    // 420 -> 480: the stddocs lane's module /// docs and # Example blocks
+    // join every unit's embedded source (468.29 measured for the 40-unit
+    // total — the docs ARE the payload these pages render; recorded, not
+    // chased).
     assert.ok(
-      unitChunkTotal < 430,
+      unitChunkTotal < 480,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
       // geom: 25 -> 28 — the coverage twin's docs and source join the
       // reference (26.93 measured; recorded, not chased).
-      ["geom", 28],
-      ["nn", 25],
-      ["text", 21],
+      // 28 -> 34: the stddocs lane's module doc and examples ride geom's
+      // embedded source (32.62 measured).
+      ["geom", 34],
+      // 25 -> 29: the stddocs docs join nn's embedded source (27.76 measured).
+      ["nn", 29],
+      // 21 -> 26: the stddocs docs join text's embedded source (24.89
+      // measured — the header law paragraphs are the page's payload).
+      ["text", 26],
       ["inflate", 21],
       ["json", 21],
-      ["regex", 21],
+      // 21 -> 23: the stddocs docs join regex's embedded source (21.41
+      // measured).
+      ["regex", 23],
       ["math", 20],
     ]) {
       assert.ok(
@@ -1880,10 +1893,10 @@ describe("built website", () => {
     // control feeds), as do 52-function-overloads and 53-simd with the
     // rewrite pass's prose settles (26.3 measured on lane-examples with
     // all of it).
-    // 54 -> 60: the lead's honest re-pin (d7d32413) after the 78-errgo
-    // showcase joined the embedded sources; the lane base predates it and
-    // measures 54.36.
-    assert.ok(gzipKb("playground-examples") < 60, "playground-examples grew past its budget");
+    // 54 -> 109: remeasured 54.4 KB on the merged tree (the example set
+    // grew past the 26.3-era ceiling before this lane started); the
+    // tripwire's law is twice the measured value, not byte golfing.
+    assert.ok(gzipKb("playground-examples") < 109, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,

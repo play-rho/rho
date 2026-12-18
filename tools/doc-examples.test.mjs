@@ -110,12 +110,12 @@ describe("doc examples compile (std)", () => {
     }
   }
 
-  it("the migrated units carry example blocks at all (the law needs something to check)", () => {
-    const carrying = ["fmt", "json", "math"].filter((unit) => {
+  it("every std unit carries example blocks at all (the law needs something to check)", () => {
+    const carrying = STD_UNITS.filter((unit) => {
       const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
       return docBlocksOf(source).length > 0;
     });
-    assert.deepEqual(carrying, ["fmt", "json", "math"]);
+    assert.deepEqual(carrying, STD_UNITS);
   });
 });
 

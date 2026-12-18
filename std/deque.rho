@@ -1,45 +1,45 @@
-// deque — double-ended queue as a ring buffer over an Array, written in rho.
-//
-// LAYOUT. One backing array `buf` of `Option[T]` slots; `head` is the index
-// of the front element and `len` the element count. The back lives at
-// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array
-// circularly, so pushing and popping at either end is O(1) whenever no
-// growth happens. Slots are `Option[T]` because a ring keeps unused holes:
-// rho arrays start empty and generic `T` has no default value to pre-fill
-// with, so `None` marks an unused slot. A popped slot is reset to `None`,
-// which releases the element's slot reference.
-//
-// GROWTH. When the last free slot fills, capacity doubles (the first
-// allocation is 4 slots) and the elements are re-laid-out with the front at
-// index 0 — pushing is therefore AMORTIZED O(1): n pushes from an empty
-// deque copy elements O(n) times in total across all doublings. Capacity
-// never shrinks; pops just free slots.
-//
-// WRAPAROUND. The interesting behavior is at the power-of-two boundaries:
-// pushBack past the end of `buf` wraps to index 0 when `len < cap`, and
-// every crossing of `cap` (4, 8, 16, ...) re-lays-out. The test suite runs
-// a seeded operation grid across those crossings against a JS reference.
-//
-// VALUE LAWS.
-// - `popFront`/`popBack` return a `Pop[T]` value: the updated deque plus the
-//   popped element (None at the empty ends). rho struct fields are
-//   immutable, so the deque is returned alongside the result (the idiomatic
-//   shape for a state-carrying value type in rho 0.1; the backing array
-//   itself is shared and mutated in place). A tuple would read the same,
-//   but rho 0.1's import flattener does not rewrite a module-generic type
-//   inside a tuple type, so the pair travels as a named struct.
-// - `front`/`back`/`pop*` on an empty deque return `Option::None`; no
-//   function ever traps. Negative indices do not exist in the API.
-// - Assigning the result is how the state advances:
-//     let d = deque::pushBack(d, 5);
-//     let (d, v) = deque::popFront(d);
-//   A value copied before a push (`let e = d;`) shares the SAME backing
-//   array — one storage, two cursors — which is exactly rho's collection
-//   aliasing; do not treat a copied deque value as a snapshot.
-//
-// Deterministic behavior: every operation is exact and deterministic;
-// iteration order is defined by `toFrontArray` below (front to back).
 // version: 1.0.0
+/// deque — double-ended queue as a ring buffer over an Array, written in rho.
+///
+/// LAYOUT. One backing array `buf` of `Option[T]` slots; `head` is the index
+/// of the front element and `len` the element count. The back lives at
+/// `(head + len) mod cap` where `cap = buf.len()`; both ends walk the array
+/// circularly, so pushing and popping at either end is O(1) whenever no
+/// growth happens. Slots are `Option[T]` because a ring keeps unused holes:
+/// rho arrays start empty and generic `T` has no default value to pre-fill
+/// with, so `None` marks an unused slot. A popped slot is reset to `None`,
+/// which releases the element's slot reference.
+///
+/// GROWTH. When the last free slot fills, capacity doubles (the first
+/// allocation is 4 slots) and the elements are re-laid-out with the front at
+/// index 0 — pushing is therefore AMORTIZED O(1): n pushes from an empty
+/// deque copy elements O(n) times in total across all doublings. Capacity
+/// never shrinks; pops just free slots.
+///
+/// WRAPAROUND. The interesting behavior is at the power-of-two boundaries:
+/// pushBack past the end of `buf` wraps to index 0 when `len < cap`, and
+/// every crossing of `cap` (4, 8, 16, ...) re-lays-out. The test suite runs
+/// a seeded operation grid across those crossings against a JS reference.
+///
+/// VALUE LAWS.
+/// - `popFront`/`popBack` return a `Pop[T]` value: the updated deque plus the
+///   popped element (None at the empty ends). rho struct fields are
+///   immutable, so the deque is returned alongside the result (the idiomatic
+///   shape for a state-carrying value type in rho 0.1; the backing array
+///   itself is shared and mutated in place). A tuple would read the same,
+///   but rho 0.1's import flattener does not rewrite a module-generic type
+///   inside a tuple type, so the pair travels as a named struct.
+/// - `front`/`back`/`pop*` on an empty deque return `Option::None`; no
+///   function ever traps. Negative indices do not exist in the API.
+/// - Assigning the result is how the state advances:
+///     let d = deque::pushBack(d, 5);
+///     let (d, v) = deque::popFront(d);
+///   A value copied before a push (`let e = d;`) shares the SAME backing
+///   array — one storage, two cursors — which is exactly rho's collection
+///   aliasing; do not treat a copied deque value as a snapshot.
+///
+/// Deterministic behavior: every operation is exact and deterministic;
+/// iteration order is defined by `toFrontArray` below (front to back).
 
 /// The deque value: see the module header for the layout laws.
 pub struct Deque[T] {
@@ -116,6 +116,36 @@ pub fn capacity[T](d: Deque[T]) -> i32 {
 }
 
 /// The elements, front to back, as a NEW array.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 3
+/// // expect-print: 1 2
+/// import "std/deque";
+///
+/// fn main() -> i32 {
+///   // from lays the array in front-to-back order; the snapshot array is
+///   // the iteration story of this module.
+///   let d = deque::from([1, 2, 3]);
+///   let p = deque::popBack(d);
+///   if let Option::Some(v) = p.v {
+///     println(v);
+///   }
+///   let rest = deque::toFrontArray(p.d);
+///   let mut line = "";
+///   let mut i = 0;
+///   while i < rest.len() {
+///     if i > 0 {
+///       line += " ";
+///     }
+///     line += "${rest[i]}";
+///     i += 1;
+///   }
+///   println(line);
+///   0
+/// }
+/// ```
 pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
   let out: Array[T] = Array.new();
   let mut i = 0;
@@ -142,6 +172,40 @@ pub fn pushFront[T](d: Deque[T], v: T) -> Deque[T] {
 }
 
 /// Push `v` on the BACK. Amortized O(1).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: [2, 1, 3]
+/// // expect-print: popped 2, now 2 long
+/// import "std/deque";
+///
+/// fn show(a: Array[i32]) -> string {
+///   let mut out = "[";
+///   let mut i = 0;
+///   while i < a.len() {
+///     if i > 0 {
+///       out += ", ";
+///     }
+///     out += "${a[i]}";
+///     i += 1;
+///   }
+///   out + "]"
+/// }
+///
+/// fn main() -> i32 {
+///   // Both ends push and pop in O(1) over the ring; a pop returns the
+///   // deque AND the element, and assigning the result is how the state
+///   // advances.
+///   let d = deque::pushBack(deque::pushFront(deque::pushBack(deque::new(0), 1), 2), 3);
+///   println(show(deque::toFrontArray(d)));
+///   let p = deque::popFront(d);
+///   if let Option::Some(v) = p.v {
+///     println("popped ${v}, now ${deque::len(p.d)} long");
+///   }
+///   0
+/// }
+/// ```
 pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
   let grown = growIfFull(d);
   let cap = grown.buf.len();

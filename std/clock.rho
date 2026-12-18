@@ -1,47 +1,47 @@
-// clock — the host clock, read through externs: monotonic instants for
-// measuring spans, the wall epoch for stamping moments, and the RFC 3339
-// stamp of now, plugged in above std/time exactly as its header promised.
-// Written in rho; the two host functions it needs ride the `rho_clock`
-// extern namespace.
-//
-// THE EXTERN SURFACE. Two functions, both f64 milliseconds, both supplied
-// by the host — `rho run` carries the built-in pair by default (monotonic
-// from the process's performance clock, wall from the epoch clock), the
-// site's run paths merge the same pair, and `--extern rho_clock=<module>`
-// replaces it wholesale:
-// - `monotonicMs` — milliseconds on a MONOTONIC clock whose origin is
-//   arbitrary (the page's or process's time origin). Orderings and durations
-//   read from it are honest; its absolute value means nothing, so nothing
-//   here compares it to the wall clock.
-// - `wallEpochMs` — whole milliseconds since the Unix epoch. A WALL clock:
-//   it can jump when the machine's clock does, so spans measured across it
-//   are the machine's opinion, not a measurement.
-//
-// THE INSTANT. `Instant` wraps the monotonic reading as an ordinary value —
-// copyable, comparable only through the helpers, never converted to the
-// wall view. The laws: a later reading is never earlier than an earlier one
-// (the host's monotonic clock makes `betweenMs(t, t) == 0` and ordered pairs
-// non-negative); `betweenMs(a, b)` is the exact f64 difference, so reversed
-// pairs negate exactly; `sinceMs`/`since` read the clock once and subtract.
-//
-// THE WALL VIEW. `epochMs`/`epochSeconds` answer the wall reading as i64
-// (whole milliseconds; f64 epoch values are exact through 2^53, so the cast
-// loses nothing for any real date). `nowRfc3339` and `epochRfc3339` stamp
-// moments through std/time's formatter — seconds floor toward the epoch
-// (negative instants belong to the previous second, the Unix convention) —
-// and the millisecond fraction renders only when it is nonzero, the same
-// law std/time's own formatters keep.
-//
-// HOSTS WITHOUT THE CLOCK. A host that supplies no `rho_clock` group fails
-// a clock-reading module at instantiate with the engine's missing-import
-// error naming the pair — the loud refusal every extern gives. A module
-// that imports this unit but never calls its functions carries no clock
-// import at all (dead externs are eliminated like dead code).
-//
-// Deterministic behavior: every function is a thin, total read over the
-// host pair (no allocation, no traps); the same readings always yield the
-// same values and text.
 // version: 1.0.0
+/// clock — the host clock, read through externs: monotonic instants for
+/// measuring spans, the wall epoch for stamping moments, and the RFC 3339
+/// stamp of now, plugged in above std/time exactly as its header promised.
+/// Written in rho; the two host functions it needs ride the `rho_clock`
+/// extern namespace.
+///
+/// THE EXTERN SURFACE. Two functions, both f64 milliseconds, both supplied
+/// by the host — `rho run` carries the built-in pair by default (monotonic
+/// from the process's performance clock, wall from the epoch clock), the
+/// site's run paths merge the same pair, and `--extern rho_clock=<module>`
+/// replaces it wholesale:
+/// - `monotonicMs` — milliseconds on a MONOTONIC clock whose origin is
+///   arbitrary (the page's or process's time origin). Orderings and durations
+///   read from it are honest; its absolute value means nothing, so nothing
+///   here compares it to the wall clock.
+/// - `wallEpochMs` — whole milliseconds since the Unix epoch. A WALL clock:
+///   it can jump when the machine's clock does, so spans measured across it
+///   are the machine's opinion, not a measurement.
+///
+/// THE INSTANT. `Instant` wraps the monotonic reading as an ordinary value —
+/// copyable, comparable only through the helpers, never converted to the
+/// wall view. The laws: a later reading is never earlier than an earlier one
+/// (the host's monotonic clock makes `betweenMs(t, t) == 0` and ordered pairs
+/// non-negative); `betweenMs(a, b)` is the exact f64 difference, so reversed
+/// pairs negate exactly; `sinceMs`/`since` read the clock once and subtract.
+///
+/// THE WALL VIEW. `epochMs`/`epochSeconds` answer the wall reading as i64
+/// (whole milliseconds; f64 epoch values are exact through 2^53, so the cast
+/// loses nothing for any real date). `nowRfc3339` and `epochRfc3339` stamp
+/// moments through std/time's formatter — seconds floor toward the epoch
+/// (negative instants belong to the previous second, the Unix convention) —
+/// and the millisecond fraction renders only when it is nonzero, the same
+/// law std/time's own formatters keep.
+///
+/// HOSTS WITHOUT THE CLOCK. A host that supplies no `rho_clock` group fails
+/// a clock-reading module at instantiate with the engine's missing-import
+/// error naming the pair — the loud refusal every extern gives. A module
+/// that imports this unit but never calls its functions carries no clock
+/// import at all (dead externs are eliminated like dead code).
+///
+/// Deterministic behavior: every function is a thin, total read over the
+/// host pair (no allocation, no traps); the same readings always yield the
+/// same values and text.
 
 import "time.rho";
 
@@ -70,6 +70,24 @@ pub fn atMs(ms: f64) -> Instant {
 
 /// The exact span `end - start`, in milliseconds. Reversed pairs negate
 /// exactly (the f64 difference), so `betweenMs(a, b) + betweenMs(b, a)` is 0.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1500
+/// // expect-print: -1500
+/// import "std/clock";
+///
+/// fn main() -> i32 {
+///   // Instants compare only through the helpers, and the difference is
+///   // exact both ways: readings in hand come from atMs, no clock call.
+///   let a = clock::atMs(1000.0);
+///   let b = clock::atMs(2500.0);
+///   println(clock::betweenMs(a, b));
+///   println(clock::betweenMs(b, a));
+///   0
+/// }
+/// ```
 pub fn betweenMs(start: Instant, end: Instant) -> f64 {
   end.ms - start.ms
 }
@@ -115,6 +133,24 @@ pub fn nowRfc3339() -> string {
 
 /// The UTC RFC 3339 stamp of a wall reading in epoch milliseconds, through
 /// std/time's `formatRfc3339` (seconds floored, fraction kept in ms).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1970-01-01T00:00:00Z
+/// // expect-print: 2026-12-13T10:11:12Z
+/// // expect-print: 2026-12-13T10:11:12.456Z
+/// import "std/clock";
+///
+/// fn main() -> i32 {
+///   // The stamp of a reading in hand: the millisecond fraction renders
+///   // only when it is nonzero, the same law std/time's formatters keep.
+///   println(clock::epochRfc3339(0));
+///   println(clock::epochRfc3339(1797156672000));
+///   println(clock::epochRfc3339(1797156672456));
+///   0
+/// }
+/// ```
 pub fn epochRfc3339(epochMilliseconds: i64) -> string {
   let seconds = divFloor(epochMilliseconds, 1000i64);
   let millis = (epochMilliseconds - seconds * 1000i64) as i32;
