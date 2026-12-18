@@ -39,20 +39,6 @@ fn hex2(v: i32) -> string {
   "${h as byte as char}${l as byte as char}"
 }
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 // The decode's one error rendering: BioErr already carries the message
 // and the cursor position the failed call was asked at.
 fn bioMap(e: bytesio::BioErr) -> string {
@@ -99,7 +85,7 @@ fn main() -> Result[i32, string] {
   let mp = buf.readBytes(0, 4).mapErr(bioMap)?;
   let magic = mp.0;
   let mut pos = mp.1;
-  if !bytesEq(magic, "RSQ1".intoBytes()) {
+  if magic != "RSQ1".intoBytes() {
     return Result::Err("not an RSQ1 container");
   }
   let vp = buf.readU8(pos).mapErr(bioMap)?;

@@ -55,7 +55,7 @@ fn main() -> i32 {
     video::Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
     clip,
   ) {
-    Result::Ok(written) => println("the writer agrees byte for byte: ${bytesEq(hand, written)}"),
+    Result::Ok(written) => println("the writer agrees byte for byte: ${hand == written}"),
     Result::Err(e) => {
       println("write failed: ${e.msg}");
       return -1;
@@ -121,19 +121,4 @@ fn fill(n: i32, value: i32) -> Bytes {
     out.push(value);
   }
   out
-}
-
-// Byte-for-byte equality of two buffers.
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
 }
