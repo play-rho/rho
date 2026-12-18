@@ -3073,7 +3073,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 43, "one card per std unit");
+      assert.equal(cards.length, 45, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3087,7 +3087,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 43, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 45, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3232,7 +3232,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        44,
+        46,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3279,7 +3279,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 43, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 45, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
