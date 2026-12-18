@@ -2483,8 +2483,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec: the data-layout trio is designed/,
-        "the English body is restored (the lead entry as of the datalayout design landing)",
+        /Mutual tail-recursion elimination/,
+        "the English body is restored (the lead entry as of the tailrec2 landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");

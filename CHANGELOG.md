@@ -7,6 +7,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Mutual tail-recursion elimination: the tail-recursion pass now covers
+  strongly-connected components, not just self-recursion** — a component of
+  the module's direct-call graph whose every intra-component call is a tail
+  call eliminates into one hidden `$tco$…` trampoline function: the members'
+  parameters concatenated plus an i32 selector naming which member's body to
+  run, one wrapper `while` dispatching on the selector (`const` + `binop eq`
+  + `if` per member — zero new IR instruction kinds), each cross-member tail
+  call becoming the re-binding `storeLocal` moves into the callee's slots, a
+  selector store, and the same `continue` back-edge. Each original function
+  keeps its name, signature, export and fn-table identity as a thin entry
+  wrapper that seeds the trampoline's slots at one ordinary call (the other
+  members' slots take null seeds whose drop is the documented no-op), so
+  `ping`/`pong` alternating tail calls now run 1,000,000 deep where the
+  un-eliminated form trapped at the depth limit (5000); tree-shaped
+  workloads — deep macro/environment nesting, layout walks — get the same
+  constant-stack law the self rewrite already had. The qualification law is
+  all-or-nothing per component: any non-tail intra-component edge (a call
+  under further computation, a call inside a `while` body, an argument shape
+  the re-bind cannot admit) or any member's parameter captured by a closure
+  disqualifies the WHOLE component, which keeps plain, correct, depth-bound
+  recursion — the honest wall, pinned to trap at the configured `depthLimit`
+  rather than misexecute — while self-recursion inside its members still
+  eliminates through the singleton path as before. RC discipline is
+  unchanged by construction: parameters crossing member boundaries move
+  exactly as ordinary call arguments (wrapper `call` transfer, re-binding
+  stores, rc-insert's overwrite drops), the pass inserts no dup and no drop
+  of its own, and `verifyRcBalance` is the referee on the transformed
+  bodies. Spec §5's pipeline row and the tail-recursion section extend to
+  mutual with the wall spelled out; the compiler suite pins the 1M
+  ping/pong, a 3-fn cycle, unit and heap-carrying components, mixed
+  self+mutual modules, the disqualifying fallbacks, and the emitted IR
+  shape.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the
