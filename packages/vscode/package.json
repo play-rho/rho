@@ -110,7 +110,7 @@
           },
           "file": {
             "type": "string",
-            "description": "An explicit .rho file argument; without one the command runs project-wide (a rho.toml manifest is found by walking up from the workspace folder)."
+            "description": "An explicit file argument: a .rho source (or, for run, a compiled .wasm module); without one the command runs project-wide (a rho.toml manifest is found by walking up from the workspace folder)."
           },
           "args": {
             "type": "array",
@@ -176,6 +176,11 @@
         "category": "rho"
       },
       {
+        "command": "rho.run",
+        "title": "rho: Run Project",
+        "category": "rho"
+      },
+      {
         "command": "rho.showToolchainMenu",
         "title": "rho: Show Toolchain Menu",
         "category": "rho"
@@ -201,6 +206,12 @@
           },
           "default": [],
           "description": "Additional command-line arguments passed to rho-lsp."
+        },
+        "rho.lsp.changeDebounceMs": {
+          "type": "number",
+          "default": 200,
+          "minimum": 0,
+          "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text."
         },
         "rho.cli.path": {
           "type": "string",

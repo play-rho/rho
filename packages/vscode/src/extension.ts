@@ -7,7 +7,7 @@ import { startStatusBar } from "./statusBar.js";
 
 export { resolveServerCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
-export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
+export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, manifestExistsAbove, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
 export { statusBarPresentation, showToolchainMenu, showInstallHelp } from "./statusBar.js";
 export { parseVersionOutput, probeVersion, versionSpawn } from "./toolchain.js";
 export { RhoTaskProvider, makeTask, runRhoTask, cliPathOf } from "./taskProvider.js";
@@ -1624,13 +1624,14 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
   });
   const buildCommand = vscode.commands.registerCommand("rho.build", () => runRhoTask("build"));
   const testCommand = vscode.commands.registerCommand("rho.test", () => runRhoTask("test"));
+  const runCommand = vscode.commands.registerCommand("rho.run", () => runRhoTask("run"));
 
   const taskProvider = vscode.tasks.registerTaskProvider("rho", new RhoTaskProvider());
   const statusBar = startStatusBar(vscode, context, {
     appendLine: (line) => output.appendLine(line),
   });
 
-  context.subscriptions.push(output, client, restartCommand, buildCommand, testCommand, taskProvider, {
+  context.subscriptions.push(output, client, restartCommand, buildCommand, testCommand, runCommand, taskProvider, {
     dispose: () => statusBar.dispose(),
   });
   void client.start();

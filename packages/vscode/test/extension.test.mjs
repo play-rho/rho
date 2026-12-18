@@ -512,6 +512,7 @@ describe("VS Code extension against the real language server", () => {
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
     assert.ok(fake.commands.has("rho.test"));
+    assert.ok(fake.commands.has("rho.run"), "the run command is registered");
     assert.equal(fake.taskProviders.length, 1, "the rho task provider is registered");
     assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
     // The probe runs against a command that cannot exist in this fake: the
@@ -990,6 +991,128 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(labels.includes("charge"), false);
     assert.deepEqual(labels.filter((label) => ["fn", "let", "dyn"].includes(label)), []);
     assert.deepEqual(labels, ["dyn Payable"]);
+  });
+
+  it("offers the imported unit's fns after a dot as the method-sugar spelling", async () => {
+    const sugarUri = "file:///workspace/examples/sugar.rho";
+    const sugarSource = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      '  let s = "a,b";',
+      '  let parts = s.split(",");',
+      "  parts.len() as i32",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(sugarUri, sugarSource));
+    await waitFor(() => fake.diagnostics.has(sugarUri), "the sugar document's diagnostics");
+
+    // The caret right after `s.`: the receiver's own vocabulary (len, chars,
+    // …) and, below it, the imported unit's fns whose first parameter accepts
+    // the receiver — the method-sugar spelling with the call pre-filled.
+    const items = await fake.providers.completion[0].provideCompletionItems(
+      document(sugarUri, sugarSource),
+      new fake.vscode.Position(4, 16),
+      {},
+    );
+    const split = items.find((item) => item.label === "text::split");
+    assert.ok(split !== undefined, `the sugar item should be offered (got: ${items.map((i) => i.label).join(", ")})`);
+    assert.match(
+      typeof split.detail === "string" ? split.detail : "",
+      /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+      `the qualified signature rides in detail (got: ${JSON.stringify(split.detail)})`,
+    );
+    // The insert is a full call with the receiver already in place: a snippet,
+    // so the remaining parameters walk with Tab.
+    assert.ok(split.insertText instanceof fake.vscode.SnippetString, "the pre-filled call is a snippet");
+    assert.equal(split.insertText.value, "text::split(s, ${1:sep})$0");
+    // The receiver's own members still answer first.
+    assert.ok(items.some((item) => item.label === "len"), "the builtin members stay in the list");
+  });
+
+  it("carries a std unit's doc comment in the hover of a method-sugar call", async () => {
+    const sugarUri = "file:///workspace/examples/sugar.rho";
+    const sugarSource = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      '  let s = "a,b";',
+      '  let parts = s.split(",");',
+      "  parts.len() as i32",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(sugarUri, sugarSource));
+    await waitFor(() => fake.diagnostics.has(sugarUri), "the sugar document's diagnostics");
+    const hover = await fake.providers.hover[0].provideHover(
+      document(sugarUri, sugarSource),
+      new fake.vscode.Position(4, 18), // the `split` of the sugar call
+      {},
+    );
+    assert.ok(hover !== undefined, "hover answers on the sugar call");
+    const text = Array.isArray(hover.contents)
+      ? hover.contents.map((entry) => entry.value ?? String(entry)).join("\n")
+      : hover.contents.value;
+    assert.match(text, /\(function\) fn text::split\(s: string, sep: string\) -> Array\[string\]/);
+    assert.match(text, /Split `s` on every occurrence/, "the unit's doc comment rides along");
+  });
+
+  it("merges an imported file's diagnostics under their own URI beside the root's import line", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-peruri-"));
+    try {
+      // A broken sibling the editor never opens: the root's project walk
+      // publishes its findings twice — remapped onto the import line for the
+      // root, and at the sibling's own coordinates under its own URI.
+      const vecPath = join(dir, "vec.rho");
+      writeFileSync(vecPath, "pub fn broken() -> i32 {\n  return ghost;\n}\n");
+      const mainPath = join(dir, "main.rho");
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::broken()\n}\n';
+      writeFileSync(mainPath, mainSource);
+      const uri = pathToFileURL(mainPath).href;
+      const vecUri = pathToFileURL(vecPath).href;
+
+      fake.events.open.emit(document(uri, mainSource));
+      await waitFor(
+        () => (fake.diagnostics.get(uri) ?? []).some((d) => d.message.includes("vec.rho:")),
+        "the import-line remap on the root",
+      );
+      await waitFor(() => fake.diagnostics.has(vecUri), "the sibling's own publish");
+
+      // The sibling's entry is the merge the client must not drop: it lives
+      // under its own URI at the sibling's own coordinates, with the raw
+      // message (the file prefix belongs to the import-line remap only).
+      const own = fake.diagnostics.get(vecUri);
+      assert.ok(own.length >= 1, `the sibling publishes its own diagnostics: ${JSON.stringify(own)}`);
+      const ghost = own.find((d) => /ghost/.test(d.message));
+      assert.ok(ghost !== undefined, `the undefined-variable error is among them: ${JSON.stringify(own.map((d) => d.message))}`);
+      assert.deepEqual(
+        [ghost.range.start.line, ghost.range.start.character],
+        [1, 9],
+        "the position is the sibling's own `ghost` token, not the import line",
+      );
+      assert.ok(!ghost.message.startsWith("vec.rho:"), "the raw message carries no file prefix");
+
+      // The root's entry holds the remap on the import line, beside the
+      // sibling's publish — one collection, two URIs, both kept.
+      const remapped = (fake.diagnostics.get(uri) ?? []).find((d) => d.message.includes("vec.rho:"));
+      assert.ok(remapped !== undefined);
+      assert.equal(remapped.range.start.line, 0, "the remap lands on the import line");
+      assert.ok(/ghost/.test(remapped.message), "the remap carries the finding");
+
+      // The sibling heals on disk: the watcher tells the server, and both
+      // URIs clear.
+      writeFileSync(vecPath, "pub fn broken() -> i32 {\n  return 1;\n}\n");
+      fake.events.watcherChange.emit({ toString: () => vecUri });
+      await waitFor(() => (fake.diagnostics.get(uri) ?? []).length === 0, "the root clears");
+      await waitFor(() => (fake.diagnostics.get(vecUri) ?? []).length === 0, "the sibling clears");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("ignores documents in other languages", async () => {

@@ -33,6 +33,9 @@ const fakeVscode = {
   StatusBarAlignment: { Left: 1, Right: 2 },
   TaskGroup: { Build: { kind: "build" }, Test: { kind: "test" } },
   TaskScope: { Global: 1, Workspace: 2 },
+  Uri: {
+    file: (filePath) => ({ scheme: "file", fsPath: filePath, toString: () => `file://${filePath}` }),
+  },
   ShellExecution: class ShellExecution {
     constructor(command, args, options) {
       Object.assign(this, { command, args, options });
@@ -53,7 +56,25 @@ const fakeVscode = {
   },
   workspace: {
     workspaceFolders: undefined,
-    asRelativePath: (uri) => uri.fsPath,
+    getWorkspaceFolder: (uri) =>
+      (fakeVscode.workspace.workspaceFolders ?? []).find(
+        (folder) => uri.fsPath === folder.uri.fsPath || uri.fsPath.startsWith(folder.uri.fsPath + "/"),
+      ),
+    // The real rule the fallback relies on: the path relative to the owning
+    // folder, prefixed with the folder's name only when the same relative
+    // path exists in more than one folder (an ambiguous spelling).
+    asRelativePath: (uri) => {
+      const folders = fakeVscode.workspace.workspaceFolders ?? [];
+      const owner = folders.find(
+        (folder) => uri.fsPath === folder.uri.fsPath || uri.fsPath.startsWith(folder.uri.fsPath + "/"),
+      );
+      if (owner === undefined) return uri.fsPath;
+      const { relative, join } = require("node:path");
+      const { existsSync } = require("node:fs");
+      const rel = relative(owner.uri.fsPath, uri.fsPath);
+      const ambiguous = folders.filter((folder) => existsSync(join(folder.uri.fsPath, rel))).length > 1;
+      return ambiguous ? join(owner.name, rel) : rel;
+    },
     getConfiguration: () => ({ get: (key, fallback) => (key === "cli.path" ? fakeVscode.cliPath ?? fallback : fallback) }),
   },
   tasks: {
@@ -74,6 +95,7 @@ Module._load = function patched(request, ...rest) {
 const {
   asRhoDefinition,
   discoverTasksIn,
+  manifestExistsAbove,
   taskArgs,
   taskName,
   TASK_TYPE,
@@ -159,6 +181,30 @@ describe("task discovery over real workspace layouts", () => {
       rmSync(folder, { recursive: true, force: true });
     }
   });
+
+  it("finds a manifest in the folder itself or any folder above it, like the CLI's walk-up", () => {
+    const { mkdirSync } = require("node:fs");
+    const outer = mkdtempSync(join(tmpdir(), "rho-vscode-manifestup-"));
+    try {
+      writeFileSync(join(outer, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
+      const nested = join(outer, "packages", "app");
+      mkdirSync(nested, { recursive: true });
+      const bare = join(outer, "bare");
+      mkdirSync(bare);
+      assert.equal(manifestExistsAbove(outer), true, "the folder's own manifest");
+      assert.equal(manifestExistsAbove(nested), true, "a manifest above a nested workspace folder");
+      const elsewhere = mkdtempSync(join(tmpdir(), "rho-vscode-manifestnone-"));
+      try {
+        const deep = join(elsewhere, "packages", "app");
+        mkdirSync(deep, { recursive: true });
+        assert.equal(manifestExistsAbove(deep), false, "no manifest anywhere above");
+      } finally {
+        rmSync(elsewhere, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the task provider against the fake VS Code", () => {
@@ -218,7 +264,7 @@ describe("the task provider against the fake VS Code", () => {
   });
 });
 
-describe("the rho build/test commands", () => {
+describe("the rho build/test/run commands", () => {
   it("execute the matching provided task when a workspace folder exists", async () => {
     const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-runcmd-"));
     try {
@@ -233,8 +279,73 @@ describe("the rho build/test commands", () => {
       fakeVscode.tasks.executed.length = 0;
       assert.equal(await runRhoTask("test"), true);
       assert.deepEqual(fakeVscode.tasks.executed[0].definition, { type: TASK_TYPE, command: "test" });
+
+      fakeVscode.tasks.executed.length = 0;
+      assert.equal(await runRhoTask("run"), true);
+      assert.deepEqual(fakeVscode.tasks.executed[0].definition, { type: TASK_TYPE, command: "run" });
     } finally {
       fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.tasks.executed.length = 0;
+      rmSync(folderPath, { recursive: true, force: true });
+    }
+  });
+
+  it("targets the focused document's folder in a multi-root workspace", async () => {
+    const { join: joinPath } = require("node:path");
+    const first = mkdtempSync(join(tmpdir(), "rho-vscode-multiroot-a-"));
+    const second = mkdtempSync(join(tmpdir(), "rho-vscode-multiroot-b-"));
+    try {
+      for (const [folder, name] of [[first, "first"], [second, "second"]]) {
+        writeFileSync(joinPath(folder, "rho.toml"), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);
+        writeFileSync(joinPath(folder, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      }
+      fakeVscode.workspace.workspaceFolders = [
+        { uri: { fsPath: first }, name: "first", index: 0 },
+        { uri: { fsPath: second }, name: "second", index: 1 },
+      ];
+      const provider = new RhoTaskProvider();
+      const tasks = provider.provideTasks();
+      fakeVscode.tasks.fetchTasks = async () => tasks;
+      fakeVscode.tasks.executed.length = 0;
+
+      // The focused file lives in the SECOND folder: its project task runs,
+      // not the first folder's.
+      const docUri = { scheme: "file", fsPath: joinPath(second, "main.rho"), toString: () => `file://${joinPath(second, "main.rho")}` };
+      fakeVscode.window.activeTextEditor = { document: { languageId: "rho", uri: docUri } };
+      assert.equal(await runRhoTask("build"), true);
+      assert.equal(fakeVscode.tasks.executed.length, 1);
+      assert.equal(fakeVscode.tasks.executed[0].scope.uri.fsPath, second, "the second folder's task ran");
+      assert.deepEqual(fakeVscode.tasks.executed[0].definition, { type: TASK_TYPE, command: "build" });
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.window.activeTextEditor = undefined;
+      fakeVscode.tasks.fetchTasks = async () => [];
+      fakeVscode.tasks.executed.length = 0;
+      rmSync(first, { recursive: true, force: true });
+      rmSync(second, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to the focused file where no manifest is reachable", async () => {
+    const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-nomanifest-"));
+    try {
+      writeFileSync(joinPath_(folderPath, "app.rho"), "fn main() -> i32 {\n  7\n}\n");
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: folderPath }, name: "scratch", index: 0 }];
+      const docUri = { scheme: "file", fsPath: joinPath_(folderPath, "app.rho"), toString: () => `file://${joinPath_(folderPath, "app.rho")}` };
+      fakeVscode.window.activeTextEditor = { document: { languageId: "rho", uri: docUri } };
+      fakeVscode.tasks.executed.length = 0;
+
+      // A bare subcommand is refused by the CLI here, so the focused file
+      // becomes the target (the workspace-relative spelling, cwd = folder).
+      for (const command of ["build", "run", "test"]) {
+        assert.equal(await runRhoTask(command), true);
+        const task = fakeVscode.tasks.executed[fakeVscode.tasks.executed.length - 1];
+        assert.deepEqual(task.definition, { type: TASK_TYPE, command, file: "app.rho" });
+        assert.equal(task.execution.options.cwd, folderPath);
+      }
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.window.activeTextEditor = undefined;
       fakeVscode.tasks.executed.length = 0;
       rmSync(folderPath, { recursive: true, force: true });
     }
@@ -248,8 +359,15 @@ describe("the rho build/test commands", () => {
     assert.match(fakeVscode.window.lastErrorMessage, /nothing to build/);
     assert.equal(await runRhoTask("test"), false);
     assert.match(fakeVscode.window.lastErrorMessage, /no tests to run/);
+    assert.equal(await runRhoTask("run"), false);
+    assert.match(fakeVscode.window.lastErrorMessage, /nothing to run/);
   });
 });
+
+/** join spelled once for the tests above. */
+function joinPath_(a, b) {
+  return require("node:path").join(a, b);
+}
 
 // ---------------------------------------------------------------------------
 // The $rho problem matcher against the real CLI

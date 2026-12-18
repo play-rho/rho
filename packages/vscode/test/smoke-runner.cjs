@@ -24,6 +24,12 @@
  *   `sort::` offers byCmp with its generic signature, `iter::` offers the
  *   combinators, and hover on `sort::byCmp` carries the generic signature
  *   and the module's sign-law doc comment,
+ * - the method-sugar discovery: after a dot on a string receiver the
+ *   imported unit's fns arrive as the qualified call with the receiver
+ *   pre-filled, and hover on the sugar call carries the unit's doc comment,
+ * - an imported-but-closed file's diagnostics publish under their own URI at
+ *   their own coordinates beside the root's import-line remap, and healing
+ *   the file on disk clears both through the real file watcher,
  * - format-on-save rewrites a saved file on disk (the whole-document format
  *   path through the language server),
  * - the `rho` task type provides build tasks and running one maps the real
@@ -739,6 +745,112 @@ function run() {
       .map((entry) => (typeof entry === "string" ? entry : entry.value))
       .join("\n");
     assert.match(moduleHoverText, /\(module\) sort/, "the module segment hovers as the module");
+
+    // ---------------------------------------------------------------------
+    // The method-sugar spelling in the real editor: after a dot on a string
+    // receiver, the imported unit's fns arrive as the qualified call with the
+    // receiver pre-filled (a snippet — the remaining parameters walk with
+    // Tab), and hover on the sugar call carries the unit's doc comment.
+    // ---------------------------------------------------------------------
+    const stdSugarPath = process.env.RHO_SMOKE_STD_SUGAR;
+    assert.ok(stdSugarPath, "RHO_SMOKE_STD_SUGAR is not set");
+    const stdSugarUri = vscode.Uri.file(stdSugarPath);
+    const stdSugarDoc = await vscode.workspace.openTextDocument(stdSugarUri);
+    await vscode.window.showTextDocument(stdSugarDoc);
+    // No readiness probe: the fixture compiles clean and publishes no
+    // diagnostics to wait for, and the completion request is read by the
+    // server after the ordered didOpen — the same shape the sort/iter leg
+    // runs with.
+    const stdSugarDotLine = stdSugarDoc.lineAt(4);
+    const stdSugarDotChar = stdSugarDotLine.text.indexOf("s.") + "s.".length;
+    const stdSugarList = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      stdSugarUri,
+      new vscode.Position(4, stdSugarDotChar),
+    );
+    const stdSugarItems = Array.isArray(stdSugarList) ? stdSugarList : (stdSugarList && stdSugarList.items) || [];
+    const stdSugarSplit = stdSugarItems.find((item) => item.label === "text::split");
+    assert.ok(
+      stdSugarSplit,
+      `the sugar item should be offered after s. (got: ${stdSugarItems.map((i) => i.label).join(", ") || "nothing"})`,
+    );
+    assert.match(
+      typeof stdSugarSplit.detail === "string" ? stdSugarSplit.detail : "",
+      /fn text::split\(s: string, sep: string\) -> Array\[string\]/,
+      `the qualified signature rides in detail (got: ${JSON.stringify(stdSugarSplit.detail)})`,
+    );
+    const stdSugarInsert = stdSugarSplit.insertText;
+    assert.ok(stdSugarInsert && typeof stdSugarInsert.value === "string", "the pre-filled call is a snippet");
+    assert.equal(stdSugarInsert.value, "text::split(s, ${1:sep})$0");
+    const stdSugarSplitCol = stdSugarDoc.lineAt(4).text.indexOf("split");
+    assert.ok(stdSugarSplitCol > 0, "the fixture spells split on line 4");
+    const stdSugarHovers = await vscode.commands.executeCommand(
+      "vscode.executeHoverProvider",
+      stdSugarUri,
+      new vscode.Position(4, stdSugarSplitCol + 1),
+    );
+    assert.ok(
+      Array.isArray(stdSugarHovers) && stdSugarHovers.length > 0,
+      `hover answers on the sugar call (got: ${JSON.stringify(stdSugarHovers)})`,
+    );
+    const stdSugarHoverText = stdSugarHovers[0].contents
+      .map((entry) => (typeof entry === "string" ? entry : entry.value))
+      .join("\n");
+    assert.match(stdSugarHoverText, /\(function\) fn text::split\(s: string, sep: string\) -> Array\[string\]/);
+    assert.match(stdSugarHoverText, /Split `s` on every occurrence/, "the unit's doc comment rides along");
+
+    // ---------------------------------------------------------------------
+    // Per-URI diagnostics for an imported-but-closed file: the root's project
+    // walk publishes the sibling's finding twice — remapped onto the import
+    // line for the root, and at the sibling's own coordinates under the
+    // sibling's own URI (the Problems panel lists the broken file under
+    // itself). Healing the sibling on disk clears both through the real file
+    // watcher. The sibling stays closed the whole time.
+    // ---------------------------------------------------------------------
+    const importerPath = process.env.RHO_SMOKE_IMPORTER;
+    const siblingPath = process.env.RHO_SMOKE_SIBLING;
+    assert.ok(importerPath && siblingPath, "RHO_SMOKE_IMPORTER/RHO_SMOKE_SIBLING are not set");
+    const importerUri = vscode.Uri.file(importerPath);
+    const siblingUri = vscode.Uri.file(siblingPath);
+    const importerDoc = await vscode.workspace.openTextDocument(importerUri);
+    await vscode.window.showTextDocument(importerDoc);
+    await until(
+      "the importer's import-line remap",
+      () => vscode.languages.getDiagnostics(importerUri).some((d) => d.message.includes("sibling.rho:")),
+    );
+    await until(
+      "the sibling's own-URI publish",
+      () => vscode.languages.getDiagnostics(siblingUri).some((d) => /ghost/.test(d.message)),
+    );
+    const ownDiags = vscode.languages.getDiagnostics(siblingUri).filter((d) => /ghost/.test(d.message));
+    assert.ok(ownDiags.length === 1, `one finding under the sibling's URI: ${JSON.stringify(ownDiags.map((d) => d.message))}`);
+    assert.equal(
+      ownDiags[0].range.start.line,
+      1,
+      `the position is the sibling's own line, not the import line: ${JSON.stringify(ownDiags[0].range)}`,
+    );
+    assert.ok(!ownDiags[0].message.startsWith("sibling.rho:"), "the raw message carries no file prefix");
+    const remapDiags = vscode.languages.getDiagnostics(importerUri).filter((d) => d.message.includes("sibling.rho:"));
+    assert.ok(remapDiags.length >= 1, "the root keeps the import-line remap");
+    assert.equal(remapDiags[0].range.start.line, 0, "the remap lands on the import line");
+    assert.equal(
+      vscode.workspace.openedTextDocuments.some((doc) => doc.uri.toString() === siblingUri.toString()),
+      false,
+      "the sibling stays closed",
+    );
+
+    // The sibling heals on disk; the extension's real watcher forwards the
+    // change and the server republishes — both URIs go clean.
+    const { writeFileSync: rewrite } = require("node:fs");
+    rewrite(siblingPath, "pub fn broken() -> i32 {\n  return 1;\n}\n", "utf8");
+    await until(
+      "the importer to clear after the heal",
+      () => vscode.languages.getDiagnostics(importerUri).length === 0,
+    );
+    await until(
+      "the sibling's own URI to clear after the heal",
+      () => vscode.languages.getDiagnostics(siblingUri).length === 0,
+    );
 
     // ---------------------------------------------------------------------
     // Tasks: the provider surfaces per-file builds for this manifest-less

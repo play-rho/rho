@@ -56,6 +56,9 @@ const CONTEXTS = {
   "for loop": {
     wrap: (body) => `fn main() -> i32 {\n${body.replace(/^/gm, "  ")}\n  0\n}`,
   },
+  "loop until break": {
+    wrap: (body) => `fn main() -> i32 {\n  let mut n = 3;\n${body.replace(/^/gm, "  ")}\n  0\n}`,
+  },
 };
 
 /**
