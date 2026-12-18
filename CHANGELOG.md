@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **enum wrappers are 16 bytes** — the variant tag packs into the type-tag
+  word (`typeId | variant<<16`), so every `Option`/`Result`-style heap
+  wrapper drops from 24 to 16 bytes and the payload moves to +12 (wide
+  payloads keep their 8-alignment at +16); the 16-bit type-id budget is now
+  enforced with a loud throw past 65536, and the generated web glue records
+  the Option/Result slot offsets in the descriptors instead of recomputing
+  them — the ABI version goes 2→3 under the offsets-recorded law, so a
+  stale out-of-repo glue refuses loudly rather than misreading the tag.
 - **unsigned ordering is a builtin** — the `u`-prefix family of the unsigned
   views completes: `ult`/`ule`/`ugt`/`uge` on `i32` and `i64` answer bool
   through the wasm unsigned-comparison instructions (one instruction each,
@@ -1778,6 +1786,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the formatter no longer fuses a numeral field access into a float** —
+  printing `1 . 0` (tuple-element access on a literal) emitted `obj.field`
+  unconditionally, so the two tokens re-lexed as the single float `1.0` and
+  `rho fmt` changed the program's meaning; on the assign-target spelling the
+  mangled output failed to re-parse and the whole file fell back untouched.
+  The printer now emits `1. 0` — a space after the dot — for exactly the one
+  shape whose lexer scan absorbs dot+digit; the sibling sweep found no other
+  fusable token pair.
 - **the counting law no longer lets a loop counter past its bound** — a
   counter write in the post-step position (`i += 1` after the body's last
   use) or inside a nested `while` unlocked the renamed bound, and indexed
