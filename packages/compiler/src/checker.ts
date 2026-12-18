@@ -311,6 +311,14 @@ export interface ClosureInfo {
   captures: ClosureCapture[];
   /** The closure's own function type `(params) -> ret`. */
   fnType: FnType;
+  /**
+   * How many diagnostics the closure's own check added (`after - before`).
+   * The method-sugar receiver replay consults this: a clean check replays
+   * silently (its records are identity-keyed and the capture moves attribute
+   * to it, see `LocalVar.movedBy`), a check that added any diagnostic is
+   * refused the replay so nothing fires twice.
+   */
+  diagDelta: number;
 }
 
 /** A top-level function referenced as a first-class value (without calling it). */
@@ -665,6 +673,16 @@ interface LocalVar {
    * laws differ; the flag itself is shared machinery.
    */
   movedKind?: "closure" | "slice";
+  /**
+   * The closure whose body check consumed this binding (undefined for a move
+   * made outside any closure body — a slice view, whose creation never sits
+   * inside one). Attribution is what keeps the method-sugar receiver replay
+   * idempotent: the replay re-runs the same closure's body check, and a
+   * capture of a binding THIS closure moved hits the same-check path — no
+   * second error, and the capture re-records into the replay's environment
+   * so the site's record stays intact instead of being wiped empty.
+   */
+  movedBy?: Expr;
   /**
    * For a slice-typed binding: the scope index of the ORIGINAL owner — the
    * `Array`/`Bytes` binding the view was taken of (or 0 for a slice
@@ -2447,6 +2465,13 @@ class Checker {
   /** Capture recorders of the closure bodies currently being checked, innermost last. */
   private captureRecorders: CaptureRecorder[] = [];
   /**
+   * The closure expression whose body is currently being checked (undefined
+   * outside closure bodies). Capture moves attribute to it (`LocalVar.movedBy`)
+   * so a replay of the same body — the method sugar's second receiver check —
+   * recognizes its own moves and stays silent and record-preserving.
+   */
+  private closureBodyChecking: ClosureExpr | undefined;
+  /**
    * Scope index of the outermost per-iteration scope of each enclosing loop
    * body. A binding declared at a smaller scope index outlives the loop's
    * iterations, so moving it into a closure inside the loop is rejected (a
@@ -2759,7 +2784,7 @@ class Checker {
       return;
     }
 
-    if (binding.moved) {
+    if (binding.moved && !(binding.movedBy !== undefined && binding.movedBy === this.closureBodyChecking)) {
       if (binding.movedKind === "slice") {
         this.error(
           `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
@@ -2787,6 +2812,7 @@ class Checker {
 
     if (this.isAggregateType(binding.type)) {
       binding.moved = true;
+      if (this.closureBodyChecking !== undefined) binding.movedBy = this.closureBodyChecking;
       if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
         this.error(
           `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
@@ -9562,8 +9588,10 @@ class Checker {
    * early-return state, and the statement-shaped nodes (blocks, if/match,
    * struct literals) keep their effects out of the sugar by the same
    * conservatism. A call RESULT still sugars — its replay is the argument
-   * checks' own idempotent replay — while a slice creation does not (spell
-   * the qualified call; the hint names it).
+   * checks' own idempotent replay — including when an argument is a closure
+   * literal whose own check was clean (the closure's replay re-records its
+   * captures; see the `ClosureExpr` case) — while a slice creation does not
+   * (spell the qualified call; the hint names it).
    */
   private replaySafeReceiver(recv: Expr): boolean {
     switch (recv.kind) {
@@ -9588,6 +9616,19 @@ class Checker {
         return this.replaySafeReceiver(recv.left) && this.replaySafeReceiver(recv.right);
       case "CastExpr":
         return this.replaySafeReceiver(recv.expr);
+      case "ClosureExpr":
+        // A closure argument (light or typed) re-checks idempotently when its
+        // own check added no diagnostic — a replay would fire any of them a
+        // second time. The other replay hazard, a capture MOVE of an outer
+        // binding, is attributed to the closure itself (`LocalVar.movedBy`),
+        // so the replayed capture takes the same-check path: no second error,
+        // and the capture re-records into the replay's environment instead of
+        // wiping the site's capture list. A dirty check keeps the qualified
+        // spelling; the hint names it.
+        {
+          const site = this.closureSites.get(recv);
+          return site !== undefined && site.diagDelta === 0;
+        }
       case "InterpStringExpr":
         return recv.parts.every((p) => p.kind !== "expr" || this.replaySafeReceiver(p.expr));
       case "TupleExpr":
@@ -11699,6 +11740,9 @@ class Checker {
 
     const prevFnCtx = this.fnCtx;
     this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [] };
+    const prevClosureBody = this.closureBodyChecking;
+    this.closureBodyChecking = expr;
+    const diagsAtEntry = this.diagnostics.length;
     const recorder: CaptureRecorder = { baseDepth: this.scope.length, captures: [], has: new Set() };
     this.captureRecorders.push(recorder);
     this.pushScope();
@@ -11716,6 +11760,7 @@ class Checker {
     this.assignedFlow = outerFlow;
     this.popScope();
     this.captureRecorders.pop();
+    this.closureBodyChecking = prevClosureBody;
     this.fnCtx = prevFnCtx;
 
     const returnType = retExpected ?? bodyType;
@@ -11750,6 +11795,7 @@ class Checker {
     this.closureSites.set(expr, {
       captures: recorder.captures.map((c) => ({ ...c })),
       fnType,
+      diagDelta: this.diagnostics.length - diagsAtEntry,
     });
     return fnType;
   }
