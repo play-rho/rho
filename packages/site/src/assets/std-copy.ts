@@ -29,7 +29,7 @@ export const STD_COPY: Copy = {
     "std.try.json":
       "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
-      "A stable merge sort over a caller-supplied <code>less</code>, plus the ordered-array helpers: binary search bounds, dedup, slices, retain, concat.",
+      "A stable merge sort over a caller-supplied <code>less</code>, plus the ordered-array helpers: binary search bounds, dedup, reverse, fill, retain.",
     "std.try.text":
       "String helpers over the language's opaque UTF-8 values: trim, split, join, replace, case mapping, padding, comparisons, and a validating UTF-8 decoder with an incremental feed.",
     "std.try.math":
@@ -122,7 +122,7 @@ export const STD_COPY: Copy = {
     "std.try.json":
       "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
-      "稳定的归并排序，比较函数 <code>less</code> 由调用方提供；另有有序数组帮手：二分查找边界、去重、切片、retain、concat。",
+      "稳定的归并排序，比较函数 <code>less</code> 由调用方提供；另有有序数组帮手：二分查找边界、去重、逆序、fill、retain。",
     "std.try.text":
       "架在语言不透明 UTF-8 值之上的字符串帮手：trim、split、join、replace、大小写、补位、比较，还有一个带增量输入的校验型 UTF-8 解码器。",
     "std.try.math":

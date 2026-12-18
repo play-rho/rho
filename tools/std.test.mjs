@@ -205,24 +205,13 @@ describe("std/sort", () => {
       "fill-part=1 v=959",
       "fill-clamp=3 v=777",
       "fill-inverted=0 v=777",
-      "copy=777 copylen=3", // the copy is independent; filling it left f alone
       "retain=5 v=17737 len=5", // 1 7 7 3 7 kept in input order, in place
       "retain-alias=2 alias-len=2", // the copied value shares the compaction
       "retain-empty=0",
       "retain-none=0 len=0", // nothing survives; the array truncates to empty
       "retain-all=4 len=4", // everything survives; the array is unchanged
       "retain-stable=2 tags=02", // surviving records keep their input order
-      "concat=123 a=2 b=1", // a NEW array; neither input is touched
-      "concat-empty=0",
-      "concat-left=1",
-      "concat-right=3",
-      "slice=2020 len=2", // sorted[1..3) = 20 20
-      "slice-clamp=4", // [-5, 99) clamps to the whole array
-      "slice-past=0", // start at len: empty
-      "slice-inverted=0", // empty range
-      "slice-point=0", // start == end: empty
-      "slice-src-len=4", // the source was never touched
-      "",
+      "", // concat/slice/copyOf run in the arrays_api driver (one home per fn)
     ]);
   });
 
@@ -317,9 +306,7 @@ describe("std/iter", () => {
       "drop-zero=3 1 4 1 5", // a copy of everything
       "drop-neg=3 1 4 1 5",
       "drop-past=0",
-      "rev=5 1 4 1 3",
-      "rev-empty=0",
-      "input=3 1 4 1 5", // no combinator mutated the input
+      "input=3 1 4 1 5", // no combinator mutated the input (reverse pins run in the sort_api driver)
       "fold=14", // ((0+3)+1)+4+1+5
       "fold-empty=7", // init answered, combine never called
       "sum=14",
@@ -8315,7 +8302,7 @@ describe("std/color", () => {
     return { sum256, sum16 };
   }
 
-  it("pins the constructor refusals, the named set, the hex faces, the HSL pair, mix, contrast, the terminal palettes and the alpha pair", async () => {
+  it("pins the constructor refusals, the named set, the hex faces, the HSL pair, mix, contrast, the terminal palettes and the Rgba faces", async () => {
     const out = await driverLines("color_api.rho");
     const lines = Object.fromEntries(
       out.split("\n").filter((l) => l !== "").map((l) => {
@@ -8455,11 +8442,9 @@ describe("std/color", () => {
     const an = ansiCorpus(31337);
     assert.equal(line("ansi-corpus"), `256=${an.sum256} 16=${an.sum16}`);
 
-    // The alpha pair: the delegated laws' pinned vectors (std/image's
-    // own answers), the clamp, and the pixel over's identity laws.
-    assert.equal(line("alpha-of"), "0 255 128 26");
-    assert.equal(line("alpha-combine"), "97 97 64");
-    assert.equal(line("alpha-blend"), "100 50 105");
+    // The alpha pair's Rgba faces: the clamp and the pixel over's
+    // identity laws (the alpha laws' own vectors run in the image_api
+    // driver — one home per law, std/image).
     assert.equal(line("with-alpha"), "#ff000080 #ff0000ff #ff000000");
     assert.equal(line("over-opaque"), "#00ff00ff", "an opaque paint writes bit for bit");
     assert.equal(line("over-clear"), "#000080c8", "a clear paint leaves the destination");

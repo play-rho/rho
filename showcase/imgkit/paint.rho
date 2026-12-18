@@ -360,7 +360,7 @@ fn paintLayers(canvas: image::Image, scene: shapes::Scene, tol: f64) -> Result[i
   let nl = scene.layers.len();
   while li < nl {
     let layer = scene.layers[li];
-    let la = color::alphaOf(layer.op);
+    let la = image::alphaOf(layer.op);
     let mut si = 0;
     let ns = layer.shapes.len();
     while si < ns {
@@ -387,7 +387,7 @@ fn paintShape(
   tol: f64,
 ) -> Result[i32, geom::GeomErr] {
   let st = shape.style;
-  let ea = color::combineAlpha(color::alphaOf(st.op), layerAlpha);
+  let ea = image::combineAlpha(image::alphaOf(st.op), layerAlpha);
   let mut painted = 0;
   // The FILL arm.
   if st.filled {

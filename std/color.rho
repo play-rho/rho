@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 /// color — RGB8 colors: the named constructor and the CSS named set, hex
 /// parse and format with exact refusals, integer HSL, fixed-point mixing,
 /// the WCAG contrast ratio and the terminal palettes, written in rho.
@@ -93,13 +93,14 @@
 /// std/image's `Rgba` surface — the same r, g, b, a channel order, the
 /// 4-byte stride a pixel occupies there. `withAlpha` clamps the byte on,
 /// `toColor` drops it (the flatten's honest loss), `fromHexRgba` builds
-/// one from the `#RRGGBBAA` spelling, `overPx` composes source-over per
-/// pixel and `alphaOf`/`combineAlpha`/`blendChannel` are the alpha laws —
-/// DELEGATED, not copied: each is a one-line call into std/image, which
-/// owns the laws (one source of truth per law in this repo; std/sort's
-/// delegating-alias precedent). The price of the reuse is std/image's
-/// presence in the importing module — imports join per unit (the trade
-/// the one-source-of-truth law buys with it).
+/// one from the `#RRGGBBAA` spelling, and `overPx` composes source-over
+/// per pixel through std/image's alpha laws — the quantize (`alphaOf`),
+/// the compose (`combineAlpha`) and the one channel step (`blendChannel`)
+/// live THERE, one home per law in this repo; this unit re-exports
+/// nothing, so a caller naming the arithmetic writes `image::`. The
+/// price of the reuse is std/image's presence in the importing module —
+/// imports join per unit (the trade the one-source-of-truth law buys
+/// with it).
 ///
 /// # Example
 ///
@@ -975,41 +976,21 @@ pub fn toColor(p: Rgba) -> Color {
   Color { r: p.r, g: p.g, b: p.b }
 }
 
-/// THE ALPHA LAWS, delegated. The quantize (`alphaOf`), the compose
-/// (`combineAlpha`) and the one source-over channel step
-/// (`blendChannel`) are std/image's own — each answers by a one-line
-/// call into the unit that owns the law (module header's THE ALPHA
-/// PAIR), so this unit carries no copy of the arithmetic.
+/// THE ALPHA LAWS live in std/image (the quantize `alphaOf`, the compose
+/// `combineAlpha`, the one source-over channel step `blendChannel` —
+/// module header's THE ALPHA PAIR); this unit re-exports none of them,
+/// so overPx composes through the `image::` spellings directly.
 ///
-/// A decimal opacity 0.0..1.0 as the 0..255 alpha byte, round-half-up —
-/// the compositing laws' quantize, std/image::alphaOf's exact law.
-pub fn alphaOf(op: f64) -> i32 {
-  image::alphaOf(op)
-}
-
-/// Two stacked coverage alphas as one, `(a * b + 127) / 255` — exact
-/// whenever either side is 255, std/image::combineAlpha's exact law.
-pub fn combineAlpha(a: i32, b: i32) -> i32 {
-  image::combineAlpha(a, b)
-}
-
-/// One source-over channel step at effective alpha `ea`,
-/// `(src * ea + dst * (255 - ea) + 127) / 255` — the identity at `ea` 0
-/// on `dst` and `ea` 255 on `src`, std/image::blendChannel's exact law.
-pub fn blendChannel(src: i32, dst: i32, ea: i32) -> i32 {
-  image::blendChannel(src, dst, ea)
-}
-
 /// Source-over at pixel scale: `src` blends onto `dst` through
-/// `blendChannel` — the channels at `src`'s own alpha, the coverage
-/// through `blendChannel(255, dst.a, ea)`. An opaque `src` replaces
+/// `image::blendChannel` — the channels at `src`'s own alpha, the coverage
+/// through `image::blendChannel(255, dst.a, ea)`. An opaque `src` replaces
 /// `dst` bit for bit; a fully transparent one leaves it untouched.
 pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
   let sa = clampCh(src.a);
   Rgba {
-    r: blendChannel(src.r, dst.r, sa),
-    g: blendChannel(src.g, dst.g, sa),
-    b: blendChannel(src.b, dst.b, sa),
-    a: blendChannel(255, dst.a, sa),
+    r: image::blendChannel(src.r, dst.r, sa),
+    g: image::blendChannel(src.g, dst.g, sa),
+    b: image::blendChannel(src.b, dst.b, sa),
+    a: image::blendChannel(255, dst.a, sa),
   }
 }

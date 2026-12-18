@@ -49,7 +49,7 @@ struct Rec {
 fn main() -> i32 {
   let xs: Array[i32] = [3, 1, 4, 1, 5];
 
-  // map/filter/take/drop/reverse: order preserved, exact element answers.
+  // map/filter/take/drop: order preserved, exact element answers.
   line("map", show(iter::map(xs, double)));
   line("map-empty", "${iter::map(Array.new(), double).len()}");
   line("filter", show(iter::filter(xs, isEven)));
@@ -62,9 +62,8 @@ fn main() -> i32 {
   line("drop-zero", show(iter::drop(xs, 0)));
   line("drop-neg", show(iter::drop(xs, -1)));
   line("drop-past", "${iter::drop(xs, 99).len()}");
-  line("rev", show(iter::reverse(xs)));
-  line("rev-empty", "${iter::reverse(Array.new()).len()}");
-  // The input untouched by all five (the unit's never-mutate law).
+  // The input untouched by all four (the unit's never-mutate law).
+  // reverse lives in std/sort; its pins run in the sort_api driver.
   line("input", show(xs));
 
   // fold: left-to-right shape — ((0+3)+1)+4... = 14; on empty it is init

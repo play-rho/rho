@@ -110,11 +110,6 @@ fn main() -> i32 {
   println("fill-clamp=${sort::fill(f, 7, -3, 99)} v=${f[0]}${f[1]}${f[2]}");
   println("fill-inverted=${sort::fill(f, 1, 2, 1)} v=${f[0]}${f[1]}${f[2]}");
 
-  // copyOf: the copy is independent.
-  let c = sort::copyOf(f);
-  sort::fill(c, 0, 0, 3);
-  println("copy=${f[0]}${f[1]}${f[2]} copylen=${c.len()}");
-
   // retain: stable in-place compaction, the count back, the aliased copy
   // sharing the compaction (the documented fill-style aliasing law).
   let keepOdd = fn(v: i32) -> bool {
@@ -145,24 +140,7 @@ fn main() -> i32 {
   };
   println("retain-stable=${sort::retain(rs, keepEvenKey)} tags=${tagsOf(rs)}");
 
-  // concat: a NEW array, both inputs untouched; empty on both sides.
-  let mut ca: Array[i32] = [1, 2];
-  let mut cb: Array[i32] = Array.new();
-  cb.push(3);
-  let cc = sort::concat(ca, cb);
-  println("concat=${cc[0]}${cc[1]}${cc[2]} a=${ca.len()} b=${cb.len()}");
-  println("concat-empty=${sort::concat(Array.new(), Array.new()).len()}");
-  println("concat-left=${sort::concat(ca, Array.new())[0]}");
-  println("concat-right=${sort::concat(Array.new(), cb)[0]}");
-
-  // slice: substring's clamping law over array indices; the source is
-  // never touched.
-  let sc = sort::slice(sorted, 1, 3);
-  println("slice=${sc[0]}${sc[1]} len=${sc.len()}");
-  println("slice-clamp=${sort::slice(sorted, -5, 99).len()}");
-  println("slice-past=${sort::slice(sorted, 4, 9).len()}");
-  println("slice-inverted=${sort::slice(sorted, 2, 1).len()}");
-  println("slice-point=${sort::slice(sorted, 1, 1).len()}");
-  println("slice-src-len=${sorted.len()}");
+  // concat/slice/copyOf live in std/arrays (one home per function); the
+  // construction-and-combination laws run in std/tests/arrays_api.rho.
   0
 }

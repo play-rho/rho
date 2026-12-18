@@ -82,6 +82,15 @@
 /// (a maximal digit run) names group n — $0 the whole match; an unknown
 /// group or a dangling $ is a positioned RegexErr, never a silent splice.
 ///
+/// THE TEXT SEAM. One home per operation: the plain-string spellings
+/// (`text::split` on a literal separator, `text::replaceAll` of one
+/// literal substring by another) live in std/text; the pattern-taking
+/// spellings of the same names live HERE, because they need the engine —
+/// split yields the pieces between matches of a compiled Regex, and
+/// replaceFirst/replaceAll splice in the $n-expanded replacement. The
+/// signatures cannot be confused (the Regex argument is not a string),
+/// and neither unit re-exports the other's spelling.
+///
 /// PERFORMANCE. Compile is one pass over the pattern plus one pass over
 /// the small AST; every search pass reuses one scratch (generation stamps
 /// make the dense arrays reusable with no clearing), so a search allocates
