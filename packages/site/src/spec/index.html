@@ -2413,7 +2413,10 @@ fn main() -> i32 {
           <p>
             A <code>pub fn</code> in an imported file or a dependency stays internal —
             <code>pub</code> marks exports from the root file only. Custom sections: a standard
-            <code>name</code> section and rho's <code>rho_abi</code> section (format version 1),
+            <code>name</code> section and rho's <code>rho_abi</code> section (format version 3 —
+            the Option/Result descriptors record their payload slot offsets, and a composite
+            whose fields cycle is refused at the boundary: a cyclic type has no finite inline
+            spelling),
             carrying the compiler version, every export's boundary signature with the composite
             kinds' shape records, and the import surface — the section the generated declarations
             and glue are derived from, and what lets a host reject a mismatched module
