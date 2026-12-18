@@ -121,20 +121,16 @@ pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
 /// }
 /// ```
 pub fn pop[T](h: Heap[T]) -> Popped[T] {
-  let none: Option[T] = Option::None;
   let n = h.a.len();
   if n == 0 {
-    let out = Popped { h: h, v: none };
-    return out;
+    return Popped { h: h, v: Option::None };
   }
   let top = h.a[0];
   let last = h.a[n - 1];
   h.a[0] = last;
   h.a.pop();
   siftDown(h, 0);
-  let some: Option[T] = Option::Some(top);
-  let out = Popped { h: Heap { a: h.a, less: h.less }, v: some };
-  out
+  Popped { h: Heap { a: h.a, less: h.less }, v: Option::Some(top) }
 }
 
 // Swap slot i with its parent while it orders strictly before the parent.

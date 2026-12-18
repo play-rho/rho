@@ -1,0 +1,50 @@
+// title: std/wav — write, read back, and the round trip's bit-exactness
+// expect: 0
+// expect-print: 32-bit mono, 8 frames -> 76 bytes (44-byte header + 32 data)
+// expect-print: read ch=1 rate=8000 bits=32 frames=8, first=-3500 last=3500
+// expect-print: write-read-write stable = true
+// expect-print: 8-bit mono, 3 samples -> 48 bytes (odd data size pads to even)
+//
+// The std-exercise driver for std/wav.rho: the canonical 44-byte header
+// the writer emits, the reader's format facts, the odd-size pad law and
+// the write->read->write bit-exact round trip (samples are i32-normalized;
+// at 32 bits they store verbatim). tools/demo.test.mjs compiles and runs
+// this file and pins the lines above.
+
+import "../../std/wav.rho";
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn main() -> i32 {
+  let samples: Array[i32] = [-3500, -2500, -1000, 0, 1000, 2000, 3000, 3500];
+  let w = wav::write(8000, 1, 32, samples);
+  println("32-bit mono, 8 frames -> ${w.len()} bytes (44-byte header + ${w.len() - 44} data)");
+  match wav::read(w) {
+    Result::Ok(d) => {
+      println("read ch=${d.channels} rate=${d.sampleRate} bits=${d.bits} frames=${wav::frameCount(d)}, first=${d.samples[0]} last=${d.samples[wav::frameCount(d) - 1]}");
+      let again = wav::write(d.sampleRate, d.channels, d.bits, d.samples);
+      println("write-read-write stable = ${bytesEq(again, w)}");
+    },
+    Result::Err(e) => {
+      println("read refused: ${e.msg}@${e.pos}");
+      return 1;
+    },
+  }
+
+  let tiny: Array[i32] = [1, 2, 3];
+  let w8 = wav::write(8000, 1, 8, tiny);
+  println("8-bit mono, 3 samples -> ${w8.len()} bytes (odd data size pads to even)");
+  0
+}

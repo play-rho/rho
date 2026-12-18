@@ -1,0 +1,52 @@
+// title: std/parse — integers in two radices, the i32 bound, and f64
+// expect: 0
+// expect-print: parseI32 2147483647 = ok 2147483647, 2147483648 = refused
+// expect-print: parseI64In ff/16 = ok 255, parseI64 -9223372036854775808 = ok -9223372036854775808
+// expect-print: parseF64 2.5e3 = ok 2500, 1e999 = inf, abc = refused
+//
+// The std-exercise driver for std/parse.rho: the integer parser's bounds
+// and radix form, and the f64 parser's exponent form, infinity and its
+// refusal of words. tools/demo.test.mjs compiles and runs this file and
+// pins the lines above.
+
+import "../../std/parse.rho";
+
+fn show32(r: Result[i32, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => "ok ${v}",
+    Result::Err(_) => "refused",
+  }
+}
+
+fn show64(r: Result[i64, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => "ok ${v}",
+    Result::Err(_) => "refused",
+  }
+}
+
+fn showF(r: Result[f64, parse::ParseErr]) -> string {
+  match r {
+    Result::Ok(v) => {
+      if v.isInfinite() {
+        "inf"
+      } else {
+        "ok ${v}"
+      }
+    },
+    Result::Err(_) => "refused",
+  }
+}
+
+fn main() -> i32 {
+  println(
+    "parseI32 2147483647 = ${show32(parse::parseI32("2147483647"))}, 2147483648 = ${show32(parse::parseI32("2147483648"))}",
+  );
+  println(
+    "parseI64In ff/16 = ${show64(parse::parseI64In("ff", 16))}, parseI64 -9223372036854775808 = ${show64(parse::parseI64("-9223372036854775808"))}",
+  );
+  println(
+    "parseF64 2.5e3 = ${showF(parse::parseF64("2.5e3"))}, 1e999 = ${showF(parse::parseF64("1e999"))}, abc = ${showF(parse::parseF64("abc"))}",
+  );
+  0
+}

@@ -1,0 +1,35 @@
+// title: std/checked — the overflow boundary, the wrap and the saturate
+// expect: 0
+// expect-print: add 2147483646+1 = Some(2147483647), 2147483647+1 = None
+// expect-print: sub -2147483648-1 = None, mul 65536*65536 = None
+// expect-print: add64 9223372036854775807+1 = None
+// expect-print: wrappingAdd 2147483647+1 = -2147483648, saturatingAdd 2147483647+1 = 2147483647
+//
+// The std-exercise driver for std/checked.rho: the exact-width Option
+// arithmetic at the i32/i64 boundaries, next to the wrapping and
+// saturating forms the same module ships. tools/demo.test.mjs compiles
+// and runs this file and pins the lines above.
+
+import "../../std/checked.rho";
+
+fn show(o: Option[i32]) -> string {
+  match o {
+    Option::Some(v) => "Some(${v})",
+    Option::None => "None",
+  }
+}
+
+fn show64(o: Option[i64]) -> string {
+  match o {
+    Option::Some(v) => "Some(${v})",
+    Option::None => "None",
+  }
+}
+
+fn main() -> i32 {
+  println("add 2147483646+1 = ${show(checked::add(2147483646, 1))}, 2147483647+1 = ${show(checked::add(2147483647, 1))}");
+  println("sub -2147483648-1 = ${show(checked::sub(-2147483648, 1))}, mul 65536*65536 = ${show(checked::mul(65536, 65536))}");
+  println("add64 9223372036854775807+1 = ${show64(checked::add64(9223372036854775807, 1))}");
+  println("wrappingAdd 2147483647+1 = ${checked::wrappingAdd(2147483647, 1)}, saturatingAdd 2147483647+1 = ${checked::saturatingAdd(2147483647, 1)}");
+  0
+}

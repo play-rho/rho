@@ -27,6 +27,7 @@ root.
 | `demo/js-caller/` | a rho library called from JavaScript: build once, then `caller.mjs` calls the wasm exports | `rho build --web --dts` glue, on `std/fmt` + `std/math` |
 | `demo/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
 | `demo/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
+| `demo/base64/main.rho` … `demo/wav/main.rho` | the std-exercise drivers: one self-contained law demo per unit (`base64`, `checked`, `deque`, `inflate`, `parse`, `time`, `wav`) | one `std/<unit>.rho` each |
 
 ```sh
 rho run demo/main.rho        # the showcase
@@ -56,6 +57,11 @@ code is:
 
 ## Notes on the shape of these programs
 
+- The std-exercise drivers are the one entry that is not a stdin→stdout
+  tool: each `demo/<unit>/main.rho` is a self-contained root that pins its
+  unit's headline laws in `// expect:` / `// expect-print:` headers (the
+  same law `tools/demo.test.mjs` applies to `demo/main.rho`), so the units
+  a visitor could otherwise not see running anywhere have a runnable home.
 - A file that is imported cannot define `main` (E0210), so each tool's
   entry point is a root that imports its engine — the same shape any
   consumer of the units takes.
