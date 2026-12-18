@@ -6909,6 +6909,17 @@ interface FnPlan {
   /** Producer instructions whose trailing `local.set` is folded away. */
   deferSet: Set<IrInstr>;
   /**
+   * Const-at-use: a temporary written once by a `const` and read exactly once
+   * by one of this plan's operand sites loses both the `local.set` and the
+   * reader's `local.get` — the constant's bytes emit at the reader's operand
+   * position instead. A constant carries no dataflow: nothing rides the
+   * operand stack across any instruction, so the entry needs no window, no
+   * intervening-instruction law, and no pop-order bookkeeping (unlike the
+   * stack-carrying `skipGet` pairs, whose laws this map deliberately does not
+   * share). Consumer -> one entry per inlined const operand.
+   */
+  constUse: Map<IrInstr, { local: number; second: boolean; constInstr: Extract<IrInstr, { k: "const" }> }[]>;
+  /**
    * i32->byte `convert` sites whose operand is provably already masked to
    * eight bits (`(x & 255) as byte`): the cast's own mask would be the
    * second `x & 255` in a row, which is the identity, so it is not emitted.
@@ -7105,6 +7116,7 @@ function planFunc(fn: IrFunc): FnPlan {
     skipInstr: new Set(),
     skipGet: new Map(),
     deferSet: new Set(),
+    constUse: new Map(),
     maskFold: new Set(),
     condFold: new Set(),
     zeroExt: new Set(),
@@ -7472,6 +7484,111 @@ function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // Const-at-use: a temporary written once by a `const` and read exactly once
+  // loses both the `local.set` and the reader's `local.get` — the constant's
+  // bytes emit at the reader's operand position. This is the stack-free twin
+  // of the pair fold below: a constant cannot go stale and nothing rides the
+  // operand stack, so the scan needs no window, no intervening-instruction
+  // law, and no pop-order mapping — the reader may sit any distance away in
+  // its list, and the same folded pairs the reader already consumes keep
+  // their frame accounting untouched. Two shapes stay refused: readers whose
+  // expansion reads the local's slot ahead of the operand site (plain integer
+  // divisions, whose fault checks read both operand slots — the same law the
+  // pair fold applies — and inlined element shapes whose index or value must
+  // stay addressable), and positions a conversion argument rides (the
+  // argument's own conversion would consume the inlined bytes wrongly). The
+  // claim also takes the producer out of the pair walk below via `skipInstr`:
+  // an instruction that never emits can never defer its set.
+  for (const instrs of lists) {
+    for (const producer of instrs) {
+      if (producer.k !== "const") continue;
+      if (plan.skipInstr.has(producer) || plan.deferSet.has(producer)) continue;
+      const dst = producer.dst;
+      const local = fn.locals[dst];
+      // A v128 constant has no scalar bytes to inline (vectors are built by
+      // splats and window ops, never by this shape) — leave it to the plain
+      // const emission like every other kind.
+      if (local === undefined || local.heap || !local.isTemp || local.wasm === "none" || local.wasm === "v128") continue;
+      if (isGroup(dst)) continue;
+      if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
+      const reader = instrs.find((mid) => mid !== producer && instrReadsLocal(mid, dst));
+      if (reader === undefined) continue;
+      if (plan.skipInstr.has(reader) || plan.deferSet.has(reader)) continue;
+      if (isSaturatedByteCast(reader)) continue;
+      const inline = plan.elementInline.get(reader);
+      if (inline?.checked === true || inline?.shape.kind === "push") continue;
+      // Position `second` means the reader's rhs/value operand; every other
+      // readable position maps to `first`. `false` below marks a refused
+      // shape; the switch falls through to `continue`.
+      let second = false;
+      let ok = false;
+      switch (reader.k) {
+        case "binop":
+          ok =
+            !isGroup(reader.dst) &&
+            !isGroup(reader.lhs) &&
+            !isGroup(reader.rhs) &&
+            wasmOf.has(reader.dst) &&
+            wasmOf.has(reader.lhs) &&
+            wasmOf.has(reader.rhs);
+          if (ok) second = reader.rhs === dst;
+          break;
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+        case "simdSplat":
+        case "simdExtractLane":
+          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOf.has(reader.dst) && wasmOf.has(reader.src);
+          break;
+        case "simdReplaceLane":
+          ok =
+            !isGroup(reader.dst) &&
+            !isGroup(reader.src) &&
+            !isGroup(reader.value) &&
+            wasmOf.has(reader.dst) &&
+            wasmOf.has(reader.src) &&
+            wasmOf.has(reader.value);
+          if (ok) second = reader.value === dst;
+          break;
+        case "loadLocal":
+        case "storeLocal":
+          ok = !isGroup(reader.dst) && !isGroup(reader.src) && wasmOf.has(reader.dst) && wasmOf.has(reader.src);
+          break;
+        case "declareLocal":
+          ok = reader.init !== undefined && !isGroup(reader.local) && !isGroup(reader.init) && wasmOf.has(reader.local) && wasmOf.has(reader.init);
+          break;
+        case "return":
+          ok = reader.src !== undefined && !isGroup(reader.src) && wasmOf.has(reader.src);
+          break;
+        case "call": {
+          const argAt = reader.args.indexOf(dst);
+          if (argAt < 0 || reader.argConv?.[argAt] !== undefined || isGroup(dst) || !wasmOf.has(dst)) break;
+          // A checked element site reads its receiver and index through the
+          // bounds check first; a push reads its value in two branches —
+          // both keep every operand in its slot. A flag-1 (byte) set
+          // computes the address twice and would read an unset index slot;
+          // a strength-reduced site reads no index operand at all.
+          if (inline?.shape.kind === "set" && inline.flag === 1 && argAt === 1) break;
+          if (inline?.addrLocal !== undefined && argAt === 1) break;
+          ok = true;
+          break;
+        }
+        default:
+          ok = false;
+      }
+      if (!ok) continue;
+      if (reader.k === "binop" && isPlainIntegerDivision(reader)) continue;
+      let entries = plan.constUse.get(reader);
+      if (entries === undefined) {
+        entries = [];
+        plan.constUse.set(reader, entries);
+      }
+      entries.push({ local: dst, second, constInstr: producer });
+      plan.skipInstr.add(producer);
+    }
+  }
+
   // Local-cleanup pairs: a once-written temporary producer, its only reader
   // as the consumer, in one list, with only pure stack-neutral instructions
   // (constants and local copies) in between. The skipped `local.set` leaves
@@ -7489,8 +7606,9 @@ function planFunc(fn: IrFunc): FnPlan {
     for (let i = 0; i < instrs.length; i++) {
       const producer = instrs[i]!;
       // A producer already claimed by an earlier chain's walk keeps its one
-      // pairing; re-walking it would double-book its slot.
-      if (plan.deferSet.has(producer)) continue;
+      // pairing; re-walking it would double-book its slot. An instruction the
+      // const-at-use scan removed never emits, so it can never defer either.
+      if (plan.deferSet.has(producer) || plan.skipInstr.has(producer)) continue;
       const dst = producerDst(producer);
       if (dst === undefined) continue;
       const local = fn.locals[dst]!;
@@ -8009,6 +8127,53 @@ class FuncEmitter {
     return out;
   }
 
+  /**
+   * The const-at-use entry for one operand local of `instr`, if the plan
+   * inlined a constant there (its bytes emit at the operand site instead of
+   * the `local.get`).
+   */
+  private constAt(instr: IrInstr, irLocal: number): { second: boolean; constInstr: Extract<IrInstr, { k: "const" }> } | undefined {
+    const entries = this.plan.constUse.get(instr);
+    if (entries === undefined) return undefined;
+    return entries.find((entry) => entry.local === irLocal);
+  }
+
+  /** Emit a constant instruction's value bytes (no `local.set` tail). */
+  private emitConstBytes(instr: Extract<IrInstr, { k: "const" }>): void {
+    switch (instr.wasm) {
+      case "i32":
+        this.w.byte(OP_I32_CONST).s32(Number(instr.value));
+        break;
+      case "i64":
+        this.w.byte(OP_I64_CONST).s64(typeof instr.value === "bigint" ? instr.value : BigInt(instr.value));
+        break;
+      case "f32":
+        this.w.byte(OP_F32_CONST).f32(Number(instr.value));
+        break;
+      case "f64":
+        this.w.byte(OP_F64_CONST).f64(Number(instr.value));
+        break;
+    }
+  }
+
+  /**
+   * One scalar operand push, in the plan's order of precedence: an inlined
+   * const-at-use entry emits the constant's bytes; a folded pair's operand is
+   * already on the operand stack (nothing pushes); anything else is the
+   * plain `local.get`. The slot map routes the IR local to its wasm slot, so
+   * a value struct's members read through their own slots as always.
+   */
+  private pushOperand(instr: IrInstr, irLocal: number, second: boolean): void {
+    const slot = this.wIdx(irLocal);
+    if (slot === undefined) return;
+    const use = this.constAt(instr, irLocal);
+    if (use !== undefined) {
+      this.emitConstBytes(use.constInstr);
+      return;
+    }
+    if (this.folds(instr)[second ? "second" : "first"] !== slot) this.g(slot);
+  }
+
   private zeroIfHeap(irLocalIndex: number): void {
     if (!this.isHeap(irLocalIndex)) return;
     const idx = this.wIdx(irLocalIndex);
@@ -8308,7 +8473,7 @@ class FuncEmitter {
           }
           return;
         }
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         this.endDst(instr, dst);
         return;
       }
@@ -8347,7 +8512,7 @@ class FuncEmitter {
           }
           return;
         }
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         w.byte(OP_LOCAL_SET).u32(dst);
         if (instr.dst !== instr.src) {
           this.zeroIfHeap(instr.src);
@@ -8417,8 +8582,8 @@ class FuncEmitter {
             return;
           }
           const init = this.wIdx(instr.init);
-          if (init !== undefined) {
-            if (this.folds(instr).first !== init) w.byte(OP_LOCAL_GET).u32(init);
+          if (init !== undefined && instr.init !== undefined) {
+            this.pushOperand(instr, instr.init, false);
             w.byte(OP_LOCAL_SET).u32(local);
             if (instr.local !== instr.init) {
               this.zeroIfHeap(instr.init);
@@ -8444,9 +8609,8 @@ class FuncEmitter {
           // never folds operands into these binops, so both locals are set.
           emitDivChecks(w, lhs, rhs, instr.wasm === "i64", instr.op === "div" && instr.mask !== true, instr.span?.start ?? 0);
         }
-        const fold = this.folds(instr);
-        if (fold.first !== lhs) w.byte(OP_LOCAL_GET).u32(lhs);
-        if (fold.second !== rhs) w.byte(OP_LOCAL_GET).u32(rhs);
+        this.pushOperand(instr, instr.lhs, false);
+        this.pushOperand(instr, instr.rhs, true);
         if (instr.wasm === "v128") {
           // SIMD: prefix byte + u32 sub-opcode, one instruction per operator.
           const enc = simdBinOpEnc(instr.op);
@@ -8469,8 +8633,19 @@ class FuncEmitter {
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
         const skipSrc = this.folds(instr).first === src;
-        if (instr.op === "not") {
+        // One operand push shared by every unop arm: the plan's const-at-use
+        // entry emits the constant's bytes; a folded pair's operand is already
+        // on the stack; anything else is the plain local.get.
+        const use = this.constAt(instr, instr.src);
+        const pushSrc = (): void => {
+          if (use !== undefined) {
+            this.emitConstBytes(use.constInstr);
+            return;
+          }
           if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+        };
+        if (instr.op === "not") {
+          pushSrc();
           w.byte(OP_I32_EQZ);
           this.endDst(instr, dst);
         } else if (instr.op === "neg") {
@@ -8478,25 +8653,25 @@ class FuncEmitter {
           switch (instr.wasm) {
             case "i32":
               w.byte(OP_I32_CONST).s32(0);
-              w.byte(OP_LOCAL_GET).u32(src);
+              pushSrc();
               w.byte(OP_I32_SUB);
               break;
             case "i64":
               w.byte(OP_I64_CONST).s64(0n);
-              w.byte(OP_LOCAL_GET).u32(src);
+              pushSrc();
               w.byte(OP_I64_SUB);
               break;
             case "f32":
-              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+              pushSrc();
               w.byte(OP_F32_NEG);
               break;
             case "f64":
-              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+              pushSrc();
               w.byte(OP_F64_NEG);
               break;
             case "v128":
               // f32x4.neg: per-lane sign flip, one SIMD instruction.
-              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+              pushSrc();
               w.byte(OP_PREFIX_0FD).u32(SUB_F32X4_NEG);
               break;
           }
@@ -8511,7 +8686,7 @@ class FuncEmitter {
           // (per-lane correctly rounded square root) — the float intrinsics'
           // lane twins, each exactly one SIMD instruction.
           const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
-          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          pushSrc();
           w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
           this.endDst(instr, dst);
         } else if (instr.wasm === "i32" || instr.wasm === "i64") {
@@ -8525,7 +8700,7 @@ class FuncEmitter {
             instr.wasm === "i32"
               ? { clz: OP_I32_CLZ, ctz: OP_I32_CTZ, popcnt: OP_I32_POPCNT }
               : { clz: OP_I64_CLZ, ctz: OP_I64_CTZ, popcnt: OP_I64_POPCNT };
-          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          pushSrc();
           w.byte(op[instr.op] ?? OP_UNREACHABLE);
           this.endDst(instr, dst);
         } else {
@@ -8538,7 +8713,7 @@ class FuncEmitter {
             instr.wasm === "f32"
               ? { sqrt: OP_F32_SQRT, abs: OP_F32_ABS, floor: OP_F32_FLOOR, ceil: OP_F32_CEIL, trunc: OP_F32_TRUNC, nearest: OP_F32_NEAREST }
               : { sqrt: OP_F64_SQRT, abs: OP_F64_ABS, floor: OP_F64_FLOOR, ceil: OP_F64_CEIL, trunc: OP_F64_TRUNC, nearest: OP_F64_NEAREST };
-          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          pushSrc();
           w.byte(op[instr.op] ?? OP_UNREACHABLE);
           this.endDst(instr, dst);
         }
@@ -8549,7 +8724,7 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         // i32 count widened for an i64 shift, or i64 count wrapped for an
         // i32/byte shift; both keep the low bits the shift count uses.
         w.byte(instr.to === "i64" ? OP_I64_EXTEND_I32_U : OP_I32_WRAP_I64);
@@ -8562,7 +8737,7 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         w.byte(OP_PREFIX_0FD).u32(instr.lanes === "f32x4" ? SUB_F32X4_SPLAT : SUB_I32X4_SPLAT);
         this.endDst(instr, dst);
         return;
@@ -8574,7 +8749,7 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         w
           .byte(OP_PREFIX_0FD)
           .u32(instr.lanes === "f32x4" ? SUB_F32X4_EXTRACT_LANE : SUB_I32X4_EXTRACT_LANE)
@@ -8589,9 +8764,8 @@ class FuncEmitter {
         const src = this.wIdx(instr.src);
         const value = this.wIdx(instr.value);
         if (dst === undefined || src === undefined || value === undefined) return;
-        const fold = this.folds(instr);
-        if (fold.first !== src) w.byte(OP_LOCAL_GET).u32(src);
-        if (fold.second !== value) w.byte(OP_LOCAL_GET).u32(value);
+        this.pushOperand(instr, instr.src, false);
+        this.pushOperand(instr, instr.value, true);
         w
           .byte(OP_PREFIX_0FD)
           .u32(instr.lanes === "f32x4" ? SUB_F32X4_REPLACE_LANE : SUB_I32X4_REPLACE_LANE)
@@ -8606,7 +8780,7 @@ class FuncEmitter {
         if (dst === undefined || src === undefined) return;
         const from = instr.from.kind === "prim" ? instr.from.name : undefined;
         const to = instr.to.kind === "prim" ? instr.to.name : undefined;
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         // `saturated` paths write `dst` themselves (the float->byte clamp needs
         // it as scratch); every other path falls through to the final store.
         let saturated = false;
@@ -8709,7 +8883,7 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
-        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        this.pushOperand(instr, instr.src, false);
         // `instr.wasm` is the SOURCE type; the result is its reinterpretation
         // twin: f64 <-> i64 and f32 <-> i32, no bits touched.
         switch (instr.wasm) {
@@ -8838,6 +9012,14 @@ class FuncEmitter {
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
           if (idx === undefined || idx === foldArg) continue;
+          // A const-at-use argument emits its constant's bytes (the planner
+          // only pairs arguments whose case emits them verbatim — no
+          // argConv conversion rides).
+          const argUse = this.constAt(instr, instr.args[i]!);
+          if (argUse !== undefined) {
+            this.emitConstBytes(argUse.constInstr);
+            continue;
+          }
           // A value-struct argument expands to one operand per member, in
           // the member order the callee's flattened signature reads.
           const groupMembers = this.groupMembers(instr.args[i]!);
@@ -9029,7 +9211,7 @@ class FuncEmitter {
         if (this.fn.wasmRet !== "none" && instr.src !== undefined) {
           const src = this.wIdx(instr.src);
           if (src !== undefined) {
-            if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+            this.pushOperand(instr, instr.src, false);
             this.zeroIfHeap(instr.src);
           }
         }
@@ -9158,7 +9340,11 @@ class FuncEmitter {
           }
           return;
         }
-        if (!skipIdx) this.g(idx);
+        if (!skipIdx) {
+          const idxUse = this.constAt(instr, instr.args[1]!);
+          if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+          else this.g(idx);
+        }
         if (shape.over === "array") {
           w.byte(OP_I32_CONST).s32(4);
           w.byte(OP_I32_MUL);
@@ -9212,7 +9398,11 @@ class FuncEmitter {
         }
         return;
       }
-      if (!skipIdx) this.g(idx);
+      if (!skipIdx) {
+        const idxUse = this.constAt(instr, instr.args[1]!);
+        if (idxUse !== undefined) this.emitConstBytes(idxUse.constInstr);
+        else this.g(idx);
+      }
       // Byte slots are one byte wide: the index IS the offset, no scaling.
       if (slot !== undefined && slot.size !== 1) {
         w.byte(OP_I32_CONST).s32(slot.size);
@@ -9248,7 +9438,9 @@ class FuncEmitter {
         // keeps exactly its low eight bits, which is the whole write law.
         const value = this.wIdx(instr.args[2]!) ?? fail("value");
         addr();
-        this.g(value);
+        const byteValUse = this.constAt(instr, instr.args[2]!);
+        if (byteValUse !== undefined) this.emitConstBytes(byteValUse.constInstr);
+        else this.g(value);
         w.byte(OP_I32_STORE8).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
         tail();
         return;
@@ -9285,7 +9477,9 @@ class FuncEmitter {
           w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
         }
         addr();
-        this.g(value);
+        const valUse = this.constAt(instr, instr.args[2]!);
+        if (valUse !== undefined) this.emitConstBytes(valUse.constInstr);
+        else this.g(value);
         if (instr.argConv?.[2] === "f32bits") {
           // An f32 value riding a word slot: one f32.store writes the same
           // four bytes the reinterpret + i32.store pair writes.

@@ -215,8 +215,11 @@ LCG recognition; `getUnchecked`/`setUnchecked` plus the compiler's
 provably-in-bounds renames; bulk-memory copy and fill; the thirteen
 single-instruction float methods, bit reinterpretation, the NaN laws and
 constant-division lowering; multiply-high constant division, zero-extension
-folding and byte-store mask elision; `debug_assert` gating; the compile-time
-budget with byte-identical output.
+folding and byte-store mask elision; const-at-use inlining (a write-once
+const temp's bytes emit at its single reader's operand position — no
+`local.set`/`local.get` round-trip; the stack-free twin of the pair fold,
+so the reader may sit any distance away and nothing crosses control flow);
+`debug_assert` gating; the compile-time budget with byte-identical output.
 
 Remaining:
 

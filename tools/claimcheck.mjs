@@ -4247,6 +4247,16 @@ fn main() -> i32 {
   ["opt/condlen-strlen-run",
     'fn count(s: string) -> i32 {\n  let mut hits = 0;\n  let mut i = 0;\n  while i < s.len() {\n    hits += i;\n    i += 1;\n  }\n  hits\n}\nfn main() -> i32 {\n  let mut s = "";\n  let mut k = 0;\n  while k < 10 {\n    s = s + "abcdefghij";\n    k += 1;\n  }\n  count(s)\n}\n',
     "", 4950],
+  // Const-at-use inlining: write-once const temps ride the reader's operand
+  // position (shift amounts, element-set values, call arguments) instead of
+  // round-tripping through a local. The value law, not the byte count, is
+  // the guard here: a planned-away const whose slot some site still reads
+  // would store or compute a zero — 15844108 decays to noise immediately.
+  // The channel shape is the fill loops' (state >> 16) & 255 with the 16
+  // produced into a temp the pair fold cannot serve (non-commutative rhs).
+  ["opt/const-use-fires",
+    'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
+    "", 15844108],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
   // the exact a^k/c^k i32-ring constants plus a verbatim tail — the
@@ -4282,7 +4292,13 @@ fn main() -> i32 {
     "OPT",
     { twin:
         'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
-      wantBodiesDelta: 0, wantSelfBytesMore: 100 }],
+      // wantSelfBytesMore re-taken 2026-12-19 (const-at-use inlining): the
+      // fold removes a const+set+get round-trip per constant site, and the
+      // unrolled side carries far more of them (32 tap copies) than the
+      // guarded twin, so the duplication delta moved 100 -> 97. The unroll
+      // still duplicates (bodies delta 0 pinned below); 90 keeps the same
+      // tripwire with the fold's savings banked.
+      wantBodiesDelta: 0, wantSelfBytesMore: 90 }],
   // The cloned group's coalesced shape (the temp-local coalescing lever the
   // fill clones used to block): the group clones now privately own every
   // non-heap temp they write, so the write-once law holds and coalescing
