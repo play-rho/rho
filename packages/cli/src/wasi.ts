@@ -113,12 +113,24 @@ export function wasiByteImports(
       if (!STDIO.has(fd)) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The iovec arguments are the module's own numbers, so every read and
+      // slice this loop is about to make is checked first: the iovec table
+      // and the result pointer must sit inside linear memory, and each
+      // iovec's span must too. A hand-built module that lies about any of
+      // them gets the same EBADF refusal a bad descriptor gets — never a
+      // host-side RangeError escaping into the module call, and never a
+      // copy driven past the memory's end by a claimed length. (The same law
+      // the compiler's text shim applies.)
+      const size = memory.buffer.byteLength;
+      if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
+      if (nwritten < 0 || nwritten + 4 > size) return EBADF;
       let total = 0;
       let start = -1;
       let len = 0;
       for (let i = 0; i < iovsLen; i++) {
         const ptr = view.getUint32(iovs + i * 8, true);
         const iovLen = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + iovLen > size) return EBADF;
         // Contiguous iovecs are written as one span; a gap starts a new one.
         if (start >= 0 && ptr === start + len) {
           len += iovLen;
@@ -140,11 +152,18 @@ export function wasiByteImports(
       if (fd !== STDIN_FD) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The same iovec law fd_write applies: table, result pointer and every
+      // span inside linear memory before any byte moves, EBADF otherwise —
+      // the fill below would otherwise write (or throw) past the memory's end.
+      const size = memory.buffer.byteLength;
+      if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
+      if (nread < 0 || nread + 4 > size) return EBADF;
       let total = 0;
       let exhausted = false;
       for (let i = 0; i < iovsLen && !exhausted; i++) {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + len > size) return EBADF;
         const filled = pull(bytes, ptr, len);
         total += filled;
         // The source ran dry before the buffer was full.

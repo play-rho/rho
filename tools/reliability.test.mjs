@@ -46,6 +46,12 @@
  *    synchronously through `new Module` + `new Instance`.
  * 9. The ABI version has a consumer: `instantiateRho` refuses a module
  *    whose `rho_abi` version differs.
+ * 9b. The boundary shim's iovec law (hand-built hostile modules: a lying
+ *     iovec span, table or result pointer is refused with EBADF before any
+ *     byte moves — never a host RangeError escape, never a host copy past
+ *     the memory's end), and the ABI version walk on hostile bytes (a
+ *     section header whose claims outrun the module is refused in bounded
+ *     time and space, reported as "no section").
  * 10. The instance contract after a trap (reusable, never pristine), per
  *     trap class — out-of-bounds, division
  *     fault, call-depth overflow, out-of-memory abort: the trap escapes as
@@ -1283,6 +1289,244 @@ describe("reliability: ABI version mismatch fails loudly", () => {
     assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
     const instance = await instantiateRho(wasm.slice());
     assert.equal(instance.exports["__rho_live_objects"](), 0);
+  });
+});
+
+// ===========================================================================
+// 9b. The boundary shim's iovec law, and the ABI version walk on hostile
+// bytes (the 2026-12 boundary security review's pins).
+//
+// The WASI shims' fd_write/fd_read take the iovec arguments the module hands
+// them, so those numbers are untrusted: before any byte moves, the iovec
+// table, the result pointer and every span must sit inside linear memory, and
+// a lie about any of them is refused with the shim's own EBADF — never a
+// host-side RangeError escaping into the module call, and never a host copy
+// or decode driven past the memory's end by a claimed length (one lying
+// iovec once decoded ~500 MiB of host string out of a 64 KiB module).
+// A compiled module never lies, so these laws need hand-built bytes: a
+// minimal wasm module in the shape packages/cli/test/cli.test.mjs's
+// buildFdWriteModule builds, with the lie baked into its data segment.
+//
+// The `readRhoAbiVersion` walk gets the same treatment from the other side:
+// its inputs are section headers, also untrusted. A custom section whose
+// name-length claim or size runs past the module's end is refused in bounded
+// time and space — the walk once trusted the claim and built the string it
+// described, dying of a 4 GiB host-heap exhaustion on a ~20-byte module.
+// "No section" is the answer to bytes it cannot trust, and instantiateRho
+// then leaves the module to the engine's own validation.
+// ===========================================================================
+
+/** LEB128 unsigned, one number to bytes (hostile-module builder's helper). */
+function hostileLebu(n) {
+  const out = [];
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n > 0) b |= 0x80;
+    out.push(b);
+  } while (n > 0);
+  return out;
+}
+
+/** LEB128 signed, for i32.const operands. */
+function hostileLebs(n) {
+  const out = [];
+  for (;;) {
+    const b = n & 0x7f;
+    n >>= 7;
+    const done = (n === 0 && (b & 0x40) === 0) || (n === -1 && (b & 0x40) !== 0);
+    out.push(done ? b : b | 0x80);
+    if (done) break;
+  }
+  return out;
+}
+
+/**
+ * A minimal hand-built module importing the named WASI field, exporting a
+ * 1-page memory and a `main` of type () -> i32 whose body makes the call and
+ * RETURNS THE SHIM'S ANSWER (so a test reads the errno straight off
+ * `main()`). `data` is a list of [offset, bytes] active segments; offsets
+ * stay below 64 so the i32.const encodes in one byte.
+ */
+function buildHostileWasiModule(field, body, data = []) {
+  const section = (id, contents) => [id, ...hostileLebu(contents.length), ...contents];
+  const vec = (items) => [...hostileLebu(items.length), ...items.flat()];
+  const name = (s) => [...hostileLebu(s.length), ...[...s].map((c) => c.charCodeAt(0))];
+  const types = vec([
+    [0x60, ...hostileLebu(4), 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f], // (i32 x4) -> i32
+    [0x60, 0x00, 0x01, 0x7f], // () -> i32
+  ]);
+  const imports = vec([[...name("wasi_snapshot_preview1"), ...name(field), 0x00, 0x00]]);
+  const funcs = vec([[0x01]]);
+  const memories = vec([[0x00, 0x01]]); // one memory, min 1 page, no maximum
+  const exports = vec([
+    [...name("memory"), 0x02, 0x00],
+    [...name("main"), 0x00, 0x01],
+  ]);
+  const fullBody = [0x00, ...body, 0x0b]; // no local groups, the body, end
+  const code = vec([[...hostileLebu(fullBody.length), ...fullBody]]);
+  const dataSec = vec(data.map(([offset, payload]) => [
+    0x00, 0x41, offset, 0x0b, ...hostileLebu(payload.length), ...payload,
+  ]));
+  const parts = [
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    ...section(1, types),
+    ...section(2, imports),
+    ...section(3, funcs),
+    ...section(5, memories),
+    ...section(7, exports),
+    ...section(10, code),
+  ];
+  if (data.length > 0) parts.push(...section(11, dataSec));
+  return new Uint8Array(parts);
+}
+
+/** One iovec {ptr, len} as the 8 bytes the table entry holds. */
+function hostileIovec(ptr, len) {
+  return [ptr & 0xff, (ptr >>> 8) & 0xff, (ptr >>> 16) & 0xff, (ptr >>> 24) & 0xff,
+    len & 0xff, (len >>> 8) & 0xff, (len >>> 16) & 0xff, (len >>> 24) & 0xff];
+}
+
+/** A call body: WASI(field)(fd, iovs, iovsLen, nwritten/nread), answer returned. */
+function hostileCall(fnIndex, fd, iovs, iovsLen, nr) {
+  return [0x41, ...hostileLebs(fd), 0x41, ...hostileLebs(iovs), 0x41, ...hostileLebs(iovsLen),
+    0x41, ...hostileLebs(nr), 0x10, ...hostileLebu(fnIndex)];
+}
+
+/** WASI errno: bad file descriptor — the shims' one refusal value. */
+const HOSTILE_EBADF = 8;
+
+describe("reliability: the boundary shim's iovec law", () => {
+  it("fd_write with an honest iovec writes the span and answers 0 (the law's control)", async () => {
+    // iovs at 16: {ptr 40, len 3}; payload "rho" at 40; nwritten cell at 32.
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 32), [
+      [16, hostileIovec(40, 3)],
+      [40, [..."rho"].map((c) => c.charCodeAt(0))],
+    ]);
+    const seen = [];
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    assert.equal(instance.exports.main(), 0, "an honest call answers SUCCESS (0)");
+    assert.deepEqual(seen, ["rho"], "the span's bytes arrive decoded");
+  });
+
+  it("fd_write refuses a span claimed past the memory's end with EBADF, writing nothing", async () => {
+    // The iovec claims len 0xfffffff0 from ptr 40 — far past the 1-page memory.
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 32), [
+      [16, hostileIovec(40, 0xfffffff0)],
+    ]);
+    const seen = [];
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    let err = null;
+    try {
+      assert.equal(instance.exports.main(), HOSTILE_EBADF, "the lie is refused with EBADF");
+    } catch (e) {
+      err = e;
+    }
+    assert.equal(err, null, `no host exception may escape the shim: ${err?.constructor?.name}`);
+    assert.deepEqual(seen, [], "nothing is written");
+  });
+
+  it("fd_write refuses an iovec table that runs past the memory's end", async () => {
+    // iovs = 1,000,000 with a 64 KiB memory: the claimed table leaves the module.
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 1_000_000, 1, 32));
+    const instance = await instantiateRho(wasm, () => {});
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    // The same refusal when the LENGTH claims the room (iovsLen 2^30 entries
+    // would need 8 GiB of table): no loop over entries that do not exist.
+    const hugeCount = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 2 ** 30, 32));
+    const instance2 = await instantiateRho(hugeCount, () => {});
+    assert.equal(instance2.exports.main(), HOSTILE_EBADF);
+  });
+
+  it("fd_write refuses a result pointer outside the memory", async () => {
+    const wasm = buildHostileWasiModule("fd_write",
+      hostileCall(0, 1, 16, 1, 1_000_000), [[16, hostileIovec(40, 3)]]);
+    const instance = await instantiateRho(wasm, () => {});
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+  });
+
+  it("fd_read refuses a lying span with EBADF and never consults the input source", async () => {
+    const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 1, 32), [
+      [16, hostileIovec(40, 0xfffffff0)],
+    ]);
+    let consulted = 0;
+    const instance = await instantiateRho(wasm, () => {}, () => {
+      consulted += 1;
+      return new Uint8Array(8);
+    });
+    assert.equal(instance.exports.main(), HOSTILE_EBADF);
+    assert.equal(consulted, 0, "the refusal comes before any byte moves");
+  });
+
+  it("fd_read with an honest iovec fills the span from the source (the law's control)", async () => {
+    const wasm = buildHostileWasiModule("fd_read", hostileCall(0, 0, 16, 1, 32), [
+      [16, hostileIovec(40, 8)],
+    ]);
+    const instance = await instantiateRho(wasm, () => {}, () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    assert.equal(instance.exports.main(), 0);
+    const bytes = new Uint8Array(instance.exports.memory.buffer);
+    assert.deepEqual([...bytes.subarray(40, 48)], [1, 2, 3, 4, 5, 6, 7, 8], "the bytes landed in the span");
+  });
+
+  it("the CLI's byte-mode shim refuses the same lies the same way", async () => {
+    const { wasiByteImports } = await import("../packages/cli/dist/wasi.js");
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 32), [
+      [16, hostileIovec(40, 0xfffffff0)],
+    ]);
+    const seen = [];
+    const host = wasiByteImports((bytes) => seen.push(bytes), () => null);
+    const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+    host.attach(instance);
+    assert.equal(instance.exports.main(), HOSTILE_EBADF, "the byte shim's law matches the text shim's");
+    assert.deepEqual(seen, []);
+  });
+});
+
+describe("reliability: the ABI version walk on hostile bytes", () => {
+  it("refuses a custom section whose name-length claim runs past the module, in bounded time", () => {
+    // A ~20-byte module claiming a 2^27-byte section name: the walk must not
+    // build the string the claim describes (it once died of a 4 GiB V8-heap
+    // exhaustion doing exactly that). "No section" — the engine's own
+    // validation then answers for the module.
+    const claimed = 2 ** 27;
+    const nameLeb = hostileLebu(claimed);
+    const evil = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x00, ...hostileLebu(nameLeb.length + 3), ...nameLeb, 0x61, 0x62, 0x63,
+    ]);
+    const t0 = Date.now();
+    assert.equal(readRhoAbiVersion(evil), undefined, "a header the bytes cannot back is no section");
+    assert.ok(Date.now() - t0 < 1000, "the refusal must be bounded");
+  });
+
+  it("refuses a section size that leaves the module or rewinds the walk", () => {
+    // size 0x0fffffff against a 12-byte module: past the end.
+    const past = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, ...hostileLebu(0x0fffffff), 0x00,
+    ]);
+    assert.equal(readRhoAbiVersion(past), undefined);
+    // size ff ff ff ff 0f: five LEB bytes, a claim the int32 reading of the
+    // old walk turned negative (rewinding the cursor). The + walk reads the
+    // true value and refuses the overrun.
+    const rewind = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x0f, 0x00, 0x00, 0x00,
+    ]);
+    assert.equal(readRhoAbiVersion(rewind), undefined);
+  });
+
+  it("a truncated rho_abi section names no version (metadata, not a guess)", () => {
+    // The section's name is whole; the version bytes are cut off by the
+    // module's end. Reading past the module would invent a version — the
+    // walk reports no section instead, and the engine answers for the module.
+    const body = [...hostileLebu(7), ..."rho_abi"].map((x) => (typeof x === "number" ? x : x.charCodeAt(0)));
+    const evil = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x00, ...hostileLebu(body.length), ...body,
+    ]);
+    assert.equal(readRhoAbiVersion(evil), undefined);
+    assert.equal(readRhoAbiVersion(evil), undefined, "the answer is stable");
   });
 });
 

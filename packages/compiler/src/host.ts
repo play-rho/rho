@@ -279,11 +279,22 @@ export function wasiImports(
       if (!STDIO.has(fd)) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The iovec arguments are the module's own numbers, so every read this
+      // loop is about to make is checked first: the iovec table and the
+      // result pointer must sit inside linear memory, and each iovec's span
+      // must too. A hand-built module that lies about any of them gets the
+      // same EBADF refusal a bad descriptor gets — never a host-side
+      // RangeError escaping into the module call, and never a decode driven
+      // past the memory's end by a claimed length.
+      const size = memory.buffer.byteLength;
+      if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
+      if (nwritten < 0 || nwritten + 4 > size) return EBADF;
       let total = 0;
       let text = "";
       for (let i = 0; i < iovsLen; i++) {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + len > size) return EBADF;
         // A character cut in two by an iovec boundary is finished by the next one.
         text += decoder.decode(bytes.subarray(ptr, ptr + len), { stream: i < iovsLen - 1 });
         total += len;
@@ -299,11 +310,18 @@ export function wasiImports(
       if (fd !== STDIN_FD) return EBADF;
       if (memory === undefined) return EBADF;
       const { view, bytes } = refreshViews();
+      // The same iovec law fd_write applies: table, result pointer and every
+      // span inside linear memory before any byte moves, EBADF otherwise —
+      // the fill below would otherwise write (or throw) past the memory's end.
+      const size = memory.buffer.byteLength;
+      if (iovs < 0 || iovsLen < 0 || iovs + iovsLen * 8 > size) return EBADF;
+      if (nread < 0 || nread + 4 > size) return EBADF;
       let total = 0;
       let exhausted = false;
       for (let i = 0; i < iovsLen && !exhausted; i++) {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
+        if (ptr + len > size) return EBADF;
         const filled = pull(bytes, ptr, len);
         total += filled;
         // The source ran dry before the buffer was full.
@@ -414,9 +432,14 @@ export class RhoSimdUnsupported extends Error {
 /**
  * The `rho_abi` format version a compiled module carries, or undefined when
  * the bytes hold no such section (a module from another producer, or a
- * hand-trimmed one): the version check applies only when the section is
- * present. Walks the section headers (id 0 custom sections, LEB128 sizes)
- * without any dependency on the emitter.
+ * hand-trimmed one), or when a section header does not fit the module (a
+ * truncated or hostile walk: the checks are the same discipline the full
+ * reader in abi.ts applies, because a section header is untrusted input — a
+ * walk that trusted a claimed name length or section size could be driven
+ * past the module's end to build an arbitrary-length string, a host crash
+ * from a few bytes of module). The version check applies only when the
+ * section is present. Walks the section headers (id 0 custom sections,
+ * LEB128 sizes) without any dependency on the emitter.
  */
 export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
   let p = 8; // the fixed magic + version header
@@ -424,13 +447,15 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
     let result = 0;
     let shift = 0;
     for (;;) {
+      if (p >= wasm.length) return NaN; // truncated LEB: malformed walk
       const byte = wasm[p++]!;
-      result |= (byte & 0x7f) << shift;
+      result += (byte & 0x7f) * 2 ** shift; // + keeps the walk off int32 wrap
       shift += 7;
       if ((byte & 0x80) === 0) return result;
     }
   };
   const name = (len: number): string => {
+    if (p + len > wasm.length) return ""; // claimed length past the module: malformed
     let text = "";
     for (let i = 0; i < len; i++) text += String.fromCharCode(wasm[p++]!);
     return text;
@@ -438,12 +463,23 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
   while (p < wasm.length) {
     const id = wasm[p++]!;
     const size = u32();
+    if (Number.isNaN(size)) return undefined;
     const bodyEnd = p + size;
+    // A section body must fit inside the module and move the walk forward;
+    // anything else is a malformed binary (this also rules out a hostile
+    // negative size rewinding the cursor). The engine rejects the module on
+    // the same grounds, so refusing here only saves it the work.
+    if (bodyEnd < p || bodyEnd > wasm.length) return undefined;
     if (id === 0) {
       const nameLen = u32();
+      if (Number.isNaN(nameLen)) return undefined;
       const nameStart = p;
       if (name(nameLen) === "rho_abi") {
-        return u32();
+        const version = u32();
+        // A section too short to hold the version is malformed metadata, not
+        // a readable version: report no section (the engine's own view of
+        // such a module is a validation error either way).
+        return Number.isNaN(version) ? undefined : version;
       }
       p = nameStart + nameLen;
     }
