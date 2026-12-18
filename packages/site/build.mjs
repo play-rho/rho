@@ -44,7 +44,7 @@
  *                   (app/data/generated/*.json): each page's decorated body
  *                   plus the changelog, api, std and style-guide bodies, the
  *                   interop page's generated files, the interop page's
- *                   real @play-rho/vite-plugin build over interop-demo/, and
+ *                   real @play-rho/vite-plugin build over test/fixtures/interop-demo/, and
  *                   the benchmark tables rendered from the lab's committed
  *                   results (lab/results/baseline.json — a stale or missing
  *                   file fails the build).

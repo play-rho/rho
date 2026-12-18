@@ -4,7 +4,8 @@
 dist/
 .react-router/
 app/data/generated/
-# The vite-plugin probe's artifacts, written beside interop-demo's sources
+# The vite-plugin probe's artifacts, written beside the interop-demo
+# fixture's sources (test/fixtures/interop-demo/)
 # by every build that touches them (gitignore the pattern, the way an app
 # using @play-rho/vite-plugin does).
 **/*.rho.d.ts

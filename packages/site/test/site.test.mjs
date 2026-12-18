@@ -227,8 +227,9 @@ describe("built website", () => {
       // -> 79: the Show-trait lane's showcase (80-show-trait) joins the
       // same group. 79 -> 80: the interpolation format-specs showcase
       // (81-format-specs) joins the basics group beside 11-printing —
-      // the count is cards, not the highest number (78-errgo is a
-      // directory showcase and carries no card). 80 -> 81: the typed-call
+      // the count is cards, not the highest number (the errgo project,
+      // examples/projects/errgo, is a directory showcase and carries no
+      // card). 80 -> 81: the typed-call
       // lane's showcase (82-typed-args) joins — the number ledger skips
       // to the next free number (79 was taken by struct-punning).
       "examples/index.html": 81,
@@ -308,7 +309,7 @@ describe("built website", () => {
     // The vite-project trio: every card's link opens the WHOLE three-file
     // project — the same sources the vite probe compiled at build time —
     // so any of the three figures gives a visitor the runnable build.
-    const demo = (file) => readFileSync(join(SITE, "interop-demo", file), "utf8");
+    const demo = (file) => readFileSync(join(SITE, "test", "fixtures", "interop-demo", file), "utf8");
     const trioLinks = [...interop.html.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
     const trioQuery = new URLSearchParams(trioLinks[0].split("?")[1]);
     assert.equal(decodeURIComponent(trioQuery.get("code")), demo("app.rho"), "the trio's root file is app.rho");
@@ -1150,7 +1151,7 @@ describe("built website", () => {
   });
 
   it("the interop page's plugin section is a real vite-plugin build of a multi-file project", () => {
-    // prepare.mjs runs the three-file project in interop-demo/ (app.rho
+    // prepare.mjs runs the three-file project in test/fixtures/interop-demo/ (app.rho
     // imports geometry.rho imports util.rho) through @play-rho/vite-plugin
     // with a real vite build, imports the emitted chunk in Node, and fills
     // the page's markers with that run's real artifacts. The page can only

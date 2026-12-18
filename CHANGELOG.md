@@ -626,7 +626,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unchanged) into a `geom::Poly` under the caller's `Mat2d`, ready for
   `geom::fillRings`: outline -> flattened polygon -> fill with zero glue
   (the chain the showcases need, pinned by the claimcheck probe
-  font/parse-flatten-fill-leakfree). Ground truth: tools/mkfont.mjs
+  font/parse-flatten-fill-leakfree). Ground truth: std/font/tools/mkfont.mjs
   builds a minimal VALID fixture font (a triangle 'A' with an implied
   midpoint, a composite 'B' under a two-by-two, a two-contour 'C' with
   the counter), validated against CoreText itself, and the driver embeds
@@ -637,7 +637,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   glyf, a kern subtable of format 1, the composite cycle — each refused
   with its exact message; and the real-font legs parse this machine's
   Arial Narrow (short loca, format 0 kern) and Geneva (format 12)
-  bit-identically to an independent JS oracle (tools/fontoracle.mjs),
+  bit-identically to an independent JS oracle (std/font/tools/fontoracle.mjs),
   skipping on machines without the files (they run here). std/font
   joins the site's unit list (manifest, assets, bilingual taglines) and
   the /std/font reference page generates from the unit's own docs.
@@ -2229,7 +2229,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   four, ties kept in roster order (the printed tie line shows the law);
   the weather table reads an RFC 4180 CSV (a quoted station name with a
   comma in it), converts the Fahrenheit readings, and emits one JSON
-  document through csv, json and parse together; and examples/odds is a
+  document through csv, json and parse together; and examples/projects/odds is a
   whole rho project — rho.toml, a comb module, an entry card — whose
   lottery odds compute C(67, 33), a coefficient past any machine word,
   exactly over std/bigint's magnitudes. The audit's dead-showcasing list
@@ -3047,7 +3047,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   for the light form the inference result, the only place its parameter
   types exist. Pinned end to end: 56 new compiler pins (variants 12,
   From 22, light closures 22) with exact-message voices, leak counters at
-  zero, `examples/78-errgo` (two modules, distinct error enums, From
+  zero, `examples/projects/errgo` (two modules, distinct error enums, From
   impls, `?` throughout, a variant-as-constructor fallback table and a
   light-closure comparator; compiles, runs to its pinned 104492, prints
   its three pinned lines, leak counter 0, formatter-clean), the
@@ -3527,7 +3527,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "geomlib"`). The README's interop section documents the flow in install-based
   spellings (`npm install @play-rho/cli`, never a checkout path), `demo/js-caller`'s
   build now resolves the CLI through the package graph (the workspace build stays as
-  the checkout fallback), and `examples/library` is the whole pair in miniature — a
+  the checkout fallback), and `examples/projects/library` is the whole pair in miniature — a
   vendored no-main library and a consumer — whose vendor builds through the same
   command. The proofs are real, not prose: two packed libraries installed together
   type-check under one strict TypeScript program that passes values across both

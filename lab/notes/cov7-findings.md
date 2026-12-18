@@ -203,3 +203,5 @@ mut-method × tailrec2 interaction — PROVEN unreachable by design (a mutual
 cycle needs a free-fn bridge whose `c: C` parameter is an immutable place, so
 `c.run(k)` refuses E0218 before the trampoline could matter); constprop ×
 slices and × indexed-place probes — correct values, leak-free.
+
+Provenance (2026-12-18, layout lane): the errgo sources this note's scope list names — the multi-file example project — moved from `examples/78-errgo/` to `examples/projects/errgo/` (a `rho.toml` project under `examples/projects/`); the measurements above stay reproducible from the new path.

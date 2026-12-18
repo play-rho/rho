@@ -741,7 +741,7 @@ pub struct Metrics {
 /// import "std/base64";
 /// import "std/font";
 ///
-/// // The std suite's built fixture font (tools/mkfont.mjs's exact
+/// // The std suite's built fixture font (std/font/tools/mkfont.mjs's exact
 /// // output, carried inline so the example runs): unitsPerEm 1000,
 /// // ascender 800, descender -200, lineGap 100, four glyphs.
 /// fn fixtureB64() -> string {

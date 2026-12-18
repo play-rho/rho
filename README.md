@@ -654,7 +654,7 @@ A bundled app consumes the same packages through `@play-rho/vite-plugin`, which
 recognizes an installed rho package by the `rho` field its package.json carries and
 serves the prebuilt wasm through the same glue — the import keeps its
 package-flavored shape (`import loadGeomlib from "geomlib"`), and `vite build`
-carries each `.wasm` as an asset. `examples/library` is the whole story in
+carries each `.wasm` as an asset. `examples/projects/library` is the whole story in
 miniature: a vendored library with no `main`, a consumer that compiles as a
 program, and the one `rho build --lib` command in the library's manifest comment.
 
@@ -1294,7 +1294,7 @@ measured-at date and method.
 ## Repository layout
 
 ```
-examples/          Showcased rho programs; examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
+examples/          Showcased rho programs; multi-file ones live in examples/projects/ (examples/projects/geometry/ is a whole project: manifest, modules, path dependency)
 demo/              Verified command-line tools written in rho (see "Written in rho")
 demos/             Demonstrations of the toolchain itself: the Electron desktop demo and friends (demos/README.md)
 std/               The standard library: importable units the toolchain ships as the builtin `std` dependency

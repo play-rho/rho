@@ -3,7 +3,7 @@
 // Usage: node claimcheck.mjs [filter]
 import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
-import { buildFont, toBase64 } from "../tools/mkfont.mjs";
+import { buildFont, toBase64 } from "../std/font/tools/mkfont.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
@@ -2509,7 +2509,7 @@ fn main() -> i32 {
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
   // documented pass-throughs, and the leak law over a mapped string.
   // std/font — the showcase chain the capability survey asked for: the
-  // builder-built fixture (tools/mkfont.mjs, ground truth) parses, the
+  // builder-built fixture (std/font/tools/mkfont.mjs, ground truth) parses, the
   // 'C' glyph's outline (two rings, the hole) walks through
   // pathPolyT's flatten-under-transform, fillRings paints it onto a
   // std/image canvas (the nonzero rule cuts the counter), every painted

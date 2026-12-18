@@ -2,7 +2,7 @@
  * The interop page: the typed JavaScript boundary — the mapping table, the
  * editable demo module, the `rho build --web` flow, the native run, the
  * vite plugin (with the site's own real multi-file build of
- * interop-demo/) and the instance contract. The interop engine wires the
+ * test/fixtures/interop-demo/) and the instance contract. The interop engine wires the
  * demo's compile step and the boundary calls.
  */
 

@@ -8,7 +8,7 @@
  * Each run starts the built CLI as a new process, exactly the way a user
  * does, and consumes the artifact set the way a user's Node app does: an
  * import of the generated glue's default loader and real calls across the
- * boundary. The example project `examples/library` builds here too — its
+ * boundary. The example project `examples/projects/library` builds here too — its
  * vendored library is the documented miniature of the whole story.
  */
 
@@ -236,11 +236,11 @@ describe("rho build --lib", () => {
     });
   });
 
-  it("builds the examples/library vendored library — the documented miniature", async () => {
+  it("builds the examples/projects/library vendored library — the documented miniature", async () => {
     await inScratch(async (dir) => {
       // A copy, so the example tree stays clean (dist/ is gitignored, but a
       // test should not write into the source tree at all).
-      const vendor = join(ROOT, "examples", "library", "vendor", "geomlib");
+      const vendor = join(ROOT, "examples", "projects", "library", "vendor", "geomlib");
       const copy = join(dir, "geomlib");
       spawnSync("cp", ["-R", vendor, copy], { encoding: "utf8" });
       const run = rhoIn(copy, "build", "--lib", "--out", "dist");
