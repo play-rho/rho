@@ -46,8 +46,8 @@
  *    synchronously through `new Module` + `new Instance`.
  * 9. The ABI version has a consumer: `instantiateRho` refuses a module
  *    whose `rho_abi` version differs.
- * 10. The instance contract after a trap (todo.md §1 "Instance contract",
- *     §8 "State after a failure"), per trap class — out-of-bounds, division
+ * 10. The instance contract after a trap (reusable, never pristine), per
+ *     trap class — out-of-bounds, division
  *     fault, call-depth overflow, out-of-memory abort: the trap escapes as
  *     exactly a WebAssembly.RuntimeError; the record stays pending (only
  *     main's prologue clears the kind flag, and the operand words survive
@@ -56,7 +56,7 @@
  *     prologue resets the depth counter, so re-entry is never poisoned.
  *     Reusable, never pristine: a host wanting a clean slate (the
  *     playground's exports panel) instantiates fresh.
- * 11. Host-driven soak (todo.md §8 "Soak tests"): a loop of exported calls
+ * 11. Host-driven soak: a loop of exported calls
  *     with allocation and release churn, checksum-mirrored in JS, ending at
  *     zero live objects and no net memory growth beyond a warmup cycle's
  *     high-water. The CI leg runs a fixed 30,000 calls (seconds);
@@ -1108,7 +1108,7 @@ describe("reliability: module metadata", () => {
 // ===========================================================================
 // 8. Exported-call failures and synchronous instantiation
 //
-// todo.md §1's contract: an OOM abort inside any exported call — not just
+// The contract: an OOM abort inside any exported call — not just
 // main — leaves the kind-2 record readable and carries no location (an
 // allocation has no source position); and the glue must be able to
 // instantiate an already-fetched module synchronously, the path
@@ -1184,7 +1184,7 @@ describe("reliability: exported-call failures and sync instantiation", () => {
 // 9. The ABI version contract has a consumer
 //
 // The rho_abi section pins the format version; until now nothing read it.
-// todo.md §2.4: generated glue, declarations and module carry the same ABI
+// The version law: generated glue, declarations and module carry the same ABI
 // version and refuse to work together when it differs — instantiateRho is
 // the first consumer, refusing a module whose section names a version this
 // host does not implement.
@@ -1289,7 +1289,7 @@ describe("reliability: ABI version mismatch fails loudly", () => {
 // ===========================================================================
 // 10. The instance contract after a trap
 //
-// todo.md §1 "Instance contract" and §8 "State after a failure". One module
+// The instance contract after a failure. One module
 // carries a trapping export per trap class, each of which allocates exactly
 // one heap object before trapping, so the stranded-object law is uniform:
 // what the trap leaves behind is pinned per class, and what calling another
@@ -1484,7 +1484,7 @@ describe("reliability: the instance contract after a trap", () => {
 });
 
 // ===========================================================================
-// 11. Host-driven soak (todo.md §8 "Soak tests")
+// 11. Host-driven soak
 //
 // The §5 soak runs inside one program; this one churns from the HOST: a
 // long loop of exported `soakStep` calls, each building two strings

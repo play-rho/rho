@@ -1,7 +1,7 @@
 # Performance lab
 
-The kernel suite the rho roadmap measures itself against (todo.md stage 0 and
-section 11): four numeric kernels, each written three times over the same
+The kernel suite the roadmap measures itself against (spec/roadmap.md): four
+numeric kernels, each written three times over the same
 algorithm, the same deterministic input generation, and the same exact
 checksum definition. Every later optimization lane measures itself against
 the committed numbers in `results/baseline.json`.
@@ -54,8 +54,8 @@ baseline never paid: it predates bounds-checked element access entirely
 (`array.get` checked nothing then). Today every access compares against the
 length, and the exclusion pass only elides checks its analysis can prove —
 `for`-over-array and snapshot-length loops — which the FIR and luma kernels'
-`xs.get(idx - k2)`-shaped index arithmetic is not (todo §4's range analysis is
-what proves those). Net: fir 104 -> 135 ms, luma 276 -> 338 ms against a
+`xs.get(idx - k2)`-shaped index arithmetic is not (the counting and interval
+range analysis, landed since this re-measure, is what proves those). Net: fir 104 -> 135 ms, luma 276 -> 338 ms against a
 Rust reference whose LLVM proves the same ranges, and modules that shrank
 (fir 6366 -> 4583 bytes, the `f32_bits` reconstruction gone). The reclaim
 path is the range analysis, not fewer checks.
@@ -155,7 +155,7 @@ Checksums (default / small), identical in rho, Rust and JavaScript:
 Reading the numbers honestly: these kernels generate their own inputs
 inside the timed unit, and the JavaScript FIR and luma carry per-operation
 `fround` plus checksum costs, so they are not directly comparable to the
-earlier scratch measurements quoted in `todo.md`. Element access is fully
+earlier scratch measurements they replaced. Element access is fully
 inlined and bounds-elided where the range analysis proves it, and
 `Array[byte]` storage is byte-packed. fir's remaining 1.28× is its tap loop,
 whose wall is the serial `acc = acc + c·x` f32 dependency chain (bit-exact

@@ -263,7 +263,7 @@ export interface RhoAbi {
 }
 
 /**
- * The boundary scalar row of the value-mapping table (todo.md §2.1): a rho
+ * The boundary scalar row of the value-mapping table: a rho
  * boundary scalar name → the TypeScript type a generated declaration spells
  * it with. `i32`, `f32`, `f64`, `byte` and `char` are numbers — a `char` is
  * its Unicode scalar value by default, with a per-export configuration
@@ -303,8 +303,8 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<"string" | "bytes" | "array-byte
 };
 
 /**
- * The typed scalar-array row of the value-mapping table (todo.md §2.1,
- * collections by copy): per array kind, the TypeScript spelling a generated
+ * The typed scalar-array row of the value-mapping table (collections by
+ * copy): per array kind, the TypeScript spelling a generated
  * declaration uses. A PARAMETER takes the union — the plain JS array of the
  * element's JS type, or the matching typed array whose class IS the element
  * guarantee (`Array[i32]` as `number[] | Int32Array`, `Array[i64]` as

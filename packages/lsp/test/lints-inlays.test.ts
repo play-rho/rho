@@ -753,8 +753,8 @@ describe("inlay hints (inferred let types)", () => {
       }) as InlayHint[];
       // The hints answer from the single-file analysis, where the import is
       // not loaded — an imported struct's binding stays unhinted rather
-      // than hint a guess. (Reading the project tables is the registered
-      // next step; see todo.md's editor row.)
+      // than hint a guess. (Reading the project tables is the next step;
+      // see spec/roadmap.md, stage 10.)
       assert.deepEqual(result, [], JSON.stringify(result));
     } finally {
       rmSync(dir, { recursive: true, force: true });

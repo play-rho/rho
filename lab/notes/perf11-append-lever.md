@@ -30,7 +30,7 @@ machine is loud; absolute walls belong to the coordinator on a quiet machine).
    repeated full-IR scans worth fusing. The remaining O(n) per-iteration
    costs that the audit history named are the per-character appends (below)
    and the char-index walk on non-ASCII strings (a future indexing-structure
-   lever, todo.md §5). std algorithms: sort is a documented fn-pointer
+   lever; spec/roadmap.md, stage 5). std algorithms: sort is a documented fn-pointer
    comparator (trait bounds need the operator trait — 0.2.x).
 4. **Language-feature use**: the dogfood audit's landed state holds — no
    `array_pop`/`map_new` old spellings anywhere, the utf8Push copies are

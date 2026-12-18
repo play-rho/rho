@@ -1,7 +1,8 @@
 # i64↔TS boundary lane: the survey, the measurement, the decision (2026-12-17)
 
-Branch `lane-i64ts`, base master 63ceeba1. Closes todo §14's open row
-"64-bit integers in JavaScript — bigint | number | pair of halves".
+Branch `lane-i64ts`, base master 63ceeba1. Closes the roadmap's open decision
+row "64-bit integers in JavaScript — bigint | number | pair of halves"
+(the settled law is recorded in spec/roadmap.md §7).
 Machine: Apple M4 Pro (Mac16,11), darwin arm64 25.2.0, **contended — load
 6.8-7.8 across the whole session with parallel lanes compiling**, so every
 number below is **PROVISIONAL** per `wall-measurement-recipe.md`; the

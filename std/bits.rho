@@ -42,7 +42,7 @@
 /// rotl/rotr/clz/ctz/popcount/byteswap), but signed `<`/`<=`/`>`/`>=` stay
 /// the ONLY comparison operators — a value read as a bit pattern (a CRC, a
 /// hash, a length word) orders differently signed than unsigned, and the
-/// unsigned comparisons are not builtins yet (registered in todo.md). This
+/// unsigned comparisons are not builtins yet (spec/roadmap.md, stage 5). This
 /// module ships the exact branchless emulation as the blessed spelling
 /// (`cmpU32`/`cmpU64`, the XOR-bias trick) until the intrinsics land, plus
 /// the unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a

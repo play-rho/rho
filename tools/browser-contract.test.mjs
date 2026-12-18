@@ -1,9 +1,9 @@
 /**
- * Browser leg of the module-surface contract (todo.md section 1).
+ * Browser leg of the module-surface contract (spec/roadmap.md, stage 1).
  *
  * The Node leg lives in reliability.test.mjs (the scalar export boundary
  * fuzz). This file pins the same contracts in a real headless Chrome, so
- * the section-1 exit criterion — "JavaScript calls an exported function
+ * the stage-1 exit criterion — "JavaScript calls an exported function
  * with arguments of every supported type and reads back every supported
  * result type, in Node and in Chrome, Firefox and Safari" — is checked
  * against a second engine, not only Node's V8:
@@ -40,7 +40,7 @@
  * HTTP server as the fallback) and reached over WebDriver through
  * tools/safari-driver.mjs.
  *
- * Scope note, honestly: todo.md names Chrome, Firefox and Safari. Chrome
+ * Scope note, honestly: the contract names Chrome, Firefox and Safari. Chrome
  * (or Chromium) is driven by the first suite below, through the same
  * DevTools driver the site tests use. Safari is pinned by the opt-in
  * Safari suite at the bottom: set RHO_SAFARI=1 (and optionally

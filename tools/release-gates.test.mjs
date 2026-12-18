@@ -4,7 +4,7 @@
  * command either names must exist in the repository.
  *
  * The doc is the repository's runnable definition of "production-ready
- * before the publish button" (todo.md §12); the runner is how a developer
+ * before the publish button"; the runner is how a developer
  * executes it. Neither side may drift:
  *
  * - the doc's gate table and the runner's GATES table carry the same ids,

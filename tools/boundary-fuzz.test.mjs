@@ -1,6 +1,6 @@
 /**
- * Seeded boundary fuzzer for the web glue's argument validation (todo.md
- * §8 "Boundary fuzzing") — the argument-path twin of tools/fuzz.mjs's
+ * Seeded boundary fuzzer for the web glue's argument validation — the
+ * argument-path twin of tools/fuzz.mjs's
  * compiler fuzz, in the same style: one seeded PRNG (mulberry32), a fixed
  * seed range run in full, a wall-clock budget that stops the run early and
  * reports honestly when a machine is pathologically slow.

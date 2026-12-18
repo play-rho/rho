@@ -67,7 +67,7 @@
         "share_of_gap": "not a differentiator on this hardware",
         "evidence": "the chain is fed by an L1 load + multiply every tap, and the measured load-fed chain floor is 0.103-0.188 ns/add (~0.45-0.83 cyc); rust's whole tap loop runs at 1.18 cyc/tap, below the 2-cycle register-fed FADD latency, proving the loop is overhead-bound, not chain-bound",
         "needs_simd": false,
-        "note": "this refines the README/todo attribution: 'serial dependency chain' is the right story for mandel (f64 chain, genuinely latency-bound, rho at parity because both compilers pay the same latency) but not for fir"
+        "note": "this refines the earlier attribution: 'serial dependency chain' is the right story for mandel (f64 chain, genuinely latency-bound, rho at parity because both compilers pay the same latency) but not for fir"
       }
     ],
     "no_simd_ceiling": {

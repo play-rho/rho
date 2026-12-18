@@ -14,8 +14,8 @@
  *            and fails the run (nonzero exit).
  * - RECORD — a readiness measure read from committed data (the perf law
  *            against lab/results/baseline.json). A red record is the
- *            owner's roadmap call (e.g. fir's re-take, todo wave-3 #1), so
- *            it is reported loudly but does not fail the run.
+ *            owner's roadmap call (e.g. a kernel wall waiting on its quiet
+ *            re-take), so it is reported loudly but does not fail the run.
  *
  * The script never publishes. The actual publish steps are the owner's
  * (spec/release-gates.md, "The owner's steps"); no gate here touches the
@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** The perf law of todo §12: the kernel suite within 1.5x of Rust on V8. */
+/** The perf law of spec/release-gates.md: the kernel suite within 1.5x of Rust on V8. */
 const PERF_LAW_RATIO = 1.5;
 
 /**
@@ -131,7 +131,7 @@ const GATES = [
   },
   {
     id: "perf-record",
-    title: "the committed lab record against the 1.5x-of-Rust law (todo §12)",
+    title: "the committed lab record against the 1.5x-of-Rust law",
     cmd: "(computed from lab/results/baseline.json)",
     slow: false,
     record: true,
@@ -193,7 +193,7 @@ function perfRecord() {
     } else {
       lines.push(
         `  ${name}: ${ratio.toFixed(2)}x of Rust — RED (> ${PERF_LAW_RATIO.toFixed(2)}x; ` +
-          "a language-performance call, todo wave-3 #1 — not a release-mechanics failure)",
+          "a language-performance call, not a release-mechanics failure)",
       );
       reds.push(`perf-record:${name}`);
     }

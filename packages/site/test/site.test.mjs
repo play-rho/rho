@@ -2043,10 +2043,11 @@ describe("built website", () => {
   });
 
   it("the bench page's engine record renders the exercised engines and the feature surface", () => {
-    // todo §7's published engine matrix, in its honest form: the engines the
-    // committed measurement actually ran on (versions verbatim from the
-    // machine record), and the wasm feature surface rho's output requires —
-    // with the unmeasured legs reported as unmeasured, never assumed.
+    // The published engine matrix (spec/roadmap.md, stage 7), in its honest
+    // form: the engines the committed measurement actually ran on (versions
+    // verbatim from the machine record), and the wasm feature surface rho's
+    // output requires — with the unmeasured legs reported as unmeasured,
+    // never assumed.
     const bench = JSON.parse(
       readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"),
     );
