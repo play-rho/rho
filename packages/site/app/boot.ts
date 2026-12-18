@@ -1,13 +1,28 @@
 /**
  * The one inline script every page's <head> runs before anything paints:
- * the visitor's saved language and theme. Text swapping happens when the
- * React tree hydrates and the chrome applies the copy; this script only
- * sets `<html data-lang>`, `<html lang>` and `<html data-theme>` first, so
- * a returning visitor never sees a flash of the wrong scheme or language.
- * Rendered through root.tsx's Layout, verbatim, ahead of the stylesheet.
+ * the URL normalized to its directory form, then the visitor's saved
+ * language and theme. Text swapping happens when the React tree hydrates
+ * and the chrome applies the copy; this script only rewrites a literal
+ * `.../index.html` address (static hosts serve every prerendered page at
+ * it too) and sets `<html data-lang>`, `<html lang>` and
+ * `<html data-theme>` first, so hydration matches the prerendered tree
+ * and a returning visitor never sees a flash of the wrong scheme or
+ * language. Rendered through root.tsx's Layout, verbatim, ahead of the
+ * stylesheet.
  */
 export const BOOT_SCRIPT = `(function () {
   try {
+    var path = location.pathname;
+    if (path.slice(-11) === "/index.html") {
+      // The route table has no ".html" match, so on the literal address
+      // the router hydrates its boundary where the document carries a
+      // page — React #418, and it wipes the whole tree (the playground's
+      // editor included). Normalizing before the router boots gives both
+      // trees the same pathname; search and hash ride along, so a share
+      // link's ?code= survives the rewrite.
+      var dir = path.slice(0, -10);
+      history.replaceState(null, "", (dir === "" ? "/" : dir) + location.search + location.hash);
+    }
     var saved = localStorage.getItem("rho.lang");
     var lang = saved === "zh" || saved === "en"
       ? saved
