@@ -19,6 +19,11 @@
 //     hard seam law's own bytes, and the SAME device paths through
 //     fillRingsCov -> maskOnto -> the RGBA PNG codec (the exact
 //     quarter-grid bytes and blends recomputed by hand).
+//   - tests/poster.rho       — the std/design poster: six layers (the
+//     gradient sky, the Screen glow, the rotated gradient tile, the
+//     EvenOdd annulus cutout, the stroked wave, the fixture-face text)
+//     composited and encoded through encodePngRgba, the exact
+//     blend/transform/cutout laws, and the golden line + replay pin.
 //   - main.rho               — the demo entry runs end to end.
 // Plus the repo laws: every showcase .rho file is formatter-clean, the
 // compile is deterministic (two compiles, one wasm), and every run ends
@@ -248,6 +253,24 @@ L.over ok
 L.png ok
 `,
     );
+  });
+
+  // The std/design poster: the composed design's law lines, the golden
+  // PNG bytes, and the replay. Byte-stability: any pixel change moves
+  // the golden line.
+  const POSTER_OUT = `P.layers ok
+P.transform ok
+P.tile ok
+P.cutout ok
+P.stroke ok (2337)
+poster 480x320 png=65800 crc=668d38ad xxh=2328d79bb6c923b6
+poster replay render and encode byte-identical = true
+`;
+
+  it("the std/design poster composes six layers and pins its golden RGBA PNG", async () => {
+    const r = await runDriver(readFileSync(driver("poster.rho"), "utf8"), driver("poster.rho"));
+    assert.equal(r.ret, 0, "the poster driver must pass");
+    assert.equal(r.stdout, POSTER_OUT);
   });
 
   it("compiling the showcase twice produces the same wasm (determinism)", async () => {
