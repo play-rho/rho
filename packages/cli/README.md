@@ -75,8 +75,8 @@ no file argument, the manifest's entry module is documented.
 
 ## Projects
 
-Inside a directory with a `rho.toml` manifest, `rho build`, `rho run` and
-`rho test` work on the whole project:
+Inside a directory with a `rho.toml` manifest, `rho build`, `rho run`,
+`rho check`, `rho doc` and `rho test` work on the whole project:
 
 ```toml
 [package]
@@ -125,10 +125,10 @@ initial-pages = 1
 ```
 
 `rho build`, `rho run`, `rho test` and `rho package` accept
-`--initial-pages N`, `--max-pages N`, `--fixed-memory` and `--oom-hook`;
-each flag overrides its manifest key. An `oom = "hook"` module needs the
-in-process engine — `rho run --wasmtime` refuses it, because wasmtime cannot
-provide the hook.
+`--initial-pages N`, `--max-pages N`, `--depth-limit N`, `--fixed-memory`
+and `--oom-hook`; each flag overrides its manifest key. An `oom = "hook"`
+module needs the in-process engine — `rho run --wasmtime` refuses it,
+because wasmtime cannot provide the hook.
 
 ### Build profiles
 

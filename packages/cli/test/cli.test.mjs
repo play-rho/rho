@@ -66,8 +66,10 @@ describe("rho CLI", () => {
     }
   assert.match(help.stdout, /rho run: stdin is streamed to the program as readLine\(\) pulls it/);
   assert.match(help.stdout, /--diagnostics json \(rho build, rho check\): on failure the diagnostics come out on stdout as a JSON array/);
-  assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs/);
+  assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs — the whole enclosing project when the working directory sits inside one/);
   assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);
+  assert.match(help.stdout, /A file whose comments the formatter cannot place is left unchanged/);
+  assert.match(help.stdout, /Exit status: 0 on success, 1 on every refusal/);
 });
 
   it("rejects an unknown command, a missing file argument and a missing file", () => {

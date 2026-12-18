@@ -507,7 +507,7 @@ describe("the per-command manuals (`rho help <cmd>`, `rho <cmd> --help`)", () =>
     assert.match(rho("help", "test").stdout, /--filter S \(repeatable\)/);
     assert.match(rho("help", "fmt").stdout, /--diff prints what would change as a unified diff/);
     assert.match(rho("help", "doc").stdout, /--out <file>/);
-    assert.match(rho("help", "init").stdout, /An existing file is never rewritten/);
+    assert.match(rho("help", "init").stdout, /A non-empty directory refuses without --force/);
   });
 
   it("`rho help` with no topic is the full manual; an unknown topic names the known ones", () => {

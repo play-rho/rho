@@ -86,8 +86,8 @@ import { createZip } from "./zip.js";
 /** The usage block's lines, shared by the full manual and the error paths. */
 const USAGE_LINES: string[] = [
   "  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]",
-  "                                             Compile to WebAssembly binary",
-  "  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)",
+  "                                               Compile to WebAssembly binary",
+  "  rho build --lib [--out dist/]                Build the library package (wasm + glue + d.ts + package.json)",
   "  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm",
   "  rho run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — compile a source, or run a compiled module",
   "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
@@ -97,7 +97,7 @@ const USAGE_LINES: string[] = [
   "  rho new [<dir>] [--force]                  Alias for rho init",
   "  rho package                                Zip the project for distribution",
   "  rho help [<command>]                       One command's manual",
-  "  rho --version                              Print version",
+  "  rho --version                              Print version (also 'rho version', 'rho -v', 'rho -V')",
 ];
 
 /** The `rho run` stdin paragraph. */
@@ -117,10 +117,10 @@ const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
-  "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.";
+  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.";
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
-  "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one.";
+  "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped.";
 /** The `rho doc` paragraph. */
 const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
@@ -151,9 +151,12 @@ const HELP_PATH_DEPS =
 /** The imports paragraph. */
 const HELP_IMPORTS =
   'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
+/** The exit-status contract every command keeps. */
+const HELP_EXIT =
+  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compile or check failure, failing tests, a scaffold refused for a non-empty target, and rho fmt --check or --diff over a file that would change or whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
 /** The `rho init`/`rho new` paragraph (the scaffold's shape). */
 const HELP_INIT =
-  "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. An existing file is never rewritten: --force only adds the missing scaffold files. 'rho run' inside the directory builds and runs the program.";
+  "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. A non-empty directory refuses without --force; with it, an existing file is never rewritten and only the missing scaffold files are added. 'rho run' inside the directory builds and runs the program.";
 
 /** One command's per-command manual (`rho help <cmd>`, `rho <cmd> --help`). */
 interface CommandManual {
@@ -186,13 +189,14 @@ const COMMAND_MANUALS: CommandManual[] = [
       HELP_WEB_IMPORTS,
       HELP_LIB,
       HELP_PROJECTS,
+      HELP_EXIT,
     ],
   },
   {
     name: "check",
     usage: "check [<file.rho>] [--diagnostics json]",
     summary: "Type-check without emitting Wasm",
-    details: [HELP_DIAGNOSTICS, HELP_PROJECTS],
+    details: [HELP_DIAGNOSTICS, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "run",
@@ -206,43 +210,44 @@ const COMMAND_MANUALS: CommandManual[] = [
       HELP_BUILD_OPTIONS,
       HELP_PROFILES,
       HELP_PROJECTS,
+      HELP_EXIT,
     ],
   },
   {
     name: "test",
     usage: "test [paths...] [--list] [--filter S] [-q] [--wasmtime]",
     summary: "Run *.test.rho files",
-    details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS],
+    details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "fmt",
     usage: "fmt [paths...] [--check] [--diff]",
     summary: "Format *.rho files in place",
-    details: [HELP_FMT],
+    details: [HELP_FMT, HELP_EXIT],
   },
   {
     name: "doc",
     usage: "doc [<file.rho>] [--builtins] [--out <file>]",
     summary: "Emit the API reference as markdown",
-    details: [HELP_DOC, HELP_PROJECTS],
+    details: [HELP_DOC, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "init",
     usage: "init [<dir>] [--force]",
     summary: "Scaffold a hello-world project",
-    details: [HELP_INIT, HELP_PROJECTS],
+    details: [HELP_INIT, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "new",
     usage: "new [<dir>] [--force]",
     summary: "Alias for rho init",
-    details: [HELP_INIT, HELP_PROJECTS],
+    details: [HELP_INIT, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "package",
     usage: "package",
     summary: "Zip the project for distribution",
-    details: [HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_PATH_DEPS],
+    details: [HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_DECLARATIONS, HELP_PROJECTS, HELP_PATH_DEPS, HELP_EXIT],
   },
   {
     name: "help",
@@ -250,6 +255,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     summary: "Print the full manual, or one command's",
     details: [
       "rho help: with no command, the full manual — every command and every topic paragraph. A command name gives just that command's usage, summary and topics, and 'rho <command> --help' prints the same thing; a `--` in the arguments ends the flags first, so a path named '--help' still reaches the compiler.",
+      HELP_EXIT,
     ],
   },
 ];
@@ -285,6 +291,8 @@ function printHelp(): void {
   console.log(HELP_PATH_DEPS);
   console.log("");
   console.log(HELP_IMPORTS);
+  console.log("");
+  console.log(HELP_EXIT);
 }
 
 /** Print one command's manual: its usage, summary and topic paragraphs. */
@@ -1204,6 +1212,7 @@ function parseArgs(
       if (!allowed.includes(flag)) {
         console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'`);
         console.error(hint);
+        console.error(`run 'rho help ${cmd}' for this command's manual`);
         process.exit(1);
       }
       if (valueFlags.includes(flag)) {
@@ -1253,6 +1262,7 @@ function parseArgs(
         : "it takes one input file";
     console.error(`error: unexpected argument '${positional[1]}' for 'rho ${cmd}' — ${note}`);
     console.error(hint);
+    console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(1);
   }
   return { input: positional[0] ?? "", inputs: positional, flags, values, multiValues };
@@ -2278,7 +2288,7 @@ async function runCommand(): Promise<void> {
       "build",
       args.slice(1),
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook`,
       ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -2407,7 +2417,7 @@ async function runCommand(): Promise<void> {
       "run",
       args.slice(1),
       ["--wasmtime", "--extern", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
       ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -2605,7 +2615,7 @@ async function runCommand(): Promise<void> {
       "test",
       args.slice(1),
       ["--wasmtime", "--list", "--filter", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
       ["--filter", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
@@ -2982,7 +2992,7 @@ async function runCommand(): Promise<void> {
       "package",
       args.slice(1),
       ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
       ["--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
