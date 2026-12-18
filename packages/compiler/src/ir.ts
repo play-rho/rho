@@ -433,6 +433,17 @@ export type IrInstr =
    * slots are untracked). The two flags never combine.
    */
   | { k: "call"; dst?: number; func: string; args: number[]; argConv?: (IrArgConv | undefined)[]; resultConv?: IrArgConv | undefined; borrowRecv?: boolean; borrowArgs?: boolean;
+  /**
+   * A borrowed-RESULT element get: the indexed-place read the field-assignment
+   * law writes through (`items[0].n = v` over a `let mut` Array binding). The
+   * slot's reference belongs to the collection — the call is `rho_array_get`
+   * with `borrowRecv` on the (borrowed-read) array place and `borrowResult`
+   * here — so rc-insert leaves the destination untracked (no dup, no frame-end
+   * drop) and the verifier records a heap destination "borrowed"; the emitter's
+   * element-inline expansion skips the heap element's dup it would emit for an
+   * owned read. The site's bounds check is the ordinary get site's.
+   */
+  borrowResult?: boolean;
       /**
        * Source span of the call expression, when the lowering carried one.
        * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/

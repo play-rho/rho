@@ -7227,10 +7227,10 @@ function planFunc(fn: IrFunc): FnPlan {
         if (!clean(3)) return undefined;
         const flag = flagOf(instr.args[2]!);
         if (flag !== 0 && flag !== 1) return undefined;
-        // A dup re-reads the loaded value from its result slot: a site with no
-        // result slot stays on the runtime call.
-        if (flag === 1 && instr.dst === undefined) return undefined;
-        return { shape, flag, dup: flag === 1, drop: owned, checked };
+        // A borrowed-result get (the indexed place's element read) skips the
+        // heap element's dup: the slot's reference stays the collection's.
+        if (flag === 1 && instr.dst === undefined && instr.borrowResult !== true) return undefined;
+        return { shape, flag, dup: flag === 1 && instr.borrowResult !== true, drop: owned, checked };
       }
       case "set": {
         if (shape.slot !== "word") {

@@ -7,6 +7,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **field writes through indexed places: `items[0].n = 5` compiles** — an
+  index expression over a mutable, place-addressable base (a `let mut`
+  Array-of-struct binding, a field chain over one, a nested index) yields a
+  PLACE, so the assignment mutates the shared element object in the array's
+  own slot: the place lowers as the ordinary bounds-checked element read
+  (the get site, the indexing expression as the reported trap site) flagged
+  `borrowRecv` + `borrowResult` — the array place read as a borrowed load,
+  the slot's pointer taken without the dup, every step on the chain
+  performing zero RC operations (the mut-self borrowed-receiver law extended
+  over index steps; no copy-out/copy-in). An alias taken before the write
+  reads it; a whole heap-field overwrite through the place
+  (`items[0].inner = Inner { ... }`) releases the element's old field
+  reference exactly once (a weak on it answers None); the compound forms
+  (`items[0].n += 1`) and a value-struct field of the element
+  (`items[0].cells[1] = 22`) ride the same place, as do captured `let mut`
+  roots (the boxed-cell borrowed hops) and a mut method's `self` chain
+  (`self.items[0].n = v`). The write's mutability law is the field law's —
+  the chain must reach a `let mut` binding, and an immutable root names it
+  (`cannot assign to field of immutable variable 'items'…`); genuinely
+  value-shaped chains keep the E0200 assignment family with the cause named
+  (a call result `'make()' is a call result — the value dies at the end of
+  this statement…`, a literal, a slice view's element, a scalar/string
+  element read), so no new diagnostics family is allocated. Mut-method calls
+  through an index step stay refused (E0218's receiver law is unchanged).
+  Compiler pins: the success shapes (single index, index-then-field,
+  field-then-index, nested indexes, the element's fixed-array member,
+  compound, string-field compound and whole-field overwrite, alias and loop
+  sites, closure-captured and `self`-rooted chains, the bounds trap record
+  carrying the indexing site) each leak-free, one exact pin per refusal
+  voice, and the white-box IR law (borrowed receiver producer, borrowResult
+  get, no dup, no drop, the storeField through the element pointer);
+  claimcheck probe `place/indexed-field-write-leakfree`.
+
 - **Mutual tail-recursion elimination: the tail-recursion pass now covers
   strongly-connected components, not just self-recursion** — a component of
   the module's direct-call graph whose every intra-component call is a tail

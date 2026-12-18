@@ -308,6 +308,31 @@ is what mutates. Maps, sets and strings take no index: the diagnostics name thei
 accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
 `s.charAt(i)`), and indexing any other type is rejected outright.
 
+*Landed 2026-12-18 (the indexed place): a field write through an index path
+compiles. `items[0].n = 5` over a `let mut items: Array[Item]` is a real
+assignment: the index expression over a mutable, place-addressable base — a
+`let mut` Array-of-struct binding, a field chain over one (`grid.rows[i]`
+with the root `let mut`), or another index (`outer[0][0].v`) — yields a
+PLACE, and the write mutates the shared element object itself: load the
+array place as a borrowed read, bounds-check the index (the ordinary get
+site's kind-1 record, the indexing expression as the reported trap site),
+read the slot's pointer, and store through it. No copy-out/copy-in: an alias
+taken before the write reads it, and every step on the chain performs zero
+RC operations (the mut-self borrowed-receiver law extended over index steps;
+the whole heap field overwrite `items[0].inner = Inner { ... }` releases the
+element's old field reference exactly once). The compound forms (`items[0].n
++= 1`) and a value-struct field of the element (`items[0].cells[1] = 22`,
+the fixed-array member write at the element's own inline words) ride the same
+place. The write's mutability law is the field law's: the chain must reach a
+`let mut` binding, and the voice names it (`cannot assign to field of
+immutable variable 'items'; change its declaration to 'let mut items'`).
+Genuinely value-shaped chains stay refused with the cause named (E0200, the
+assignment family): a call result (`make()[0].n = 5`), a literal, and every
+element read that comes back by value — a slice view's element, a scalar or
+string element, a Map lookup. Mut-*method* calls through an index step stay
+refused (E0218's receiver law is unchanged — the borrowed-receiver surface
+does not yet traverse collections).*
+
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases. A `set` on a key the table
 already holds updates that entry in place — the entry keeps its slot, so its position
