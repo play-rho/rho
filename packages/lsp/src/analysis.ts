@@ -3165,7 +3165,16 @@ function hoverForQualifiedItem(
         set !== undefined && set.length > 0
           ? set.map((member) => `(function) fn ${qualified}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
           : [`(function) fn ${qualified}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
-      return { contents: rhoMarkdown(lines.join("\n")), range };
+      // The declaration's doc comment (a std unit's `///` block, a project
+      // module's `//` run): the same module-source scan the generic path
+      // answers with, read off the imported module's own AST.
+      const owner = importedModule(doc, moduleName);
+      const decl = owner !== undefined ? findFnDecl(owner.ast, qualified) : undefined;
+      const docText =
+        owner !== undefined && decl !== undefined
+          ? moduleDocCommentAbove(owner, decl.nameSpan)
+          : undefined;
+      return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
     }
     // A generic's own signature: the checker's tables key monomorphized
     // instances (`sort::byCmp__i32`), so the declaration answers from the
@@ -4163,6 +4172,19 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
 }
 
 /**
+ * The receiver's source text when the checker-typed field access's object is
+ * a plain identifier (`s.` — the receiver IS `s`), undefined for any bigger
+ * expression (`s.trim().`, `make().`) whose spelling a call's first argument
+ * cannot reuse blind.
+ */
+function contextReceiverIdentText(doc: AnalysisDoc, offset: number): string | undefined {
+  const ctx = findAstContext(doc.module, offset);
+  return ctx?.kind === "fieldAccess" && ctx.object.kind === "IdentExpr"
+    ? ctx.object.name
+    : undefined;
+}
+
+/**
  * The receiver's type straight off the checker: when the cursor sits in the
  * member name of a field access, the accessed object's resolved type is the
  * receiver — whatever expression it is (`self.x`, `make().`, `a.b.`), not
@@ -4648,8 +4670,18 @@ function dotCompletions(
   dotOffset: number,
   cursorOffset: number,
 ): CompletionItem[] | undefined {
-  const receiver =
-    receiverFromContext(doc, cursorOffset) ?? receiverFromLocal(doc, dotOffset);
+  const fromContext = receiverFromContext(doc, cursorOffset);
+  const receiver = fromContext ?? receiverFromLocal(doc, dotOffset);
+  // The receiver's source text, when the expression before the dot IS a
+  // plain name: the callable module completions pre-fill it as the call's
+  // first argument. From the checker-typed path the name is the field
+  // access's own object (`s.` recovers mid-edit, `s.trim().` is a bigger
+  // expression whose last ident is a method name, not the receiver); from
+  // the token path the ident before the dot is the receiver itself.
+  const receiverIdentText =
+    fromContext !== undefined
+      ? contextReceiverIdentText(doc, cursorOffset)
+      : findIdentBeforeOffset(doc.tokens, dotOffset)?.text;
   if (receiver === undefined) {
     // A receiver that names a builtin collection TYPE offers the `Type.new()`
     // sugar arities — ahead of the recovery guess, so `Array.` keeps its
@@ -4670,10 +4702,18 @@ function dotCompletions(
       ...fieldCompletionsOf(doc, receiver.name),
       ...implMethodCompletions(doc, receiver.name),
     ];
-    return showCompletionUnlessListed(doc, receiver, items);
+    return showCompletionUnlessListed(
+      doc,
+      receiver,
+      withCallableModuleFns(doc, receiver, items, dotOffset, receiverIdentText),
+    );
   }
   if (receiver.kind === "enum") {
-    return showCompletionUnlessListed(doc, receiver, implMethodCompletions(doc, receiver.name));
+    return showCompletionUnlessListed(
+      doc,
+      receiver,
+      withCallableModuleFns(doc, receiver, implMethodCompletions(doc, receiver.name), dotOffset, receiverIdentText),
+    );
   }
   if (receiver.kind === "tuple") {
     // Tuple element access: positional fields `0..n-1` with the checker's
@@ -4698,7 +4738,174 @@ function dotCompletions(
     }
     return items;
   }
-  return showCompletionUnlessListed(doc, receiver, builtinMethodCompletions(receiver));
+  return showCompletionUnlessListed(
+    doc,
+    receiver,
+    withCallableModuleFns(doc, receiver, builtinMethodCompletions(receiver), dotOffset, receiverIdentText),
+  );
+}
+
+/**
+ * The receiver's type as a type-expression spelling (`string`,
+ * `Array[string]`, `vec::Point`), the text the first-parameter acceptance
+ * check compares against. Undefined for the receivers no free function can
+ * take as a first parameter (a tuple shape mid-edit, a fixed array whose
+ * length a parameter cannot spell).
+ */
+function receiverTypeText(receiver: ReceiverInfo): string | undefined {
+  const generic = (head: string, args: readonly RhoType[] | undefined): string =>
+    args !== undefined && args.length > 0
+      ? `${head}[${args.map(formatRhoType).join(", ")}]`
+      : head;
+  switch (receiver.kind) {
+    case "string":
+      return "string";
+    case "f64":
+      return "f64";
+    case "f32":
+      return "f32";
+    case "i64":
+      return "i64";
+    case "i32":
+      return "i32";
+    case "bytes":
+      return "Bytes";
+    case "array":
+      return generic("Array", receiver.typeArgs);
+    case "slice":
+      return receiver.elem !== undefined ? `Slice[${formatRhoType(receiver.elem)}]` : "Slice";
+    case "map":
+      return generic("Map", receiver.typeArgs);
+    case "set":
+      return generic("Set", receiver.typeArgs);
+    case "option":
+      return generic("Option", receiver.typeArgs);
+    case "result":
+      return generic("Result", receiver.typeArgs);
+    case "struct":
+    case "enum":
+      return receiver.name;
+    case "tuple":
+      return formatRhoType(receiver.type);
+    case "tupleShape":
+    case "fixarray":
+      return undefined;
+  }
+}
+
+/**
+ * Whether a first parameter spelled `paramText` accepts a receiver spelled
+ * `receiverText` — the law a method-style call rests on: the receiver goes
+ * into the first parameter, so its type must fit. A bare declared type
+ * parameter accepts anything; every other parameter argument must either be
+ * a declared type parameter (accepts whatever argument the receiver carries)
+ * or spell the receiver's own argument exactly. `Slice[T]` accepts
+ * `Slice[i32]` and a bare `Slice` mid-edit; `Array[string]` refuses an
+ * `Array[i32]` receiver.
+ */
+function firstParamAccepts(
+  paramText: string,
+  typeParams: readonly string[],
+  receiverText: string,
+): boolean {
+  if (typeParams.includes(paramText)) return true;
+  if (baseTypeName(paramText) !== baseTypeName(receiverText)) return false;
+  const paramArgs = typeArgsText(paramText);
+  if (paramArgs === undefined) return typeArgsText(receiverText) === undefined;
+  const receiverArgs = typeArgsText(receiverText);
+  if (receiverArgs === undefined) return paramArgs.every((arg) => typeParams.includes(arg));
+  if (paramArgs.length !== receiverArgs.length) return false;
+  return paramArgs.every((arg, i) => typeParams.includes(arg) || arg === receiverArgs[i]);
+}
+
+/**
+ * The snippet that writes the callable form of a module fn after a dot: the
+ * full qualified call with the receiver spelled as the first argument (its
+ * source text when the receiver is a plain name, a placeholder otherwise)
+ * and one tab stop per remaining parameter — picking `text::split` after
+ * `parts.` writes `text::split(parts, sep)` with the separator selected.
+ */
+function callableModuleFnInsert(
+  fn: FnDecl,
+  receiverText: string | undefined,
+): Pick<CompletionItem, "insertText" | "insertTextFormat"> {
+  const parts: string[] = [];
+  let stop = 1;
+  if (receiverText !== undefined) {
+    parts.push(receiverText);
+  } else {
+    parts.push(`\${${stop++}:${fn.params[0]!.name}}`);
+  }
+  for (const param of fn.params.slice(1)) {
+    parts.push(`\${${stop++}:${param.name}}`);
+  }
+  return { insertTextFormat: 2, insertText: `${fn.name}(${parts.join(", ")})$0` };
+}
+
+/**
+ * The imported modules' free functions whose first parameter accepts the
+ * receiver, appended below the receiver's own methods: `parts.` after an
+ * `import "std/text";` offers `text::split` beside `len`, spelling the
+ * callable form the site compiles to. The discovery surface for the
+ * method-style call law — the item shows the fn's own signature (the
+ * receiver visible as the first parameter, the receiver's concrete type
+ * arguments substituted in), inserts the whole call, and ranks after every
+ * real method so the receiver's own surface stays first. Root-file functions
+ * are the author's own and stay out; an unimported module is not nameable
+ * and stays out; a name the receiver's methods already offer stays out.
+ */
+function withCallableModuleFns(
+  doc: AnalysisDoc,
+  receiver: ReceiverInfo,
+  items: CompletionItem[],
+  dotOffset: number,
+  receiverIdentText: string | undefined,
+): CompletionItem[] {
+  const project = doc.project;
+  if (project === undefined) return items;
+  const root = project.modules[0];
+  if (root === undefined) return items;
+  const receiverText = receiverTypeText(receiver);
+  if (receiverText === undefined) return items;
+  const out = [...items];
+  const listed = new Set(items.map((item) => item.label));
+  const seenBare = new Set<string>();
+  for (const module of project.modules) {
+    // The root file's own fns (composite base 0) are not module surface, and
+    // only an import makes a module's fns nameable here.
+    if (module.base === 0) continue;
+    if (!root.imports.some((imp) => imp.module === module.name)) continue;
+    for (const item of module.ast.items) {
+      if (item.kind !== "FnDecl" || !item.isPub || item.name === "<error>") continue;
+      const bare = item.name.slice(module.name.length + 2);
+      if (listed.has(bare) || listed.has(item.name) || seenBare.has(bare)) continue;
+      const first = item.params[0];
+      if (first === undefined || first.name === "self") continue;
+      const typeParams = item.typeParams ?? [];
+      if (!firstParamAccepts(formatTypeExpr(first.type), typeParams, receiverText)) continue;
+      seenBare.add(bare);
+      const params = item.params
+        .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+        .join(", ");
+      const ret = item.returnType !== undefined ? formatTypeExpr(item.returnType) : "unit";
+      const detail = substituteTypeTexts(
+        `fn ${item.name}(${params}) -> ${ret}`,
+        typeParams,
+        typeArgsText(receiverText),
+      );
+      out.push({
+        label: item.name,
+        filterText: bare,
+        kind: CompletionItemKind.Function,
+        detail,
+        // Sorts after every plain-labeled method item: the receiver's own
+        // surface first, the call-style suggestions beneath it.
+        sortText: `~${bare.toLowerCase()}`,
+        ...callableModuleFnInsert(item, receiverIdentText),
+      });
+    }
+  }
+  return out;
 }
 
 /**
