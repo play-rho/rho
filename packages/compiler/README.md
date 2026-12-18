@@ -36,7 +36,11 @@ if (!project.result.ok) {
 Multi-file programs: `compileProject` follows `import "file.rho";` through the
 `resolve` option (give it a function that reads a path relative to the
 importing file). Imports are used qualified (`vector::Item`), cycles are
-errors, and only the root module may define `main`.
+errors, and only the root module may define `main`. An `import "std/json";`
+routes into the `std` dependency the host registers — the CLI bundles one
+([`@play-rho/std`](https://www.npmjs.com/package/@play-rho/std) is the
+npm-installed alternative); with no `std` dependency registered, a std import
+resolves — or fails — like any other relative import.
 
 The full public surface — `compile`, `check`, `compileProject`,
 `checkProject`, `formatResult`, `emitWasm`, `instantiateRho`, diagnostics with

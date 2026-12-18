@@ -186,6 +186,8 @@ pnpm --filter rho smoke    # the real-host smoke (see below)
 
 - `test/grammar.test.mjs` — manifest and TextMate grammar, checked against
   the compiler's lexer and type checker.
+- `test/language-config.test.mjs` — the indentation rules, kept in step with
+  the formatter and the playground's indent twin.
 - `test/snippets.test.mjs` — every snippet expanded through the real
   compiler: it must type-check and already be formatter-canonical.
 - `test/tasks.test.mjs` — task definitions and discovery over real layouts,

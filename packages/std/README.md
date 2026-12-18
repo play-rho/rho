@@ -41,15 +41,15 @@ The units are plain sources — `files` is the whole story:
 pnpm pack        # or: npm pack
 ```
 
-produces a tarball whose only payload is `std/*.rho` (41 units) beside the
+produces a tarball whose only payload is `std/*.rho` (45 units) beside the
 manifest, README and license. Pinned recipe, proven by running from a
 release checkout:
 
 ```sh
-pnpm pack --pack-destination /tmp/std-pack      # @play-rho/std-<version>.tgz
+pnpm pack --pack-destination /tmp/std-pack      # play-rho-std-<version>.tgz
 mkdir -p /tmp/std-consumer && cd /tmp/std-consumer
 npm init -y >/dev/null
-npm install /tmp/std-pack/@play-rho/std-<version>.tgz
+npm install /tmp/std-pack/play-rho-std-<version>.tgz
 printf 'import "std/hex";\n\nfn main() -> i32 {\n  println(hex::encodeStr("No", false));\n  0\n}\n' > main.rho
 rho run main.rho                                 # 4e6f — the installed std answered
 ```
