@@ -115,6 +115,15 @@ const ITER_OUT = [
   "all-vacuous=true",
   "pos=2",
   "pos-empty=none",
+  "find=to", // the element-shaped twin of position: first match, short-circuit
+  "find-miss=none",
+  "find-empty=none",
+  "find-num=4",
+  "find-pos-agree=true",
+  "flatmap=1 2 3 1 1 2", // map-to-arrays concatenated in input order
+  "flatmap-empty-run=5",
+  "flatmap-empty-in=0",
+  "flatmap-input=3 5",
   "fcontains-nan=false", // the builtin membership law over floats: the machine's f64 equality
   "findexof-nan=-1", // NaN is found by nothing
   "feq-zero=true", // -0.0 IS 0.0 element-wise
@@ -5287,6 +5296,23 @@ fn main() -> i32 {
   println("al=\${al}");
   println("hx=\${hx}");
   println("ws=\${ws}");
+  // The 1.8 case split and the combined continuation test over the same
+  // walk: upper accepts 'A'..'Z' only, lower 'a'..'z' only, alnum is the
+  // alpha/digit disjunction (the underscore U+005F is NOT a member).
+  let mut up = "";
+  let mut lo = "";
+  let mut an = "";
+  i = 0;
+  while i <= b.len() {
+    let c = bytesio::peek(b, i) as byte as char;
+    if text::isAsciiUpper(c) { up += "1"; } else { up += "0"; }
+    if text::isAsciiLower(c) { lo += "1"; } else { lo += "0"; }
+    if text::isAsciiAlnum(c) { an += "1"; } else { an += "0"; }
+    i += 1;
+  }
+  println("up=\${up}");
+  println("lo=\${lo}");
+  println("an=\${an}");
   // The cast-free char path: a string's characters are already chars,
   // no conversion at the call — and the non-ASCII 'é' answers 0.
   let mut sd = "";
@@ -5299,7 +5325,7 @@ fn main() -> i32 {
   println("cs al=\${sa}");
   0
 }
-`, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
+`, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\nup=00000100000010000000\nlo=00001000000000000000\nan=11001100000010000000\ncs dg=01000\ncs al=10010\n", 0],
 
   // std/text 1.6's line breaker end to end: a mixed-script paragraph —
   // Latin words, a CJK stretch, the spaces between — through the real

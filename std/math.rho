@@ -1,6 +1,20 @@
-// version: 1.2.0
-/// math — floating-point functions, written in rho with NO wasm intrinsics:
-/// only f64 +, -, *, /, comparisons, and the integer/float casts.
+// version: 1.3.0
+/// math — floating-point functions, written in rho with NO wasm
+/// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
+/// casts.
+///
+/// THE TWO HALVES. The float functions below are the classic msun/fdlibm
+/// ports (the bulk of this file). Alongside them, since 1.3, the unit
+/// carries the SCALAR-INTEGER family the tree kept re-spelling by hand —
+/// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
+/// each a two-line exact walk with its law stated at the fn (the survey
+/// that landed them counted private copies in std/color, std/design,
+/// std/image, std/geom and std/audio before the one home existed). THE
+/// METHOD SEAM: f64 and f32 receivers keep the language's own methods for
+/// these shapes (`x.abs()`, `a.min(b)`, the builtin float vocabulary);
+/// this unit is the home for the INTEGER receivers the builtins do not
+/// cover and for the free spellings — `x.abs()` on an i32 and `v.clamp(0,
+/// 255)` resolve here through the method-call sugar over imported std.
 ///
 /// METHOD
 /// - rho exposes no bit access on f64, so the module rebuilds the IEEE 754
@@ -1519,4 +1533,177 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
     return fromBits(hi | -2147483648, lo);
   }
   fromBits(hi, lo)
+}
+
+// ------------------------------------------------- the scalar family --
+
+// The integer-scalar half named in the header: abs / min / max / clamp
+// over i32 and i64, plus the f64 clamp. Every function is a pure,
+// exact, never-trapping walk of one or two comparisons; the wrap law is
+// the language's own (see abs's negative corner).
+
+/// The magnitude of `v`: negatives lose the sign, non-negatives pass
+/// through. THE NEGATIVE CORNER, stated exactly: `abs(i32 MIN)` is still
+/// MIN, because the language's `-` wraps silently and `0 - MIN` has no
+/// i32 answer above zero — the same law i64's spelling carries at ITS
+/// MIN. No traps, no Option; callers who need the overflow answered
+/// spell `checked::` arithmetic around it.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 7
+/// // expect-print: -2147483648
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The magnitude, and the negative corner pinned: MIN has no
+///   // positive i32 twin, the wrap answers MIN back.
+///   println(math::abs(0 - 7));
+///   println(math::abs(-2147483648));
+///   0
+/// }
+/// ```
+pub fn abs(v: i32) -> i32 {
+  if v < 0 {
+    0 - v
+  } else {
+    v
+  }
+}
+
+/// The magnitude of `v`, the i64 spelling — the i32 walk's exact wide
+/// twin, MIN wrapping to itself at the same corner (`absI64(i64 MIN)` is
+/// i64 MIN).
+pub fn absI64(v: i64) -> i64 {
+  if v < 0 {
+    0 - v
+  } else {
+    v
+  }
+}
+
+/// The smaller of `a` and `b`, the i32 spelling. Ties answer `a` — the
+/// first argument wins (the walk is one `a <= b` test). The builtin
+/// `a.min(b)` on f64/f32 receivers is the float spelling (its NaN law is
+/// the builtin's); this is the integer home.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 3 9 5
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // One comparison each; ties answer the first argument.
+///   println("${math::min(3, 9)} ${math::max(3, 9)} ${math::max(5, 5)}");
+///   0
+/// }
+/// ```
+pub fn min(a: i32, b: i32) -> i32 {
+  if a <= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The larger of `a` and `b`, the i32 spelling — `min`'s twin with the
+/// mirrored test; ties answer `a`.
+pub fn max(a: i32, b: i32) -> i32 {
+  if a >= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The smaller of `a` and `b`, the i64 spelling — the tie law and the
+/// method seam `min` states, one width up.
+pub fn minI64(a: i64, b: i64) -> i64 {
+  if a <= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The larger of `a` and `b`, the i64 spelling — `minI64`'s twin with
+/// the mirrored test.
+pub fn maxI64(a: i64, b: i64) -> i64 {
+  if a >= b {
+    a
+  } else {
+    b
+  }
+}
+
+/// `v` held inside `[lo, hi]`: below `lo` answers `lo`, above `hi`
+/// answers `hi`, otherwise `v` passes through — the low test FIRST, the
+/// order every hand-rolled channel clamp in the tree spells. An INVERTED
+/// range (lo > hi) never traps and still answers by the same two tests
+/// in order: `lo` exactly when `v < lo`, `hi` otherwise (the interval is
+/// empty, so some bound always fires). The i32 spelling; the bounds are
+/// inclusive by construction.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0 200 255 2
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The channel-clamp shape the paint laws use: under, inside,
+///   // over, and the inverted range answering by the same two tests
+///   // (7 is above hi=2, so hi fires).
+///   println("${math::clamp(-4, 0, 255)} ${math::clamp(200, 0, 255)} ${math::clamp(300, 0, 255)} ${math::clamp(7, 5, 2)}");
+///   0
+/// }
+/// ```
+pub fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
+}
+
+/// `v` held inside `[lo, hi]`, the i64 spelling — `clamp`'s law one
+/// width up: below `lo` answers `lo` (first), above `hi` answers `hi`,
+/// otherwise `v`.
+pub fn clampI64(v: i64, lo: i64, hi: i64) -> i64 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
+}
+
+/// `v` held inside `[lo, hi]`, the f64 spelling — `clamp`'s law over the
+/// floats, with the two float corners pinned: NaN compares false against
+/// BOTH bounds, so a NaN input passes through unchanged; signed zeros
+/// pass through too (`clamp(-0.0, -1.0, 1.0)` is `-0.0`). Infinities
+/// clamp like any out-of-range value. The builtin float methods
+/// (`a.min(b).max(lo)` spellings) stay the f64 receiver's own surface;
+/// this is the free-spelling home with the if-chain law, not the
+/// min/max composition — the same two tests in the same order, an
+/// inverted range answering by them exactly as `clamp` states.
+pub fn clampF64(v: f64, lo: f64, hi: f64) -> f64 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
 }

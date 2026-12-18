@@ -2164,6 +2164,29 @@ pub fn asStr(v: Json) -> Option[Bytes] {
 /// Str, or bytes that are not valid UTF-8, both answer None. (The parser
 /// only ever stores well-formed UTF-8, so the second arm is the guard
 /// around hand-built trees, not a live parse path.)
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: attic
+/// // expect-print: true true
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json::Json = json::parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The string member reads back in one call. An Int member and a
+///   // missing key both answer None through the same andThen chain
+///   // (not a Str / absent) — the one None law, two ways.
+///   if let Option::Some(v) = json::get(doc, "zone") {
+///     println(json::asText(v).unwrapOr("?"));
+///   }
+///   let n = json::get(doc, "n").andThen(json::asText);
+///   let absent = json::get(doc, "nope").andThen(json::asText);
+///   println("${n.isNone()} ${absent.isNone()}");
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn asText(v: Json) -> Option[string] {
   match asStr(v) {
     Option::Some(b) => match string::from_bytes(b) {

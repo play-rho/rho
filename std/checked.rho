@@ -10,6 +10,19 @@
 /// make every literal call site ambiguous (an unsuffixed literal fits both
 /// widths), so a checked-arithmetic module wants the width spelled at the
 /// call site.
+///
+/// THE METHOD SEAM (deliberate, two homes): the language's own surface
+/// carries the i64 RECEIVER spellings — `a.checked_add(b)` and friends
+/// are builtin methods, the receiver's vocabulary wins the dot-call —
+/// and they implement the same shapes this unit's `*64` free spellings
+/// do (the branchless tests described below are the builtin's tests too;
+/// the wasm instruction set cannot answer them two ways). This unit is
+/// the home for the WIDTHS the builtin vocabulary does not cover — every
+/// i32 form lives only here — and for the free spellings an
+/// operator-shaped call site wants (`checked::add64(a, b)` beside
+/// `checked::add(a, b)` reads as one family). Neither spelling
+/// re-exports the other.
+///
 /// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
 /// compiles this module through the real pipeline and leak-checks every run;
 /// the laws match Rust's checked_* family and the wasm instruction set):

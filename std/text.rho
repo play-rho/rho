@@ -1,4 +1,4 @@
-// version: 1.7.0
+// version: 1.8.0
 /// text — string helpers, written in rho on top of the language's built-in
 /// string access (`len`, `chars`, `charAt`, `charsCount`).
 ///
@@ -62,8 +62,10 @@
 /// point, and the drivers pin the two side by side so they cannot drift.
 ///
 /// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
-/// isAsciiWhitespace): the character tests the token grammars share
-/// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
+/// isAsciiWhitespace, and since 1.8 the case split isAsciiUpper /
+/// isAsciiLower with the combined isAsciiAlnum): the character tests the
+/// token grammars share (std/json, the rho lexer itself). THE SIGNATURE
+/// LAW: every predicate
 /// takes a `char` — the character shape is the point, and a caller
 /// holding a string's characters hands them over cast-free (`cs[i]`).
 /// The one i32 spelling the module keeps is a caller's own: a BYTE-level
@@ -187,8 +189,11 @@
 /// `splitWhitespace` (the tokenize shape split's empty-pieces law cannot
 /// give), `lines` (the read-a-text cut at \n with a \r\n pair folded),
 /// and `eqIgnoreCase` (the comparison the case rule answers without
-/// building two new strings). Each is a small exact walk carrying the
-/// same laws as the function it twins — nothing here replaces a
+/// building two new strings). 1.8 completed the predicate split the
+/// tokenizers kept re-deriving from raw ranges: `isAsciiUpper` /
+/// `isAsciiLower` (which CASE the letter already is) and `isAsciiAlnum`
+/// (the identifier-continuation test). Each is a small exact walk carrying
+/// the same laws as the function it twins — nothing here replaces a
 /// std/regex pattern, and nothing traps.
 ///
 /// Deterministic behavior (stated once, holds for every function):
@@ -223,6 +228,32 @@ pub fn isAsciiDigit(c: char) -> bool {
 /// identifier-alphabet test; every other character answers false.
 pub fn isAsciiAlpha(c: char) -> bool {
   c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+/// Is `c` an ASCII upper-case letter, 'A'..'Z'? The case-sensitive side
+/// of the alphabet test: keyword scanners and format checkers that ask
+/// whether a token's letter is ALREADY upper (the `isAsciiAlpha` walk
+/// cannot answer — it accepts both cases). Lower case, digits,
+/// punctuation, non-ASCII and a byte scanner's EOF ride
+/// (`(0 - 1) as byte as char` is U+00FF) answer false.
+pub fn isAsciiUpper(c: char) -> bool {
+  c >= 'A' && c <= 'Z'
+}
+
+/// Is `c` an ASCII lower-case letter, 'a'..'z'? `isAsciiUpper`'s twin at
+/// the other end of the alphabet; every other character answers false.
+pub fn isAsciiLower(c: char) -> bool {
+  c >= 'a' && c <= 'z'
+}
+
+/// Is `c` an ASCII letter or digit — the identifier-CONTINUATION and
+/// alphanumeric-token test? `isAsciiAlpha` and `isAsciiDigit` answered in
+/// one call (the body is their disjunction, so the three predicates
+/// cannot drift). The underscore is NOT a member — an identifier law
+/// spells `isAsciiAlnum(c) || c == '_'` on top. Every other character,
+/// the EOF ride included, answers false.
+pub fn isAsciiAlnum(c: char) -> bool {
+  isAsciiAlpha(c) || isAsciiDigit(c)
 }
 
 // Is `c` an ASCII hex digit — '0'..'9', 'A'..'F' or 'a'..'f', either

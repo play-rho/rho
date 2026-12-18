@@ -130,7 +130,38 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
 /// gather step that turns a per-group map/filter answer (one array per
 /// group) back into a single walkable list, spelled today as a nested
 /// loop pushing into a hand-declared accumulator. Inner arrays are
-/// visited in order and never touched; flatten(empty) is empty.
+/// visited in order and never touched; flatten(empty) is empty. The
+/// per-element closure that produces the groups in the first place is
+/// std/iter::flatMap — map then flatten in one walk, no intermediate
+/// array of arrays.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1 2 3 4
+/// // expect-print: 0
+/// import "std/arrays";
+///
+/// fn main() -> i32 {
+///   // One level only: the inner arrays concatenate in order, the
+///   // empty inner array contributes nothing, and the answer is flat —
+///   // a second level of nesting would need a second call.
+///   let none: Array[i32] = Array.new();
+///   let groups: Array[Array[i32]] = [[1, 2], [3], none, [4]];
+///   let flat = arrays::flatten(groups);
+///   let mut out = "";
+///   for v in flat {
+///     if out.len() > 0 {
+///       out += " ";
+///     }
+///     out += "${v}";
+///   }
+///   println(out);
+///   let empty: Array[Array[i32]] = Array.new();
+///   println(arrays::flatten(empty).len());
+///   0
+/// }
+/// ```
 pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
   let out: Array[T] = Array.new();
   for inner in nested {
