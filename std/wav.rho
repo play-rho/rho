@@ -85,7 +85,7 @@ fn fourCc(b: Bytes, i: i32, s: string) -> bool {
 }
 
 fn fail(msg: string, pos: i32) -> Result[WavData, WavErr] {
-  Result::Err(WavErr { msg: msg, pos: pos })
+  Result::Err(WavErr { msg, pos })
 }
 
 // The number of bytes one sample occupies at `bits` wide; 0 for widths
@@ -163,7 +163,7 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
 ///   // round trip is bit-exact, and shifting back down at the call site
 ///   // reads the 16-bit view.
 ///   let data = wav::write(8000, 1, 16, [8192 << 16, 0 - (8192 << 16)]);
-///   let w = wav::read(data).mapErr(fn(e: wav::WavErr) -> string { e.msg })?;
+///   let w = wav::read(data).mapErr(fn(e) => e.msg)?;
 ///   println(w.channels);
 ///   println("${w.samples[0]} ${w.samples[1]}");
 ///   println("${w.samples[0] >> 16} ${w.samples[1] >> 16}");

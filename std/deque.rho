@@ -94,7 +94,7 @@ pub fn new[T](sample: T) -> Deque[T] {
     buf.push(none);
     i += 1;
   }
-  Deque { buf: buf, head: 0, len: 0 }
+  Deque { buf, head: 0, len: 0 }
 }
 
 /// A deque holding the elements of `items`, front to back (items[0] ends up
@@ -132,7 +132,7 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
     buf[j] = v;
     j += 1;
   }
-  Deque { buf: buf, head: 0, len: n }
+  Deque { buf, head: 0, len: n }
 }
 
 /// The deque's stateful surface, one home per operation: the four
@@ -232,10 +232,8 @@ impl Deque[T] {
       return Option::None;
     }
     let slot = self.head % self.buf.len();
-    match self.buf[slot] {
-      Option::Some(v) => Option::Some(v),
-      Option::None => Option::None,
-    }
+    // The slot itself is the answer: a fresh owning read of the Option.
+    self.buf[slot]
   }
 
   /// The back element without popping; None when empty.
@@ -248,10 +246,7 @@ impl Deque[T] {
       return Option::None;
     }
     let slot = (self.head + self.len - 1) % self.buf.len();
-    match self.buf[slot] {
-      Option::Some(v) => Option::Some(v),
-      Option::None => Option::None,
-    }
+    self.buf[slot]
   }
 
   /// Push `v` on the FRONT in place (the front walks backwards through the

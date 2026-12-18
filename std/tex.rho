@@ -109,12 +109,12 @@
 ///   // The badness law itself: one point of excess over one point of
 ///   // stretch is exactly badness 100 (TeX's classic example).
 ///   println("badness(65536, 65536) = ${tex::badness(65536, 65536)}");
-///   let data = base64::decode(fixtureB64()).mapErr(fn(e: base64::Base64Err) -> string { e.msg })?;
-///   let face = font::faceNew(data).mapErr(fn(e: font::FontErr) -> string { font::errMsg(e) })?;
-///   let f = tex::fontNew(face, 10.0).mapErr(fn(e: tex::TexErr) -> string { tex::errMsg(e) })?;
-///   let t = tex::typesetNew(f, 60.0, 200.0).mapErr(fn(e: tex::TexErr) -> string { tex::errMsg(e) })?;
+///   let data = base64::decode(fixtureB64()).mapErr(fn(e) => e.msg)?;
+///   let face = font::faceNew(data).mapErr(fn(e) => font::errMsg(e))?;
+///   let f = tex::fontNew(face, 10.0).mapErr(fn(e) => tex::errMsg(e))?;
+///   let t = tex::typesetNew(f, 60.0, 200.0).mapErr(fn(e) => tex::errMsg(e))?;
 ///   let nodes = tex::paraOf(t, "A A A A A A A A A A A A");
-///   let b = tex::breakPara(t, nodes).mapErr(fn(e: tex::TexErr) -> string { tex::errMsg(e) })?;
+///   let b = tex::breakPara(t, nodes).mapErr(fn(e) => tex::errMsg(e))?;
 ///   println("lines=${b.at.len()} overfull=${tex::overfullCount(b)}");
 ///   Result::Ok(0)
 /// }

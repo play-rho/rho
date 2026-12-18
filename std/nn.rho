@@ -304,11 +304,11 @@ pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
 /// fn main() -> Result[i32, string] {
 ///   // (2x2)·(2x1) multiplies and adds in f32 exactly as written; the
 ///   // shape guard refuses the mismatched product before touching a cell.
-///   let a = nn::ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?;
-///   let b = nn::ofShape(2, 1, [5.0, 6.0]).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?;
-///   let p = nn::matmul(a, b).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?;
-///   println("${nn::at(p, 0, 0).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?} ${nn::at(p, 1, 0).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?}");
-///   let bad = nn::ofShape(1, 3, [1.0, 2.0, 3.0]).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?;
+///   let a = nn::ofShape(2, 2, [1.0, 2.0, 3.0, 4.0]).mapErr(fn(e) => nn::errMsg(e))?;
+///   let b = nn::ofShape(2, 1, [5.0, 6.0]).mapErr(fn(e) => nn::errMsg(e))?;
+///   let p = nn::matmul(a, b).mapErr(fn(e) => nn::errMsg(e))?;
+///   println("${nn::at(p, 0, 0).mapErr(fn(e) => nn::errMsg(e))?} ${nn::at(p, 1, 0).mapErr(fn(e) => nn::errMsg(e))?}");
+///   let bad = nn::ofShape(1, 3, [1.0, 2.0, 3.0]).mapErr(fn(e) => nn::errMsg(e))?;
 ///   match nn::matmul(a, bad) {
 ///     Result::Ok(_) => println("ok"),
 ///     Result::Err(e) => println(nn::errMsg(e)),
@@ -574,7 +574,7 @@ pub fn scale(m: Matrix, k: f32) -> Matrix {
 ///   // relu is exact on the positives and clamps the rest — into a
 ///   // FRESH matrix (no in-place forms in this unit), so the input's
 ///   // cell still holds -1.
-///   let m = nn::ofShape(2, 1, [0.0 - 1.0, 2.0]).mapErr(fn(e: nn::NnErr) -> string { nn::errMsg(e) })?;
+///   let m = nn::ofShape(2, 1, [0.0 - 1.0, 2.0]).mapErr(fn(e) => nn::errMsg(e))?;
 ///   let r = nn::relu(m);
 ///   println(m.data[0]);
 ///   println("${r.data[0]} ${r.data[1]}");

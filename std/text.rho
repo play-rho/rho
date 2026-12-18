@@ -1056,9 +1056,9 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           pos += 1;
           utf8PendClear(pend);
           return Utf8Fed {
-            feed: Utf8Feed { pend: pend, start: start, pos: pos },
+            feed: Utf8Feed { pend, start, pos },
             cps: cps,
-            err: Option::Some(Utf8Err { msg: msg, pos: pos - 1 }),
+            err: Option::Some(Utf8Err { msg, pos: pos - 1 }),
           };
         }
         start = pos;
@@ -1093,15 +1093,15 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
         pos += 1;
         utf8PendClear(pend);
         return Utf8Fed {
-          feed: Utf8Feed { pend: pend, start: start, pos: pos },
+          feed: Utf8Feed { pend, start, pos },
           cps: cps,
-          err: Option::Some(Utf8Err { msg: msg, pos: start }),
+          err: Option::Some(Utf8Err { msg, pos: start }),
         };
       }
     }
   }
   let none: Option[Utf8Err] = Option::None;
-  Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: none }
+  Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
 }
 
 /// End of stream: Ok (no error, no code points) when nothing is pending, the

@@ -327,7 +327,7 @@ pub fn maskClear(w: i32, h: i32) -> Mask {
     cov.push(0);
     i += 1;
   }
-  Mask { w: w, h: h, cov: cov }
+  Mask { w, h, cov }
 }
 
 /// The coverage byte at (x, y) as 0..255. A coordinate outside the mask
@@ -414,14 +414,14 @@ pub fn rgbaNew(w: i32, h: i32) -> Rgba {
     pixels.push(0);
     i += 1;
   }
-  Rgba { w: w, h: h, pixels: pixels }
+  Rgba { w, h, pixels }
 }
 
 // A fresh RGBA surface whose pixel buffer is reserved but EMPTY: the
 // push-based builders below fill it, and because the capacity was sized
 // up front the pushes never reallocate (the known-size-builder law).
 fn blankRgba(w: i32, h: i32) -> Rgba {
-  Rgba { w: w, h: h, pixels: Bytes.new(w * h * 4) }
+  Rgba { w, h, pixels: Bytes.new(w * h * 4) }
 }
 
 // One channel clamped into 0..255 (no wrap surprise — the paint laws).
@@ -1155,14 +1155,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
 /// transparent pixel keeps its own color; the alpha-preserving twin is
 /// `decodeRgba`.
 pub fn decodePng(data: Bytes) -> Result[Image, ImageErr] {
-  match pngWalk(data, false) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(p) => {
-      decodeRgbRows(p)
-    },
-  }
+  decodeRgbRows(pngWalk(data, false)?)
 }
 
 // The defilter + RGBA8 conversion walk decodeRgba answers through: the
@@ -1251,14 +1244,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
 /// grayscale and truecolor tRNS forms stay unknown ancillaries: such
 /// images answer fully opaque, the honest boundary.
 pub fn decodeRgba(data: Bytes) -> Result[Rgba, ImageErr] {
-  match pngWalk(data, true) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(p) => {
-      decodeRgbaRows(p)
-    },
-  }
+  decodeRgbaRows(pngWalk(data, true)?)
 }
 
 // -------------------------------------------------------- PNG encoding --

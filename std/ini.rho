@@ -89,7 +89,7 @@ pub struct IniPlan {
 }
 
 fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
-  Result::Err(IniErr { msg: msg, line: line, col: col })
+  Result::Err(IniErr { msg, line, col })
 }
 
 // ------------------------------------------------------------- helpers --

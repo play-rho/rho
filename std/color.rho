@@ -193,7 +193,7 @@ pub fn rgb(r: i32, g: i32, b: i32) -> Result[Color, ColorErr] {
   if b < 0 || b > 255 {
     return Result::Err(ColorErr { msg: "blue outside 0..255", pos: 2 });
   }
-  Result::Ok(Color { r: r, g: g, b: b })
+  Result::Ok(Color { r, g, b })
 }
 
 /// CSS base 16: aqua, #00ffff.
@@ -395,14 +395,8 @@ fn parseHex(s: string) -> Result[Rgba, ColorErr] {
 /// `fromHexRgba`. The refusal voices are the module header's THE HEX,
 /// each with its exact position.
 pub fn fromHex(s: string) -> Result[Color, ColorErr] {
-  match parseHex(s) {
-    Result::Err(e) => {
-      Result::Err(e)
-    },
-    Result::Ok(p) => {
-      Result::Ok(Color { r: p.r, g: p.g, b: p.b })
-    },
-  }
+  let p = parseHex(s)?;
+  Result::Ok(Color { r: p.r, g: p.g, b: p.b })
 }
 
 /// Parse `#RGB`, `#RRGGBB` or `#RRGGBBAA` with the alpha KEPT: the 3
@@ -486,7 +480,7 @@ pub fn toHsl(c: Color) -> Hsl {
   if h == 360 {
     h = 0;
   }
-  Hsl { h: h, s: s, l: l }
+  Hsl { h, s, l }
 }
 
 /// The color an HSL reading spells, TOTAL: `h` wraps modulo 360

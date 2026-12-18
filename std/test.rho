@@ -221,12 +221,10 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   if n != b.len() {
     return false;
   }
-  let mut i = 0;
-  while i < n {
+  for i, _ in a {
     if a[i] != b[i] {
       return false;
     }
-    i += 1;
   }
   true
 }

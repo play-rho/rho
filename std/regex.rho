@@ -126,7 +126,7 @@ pub struct RegexErr {
 }
 
 fn failErr(msg: string, pos: i32) -> RegexErr {
-  RegexErr { msg: msg, pos: pos }
+  RegexErr { msg, pos }
 }
 
 // ------------------------------------------------------------- types --

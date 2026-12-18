@@ -67,7 +67,7 @@ pub struct BioErr {
 }
 
 fn fail(msg: string, pos: i32) -> BioErr {
-  BioErr { msg: msg, pos: pos }
+  BioErr { msg, pos }
 }
 
 // Is `pos` a valid start for a read of `n` bytes over `b`? One comparison

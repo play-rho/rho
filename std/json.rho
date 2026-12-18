@@ -139,7 +139,7 @@ fn skipWs(b: Bytes, pos: i32) -> i32 {
 }
 
 fn fail(msg: string, pos: i32) -> Result[Parsed, JErr] {
-  Result::Err(JErr { msg: msg, pos: pos })
+  Result::Err(JErr { msg, pos })
 }
 
 // UTF-8 encode one scalar into `out`.
@@ -232,7 +232,7 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 ///   // so serialization is canonical — and n's 2.0 prints as 2, an
 ///   // integral float needs no decimal point to round-trip.
 ///   let doc: json::Json = json::parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
-///     .mapErr(fn(e: json::JErr) -> string { e.msg })?;
+///     .mapErr(fn(e) => e.msg)?;
 ///   println(text(json::serialize(doc)));
 ///   Result::Ok(0)
 /// }
@@ -1320,7 +1320,7 @@ fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
     }
     k -= 1;
   }
-  DivMod { q: q, r: r }
+  DivMod { q, r }
 }
 
 // round_even(a / (b * 2^t)) as a bignum. Callers position t so the result
@@ -2067,7 +2067,7 @@ pub fn asBool(v: Json) -> Option[bool] {
 ///
 /// fn main() -> Result[i32, string] {
 ///   let doc: json::Json = json::parse("[22, 21.5]".intoBytes())
-///     .mapErr(fn(e: json::JErr) -> string { e.msg })?;
+///     .mapErr(fn(e) => e.msg)?;
 ///   let mut exact = false;
 ///   let mut nearest = false;
 ///   if let Option::Some(v) = json::at(doc, 0) {
