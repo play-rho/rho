@@ -35,6 +35,11 @@ import {
  *   signed `/` and `%` fill; the signed MIN/-1 corner does not exist
  *   unsigned and cannot fault.
  * - shr_u shifts zeros in (the unsigned view `>>` gives only on `byte`).
+ * - ult/ule/ugt/uge order BOTH operands as unsigned bit patterns, bool from
+ *   ONE wasm comparison instruction each; ucmp is the branchless ugt - ult
+ *   three-way (-1/0/1, the `Cmp` sign convention). Neither ever traps, and
+ *   both disagree with the signed operators exactly on the negative
+ *   patterns — the divergence the ordering pins nail down.
  *
  * The silent-wrap arithmetic law is untouched: every value here is a bit
  * pattern exercise, and none of the new ops changes any operator's
@@ -187,6 +192,66 @@ describe("bit intrinsics: i32 laws over boundary patterns", () => {
   });
 });
 
+// ---- unsigned ordering views (ult/ule/ugt/uge/ucmp) ---------------------------
+//
+// The unsigned spelling of the ordering operators, as u-prefix methods on
+// i32/i64 (INT_CMP_METHODS in checker.ts pins the law): both operands read
+// as bit patterns, bool answers from ONE wasm comparison instruction, and
+// `ucmp` is the three-way -1/0/1 form under the `Cmp` sign convention. The
+// literal-operand cases double as constprop pins (the fold must be bit-exact
+// or these go red).
+describe("unsigned ordering: the ordering pins, exactly", () => {
+  // bool answers ride a branch (the hot-kernel shape); the -1/0/1 of ucmp
+  // returns directly.
+  const bit = (cond: string): string => `fn main() -> i32 { if ${cond} { return 1; } return 0; }`;
+  const bit64 = (cond: string): string => `fn main() -> i64 { if ${cond} { return 1; } return 0; }`;
+
+  it("i32: -1 as a pattern is ABOVE zero, where the signed `<` says below", async () => {
+    assert.equal(await runI32(bit(`(0 - 1).ult(0)`)), 0, "0xFFFFFFFF < 0 is false");
+    assert.equal(await runI32(bit(`(0 - 1).ugt(0)`)), 1, "0xFFFFFFFF > 0 is true");
+    assert.equal(await runI32(bit(`(0 - 1).uge(0)`)), 1);
+    assert.equal(await runI32(bit(`0.ult(0 - 1)`)), 1);
+    assert.equal(await runI32(`fn main() -> i32 { return (0 - 1).ucmp(0); }`), 1);
+    assert.equal(await runI32(`fn main() -> i32 { return 0.ucmp(0 - 1); }`), 0 - 1);
+    assert.equal(await runI32(`fn main() -> i32 { return 7.ucmp(7); }`), 0);
+  });
+
+  it("i32: MIN as a pattern is 2^31, ABOVE 1 — the signed operators get this backwards", async () => {
+    assert.equal(await runI32(bit(`0x80000000i32.ugt(1)`)), 1);
+    assert.equal(await runI32(bit(`0x80000000i32.ult(1)`)), 0);
+    assert.equal(await runI32(`fn main() -> i32 { return 0x80000000i32.ucmp(1); }`), 1);
+    // The signed views on the same pair, pinned for the divergence: MIN < 1
+    // signed is TRUE. The two orderings differ exactly here.
+    assert.equal(await runI32(bit(`0x80000000i32 < 1`)), 1);
+  });
+
+  it("i32: ties and the strict/non-strict split", async () => {
+    assert.equal(await runI32(bit(`0.ult(0)`)), 0);
+    assert.equal(await runI32(bit(`0.ule(0)`)), 1);
+    assert.equal(await runI32(bit(`0.ugt(0)`)), 0);
+    assert.equal(await runI32(bit(`0.uge(0)`)), 1);
+    assert.equal(await runI32(bit(`2147483647.ult(0 - 2147483647 - 1)`)), 1, "MAX < MIN unsigned is true");
+  });
+
+  it("i64: the same laws over 64-bit patterns", async () => {
+    assert.equal(await runI64(bit64(`(-1i64).ult(0i64)`)), 0n);
+    assert.equal(await runI64(bit64(`(-1i64).ugt(0i64)`)), 1n);
+    assert.equal(await runI64(bit64(`(-1i64).ule(-1i64)`)), 1n);
+    // ucmp answers i32 (the Cmp sign convention) whatever the operand width,
+    // so these mains return i32 over i64 patterns.
+    assert.equal(await runI32(`fn main() -> i32 { return (-1i64).ucmp(0i64); }`), 1);
+    assert.equal(await runI32(`fn main() -> i32 { return 0i64.ucmp(-1i64); }`), 0 - 1);
+    assert.equal(await runI32(`fn main() -> i32 { return 5i64.ucmp(5i64); }`), 0);
+    // MIN as a pattern is 2^63, ABOVE MAX (2^63 - 1): signed says MIN < MAX,
+    // the unsigned answer is the opposite — the ucmp sign convention pinned
+    // at the widest divergence.
+    assert.equal(
+      await runI32(`fn main() -> i32 { return (-9223372036854775807i64 - 1).ucmp(9223372036854775807i64); }`),
+      1,
+    );
+  });
+});
+
 describe("bit intrinsics: count masking (the wasm law, documented in the docs)", () => {
   it("counts of the width are identities; width+1 is the width-1 shift", async () => {
     // The masking law covers shifts and rotates alike: the count is taken
@@ -335,6 +400,22 @@ describe("bit intrinsics: the exact wasm opcode bytes", () => {
       assert.ok(bytesIndexOf(c.wasm!, [0x20, 0x00, op]) >= 0, `${name} bytes not found in the code section`);
     });
   };
+  // The bool-answer members (the unsigned ordering views): same operand
+  // sequence, the bool dst rides out through the i32 return.
+  const binb = (op: number, body: string, name: string): void => {
+    it(`emits ${name} (opcode 0x${op.toString(16)})`, async () => {
+      const c = compile(`pub fn f(x: i32, y: i32) -> bool { ${body} }\n`, { build: { library: true, moduleName: "m" } });
+      assert.equal(c.ok, true, JSON.stringify(c.diagnostics));
+      assert.ok(bytesIndexOf(c.wasm!, [0x20, 0x00, 0x20, 0x01, op]) >= 0, `${name} bytes not found in the code section`);
+    });
+  };
+  const binb64 = (op: number, body: string, name: string): void => {
+    it(`emits ${name} (opcode 0x${op.toString(16)})`, async () => {
+      const c = compile(`pub fn f(x: i64, y: i64) -> bool { ${body} }\n`, { build: { library: true, moduleName: "m" } });
+      assert.equal(c.ok, true, JSON.stringify(c.diagnostics));
+      assert.ok(bytesIndexOf(c.wasm!, [0x20, 0x00, 0x20, 0x01, op]) >= 0, `${name} bytes not found in the code section`);
+    });
+  };
 
   bin(0x77, "x.rotl(y)", "i32.rotl");
   bin(0x78, "x.rotr(y)", "i32.rotr");
@@ -352,6 +433,17 @@ describe("bit intrinsics: the exact wasm opcode bytes", () => {
   un64(0x79, "x.clz()", "i64.clz");
   un64(0x7a, "x.ctz()", "i64.ctz");
   un64(0x7b, "x.popcount()", "i64.popcnt");
+  // The unsigned ordering views: each is the wasm comparison instruction
+  // itself (the answer lands in the bool dst; the fn returns bool, which
+  // rides wasm's i32).
+  binb(0x49, "x.ult(y)", "i32.lt_u");
+  binb(0x4d, "x.ule(y)", "i32.le_u");
+  binb(0x4b, "x.ugt(y)", "i32.gt_u");
+  binb(0x4f, "x.uge(y)", "i32.ge_u");
+  binb64(0x54, "x.ult(y)", "i64.lt_u");
+  binb64(0x58, "x.ule(y)", "i64.le_u");
+  binb64(0x56, "x.ugt(y)", "i64.gt_u");
+  binb64(0x5a, "x.uge(y)", "i64.ge_u");
 
   it("byteswap expands to the rotate-and-mask pair (an i32.rotl rides the body)", async () => {
     // No wasm instruction computes a byteswap at either width: the i64
@@ -365,6 +457,23 @@ describe("bit intrinsics: the exact wasm opcode bytes", () => {
       const c = compile(source, { build: { library: true, moduleName: "m" } });
       assert.equal(c.ok, true, JSON.stringify(c.diagnostics));
       assert.ok(c.wasm!.includes(0x77), "the expansion's i32.rotl byte is in the binary");
+    }
+  });
+
+  it("ucmp expands to the branchless ugt - ult (no branches, no traps)", async () => {
+    // The three-instruction expansion: i32.gt_u (0x4b), i32.lt_u (0x49) and
+    // the i32.sub (0x6b) that builds the -1/0/1 answer. All three identifying
+    // bytes ride the body — a lowering routed through a branch or a runtime
+    // call would not contain the pair.
+    for (const [source, gt, lt] of [
+      ["pub fn f(x: i32, y: i32) -> i32 { x.ucmp(y) }\n", 0x4b, 0x49],
+      ["pub fn f(x: i64, y: i64) -> i32 { x.ucmp(y) }\n", 0x56, 0x54],
+    ] as const) {
+      const c = compile(source, { build: { library: true, moduleName: "m" } });
+      assert.equal(c.ok, true, JSON.stringify(c.diagnostics));
+      assert.ok(c.wasm!.includes(gt), "the expansion's unsigned gt_u byte is in the binary");
+      assert.ok(c.wasm!.includes(lt), "the expansion's unsigned lt_u byte is in the binary");
+      assert.ok(c.wasm!.includes(0x6b), "the expansion's i32.sub byte is in the binary");
     }
   });
 });
@@ -443,10 +552,26 @@ describe("bit intrinsics: checker rejections", () => {
   it("rejects a cross-width argument (no silent widening) — a unify error, E0200", () => {
     rejects(`fn probe() -> i32 { return 1i32.rotl(1i64); }`, "int method 'rotl' argument: expected 'i32', found 'i64'", "E0200");
     rejects(`fn probe() -> i64 { return 1i64.udiv(1i32); }`, "int method 'udiv' argument: expected 'i64', found 'i32'", "E0200");
+    // The unsigned ordering views carry the same law: a signed/unsigned mix
+    // has no widening bridge, the width mismatch is the pointed error.
+    rejects(`fn probe() -> bool { return 1i32.ult(1i64); }`, "int method 'ult' argument: expected 'i32', found 'i64'", "E0200");
+    rejects(`fn probe() -> i32 { return 1i64.ucmp(1i32); }`, "int method 'ucmp' argument: expected 'i64', found 'i32'", "E0200");
   });
 
   it("rejects a string argument with the pointed message", () => {
     rejects(`fn probe() -> i32 { return 1i32.udiv("x"); }`, "int method 'udiv' argument: expected 'i32', found 'string'", "E0200");
+  });
+
+  it("rejects bool and float operands on the ordering views", () => {
+    // A bool operand is not a bit pattern to order: the unify refusal names
+    // the method, the expected width and the found type.
+    rejects(`fn probe() -> bool { return 1i32.ult(true); }`, "int method 'ult' argument: expected 'i32', found 'bool'", "E0200");
+    rejects(`fn probe() -> bool { return 1i32.ule(1.5f32); }`, "int method 'ule' argument: expected 'i32', found 'f32'", "E0200");
+    // A float RECEIVER has no unsigned view (there is no unsigned float
+    // ordering): the surface refusal names the type and the method.
+    rejects(`fn probe() -> bool { return 1.5f32.ult(1); }`, "type 'f32' has no method 'ult'");
+    rejects(`fn probe() -> i32 { return 2.5f64.ucmp(1.5f64); }`, "type 'f64' has no method 'ucmp'");
+    rejects(`fn probe() -> bool { return true.ugt(false); }`, "type 'bool' has no method 'ugt'");
   });
 
   it("rejects wrong arity on the unary and binary members", () => {
@@ -455,12 +580,29 @@ describe("bit intrinsics: checker rejections", () => {
     rejects(`fn probe() -> i32 { return 1i32.rotl(); }`, "int method 'rotl' expects 1 argument\\(s\\), found 0");
     rejects(`fn probe() -> i32 { return 1i32.rotl(1, 2); }`, "int method 'rotl' expects 1 argument\\(s\\), found 2");
     rejects(`fn probe() -> i64 { return 1i64.shr_u(); }`, "int method 'shr_u' expects 1 argument\\(s\\), found 0");
+    rejects(`fn probe() -> i32 { return 1i32.ucmp(); }`, "int method 'ucmp' expects 1 argument\\(s\\), found 0");
+    rejects(`fn probe() -> bool { return 1i32.ult(1, 2); }`, "int method 'ult' expects 1 argument\\(s\\), found 2");
+  });
+
+  it("the ordering answers type where they are spelled: ult is bool, ucmp is i32", () => {
+    // The positive pins: a bool context accepts ult, an i32 context accepts
+    // ucmp, and neither crosses.
+    const okCmp = check(`fn probe() -> bool { return 5.ucmp(3) > 0; }`);
+    assert.equal(okCmp.ok, true, JSON.stringify(okCmp.diagnostics));
+    const badUltAsI32 = check(`fn probe() -> i32 { let a: i32 = 1i32.ult(2); return a; }`);
+    assert.equal(badUltAsI32.ok, false, "a bool answer must not unify with i32");
+    const badUcmpAsBool = check(`fn probe() -> bool { let b: bool = 1i32.ucmp(2); return b; }`);
+    assert.equal(badUcmpAsBool.ok, false, "an i32 answer must not unify with bool");
   });
 
   it("rejects the method-value spelling (built-ins are not first-class)", () => {
     rejects(
       `fn probe() -> i32 { let g = 1i32.rotl; return 0; }`,
       "method values are not supported for built-in methods: 'rotl' must be called, not referenced",
+    );
+    rejects(
+      `fn probe() -> bool { let g = 1i32.ult; return false; }`,
+      "method values are not supported for built-in methods: 'ult' must be called, not referenced",
     );
   });
 
@@ -507,21 +649,10 @@ async function runBitsDriver(body: string): Promise<string> {
   return out;
 }
 
-describe("std/bits: the unsigned-view wrappers", () => {
-  it("cmpU32 orders bit patterns unsigned, -1/0/1", async () => {
-    const out = await runBitsDriver(
-      '  println("${bits::cmpU32(0 - 1, 0)}${bits::cmpU32(0, 0 - 1)}${bits::cmpU32(7, 7)}${bits::cmpU32(0x80000000i32, 1)}");\n',
-    );
-    assert.equal(out, "1-101\n");
-  });
-
-  it("cmpU64 orders 64-bit patterns unsigned", async () => {
-    const out = await runBitsDriver(
-      '  println("${bits::cmpU64(0 - 1i64, 0i64)}${bits::cmpU64(0i64, 0 - 1i64)}${bits::cmpU64(5i64, 5i64)}");\n',
-    );
-    assert.equal(out, "1-10\n");
-  });
-
+describe("std/bits: the unsigned printing spellings", () => {
+  // Ordering itself is a LANGUAGE builtin now (ult/ule/ugt/uge/ucmp, pinned
+  // above): the unit's emulation wrappers died with the builtins they
+  // anticipated, and what remains here is the printing half.
   it("u32Decimal prints the unsigned value at every split boundary", async () => {
     const out = await runBitsDriver(
       [

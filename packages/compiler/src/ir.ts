@@ -123,6 +123,16 @@ export type IrBinOp =
   | "le"
   | "gt"
   | "ge"
+  | /**
+     * The unsigned ordering views (`ult`/`ule`/`ugt`/`uge` methods): both
+     * operands are read as bit patterns — `0 - 1i32.ult(0)` is false, where
+     * the signed `lt` reads -1 < 0. Each is exactly one wasm instruction
+     * (`i32/i64.lt_u` and twins); the answer is the usual comparison 0/1 in
+     * an i32 dst regardless of the operand width. Never traps.
+     */ "lt_u"
+  | "le_u"
+  | "gt_u"
+  | "ge_u"
   | SimdBinOp;
 
 /**

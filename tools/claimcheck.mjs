@@ -1919,6 +1919,12 @@ fn main() -> i32 {
   // The zero laws (clz/ctz answer the width, popcount answers 0) and the
   // byteswap involution, both widths in one probe.
   ["bits/zero-and-involution", 'fn main() -> i32 {\n  if 0i32.clz() != 32 { return 1; }\n  if 0i32.ctz() != 32 { return 2; }\n  if 0i32.popcount() != 0 { return 3; }\n  if 0i64.clz() != 64 { return 4; }\n  if 0i64.ctz() != 64 { return 5; }\n  if 0i64.popcount() != 0 { return 6; }\n  if 0x12345678i32.byteswap().byteswap() != 0x12345678i32 { return 7; }\n  if 0x0001020304050607i64.byteswap().byteswap() != 0x0001020304050607i64 { return 8; }\n  return 0;\n}\n', "", 0],
+  // The unsigned ordering views (ult/ule/ugt/uge answer bool from one wasm
+  // comparison instruction, ucmp is the branchless -1/0/1 three-way): both
+  // operands read as bit patterns, so -1 is ABOVE zero and MIN is above MAX
+  // — the two answers the signed operators get backwards, both widths, and
+  // the ucmp sign convention (the Cmp spelling a.ucmp(b) < 0 rides).
+  ["bits/unsigned-order", 'fn main() -> i32 {\n  let m = 0 - 1;\n  if m.ult(0) { return 1; }\n  if !m.ugt(0) { return 2; }\n  if !m.ule(m) { return 3; }\n  if !m.uge(m) { return 4; }\n  if m.ucmp(0) != 1 { return 5; }\n  if 0.ucmp(m) != 0 - 1 { return 6; }\n  if m.ucmp(m) != 0 { return 7; }\n  if (0x80000000i32).ugt(1) == false { return 8; }\n  let m64 = -1i64;\n  if m64.ult(0i64) { return 9; }\n  if !m64.ugt(0i64) { return 10; }\n  if m64.ucmp(0i64) != 1 { return 11; }\n  if (-9223372036854775807i64 - 1).ucmp(9223372036854775807i64) != 1 { return 12; }\n  if !(-9223372036854775807i64 - 1).ule(m64) { return 13; }\n  return 0;\n}\n', "", 0],
   // std/image (the unit compiled as a real multi-file project): every
   // probe drives std/tests/image_api.rho — the differential PNG fixtures
   // (real zlib streams, one row per filter, every color type, multi-IDAT),

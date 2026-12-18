@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// bits — bit-level readers and writers over `Bytes`, written in rho.
 ///
 /// Two bit orders, both over the same bytes:
@@ -39,15 +39,18 @@
 ///
 /// UNSIGNED VIEWS. The compiler's integer surface grew the unsigned bit
 /// views (methods on i32/i64: `udiv`/`urem`, `shr_u`, and the bit intrinsics
-/// rotl/rotr/clz/ctz/popcount/byteswap), but signed `<`/`<=`/`>`/`>=` stay
-/// the ONLY comparison operators — a value read as a bit pattern (a CRC, a
-/// hash, a length word) orders differently signed than unsigned, and the
-/// unsigned comparisons are not builtins yet (spec/roadmap.md, stage 5). This
-/// module ships the exact branchless emulation as the blessed spelling
-/// (`cmpU32`/`cmpU64`, the XOR-bias trick) until the intrinsics land, plus
+/// rotl/rotr/clz/ctz/popcount/byteswap) and, with them, the unsigned
+/// ORDERING surface: `ult`/`ule`/`ugt`/`uge` answer bool through the wasm
+/// unsigned-comparison instructions (one instruction each) and `ucmp` is
+/// the three-way -1/0/1 form — the `Cmp` trait's sign convention. A value
+/// read as a bit pattern (a CRC, a hash, a length word) orders through
+/// those, never through the signed operators: `(0 - 1).ucmp(0)` is 1 where
+/// the bare `<` says -1 < 0 (spec/roadmap.md, stage 5). This module keeps
 /// the unsigned decimal spellings (`u32Decimal`/`u64Decimal`) that print a
 /// bit pattern as its 2^32/2^64 complement value — the pair std/hash's
 /// preamble describes as missing when every emulation was inlined by hand.
+/// The XOR-bias emulation this module used to bless as the ordering
+/// spelling (`cmpU32`/`cmpU64`) died with the builtins it anticipated.
 ///
 /// STYLE NOTE (same as std/bytesio): tuple literals in an imported module
 /// must not contain direct calls to module-level functions — the import
@@ -398,63 +401,13 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
 }
 
 // ----------------------------------------------------- unsigned views --
-
-/// Compare `a` and `b` in UNSIGNED order (each read as the bit pattern it
-/// holds): -1 when `a` is smaller as a 32-bit unsigned value, 0 when equal,
-/// 1 when larger. The exact emulation of the not-yet-builtin unsigned
-/// comparisons: XOR each side with 0x80000000 — flipping only the sign bit
-/// — and the signed comparison of the pair equals the unsigned comparison
-/// of the originals, so one subtraction's borrow and one branch build the
-/// answer. `cmpU32(0-1, 0)` is 1 (4294967295 > 0) where the bare `<` says
-/// -1 < 0; sort keys, CRCs and hash words order through this, not through
-/// the signed operators.
-///
-/// # Example
-///
-/// ```rho
-/// // expect-print: 1
-/// // expect-print: 4294967295
-/// // expect-print: 18446744073709551615
-/// import "std/bits";
-///
-/// fn main() -> i32 {
-///   // The same bits, ordered and printed as the unsigned values they
-///   // hold: the signed `<` cannot see 2^32 - 1 in -1.
-///   println(bits::cmpU32(0 - 1, 0));
-///   println(bits::u32Decimal(0 - 1));
-///   println(bits::u64Decimal(0 - 1i64));
-///   0
-/// }
-/// ```
-pub fn cmpU32(a: i32, b: i32) -> i32 {
-  let sa = a ^ 0x80000000i32;
-  let sb = b ^ 0x80000000i32;
-  if sa < sb {
-    0 - 1
-  } else if sa == sb {
-    0
-  } else {
-    1
-  }
-}
-
-/// `cmpU32` over 64-bit patterns: -1 / 0 / 1 in unsigned i64 order
-/// (cmpU64(0 - 1i64, 0i64) is 1 — 2^64 - 1 > 0).
-pub fn cmpU64(a: i64, b: i64) -> i32 {
-  // The bias is i64's MIN spelled arithmetically (the hex spelling
-  // 0x8000000000000000 is out of the literal's range): XOR with MIN flips
-  // exactly the sign bit.
-  let bias = -9223372036854775807i64 - 1;
-  let sa = a ^ bias;
-  let sb = b ^ bias;
-  if sa < sb {
-    0 - 1
-  } else if sa == sb {
-    0
-  } else {
-    1
-  }
-}
+//
+// Ordering is a language builtin now (the `ult`/`ule`/`ugt`/`uge`/`ucmp`
+// methods on i32/i64) — the unsigned views this module used to emulate by
+// hand (`cmpU32`/`cmpU64`, the XOR-bias trick) died with the builtins they
+// anticipated. What remains here is the PRINTING half: the unsigned decimal
+// spellings below, the one thing the language's signed interpolation still
+// cannot give.
 
 /// `v`'s bit pattern as UNSIGNED decimal text: the value 2^32 would print,
 /// not the signed one — u32Decimal(0 - 1) is "4294967295". The one line
@@ -463,6 +416,24 @@ pub fn cmpU64(a: i64, b: i64) -> i32 {
 /// `v.udiv(10^9)` (0..4, the high digits) and `v.urem(10^9)` (< 10^9,
 /// zero-padded to nine), so every digit comes from an unsigned division —
 /// no `as u64` bridge, no string surgery on the signed spelling.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 4294967295
+/// // expect-print: 18446744073709551615
+/// import "std/bits";
+///
+/// fn main() -> i32 {
+///   // The same bits, printed as the unsigned values they hold: the
+///   // signed interpolation cannot see 2^32 - 1 in -1. Ordering rides
+///   // the language's unsigned views now — (0 - 1).ucmp(0) is 1, where
+///   // the bare `<` says -1 < 0.
+///   println(bits::u32Decimal(0 - 1));
+///   println(bits::u64Decimal(0 - 1i64));
+///   0
+/// }
+/// ```
 pub fn u32Decimal(v: i32) -> string {
   if v >= 0 {
     "${v}"
