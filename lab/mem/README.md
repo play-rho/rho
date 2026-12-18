@@ -306,3 +306,24 @@ repo's refusal law; candidate 4 gets a design note before any code.
 - `lab/mem/probes/*.rho` — 18 probes, one cost each, `// expect:` headers.
 - `lab/mem/results/audit-run-1.json`, `audit-run-2.json` — the two runs.
 - Reproduce: `pnpm build`, then `node lab/mem/run.mjs --save /tmp/r.json`.
+
+## Outcome (2026-12-19, post-audit)
+
+- **Candidate 1 (packed variant tags) landed** the same day: every
+  Option/Result-style wrapper holds the 24→16-byte law (wide payloads keep
+  +16), `mintTypeId` enforces the 16-bit budget with a loud throw, the ABI
+  moved to v3 with the slot offsets recorded, and an adversarial audit
+  (18 consumers, mixed-order payload layouts, 301-variant enums, the
+  type-id ceiling proven at both edges, weak retire/recycle at scale) found
+  no missed consumer. The audit's probes live in
+  `packages/compiler/test/enum-tag-pack-probes.test.ts` and
+  `mem/enum-tag-pack` / `mem/enum-tag-weak-retire` in claimcheck. Probe 14
+  measured −29% pages against this document's −23% estimate; probe 13/15's
+  100k populations sit on a grow-policy staircase (the per-object law column
+  is the trustworthy signal, not the page peak).
+- **Candidate 3 (grow-to-class cap rounding) is implemented** in a follow-up
+  lane off the same plan; its measured deltas ride the changelog and the
+  harness's law columns when it lands.
+- Candidate 2 (unboxed struct-array elements) still waits for a workload
+  champion; candidate 4 (nullable-pointer Option) still wants its design
+  note first.
