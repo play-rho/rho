@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **the LCG fill rewrite's group clones now privately own their temps, and
+  a silent miscompile dies** — the discovery lane found lcgunroll's clone
+  construction re-running the recurrence's step chain per element and
+  reusing temp names four times over (the coalesce pass's write-once law
+  refused everything, blocking the queued fill-loop coalescing since its
+  landing); segments now slice from the step boundary with per-clone
+  privatized temps (fresh locals inheriting the original's wasm type,
+  three rename laws, outside-read refusal) — luma's and fir's fill loops
+  emit 60% fewer instructions per group. The same discovery caught a
+  silent miscompile on master: a user-local write spelled between the
+  grouped store and the loop's counter update (`buf.set(...); y += 1;
+  i += 1`) was dropped from the grouped loop — rho printed a wrong
+  checksum with a green RC verifier; the rewrite now refuses that shape
+  instead, with the exact model pinned.
 - **std's stateful wrappers grow mut-self methods; the free spellings
   retire** — the ergosurvey's item 8 (W-9, with rows 18/23's in-place
   wishes): `mut self` landed 2026-12-17 and nothing in std used it, so the
