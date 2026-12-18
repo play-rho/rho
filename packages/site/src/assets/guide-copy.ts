@@ -29,7 +29,7 @@ export const GUIDE_COPY: Copy = {
     "guide.flow.body2":
       "Recursion is ordinary; a function that ends in a call to itself compiles to a loop — the deep-recursion example sums one million numbers with no stack growth.",
     "guide.flow.body3":
-      "<code>outer: while ...</code> labels a loop, <code>break outer; / continue outer;</code> reach it from any depth — labels must be unique among enclosing loops, never crossing closures. <code>for i, v in items</code> binds position and element, the counter a fresh immutable <code>i32</code> — collections only: a range is its own counter.",
+      "<code>outer: while ...</code> labels a loop, <code>break outer;</code> and <code>continue outer;</code> reach it from any depth — labels must be unique among enclosing loops, never crossing closures. <code>for i, v in items</code> binds position and element, the counter a fresh immutable <code>i32</code> — collections only: a range is its own counter.",
     "guide.flow.body4":
       "<code>if let PATTERN = expr</code> and <code>while let PATTERN = expr</code> are the two-arm <code>match</code> spelled flat: the pattern must be refutable (an irrefutable one is rejected with the honest spelling named), the bindings live in the branch that earned them, <code>else if let</code> chains read flat, and a <code>while let</code>'s non-match is the loop's normal exit — no <code>break</code> needed.",
 
@@ -79,7 +79,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
-      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands the failure straight back to the caller — a <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl when the two error types differ), an <code>Option</code>'s <code>None</code> returns <code>None</code> — so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
+      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands the failure straight back to the caller — a <code>Result</code>'s error early-returns (through a <code>From[E] for F</code> impl when the two error types differ), a <code>None</code> operand early-returns <code>None</code> — so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
     "guide.errors.body2":
       "The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
 
@@ -89,7 +89,7 @@ export const GUIDE_COPY: Copy = {
     "guide.strings.body2":
       "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
     "guide.strings.body3":
-      "A colon after the interpolation's expression starts a format spec: <code>${pi:5.2}</code> pins a float's exact fixed digits, <code>${code:08}</code> zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right; a misplaced knob or a spec the expression's type cannot take is a compile error, never a runtime surprise.",
+      "A colon after the interpolation's expression starts a format spec: <code>${pi:5.2}</code> pins a float to two decimals in a width-five field, <code>${code:08}</code> zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right; a misplaced knob or a spec the expression's type cannot take is a compile error, never a runtime surprise.",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -103,7 +103,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.io.title": "In and out",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached sees end of input.",
+      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> reads stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached sees end of input.",
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
@@ -197,7 +197,7 @@ export const GUIDE_COPY: Copy = {
     "guide.flow.body2":
       "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
     "guide.flow.body3":
-      "循环能带标签：<code>outer: while ...</code> 给循环命名，<code>break outer; / continue outer;</code> 从任意深度都能到达它——标签在包住它的各层循环中必须唯一，也绝不跨进闭包。<code>for i, v in items</code> 把位置和元素一并绑定，计数器是每轮全新的不可变 <code>i32</code>——只走集合：范围的计数器本来就是循环变量。",
+      "循环能带标签：<code>outer: while ...</code> 给循环命名，<code>break outer;</code> 和 <code>continue outer;</code> 从任意深度都能到达它——标签在包住它的各层循环中必须唯一，也绝不跨进闭包。<code>for i, v in items</code> 把位置和元素一并绑定，计数器是每轮全新的不可变 <code>i32</code>——只走集合：范围的计数器本来就是循环变量。",
     "guide.flow.body4":
       "<code>if let 模式 = 表达式</code> 与 <code>while let 模式 = 表达式</code> 是把双臂 <code>match</code> 平铺开来的写法：模式必须可反驳（不可反驳的会被拒绝，并点名诚实的拼法），绑定只活在产生它的那个分支里，<code>else if let</code> 链条读起来是平的，而 <code>while let</code> 的不匹配就是循环的正常出口——无需 <code>break</code>。",
 
@@ -247,7 +247,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
-      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败直接交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>Option</code> 的 <code>None</code> 返回 <code>None</code>——成功路径因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把失败直接交还调用方——<code>Result</code> 的错误提前返回（两个错误类型不同时经 <code>From[E] for F</code> impl 转换），<code>None</code> 操作数提前返回 <code>None</code>——成功路径因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
     "guide.errors.body2":
       "单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
@@ -257,7 +257,7 @@ export const GUIDE_COPY: Copy = {
     "guide.strings.body2":
       "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
-      "插值中表达式之后的冒号开启一份格式说明：<code>${pi:5.2}</code> 把浮点数钉在精确的固定位数上，<code>${code:08}</code> 补零到宽度，<code>${mask:x}</code> 拼出十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左到右读；放错位置的旋钮、不适用于表达式类型的说明，都是编译错误——绝不是运行时的意外。",
+      "插值中表达式之后的冒号开启一份格式说明：<code>${pi:5.2}</code> 把浮点数钉在宽度 5、两位小数上，<code>${code:08}</code> 补零到宽度，<code>${mask:x}</code> 拼出十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左到右读；放错位置的旋钮、不适用于表达式类型的说明，都是编译错误——绝不是运行时的意外。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":

@@ -20,6 +20,11 @@ through `rho build --web`.
 - **Functions, methods and every local binding are `camelCase`**:
   `isAsciiDigit`, `sampleRate`. Underscores are not separators inside
   names; they appear only where the language itself writes `self`.
+- **Top-level constants spell `SCREAMING_CAPS`**: `BASE`, `MAX_RETRY`. A
+  shared knob is a `const`, not a literal pasted at every use site — the
+  constant names the compile-time value once and inlines wherever it is
+  named. Caps reads as a compile-time value, the one name family outside
+  the camelCase laws and outside the naming lints.
 - **Files and modules are lower-case and concise, one word where one
   word will do**: `json.rho`, `bitset.rho`, `bytesio.rho`. The file's
   stem is the module's name — it is what `import "std/json";` names and
@@ -77,6 +82,51 @@ through `rho build --web`.
   `BadSignature`, `Truncated`, `Unsupported`. Callers match on the
   member, so a message string is display text, not an API.
 
+## Idioms
+
+- **Slice, don't re-derive a window.** `xs[start..end]` names a region
+  once and hands the view on — a `Slice[T]` parameter borrows the
+  caller's window, `v[i..i + width]` names one window per pass, and
+  `for x in w` walks it without an index. Triples of `xs[i]`,
+  `i + width` and `xs.len()` re-derive on every line what the view
+  states once, and the view is a few words, not an allocation.
+- **The closure spelling is the site's decision.** The light form
+  `fn(x) => x * 2` — bare parameter names over one expression — reads
+  best where the fn type is already known (a fn-typed parameter, an
+  annotated `let`): the expectation supplies every type, and restating
+  it would say nothing. The annotated block `fn(x: i32) -> i32 { ... }`
+  carries its own types and its own statements, so it is the spelling
+  where no expectation exists or the body has more than one step — the
+  checker refuses a light form it cannot type (E0207 names the missing
+  expectation).
+- **Pun a field the scope already names.** `Point { x, y: 2 }` spells
+  `x: x` once; where no binding of that name exists, spell the
+  longhand. The formatter preserves whichever form was written (`x: x`
+  round-trips), so punning stays the author's discipline, not the
+  formatter's.
+- **A format spec beats digit surgery.** `"${n:08}"`, `"${p:.2}"` state
+  the zero-fill and the decimals in one compile-checked knob grammar;
+  assembling the same text by hand re-implements the spec as runtime
+  string code. A knob the expression's type cannot take is a compile
+  error, and interpolation stays infallible at run time.
+- **Let `Show` print.** `println(v)` and `"${v}"` render any value
+  carrying `Show` — write `impl Show for T` once and every print site
+  and interpolation inherits it; a bespoke layout belongs in that impl,
+  not re-rolled at each call.
+- **Sort by sign, not by reflex.** `sort::byCmp(xs, fn(a, b) => a - b)` —
+  the closure answers a sign, negative when `a` comes first: `a - b`
+  sorts ascending, `b - a` descending, and a multi-key comparator
+  subtracts the keys in sort order. The reflexive `b - a` is right
+  exactly when descending is meant; `sortBy` remains the spelling where
+  a `less` predicate already exists.
+- **Methods are verbs; `mut self` marks the ones that move the object.**
+  `c.bump()`, `q.pushBack(v)` read as sentences about the receiver, and
+  a method that mutates through it declares `mut self` — the one
+  borrowed slot, so the compiler already guards the caller's side. An
+  operation that is not the type's own is a free function in the module
+  that owns it (`sort::byCmp(xs, …)`), not a method bolted on for
+  syntax.
+
 ## Doc comments and module headers
 
 - `///` doc comments go on `pub` items — one summary line, then the
@@ -102,9 +152,14 @@ through `rho build --web`.
 
 - `rho fmt` owns layout: width 100, one argument per line when a call
   breaks, operators at line end on wrapped chains. Never hand-wrap —
-  run `rho fmt -w` before committing. A comment the formatter cannot
-  place is a formatter bug: it leaves the file untouched rather than
-  lose the comment.
+  run `rho fmt` (it writes in place) before committing. A comment the
+  formatter cannot place is a formatter bug: it leaves the file
+  untouched rather than lose the comment.
+- Member access joins (`t.0`, `p.x`, `t.1.0`) — with one canonical
+  exception the formatter prints for you: a tuple element read off a
+  bare numeral takes the separator space, `1. 0`, because the joined
+  spelling re-lexes as one float literal. The space is canonical, not
+  a typo.
 - An `if` expression keeps the shape its author wrote: a chain written
   on one line stays on one line while it fits the width
   (`let x = if c { a } else { b };`), and a chain written across lines
