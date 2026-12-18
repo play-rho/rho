@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// iter — eager combinators over Array[T], written in rho.
 ///
 /// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
@@ -35,10 +35,15 @@
 /// `sort::reverse` — reversing is an ordering change, and this unit
 /// carries no second spelling of it.
 ///
-/// SUM, scoped honestly: rho's numeric towers have no shared trait for a
-/// generic `sum[T]` to require, so the unit ships the three concrete
-/// spellings — `sum` (i32), `sumI64`, `sumF64`. Another numeric element
-/// type folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
+/// SUM AND THE EXTREMES, scoped honestly: rho's numeric towers have no
+/// shared trait for a generic `sum[T]` (or `max[T]`) to require, so the
+/// unit ships the concrete spellings per numeric element type — the sums
+/// `sum` (i32), `sumI64`, `sumF64`, and the same-shaped extremes
+/// `max`/`min` (i32), `maxI64`/`minI64`, `maxF64`/`minF64`. Another
+/// numeric element type folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
+/// An ordering-carrying extreme — the longest string, the record with the
+/// best key — is maxBy/minBy's job, with the same `less` predicate
+/// std/sort takes; the concrete spellings re-export none of that.
 
 /// Each element of `xs` through `f`, in input order, as a NEW array.
 /// map(empty, f) is empty. The input is never mutated; the answer array is
@@ -166,6 +171,142 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
     i += 1;
   }
   total
+}
+
+// ---------------------------------------------------------------- extremes --
+
+// THE EXTREMES, same story as SUM: the everyday question "largest /
+// smallest element" needs no caller ordering for the plain numeric
+// arrays, but rho's numeric towers have no shared trait for a generic
+// max[T] to require — so the unit ships the concrete spellings, one per
+// numeric element type, exactly the three-sum family's shape. An array of
+// anything else orders through maxBy/minBy with the caller's `less` —
+// that is the one home for the ordering-carrying form, and these six
+// re-export none of it.
+//
+// Shared laws, stated once here: the answer is an Option (None for an
+// empty array — an empty array has no largest element, and inventing 0
+// would lie); the FIRST of equal extrema is the answer (each walk moves
+// only on a strictly-better test, maxBy's tie law); and the float
+// spellings follow the builtin comparison law — a NaN compares false
+// against everything, so a NaN at index 0 poisons the answer (it stays
+// `best` because no element is strictly greater) and a NaN later in the
+// array never takes the seat. That is exactly the answer
+// `maxBy(xs, fn(a, b) => a < b)` gives, pinned so the two spellings
+// cannot drift.
+
+/// The largest element of `xs`, the i32 spelling — None for an empty
+/// array, the FIRST maximum on ties (the extremes laws above).
+pub fn max(xs: Array[i32]) -> Option[i32] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The largest element of `xs`, the i64 spelling — the i32 walk's exact
+/// wide twin (the extremes laws above). None for an empty array.
+pub fn maxI64(xs: Array[i64]) -> Option[i64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The largest element of `xs`, the f64 spelling — the NaN comparison law
+/// stated in the extremes header above. None for an empty array.
+pub fn maxF64(xs: Array[f64]) -> Option[f64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the i32 spelling — None for an empty
+/// array, the FIRST minimum on ties (the extremes laws above).
+pub fn min(xs: Array[i32]) -> Option[i32] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the i64 spelling — the i32 walk's exact
+/// wide twin (the extremes laws above). None for an empty array.
+pub fn minI64(xs: Array[i64]) -> Option[i64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the f64 spelling — the NaN comparison law
+/// stated in the extremes header above. None for an empty array.
+pub fn minF64(xs: Array[f64]) -> Option[f64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
 }
 
 /// The element of `xs` that orders strictly after every other, under the

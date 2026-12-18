@@ -1,12 +1,12 @@
-// version: 1.0.0
+// version: 1.1.0
 /// arrays — array construction and combination helpers, written in rho.
 ///
 /// The array-shaped half of the everyday vocabulary: building arrays
-/// (repeat, range), combining them (concat), windowing them (slice,
-/// copyOf), and turning character arrays into the strings they spell
-/// (joinChars). The element walks these need are the language's builtin
-/// method surface (push/get/len); every function here is an exact walk
-/// with no probabilistic shortcut.
+/// (repeat, range), combining them (concat, zip, flatten), windowing
+/// them (slice, copyOf), and turning character arrays into the strings
+/// they spell (joinChars). The element walks these need are the
+/// language's builtin method surface (push/get/len); every function here
+/// is an exact walk with no probabilistic shortcut.
 ///
 /// WHERE THE REST LIVES. One home per function across the array units:
 /// the permutation-and-search half is std/sort (sortBy, the binary
@@ -24,7 +24,9 @@
 /// - Every function returns a NEW array; no input is ever mutated.
 /// - Counts and bounds clamp, they never trap: repeat and range answer
 ///   the empty array for impossible counts, slice clamps both bounds
-///   into 0..len, and an empty or inverted window is empty.
+///   into 0..len, and an empty or inverted window is empty. zip pairs to
+///   the SHORTER input (there is no fill value for a generic T to pad
+///   the longer one with) and flatten always answers one flat array.
 /// - range pins its step law: step 0 answers the empty array (there is
 ///   no infinite walk), a positive step walks up from start toward end,
 ///   a negative step walks down, and a step whose direction does not
@@ -73,6 +75,68 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
   while j < b.len() {
     out.push(b[j]);
     j += 1;
+  }
+  out
+}
+
+/// The elements of `a` and `b` paired position-wise as `(a[i], b[i])`, as a
+/// NEW array. The TRUNCATION LAW: the answer's length is the SHORTER
+/// input — rho has no fill value for a generic T, so padding the longer
+/// array would be a lie; an excess tail is dropped, and an empty side
+/// answers the empty array. The everyday join of parallel columns (names
+/// with scores, keys with values) that today costs a manual index loop
+/// over both arrays. Neither input is touched.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: (1, a) (2, b)
+/// // expect-print: 1
+/// import "std/arrays";
+///
+/// fn main() -> i32 {
+///   // Pairing to the shorter side: the extra 3 has no partner, so the
+///   // answer holds one pair.
+///   let pairs = arrays::zip([1, 2, 3], ["a", "b"]);
+///   let mut out = "";
+///   for p in pairs {
+///     if out.len() > 0 {
+///       out += " ";
+///     }
+///     out += "(${p.0}, ${p.1})";
+///   }
+///   println(out);
+///   println(arrays::zip(["a"], [1, 2]).len());
+///   0
+/// }
+/// ```
+pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
+  let n = if a.len() < b.len() {
+    a.len()
+  } else {
+    b.len()
+  };
+  let out: Array[(T, U)] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push((a[i], b[i]));
+    i += 1;
+  }
+  out
+}
+
+/// One level of nesting removed: the elements of each inner array, in
+/// order, as one NEW array — flatten([[a, b], [c], []]) is [a, b, c]. The
+/// gather step that turns a per-group map/filter answer (one array per
+/// group) back into a single walkable list, spelled today as a nested
+/// loop pushing into a hand-declared accumulator. Inner arrays are
+/// visited in order and never touched; flatten(empty) is empty.
+pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
+  let out: Array[T] = Array.new();
+  for inner in nested {
+    for v in inner {
+      out.push(v);
+    }
   }
   out
 }

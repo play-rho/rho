@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
@@ -45,6 +45,11 @@
 /// constructor from bytes), so documents and string values are `Bytes`, not
 /// `string`; Bytes cannot be Map keys and strings cannot be ordered, so
 /// objects are a key-sorted `Array[Member]` rather than a `Map[string, Json]`.
+/// The Bytes law is the storage law, not the call-site law: since 1.1 the
+/// string-key spellings carry the conversion at the boundary — `get` and
+/// `member` for looking up and building members with `string` keys,
+/// `asText` for reading a `Json::Str` back as a `string` — while the
+/// Bytes-taking forms stay for callers already holding bytes.
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same value, error, or output; no input
@@ -2040,6 +2045,52 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   }
 }
 
+/// The value under `key`, spelled as a `string` — findMember's everyday
+/// twin. THE WHY: the tree stores keys as raw UTF-8 `Bytes` while callers
+/// hold literals as `string`, so every lookup site paid the same
+/// `.intoBytes()` tax on a literal the compiler already holds;
+/// `get(doc, "name")` carries that conversion once, here, and the Bytes
+/// spelling stays for callers whose keys arrive as bytes. Same answer,
+/// same None law: v not an object or key absent is None, and duplicate
+/// keys cannot be observed.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: attic
+/// // expect-print: none
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json::Json = json::parse("{\"zone\":\"attic\",\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   if let Option::Some(v) = json::get(doc, "zone") {
+///     if let Option::Some(s) = json::asText(v) {
+///       println(s);
+///     }
+///   }
+///   match json::get(doc, "absent") {
+///     Option::Some(_) => println("some"),
+///     Option::None => println("none"),
+///   }
+///   Result::Ok(0)
+/// }
+/// ```
+pub fn get(v: Json, key: string) -> Option[Json] {
+  findMember(v, key.intoBytes())
+}
+
+/// One object member built from a string key — the builder twin of `get`.
+/// THE WHY: a `Member` literal made every construction site spell
+/// `key.intoBytes()` for the same compiler-held literal;
+/// `member("time", Json::Int(t))` carries the conversion once. The value
+/// stays the caller's `Json` — a text value is still spelled
+/// `Json::Str(s.intoBytes())`, because the variant holds raw bytes by
+/// the serialization law.
+pub fn member(key: string, val: Json) -> Member {
+  Member { key: key.intoBytes(), val }
+}
+
 /// Is v the Null variant? (String interpolation cannot embed an enum,
 /// so the driver tests ask this instead of printing the value.)
 pub fn isNull(v: Json) -> bool {
@@ -2102,5 +2153,23 @@ pub fn asStr(v: Json) -> Option[Bytes] {
   match v {
     Json::Str(s) => Option::Some(s),
     _ => Option::None,
+  }
+}
+
+/// The TEXT of `Json::Str` as a rho string — asStr and the builtin UTF-8
+/// decode of bytes to string answered in one call. THE WHY: the tree
+/// stores strings as raw bytes (the serialization law), so carrying a
+/// value back into string-shaped code cost two Option unwraps at every
+/// site; asText folds them. The None law stays honest and single: not a
+/// Str, or bytes that are not valid UTF-8, both answer None. (The parser
+/// only ever stores well-formed UTF-8, so the second arm is the guard
+/// around hand-built trees, not a live parse path.)
+pub fn asText(v: Json) -> Option[string] {
+  match asStr(v) {
+    Option::Some(b) => match string::from_bytes(b) {
+      Option::Some(s) => Option::Some(s),
+      Option::None => Option::None,
+    },
+    Option::None => Option::None,
   }
 }

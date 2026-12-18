@@ -300,6 +300,15 @@ describe("std/arrays", () => {
       "join-none=hey", // the empty separator spells chars() back to its string
       "join-empty=0",
       "text-join=x-yy", // the Array[string] spelling lives in std/text
+      // zip: position-wise pairs to the SHORTER side; flatten: one level
+      // of nesting removed; neither ever touches its input
+      "zip=1:a 2:b",
+      "zip-short=3",
+      "zip-empty=0",
+      "zip-input=3 a",
+      "flat=1 2 3", // the empty inner array contributes nothing
+      "flat-empty=0",
+      "flat-input=3 2",
       "",
     ]);
   });
@@ -334,6 +343,20 @@ describe("std/iter", () => {
       "min=1",
       "max-tie=k2t0", // the FIRST of equal maxima keeps the seat
       "min-empty=none",
+      // the concrete extremes: one spelling per numeric type, the sums'
+      // precedent; empty in, None out; the NaN law both ways
+      "maxc=5",
+      "minc=1",
+      "maxc-empty=none",
+      "minc-empty=none",
+      "maxc64=3000000000", // the wide spelling answers the wide max
+      "minc64=1",
+      "maxc64-empty=none",
+      "maxf=2.25",
+      "minf=-1",
+      "maxf-nan-late=3.5", // a later NaN never takes the seat
+      "minf-nan-late=1.5",
+      "maxf-nan-first=nan", // a NaN at index 0 poisons the answer (the builtin comparison law)
       "count=1",
       "count-empty=0",
       "any=true",
@@ -451,6 +474,55 @@ describe("std/text", () => {
       "al=11110000000",
       "hx=11111100000",
       "ws=111100000",
+      // lastIndexOf: the right-to-left twin — last "na", empty needle at
+      // the END, miss, the emoji's char index, empty haystack, the last
+      // dot, and "aaa"/"aa" where the rightmost start wins.
+      "4",
+      "5",
+      "none",
+      "6",
+      "none",
+      "5",
+      "1",
+      // stripPrefix / stripSuffix: hit, whole-string affix strips to "",
+      // miss, empty affix strips nothing, multibyte affix, the extension
+      // and suffix cuts.
+      "[-lang]",
+      "[]",
+      "none",
+      "[hello]",
+      "[lo!]",
+      "[data.tar]",
+      "[]",
+      "none",
+      "[hello]",
+      "[file]",
+      // splitWhitespace: runs of the six ASCII whitespace characters are
+      // ONE separator, edges produce nothing, U+00A0 is data.
+      "[a,b]",
+      "[]",
+      "[]",
+      "[x]",
+      "[a,b,c]",
+      "[héllo,wörld]",
+      "[a\u00A0b]",
+      // lines: \r before a cut \n dropped, final \n adds no line, the
+      // empty string holds no lines, a lone \n holds one empty line, a
+      // \r not before a \n is data (pinned by the count, never printed).
+      "2 [a,b]",
+      "0",
+      "1 []",
+      "[a]",
+      "[a,b]",
+      "[x,,y]",
+      "1",
+      "1",
+      // eqIgnoreCase: ASCII and the Latin-1 one-delta pairs fold (all
+      // four true, lengths must match), then ÿ (U+00FF, outside the
+      // one-delta table) vs Ÿ and Greek ω vs Ω compare exactly while
+      // a/A folds — 1001.
+      "1110",
+      "1001",
       // utf8Push: per code point — the width returned, the bytes appended
       // (decimal), and the isValidUtf8 round-trip verdict ("ok=1": the
       // encoder's output passes the same module's decoder). This block
@@ -5534,6 +5606,17 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "a10=none at-1=none",
       "a11=none",
       "a12=0 depth=3",
+      // string-key spellings: get / asText / member — the .intoBytes()
+      // tax carried at the boundary, the UTF-8 decode folded into one
+      // Option, the builder twin; hand-built members stay in key order
+      // because serialize does not sort.
+      "g1=pièce",
+      "g2=none",
+      "g3=some",
+      "g4=none",
+      "g5=none",
+      "g6={\"a\":\"w\",\"z\":1}",
+      "g7=1",
       "s1=null",
       "s2=false",
       "s3=-9223372036854775808",
