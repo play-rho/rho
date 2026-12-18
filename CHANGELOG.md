@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **closure parameters infer where a newcomer writes them** — the light
+  closure `fn(x) => x * 2` now takes its parameter types from the expected
+  fn type at the two sites review named: the builtin enum-method path
+  (`Result::mapErr`, `Option::map`/`andThen`) and generic call sites —
+  non-closure arguments bind the type parameters first (`iter::map`'s array
+  pins T), then the deferred closures read the substituted parameter type
+  as their expectation and their inferred return binds the still-open one.
+  The three E0207 repro programs compile and run through the real CLI
+  (verified); a parameter nothing binds keeps the honest wall, now naming
+  the explicit-type-args valve.
 - **std/pdf — rho writes PDFs** — the document builder (pages, vector ops
   with 3-decimal spelling and pointed refusals), `drawText` (base-14
   Helvetica quick text with the Latin-1/WinAnsi mapping law) and
