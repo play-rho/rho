@@ -10,6 +10,7 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
@@ -152,6 +153,11 @@ function describeTrap(
       what = `assertion failed: ${message}`;
       break;
     }
+    case TRAP_KIND_OPTION_NONE:
+      // unwrap() on None: the record's pool words carry the fixed message;
+      // there is no payload to interpolate.
+      what = "unwrap on None";
+      break;
     case TRAP_KIND_RESULT_ERR:
       // A Result main's Err: the module printed the pointed diagnostic line
       // itself (stderr rides the same write path), so the record only names

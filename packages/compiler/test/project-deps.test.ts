@@ -125,6 +125,48 @@ function expectProjectError(
   );
 }
 
+describe("project dependencies: the forgotten-import hint", () => {
+  it("a qualified reference into an unimported dependency unit names the unit import", () => {
+    // The host's unit enumeration rides beside the scopes: the compiler's
+    // unknown-qualifier diagnostic becomes the import spelling itself.
+    const project = compileProject(
+      "fn main() -> i32 { let l = vec::length(3, 4); l }",
+      {
+        resolve: files({
+          "/proj/vendor/geom/vec.rho": "pub fn length(x: i32, y: i32) -> i32 { x * x + y * y }",
+        }),
+        scopes: GEOM_SCOPES,
+        dependencyUnits: new Map([["geom", ["vec"]]]),
+      },
+    );
+    assert.equal(project.result.ok, false);
+    const hit = project.result.diagnostics.find((d) => d.message.includes("unknown name 'vec'"));
+    assert.ok(hit !== undefined, JSON.stringify(project.result.diagnostics.map((d) => d.message)));
+    assert.equal(
+      hit.message,
+      "unknown name 'vec' — geom/vec exists but is not imported; add 'import \"geom/vec\";'",
+    );
+    assert.equal(hit.code, "E0200");
+  });
+
+  it("without the unit table the same reference keeps the plain unknown wording", () => {
+    const project = compileProject(
+      "fn main() -> i32 { let l = vec::length(3, 4); l }",
+      {
+        resolve: files({
+          "/proj/vendor/geom/vec.rho": "pub fn length(x: i32, y: i32) -> i32 { x * x + y * y }",
+        }),
+        scopes: GEOM_SCOPES,
+      },
+    );
+    assert.equal(project.result.ok, false);
+    assert.ok(
+      project.result.diagnostics.some((d) => d.message.includes("unknown enum 'vec'")),
+      JSON.stringify(project.result.diagnostics.map((d) => d.message)),
+    );
+  });
+});
+
 describe("project dependencies: resolution", () => {
   it("routes a first-segment import under the dependency's root and runs qualified", async () => {
     const { value, live } = await runProject(

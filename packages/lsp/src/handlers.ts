@@ -28,7 +28,7 @@ import {
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
-import { builtinStdRoot } from "@play-rho/cli/std";
+import { builtinStdRoot, dependencyUnitsFor } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
@@ -980,6 +980,11 @@ export class LspServer {
           path: filePath,
           resolve: diskResolverFor(onServe),
           ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+          // The std/dependency unit names: the compiler's forgotten-import
+          // diagnostic ("std/text exists but is not imported") reads them.
+          ...(scopes !== null && scopes.length > 0
+            ? { dependencyUnits: dependencyUnitsFor(scopes) }
+            : {}),
         });
         published = projectCheck.diagnostics.filter(
           (d) => d.file === undefined || d.file === filePath,
@@ -1975,6 +1980,10 @@ export class LspServer {
             path: candidatePath,
             resolve: diskResolverFor(onServe),
             ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+            // The std/dependency unit names, matching the open-file check.
+            ...(scopes !== null && scopes.length > 0
+              ? { dependencyUnits: dependencyUnitsFor(scopes) }
+              : {}),
           });
         } catch {
           continue;
@@ -2365,8 +2374,11 @@ export class LspServer {
       };
     }
 
-    // The module-qualifier use: "unknown enum 'json'" spelled before `::`.
-    const unknownEnum = /^unknown enum '([^']+)'$/.exec(diagnostic.message);
+    // The module-qualifier use: an unknown name spelled before `::` — the
+    // checker's blind "unknown enum 'json'" or its forgotten-import form
+    // ("unknown name 'json' — std/json exists but is not imported; ..."),
+    // whose tail names the exact import the edit below applies.
+    const unknownEnum = /^unknown (?:enum|name) '([^']+)'(?: — .*)?$/.exec(diagnostic.message);
     if (unknownEnum === null) return null;
     const name = unknownEnum[1]!;
     if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;

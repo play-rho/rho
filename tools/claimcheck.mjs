@@ -7070,6 +7070,70 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// ? ON OPTION: the same-kind ride — Some(v) unwraps to v, None early-returns
+// the function's own None, heap payloads move through both arms under the
+// ordinary RC discipline, and a nested Option[Option[T]] peels one layer per
+// `?`. Leak-free on every path.
+{
+  const name = "optres/try-on-option-e2e";
+  const src = [
+    "fn find(xs: Array[i32], v: i32) -> Option[i32] {",
+    "  for i, x in xs {",
+    "    if x == v { return Some(i); }",
+    "  }",
+    "  Option::None",
+    "}",
+    "",
+    "fn spell(xs: Array[i32]) -> Option[string] {",
+    "  let i = find(xs, 3)?;",
+    "  Some(\"at ${i}\")",
+    "}",
+    "",
+    "fn peel(v: Option[Option[i32]]) -> Option[i32] {",
+    "  let inner = v?;",
+    "  inner",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let hit = spell([1, 3, 5]);",
+    "  let miss = spell([1, 2, 4]);",
+    "  if !hit.isSome() || !miss.isNone() { return -1; }",
+    "  // The Some arm's heap payload survives the ride (unwrap reads it back);",
+    "  // the None arm's early return drops the operand cleanly.",
+    "  let h = hit.unwrap();",
+    "  let nested = peel(Some(Some(7)));",
+    "  let outerNone = peel(Some(Option::None));",
+    "  let allNone = peel(Option::None);",
+    "  if nested.unwrapOr(-1) != 7 { return -2; }",
+    "  if !outerNone.isNone() { return -3; }",
+    "  if !allNone.isNone() { return -4; }",
+    "  let mut score = 0;",
+    "  if h == \"at 1\" { score += 1000; }",
+    "  if miss.isNone() { score += 100; }",
+    "  score",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-try-option.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    if (instance.exports.main() !== 1100) {
+      why.push("main()=" + instance.exports.main() + ", want 1100");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> ? rides Option same-kind: Some unwraps, None early-returns, nested peel, leak-free (1100)");
+  }
+}
+
 // STRUCT UPDATE: `P { listed, ..base }` — listed inits override in written
 // order, the rest copies field-wise (heap fields dup, never move), and the
 // base binding stays exactly it was.

@@ -60,6 +60,27 @@ export function projectResolver(
 }
 
 /**
+ * The std layer as the compiler's `dependencyUnits` table: the unit stems the
+ * map's keys spell (every key resolves to a unit file — `std/<stem>.rho`, the
+ * legacy `../std/<stem>.rho`, or a bare sibling `<stem>.rho`), routed under
+ * the `std` dependency name. The compiler's forgotten-import diagnostic
+ * reads it to answer a missing qualifier with "std/text exists but is not
+ * imported; add 'import \"std/text\";'" — the browser playground's units
+ * live here, not on a disk it could walk.
+ */
+export function stdDependencyUnits(
+  std?: ReadonlyMap<string, string>,
+): NonNullable<ProjectOptions["dependencyUnits"]> | undefined {
+  if (std === undefined || std.size === 0) return undefined;
+  const units = new Set<string>();
+  for (const key of std.keys()) {
+    const stem = key.slice(key.lastIndexOf("/") + 1).replace(/\.rho$/, "");
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) units.add(stem);
+  }
+  return units.size > 0 ? new Map([["std", [...units]]]) : undefined;
+}
+
+/**
  * The reason `name` cannot be a tab, or undefined when it can. A stem that
  * is a keyword or `Option`/`Result` passes here and is caught later by the
  * compiler's project driver, which refuses the stem with its own diagnostic.
@@ -136,9 +157,11 @@ export function checkProjectProgram(
   project: PlaygroundProject,
 ): ProjectCheckOutcome {
   const mainSource = project.files.get(project.main) ?? "";
+  const units = stdDependencyUnits(project.std);
   const checked = api.checkProject(mainSource, {
     path: project.main,
     resolve: projectResolver(project.files, project.std),
+    ...(units !== undefined ? { dependencyUnits: units } : {}),
   });
   const { main, modules } = splitProjectDiagnostics(
     api,
@@ -175,9 +198,11 @@ export function compileProjectProgram(
 ): ProjectCompileOutcome {
   const mainSource = project.files.get(project.main) ?? "";
   const compileStart = performance.now();
+  const units = stdDependencyUnits(project.std);
   const compiled = api.compileProject(mainSource, {
     path: project.main,
     resolve: projectResolver(project.files, project.std),
+    ...(units !== undefined ? { dependencyUnits: units } : {}),
   });
   const compileMs = performance.now() - compileStart;
   const result = compiled.result;

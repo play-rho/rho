@@ -127,6 +127,18 @@ export interface ProjectOptions {
    */
   scopes?: ProjectScope[];
   /**
+   * The units each dependency offers, as the host enumerated them: keyed by
+   * the dependency's route name (`"std"` included), the `.rho` stems directly
+   * under its root. A qualified reference whose first segment names no module
+   * in scope consults this table so the diagnostic can say the unit exists —
+   * "unknown name 'text' — std/text exists but is not imported; add
+   * 'import \"std/text\";'" instead of the bare "unknown enum 'text'" a
+   * forgotten `import "std/text";` produces today. Absent (the in-memory
+   * API's default): no unit is known, and the plain unknown-name wording
+   * stands — a typo never gets a false hint.
+   */
+  dependencyUnits?: ReadonlyMap<string, readonly string[]>;
+  /**
    * Internal switch for the self-tail-recursion IR pass (default on). Test
    * code passes false to compile the plain recursive form for comparison.
    */
@@ -1194,6 +1206,33 @@ export function locateDiagnostic(
 // ----------------------------------------------------------------------
 
 /**
+ * The forgotten-import hint table for the checker: a qualified reference's
+ * first segment -> the import spelling that binds it ("text" -> "std/text").
+ * Built from the host's unit enumeration; a head two units both offer gets
+ * the empty string (no one-answer import, so no hint), and a dependency
+ * whose root holds exactly one unit also answers under its own route name
+ * (`geom::helper` points at `import "geom/vec";`). Undefined when the host
+ * enumerated nothing — the plain unknown-name wording stands.
+ */
+export function unitImportHints(
+  units: ReadonlyMap<string, readonly string[]> | undefined,
+): ReadonlyMap<string, string> | undefined {
+  if (units === undefined || units.size === 0) return undefined;
+  const hints = new Map<string, string>();
+  for (const [dep, depUnits] of units) {
+    for (const unit of depUnits) {
+      const spelling = `${dep}/${unit}`;
+      const seen = hints.get(unit);
+      hints.set(unit, seen === undefined || seen === spelling ? spelling : "");
+    }
+    if (depUnits.length === 1 && !hints.has(dep)) {
+      hints.set(dep, `${dep}/${depUnits[0]!}`);
+    }
+  }
+  return hints;
+}
+
+/**
  * Build a multi-file project: resolve every import, flatten the modules into
  * one AST and run the checker over it. Diagnostics (parse, driver, and check)
  * come back in composite-source coordinates with `file` set per module.
@@ -1214,8 +1253,12 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
   // The build's feature gates ride the check stage: `build.simd = false`
   // (EmitOptions) rejects every SIMD builtin call at its site, so a profile
   // that turns the surface off is enforced where the calls are written.
+  // The unit hints ride with them: the checker's forgotten-import diagnostic
+  // ("std/text exists but is not imported") reads the table built below.
+  const moduleHints = unitImportHints(options.dependencyUnits);
   const checked = checkModule(module, state.diagnostics, {
     simdDisabled: options.build?.simd === false,
+    ...(moduleHints !== undefined ? { moduleHints } : {}),
   });
   const diagnostics = checked.diagnostics;
   for (const diag of diagnostics) {

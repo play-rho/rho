@@ -277,14 +277,15 @@ function exportsName(api: CompilerApi, source: string, name: string): boolean {
 
 /**
  * The module-shaped import fixes, the playground's side of the server's std
- * tier: an unknown `json::` qualifier (the checker's "unknown enum 'json'",
- * with `::` right after the name) and an unresolved `import "json";` path
- * whose stem names a std unit. A sibling tab whose stem is the name answers
- * first (a project file beats the toolchain's units); the use site of the
- * qualifier shape is already module-qualified, so no qualification edit
- * rides along. A name the document already binds — a declared enum, an
- * import whose stem matches — refuses: there the diagnostic is about the
- * member, and no import repairs it.
+ * tier: an unknown `json::` qualifier (the checker's "unknown enum 'json'" or
+ * its pointed forgotten-import form "unknown name 'json' — std/json exists
+ * but is not imported", with `::` right after the name) and an unresolved
+ * `import "json";` path whose stem names a std unit. A sibling tab whose stem
+ * is the name answers first (a project file beats the toolchain's units); the
+ * use site of the qualifier shape is already module-qualified, so no
+ * qualification edit rides along. A name the document already binds — a
+ * declared enum, an import whose stem matches — refuses: there the
+ * diagnostic is about the member, and no import repairs it.
  */
 function moduleImportFix(
   doc: AnalysisDoc,
@@ -323,8 +324,11 @@ function moduleImportFix(
     };
   }
 
-  // The unknown module qualifier: `json::parse` with no import of `json`.
-  const unknownEnum = /^unknown enum '([^']+)'$/.exec(diagnostic.message);
+  // The unknown module qualifier: `json::parse` with no import of `json` —
+  // the checker's blind "unknown enum 'json'" or its forgotten-import form
+  // ("unknown name 'json' — std/json exists but is not imported; ..."), whose
+  // tail names the import the fix below applies.
+  const unknownEnum = /^unknown (?:enum|name) '([^']+)'(?: — .*)?$/.exec(diagnostic.message);
   if (unknownEnum === null) return null;
   const name = unknownEnum[1]!;
   if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;

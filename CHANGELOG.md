@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **the ergonomics survey's top S/M fixes** — `Option[T]::unwrap()` lands as
+  the trapping builtin (Some answers the payload, None ends the run with a
+  new kind-8 trap record naming the operation: the fixed pool message
+  "unwrap on None", the call site as the reported position, no value
+  interpolation; method form only, Result keeps its unwrapOr vocabulary);
+  `?` now rides `Option[T]` in an Option-returning function — Some(v)
+  unwraps to v, None returns None, no From involvement, and the
+  Option-in-Result-function (and reverse) stays refused with the message
+  naming both kinds; a forgotten std or dependency import finally says so —
+  `text::split(...)` without the import reads `unknown name 'text' —
+  std/text exists but is not imported; add 'import "std/text";'` (the fix
+  as the primary message; a typo keeps the plain unknown wording, and the
+  LSP/playground import quickfixes accept both voices) and the string `<`
+  refusal now names the way out (`use 'text::compare(a, b)' (import
+  "std/text") for string ordering`); and
+  `sort::byCmp(items, cmp)` sorts by the Cmp sign convention (negative = a
+  first, the `impl Cmp`/Rust `sort_by` law), so the "b minus a" reflex
+  writes the descending order it means — std/sort 1.5.0, stability pinned
+  through the sign form.
 - **closure parameters infer where a newcomer writes them** — the light
   closure `fn(x) => x * 2` now takes its parameter types from the expected
   fn type at the two sites review named: the builtin enum-method path

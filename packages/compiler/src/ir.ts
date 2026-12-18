@@ -785,6 +785,18 @@ export const TRAP_KIND_EXTERN = 6;
  */
 export const TRAP_KIND_RESULT_ERR = 7;
 /**
+ * `unwrap()` on `Option::None`: the trapping builtin method filled the record
+ * just before trapping. The shape is the assertion family's — `index` and
+ * `length` stay 0, `offset` names the `unwrap` call site, and `msgPtr`/
+ * `msgLen` carry the absolute address and byte length of the fixed message
+ * ("unwrap on None") inside the static string pool, immortal like every
+ * pool literal, so a host may read it any time after the trap. There is no
+ * value interpolation: the trap names the operation, never the payload.
+ */
+export const TRAP_KIND_OPTION_NONE = 8;
+/** The fixed message an `unwrap()` on None puts in the trap record's pool words. */
+export const OPTION_NONE_TRAP_MESSAGE = "unwrap on None";
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are

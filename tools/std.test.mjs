@@ -223,6 +223,9 @@ describe("std/sort", () => {
       "retain-none=0 len=0", // nothing survives; the array truncates to empty
       "retain-all=4 len=4", // everything survives; the array is unchanged
       "retain-stable=2 tags=02", // surviving records keep their input order
+      "bycmp-asc=123 desc=321", // the sign closure: flip the subtraction, walk both ways
+      "bycmp-empty=0",
+      "bycmp-stable=1302", // the sign form keeps the stability law
       "", // concat/slice/copyOf run in the arrays_api driver (one home per fn)
     ]);
   });

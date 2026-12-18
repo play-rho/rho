@@ -42,14 +42,13 @@ fn hexDigit(v: i32) -> string {
   }
 }
 
-// Build document bytes from a source string (each char pushed as its
-// scalar value; the fixtures are ASCII or arrive via \u escapes).
+// Build document bytes from a source string — the real string::intoBytes
+// builtin (the method form), exercised here so the parser's fixtures ride
+// the same conversion a program uses (the fixtures are ASCII or arrive via
+// \u escapes, so the UTF-8 move is byte-identical to the char pushes it
+// replaces).
 fn doc(s: string) -> Bytes {
-  let b = Bytes.new();
-  for c in s {
-    b.push(c as i32);
-  }
-  b
+  s.intoBytes()
 }
 
 // parse, serialize canonically; "ERR msg@pos" on failure.

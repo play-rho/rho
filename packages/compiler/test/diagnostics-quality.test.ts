@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, compileProject } from "../src/index.js";
+import { check, compile, compileProject } from "../src/index.js";
 import type { Diagnostic } from "../src/span.js";
 
 /**
@@ -255,10 +255,26 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     );
   });
 
-  it("'?' on a non-Result names the found type", () => {
+  it("'?' on an Option outside an Option-returning function names both the operand and the return", () => {
     expectExact(
       "fn main() -> i32 { let o = Some(1); o?; 0 }",
-      "operator '?' requires a Result[T, E] value, found 'Option[i32]'",
+      "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'i32'",
+      "E0200",
+    );
+  });
+
+  it("string ordering through '<' names text::compare as the way out", () => {
+    expectExact(
+      'fn main() -> i32 { if "a" < "b" { return 1; } 0 }',
+      "cannot compare values of type 'string' and 'string' with '<' — use 'text::compare(a, b)' (import \"std/text\") for string ordering",
+      "E0200",
+    );
+  });
+
+  it("the cross-kind '?' names both kinds and states the law", () => {
+    expectExact(
+      "fn f() -> Result[i32, string] { let v = Some(5)?; Result::Ok(v) }\nfn main() -> i32 { 0 }",
+      "operator '?' on 'Option[i32]' needs a function returning Option[R] — this function returns 'Result[i32, string]'; '?' does not convert between Option and Result",
       "E0200",
     );
   });
@@ -365,5 +381,57 @@ describe("corpus: multi-file imports", () => {
       "function 'now' expects 0 argument(s), found 1",
       "E0205",
     );
+  });
+});
+
+describe("corpus: the forgotten import", () => {
+  // The host's unit enumeration, as the CLI builds it from the std root and
+  // the manifest's dependencies: route name -> the units under its root.
+  const units = new Map([["std", ["arrays", "iter", "sort", "text"]]]);
+
+  it("a qualified call into an unimported std unit names the import as the fix", () => {
+    const result = check(
+      'fn main() -> i32 {\n  let parts = text::split("a,b", ",");\n  parts.len()\n}',
+      { dependencyUnits: units },
+    );
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["unknown name 'text'"]);
+    assert.equal(hit.code, "E0200");
+    assert.equal(
+      hit.message,
+      "unknown name 'text' — std/text exists but is not imported; add 'import \"std/text\";'",
+    );
+  });
+
+  it("the same hint answers a type position and a pattern's enum path", () => {
+    const result = check("fn main() -> i32 { let e = text::Utf8Err::Bad; 0 }", {
+      dependencyUnits: units,
+    });
+    assert.equal(result.ok, false);
+    findDiag(result.diagnostics, [
+      "unknown name 'text' — std/text exists but is not imported; add 'import \"std/text\";'",
+    ]);
+  });
+
+  it("a genuinely unknown segment keeps the plain wording — a typo earns no false hint", () => {
+    const result = check(
+      'fn main() -> i32 {\n  let parts = txet::split("a,b", ",");\n  parts.len()\n}',
+      { dependencyUnits: units },
+    );
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["unknown enum 'txet'"]);
+    assert.ok(!hit.message.includes("not imported"), hit.message);
+  });
+
+  it("a unit two dependencies both offer hints at neither — no one-answer import", () => {
+    const result = check('fn main() -> i32 { let x = util::shake(); x }', {
+      dependencyUnits: new Map([
+        ["std", ["text", "util"]],
+        ["gear", ["util"]],
+      ]),
+    });
+    assert.equal(result.ok, false);
+    const hit = findDiag(result.diagnostics, ["unknown enum 'util'"]);
+    assert.ok(!hit.message.includes("not imported"), hit.message);
   });
 });

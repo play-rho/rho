@@ -735,12 +735,20 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
 /**
  * The `Option[T]` method surface — the vocabulary the two-arm `match` used to
  * spell, at the call sites where a match was the only word. The receiver keeps
- * its value through every method (a tag read or a payload copy), so `o` after
- * `o.unwrapOr(0)` is exactly the `o` it was.
+ * its value through the reading methods (a tag read or a payload copy), so
+ * `o` after `o.unwrapOr(0)` is exactly the `o` it was; `unwrap` is the one
+ * exception — on None it ends the run with the kind-8 trap record, the
+ * assertion family's shape with the fixed message "unwrap on None".
  */
 export const OPTION_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "isSome", signature: "fn isSome() -> bool", documentation: "True exactly when the value is `Some(_)`." },
   { name: "isNone", signature: "fn isNone() -> bool", documentation: "True exactly when the value is `None`." },
+  {
+    name: "unwrap",
+    signature: "fn unwrap() -> T",
+    documentation:
+      "The payload when the value is `Some(v)`; on `None` the run ends with the trapping kind-8 record — the fixed message \"unwrap on None\" and the call site as the reported position, no value interpolation. Prefer `?` in an Option-returning function or `unwrapOr` with a real default.",
+  },
   {
     name: "unwrapOr",
     signature: "fn unwrapOr(fallback: T) -> T",

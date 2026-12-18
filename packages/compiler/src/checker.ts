@@ -114,13 +114,20 @@ import { KEYWORDS } from "./lexer.js";
 export interface TryInfo {
   resultType: EnumType;
   okType: RhoType;
+  /**
+   * The arm-two payload. For a Result operand this is the Err type the
+   * early return carries; for an Option operand (the `?` law's same-kind
+   * Option ride) it is `unit` — None has no payload, the absent arm
+   * allocates the function's None and nothing is extracted.
+   */
   errType: RhoType;
   fnRetType: EnumType;
   /**
    * When the `?` operand's error type differs from the function's, the
    * mangled name of the `From` impl's `from` method that converts it —
    * the lowerer calls it on the extracted error value before the
-   * early-return. Undefined when the error types already match.
+   * early-return. Undefined when the error types already match (and always
+   * undefined for the Option ride: no From involvement).
    */
   fromFn?: string;
   /** The error type AFTER the From conversion (the function's error type). */
@@ -156,7 +163,7 @@ const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
  * that was already a temporary (the RC pass drops the dead enum container
  * after the payload copy, exactly like `?`'s Ok arm).
  */
-export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "map" | "mapErr" | "andThen";
+export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "unwrap" | "map" | "mapErr" | "andThen";
 
 export interface BuiltinCallInfo {
   kind:
@@ -2378,8 +2385,20 @@ class Checker {
    */
   readonly simdDisabled: boolean;
 
-  constructor(opts?: { simdDisabled?: boolean }) {
+  /**
+   * The forgotten-import hint table (see `unitImportHints` in project.ts): a
+   * qualified reference's first segment -> the import spelling that binds it.
+   * `notAnEnumName` consults it when a `Name::member` path resolves to
+   * nothing, so a forgotten `import "std/text";` produces the pointed
+   * "unknown name 'text' — std/text exists but is not imported" instead of
+   * the blind "unknown enum 'text'". Undefined when the host enumerated no
+   * units: a typo keeps today's wording, and never earns a false hint.
+   */
+  readonly moduleHints: ReadonlyMap<string, string> | undefined;
+
+  constructor(opts?: { simdDisabled?: boolean; moduleHints?: ReadonlyMap<string, string> }) {
     this.simdDisabled = opts?.simdDisabled === true;
+    this.moduleHints = opts?.moduleHints;
   }
 
   error(message: string, span: Span, code = "E0200"): void {
@@ -2899,7 +2918,13 @@ class Checker {
   /**
    * The diagnostic for `Name::Variant` where `Name` is no enum. When the name
    * IS something the user declared, say what it is: "unknown enum 'id'" on a
-   * function reads like a resolver bug instead of a wrong `::` use.
+   * function reads like a resolver bug instead of a wrong `::` use. When the
+   * name matches a unit the host enumerated (the toolchain's std, a project
+   * dependency) the diagnostic BECOMES the fix: the import spelling is the
+   * primary message, the forgotten-import shape the survey measured as the
+   * highest-frequency low-cost repair. An empty hint (two units answering one
+   * name) is no hint; a name nothing offers keeps the plain unknown wording,
+   * so a typo never gets a false suggestion.
    */
   private notAnEnumName(name: string): string {
     if (this.lookupLocal(name) !== undefined) {
@@ -2907,6 +2932,10 @@ class Checker {
     }
     if (this.functions.has(name)) {
       return `'${name}' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+    }
+    const hint = this.moduleHints?.get(name);
+    if (hint !== undefined && hint !== "") {
+      return `unknown name '${name}' — ${hint} exists but is not imported; add 'import "${hint}";'`;
     }
     return `unknown enum '${name}'`;
   }
@@ -6080,6 +6109,20 @@ class Checker {
       }
       return { kind: "error" };
     }
+    // `module::Enum::Variant` only parses into a value when the head is an
+    // imported module (the driver collapses the module segment); with the
+    // module forgotten, the too-many-segments shape is really the
+    // forgotten-import one — say that instead when the head names a unit the
+    // host enumerated, and keep the grammar voice for everything else.
+    const head = expr.segments[0]!;
+    const hint = this.moduleHints?.get(head);
+    if (hint !== undefined && hint !== "") {
+      this.error(
+        `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
     this.error(
       `path '${expr.segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
       expr.span,
@@ -6091,31 +6134,86 @@ class Checker {
   private checkTryExpr(expr: TryExpr): RhoType {
     const innerType = this.checkExpr(expr.expr, undefined);
     if (innerType.kind === "error") return innerType;
-    if (innerType.kind !== "enum" || innerType.def.genericBase !== "Result" || !innerType.def.typeArgs || innerType.def.typeArgs.length !== 2) {
+    // The operand kind picks the law. A Result rides with the From
+    // conversion (the original path below); an Option rides same-kind only —
+    // Some(v) unwraps to v, None returns None — with no From involvement and
+    // no cross-kind bridge: an Option in a Result-returning function (and
+    // the reverse) stays refused, the message naming both kinds.
+    const isOptionOperand =
+      innerType.kind === "enum" &&
+      innerType.def.genericBase === "Option" &&
+      !!innerType.def.typeArgs &&
+      innerType.def.typeArgs.length === 1;
+    const isResultOperand =
+      innerType.kind === "enum" &&
+      innerType.def.genericBase === "Result" &&
+      !!innerType.def.typeArgs &&
+      innerType.def.typeArgs.length === 2;
+    if (!isOptionOperand && !isResultOperand) {
       this.error(
-        `operator '?' requires a Result[T, E] value, found '${typeName(innerType)}'`,
+        `operator '?' requires a Result[T, E] or Option[T] value, found '${typeName(innerType)}'`,
         expr.span,
       );
       return { kind: "error" };
     }
-    const okType = innerType.def.typeArgs[0]!;
-    const errType = innerType.def.typeArgs[1]!;
 
     const fnRet = this.fnCtx?.sig.returnType;
-    if (
-      fnRet === undefined ||
-      fnRet.kind !== "enum" ||
-      fnRet.def.genericBase !== "Result" ||
-      !fnRet.def.typeArgs ||
-      fnRet.def.typeArgs.length !== 2
-    ) {
+    const retIsOption =
+      fnRet !== undefined &&
+      fnRet.kind === "enum" &&
+      fnRet.def.genericBase === "Option" &&
+      !!fnRet.def.typeArgs &&
+      fnRet.def.typeArgs.length === 1;
+    const retIsResult =
+      fnRet !== undefined &&
+      fnRet.kind === "enum" &&
+      fnRet.def.genericBase === "Result" &&
+      !!fnRet.def.typeArgs &&
+      fnRet.def.typeArgs.length === 2;
+
+    if (isOptionOperand) {
+      if (!retIsOption) {
+        // The pointed cross-kind refusal: both kinds named, the law stated.
+        const tail =
+          fnRet === undefined
+            ? ""
+            : retIsResult
+              ? ` — this function returns '${typeName(fnRet)}'; '?' does not convert between Option and Result`
+              : ` — this function returns '${typeName(fnRet)}'`;
+        this.error(
+          `operator '?' on '${typeName(innerType)}' needs a function returning Option[R]${tail}`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      const optType = innerType as EnumType;
+      const okType = optType.def.typeArgs![0]!;
+      this.tryInfos.set(expr, {
+        resultType: optType,
+        okType,
+        // None has no payload: the absent arm allocates the function's None
+        // and nothing is extracted (errType is unit so no extraction runs).
+        errType: this.ctx.unit,
+        fnRetType: fnRet as EnumType,
+      });
+      return okType;
+    }
+
+    if (!retIsResult) {
+      const inner = innerType as EnumType;
       this.error(
-        `operator '?' can only be used in a function returning Result[_, E]`,
+        retIsOption
+          ? `operator '?' on '${typeName(inner)}' needs a function returning Result[_, E] — this function returns '${typeName(fnRet)}'; '?' does not convert between Option and Result`
+          : `operator '?' can only be used in a function returning Result[_, E]`,
         expr.span,
       );
       return { kind: "error" };
     }
-    const fnErrType = fnRet.def.typeArgs[1]!;
+    const resType = innerType as EnumType;
+    const retEnum = fnRet as EnumType;
+    const okType = resType.def.typeArgs![0]!;
+    const errType = resType.def.typeArgs![1]!;
+    const fnErrType = retEnum.def.typeArgs![1]!;
     if (!typesEqual(errType, fnErrType)) {
       // Cross-error-type `?`: a From impl in scope lifts the operand's error
       // into the function's. Without one the wall is pointed — the diagnostic
@@ -6129,10 +6227,10 @@ class Checker {
         return { kind: "error" };
       }
       this.tryInfos.set(expr, {
-        resultType: innerType,
+        resultType: resType,
         okType,
         errType,
-        fnRetType: fnRet,
+        fnRetType: retEnum,
         fromFn,
         convertedErrType: fnErrType,
       });
@@ -6140,10 +6238,10 @@ class Checker {
     }
 
     this.tryInfos.set(expr, {
-      resultType: innerType,
+      resultType: resType,
       okType,
       errType,
-      fnRetType: fnRet,
+      fnRetType: retEnum,
     });
     return okType;
   }
@@ -7344,8 +7442,19 @@ class Checker {
           leftType.name === "char" &&
           rightType.name === "char");
       if (!comparable || !typesEqual(leftType, rightType)) {
+        // The Rust reflex `name < name` is refused (Rust's law too), so the
+        // string-string refusal names the std answer instead of leaving the
+        // newcomer at `text::compare`'s door unhinted — the survey's W-7
+        // wording, appended only where the hint is true.
+        const stringHint =
+          leftType.kind === "prim" &&
+          leftType.name === "string" &&
+          rightType.kind === "prim" &&
+          rightType.name === "string"
+            ? " — use 'text::compare(a, b)' (import \"std/text\") for string ordering"
+            : "";
         this.error(
-          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+          `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'${stringHint}`,
           resultSpan,
         );
         return { kind: "error" };
@@ -9106,6 +9215,12 @@ class Checker {
    * - `unwrapOr(fallback)` answers the payload on the carrying variant and
    *   the fallback on the other — the fallback is checked against the
    *   payload's type, so a mismatch is a plain type error at the argument.
+   * - `unwrap()` (Option only) answers the Some payload or traps: None ends
+   *   the run with the kind-8 record — the fixed pool message "unwrap on
+   *   None" and the call site as the reported position. The trapping law is
+   *   the assert family's, not unwrapOr's: no Default exists for a heap
+   *   payload, so the absent arm has nothing honest to answer and stops the
+   *   program instead.
    * - `map(f)` / `mapErr(f)` / `andThen(f)` take ONE function value (a
    *   closure or a first-class fn) whose parameter is the payload (or, for
    *   mapErr, the error) type; the answer is the same enum shape over the
@@ -9159,6 +9274,28 @@ class Checker {
       const ft = this.checkExpr(expr.args[0]!, payloadType);
       this.unify(ft, payloadType, expr.args[0]!.span, `unwrapOr fallback (${base} payload)`);
       this.builtinCalls.set(expr, { kind: "enum_method", isMethod: true, enumMethod: "unwrapOr" });
+      return payloadType;
+    }
+    if (methodName === "unwrap") {
+      // Option's trapping unwrap: Some(v) answers v, None traps with the
+      // kind-8 record (the assertion family's shape — fixed pool message
+      // "unwrap on None", the call site as the reported position). Method
+      // form only — there is no bare fn overload — and Result has no unwrap:
+      // its Err payload is arbitrary, so the trap could not name what it
+      // abandons; unwrapOr/mapErr/isErr are Result's vocabulary.
+      if (base !== "Option") {
+        this.error(`type '${typeName(recvEnum)}' has no method 'unwrap'`, fieldSpan, "E0206");
+        return argError();
+      }
+      if (expr.args.length !== 0) {
+        this.error(
+          `method 'unwrap' expects 0 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      this.builtinCalls.set(expr, { kind: "enum_method", isMethod: true, enumMethod: "unwrap" });
       return payloadType;
     }
     if (methodName === "map" || methodName === "mapErr") {
@@ -14018,7 +14155,7 @@ function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
 export function checkModule(
   module: Module,
   parseDiagnostics: Diagnostic[] = [],
-  opts?: { simdDisabled?: boolean },
+  opts?: { simdDisabled?: boolean; moduleHints?: ReadonlyMap<string, string> },
 ): CheckResult {
   const checker = new Checker(opts);
   checker.diagnostics.push(...parseDiagnostics);
