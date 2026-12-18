@@ -19,6 +19,9 @@
               <li><a href="#types-collections">内建泛型与集合类型</a></li>
               <li><a href="#types-literals">集合字面量与构造器语法糖</a></li>
               <li><a href="#types-indexing">索引语法糖</a></li>
+              <li><a href="#types-value-structs">值类型：<code>value struct</code></a></li>
+              <li><a href="#types-fixed-arrays">固定长度数组：<code>[T; N]</code></a></li>
+              <li><a href="#types-slices">切片</a></li>
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#statements">3 · 语句、表达式与模式</a>
@@ -452,6 +455,133 @@ fn main() -> i32 {
             这个顺序中的位置在仅更新值的更新中得以保留——并且恰好释放一次被替换的值；事先
             取出的键或值（快照对）持有自己的引用，不受影响。
           </p>
+
+          <h3 id="types-value-structs">值类型：<code>value struct</code></h3>
+          <p>
+            <code>value struct Name { ... }</code> 是内联存储的用户结构体——没有堆分配、没有
+            RC 头、没有 drop 栈条目。语法上只是在今日结构体声明前加一个前导修饰符——
+            <code>struct</code> 前写 <code>value</code>（上下文关键字：<code>value</code> 在
+            其余一切位置仍是普通标识符），字段与方法照旧拼写——因此没有需要学习的新声明
+            形式。资格法则：每个字段的类型本身必须非堆——<code>i32</code>、<code>i64</code>、
+            <code>f32</code>、<code>f64</code>、<code>bool</code>、<code>byte</code>、
+            <code>char</code>、其他值结构体——在声明处检查一次，并在每个泛型实例化处再检查
+            一次（<code>value struct Wrap[T]</code> 以堆类型 <code>T</code> 实例化时在该
+            实例化处被拒绝，并点名该字段）。值结构体不能包含自身——直接地或通过其他值
+            结构体；无字段值结构体是允许的（零宽组，带普通结构体的无字段警告）。
+            <code>V128</code> 维持其在结构体字段中的现有拒绝，直到字段布局能容纳
+            16 字节字段。
+          </p>
+          <p>
+            降级正是设计指明的那一件事：结构体字面量不发射分配——字段落入连续的 wasm
+            局部变量（每个标量成员一个），而每一次复制（赋值、实参、方法接收者）都是这些
+            标量的普通复制。成员顺序——字段声明顺序、深度优先、嵌套值结构体在字段所在处
+            摊平——是整条流水线共享的一个顺序。RC 遍没有需要平衡的东西，销毁遍永远不会
+            见到它，泄漏检查也不会计数任何新东西：值结构体不可能泄漏，因为它从未在堆上
+            诞生。确定性的销毁因此平凡地就是作用域结束。
+          </p>
+          <p>
+            允许的位置：局部变量（含延迟初始化与 <code>let mut</code> 重新赋值）、
+            <code>let mut</code> 成员写（<code>p.x = v</code>、复合形式
+            <code>p.x += 1</code>、整字段写 <code>p.a = q</code>）、容器对象中的内联字段
+            （<code>o.a.x = v</code> 通过对象指针在成员的绝对偏移处存储）、元组元素、rho
+            函数参数（ABI 是摊平后的成员），以及方法接收者（<code>self</code> 按字段复制）。
+            被拒绝的位置各自带有指明载体与出路的 E0214 诊断：函数返回——含方法与闭包
+            返回——闭包捕获及其方法值孪生、<code>dyn Trait</code> 装箱、
+            <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键、枚举载荷
+            （<code>Option[P]</code> 与 <code>Result[_, P]</code> 也在内）、<code>weak[T]</code>，
+            以及 <code>pub fn</code> 导出 / <code>extern</code> 边界。0.1.x 的范围之外，
+            各自是已登记的后续：解除返回拒绝、<code>V128</code> 字段，以及内联枚举。
+          </p>
+
+          <h3 id="types-fixed-arrays">固定长度数组：<code>[T; N]</code></h3>
+          <p>
+            <code>[T; N]</code> 是恰好 <code>N</code> 个元素的内联、非装箱序列——值结构体的
+            法则套在 <code>N</code> 个同类型成员上，因此没有建造任何新表示：类型系统把每个
+            <code>[T; N]</code> 驻留为一个匿名值结构体，带位置字段 <code>0..N-1</code>。该
+            拼写在每个类型位置都合法——引导表达式的 <code>[</code> 仍是数组字面量，二者从不
+            冲突——其中 <code>N</code> 是普通的正整数字面量；检查器拒绝 <code>N = 0</code>
+            并拒绝堆类型的 <code>T</code>（资格法则的孪生，在每个解析站点检查，包括每个
+            泛型实例化）。嵌套数组深度优先摊平（<code>[[i32; 2]; 3]</code> 是六个 i32
+            成员，元素 0 的两个在前）。值法则：纯复制语义，整体且逐元素——移动法则不适用，
+            因为它为共享聚合而存在，而固定数组不共享任何东西。两个同类型的固定数组以
+            <code>==</code> 逐成员比较相等。
+          </p>
+          <p>
+            检查器的中心规则：读与写一样，索引写作 <code>a[i]</code>，其中 <code>i</code>
+            必须是 <code>0..N</code> 内的编译期整数字面量。越出该范围的索引是类型错误——族
+            E0215，消息点名长度与有效范围——绝不是运行时陷阱，因为存储背后没有边界检查，
+            也就没有可恢复的东西；非字面量索引是同族中的类型错误，改而点名诚实的替代
+            （<code>for v in arr</code> 做元素迭代，<code>arr.toArray()</code> 把计算出的
+            位置放到堆数组上）。固定数组字面量就是在 <code>[T; N]</code> 期望下的今日数组
+            字面量拼写：元素个数必须恰好等于 <code>N</code>，元素类型按数组字面量的方式
+            统一。
+          </p>
+          <p>
+            迭代是 <code>for v in arr</code>（与 <code>for i, v in arr</code>）：循环降级为
+            展开式元素序列，副本 <code>i</code> 把循环变量绑到元素 <code>i</code>、把下标绑
+            到常量 <code>i</code>；<code>break</code> 让此后每个副本的守卫跳过，
+            <code>continue</code> 只退出当前副本的区域，解构循环变量被拒绝。
+            <code>arr.toArray()</code> 是通往堆 <code>Array[T]</code> 的唯一复制逃生舱——
+            一次分配，然后按顺序每个元素一次 <code>push</code>；源数组保有自己的元素。允许
+            的位置镜像值结构体的清单（局部变量、经下标的元素与成员写、内联字段、摊平的
+            参数）；被拒绝的以 E0214 拒绝：函数返回、闭包捕获、<code>dyn Trait</code> 装箱、
+            <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键（消息点名
+            <code>toArray()</code>）、枚举载荷、<code>weak[T]</code>，以及导出边界。零堆
+            分配由 IR 扫描钉住；堆类型元素与 <code>[T; 0]</code> 在整个 0.1.x 线中都保持
+            拒绝。
+          </p>
+
+          <h3 id="types-slices">切片</h3>
+          <p>
+            切片是对 <code>Array[T]</code> 或 <code>Bytes</code> 区域的借用视图：
+            <code>xs[start..end]</code> 给出一个 <code>Slice[T]</code>（<code>Bytes</code> 的
+            切片是 <code>Slice[byte]</code>），没有逐元素成本，也没有分配。表示是三个
+            <code>i32</code> 词——(owner, start, len)——带标记的匿名值结构体，于是每个组
+            机制都是值结构体自己的。切片从不是堆对象：RC 遍什么也看不见，泄漏计数也不
+            新增。
+          </p>
+          <p>
+            表面是表示所能支撑的最小集合：创建、<code>len()</code>（视图自己的词——一次组
+            读取，不是调用）、元素访问 <code>s[i]</code> / <code>s[i] = v</code>、再切片
+            <code>s[a..b]</code>、<code>for v in s</code>（以及 <code>for i, v in s</code>），
+            和 <code>getUnchecked</code>/<code>setUnchecked</code> 拼写（含义照旧）。切片不
+            暴露字段、不接受用户 impl、没有字面量：<code>Slice[i32] { ... }</code>、
+            <code>Slice.new()</code> 与 <code>impl Slice[i32]</code> 都被拒绝（E0216）——
+            视图的拼写是编译器自己的。
+          </p>
+          <p>
+            源法则：<code>xs</code> 必须指名一个 <code>Array[T]</code>、<code>Bytes</code> 或
+            <code>Slice[T]</code> 的绑定——视图不持有自己的引用，所有者必须是一个其作用域
+            包含视图的具名绑定。调用结果、字段路径（<code>self.data[a..b]</code>）或字面量
+            没有这样的所有者，被拒绝（E0216），消息点名拥有快照的变通（<code>let xs =
+            self.data;</code> 取第二个拥有引用，视图移动的正是那个绑定）。安全性是移动式的：
+            对 <code>Array</code>/<code>Bytes</code> 绑定做切片即移动它——
+            <code>let s = xs[a..b];</code> 让 <code>xs</code> 在此后的一切使用中被静默（包括
+            读取），而该绑定继续持有自己的拥有引用，因此只要 <code>s</code> 活着引用计数就
+            不可能归零。对切片再切片不移动任何东西——视图是三个标量词，可自由复制。
+            outlives 法则只是一次作用域比较——源的所有者作用域必须包含切片的；拒绝只在一种
+            绑定形状上触发——把视图赋进一个作用域比所有者更浅的绑定（视图会在所有者释放后
+            悬垂）。
+          </p>
+          <p>
+            边界法则采用 SIMD 窗口的：除非 <code>0 &lt;= start &lt;= end &lt;= len</code>
+            （四个比较全为有符号），创建即以 kind-1 记录陷入陷阱。它不作钳制：一个边界被
+            悄悄挪动的视图，看到的区域就与拼写所指不同（<code>std/sort</code> 中钳制的
+            <code>slice</code> 保留其法则——它复制）。空区间（<code>start == end</code>）
+            合法，给出空切片。元素访问先做切片自己的检查（<code>0 &lt;= i &lt; s.len</code>，
+            同一 kind-1 记录），再通过现有的运行时辅助函数对 <code>(owner, start + i)</code>
+            读取或写入——不需要新运行时函数，也不需要新 IR 形状。写不需要 <code>mut</code>
+            （正如今天的 <code>a[i] = v</code>），并且切片视图的是活内存：增长是透明的，
+            经由切片之前建立的另一别名所做的变异是可见的。拒绝集，族 E0216：切片作为返回
+            类型（闭包、方法与 trait 要求包括在内）、闭包捕获或方法值接收者、
+            <code>dyn Trait</code> 装箱、<code>Array</code>/<code>Map</code>/<code>Set</code>
+            的元素或键、枚举载荷（Option/Result 包含在内）、<code>weak[T]</code> 的内层、
+            结构体或元组字段、<code>Slice[T]</code> 本身作为切片的元素、<code>pub fn</code>
+            导出 / <code>extern</code> 边界、字面量构造——以及上文的源法则、循环法则与
+            outlives 拒绝。边界省略以具名辅助调用为键，因此除显式 <code>*Unchecked</code>
+            逃生舱外，切片访问处处保留自己的检查；为被证明的循环补上这一课是已登记的
+            后续。
+          </p>
         </section>
 
         <section class="spec-stop" id="statements">
@@ -591,10 +721,15 @@ fn main() -> i32 {
             <li>
               <code>==</code> 与 <code>!=</code> 比较两个同类型的可比较值：数值类型、
               <code>byte</code>、<code>char</code>、<code>bool</code> 与 <code>string</code>；
-              带 <code>impl Eq</code> 的用户结构体或枚举（见下）；以及每个元素类型都支持的
-              元组——逐元素进行，穿过嵌套元组递归，字符串元素按内容比较。<code>unit</code>、
-              函数值与其余聚合类型（<code>Option</code>、数组、映射、集合，以及没有
-              <code>Eq</code> impl 的结构体/枚举）不能比较。
+              带 <code>impl Eq</code> 的用户结构体或枚举（见下）；每个元素类型都支持的
+              元组——逐元素进行，穿过嵌套元组递归，字符串元素按内容比较；以及同一元素法则
+              下的内建结构集合——<code>Array[T]</code>、固定数组（见上）与 <code>Bytes</code>。
+              数组相等在长度门之后逐元素进行（长度不等直接答假，不碰任何元素），穿过嵌套
+              数组与元组递归；固定数组逐成员比较（无循环：长度是类型的一部分）；
+              <code>Bytes</code> 按字节比较。自身不支持 <code>==</code> 的元素类型——结构体
+              或枚举，即使带 <code>impl Eq</code>——在编译期以元组措辞自己的消息拒绝。
+              <code>unit</code>、函数值与其余聚合类型（<code>Option</code>、映射、集合，以及
+              没有 <code>Eq</code> impl 的结构体/枚举）不能比较。
             </li>
             <li>
               <code>&lt;</code> 及其伙伴需要两个同数值类型的值、两个 <code>char</code>，或
@@ -736,36 +871,43 @@ fn main() -> i32 {
                   <th scope="col"><code>f64</code></th>
                   <th scope="col"><code>byte</code></th>
                   <th scope="col"><code>char</code></th>
+                  <th scope="col"><code>string</code></th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <th scope="row"><code>i32</code></th>
-                  <td>恒等</td><td>符号扩展</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td>
+                  <td>恒等</td><td>符号扩展</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td><td>拒绝</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>i64</code></th>
-                  <td>低 32 位</td><td>恒等</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td>
+                  <td>低 32 位</td><td>恒等</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td><td>拒绝</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>f32</code></th>
-                  <td>截断并饱和</td><td>截断并饱和</td><td>恒等</td><td>提升</td><td>截断，收敛到 0..255</td><td>拒绝</td>
+                  <td>截断并饱和</td><td>截断并饱和</td><td>恒等</td><td>提升</td><td>截断，收敛到 0..255</td><td>拒绝</td><td>拒绝</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>f64</code></th>
-                  <td>截断并饱和</td><td>截断并饱和</td><td>降位</td><td>恒等</td><td>截断，收敛到 0..255</td><td>拒绝</td>
+                  <td>截断并饱和</td><td>截断并饱和</td><td>降位</td><td>恒等</td><td>截断，收敛到 0..255</td><td>拒绝</td><td>拒绝</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>byte</code></th>
-                  <td>零扩展</td><td>零扩展</td><td>拒绝</td><td>拒绝</td><td>恒等</td><td>Latin-1 码点</td>
+                  <td>零扩展</td><td>零扩展</td><td>拒绝</td><td>拒绝</td><td>恒等</td><td>Latin-1 码点</td><td>拒绝</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>char</code></th>
-                  <td>标量值</td><td>拒绝</td><td>拒绝</td><td>拒绝</td><td>低 8 位</td><td>恒等</td>
+                  <td>标量值</td><td>拒绝</td><td>拒绝</td><td>拒绝</td><td>低 8 位</td><td>恒等</td><td>标量的 UTF-8</td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p>
+            唯一答案为堆值的转换是 <code>char -&gt; string</code>：<code>'x' as string</code>
+            是持有该标点 UTF-8 编码的全新单字符字符串——与 <code>print</code>/插值的 char
+            格式化器产出的字节完全相同。它是插值 <code>"${c}"</code> 所拼写的字符串化，不带
+            包装；其余一切字符串转换保持拒绝。
+          </p>
           <p>
             “截断并饱和”指浮点向零截断，并在目标的边界处收敛而不是回绕：
             <code>3.9 as i32</code> 是 <code>3</code>，<code>1.5e20 as i32</code> 是
@@ -1113,6 +1255,11 @@ fn main() -> i32 {
             <li>
               不可变 UTF-8。<code>+</code> 拼接字符串；<code>==</code>/<code>!=</code> 比较它们；
               <code>.len()</code>（及 <code>str_len</code>）数的是字节，不是标量值。
+              <code>+=</code> 把一个字符串原地追加到 <code>let mut</code>/字段的字符串上
+              （摊销后的缓冲区追加），裸 <code>char</code> 则直接追加——<code>s += c</code> 经
+              插值 char 分片所用的同一助手写出该标点的 UTF-8 字节；<code>+</code> 仍然只接受
+              字符串，<code>s + c</code> 被拒绝并指出可行的两种拼法（<code>s += c</code>，或
+              插值 <code>"${c}"</code>）。
             </li>
             <li>
               <code>chars()</code> 以快照 <code>Array[char]</code> 返回字符串的字符；
@@ -1137,13 +1284,84 @@ fn main() -> i32 {
               <code>print</code> 格式化器产出的那些——浮点与 <code>bool</code> 片段照旧经过
               它们的字符串格式化器。
             </li>
+          </ul>
+          <p>
+            格式说明：<code>"${expr:spec}"</code> 在表达式之后携带一套紧凑的旋钮语法——
+            就是那个在 0.1 之前的每个程序里结束字符串体的冒号，只有当它开启一份合法说明时
+            才被读作说明：
+          </p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">说明</th><th scope="col">作用于</th><th scope="col">含义（std/fmt::Spec 的法则）</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>.N</code></th>
+                  <td><code>f64</code>、<code>f32</code></td>
+                  <td>精确定点形式，<code>N</code> 位小数（至多 27），对二进制值做半数远离零舍入——<code>3.14159:.2</code> 是 <code>3.14</code>、<code>0.125:.2</code> 是 <code>0.13</code>、<code>2.675:.2</code> 是 <code>2.67</code>、<code>9.999:.2</code> 是 <code>10.00</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>.N</code></th>
+                  <td><code>string</code></td>
+                  <td>保留前 <code>N</code> 个字符，绝不劈开码点（<code>"héllo":.2</code> 是 <code>hé</code>）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>N</code></th>
+                  <td>任意</td>
+                  <td>以字符计的最小宽度（至多 1024）；数字右对齐（左侧补齐），字符串/<code>bool</code>/<code>char</code> 左对齐（右侧补齐）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>&lt;</code></th>
+                  <td>任意</td>
+                  <td>强制左对齐</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>0</code></th>
+                  <td>数字</td>
+                  <td>在符号之后补零到宽度（<code>42:08</code> 是 <code>00000042</code>，<code>-42:08</code> 是 <code>-0000042</code>）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>+</code></th>
+                  <td>数字</td>
+                  <td>恰好当本体不打印 <code>-</code> 时加 <code>+</code> 前缀（<code>-0.001:+.2</code> 是 <code>+0.00</code>——舍入吸掉了负号）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>x</code> <code>X</code> <code>o</code> <code>b</code> <code>d</code></th>
+                  <td>整数、<code>byte</code></td>
+                  <td>进制：小/大写十六进制、八进制、二进制、显式十进制——带号方式与数字法则一致（<code>-255:x</code> 是 <code>-ff</code>）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            旋钮从左到右读取——<code>&lt;</code>、<code>+</code>、<code>0</code>、宽度、
+            <code>.prec</code>、进制——顺序同 Rust；放错位置的旗标、未知的字母
+            （<code>:z</code>）、空说明（<code>:</code> 后面什么都没有）或后面没有数字的
+            <code>.</code> 都是点名问题的编译错误（E0100），不适用于表达式类型的说明同样是
+            （E0200：对 <code>f64</code> 用进制，对 <code>bool</code>/<code>char</code> 用
+            <code>+</code> 或 <code>.</code>）。两个数值旋钮有界——宽度数字串超过 1024 或
+            精度数字串超过 27（std/fmt 定点形式的域）就在其数字处被拒绝，同样是 E0100
+            声部，点名上界。任何东西都不会被静默钳制或收窄：说明文本在编译期逐字已知，
+            因此一个会把结果填满一兆字节、或悄悄吞掉数字的旋钮，就是一份没有说出自己所拼
+            内容的说明，而插值本身在运行时保持不失败。浮点路径是 std/fmt::fixed 的孪生，
+            含吸附：幅值舍到零的负数打印时不带负号（<code>-0.001:.2</code> 是
+            <code>0.00</code>），<code>+</code> 再把负号放回去（<code>+0.00</code>）。类型
+            既没有内建形式也没有 <code>Show</code> impl 的值无法用说明打印——检查器拒绝它
+            并点名该 trait。
+          </p>
+          <ul class="spec-list">
             <li>
               字符串字面量理解 <code>\n</code>、<code>\t</code>、<code>\r</code>、
-              <code>\\</code>、<code>\"</code>、<code>\0</code> 与带两位十六进制数字的
-              <code>\xNN</code>；字符字面量理解同样的转义（<code>\u</code> 不是转义——它作为
-              未知转义序列被拒绝）。<code>\xNN</code> 是该码点的 Latin-1 标量，重新编码为
-              UTF-8：<code>"\xFF"</code> 是一个等于 <code>"ÿ"</code> 的两字节字符串，不是
-              原始字节。
+              <code>\\</code>、<code>\"</code>、<code>\'</code>、<code>\0</code>、
+              <code>\$</code> 与带两位十六进制数字的 <code>\xNN</code>；字符字面量理解同样的
+              转义。<code>\u</code> 以两种形状拼一个 Unicode 标量值——<code>\uXXXX</code>
+              （四位十六进制数字）或 <code>\u{...}</code>（一至六位，代理对的一半被拒绝）。
+              <code>\xNN</code> 是该码点的 Latin-1 标量，重新编码为 UTF-8：
+              <code>"\xFF"</code> 是一个等于 <code>"ÿ"</code> 的两字节字符串，不是原始字节。
+              格式化器把含 C0 控制字符的字面量印成转义拼写——<code>\t</code>、<code>\r</code>、
+              <code>\n</code> 与 <code>\0</code> 保留短形式，其余 C0 控制字符取
+              <code>\u{...}</code>——从而格式化后的文件始终是文本，绝不是原始控制字节。
             </li>
             <li>
               前导的 UTF-8 BOM 会被跳过，因此带 BOM 的文件能编译（其他位置的 BOM 是通常的
@@ -1172,6 +1390,37 @@ fn main() -> i32 {
               <code>true</code>/<code>false</code>，char 原样打印，byte 按十进制 0..255 打印。
             </li>
             <li>
+              其余的一切值——打印与插值——都经由 <strong>Show trait</strong> 走出：这是这门
+              语言唯一的打印契约 <code>trait Show { fn show(self) -&gt; string; }</code>，与
+              运算符 trait 一样由编译器提供，因此 <code>impl Show for P</code> 不需要再声明
+              自己的 trait，而用户 impl 永远替换默认实现。默认实现按源码形状渲染：结构体
+              渲染为 <code>P { x: 1, y: 2 }</code>（按声明的字段顺序），元组为
+              <code>(3, "wasm")</code>，枚举变体为 <code>Fork(Tip, 20, Tip)</code>（无载荷的
+              变体裸写），<code>Some(3)</code>/<code>None</code> 与
+              <code>Ok(1)</code>/<code>Err(e)</code>，数组为 <code>[1, 2, 3]</code>，
+              <code>Bytes</code> 为带 <code>0x</code> 前缀的小写十六进制（空缓冲区就是
+              <code>0x</code>）。
+            </li>
+            <li>
+              两条渲染法则保证打印出的复合值无歧义。<strong>直接</strong>打印的字符串
+              （<code>println(s)</code>、<code>"${s}"</code>）按原样打印——即上一条法则，
+              不变——而嵌在结构体、元组或容器里的字符串按嵌套处理，带词法器的转义加引号打印
+              （<code>["a", "b"]</code>，控制字节写作 <code>\xNN</code>），两种拼法无法相撞；
+              <code>Map</code>/<code>Set</code> 按<strong>循环顺序</strong>打印——即
+              <code>keys()</code> 迭代的那份哈希表快照顺序——如实呈现，不做排序。
+            </li>
+            <li>
+              默认打印机是编译器按需合成的活：程序第一次需要它时就地合成（一个打印或插值
+              站点、一个 <code>T: Show</code> 约束、一次 <code>dyn Show</code> 转换、一次
+              <code>.show()</code> 调用），每个被打印的类型一个函数，从不需要的类型分文不花。
+              成员完全无法渲染的类型（<code>weak</code>、<code>V128</code>、<code>unit</code>、
+              函数值、外来 trait 对象）没有默认实现：站点被拒绝，诊断点名 <code>Show</code>。
+              运行期的环一路打印到调用深度陷阱为止——泄漏检查仍然是环的探测器。
+              <code>dyn Show</code> 是对象安全规则的必然结果（签名只在接收者位置提到
+              <code>Self</code>），该 trait 也进入 <code>rho doc --builtins</code> 与编辑器的
+              各个表面。
+            </li>
+            <li>
               <code>rho run</code> 命令在 Node.js 与 <code>--wasmtime</code> 两条路径上都接好
               <code>fd_write</code>，playground 把打印输出显示在返回值上方。
             </li>
@@ -1182,10 +1431,32 @@ fn main() -> i32 {
           <h2>4 · 程序</h2>
           <p>
             程序是一个导出 <code>main</code> 函数的根文件；其返回值——一个 <code>i32</code>、
-            一个 <code>i64</code> 或 <code>unit</code>——就是程序的结果；<code>main</code> 不带
-            参数。完全没有 <code>main</code> 的文件被 <code>rho check</code> 与
-            <code>rho build</code> 当作库接受，而定义了 <code>main</code> 的模块会产生诊断：
-            根文件拥有入口点。
+            一个 <code>i64</code>、<code>unit</code>，或者在这三者之上的
+            <code>Result[T, E]</code>——就是程序的结果；<code>main</code> 不带参数。完全没有
+            <code>main</code> 的文件被 <code>rho check</code> 与 <code>rho build</code> 当作库
+            接受，而定义了 <code>main</code> 的模块会产生诊断：根文件拥有入口点。
+          </p>
+          <p>
+            <code>Result</code> main 让一个可失败程序的整个主体成为一条 <code>?</code> 链。
+            <code>Ok(v)</code> 就是 main 返回的值：与一个 <code>v</code> 类型的 main 会做的
+            完全一样——安静的运行把 <code>v</code> 回显到 stdout，整数 <code>v</code> 是截断
+            到低字节的退出状态，<code>unit</code> 以 0 退出。<code>Err(e)</code> 使运行失败：
+            模块自己向标准错误打印一行——<code>error: &lt;e&gt; at &lt;file&gt;:&lt;line&gt;:&lt;col&gt;</code>——
+            其中 <code>&lt;e&gt;</code> 的渲染方式与 <code>print</code> 渲染同一个值的方式完全
+            一致：当 <code>E</code> 是可打印标量（数字、<code>bool</code>、<code>char</code>、
+            <code>string</code>）时是原始文本；当 <code>E</code> 是枚举时按打印小节定义的
+            Show 源码形状——无载荷的变体裸写（<code>NotFound</code>），带载荷的变体加括号
+            （<code>NotFound(3)</code>、<code>NotFound("gone")</code>，带引号嵌套字符串法则）
+            ——程序写了错误类型自己的 <code>Show</code> impl 时经它渲染，否则经编译器恰好为
+            这一需要而物化的默认实现；没有打印机可服务的枚举退回到被匹配到的变体名。位置是
+            main 中退出的那个地点：产生 Err 的 <code>return</code>、传播它的 <code>?</code>、
+            或 main 的尾表达式。随后运行以受检运行时失败的同一方式结束，因此在每个引擎下
+            退出状态都非零（<code>rho run</code> 以 1 退出，wasmtime 的 trap 同样），trap
+            记录携带 kind 7 与退出地点的偏移——当载荷是 <code>string</code> 时还有载荷的
+            地址，<code>rho test</code> 的失败报告引用的正是它。ok 类型 <code>T</code> 仍然
+            留在 main 本就接受的那些状态之内（<code>i32</code>、<code>i64</code>、
+            <code>unit</code>），而 <code>E</code> 必须是诊断能够渲染的类型：可打印标量或
+            枚举——其余都是点名法则的编译错误。
           </p>
           <p>
             程序用 <code>readLine()</code> 每次读一行标准输入（WASI <code>fd_read</code>；
