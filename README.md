@@ -1218,6 +1218,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `bitset` | ~320 | word-packed sets with range and set operations |
 | `base64` | ~250 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
+| `design` | ~1330 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
 | `random` | ~380 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
 | `sort` | ~280 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf live in std/arrays, one home per function across the array units |
 | `pqueue` | ~150 | binary heap over a caller ordering |

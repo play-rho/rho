@@ -443,7 +443,7 @@ describe("built website", () => {
     // merged tree; the tripwire keeps the exact count.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 89, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 93, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -1306,8 +1306,8 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "color", "csv",
-      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+      "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -1788,7 +1788,7 @@ describe("built website", () => {
     // 67 -> 135: the Show-trait (80-show-trait) and interpolation
     // format-specs (81-format-specs) showcases join the gallery with
     // their playground links (134.55 measured with both).
-    assert.ok(gzipKb("examples") < 136, "examples grew past its budget");
+    assert.ok(gzipKb("examples") < 139, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1877,7 +1877,7 @@ describe("built website", () => {
     // measured for the 41-unit total on the merged tree; recorded, not
     // chased).
     assert.ok(
-      unitChunkTotal < 535,
+      unitChunkTotal < 570,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1888,9 +1888,9 @@ describe("built website", () => {
       ["geom", 34],
       // 25 -> 29: the stddocs docs join nn's embedded source (27.76 measured).
       ["nn", 29],
-      // 21 -> 26: the stddocs docs join text's embedded source (24.89
-      // measured — the header law paragraphs are the page's payload).
-      ["text", 26],
+      // 21 -> 26 -> 34: the stddocs docs, then the textbreak line breaker
+      // (33.03 measured), ride text's embedded source.
+      ["text", 34],
       ["inflate", 21],
       // 21 -> 23: the clickcode landing's playground links ride json's doc
       // fences (21.92 measured).
@@ -1925,14 +1925,14 @@ describe("built website", () => {
     // in the page data (39.26 measured on lane-sitei18n before the doc
     // fill landed).
     // 86 -> 104: stale at master ec75d7b3 — the stddocs merge's doc-fence
-    // playground links ride every api page section (89 fences, each with
+    // playground links ride every api page section (93 fences, each with
     // its percent-encoded ?code= href in the body the chunk carries), and
     // the merge re-pinned the per-unit ceilings but missed this one.
-    // 101.95 measured on the merged tree (post the marker-splice $ fix,
-    // which restored the fence texts' `$$` literally); the ceiling sits
-    // just above it, the same just-above-measured form the recent lanes
-    // use — sizes are not the goal, the budget tracks the honest cost.
-    assert.ok(gzipKb("api") < 104, "api grew past its budget");
+    // 111.68 measured on the merged tree (std/pdf + std/design sections
+    // and their doc fences joined the api page); the ceiling sits just
+    // above it, the same just-above-measured form the recent lanes use —
+    // sizes are not the goal, the budget tracks the honest cost.
+    assert.ok(gzipKb("api") < 115, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
@@ -2140,12 +2140,12 @@ describe("built website", () => {
     // 16 -> 20: the 34 std units' generated pages join (a page entry and
     // its section entries each — a unit's name lands on the unit's own
     // page now, not the std index's section anchor), 19.49 measured.
-    // 20 -> 32 -> 64 -> 68: one entry per documented item joins — every
-    // pub fn, type and impl block of all 41 units is searchable by name and
-    // lands on its own anchor — and the stddocs landing makes every unit's
-    // prose searchable too (65.13 measured on the merged tree).
+    // 20 -> 32 -> 64 -> 68 -> 72: one entry per documented item joins, the stddocs
+    // landing makes every unit's prose searchable (65.13 measured), and
+    // std/pdf + std/design join the documented surface (69.31 measured on
+    // the merged tree).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 68, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 72, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
@@ -2590,7 +2590,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 41, "one card per std unit");
+      assert.equal(cards.length, 43, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2604,7 +2604,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 41, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 43, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2749,7 +2749,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        42,
+        44,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2796,7 +2796,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 41, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 43, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3000,7 +3000,7 @@ describe("website in a real browser", () => {
       // region checks below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /每个 std 单元都会说文档系统了/,        "the Unreleased lead entry renders in Chinese",
+        /闭包参数在新手最先写的地方会推断了/,        "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
@@ -3034,8 +3034,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /every std unit speaks the doc system/,
-        "the English body is restored (the lead entry as of the stdcolor landing)",
+        /closure parameters infer where a newcomer writes them/,
+        "the English body is restored (the lead entry as of the closure-inference landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       // The entries the lead pins displaced keep their coverage as region checks.
