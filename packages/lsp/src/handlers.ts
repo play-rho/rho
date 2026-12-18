@@ -60,10 +60,12 @@ import {
   identifierPrefixAt,
   implementMissingMethodsFix,
   CompletionItemKind,
+  importDeclsOf,
   importInsertionEdit,
   inlayHintsOf,
   isLintDiagnostic,
   interpIdentSpanAt,
+  plainPathSegments,
   positionToOffset,
   projectDeclNameSpan,
   quickFixesFor,
@@ -130,6 +132,7 @@ export {
   hoverAt,
   identifierPrefixAt,
   implementMissingMethodsFix,
+  importDeclsOf,
   importInsertionEdit,
   inlayHintsOf,
   positionToOffset,
@@ -1022,13 +1025,30 @@ export class LspServer {
     }
 
     // The single-file analysis keeps powering hover, go-to-definition,
-    // completion and document symbols exactly as before (project type maps
-    // are keyed by the merged module's nodes). Its "imports are a single
-    // file" rejection is never published; the project check decides.
+    // completion and document symbols — through the same import resolution
+    // the project check runs, so a resolved document's tables carry the
+    // merged program's types: a binding initialized from an imported call
+    // hovers with its real type, an imported impl's methods complete and
+    // hover, a light closure's inferred parameters show. The module is the
+    // merge (root nodes keep their file coordinates; imported nodes sit past
+    // the root text, and every query surface keeps its answers root-file
+    // scoped). Its "imports are a single file" rejection is never published;
+    // the project check decides.
     const state: DocumentState = {
       uri,
       version,
-      ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text),
+      ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text, {
+        ...(filePath !== null
+          ? {
+              path: filePath,
+              resolve: diskResolverFor(onServe),
+              ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+            }
+          : {}),
+        ...(scopes !== null && scopes.length > 0
+          ? { dependencyUnits: dependencyUnitsFor(scopes) }
+          : {}),
+      }),
     };
     if (project !== undefined) state.project = project;
     // The language server's own lints (W0203 camelCase, W0204 discarded
@@ -1039,11 +1059,19 @@ export class LspServer {
     // them. Every publish therefore joins the lints' warnings (they are
     // always this file's own) onto the phase's diagnostics; the single-file
     // fallback's list already holds them, so they are stripped there first
-    // and joined back once below, whichever path filled `published`.
+    // and joined back once below, whichever path filled `published`. A
+    // resolved analysis walks the merged module, so both filters keep only
+    // diagnostics whose span is inside the open file's text — an imported
+    // file's own findings publish on their import line from the project
+    // check's mapping, never as phantom positions here.
+    const ownText = (d: Diagnostic): boolean => d.start < text.length && d.end <= text.length;
     if (published.length === 0 && project === undefined) {
-      published = state.diagnostics.filter((d) => !isLintDiagnostic(d.code));
+      published = state.diagnostics.filter((d) => !isLintDiagnostic(d.code) && ownText(d));
     }
-    published = [...published, ...state.diagnostics.filter((d) => isLintDiagnostic(d.code))];
+    published = [
+      ...published,
+      ...state.diagnostics.filter((d) => isLintDiagnostic(d.code) && ownText(d)),
+    ];
     if (memoizable) {
       this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, state });
       if (this.analysisMemo.size > 256) {
@@ -1187,21 +1215,22 @@ export class LspServer {
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath === null) return [];
     const links: DocumentLink[] = [];
-    for (const item of doc.module.items) {
-      if (item.kind !== "ImportDecl") continue;
+    // The imports read off the token stream: a resolved analysis's merged
+    // module folds the declarations out of its items.
+    for (const decl of importDeclsOf(doc)) {
       const literal = doc.tokens.find(
         (token) =>
           token.kind === "StringLit" &&
-          token.span.start >= item.span.start &&
-          token.span.end <= item.span.end,
+          token.span.start >= decl.span.start &&
+          token.span.end <= decl.span.end,
       );
       if (literal === undefined) continue;
-      const target = this.importTargetUri(filePath, item.path);
+      const target = this.importTargetUri(filePath, decl.path);
       if (target === undefined) continue;
       links.push({
         range: spanToRange(doc.text, literal.span),
         target,
-        tooltip: item.path,
+        tooltip: decl.path,
       });
     }
     return links;
@@ -1263,9 +1292,11 @@ export class LspServer {
     // On an `import "vec.rho";` declaration (the keyword or the path
     // string): the imported file itself. An import that did not resolve
     // from disk has no target — null, like its diagnostic stays on the line.
-    for (const item of doc.module.items) {
-      if (item.kind === "ImportDecl" && spanContains(item.span, offset)) {
-        const module = this.importedModule(doc, importStem(item.path));
+    // The imports read off the token stream: a resolved analysis's merged
+    // module folds the declarations out of its items.
+    for (const decl of importDeclsOf(doc)) {
+      if (spanContains(decl.span, offset)) {
+        const module = this.importedModule(doc, importStem(decl.path));
         return module !== undefined ? this.locationForModuleFile(module) : null;
       }
     }
@@ -1386,7 +1417,14 @@ export class LspServer {
         if (objType !== undefined && objType.kind === "struct") {
           const structDecl = findStructDecl(doc.module, objType.def.name);
           const field = structDecl?.fields.find((f) => f.name === ctx.field);
-          if (field !== undefined) {
+          // A resolved analysis's merged module answers an imported struct's
+          // declaration with a composite span: the field's declaration is
+          // another file's, and fields keep their no-cross-file-link law.
+          if (
+            field !== undefined &&
+            field.nameSpan.start < doc.text.length &&
+            field.nameSpan.end <= doc.text.length
+          ) {
             return { uri: doc.uri, range: spanToRange(doc.text, field.nameSpan) };
           }
         }
@@ -1412,15 +1450,22 @@ export class LspServer {
       case "structLitField": {
         const structDecl = findStructDecl(doc.module, ctx.structName);
         const field = structDecl?.fields.find((f) => f.name === ctx.field);
-        if (field !== undefined) {
+        // An imported struct's fields stay linkless (the pin above holds for
+        // a qualified literal: the declaration is another file's).
+        if (
+          field !== undefined &&
+          field.nameSpan.start < doc.text.length &&
+          field.nameSpan.end <= doc.text.length
+        ) {
           return { uri: doc.uri, range: spanToRange(doc.text, field.nameSpan) };
         }
         return null;
       }
       case "path": {
-        const seg0 = ctx.expr.segments[0];
-        const seg1 = ctx.expr.segments[1];
-        if (seg0 !== undefined && ctx.expr.segments.length >= 2 && ctx.expr.segments.length <= 3) {
+        const plainSegs = plainPathSegments(ctx.expr);
+        const seg0 = plainSegs[0];
+        const seg1 = plainSegs[1];
+        if (seg0 !== undefined && plainSegs.length >= 2 && plainSegs.length <= 3) {
           // Module-qualified (`vec::make`, `vec::Vec3`, `vec::Color::Red`):
           // the module segment opens the imported file, the item and the
           // variant land on their declarations there.
@@ -1428,8 +1473,8 @@ export class LspServer {
             if (word === seg0) {
               return this.locationForImportedModule(doc, seg0);
             }
-            if (ctx.expr.segments.length === 3 && word === ctx.expr.segments[2]) {
-              return this.locationForImportedVariant(doc, seg0, seg1!, ctx.expr.segments[2]!);
+            if (plainSegs.length === 3 && word === plainSegs[2]) {
+              return this.locationForImportedVariant(doc, seg0, seg1!, plainSegs[2]!);
             }
             return this.locationForImportedItem(doc, seg0, seg1!);
           }
@@ -1685,9 +1730,7 @@ export class LspServer {
   ): AutoImportCandidate[] {
     try {
       const alreadyImported = new Set(
-        doc.module.items
-          .filter((item): item is ImportDecl => item.kind === "ImportDecl")
-          .map((item) => item.path),
+        importDeclsOf(doc).map((decl) => decl.path),
       );
       const lowerPrefix = prefix.toLowerCase();
       const candidates: AutoImportCandidate[] = [];
@@ -2283,9 +2326,7 @@ export class LspServer {
     const dir = dirname(filePath);
     try {
       const alreadyImported = new Set(
-        doc.module.items
-          .filter((item): item is ImportDecl => item.kind === "ImportDecl")
-          .map((item) => item.path),
+        importDeclsOf(doc).map((decl) => decl.path),
       );
 
       // The document's own directory answers first: exactly one sibling
@@ -2393,9 +2434,7 @@ export class LspServer {
     if (after === undefined || after.kind !== "ColonColon") return null;
     if (findEnumDecl(doc.module, name) !== undefined) return null;
     if (doc.project?.modules.some((module) => module.name === name) ?? false) return null;
-    if (doc.module.items.some(
-      (item) => item.kind === "ImportDecl" && importStem(basename((item as ImportDecl).path)) === name,
-    )) {
+    if (importDeclsOf(doc).some((decl) => importStem(basename(decl.path)) === name)) {
       return null;
     }
 
