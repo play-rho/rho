@@ -1941,8 +1941,12 @@ describe("built website", () => {
     // clickcode landing's playground links ride every doc fence (531.63
     // measured for the 41-unit total on the merged tree; recorded, not
     // chased).
+    // 535 -> 570 -> 585: std/pdf and std/design join (their sections and
+    // docs are the payload), then docpower's per-item sections and the
+    // migrated units' examples ride the four migrated units (579.22
+    // measured; recorded, not chased).
     assert.ok(
-      unitChunkTotal < 570,
+      unitChunkTotal < 585,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1993,11 +1997,12 @@ describe("built website", () => {
     // playground links ride every api page section (93 fences, each with
     // its percent-encoded ?code= href in the body the chunk carries), and
     // the merge re-pinned the per-unit ceilings but missed this one.
-    // 111.68 measured on the merged tree (std/pdf + std/design sections
-    // and their doc fences joined the api page); the ceiling sits just
-    // above it, the same just-above-measured form the recent lanes use —
-    // sizes are not the goal, the budget tracks the honest cost.
-    assert.ok(gzipKb("api") < 115, "api grew past its budget");
+    // 111.68 with std/pdf + std/design, then 117-ish with docpower's
+    // field lists and cross-links riding the cells; the ceiling sits just
+    // above the measurement, the same just-above-measured form the recent
+    // lanes use — sizes are not the goal, the budget tracks the honest
+    // cost.
+    assert.ok(gzipKb("api") < 120, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
