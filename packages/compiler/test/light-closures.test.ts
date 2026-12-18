@@ -10,7 +10,10 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * "annotate the parameter's fn type (no inference for untyped closures yet)"
  * — and never a guess (E0207, the inference family). The shape errors (a
  * wrong arity against the expectation, a block body after `=>`, a written
- * parameter annotation) carry their own pointed voices.
+ * parameter annotation) carry their own pointed voices. The expectation's
+ * further reach — generic call sites and the builtin enum methods, where
+ * the parameters may be pinned while the closure's own body decides the
+ * return — lives in closure-inference.test.ts.
  */
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {

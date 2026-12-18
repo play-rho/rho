@@ -4256,11 +4256,29 @@ class Checker {
       );
     }
 
+    // Arguments check in two passes so a light closure's parameter types can
+    // come from the generic scheme. First every argument EXCEPT a light
+    // closure sitting at a type-param-mentioning parameter: those arguments'
+    // own types are what bind the parameters (iter::map's array pins T), and
+    // they must be checked before the closures can read a substituted
+    // parameter type. Then the deferred light closures, in argument order:
+    // the declared fn parameter type, with the bindings so far substituted,
+    // becomes the closure's expected fn type (`(T) -> U` reads `(i32) -> ?`),
+    // and the closure's inferred return binds the still-open parameter (U).
+    const deferred: number[] = [];
     for (let i = 0; i < expr.args.length; i++) {
       const arg = expr.args[i]!;
       const paramDecl = decl.params[i];
       const te = paramDecl?.type;
       const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
+      if (mentions && arg.kind === "ClosureExpr" && arg.light !== undefined) {
+        // Deferred even when the parameters are not resolvable yet: a later
+        // non-closure argument may still bind what this closure needs (the
+        // array may follow the closure), and phase two answers honestly
+        // (E0207) when nothing ever binds it.
+        deferred.push(i);
+        continue;
+      }
       // A parameter type that mentions a type parameter cannot drive literal
       // adaptation, so the argument is checked without an expectation first;
       // its inferred type is what binds the parameter.
@@ -4276,6 +4294,17 @@ class Checker {
     }
     for (let i = decl.params.length; i < expr.args.length; i++) {
       this.checkExpr(expr.args[i]!, undefined);
+    }
+
+    for (const i of deferred) {
+      const arg = expr.args[i]!;
+      const te = decl.params[i]!.type!;
+      // The parameters-only expectation (`ret` the error marker): the closure
+      // body infers its own type, and the answer binds the open parameter —
+      // exactly the argument-inference contract, fed by the closure instead
+      // of a concrete type.
+      const argType = this.checkExpr(arg, this.partialFnExpected(te, bindings));
+      this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${decl.name}'`);
     }
 
     for (const [name, bound] of bindings) {
@@ -4462,6 +4491,86 @@ class Checker {
     }
     // Concrete declared generic shape (built-in with concrete args).
     this.unify(actual, this.resolveTypeExpr(te), span, what);
+  }
+
+  /**
+   * The parameters-only fn expectation a generic call hands a deferred light
+   * closure argument (see `checkGenericFnCall`). The declared parameter type
+   * must be a fn type; each of ITS parameter slots resolves against the
+   * bindings the call's other arguments have made so far. The return slot
+   * resolves the same way, and an unbound return becomes the error-type
+   * marker `checkLightClosure` reads as "the body decides" — `iter::map`'s
+   * `(T) -> U` with T pinned reads `(i32) -> ?`, and the closure's body
+   * binds U. Undefined answers "the closure's parameters cannot be decided
+   * here" (a parameter slot still mentions an unbound parameter, or the
+   * parameter is no fn type at all): the caller checks the closure without
+   * an expectation and the honest E0207 wall fires.
+   */
+  private partialFnExpected(
+    te: TypeExpr,
+    bindings: Map<string, RhoType | undefined>,
+  ): RhoType | undefined {
+    if (te.kind !== "FnTypeExpr") return undefined;
+    const params: RhoType[] = [];
+    for (const p of te.params) {
+      const t = this.resolveTypeExprPartial(p, bindings);
+      if (t === undefined) return undefined;
+      params.push(t);
+    }
+    const ret = this.resolveTypeExprPartial(te.ret, bindings);
+    return { kind: "fn", params, ret: ret ?? { kind: "error" } };
+  }
+
+  /**
+   * Resolve a type expression against a call's PARTIAL bindings: a bound
+   * type parameter answers with its binding, an unbound one answers
+   * undefined (the slot is not decidable yet), and every other name is
+   * concrete (validated where the declaration was checked). Composite types
+   * resolve slot-wise; once every slot answers, the whole resolves through
+   * the ordinary path so the instantiation interns exactly like any other
+   * site's (`Array[T]` with T=i32 yields the same interned `Array[i32]`).
+   */
+  private resolveTypeExprPartial(
+    te: TypeExpr,
+    bindings: Map<string, RhoType | undefined>,
+  ): RhoType | undefined {
+    if (te.kind === "NamedType" && te.typeArgs.length === 0) {
+      if (bindings.has(te.name)) return bindings.get(te.name) ?? undefined;
+      return this.resolveTypeExpr(te);
+    }
+    if (te.kind === "UnitType" || te.kind === "DynTypeExpr" || te.kind === "ErrorType") {
+      return this.resolveTypeExpr(te);
+    }
+    // Composite: FnTypeExpr, TupleTypeExpr, ArrayTypeExpr, and NamedType with
+    // type arguments. Every slot must resolve; any unbound parameter inside
+    // leaves the whole type undecided.
+    const slots: TypeExpr[] =
+      te.kind === "FnTypeExpr"
+        ? [...te.params, te.ret]
+        : te.kind === "TupleTypeExpr"
+          ? [...te.elems]
+          : te.kind === "ArrayTypeExpr"
+            ? [te.elem]
+            : [...te.typeArgs];
+    const resolved: RhoType[] = [];
+    for (const slot of slots) {
+      const t = this.resolveTypeExprPartial(slot, bindings);
+      if (t === undefined) return undefined;
+      resolved.push(t);
+    }
+    // All slots concrete: the ordinary resolver needs no unbound name to
+    // answer, so a temporary bindings view of only the made bindings resolves
+    // (and validates) the whole shape exactly like a concrete annotation.
+    const prev = this.typeBindings;
+    this.typeBindings = new Map(
+      [...bindings].filter((entry): entry is [string, RhoType] => entry[1] !== undefined),
+    );
+    try {
+      const whole = this.resolveTypeExpr(te);
+      return whole.kind === "error" ? undefined : whole;
+    } finally {
+      this.typeBindings = prev;
+    }
   }
 
   /**
@@ -8968,7 +9077,13 @@ class Checker {
         return argError();
       }
       const fromType = isMapErr ? errType! : payloadType;
-      const ft = this.checkExpr(expr.args[0]!, undefined);
+      const ft = this.checkExpr(expr.args[0]!, this.lightClosureFnExpected(expr.args[0]!, [fromType]));
+      if (ft.kind === "error") {
+        // The function argument already reported (an error answer always
+        // rides a diagnostic on the tape); the shape complaints below would
+        // only re-report it against '<error>'.
+        return { kind: "error" };
+      }
       if (ft.kind !== "fn") {
         this.error(
           `method '${methodName}' takes a function '${typeName(fromType)} -> R' (a closure or a first-class fn), found '${typeName(ft)}'`,
@@ -8986,6 +9101,12 @@ class Checker {
         return { kind: "error" };
       }
       this.unify(ft.params[0]!, fromType, expr.args[0]!.span, `${methodName}'s function parameter`);
+      if (ft.ret.kind === "error") {
+        // The function argument already reported its own error (an untyped
+        // closure body that refused); the answer enum has no payload type to
+        // name, so stop the call here without a second diagnosis.
+        return { kind: "error" };
+      }
       const resType = isMapErr
         ? this.ctx.getOrCreateResult(payloadType, ft.ret)
         : base === "Option"
@@ -9009,8 +9130,12 @@ class Checker {
         );
         return argError();
       }
-      const ft = this.checkExpr(expr.args[0]!, undefined);
+      const ft = this.checkExpr(expr.args[0]!, this.lightClosureFnExpected(expr.args[0]!, [payloadType]));
       const wantRet = `${base}[U${base === "Result" ? ", E" : ""}]`;
+      if (ft.kind === "error") {
+        // The function argument already reported; stop without a re-report.
+        return { kind: "error" };
+      }
       if (ft.kind !== "fn" || ft.params.length !== 1) {
         this.error(
           `method 'andThen' takes a one-parameter function '${typeName(payloadType)} -> ${wantRet}', found '${typeName(ft)}'`,
@@ -9020,6 +9145,11 @@ class Checker {
         return { kind: "error" };
       }
       this.unify(ft.params[0]!, payloadType, expr.args[0]!.span, "andThen's function parameter");
+      if (ft.ret.kind === "error") {
+        // The function argument already reported its own error; the answer
+        // enum shape has no payload to name, so stop without a second one.
+        return { kind: "error" };
+      }
       if (
         ft.ret.kind !== "enum" ||
         ft.ret.def.genericBase !== base ||
@@ -10445,20 +10575,22 @@ class Checker {
     this.refuseValueStructReturnType(returnType, expr.returnType.span);
     this.refuseSliceReturnType(returnType, expr.returnType.span);
 
-    const fnType = this.ctx.internFn(
-      params.map((p) => p.type),
-      returnType,
-    );
-    return this.checkClosureBody(expr, params, fnType);
+    return this.checkClosureBody(expr, params, returnType);
   }
 
   /**
    * The light closure `fn(a, b) => expr`: parameter types and the return type
-   * come from the expected fn type at the site — argument position, an
+   * come from the expected fn type at the site — argument position (a plain
+   * fn-typed parameter, a generic callback whose parameter scheme the call's
+   * other arguments pinned, an enum method's `map`/`mapErr`/`andThen`), an
    * annotated `let`, a return. Without a known fn type the wall is pointed:
-   * no inference guesses a signature. A written parameter annotation (parse
-   * diagnostics already fired for the spelling) overrides the expected type
-   * so the rest of the closure still checks.
+   * no inference guesses a signature. An expected fn type may pin the
+   * parameters while leaving the return open (its return slot is the error
+   * type): the closure's body then infers its own type, and the caller binds
+   * the still-open type parameter from that — the closure is what decides
+   * `iter::map`'s U. A written parameter annotation (parse diagnostics
+   * already fired for the spelling) overrides the expected type so the rest
+   * of the closure still checks.
    */
   private checkLightClosure(expr: ClosureExpr, expected: RhoType | undefined): RhoType {
     if (expected === undefined || expected.kind !== "fn") {
@@ -10473,7 +10605,9 @@ class Checker {
     }
     if (expr.params.length !== expected.params.length) {
       this.error(
-        `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn type '${typeName(expected)}' takes ${expected.params.length}`,
+        expected.ret.kind === "error"
+          ? `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn parameter list takes ${expected.params.length}`
+          : `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn type '${typeName(expected)}' takes ${expected.params.length}`,
         expr.span,
         "E0208",
       );
@@ -10494,21 +10628,45 @@ class Checker {
         nameSpan: param.nameSpan,
       });
     }
-    const fnType = this.ctx.internFn(
-      params.map((p) => p.type),
-      expected.ret,
-    );
-    return this.checkClosureBody(expr, params, fnType);
+    // An expected fn type whose return is the error type pins the parameters
+    // only: the body infers its own type (checkClosureBody interns the fn
+    // type from it), and the call site binds the open type parameter from the
+    // closure's answer.
+    return this.checkClosureBody(expr, params, expected.ret.kind === "error" ? undefined : expected.ret);
   }
 
-  /** Shared body check of both closure forms: captures, flow, fall-through. */
-  private checkClosureBody(expr: ClosureExpr, params: FnSignature["params"], fnType: FnType): RhoType {
-    const returnType = fnType.ret;
+  /**
+   * The expected fn type a call site hands a LIGHT closure argument whose
+   * parameter types the site knows but whose return the argument itself
+   * decides (an enum method's `map`/`mapErr`/`andThen`, a generic callback's
+   * still-open return). The parameters are pinned; the return slot carries
+   * the error type as the "not yet decided" marker, which `checkLightClosure`
+   * reads as "the body infers its own type". Non-closure arguments get
+   * `undefined` and keep their ordinary expectation flow — this carrier only
+   * ever reaches `checkLightClosure`, so no other path can read the marker.
+   */
+  private lightClosureFnExpected(arg: Expr, paramTypes: RhoType[]): RhoType | undefined {
+    if (arg.kind !== "ClosureExpr" || arg.light === undefined) return undefined;
+    return { kind: "fn", params: paramTypes, ret: { kind: "error" } };
+  }
+
+  /**
+   * Shared body check of both closure forms: captures, flow, fall-through.
+   * `retExpected` is the fn type's return when the site pinned it; undefined
+   * leaves the return to the body's own inference (the light closure at a
+   * parameters-only expectation). The closure's fn type is interned here,
+   * once the body's answer is in hand.
+   */
+  private checkClosureBody(
+    expr: ClosureExpr,
+    params: FnSignature["params"],
+    retExpected: RhoType | undefined,
+  ): RhoType {
     const closureSig: FnSignature = {
       name: "<closure>",
       nameSpan: expr.span,
       params,
-      returnType,
+      returnType: retExpected ?? this.ctx.unit,
       declSpan: expr.span,
     };
 
@@ -10527,11 +10685,17 @@ class Checker {
     for (const param of params) {
       this.declareLocal(param.name, param.type, false, param.nameSpan);
     }
-    const bodyType = this.checkBlock(expr.body, returnType, "function body");
+    const bodyType = this.checkBlock(expr.body, retExpected, "function body");
     this.assignedFlow = outerFlow;
     this.popScope();
     this.captureRecorders.pop();
     this.fnCtx = prevFnCtx;
+
+    const returnType = retExpected ?? bodyType;
+    const fnType = this.ctx.internFn(
+      params.map((p) => p.type),
+      returnType,
+    );
 
     // Same fall-through rule as top-level functions: a closure whose declared
     // return type is non-unit must produce its result via a tail expression,
