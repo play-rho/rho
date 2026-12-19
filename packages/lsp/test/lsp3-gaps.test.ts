@@ -17,6 +17,7 @@ import {
   type WorkspaceEdit,
   type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
+import { symbolQueryMatches } from "../src/analysis.js";
 
 /**
  * The gaps this server round closes, each driven through the real handlers:
@@ -755,7 +756,7 @@ describe("rename and references across reverse imports", () => {
 // ---------------------------------------------------------------------------
 
 describe("workspace symbols over the disk index", () => {
-  it("lists declarations of project files no open document loads", () => {
+  it("lists declarations of project files no open document loads, beside the dependency units' pub surface", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sym-disk-"));
     try {
       writeFileSync(join(dir, "vec.rho"), "pub fn make(x: i32) -> i32 {\n  x\n}\n");
@@ -775,14 +776,31 @@ describe("workspace symbols over the disk index", () => {
       h.open(uri, main);
 
       const symbols = h.request("workspace/symbol", { query: "lone" }) as WorkspaceSymbolInfo[];
-      assert.equal(symbols.length, 1);
-      assert.equal(symbols[0]!.name, "lonely");
-      assert.equal(symbols[0]!.location.uri, pathToFileURL(join(dir, "side.rho")).href);
+      const lonely = symbols.find((s) => s.name === "lonely");
+      assert.ok(lonely !== undefined, JSON.stringify(symbols.map((s) => s.name)));
+      assert.equal(lonely.location.uri, pathToFileURL(join(dir, "side.rho")).href);
+      // The dependency half's std surface joins the fuzzy answer (std's
+      // `clone` fns answer "lone" too); every name still answers the query
+      // by fuzzy subsequence.
+      for (const symbol of symbols) {
+        assert.ok(
+          symbolQueryMatches("lone", symbol.name),
+          `fuzzy subsequence matches: ${symbol.name}`,
+        );
+      }
 
-      // The covered file's symbols still answer exactly once.
+      // The covered file's symbols still answer exactly once, the project's
+      // own match leading the answer.
       const makes = h.request("workspace/symbol", { query: "mak" }) as WorkspaceSymbolInfo[];
-      assert.equal(makes.length, 1);
-      assert.equal(makes[0]!.location.uri, pathToFileURL(join(dir, "vec.rho")).href);
+      const make = makes.find((s) => s.name === "make");
+      assert.ok(make !== undefined, JSON.stringify(makes.map((s) => s.name)));
+      assert.equal(make.location.uri, pathToFileURL(join(dir, "vec.rho")).href);
+      for (const symbol of makes) {
+        assert.ok(
+          symbolQueryMatches("mak", symbol.name),
+          `fuzzy subsequence matches: ${symbol.name}`,
+        );
+      }
 
       // A file covered by an open project is not listed twice through the
       // disk index.

@@ -1944,11 +1944,48 @@ export class LspServer {
   // -------------------------------------------------------------------------
 
   /**
+   * The file that declares the rename target: the imported module's file for
+   * a qualified target, else the open document itself. Null when the document
+   * is not a real file.
+   */
+  private declaringFilePath(doc: DocumentState, target: RenameTarget): string | null {
+    if (target.qualifiedName !== undefined && target.moduleIndex !== undefined) {
+      const module = doc.project?.modules[target.moduleIndex];
+      if (module !== undefined) return module.path;
+    }
+    return uriToFilePath(doc.uri);
+  }
+
+  /**
+   * Whether `filePath` sits inside a dependency root the HOST registered for
+   * its project — the toolchain's builtin `std` above all. That tree is the
+   * toolchain's own surface (the CLI ships it beside its dist; an install
+   * finds it under node_modules): a rename must never edit it, and the
+   * editor declines to offer one. A vendored std — a `[dependencies] std = …`
+   * manifest entry, which steps the builtin aside — is the project's own
+   * file and renames like any other.
+   */
+  private inBuiltinDependencyRoot(filePath: string): boolean {
+    const scopes = projectScopesFor(filePath);
+    const resolved = resolvePath(filePath);
+    const root = scopes[0];
+    if (root === undefined) return false;
+    for (const dep of root.dependencies) {
+      if (dep.builtin !== true) continue;
+      const depRoot = resolvePath(dep.root);
+      if (resolved === depRoot || resolved.startsWith(`${depRoot}/`)) return true;
+    }
+    return false;
+  }
+
+  /**
    * Whether the position is on a renamable symbol, and where its name is.
    * Null means the client should not even offer a rename box there. For a
    * symbol declared in an imported module, the range is the occurrence in
    * the open document (the only coordinates the client can show); the
-   * placeholder is the declaration's own name.
+   * placeholder is the declaration's own name. A symbol the toolchain's
+   * builtin std declares is not renamable at all — no rename box, like a
+   * field or a module segment.
    */
   private onPrepareRename(
     params: PrepareRenameParams | undefined,
@@ -1960,6 +1997,8 @@ export class LspServer {
     if (doc === undefined) return null;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
+    const declaringPath = this.declaringFilePath(doc, target);
+    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) return null;
     // A symbol of this document shows its declaration span (the client
     // pre-fills the same range from any occurrence); a symbol declared in an
     // imported module can only show the occurrence under the cursor, since
@@ -1976,13 +2015,15 @@ export class LspServer {
 
   /**
    * The rename of the symbol at the position, across the project's files —
-   * the import closure of the open document AND its reverse importers (the
-   * files that import the open document): renaming a pub symbol of the open
-   * file edits its declaration, the uses inside the open file, every
-   * qualified use in the files it imports, and every `stem::name` use in the
-   * files that import it. Returns null when the position is not renamable,
-   * and the reason as a plain message when the new name itself is unusable
-   * (the request case turns that into INVALID_PARAMS).
+   * the import closure of the open document AND the importers of the
+   * declaring unit: renaming a pub symbol of the open file edits its
+   * declaration, the uses inside the open file, every qualified use in the
+   * files it imports, and every `stem::name` use in the files that import
+   * its declaring unit — from a declaration site or from any use site.
+   * Returns null when the position is not renamable, and the reason as a
+   * plain message when the new name itself is unusable or the symbol belongs
+   * to the toolchain's builtin std (the request case turns that into
+   * INVALID_PARAMS).
    */
   private onRename(params: RenameParams | undefined): WorkspaceEdit | string | null {
     if (
@@ -1998,6 +2039,14 @@ export class LspServer {
     if (invalid !== undefined) return invalid;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
+    // The toolchain's std is read-only surface: renaming one of its names
+    // would rewrite the shipped sources, not the project. The refusal rides
+    // the same channel as an unusable new name — a client-recoverable input
+    // problem, with the vendored escape hatch spelled out.
+    const declaringPath = this.declaringFilePath(doc, target);
+    if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) {
+      return "the toolchain's std cannot be renamed — declare the unit in the project (vendored std) to rename it";
+    }
 
     // Per-URI edit groups; the open document carries its version so a stale
     // client edit is refused, disk files go versionless.
@@ -2080,13 +2129,28 @@ export class LspServer {
   }
 
   /**
-   * The references the open document's own project cannot see: the pub
-   * symbol renamed in files that IMPORT the open document. Each importer is
-   * checked as a project root of its own (the compiler's resolution law:
-   * imports resolve relative to the importer), and the merged tables there
-   * key the open document's items `stem::name` — the same mangled-AST walk
-   * the forward direction uses, aimed the other way. Positions already in
-   * the forward answer are skipped by the callers' deduplication.
+   * The references the query's project cannot see: the uses of the symbol in
+   * the files that IMPORT its declaring unit. The declaring unit — the open
+   * document for an in-document symbol, the imported module's file for a
+   * qualified one — decides where the walk looks: renaming `lib::helper` from
+   * a use site in main.rho must reach main.rho's sibling importers of
+   * lib.rho, not main.rho's own importers, and a std unit's importers live in
+   * the session's files, not beside the std source. Each importer is checked
+   * as a project root of its own (the compiler's resolution law: imports
+   * resolve relative to the importer), and the merged tables there key the
+   * declaring unit's items `stem::name` — the same mangled-AST walk the
+   * forward direction uses, aimed the other way. Positions already in the
+   * forward answer are skipped by the callers' deduplication.
+   *
+   * Candidate sources, each bounded and deduplicated by resolved path: the
+   * declaring unit's directory and project tree (where project-sibling
+   * importers live), the open documents themselves (the session's live
+   * files — the only place a dependency unit's user-side importers are
+   * knowable without a workspace root), and each open document's own
+   * directory and project tree (the disk importers of the open projects).
+   * Every candidate still faces the definitive test — its project check must
+   * actually load the declaring file — so a file that merely mentions the
+   * stem costs one filtered read, never a compile.
    */
   private reverseProjectReferences(
     doc: DocumentState,
@@ -2096,10 +2160,17 @@ export class LspServer {
     if (target.kind === "local") return [];
     const filePath = uriToFilePath(doc.uri);
     if (filePath === null) return [];
+    const declaringModule =
+      target.qualifiedName !== undefined && target.moduleIndex !== undefined
+        ? doc.project?.modules[target.moduleIndex]
+        : undefined;
     const selfPath = resolvePath(filePath);
-    const stem = importStem(basename(filePath));
+    const declaringPath =
+      declaringModule !== undefined ? resolvePath(declaringModule.path) : selfPath;
+    const stem = importStem(declaringPath);
     const out: Array<{ uri: string; range: LspRange }> = [];
-    for (const candidatePath of reverseImporterCandidates(filePath, stem)) {
+    const candidates = this.importerCandidates(declaringPath, stem);
+    for (const candidatePath of candidates) {
       // The candidate read reports only real disk reads to the counter —
       // the raw serve hook would also fire on mtime-cache hits.
       const countReads = this.onProjectFileRead;
@@ -2165,10 +2236,10 @@ export class LspServer {
           if (!oldest.done) this.candidateChecks.delete(oldest.value);
         }
       }
-      // The open document must actually be one of the importer's modules —
+      // The declaring unit must actually be one of the importer's modules —
       // a file that merely mentions the stem is not an importer.
       const moduleIndex = checked.modules.findIndex(
-        (module) => resolvePath(module.path) === selfPath,
+        (module) => resolvePath(module.path) === declaringPath,
       );
       if (moduleIndex === -1) continue;
       const moduleName = checked.modules[moduleIndex]!.name;
@@ -2202,13 +2273,59 @@ export class LspServer {
       };
       for (const ref of collectProjectReferences(tokenize, candDoc, candTarget, includeDeclaration)) {
         const module = candDoc.project!.modules[ref.moduleIndex]!;
-        const uri =
-          resolvePath(module.path) === selfPath ? doc.uri : filePathToUri(module.path);
+        // The open document's own occurrences ride its editor buffer (the
+        // freshest text); every other file's occurrences map into that
+        // file's own coordinates — including the declaring unit's, which
+        // here is usually a disk module of the importer's project, not the
+        // open document the query started from.
+        const uri = resolvePath(module.path) === selfPath ? doc.uri : filePathToUri(module.path);
         const sourceText = resolvePath(module.path) === selfPath ? doc.text : module.source;
         out.push({ uri, range: spanToRange(sourceText, ref.span) });
       }
     }
     return out;
+  }
+
+  /**
+   * The union of the importer-candidate sources, deduplicated by resolved
+   * path with the declaring unit itself excluded. The stem filter's reads
+   * are raw and uncached (the definitive project check below is the memoized
+   * part), so the sets are kept minimal: an open document that is the
+   * declaring unit contributes nothing (its tree was already walked), and
+   * the seen set keeps a file from being read or checked twice in one
+   * request. Each open document's tree is the price of knowing a dependency
+   * unit's disk importers inside the open projects — a user-triggered
+   * references/rename query, not a keystroke path.
+   */
+  private importerCandidates(declaringPath: string, stem: string): string[] {
+    const seen = new Set<string>([declaringPath]);
+    const candidates: string[] = [];
+    const consider = (absolute: string): void => {
+      const resolved = resolvePath(absolute);
+      if (seen.has(resolved)) return;
+      seen.add(resolved);
+      candidates.push(resolved);
+    };
+    for (const path of reverseImporterCandidates(declaringPath, stem)) consider(path);
+    // The session's open documents: a document that imports the declaring
+    // unit is an importer, and for a dependency unit (std/text) the user
+    // files that import it are knowable only here — no walk from the std
+    // source reaches them. When the declaring unit IS the open document the
+    // set deduplicates against it, exactly the old shape.
+    for (const uri of this.documents.keys()) {
+      const path = uriToFilePath(uri);
+      if (path !== null) consider(path);
+    }
+    // The open documents' own trees: a dependency unit's disk importers
+    // inside the open projects (a sibling that imports the same std unit but
+    // is not open). Each tree walk excludes its own root, so the open
+    // documents needed the source above.
+    for (const uri of this.documents.keys()) {
+      const path = uriToFilePath(uri);
+      if (path === null || resolvePath(path) === declaringPath) continue;
+      for (const candidate of reverseImporterCandidates(path, stem)) consider(candidate);
+    }
+    return candidates;
   }
 
   /**
@@ -2621,10 +2738,20 @@ export class LspServer {
    * Every declaration across the open documents' projects — the analyzed
    * documents and their imported modules' files — whose name matches the
    * query by fuzzy subsequence, plus the top-level declarations of the
-   * projects' other files on disk (the reverse-import index's file set).
-   * Each symbol lands in its own file's coordinates; a file two open
-   * documents share, and a disk file an open document's project already
-   * loads, is listed once.
+   * projects' other files on disk (the reverse-import index's file set), plus
+   * the pub surface of every dependency unit the open projects have NOT
+   * loaded — the builtin std above all — so a std fn is findable by name
+   * before any file imports its unit. Each symbol lands in its own file's
+   * coordinates; a file two open documents share, a disk file an open
+   * document's project already loads, and a dependency unit anything in the
+   * session already covers is listed once.
+   *
+   * Query cost: the project walk reads the analyses already held; the disk
+   * and dependency halves read only mtime-cached parses (one statSync per
+   * file per query, one parse per file per mtime) over one readdir tree per
+   * dependency root and one project-tree walk per open document — no
+   * re-analysis, no re-resolution, and the per-file parse cache makes every
+   * repeat query O(files) stats.
    */
   private onWorkspaceSymbol(params: WorkspaceSymbolParams | undefined): WorkspaceSymbolInfo[] {
     const query = typeof params?.query === "string" ? params.query : "";
@@ -2654,15 +2781,16 @@ export class LspServer {
     // The disk half: files in the open projects that no open document loads.
     // Sorted URIs keep the answer stable across calls.
     const diskFiles = new Set<string>();
+    const loaded = new Set<string>();
     for (const doc of this.documents.values()) {
       const filePath = uriToFilePath(doc.uri);
       if (filePath === null) continue;
-      const covered = new Set<string>([resolvePath(filePath)]);
+      loaded.add(resolvePath(filePath));
       if (doc.project !== undefined) {
-        for (const path of this.transitiveImportPaths(doc.project)) covered.add(path);
+        for (const path of this.transitiveImportPaths(doc.project)) loaded.add(path);
       }
       for (const file of projectIndexFiles(filePath)) {
-        if (!covered.has(file)) diskFiles.add(file);
+        if (!loaded.has(file)) diskFiles.add(file);
       }
     }
     for (const file of [...diskFiles].sort()) {
@@ -2682,6 +2810,50 @@ export class LspServer {
             range: spanToRange(parsed.source, { start: symbol.span.start, end: symbol.span.end }),
           },
         });
+      }
+    }
+    // The dependency half: the pub surface of every unit under the open
+    // documents' dependency roots — the builtin std above all — that the
+    // session does not already cover. A dependency unit's public API is its
+    // search surface (the loaded units' walk lists internals; the units no
+    // file imports yet offer only what an import could name), grouped under
+    // the unit stem the way the loaded units' container names read. The disk
+    // half already owns the files inside the open projects' trees (a vendored
+    // dependency), so those stay there.
+    const covered = new Set<string>(diskFiles);
+    for (const path of loaded) covered.add(path);
+    const depRootsSeen = new Set<string>();
+    for (const doc of this.documents.values()) {
+      const filePath = uriToFilePath(doc.uri);
+      if (filePath === null) continue;
+      const root = projectScopesFor(filePath)[0];
+      if (root === undefined) continue;
+      for (const dep of root.dependencies) {
+        const depRoot = resolvePath(dep.root);
+        if (depRootsSeen.has(depRoot)) continue;
+        depRootsSeen.add(depRoot);
+        const files: string[] = [];
+        walkRhoFiles(dep.root, (absolute) => files.push(absolute));
+        for (const file of files.sort()) {
+          const resolved = resolvePath(file);
+          if (covered.has(resolved)) continue;
+          const parsed = cachedFileExports(resolved);
+          if (parsed === undefined) continue;
+          const uri = filePathToUri(resolved);
+          const container = importStem(resolved);
+          for (const entry of parsed.exports) {
+            if (!symbolQueryMatches(query, entry.name)) continue;
+            const key = `dep:${resolved}:${entry.span.start}:${entry.span.end}:${entry.name}`;
+            if (listed.has(key)) continue;
+            listed.add(key);
+            results.push({
+              name: entry.name,
+              kind: symbolKindOfDecl(entry.kind),
+              location: { uri, range: spanToRange(parsed.source, entry.span) },
+              containerName: container,
+            });
+          }
+        }
       }
     }
     return results;
@@ -2896,6 +3068,8 @@ function listRhoFiles(dir: string): string[] {
 interface ExportEntry {
   name: string;
   kind: "fn" | "const" | "struct" | "enum" | "trait";
+  /** The declaration name's span in the file's own coordinates (workspace symbols). */
+  span: { start: number; end: number };
   detail?: string;
 }
 
@@ -2964,6 +3138,7 @@ function parseFileSurface(source: string): ParsedFile {
     parsed.exports.push({
       name: item.name,
       kind,
+      span: { start: item.nameSpan.start, end: item.nameSpan.end },
       ...(sig !== undefined ? { detail: sig } : {}),
     });
   }
@@ -3007,15 +3182,21 @@ const parsedFileCache = new Map<string, { mtimeMs: number; parsed: ParsedFile }>
  * The .rho files that could import the file at `filePath` and so name its
  * pub items through it: the same directory's files, plus — when the file
  * belongs to a project — the rest of that project's tree. Candidates are
- * pre-filtered to files that mention the file's stem at all: a real
- * importer must carry its import line. The definitive test (does the
- * candidate's project actually load this file?) is the caller's project
- * check.
+ * pre-filtered to files whose import lines could name the file's stem (a
+ * real importer must carry the import line — a transitive import never
+ * makes the module's items qualified-accessible — and the stem decides the
+ * module name wherever the file sits): `import "text.rho"`, `import
+ * "std/text"`, `import "sub/text.rho"` all match, `mytext.rho` never does.
+ * The definitive test (does the candidate's project actually load this
+ * file?) is the caller's project check; the filter only keeps a doc-comment
+ * mention from paying for one.
  */
 function reverseImporterCandidates(filePath: string, stem: string): string[] {
   const dir = dirname(filePath);
   const seen = new Set<string>([resolvePath(filePath)]);
   const candidates: string[] = [];
+  const escaped = stem.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const importLine = new RegExp(`import\\s+"(?:[^"\\\\/]+/)*${escaped}(\\.rho)?"`);
   const consider = (absolute: string): void => {
     const resolved = resolvePath(absolute);
     if (seen.has(resolved)) return;
@@ -3026,7 +3207,7 @@ function reverseImporterCandidates(filePath: string, stem: string): string[] {
     } catch {
       return;
     }
-    if (source.includes(stem)) candidates.push(resolved);
+    if (importLine.test(source)) candidates.push(resolved);
   };
   for (const entry of listRhoFiles(dir)) {
     consider(join(dir, entry));

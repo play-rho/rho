@@ -1557,9 +1557,17 @@ describe("VS Code extension against the real language server", () => {
       assert.ok(make !== undefined, `expected vec.make in ${[...byName.keys()]}`);
       assert.equal(make.location.uri.toString(), vecUri);
 
-      // Fuzzy subsequence query.
+      // Fuzzy subsequence query: the project's own match leads, and the
+      // dependency units' std pub surface joins the answer — every name
+      // still answers the query by fuzzy subsequence.
       const fuzzy = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("mk", {});
-      assert.deepEqual(fuzzy.map((symbol) => symbol.name), ["make"]);
+      assert.equal(fuzzy[0].name, "make");
+      assert.equal(fuzzy[0].containerName, "vec");
+      for (const symbol of fuzzy) {
+        const lower = symbol.name.toLowerCase();
+        const m = lower.indexOf("m");
+        assert.ok(m !== -1 && lower.indexOf("k", m + 1) !== -1, symbol.name);
+      }
       const none = await fake.providers.workspaceSymbols[0].provideWorkspaceSymbols("zzzz", {});
       assert.deepEqual(none, []);
     } finally {
