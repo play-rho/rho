@@ -742,11 +742,11 @@ main.rho:1:28: error[E0209]: path 'a::b::c::d' has too many segments; at most mo
 
 `E0210` · project driver · import paths & module names
 
-import path and module-name errors: empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a main in an imported file
+import path and module-name errors: empty, absolute, a stem that is no usable identifier, a reserved stem or alias, an alias colliding with a top-level item of its file, two imports of one file binding the same name to different modules, imports in non-root files, a main in an imported file
 
-**Cause.** an import path or a module name breaks the project's naming law — an empty or absolute path, a stem that is no identifier, two modules claimed by one name, an import in a file that is not a project root, or a `main` in an imported file
+**Cause.** an import path or a module name breaks the project's naming law — an empty or absolute path, a stem that is no identifier, a reserved stem or alias, an alias colliding with a top-level item of its file, two imports of one file binding the same name to different modules, an import in a file that is not a project root, or a `main` in an imported file
 
-**Fix.** use a relative import path whose stem is an identifier, keep one name per module, and keep `main` and imports in the roles the project law gives them
+**Fix.** use a relative import path whose stem is an identifier, spell an alias when two imports of one file would bind one name, and keep `main` and imports in the roles the project law gives them
 
 **Example message.**
 
