@@ -1,16 +1,18 @@
 /**
- * Browserslist auto-config for the SIMD feature gate.
+ * Browserslist auto-config for the wasm feature gates.
  *
  * The plugin's job: when the user has NOT configured the plugin's compile
  * features explicitly, read the project's browserslist config (a
  * `.browserslistrc` file or the `browserslist` field of a package.json,
  * found by walking up from the vite root — plain fs reads, this module is
- * Node-only build-side code) and map it onto the one feature gate that has
- * a deployment answer today: the compiler's SIMD builtin surface. A module
- * carrying v128 instructions does not compile at all in an engine without
- * wasm SIMD, so any selected target that can lack the feature turns the
- * gate off, with an INFO log naming the query that decided it. Explicit
- * plugin configuration (`rhoPlugin({ simd: ... })`) always wins.
+ * Node-only build-side code) and map it onto the feature gates that have a
+ * deployment answer. The mapping is per feature: a query that provably
+ * selects engines carrying a feature keeps it; one that can select engines
+ * without it turns it off (an INFO log names the query that decided); a
+ * feature the plugin carries no availability data for — the reserved
+ * tiers — is never auto-enabled (conservative: no config can prove them,
+ * so they need explicit `rhoPlugin({ features: [...] })`). Explicit plugin
+ * configuration (`rhoPlugin({ features: ... })`) always wins.
  *
  * This is NOT a browserslist implementation. There is no caniuse data, no
  * usage statistics, no full query grammar: the plugin answers ONE question —
@@ -336,7 +338,7 @@ function evaluateQuery(raw: string): Vote {
   throw new Error(
     `unsupported browserslist query '${raw}' — this plugin parses <browser> <version> lists (with > >= < <=, ranges, all), ` +
       `defaults, dead, not dead, usage percentages, since <year>, last <N> versions and <browser> ESR; ` +
-      `configure rhoPlugin({ simd: ... }) to decide the SIMD gate yourself`,
+      `configure rhoPlugin({ features: ... }) to decide the feature gates yourself`,
   );
 }
 
@@ -347,11 +349,12 @@ function normalizeFamily(name: string): string {
 }
 
 /**
- * Map a browserslist config onto the SIMD gate: SIMD stays available only
- * when EVERY query provably selects SIMD-capable engines. One MIXED vote
- * turns it off (conservative: a module with v128 instructions cannot even
- * load in an engine without SIMD, so the safe reading wins), and one
- * unparseable query fails the build with the query named.
+ * The SIMD row of the per-feature mapping, kept under its historical name:
+ * SIMD stays available only when EVERY query provably selects SIMD-capable
+ * engines. One MIXED vote turns it off (conservative: a module with v128
+ * instructions cannot even load in an engine without SIMD, so the safe
+ * reading wins), and one unparseable query fails the build with the query
+ * named.
  */
 export function browserslistSimdDecision(queries: string[]): SimdDecision {
   let mixedReason: string | undefined;
@@ -364,6 +367,42 @@ export function browserslistSimdDecision(queries: string[]): SimdDecision {
   return mixedReason === undefined
     ? { simd: true, reason: "" }
     : { simd: false, reason: mixedReason };
+}
+
+/** One requested feature's browserslist answer, with the reason for the log. */
+export interface FeatureDecision {
+  /** The feature name, as the build's `features` list spells it. */
+  feature: string;
+  /** Whether the build keeps the feature. */
+  enabled: boolean;
+  /** When disabled, why: the query (or the data gap) that forced the conservative off. */
+  reason: string;
+}
+
+/**
+ * Map a browserslist config onto the requested feature list, per feature —
+ * the plugin's SIMD rule generalized. `"simd"` votes through the family
+ * table above (the one tier whose availability data the repo pins); every
+ * other tier is reserved: this plugin carries no availability data for it,
+ * so no query can prove it and it stays off unless the build spells it
+ * explicitly (`rhoPlugin({ features: [...] })`) — a browserslist never
+ * auto-enables a reserved tier. An unparseable query fails the build the
+ * same way the SIMD row does, whichever features are requested.
+ */
+export function browserslistFeatureDecision(queries: string[], requested: readonly string[]): FeatureDecision[] {
+  const simd = browserslistSimdDecision(queries);
+  return requested.map((feature) => {
+    if (feature === "simd") {
+      return { feature, enabled: simd.simd, reason: simd.reason };
+    }
+    return {
+      feature,
+      enabled: false,
+      reason:
+        `the '${feature}' tier is reserved and this plugin carries no availability data to prove it from a browserslist — ` +
+        `configure it explicitly with rhoPlugin({ features: [...] })`,
+    };
+  });
 }
 
 /**

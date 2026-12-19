@@ -92,7 +92,8 @@ import { generateGlue } from "@play-rho/cli/glue";
 import type { ModuleImport } from "@play-rho/cli/glue";
 import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
 import { installedStdRoot } from "@play-rho/compiler/node";
-import { browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
+import { browserslistFeatureDecision, browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
+import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectScope } from "@play-rho/compiler";
 import type { Plugin, ResolvedConfig } from "vite";
 
@@ -102,8 +103,8 @@ type DeclaredImport = ModuleImport;
 // The browserslist mapping is part of the plugin's public surface: an app
 // (or its lint) can ask the same question the build asks instead of
 // re-implementing the subset parser.
-export { browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
-export type { BrowserslistSource, SimdDecision } from "./browserslist.js";
+export { browserslistForRoot, browserslistSimdDecision, browserslistFeatureDecision } from "./browserslist.js";
+export type { BrowserslistSource, SimdDecision, FeatureDecision } from "./browserslist.js";
 
 /** Options of `rhoPlugin` — all optional. */
 export interface RhoPluginOptions {
@@ -141,30 +142,43 @@ export interface RhoPluginOptions {
    */
   stdRoot?: string | null;
   /**
-   * Compile the `.rho` imports with the compiler's SIMD builtin surface
-   * available (the V128 arithmetic methods, the splats and the window
-   * loads/stores over Array/Bytes). `false` rejects every SIMD call at its
-   * site with a pointed E0213 diagnostic — the build for engines without
-   * wasm SIMD (a module carrying v128 instructions does not even load in
-   * one) wants it off.
+   * The wasm feature tiers the build declares, spelled exactly — the
+   * generalization of the old `simd` option. The list is handed to the
+   * compiler as `build.features`: omitting `"simd"` rejects every SIMD
+   * call at its site with a pointed E0213 diagnostic (the baseline build
+   * for engines without wasm SIMD — a module carrying v128 instructions
+   * does not even load in one); naming a reserved tier records it into
+   * every compiled module's `rho_abi` section so hosts probe for it.
+   * Unknown names are a build error naming the known set
+   * (`WASM_FEATURES`).
    *
    * Three states:
    *
-   * - `true` / `false`: explicit configuration always wins. `true` over a
-   *   browserslist that would disable the surface is an INFO log naming the
+   * - spelled: explicit configuration always wins. A list keeping `"simd"`
+   *   over a browserslist that would disable it is an INFO log naming the
    *   query, so the override is visible in the build output.
    * - undefined (the default): AUTO — the plugin reads the project's
    *   browserslist config (a `.browserslistrc` file or a package.json
    *   `browserslist` field, walking up from the vite root) and maps it onto
-   *   the gate: a query that can select engines without wasm SIMD
-   *   (Chrome/Edge before 91, Firefox before 89, Safari/iOS before 16.4,
-   *   Node before 16.4, Deno before 1.9 — and the usage queries, which
-   *   carry no data to prove either way) turns the surface off, with an
-   *   INFO log naming the deciding query. A query the plugin cannot parse
-   *   is a build error naming it, never a silent guess.
+   *   the gates per feature (`browserslistFeatureDecision`): a query that
+   *   can select engines without wasm SIMD (Chrome/Edge before 91, Firefox
+   *   before 89, Safari/iOS before 16.4, Node before 16.4, Deno before 1.9
+   *   — and the usage queries, which carry no data to prove either way)
+   *   turns the SIMD tier off, with an INFO log naming the deciding query.
+   *   A reserved tier is never auto-enabled — no pinned availability data
+   *   backs it, so only explicit configuration declares one. A query the
+   *   plugin cannot parse is a build error naming it, never a silent guess.
    * - no browserslist config anywhere up the tree: the compiler's default
-   *   (SIMD on) applies, silently — a project without a browserslist has
-   *   made no claim about its targets.
+   *   (the SIMD tier on) applies, silently — a project without a
+   *   browserslist has made no claim about its targets.
+   */
+  features?: string[];
+  /**
+   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
+   * `features` instead (`simd: false` is `features: []`, `simd: true` is
+   * `features: ["simd"]`). The deprecated spelling feeds the same gate and
+   * logs the same INFO lines, plus one pointing at the new spelling. When
+   * both options appear, `features` wins (the alias is ignored).
    */
   simd?: boolean;
 }
@@ -463,10 +477,11 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
 export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   let root = process.cwd();
   let isBuild = false;
-  // The SIMD gate the .rho compiles run with, decided once from the option
-  // and the project's browserslist in `configResolved` (see the `simd`
-  // option's doc comment for the three states). Undefined until then.
-  let simdDecision: boolean | undefined;
+  // The feature list the .rho compiles run with, decided once from the
+  // options and the project's browserslist in `configResolved` (see the
+  // `features` option's doc comment for the three states). Undefined until
+  // then.
+  let featureDecision: string[] | undefined;
   // The std root the builtin dependency routes into, from the option (see
   // its doc comment for the three spellings). Unset, each compile follows
   // the std resolution order at the source file: an npm-installed
@@ -692,38 +707,59 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     configResolved(config: ResolvedConfig): void {
       root = config.root;
       isBuild = config.command === "build";
-      // The SIMD gate, decided once per build (the law the `simd` option's
-      // doc comment spells): explicit configuration wins — with an INFO log
-      // when it overrides a browserslist that would disable the surface —
-      // otherwise the project's browserslist maps onto the gate, and with
-      // no config anywhere up the tree the compiler's default (on) applies
-      // silently.
+      // The feature gates, decided once per build (the law the `features`
+      // option's doc comment spells): explicit configuration wins — with an
+      // INFO log when it overrides a browserslist that would disable a
+      // tier — otherwise the project's browserslist maps onto the gates,
+      // and with no config anywhere up the tree the compiler's default
+      // (the SIMD tier on) applies silently.
       const source = browserslistForRoot(root);
-      if (options.simd !== undefined) {
-        simdDecision = options.simd;
-        if (simdDecision && source !== null) {
+      if (options.features !== undefined || options.simd !== undefined) {
+        let decided: string[];
+        if (options.features !== undefined) {
+          decided = options.features;
+        } else {
+          // The deprecated `simd` alias, mapped onto the features list and
+          // named as such in the log.
+          decided = options.simd ? ["simd"] : [];
+          config.logger.info(
+            "rho: rhoPlugin({ simd }) is deprecated — spell rhoPlugin({ features }) " +
+              `(simd: false is features: [], simd: true is features: ["simd"]); the option stops being accepted in a later release`,
+          );
+        }
+        for (const feature of decided) {
+          if (!isWasmFeatureName(feature)) {
+            throw new Error(
+              `rhoPlugin: unknown feature '${feature}' — known features: ${WASM_FEATURES.join(", ")}`,
+            );
+          }
+        }
+        featureDecision = decided;
+        if (source !== null && decided.includes("simd")) {
           const decision = browserslistSimdDecision(source.queries);
           if (!decision.simd) {
             config.logger.info(
-              `rho: rhoPlugin({ simd: true }) overrides the project's browserslist (${source.source}) — ` +
-                `it would disable the SIMD surface: ${decision.reason}`,
+              `rho: the explicit feature list overrides the project's browserslist (${source.source}) — ` +
+                `it would disable the 'simd' tier: ${decision.reason}`,
             );
           }
         }
         return;
       }
       if (source === null) {
-        simdDecision = true;
+        featureDecision = ["simd"];
         return;
       }
-      const decision = browserslistSimdDecision(source.queries);
-      simdDecision = decision.simd;
-      if (!decision.simd) {
-        config.logger.info(
-          `rho: the project's browserslist (${source.source}) selected engines without wasm SIMD — ` +
-            `${decision.reason}; compiling .rho imports with the SIMD builtin surface off ` +
-            `(a SIMD call is then E0213; rhoPlugin({ simd: true }) overrides)`,
-        );
+      const decisions = browserslistFeatureDecision(source.queries, ["simd"]);
+      featureDecision = decisions.filter((d) => d.enabled).map((d) => d.feature);
+      for (const decision of decisions) {
+        if (!decision.enabled) {
+          config.logger.info(
+            `rho: the project's browserslist (${source.source}) selected engines without the wasm '${decision.feature}' tier — ` +
+              `${decision.reason}; compiling .rho imports with it off ` +
+              `(a use of the tier is then a build error; rhoPlugin({ features: [...] }) overrides)`,
+          );
+        }
       }
     },
 
@@ -801,8 +837,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       // importing file's directory, exactly as the CLI resolves it, and
       // `import "std/json";` routes into the builtin std dependency's root.
       // Every imported file joins the watch graph; the flattening (qualify,
-      // merge, check together) is the compiler's own. The SIMD gate rides
-      // the build options — `false` rejects every SIMD call at its site.
+      // merge, check together) is the compiler's own. The feature gates
+      // ride the build options — an omitted tier is rejected at its use
+      // sites ('simd' omitted rejects every SIMD call with E0213).
       const watched: string[] = [];
       const project = compileProject(source, {
         path: file,
@@ -820,7 +857,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           watched.push(path.resolve(path.dirname(importingFile), imported));
         },
         scopes: projectScopes(file),
-        ...(simdDecision === false ? { build: { simd: false } } : {}),
+        ...(featureDecision !== undefined ? { build: { features: featureDecision } } : {}),
       });
       if (!project.result.ok || project.result.wasm === undefined) {
         throw new RhoCompileError(
@@ -880,9 +917,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
               },
               // An imported unit importing std itself gets the same
               // builtin for its own standalone declarations — and the same
-              // SIMD gate, so a disabled surface is disabled everywhere.
+              // feature gates, so a disabled tier is disabled everywhere.
               scopes: projectScopes(importedFile),
-              ...(simdDecision === false ? { build: { simd: false } } : {}),
+              ...(featureDecision !== undefined ? { build: { features: featureDecision } } : {}),
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {
               writeDts(importedFile, path.basename(importedFile, ".rho"), standalone.result.wasm);

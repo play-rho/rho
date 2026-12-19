@@ -326,11 +326,12 @@ describe("accumulator-chain fusion: the fused shape", () => {
     assert.equal(countOps(between, get(9)), 1, "exactly the head get inside the run");
     assert.equal(countOps(between, set(9)), 0, "no intermediate stores inside the run");
     assert.equal(countOps(between, op(0x6a)), 3, "three adds inside the run");
-    // The module byte count, recorded as a fact (3641 — the stack-budget
-    // prologue/epilogue replaced the call-depth check's; 3620 before that):
-    // a regression that re-materializes the round-trips grows it by ~4
-    // bytes per boundary.
-    assert.equal(wasm.length, 3641);
+    // The module byte count, recorded as a fact (3642 — the stack-budget
+    // prologue/epilogue replaced the call-depth check's; 3620 before that;
+    // +1 when the ABI v5 feature-set byte joined the rho_abi section, an
+    // empty set being one count byte): a regression that re-materializes
+    // the round-trips grows it by ~4 bytes per boundary.
+    assert.equal(wasm.length, 3642);
   });
 
   it("the fused chain answers the sum the unfused spelling computes", async () => {

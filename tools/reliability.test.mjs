@@ -1057,7 +1057,12 @@ function parseRhoAbi(payload) {
     const hasResult = b[cur.p++];
     return { params, paramNames, result: hasResult ? value() : undefined };
   };
-  const abi = { version: u32(), compilerVersion: str(), exports: [], imports: [] };
+  const abi = { version: u32(), compilerVersion: str(), features: [], exports: [], imports: [] };
+  // ABI v5: the module's wasm feature set — a u32 count, then that many
+  // names, before the export table. A baseline module (no v128 in the code,
+  // no reserved tier declared) records none.
+  const featureCount = u32();
+  for (let f = 0; f < featureCount; f++) abi.features.push(str());
   const count = u32();
   for (let k = 0; k < count; k++) {
     const name = str();

@@ -2843,7 +2843,7 @@ class Checker {
   private simdGateFired(methodName: string, expr: CallExpr): boolean {
     if (!this.simdDisabled) return false;
     this.error(
-      `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled`,
+      `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
       expr.span,
       "E0213",
     );

@@ -149,7 +149,7 @@ function emitOptions(build: BuildConfig): EmitOptions {
       ? { stackBudget: build.stackBudget === 0 ? false : build.stackBudget }
       : {}),
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
-    ...(build.simd !== undefined ? { simd: build.simd } : {}),
+    ...(build.features !== undefined ? { features: build.features } : {}),
     ...(build.debug !== undefined ? { debug: build.debug } : {}),
   };
 }

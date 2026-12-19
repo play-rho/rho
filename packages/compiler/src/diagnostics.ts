@@ -53,7 +53,8 @@
 /**
  * A minimal rho program that raises one code, as data. The census compiles
  * `source` (with `files` as the in-memory import candidates, `scopes` as the
- * dependency roots and `simd` as the `[build]` gate) and pins that the named
+ * dependency roots and `features` as the `[build]` gate — the deprecated
+ * `simd` spelling maps onto the same gate) and pins that the named
  * diagnostic comes out.
  */
 export interface DiagnosticRepro {
@@ -78,6 +79,13 @@ export interface DiagnosticRepro {
   path?: string;
   /** `[build].simd` for the repro's compile; absent means the default. */
   simd?: boolean;
+  /**
+   * `[build].features` for the repro's compile (the wasm feature tiers the
+   * build declares — an empty list is the baseline build); absent means the
+   * default. When both spellings appear, `features` decides (`simd` is the
+   * deprecated alias).
+   */
+  features?: string[];
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -460,16 +468,16 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "build feature gates",
     summary:
-      "a call into a compiler surface this build disabled: the SIMD builtin surface under `simd = false` (profiles, the [build] section, or the host's EmitOptions) rejects every V128 method, splat and window load/store at its call site",
+      "a call into a compiler surface this build disabled: the SIMD builtin surface under a `[build].features` list that omits \"simd\" (the old bare `simd = false` key is a deprecated alias for that list) rejects every V128 method, splat and window load/store at its call site",
     cause:
-      "the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` feature — a profile, the manifest's `[build]` section or the host's options set `simd = false`",
-    fix: "drop the SIMD call (write the scalar path) or build with `simd` enabled — flip the manifest's `[build] simd`, the profile's, or the host's EmitOptions",
+      "the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` tier — the manifest's `[build].features` list (or a profile's, or the host's EmitOptions) omits \"simd\"",
+    fix: 'drop the SIMD call (write the scalar path) or add "simd" to the build\'s `features` list — in the manifest, the profile, or the host\'s EmitOptions',
     example:
-      "SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled",
+      "SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features",
     repro: {
       source:
-        "fn main() -> i32 { let a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }",
-      simd: false,
+        "fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }",
+      features: [],
     },
   },
   {

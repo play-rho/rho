@@ -93,6 +93,7 @@ import {
 import { checkModule, CheckResult } from "./checker.js";
 import { parse } from "./parser.js";
 import type { EmitOptions } from "./wasm/emit.js";
+import { simdSurfaceEnabled } from "./features.js";
 import { Diagnostic, Span, makeError } from "./span.js";
 
 /** How a compile call resolves imports. Absent `resolve` keeps single-file behavior. */
@@ -1459,14 +1460,15 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
 
   const { module, rootModule } = mergeModules(state);
 
-  // The build's feature gates ride the check stage: `build.simd = false`
-  // (EmitOptions) rejects every SIMD builtin call at its site, so a profile
-  // that turns the surface off is enforced where the calls are written.
+  // The build's feature gates ride the check stage: a build whose `features`
+  // list omits "simd" (the deprecated `simd = false` spelling maps onto that
+  // law) rejects every SIMD builtin call at its site, so a build that turns
+  // the surface off is enforced where the calls are written.
   // The unit hints ride with them: the checker's forgotten-import diagnostic
   // ("std/text exists but is not imported") reads the table built below.
   const moduleHints = unitImportHints(options.dependencyUnits);
   const checked = checkModule(module, state.diagnostics, {
-    simdDisabled: options.build?.simd === false,
+    simdDisabled: !simdSurfaceEnabled(options.build),
     ...(moduleHints !== undefined ? { moduleHints } : {}),
   });
   const diagnostics = checked.diagnostics;

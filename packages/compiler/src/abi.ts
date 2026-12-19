@@ -5,10 +5,11 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (ABI v2 — as the emitter writes it in
+ * The layout this implements (ABI v5 — as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
- * then a u32 export count and, per export, the name, an export-kind byte
+ * the module's wasm feature set (v5: a u32 count and that many names), then
+ * a u32 export count and, per export, the name, an export-kind byte
  * (0 fn, 2 memory), a u32 parameter count with one VALUE per parameter
  * followed by the parameter's SOURCE NAME (a v2 addition — the rho source's
  * parameter identifier, empty when the producer has none, so generated
@@ -53,8 +54,13 @@
  * added the parameter names (v1 carried kinds only, so a v1 module's
  * declarations cannot be spelled with source names), version 3 recorded
  * the Option/Result slot offsets (the packed variant makes the slot
- * width-dependent), and version 4 added the export parameters' trailing
- * defaults; a reader that only
+ * width-dependent), version 4 added the export parameters' trailing
+ * defaults, and version 5 added the module's WASM FEATURE set — a u32 count
+ * and that many names right after the compiler version string, before the
+ * export table: the optional wasm tiers the module's code needs, so a host
+ * probes each with `WebAssembly.validate` over a tiny probe module before
+ * instantiating and refuses naming the missing ones (see features.ts); a
+ * reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing, and this reader refuses a v1 section the same way.
  *
@@ -290,6 +296,14 @@ export interface RhoAbi {
   version: number;
   /** The compiler version string the module was built with (may be empty). */
   compilerVersion: string;
+  /**
+   * The wasm feature tiers the module's code needs (v5), in the section's
+   * order — the canonical tier order the emitter writes: `simd` when the
+   * code carries v128, plus every reserved tier the build declared. Empty
+   * for a baseline module (the default build of a program that never calls
+   * the SIMD surface). See features.ts for the tier law and the probes.
+   */
+  features: string[];
   /** One entry per export, in the export section's order. */
   exports: RhoAbiExport[];
   /**
@@ -794,11 +808,19 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 4's; a different version is not guessed at
+    // The layout below is version 5's; a different version is not guessed at
     // (a v1 module names no parameter sources, so its declarations cannot be
     // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
     const compilerVersion = readName();
+    // v5's feature set: a u32 count, then that many names — the optional
+    // wasm tiers the module's code needs (features.ts carries the tier law
+    // and the probes a host applies to the names).
+    const featureCount = readU32();
+    const features: string[] = [];
+    for (let f = 0; f < featureCount; f++) {
+      features.push(readName());
+    }
     const count = readU32();
     const exports: RhoAbiExport[] = [];
     for (let k = 0; k < count; k++) {
@@ -862,6 +884,6 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     // The emitter ends the payload at the last import; trailing bytes mean
     // the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, exports, imports };
+    return { version, compilerVersion, features, exports, imports };
   }
 }

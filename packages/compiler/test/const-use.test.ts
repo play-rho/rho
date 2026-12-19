@@ -193,7 +193,10 @@ describe("const-at-use: the measured size pin", () => {
     // intermediate set/get round-trips delete) and the loop tests drop
     // their `i32.eqz`. 4031 since the stack-budget check replaced the
     // call-depth check: every prologue charges its frame's bytes against
-    // the global, and every return path discharges them.
+    // the global, and every return path discharges them. 4032 since the
+    // rho_abi section records the module's wasm feature set (ABI v5): an
+    // empty set is one count byte.
+    //
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -220,7 +223,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 4031);
+    assert.equal(wasm.length, 4032);
   });
 });
 
@@ -465,7 +468,9 @@ describe("set-value reposition: the measured size pin", () => {
     // push-shaped pin above).
     // 3671 since the accumulator-chain fusion and the while-condition
     // inversion landed: the sum loop's fused boundary deletes one
-    // set/get round-trip and every loop test drops its `i32.eqz`.
+    // set/get round-trip and every loop test drops its `i32.eqz`. 3714
+    // since the ABI v5 feature-set byte joined the rho_abi section (an
+    // empty set is one count byte), +1 over the 3713 the fusion measured.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -488,7 +493,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 3713);
+    assert.equal(wasm.length, 3714);
   });
 });
 

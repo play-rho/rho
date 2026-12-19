@@ -173,6 +173,7 @@ import {
   RHO_SCALAR_TS_TYPES,
   readRhoAbi,
   rhoTsNames,
+  wasmFeatureProbe,
   rhoValueTsType,
   tsParamName,
   TS_IDENTIFIER,
@@ -1707,6 +1708,37 @@ export function generateGlue(
   emit("    }");
   emit("  }");
   emit("");
+  // The feature probes (ABI v5): the module's rho_abi section names the
+  // wasm feature tiers its code needs, spelled into this glue at build
+  // time. Each probe module below validates only on an engine that
+  // implements its feature, so a missing tier refuses here — BY NAME,
+  // before any real module bytes are compiled. A recorded name with no
+  // probe (a tier whose proposal is import-shaped) passes through: the
+  // engine answers at instantiate, where its builtin resolves or the
+  // missing import names itself.
+  if (abi.features.length > 0) {
+    emit("  const __rhoMissingFeatures = [];");
+    for (const feature of abi.features) {
+      const probe = wasmFeatureProbe(feature);
+      if (probe === undefined) {
+        emit(`  // '${feature}' records the build's declared run target; no validate probe exists for it yet.`);
+        continue;
+      }
+      const bytes = [...probe].map((b) => "0x" + b.toString(16).padStart(2, "0")).join(", ");
+      emit(`  if (!WebAssembly.validate(new Uint8Array([${bytes}]))) __rhoMissingFeatures.push("${feature}");`);
+    }
+    emit("  if (__rhoMissingFeatures.length > 0) {");
+    emit("    class RhoFeatureUnsupported extends Error {");
+    emit("      constructor(missing) {");
+    emit('        super(`this WebAssembly engine cannot run the compiled module — it needs the wasm feature${missing.length === 1 ? "" : "s"} ` + missing.map((f) => `\'${f}\'`).join(", ") + ", which this engine does not provide (rebuild without the feature, or run on an engine that has it)");');
+    emit('        this.name = "RhoFeatureUnsupported";');
+    emit("        this.missing = missing;");
+    emit("      }");
+    emit("    }");
+    emit("    throw new RhoFeatureUnsupported(__rhoMissingFeatures);");
+    emit("  }");
+    emit("");
+  }
   emit("  const { instance } = await WebAssembly.instantiate(source, imports);");
   emit("  const M = instance.exports;");
   emit("  const MEM = M.memory;");

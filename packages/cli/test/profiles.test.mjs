@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantiateRho } from "@play-rho/compiler";
+import { instantiateRho, readRhoAbi } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
@@ -554,5 +554,95 @@ describe("rho CLI: the debug build's shadow-call-stack backtrace", () => {
       // source position) stands in for the located lines its engine cannot
       // read out of the memory it does not expose.
       assert.equal(external.stdout, inProcess.stdout, "the program's own output is identical");
+    }));
+});
+
+describe("build features: the wasm tier law in the manifest", () => {
+  it("features = [] in [build] rejects a SIMD call at its site (E0213)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "baseline", '[build]\nfeatures = []\n', SIMD_PROGRAM);
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(result.stderr, /'features' list omits 'simd' rejects every SIMD builtin call/);
+    }));
+
+  it("features = [\"simd\"] spells the default explicitly and compiles", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "simdspell", '[build]\nfeatures = ["simd"]\n', SIMD_PROGRAM);
+      const result = rhoIn(project, "build", "-o", "out.wasm");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr.includes("deprecated"), false, "the real spelling warns nothing");
+      const abi = readRhoAbi(readFileSync(join(project, "out.wasm")));
+      assert.deepEqual(abi.features, ["simd"], "the v128 code records the tier");
+    }));
+
+  it("a reserved tier is accepted, recorded in the section, and built without codegen", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "reserved",
+        '[build]\nfeatures = ["relaxed-simd", "threads", "tail-call", "memory64", "js-promise-integration"]\n',
+        SMALL,
+      );
+      const result = rhoIn(project, "build", "-o", "out.wasm");
+      assert.equal(result.status, 0, result.stderr);
+      const abi = readRhoAbi(readFileSync(join(project, "out.wasm")));
+      assert.deepEqual(
+        abi.features,
+        ["relaxed-simd", "threads", "tail-call", "memory64", "js-promise-integration"],
+        "the canonical order, whatever the build spelled",
+      );
+    }));
+
+  it("the deprecated simd = false alias still gates, with the pointed deprecation warning", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "aliasgate", "[build]\nsimd = false\n", SIMD_PROGRAM);
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]/);
+      assert.match(
+        result.stderr,
+        /warning: 'simd' is deprecated — spell 'features' instead \(simd = false is features = \[\], simd = true is features = \["simd"\]\)/,
+      );
+    }));
+
+  it("the alias maps onto the features list: simd = false builds a baseline module", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "aliasmap", "[build]\nsimd = false\n", SMALL);
+      const result = rhoIn(project, "build", "-o", "out.wasm");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /warning: 'simd' is deprecated/);
+      const abi = readRhoAbi(readFileSync(join(project, "out.wasm")));
+      assert.deepEqual(abi.features, [], "simd = false is features = []");
+    }));
+
+  it("a profile layer replaces [build]'s features wholesale", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "layered",
+        ['[build]', 'features = []', "", "[profiles.enhanced]", 'features = ["simd"]', ""].join("\n"),
+        SIMD_PROGRAM,
+      );
+      const off = rhoIn(project, "build", "-o", "off.wasm");
+      assert.equal(off.status, 1, "the baseline gate holds without the profile");
+      const on = rhoIn(project, "build", "--profile", "enhanced", "-o", "on.wasm");
+      assert.equal(on.status, 0, on.stderr);
+      const abi = readRhoAbi(readFileSync(join(project, "on.wasm")));
+      assert.deepEqual(abi.features, ["simd"], "the profile's list replaced the base's");
+    }));
+
+  it("a profile that spells no features keeps [build]'s list", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "keeplist",
+        ['[build]', 'features = []', "", "[profiles.other]", "initial-pages = 2", ""].join("\n"),
+        SIMD_PROGRAM,
+      );
+      const result = rhoIn(project, "build", "--profile", "other");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]/, "[build]'s gate survives a profile that does not spell features");
     }));
 });

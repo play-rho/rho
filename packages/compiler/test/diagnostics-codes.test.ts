@@ -44,10 +44,15 @@ function tableCodes(): string[] {
  * Compile a row's reproducer the way the census compiles any program:
  * single-file when the repro carries no import candidates, project-shaped
  * when it does — `files` becomes the in-memory resolver, `scopes` the
- * dependency roots, `simd` the `[build]` gate.
+ * dependency roots, `features` the `[build]` gate (the deprecated `simd`
+ * spelling maps onto the same gate).
  */
 function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
-  const build = repro.simd !== undefined ? { simd: repro.simd } : undefined;
+  const build = repro.features !== undefined
+    ? { features: repro.features }
+    : repro.simd !== undefined
+      ? { simd: repro.simd }
+      : undefined;
   if (repro.files === undefined) {
     return check(
       repro.source,

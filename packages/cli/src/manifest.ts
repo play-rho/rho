@@ -30,6 +30,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isWasmFeatureName, WASM_FEATURES } from "@play-rho/compiler";
 import type { ProjectDependency } from "@play-rho/compiler";
 import { nodeModulesPackageRoot } from "@play-rho/compiler/node";
 import { parseToml, TomlValue } from "./toml.js";
@@ -69,13 +70,23 @@ export interface BuildConfig {
    */
   dts?: boolean;
   /**
-   * The SIMD builtin surface (the V128 arithmetic methods, the splats and the
-   * window loads/stores): true (the compiler's default) or false — a build
-   * with simd = false rejects every SIMD call at its site with E0213, so a
-   * program destined for engines without wasm SIMD fails at compile time.
-   * Absent: the compiler's default applies.
+   * The wasm feature tiers the build declares, spelled as the `features`
+   * key: an array of names from the compiler's tier table (`"simd"`,
+   * `"relaxed-simd"`, `"threads"`, `"tail-call"`, `"memory64"`,
+   * `"js-promise-integration"` — see `WASM_FEATURES` in
+   * @play-rho/compiler). The spelled list is exact: omitting `"simd"`
+   * rejects every SIMD call at its site with E0213 (the baseline build for
+   * engines without wasm SIMD); naming a reserved tier declares the run
+   * target — the module's `rho_abi` section records it, and every host
+   * probes the recorded features before instantiating and refuses naming
+   * the missing ones (the reserved tiers have no codegen yet; the docs mark
+   * them "reserved"). Absent: the compiler's default applies (the SIMD
+   * surface available, everything else baseline). The old bare `simd = …`
+   * key is a deprecated alias for one release: `simd = false` is
+   * `features = []`, `simd = true` is `features = ["simd"]`, with a
+   * deprecation warning printed at load.
    */
-  simd?: boolean;
+  features?: string[];
   /**
    * The debug build: true emits the `debug_assert` checks, instruments
    * every source-level `+`, `-` and `*` on i32/i64 with an overflow trap
@@ -518,6 +529,11 @@ function parseBuildTable(
   const build: BuildConfig = { oom: "trap", fixedMemory: false };
   const spelled: string[] = [];
   let maxPages: number | undefined;
+  // The deprecated `simd = …` key, held until the table ends: a table that
+  // also spells `features` is refused (spell one), and the deprecation
+  // warning prints only for a table that maps cleanly.
+  let simdAlias: boolean | undefined;
+  let featuresKey: string[] | undefined;
   for (const key of Object.keys(table)) {
     const value = table[key];
     spelled.push(key);
@@ -578,13 +594,38 @@ function parseBuildTable(
         );
       }
       build.dts = value;
+    } else if (key === "features") {
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) {
+        throw new ManifestError(
+          `${disp(filePath)}: 'features' must be an array of quoted feature names, found ${typeName(value)}`,
+        );
+      }
+      const names = value as string[];
+      const seen = new Set<string>();
+      for (const name of names) {
+        if (!isWasmFeatureName(name)) {
+          throw new ManifestError(
+            `${disp(filePath)}: unknown feature '${name}' — known features: ${WASM_FEATURES.join(", ")}`,
+          );
+        }
+        if (seen.has(name)) {
+          throw new ManifestError(`${disp(filePath)}: 'features' names '${name}' twice`);
+        }
+        seen.add(name);
+      }
+      featuresKey = names;
+      build.features = names;
     } else if (key === "simd") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
           `${disp(filePath)}: 'simd' must be true or false, found ${typeName(value)}`,
         );
       }
-      build.simd = value;
+      // The deprecated alias for the features list, kept one release: the
+      // value maps onto the same gate (`false` is the baseline build, `true`
+      // is today's default), with the pointed deprecation warning printed at
+      // the end of the table so a conflict below silences it.
+      simdAlias = value;
     } else if (key === "debug") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -601,9 +642,26 @@ function parseBuildTable(
       build.allocLog = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug, alloc-log`,
       );
     }
+  }
+  // The `simd`/`features` pair: one build, one spelling. A table that spells
+  // both is refused (the alias never overrides the real key); a table that
+  // spells only the alias maps onto the features list and prints the
+  // deprecation warning once.
+  if (simdAlias !== undefined && featuresKey !== undefined) {
+    throw new ManifestError(
+      `${disp(filePath)}: 'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from ${where} and keep features = ${JSON.stringify(featuresKey)}`,
+    );
+  }
+  if (simdAlias !== undefined) {
+    build.features = simdAlias ? ["simd"] : [];
+    console.error(
+      `${disp(filePath)}: warning: 'simd' is deprecated — spell 'features' instead ` +
+        `(simd = false is features = [], simd = true is features = ["simd"]); ` +
+        `the bare key stops being accepted in a later release`,
+    );
   }
   // With no explicit initial-pages the compiler auto-fits and validates the
   // maximum against the effective initial itself; these cross-key laws only
@@ -891,10 +949,14 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# Write TypeScript declarations for the module's exported functions next",
       "# to it (<name>.d.ts); rho package ships them in the archive.",
       "# dts = false",
-      "# The SIMD builtin surface (V128 methods, splats, window loads/stores).",
-      "# false rejects every SIMD call at its site (E0213) — for engines",
-      "# without wasm SIMD support. The default (true) compiles SIMD.",
-      "# simd = true",
+      "# The wasm feature tiers the build declares (the default leaves the",
+      "# SIMD surface available and everything else baseline). A list that",
+      '# omits "simd" rejects every SIMD call at its site (E0213) — the',
+      "# baseline build for engines without wasm SIMD; a reserved tier",
+      '# ("relaxed-simd", "threads", "tail-call", "memory64",',
+      '# "js-promise-integration") declares the run target, and the glue',
+      "# refuses a module on an engine that lacks the recorded features.",
+      '# features = ["simd"]',
       "# The debug build: compile the debug_assert checks and trap on",
       "# integer overflow (+ - * on i32/i64) with a located record;",
       "# the default (false) compiles debug_assert to nothing (its",
@@ -916,7 +978,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# fixed-memory = true",
       "",
       "# [profiles.compat]",
-      "# simd = false",
+      "# features = []",
       "",
       "# Per-export boundary configuration for `rho build --web`'s glue; every",
       "# key is optional. [web.views] puts an export's viewable values (the",
