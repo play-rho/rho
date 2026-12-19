@@ -732,9 +732,11 @@ fn main() -> i32 {
               没有 <code>Eq</code> impl 的结构体/枚举）不能比较。
             </li>
             <li>
-              <code>&lt;</code> 及其伙伴需要两个同数值类型的值、两个 <code>char</code>，或
-              两个带 <code>impl Cmp</code>（见下）的用户结构体/枚举的值——运算符把 impl
-              方法的 i32 结果与零比较。元组不可排序；把需要的字段比较写出来。
+              <code>&lt;</code> 及其伙伴需要两个同数值类型的值、两个 <code>char</code>、两个
+              <code>Bytes</code> 缓冲，或两个带 <code>impl Cmp</code>（见下）的用户结构体/枚举的值——用户类型的运算符把
+              impl 方法的 i32 结果与零比较。<code>Bytes</code> 上的比较是内建的字典序字节序：第一个不同的字节按无符号值分出先后，前缀并列时更短的缓冲排在前——标准的字节串序，与
+              <code>==</code> 按字节比较的同一内容法则。<code>Array[T]</code>
+              与元组不可排序；把需要的元素比较写出来。
             </li>
             <li>
               <code>+</code> 除了把数字相加还拼接两个字符串；<code>"a" + 1</code> 是一个错误，

@@ -4733,6 +4733,43 @@ class Lowerer {
       }
       return;
     }
+    // Builtin Bytes ordering (`<`, `<=`, `>`, `>=` — the checker verified
+    // both sides are `Bytes`): one runtime compare answers the three-way
+    // sign, the operator reads it against zero. Operands borrowed, exactly
+    // like the equality sites above — the callee reads without consuming,
+    // so the RC pass drops the temps where they die.
+    const cmpCollectionType = this.check.collectionCmps.get(expr);
+    if (cmpCollectionType !== undefined) {
+      if (dst === undefined) {
+        // The answer is discarded; the operands still evaluate (and the RC
+        // pass releases their temps) — nothing else to emit.
+        this.evalExpr(expr.left, undefined);
+        this.evalExpr(expr.right, undefined);
+        return;
+      }
+      const lhsTemp = this.evalToTemp(expr.left, "cmpLhs");
+      const rhsTemp = this.evalToTemp(expr.right, "cmpRhs");
+      if (lhsTemp === undefined || rhsTemp === undefined) return;
+      const cmpTemp = this.newTemp(I32_TYPE, "bytesCmp");
+      this.emit({
+        k: "call",
+        dst: cmpTemp.index,
+        func: "rho_bytes_cmp_borrow",
+        args: [lhsTemp.index, rhsTemp.index],
+        borrowArgs: true,
+      });
+      const zero = this.newTemp(I32_TYPE, "bytesCmpZero");
+      this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+      this.emit({
+        k: "binop",
+        dst: dst.index,
+        op: BINARY_IR_OP[expr.op],
+        wasm: "i32",
+        lhs: cmpTemp.index,
+        rhs: zero.index,
+      });
+      return;
+    }
     const tupleLeftType = this.typeOf(expr.left);
     if (
       (expr.op === "==" || expr.op === "!=") &&

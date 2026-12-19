@@ -958,10 +958,13 @@ by zero traps at run time.
   or enum, even one with an `impl Eq` — refuses at compile time with the tuple
   wording's own message: element comparisons inside a synthesized comparison are
   not wired for user impls, the tuple law's boundary, mirrored for the collections.
-- `<` and friends need two values of the same numeric type, two `char`s, or two values
-  of a user struct/enum with an `impl Cmp` (below) — the operator compares the impl
-  method's i32 result against zero. Tuples cannot be ordered; spell out the field
-  comparison you need.
+- `<` and friends need two values of the same numeric type, two `char`s, two `Bytes`
+  buffers, or two values of a user struct/enum with an `impl Cmp` (below) — the user-type
+  operator compares the impl method's i32 result against zero. On `Bytes` the comparison
+  is the builtin lexicographic byte order: the first differing byte decides by its
+  unsigned value, and a prefix tie orders the shorter buffer first — the standard
+  byte-string order, the content law `==` spells bytewise. `Array[T]` and tuples cannot
+  be ordered; spell out the element comparison you need.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.
 - `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on

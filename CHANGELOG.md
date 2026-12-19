@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`Bytes` gains a total order** — `<`, `<=`, `>` and `>=` compare two buffers
+  lexicographic by unsigned byte: the first differing byte decides, and a prefix
+  tie orders the shorter buffer first (the standard byte-string order — the
+  content law `==` spells bytewise extended to a total order, so sort keys,
+  binary-format fields and tables keyed by bytes order through the operators
+  instead of hand-rolled loops). Same placement as the equality it mirrors: a
+  builtin, never a user-`impl Cmp` surface — one borrowed runtime compare
+  (`rho_bytes_cmp_borrow`, the ordering twin of the hash tables' equality
+  helper, reading both buffers through their indirect data pointers) answers
+  the three-way sign and each operator reads it against zero. Mixed operands
+  are the pointed refusal (`cannot compare values of type 'Bytes' and 'i32'
+  with '<'`), and the aggregates stay equality-only — `Array[T]` and tuple
+  ordering still refuse unchanged. `std/json::bytesCompare` keeps its
+  signature and its hand-rolled loop dies: the body reads off the operators,
+  the serializer's canonical key order byte-identical (std 123/123; the new
+  surface pinned operator-by-operator, prefix ties, both-empty, 0x80+ bytes,
+  refusals, and an end-to-end `sort::sortBy` over `Array[Bytes]`).
 - **calling rho never requires naming a `.wasm` — sources and project
   directories are the interface** — every manifest-aware command (`rho run`,
   `rho build`, `rho check`, `rho doc`, `rho test`, `rho package`) takes a

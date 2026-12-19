@@ -844,9 +844,14 @@ fn main() -> i32 {
             </li>
             <li>
               <code>&lt;</code> and friends need two values of the same numeric type, two
-              <code>char</code>s, or two values of a user struct/enum with an
-              <code>impl Cmp</code> (below) — the operator compares the impl method's i32 result
-              against zero. Tuples cannot be ordered; spell out the field comparison you need.
+              <code>char</code>s, two <code>Bytes</code> buffers, or two values of a user
+              struct/enum with an <code>impl Cmp</code> (below) — the user-type operator compares
+              the impl method's i32 result against zero. On <code>Bytes</code> the comparison is
+              the builtin lexicographic byte order: the first differing byte decides by its
+              unsigned value, and a prefix tie orders the shorter buffer first — the standard
+              byte-string order, the content law <code>==</code> spells bytewise.
+              <code>Array[T]</code> and tuples cannot be ordered; spell out the element comparison
+              you need.
             </li>
             <li>
               <code>+</code> concatenates two strings as well as adding numbers;

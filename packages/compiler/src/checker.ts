@@ -548,6 +548,15 @@ export interface CheckResult {
    */
   collectionEqs: Map<BinaryExpr, RhoType>;
   /**
+   * Ordering sites whose operands are the builtin `Bytes` (`<`, `<=`, `>`,
+   * `>=`): node -> the type (always `Bytes`). The checker verified both
+   * sides name the same type; the lowerer emits one borrowed runtime
+   * compare — lexicographic by unsigned byte, shorter-is-less on a prefix
+   * tie — and reads the operator's sign against zero. Every other
+   * aggregate stays equality-only.
+   */
+  collectionCmps: Map<BinaryExpr, RhoType>;
+  /**
    * Print/interpolation sites rendering through the Show trait: the printed
    * expression -> its dispatch (see `ShowCallSite`). The lowerer turns each
    * site into a `show` call and hands the string to the path a printed
@@ -2302,6 +2311,8 @@ class Checker {
   readonly operatorCalls = new Map<Expr, string>();
   /** Builtin collection equality sites (see CheckResult.collectionEqs). */
   readonly collectionEqs = new Map<BinaryExpr, RhoType>();
+  /** Builtin Bytes ordering sites (see CheckResult.collectionCmps). */
+  readonly collectionCmps = new Map<BinaryExpr, RhoType>();
   /**
    * Print/interpolation sites that render a non-scalar value through the
    * Show trait: the printed expression (a `println(x)` argument, an `eprint`
@@ -7694,6 +7705,23 @@ class Checker {
         // The Cmp trait's method returns i32; the ordering operators read
         // only its sign, and the expression's type is bool.
         return res.kind === "error" ? { kind: "error" } : this.ctx.bool;
+      }
+      // Builtin Bytes ordering: lexicographic by unsigned byte, the shorter
+      // operand ordering first on a prefix tie — the standard byte-string
+      // order, the content law `==` spells bytewise extended to a total
+      // order. Same type both sides; the lowerer reads `collectionCmps` to
+      // emit the three-way compare and read its sign. Arrays and tuples
+      // stay equality-only: they fall through to the plain rejection.
+      if (leftType.kind === "bytes") {
+        if (!typesEqual(rightType, leftType)) {
+          this.error(
+            `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+            resultSpan,
+          );
+          return { kind: "error" };
+        }
+        this.collectionCmps.set(expr, leftType);
+        return this.ctx.bool;
       }
       const comparable =
         (isNumeric(leftType) && isNumeric(rightType)) ||
@@ -14985,6 +15013,7 @@ export function checkModule(
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
     collectionEqs: checker.collectionEqs,
+    collectionCmps: checker.collectionCmps,
     flow: checker.flow,
   };
 }
