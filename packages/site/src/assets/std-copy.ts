@@ -63,7 +63,7 @@ export const STD_COPY: Copy = {
     "std.unit.bitset": "a set of non-negative i32 bit indices over i64 words, written in rho.",
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
-      "Option-returning and wrapping integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+      "Option-returning and wrapping integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan.",
     "std.unit.codec":
       "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through std/io's `Reader`.",
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
