@@ -272,35 +272,78 @@ function coalesceFunc(fn: IrFunc): void {
     for (const sub of subLists(instr)) lists.push(sub);
   });
 
-  // Write sets, per LIST (flat: no descent). The veto check at a control
-  // instruction descends its sub-lists on demand with early exit — per-list
-  // flat sets keep the precompute linear, and a query costs only the lists it
-  // actually visits (an eager per-instruction subtree union is quadratic on
-  // deeply nested matches, where every level's set re-copies the arms').
-  const flatWrites = new Map<IrInstr[], Set<number>>();
-  for (const list of lists) {
-    const set = new Set<number>();
-    for (const instr of list) {
-      const w = writerOf(instr);
-      if (w !== undefined) set.add(w);
+  // Veto queries — "is the source written anywhere inside this subtree?" —
+  // answered from a one-time snapshot of the instruction tree: a DFS
+  // pre-order numbering plus, per local, the ascending ticks that write it.
+  // A subtree is a contiguous tick range, so a query is one binary search.
+  // The veto check it replaces descended a control instruction's sub-lists
+  // on demand, and on a deeply nested match that is quadratic: every
+  // control instruction on a copy's scan path paid a full subtree walk for
+  // the negative answers that dominate (the 20000-arm match of
+  // stack-safety.test.ts spent ~90 s in this pass on them). The snapshot is
+  // the pre-pass tree — a spliced copy's write stays visible to queries, the
+  // same staleness the per-list flat write sets this replaces carried — so
+  // every veto decision is byte-identical to the on-demand walk's.
+  const pre = new Map<IrInstr, number>();
+  const subtreeSize = new Map<IrInstr, number>();
+  const writesAt = new Map<number, number[]>();
+  {
+    const order: IrInstr[] = [];
+    const frames: { instrs: IrInstr[]; idx: number }[] = [{ instrs: fn.body, idx: 0 }];
+    while (frames.length > 0) {
+      const fr = frames[frames.length - 1]!;
+      if (fr.idx >= fr.instrs.length) {
+        frames.pop();
+        continue;
+      }
+      const instr = fr.instrs[fr.idx]!;
+      fr.idx++;
+      pre.set(instr, order.length);
+      order.push(instr);
+      const subs = subLists(instr);
+      for (let d = subs.length - 1; d >= 0; d--) frames.push({ instrs: subs[d]!, idx: 0 });
     }
-    flatWrites.set(list, set);
-  }
-  // Whether local `s` is written anywhere inside `instr`'s sub-lists
-  // (descendants included). Explicit stack, early exit on the first hit.
-  const subtreeHasWrite = (instr: IrInstr, s: number): boolean => {
-    const stack: IrInstr[][] = [];
-    for (let d = subLists(instr).length - 1; d >= 0; d--) {
-      stack.push(subLists(instr)[d]!);
+    // Subtree sizes, computed in reverse pre-order: every descendant is
+    // numbered after its parent, so a parent sums its children's known
+    // sizes (each instruction belongs to exactly one list, so the sum is
+    // linear in the instruction count).
+    for (let i = order.length - 1; i >= 0; i--) {
+      const instr = order[i]!;
+      let n = 1;
+      for (const sub of subLists(instr)) {
+        for (const child of sub) n += subtreeSize.get(child) ?? 0;
+      }
+      subtreeSize.set(instr, n);
     }
-    while (stack.length > 0) {
-      const list = stack.pop()!;
-      if (flatWrites.get(list)?.has(s)) return true;
-      for (const next of list) {
-        for (const sub of subLists(next)) stack.push(sub);
+    // Write ticks per local, ascending by construction (this walk IS the
+    // DFS order).
+    for (let i = 0; i < order.length; i++) {
+      const w = writerOf(order[i]!);
+      if (w !== undefined) {
+        const at = writesAt.get(w);
+        if (at === undefined) writesAt.set(w, [i]);
+        else at.push(i);
       }
     }
-    return false;
+  }
+  // Whether local `s` is written anywhere inside `instr`'s sub-lists
+  // (descendants included; the instruction's own flat write is excluded —
+  // the scan's flat `writerOf` check vetoes that case before this query
+  // runs, which is also why including it would be unreachable either way).
+  const subtreeHasWrite = (instr: IrInstr, s: number): boolean => {
+    const at = writesAt.get(s);
+    if (at === undefined) return false;
+    const base = pre.get(instr)!;
+    const hi = base + (subtreeSize.get(instr) ?? 1); // exclusive tick bound
+    // First write tick strictly inside the subtree's tick range.
+    let a = 0;
+    let b = at.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (at[m]! <= base) a = m + 1;
+      else b = m;
+    }
+    return a < at.length && at[a]! < hi;
   };
 
   for (const list of lists) {
