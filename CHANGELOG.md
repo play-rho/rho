@@ -8,6 +8,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the language server's cross-file seams: a unit's other importers, the std
+  surface by name, and the toolchain's std read-only to rename** —
+  references and rename key their reverse walk on the DECLARING unit, not the
+  open document: renaming `lib::helper` from a use site in main.rho now edits
+  main.rho's sibling importers of lib.rho too (a rename that used to leave
+  them behind and break the build), and the importer candidates join from
+  three bounded, path-deduplicated sets — the declaring file's directory and
+  project tree, the session's open documents (the only place a dependency
+  unit's user-side importers are knowable without a workspace root), and each
+  open document's own tree (the open projects' disk importers) — every
+  candidate still facing the definitive test (its project check must actually
+  load the declaring file), pre-filtered to real import lines
+  (`import "std/text"` matches, a doc-comment mention or `mytext.rho` never
+  does) and memoized like the forward checks. A std unit participates both
+  ways: references to `text::toUpper` from the main file reach the
+  declaration in the std source and the project's other importers, and
+  references from an opened std unit's declaration reach the session's
+  importers. Rename never edits the toolchain's own std: a declaration in a
+  host-registered dependency root (the builtin std) declines the rename box
+  and refuses with the escape hatch named, while a vendored std
+  (`[dependencies] std = …`) is the project's own file and renames like any
+  other — and both rename proofs re-check the renamed project with the real
+  compiler, so a landed rename is a compiling rename. `workspace/symbol`
+  gains the dependency units' pub surface (the builtin std above all): a fn
+  in a unit no open file imports is findable by fuzzy name, the unit stem as
+  its container, listed once against the loaded units and the project disk
+  index — one readdir tree per dependency root, every unit file read through
+  the mtime-keyed parse cache, so a repeat query is O(files) stats and no
+  re-analysis. Pinned by `packages/lsp/test/cross-unit-navigation.test.ts`
+  (sibling-importer references and rename with the compile proof, the std
+  both-ways references, the std rename refusal and the vendored rename, the
+  unimported unit's findable pub fn, the loaded unit listed once, the
+  private-helper absence).
 - **`rho watch`: the dev loop — the inner edit → `rho run` cycle closes itself** —
   `rho watch <file.rho>|<dir>` resolves its target by the same source-or-project law
   `rho run` keeps, builds once and reports (`ok` with the build's milliseconds and its

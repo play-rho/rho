@@ -17,6 +17,7 @@ import {
   type SemanticTokens,
   type WorkspaceSymbolInfo,
 } from "../src/handlers.js";
+import { symbolQueryMatches } from "../src/analysis.js";
 
 /**
  * The editing capabilities: semantic tokens, code actions, selection ranges,
@@ -1214,13 +1215,22 @@ describe("workspace symbols", () => {
       assert.equal(makes.length, 1, `deduplicated across open documents: ${JSON.stringify(makes)}`);
       assert.equal(makes[0]!.location.uri, vecUri);
 
-      assert.deepEqual(
-        (h.request("workspace/symbol", { query: "mk" }) as WorkspaceSymbolInfo[]).map((s) => s.name),
-        ["make"],
-        "fuzzy subsequence matches",
-      );
+      // The project's own match leads, and the dependency half's std surface
+      // joins the answer: every name answers the query by fuzzy subsequence.
+      const mk = h.request("workspace/symbol", { query: "mk" }) as WorkspaceSymbolInfo[];
+      assert.equal(mk[0]!.name, "make", "the project's own match leads the answer");
+      assert.equal(mk[0]!.location.uri, vecUri);
+      for (const symbol of mk) {
+        assert.ok(
+          symbolQueryMatches("mk", symbol.name),
+          `fuzzy subsequence matches: ${symbol.name}`,
+        );
+      }
       const total = h.request("workspace/symbol", { query: "tot" }) as WorkspaceSymbolInfo[];
-      assert.deepEqual(total.map((s) => s.containerName).sort(), ["Bill", "Bill for Order"]);
+      assert.deepEqual(
+        total.filter((s) => s.location.uri === uri).map((s) => s.containerName).sort(),
+        ["Bill", "Bill for Order"],
+      );
       assert.deepEqual((h.request("workspace/symbol", { query: "zzzz" }) as WorkspaceSymbolInfo[]), []);
       assert.equal(
         (h.request("workspace/symbol", {}) as WorkspaceSymbolInfo[]).length,
