@@ -34,8 +34,8 @@ const DEMOS: DemoEntry[] = [
   { file: "picture-ppm.rho", blurb: "a PPM picture written to stdout, rendered to the pane" },
 ];
 
-/** The std units shipped beside the app: the import closure of the demos. */
-const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "simd", "text"] as const;
+/** The std units shipped beside the app: the import closure of the demos and the probes. */
+const STD_STEMS = ["bytesio", "hash", "hex", "image", "inflate", "simd", "text", "iter"] as const;
 
 /** How long a run may hold its worker before the renderer stops it (the site's 5 s). */
 const LIMIT_MS = 5000;
@@ -574,14 +574,66 @@ function parsePins(source: string): { expect?: string; expectPrint: string[] } {
   return expect !== undefined ? { expect, expectPrint } : { expectPrint };
 }
 
+/* ------------------------------------------------------------------ */
+/* The new-surface probes                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One probe per piece of CURRENT language surface, each shipped beside the
+ * app with its CLI answer: `probes/<file>.stdout` holds the byte-exact stdout
+ * `rho run` captured for the same source, and the smoke asserts the renderer's
+ * captured stdout against it BYTE FOR BYTE (the demo's byte rule —
+ * `charCodeAt(i) & 0xff` — reconstructs what fd_write delivered on both sides;
+ * every probe keeps its stdout ASCII, so the UTF-8 text file round-trips).
+ * The probe compiles in the window and runs in the worker through the same
+ * path the Run button uses — the editor's value is set exactly like
+ * `loadDemo` sets it.
+ */
+const PROBES: { file: string; blurb: string }[] = [
+  { file: "probe-bytes-order.rho", blurb: "Bytes == and < — content equality, the unsigned order, the prefix tie" },
+  { file: "probe-field-slices.rho", blurb: "field-path slice views over struct fields, the builtin region ==" },
+  { file: "probe-lazy-sum.rho", blurb: "iter::lazy — one fused loop per terminal, the raw-element filter law, lazyMap" },
+  { file: "probe-method-sugar.rho", blurb: "method sugar on a generic call's result whose closure carries only a style warning" },
+];
+
+/** The string's bytes under the demo's byte rule. */
+function bytesOfString(s: string): Uint8Array {
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i += 1) out[i] = s.charCodeAt(i) & 0xff;
+  return out;
+}
+
+/** Byte-for-byte equality of two captured stdouts. */
+function bytesEqual(x: string, y: string): boolean {
+  const a = bytesOfString(x);
+  const b = bytesOfString(y);
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Where the two captured stdouts first part ways, for the failure line. */
+function firstByteDiff(x: string, y: string): string {
+  const a = bytesOfString(x);
+  const b = bytesOfString(y);
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i += 1) {
+    if (a[i] !== b[i]) return `first differing byte at ${i}: electron ${a[i]} vs CLI ${b[i]}`;
+  }
+  return `lengths differ: electron ${a.length} vs CLI ${b.length}`;
+}
+
 /**
  * The smoke harness: `electron . --smoke` loads the window hidden with
- * ?smoke=1 and the main process calls this once. Every built-in demo runs
- * through the SAME path the Run button uses — compile in the window, run in
- * the worker, stream, then pin: the `// expect:` value and every
- * `// expect-print:` line must appear, and a clean run must leak 0 objects.
- * The captured report goes to the terminal; the window stays rendered so the
- * main process can screenshot it afterwards.
+ * ?smoke=1 and the main process calls this once. Every built-in demo and
+ * every new-surface probe runs through the SAME path the Run button uses —
+ * compile in the window, run in the worker, stream, then pin: the `// expect:`
+ * value and every `// expect-print:` line must appear, and a clean run must
+ * leak 0 objects; each probe's stdout must additionally match its captured
+ * CLI reference byte for byte. The captured report goes to the terminal; the
+ * window stays rendered so the main process can screenshot it afterwards.
  */
 async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
   const lines: string[] = [];
@@ -631,6 +683,47 @@ async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
       );
     }
   }
+
+  // The new-surface probes: the same run path, each pinned to its captured
+  // CLI answer byte for byte (see PROBES).
+  for (const probe of PROBES) {
+    const response = await fetch(`../probes/${probe.file}`);
+    if (!response.ok) throw new Error(`probes/${probe.file} failed to load: ${response.status}`);
+    const source = await response.text();
+    editor.value = source;
+    demoTitle.textContent = probe.file;
+    demoBlurb.textContent = probe.blurb;
+    clearPanes();
+    renderDiagnostics([]);
+    const outcome = await runProgram();
+    const referenceResponse = await fetch(`../probes/${probe.file}.stdout`);
+    if (!referenceResponse.ok) {
+      throw new Error(`probes/${probe.file}.stdout failed to load: ${referenceResponse.status}`);
+    }
+    const reference = await referenceResponse.text();
+    const printed = outcome.printed ?? "";
+    const identical = bytesEqual(printed, reference);
+    const pins = parsePins(source);
+    const printedLines = printed.split("\n");
+    const valueOk = pins.expect !== undefined ? outcome.value === pins.expect : outcome.ok;
+    const missing = pins.expectPrint.filter((pin) => !printedLines.includes(pin));
+    const leaks = outcome.liveObjects ?? 0;
+    const ok = valueOk && missing.length === 0 && identical && outcome.ok === true && leaks === 0;
+    allOk &&= ok;
+    lines.push(
+      `== ${probe.file} — ${ok ? "ok" : "FAIL"}: main() -> ${outcome.value ?? "—"} · ` +
+        `stdout ${printed.length} chars vs CLI reference ${reference.length} · byte-identical ${identical} · ${leaks} leaked`,
+    );
+    if (!identical) lines.push(`-- byte compare: ${firstByteDiff(printed, reference)}`);
+    if (missing.length > 0) lines.push(`-- pins missing: ${JSON.stringify(missing)}`);
+    lines.push("-- stdout begin");
+    lines.push(printed);
+    lines.push("-- stdout end");
+  }
+
+  // Leave the window on the picture demo's run state for the screenshot.
+  await loadDemo(DEMOS[DEMOS.length - 1]!.file);
+  await runProgram();
   return { lines, allOk };
 }
 

@@ -1,77 +1,77 @@
-// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
-//
-// Every digest is the canonical specification, implemented to the bit: the
-// test suite pins the standard published vectors ("123456789" for CRC-32
-// and Adler-32, the FNV string suite, XXH64 of the empty input) and
-// cross-checks seeded grids against independent JS reference
-// implementations, and they must match exactly.
-//
-// Byte sources: rho strings are opaque byte-wise, so a string digest first
-// encodes its characters as UTF-8 (the exact byte sequence the string holds
-// in memory, one code point at a time) and digests those bytes; `Bytes`
-// inputs digest their raw bytes. Digesting the same text through either
-// entry point gives the same value.
-//
-// Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
-// modulo 2^32 — exactly the unsigned machine semantics the specifications
-// describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
-// unsigned type is needed anywhere. Logical (zero-filling) right shifts
-// are the compiler's `x.shr_u(k)` intrinsic and left rotations are
-// `x.rotl(k)` — every shift amount in this file is a literal in 1..63, so
-// the one-instruction forms are exact everywhere. Hex output (`u32Hex`,
-// `u64Hex`) prints the unsigned value, since rho's decimal printing is
-// signed.
-//
-// Deterministic behavior: digests are pure functions of the byte sequence.
-// Empty input gives the FNV offset basis (no bytes absorbed), 0x00000000
-// for CRC-32 (init fully XOR-folded back out over zero bytes), 1 for
-// Adler-32 (A stays at its initial 1, B stays 0) and 0xEF46DB3751D8E999
-// for XXH64 with seed 0 (seed + prime645, no bytes absorbed, avalanche).
-//
-// Adler-32 law: A = 1 + sum(bytes) mod 65521, B = sum of A AFTER EACH byte
-// mod 65521, result B << 16 | A. The modulo reduction is deferred in
-// NMAX = 5552-byte batches — the zlib spec's batching constant, chosen so
-// the deferred computation stays inside 32 bits; this module keeps the
-// batching law but runs i64 accumulators, so the 32-bit bound is honored
-// by construction rather than load-bearing.
-//
-// XXH64 law: the canonical xxHash64 (the xxHash spec's pseudocode, seed 0
-// unless given). Inputs of 32+ bytes run four accumulators in 32-byte
-// stripes (rotate 31, multiply prime2, per round; the accumulators fold
-// with rotate 1/7/12/18 and merge rounds); shorter inputs start directly
-// at seed + prime645, then a single 64-bit lane consumes the input 8 bytes
-// at a time (rotate 27), a 32-bit lane finishes 4-byte tails (rotate 23)
-// and single bytes (rotate 11), followed by the avalanche
-// (shift 33, prime2, shift 29, prime3, shift 32).
-//
-// CRC-64 law: the ECMA-182 polynomial 0x42F0E1EBA9EA3693 in the MSB-first,
-// NON-reflected form (bytes enter at the top through the table index, the
-// register shifts up), with the all-ones initial value and the all-ones
-// final XOR — the FCS conditioning the ECMA table itself is defined for.
-// THE PUBLISHED-CHECK-VALUE CAVEAT, verified by computation: the check
-// value usually quoted for "CRC-64/ECMA-182", 0x6C40DF5F0B497347 for
-// "123456789", belongs to the BARE conditioning (init 0, xorout 0); under
-// THIS module's ~0/~0 conditioning the same table and polynomial give
-// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
-// reference in tools/std.test.mjs computes both conditionings from the
-// same table to prove the constant split is exactly the init/xorout. The
-// table is 256 entries rebuilt per call, the exact trade crc32 makes
-// (rho 0.1 has no module-level constants; the table is computed, never a
-// literal blob, so DCE drops it whole for programs that never call).
-//
-// SipHash-2-4 law: the endianness-safe keyed hash of Aumasson & Bernstein
-// (2012), plain SipHash-2-4 with no c-domain rounding. The 256-bit state
-// starts from the two key words XORed with the four ASCII constants
-// ("somepseu", "dorandom", "lygenera", "tedbytes" — the spec's
-// "somepseudorandomlygeneratedbytes"); every 8-byte little-endian lane is
-// absorbed with 2 compression rounds (lane XORed into v3, 2 rounds, lane
-// XORed into v0); the last lane carries the BYTE COUNT in its top byte
-// above any 0..7 remaining bytes packed little-endian below it; the
-// finalization XORs 0xFF into v2, runs 4 more rounds and returns
-// v0 ^ v1 ^ v2 ^ v3. The published reference vectors (key 00 01 .. 0f,
-// inputs 00..n-1 for n = 0..63) are pinned: 0x726FDB47DD0E0E31 for the
-// empty input, 0x74F839C593DC67FD for the one-byte input.
 // version: 1.1.0
+/// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
+///
+/// Every digest is the canonical specification, implemented to the bit: the
+/// test suite pins the standard published vectors ("123456789" for CRC-32
+/// and Adler-32, the FNV string suite, XXH64 of the empty input) and
+/// cross-checks seeded grids against independent JS reference
+/// implementations, and they must match exactly.
+///
+/// Byte sources: rho strings are opaque byte-wise, so a string digest first
+/// encodes its characters as UTF-8 (the exact byte sequence the string holds
+/// in memory, one code point at a time) and digests those bytes; `Bytes`
+/// inputs digest their raw bytes. Digesting the same text through either
+/// entry point gives the same value.
+///
+/// Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
+/// modulo 2^32 — exactly the unsigned machine semantics the specifications
+/// describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
+/// unsigned type is needed anywhere. Logical (zero-filling) right shifts
+/// are the compiler's `x.shr_u(k)` intrinsic and left rotations are
+/// `x.rotl(k)` — every shift amount in this file is a literal in 1..63, so
+/// the one-instruction forms are exact everywhere. Hex output (`u32Hex`,
+/// `u64Hex`) prints the unsigned value, since rho's decimal printing is
+/// signed.
+///
+/// Deterministic behavior: digests are pure functions of the byte sequence.
+/// Empty input gives the FNV offset basis (no bytes absorbed), 0x00000000
+/// for CRC-32 (init fully XOR-folded back out over zero bytes), 1 for
+/// Adler-32 (A stays at its initial 1, B stays 0) and 0xEF46DB3751D8E999
+/// for XXH64 with seed 0 (seed + prime645, no bytes absorbed, avalanche).
+///
+/// Adler-32 law: A = 1 + sum(bytes) mod 65521, B = sum of A AFTER EACH byte
+/// mod 65521, result B << 16 | A. The modulo reduction is deferred in
+/// NMAX = 5552-byte batches — the zlib spec's batching constant, chosen so
+/// the deferred computation stays inside 32 bits; this module keeps the
+/// batching law but runs i64 accumulators, so the 32-bit bound is honored
+/// by construction rather than load-bearing.
+///
+/// XXH64 law: the canonical xxHash64 (the xxHash spec's pseudocode, seed 0
+/// unless given). Inputs of 32+ bytes run four accumulators in 32-byte
+/// stripes (rotate 31, multiply prime2, per round; the accumulators fold
+/// with rotate 1/7/12/18 and merge rounds); shorter inputs start directly
+/// at seed + prime645, then a single 64-bit lane consumes the input 8 bytes
+/// at a time (rotate 27), a 32-bit lane finishes 4-byte tails (rotate 23)
+/// and single bytes (rotate 11), followed by the avalanche
+/// (shift 33, prime2, shift 29, prime3, shift 32).
+///
+/// CRC-64 law: the ECMA-182 polynomial 0x42F0E1EBA9EA3693 in the MSB-first,
+/// NON-reflected form (bytes enter at the top through the table index, the
+/// register shifts up), with the all-ones initial value and the all-ones
+/// final XOR — the FCS conditioning the ECMA table itself is defined for.
+/// THE PUBLISHED-CHECK-VALUE CAVEAT, verified by computation: the check
+/// value usually quoted for "CRC-64/ECMA-182", 0x6C40DF5F0B497347 for
+/// "123456789", belongs to the BARE conditioning (init 0, xorout 0); under
+/// THIS module's ~0/~0 conditioning the same table and polynomial give
+/// 0x62EC59E3F1A4F00A, which is the value the suite pins, and the JS
+/// reference in tools/std.test.mjs computes both conditionings from the
+/// same table to prove the constant split is exactly the init/xorout. The
+/// table is 256 entries rebuilt per call, the exact trade crc32 makes
+/// (rho 0.1 has no module-level constants; the table is computed, never a
+/// literal blob, so DCE drops it whole for programs that never call).
+///
+/// SipHash-2-4 law: the endianness-safe keyed hash of Aumasson & Bernstein
+/// (2012), plain SipHash-2-4 with no c-domain rounding. The 256-bit state
+/// starts from the two key words XORed with the four ASCII constants
+/// ("somepseu", "dorandom", "lygenera", "tedbytes" — the spec's
+/// "somepseudorandomlygeneratedbytes"); every 8-byte little-endian lane is
+/// absorbed with 2 compression rounds (lane XORed into v3, 2 rounds, lane
+/// XORed into v0); the last lane carries the BYTE COUNT in its top byte
+/// above any 0..7 remaining bytes packed little-endian below it; the
+/// finalization XORs 0xFF into v2, runs 4 more rounds and returns
+/// v0 ^ v1 ^ v2 ^ v3. The published reference vectors (key 00 01 .. 0f,
+/// inputs 00..n-1 for n = 0..63) are pinned: 0x726FDB47DD0E0E31 for the
+/// empty input, 0x74F839C593DC67FD for the one-byte input.
 
 import "hex.rho";
 import "text.rho";
@@ -130,6 +130,23 @@ fn fnv32Prime() -> i32 {
 
 /// FNV-1a 32 over the UTF-8 bytes of `s`. The wrap-around multiplier is
 /// i32 multiplication, which wasm defines as wrapping modulo 2^32.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 811c9dc5
+/// // expect-print: 4f9f2cab
+/// import "std/hash";
+///
+/// fn main() -> i32 {
+///   // Empty input absorbs no bytes: the digest IS the offset basis.
+///   // The string and Bytes entry points digest the same UTF-8 bytes,
+///   // so the same text hashes identically through either one.
+///   println(hash::u32Hex(hash::fnv1a32("")));
+///   println(hash::u32Hex(hash::fnv1a32("hello")));
+///   0
+/// }
+/// ```
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
@@ -226,6 +243,23 @@ fn crcTable() -> Array[i32] {
 /// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
 /// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
 /// 0xCBF43926.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: cbf43926
+/// // expect-print: 00000000
+/// import "std/hash";
+///
+/// fn main() -> i32 {
+///   // The canonical specification to the bit: the standard published
+///   // vector. Empty input's init is fully XOR-folded back out, so the
+///   // empty digest is 0.
+///   println(hash::u32Hex(hash::crc32("123456789")));
+///   println(hash::u32Hex(hash::crc32("")));
+///   0
+/// }
+/// ```
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
   let b = stringBytes(s);
@@ -410,6 +444,20 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
 }
 
 /// XXH64 with the canonical seed 0.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: ef46db3751d8e999
+/// import "std/hash";
+///
+/// fn main() -> i32 {
+///   // The empty input with seed 0: seed + prime645, no bytes absorbed,
+///   // avalanche — the spec's own constant.
+///   println(hash::u64Hex(hash::xxh64(Bytes.new())));
+///   0
+/// }
+/// ```
 pub fn xxh64(b: Bytes) -> i64 {
   xxh64Seed(b, 0)
 }

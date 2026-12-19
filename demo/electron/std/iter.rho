@@ -1,0 +1,1068 @@
+// version: 1.4.0
+/// iter — eager combinators over Array[T] plus the lazy view, written in
+/// rho.
+///
+/// THE EAGER SHAPE, stated honestly up front: every free-function
+/// combinator is EAGER. `map` allocates its answer array and walks the
+/// whole input before answering — the allocation per combinator is the
+/// design, and rho's deterministic reference counting releases each
+/// intermediate array exactly when its last reference dies (the driver's
+/// leak check pins zero live objects through chained pipelines). A
+/// pipeline `iter::map(iter::filter(xs, p), f)` costs one intermediate
+/// array per stage; when a hand-rolled single loop would beat that, write
+/// the loop or reach for the lazy view below — the combinators buy
+/// clarity, not magic.
+///
+/// FUNCTIONS, not functors. The per-element logic rides a first-class fn
+/// parameter (the light closures `fn(x) => expr`, whose types the
+/// expected fn type names; typed block closures `fn(x: T) -> U { ... }`
+/// and named fns fit too), std/sort's `less` convention carried one
+/// step further: orderings that min/maxBy need take the same
+/// strict-weak-ordering predicate std/sort spells (`less(a, b)` true
+/// exactly when `a` orders strictly before `b`), so one closure serves
+/// sort, min and max.
+///
+/// ORDER LAWS. map/filter/take/drop/forEach preserve the input order;
+/// fold combines left to right; position answers the FIRST matching
+/// index and find the FIRST matching element (both short-circuit at the
+/// hit); min/maxBy answer the first of equal elements (the walk keeps a
+/// strictly-better test). Every function returns a NEW array or a scalar;
+/// no input is ever mutated. Empty in, empty (or false / zero / None)
+/// out — no combinator traps. The lazy view (below) obeys the same laws,
+/// one fused loop at a time.
+///
+/// EAGER OR LAZY. The free functions above are the tool when the answer
+/// ARRAY is the product — kept, reused, indexed, or consumed more than
+/// once — and when the pipeline is short enough that clarity is the whole
+/// job. The lazy view (`iter::lazy`, the `Lazy[T, U]` struct at the bottom
+/// of this unit) is the tool when ONE consumer walks a big input once:
+/// `.filter(p).map(g).take(n)` compose by wrapping (each wrap allocates
+/// one small struct, never an array of elements) and the terminal
+/// (`.sum()`, `.count()`, `.collect()`, `.join(sep)`, `.forEach(f)`,
+/// `.first()`, the wide sums) runs ONE fused loop over the whole chain —
+/// zero per-element heap traffic, so a filter that drops most of a large
+/// input never materializes what it drops, and the peak pages stay at the
+/// root's. The measured shape (lab/notes/std-iter-lazy.md, method and
+/// attribution there): on a filter+map+sum over 100k i32 the lazy pipeline
+/// allocates NOTHING per element — the same peak pages as the hand-rolled
+/// loop, no intermediate array — and lands between the hand-rolled loop
+/// and the eager spelling. The remaining wall distance is the compiler's,
+/// not the view's: the loop's predicate and transform are direct
+/// named-fn calls and today's compiler inlines them into the body, while
+/// the view's stages are first-class fn VALUES held in struct fields,
+/// which are indirect calls — the view already holds the call count at
+/// the loop's own floor (one predicate, one transform per element, never
+/// a wrapper call), so devirtualization through struct fields is the
+/// lever that closes it. A view is consumed once, though — pull the same
+/// elements twice and the eager spelling (or `.collect()`) is the honest
+/// choice.
+///
+/// THE VIEW'S OWN LAW, stated here because every method obeys it: the
+/// chain is `raw element -> keep?(raw) -> f?(raw) -> limit survivors`.
+/// `.filter(p)` ALWAYS tests the RAW element (the root array's own element
+/// type `T`) — never a mapped value; `.map(g)` transforms raw to current
+/// and a second `.map` composes (`g` after the earlier map, written order
+/// = application order); `.take(n)` bounds the first n elements that PASS
+/// the filters, not the first n raw slots. A predicate that needs the
+/// MAPPED value is either folded into a raw-domain test by hand
+/// (`.map(g).filter(fn(x: T) => q(g(x)))` — the transform then runs once
+/// for the test and once for the answer) or spelled eagerly. The view
+/// holds its root array alive for as long as the view lives and never
+/// mutates it.
+///
+/// WHAT LIVES WHERE. One home per function across the array units: the
+/// closure-carrying combinators live HERE; the permutation-and-search
+/// half is std/sort (sortBy, the binary searches, dedup, reverse,
+/// fill/retain) and construction-and-combination is std/arrays (concat,
+/// slice, copyOf, repeat, range, joinChars). Reverse in particular names
+/// `sort::reverse` — reversing is an ordering change, and this unit
+/// carries no second spelling of it.
+///
+/// SUM AND THE EXTREMES, scoped honestly: rho's numeric towers have no
+/// shared trait for a generic `sum[T]` (or `max[T]`) to require, so the
+/// unit ships the concrete spellings per numeric element type — the sums
+/// `sum` (i32), `sumI64`, `sumF64`, and the same-shaped extremes
+/// `max`/`min` (i32), `maxI64`/`minI64`, `maxF64`/`minF64`. Another
+/// numeric element type folds by hand: fold(xs, 0.0, fn(acc, v) => acc + v).
+/// An ordering-carrying extreme — the longest string, the record with the
+/// best key — is maxBy/minBy's job, with the same `less` predicate
+/// std/sort takes; the concrete spellings re-export none of that.
+
+/// Each element of `xs` through `f`, in input order, as a NEW array.
+/// map(empty, f) is empty. The input is never mutated; the answer array is
+/// freshly allocated (the unit header states the eager-shape law).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 4
+/// // expect-print: 16
+/// // expect-print: 20
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // Eager combinators: map allocates its answer, filter compacts
+///   // stably, and a chained pipeline costs one intermediate array —
+///   // released exactly when its last reference dies.
+///   let squares = iter::map([1, 2, 3, 4], fn(x) => x * x);
+///   let even = iter::filter(squares, fn(v) => v % 2 == 0);
+///   for v in even {
+///     println(v);
+///   }
+///   println(iter::sum(even));
+///   0
+/// }
+/// ```
+pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
+  let out: Array[U] = Array.new();
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    out.push(f(xs[i]));
+    i += 1;
+  }
+  out
+}
+
+/// The elements of `xs` that `keep` accepts, in input order, as a NEW array.
+/// `keep` is called exactly len(xs) times, in index order; filter(empty, p)
+/// is empty. The stable-compaction twin that mutates in place is
+/// std/sort::retain.
+pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    let v = xs[i];
+    if keep(v) {
+      out.push(v);
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Left-to-right fold: the answer of combining `init` with element 0, then
+/// that with element 1, and so on — fold([a, b, c], init, f) spells
+/// f(f(f(init, a), b), c). fold(empty, init, f) is init, and `combine` is
+/// never called.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 60
+/// // expect-print: 0
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // Left to right across the elements; the empty array answers init
+///   // with combine never called.
+///   println(iter::fold([10, 20, 30], 0, fn(acc, v) => acc + v));
+///   let none: Array[i32] = Array.new();
+///   println(iter::fold(none, 0, fn(acc, v) => acc + v));
+///   0
+/// }
+/// ```
+pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
+  let mut acc = init;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    acc = combine(acc, xs[i]);
+    i += 1;
+  }
+  acc
+}
+
+/// The elements' sum, i32 spelling. Empty in, 0 out. sumI64 and sumF64 are
+/// the wide and floating spellings; any other numeric element type folds by
+/// hand (the unit header shows the shape).
+pub fn sum(xs: Array[i32]) -> i32 {
+  let mut total = 0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+/// The elements' sum, i64 spelling (the i32 walk's exact wide twin; the
+/// additions wrap like i64 arithmetic wraps, silently, per the language's
+/// integer law). Empty in, 0 out.
+pub fn sumI64(xs: Array[i64]) -> i64 {
+  let mut total = 0i64;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+/// The elements' sum, f64 spelling — plain left-to-right `+`, so the
+/// rounding is the language's own float law (not pairwise summation). Empty
+/// in, 0.0 out.
+pub fn sumF64(xs: Array[f64]) -> f64 {
+  let mut total = 0.0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    total += xs[i];
+    i += 1;
+  }
+  total
+}
+
+// ---------------------------------------------------------------- extremes --
+
+// THE EXTREMES, same story as SUM: the everyday question "largest /
+// smallest element" needs no caller ordering for the plain numeric
+// arrays, but rho's numeric towers have no shared trait for a generic
+// max[T] to require — so the unit ships the concrete spellings, one per
+// numeric element type, exactly the three-sum family's shape. An array of
+// anything else orders through maxBy/minBy with the caller's `less` —
+// that is the one home for the ordering-carrying form, and these six
+// re-export none of it.
+//
+// Shared laws, stated once here: the answer is an Option (None for an
+// empty array — an empty array has no largest element, and inventing 0
+// would lie); the FIRST of equal extrema is the answer (each walk moves
+// only on a strictly-better test, maxBy's tie law); and the float
+// spellings follow the builtin comparison law — a NaN compares false
+// against everything, so a NaN at index 0 poisons the answer (it stays
+// `best` because no element is strictly greater) and a NaN later in the
+// array never takes the seat. That is exactly the answer
+// `maxBy(xs, fn(a, b) => a < b)` gives, pinned so the two spellings
+// cannot drift.
+
+/// The largest element of `xs`, the i32 spelling — None for an empty
+/// array, the FIRST maximum on ties (the extremes laws above).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 5
+/// // expect-print: true
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // The largest element; the empty array answers None, never 0 —
+///   // inventing a number would lie.
+///   println("${iter::max([3, 5, 2]).unwrapOr(0 - 1)}");
+///   let none: Array[i32] = Array.new();
+///   println("${iter::max(none).isNone()}");
+///   0
+/// }
+/// ```
+pub fn max(xs: Array[i32]) -> Option[i32] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The largest element of `xs`, the i64 spelling — the i32 walk's exact
+/// wide twin (the extremes laws above). None for an empty array.
+pub fn maxI64(xs: Array[i64]) -> Option[i64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The largest element of `xs`, the f64 spelling — the NaN comparison law
+/// stated in the extremes header above. None for an empty array.
+pub fn maxF64(xs: Array[f64]) -> Option[f64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v > best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the i32 spelling — None for an empty
+/// array, the FIRST minimum on ties (the extremes laws above).
+pub fn min(xs: Array[i32]) -> Option[i32] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the i64 spelling — the i32 walk's exact
+/// wide twin (the extremes laws above). None for an empty array.
+pub fn minI64(xs: Array[i64]) -> Option[i64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The smallest element of `xs`, the f64 spelling — the NaN comparison law
+/// stated in the extremes header above. None for an empty array.
+pub fn minF64(xs: Array[f64]) -> Option[f64] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    if v < best {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The element of `xs` that orders strictly after every other, under the
+/// caller's strict weak ordering `less` (std/sort's convention), as a NEW
+/// reference in an Option — None for an empty array. The FIRST of equal
+/// maxima is the answer (the walk moves only on a strictly-greater test).
+/// `less` must be a strict weak ordering; anything else makes the answer
+/// meaningless but never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: aa
+/// // expect-print: none
+/// import "std/iter";
+///
+/// // std/sort's `less` convention: true exactly when `a` orders strictly
+/// // before `b` — one predicate serves sort, min and max.
+/// fn shorter(a: string, b: string) -> bool {
+///   a.charsCount() < b.charsCount()
+/// }
+///
+/// fn main() -> i32 {
+///   // The FIRST of equal maxima keeps the seat: "aa" and "bb" tie on
+///   // length, and the walk moves only on a strictly-greater test.
+///   let words: Array[string] = ["aa", "bb", "c"];
+///   if let Option::Some(longest) = iter::maxBy(words, shorter) {
+///     println(longest);
+///   }
+///   let none: Array[string] = Array.new();
+///   match iter::maxBy(none, shorter) {
+///     Option::Some(_) => println("some"),
+///     Option::None => println("none"),
+///   }
+///   0
+/// }
+/// ```
+pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    // `best < v` strictly: on ties the earlier element keeps the seat.
+    if less(best, v) {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// The element of `xs` that orders strictly before every other, under the
+/// caller's strict weak ordering `less`, as a NEW reference in an Option —
+/// None for an empty array. The FIRST of equal minima is the answer.
+pub fn minBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
+  let n = xs.len();
+  if n == 0 {
+    return Option::None;
+  }
+  let mut best = xs[0];
+  let mut i = 1;
+  while i < n {
+    let v = xs[i];
+    // `v < best` strictly: on ties the earlier element keeps the seat.
+    if less(v, best) {
+      best = v;
+    }
+    i += 1;
+  }
+  Option::Some(best)
+}
+
+/// How many elements of `xs` satisfy `keep` — contains's walk with a
+/// predicate. `keep` is called exactly len(xs) times, in index order; an
+/// empty array counts 0.
+pub fn count[T](xs: Array[T], keep: (T) -> bool) -> i32 {
+  let mut seen = 0;
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if keep(xs[i]) {
+      seen += 1;
+    }
+    i += 1;
+  }
+  seen
+}
+
+/// True when at least one element satisfies `pred` (short-circuiting: the
+/// walk stops at the first hit). False for an empty array.
+pub fn any[T](xs: Array[T], pred: (T) -> bool) -> bool {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if pred(xs[i]) {
+      return true;
+    }
+    i += 1;
+  }
+  false
+}
+
+/// True when every element satisfies `pred` (short-circuiting: the walk
+/// stops at the first miss). TRUE for an empty array — the vacuous law, the
+/// same shape any/all arithmetic spells.
+pub fn all[T](xs: Array[T], pred: (T) -> bool) -> bool {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if !pred(xs[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// The index of the FIRST element satisfying `pred`, in an Option; None when
+/// nothing matches (an empty array included). For a value search (the
+/// element itself, not a predicate) the language builtin a.indexOf(v)
+/// answers the same shape as -1.
+pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    if pred(xs[i]) {
+      return Option::Some(i);
+    }
+    i += 1;
+  }
+  Option::None
+}
+
+/// The FIRST element satisfying `pred`, in an Option; None when nothing
+/// matches (an empty array included). The element-shaped twin of
+/// `position` (the same walk carrying the payload instead of the index)
+/// and the short-circuiting twin of `filter(xs, p).first()` — that
+/// spelling answers the same element but walks the WHOLE input and
+/// allocates the filtered array first; `find` stops at the first hit and
+/// allocates nothing. `pred` is called on elements up to and including
+/// the match, in index order, and never again.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: Mara
+/// // expect-print: true
+/// import "std/iter";
+///
+/// struct Row {
+///   id: i32,
+///   name: string,
+/// }
+///
+/// fn main() -> i32 {
+///   // The lookup-by-field shape: the first row whose id matches, or
+///   // None — no hand-rolled early-return scan at the call site.
+///   let roster: Array[Row] = [
+///     Row { id: 7, name: "Mara" },
+///     Row { id: 2, name: "Jules" },
+///   ];
+///   if let Option::Some(r) = iter::find(roster, fn(r) => r.id == 7) {
+///     println(r.name);
+///   }
+///   let miss = iter::find(roster, fn(r) => r.id == 9);
+///   println("${miss.isNone()}");
+///   0
+/// }
+/// ```
+pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    let v = xs[i];
+    if pred(v) {
+      return Option::Some(v);
+    }
+    i += 1;
+  }
+  Option::None
+}
+
+/// Each element of `xs` through `f`, every answer array concatenated in
+/// input order, as one NEW array — `map` then `arrays::flatten` answered
+/// in a single walk, with no array-of-arrays intermediate allocated or
+/// released. The flatMap shape: each row contributing a run of values
+/// (a number expanding to its range, a word splitting into its pieces),
+/// the empty array contributing nothing. `f` is called exactly len(xs)
+/// times, in index order; the input is never touched.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 0 1 0 1 2
+/// // expect-print: 4
+/// import "std/arrays";
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // Each number expands to its own run (range(0, n, 1)); the runs
+///   // concatenate in input order and the empty run contributes
+///   // nothing — no array-of-arrays survives the call.
+///   let runs = iter::flatMap([2, 3, 0], fn(n) => arrays::range(0, n, 1));
+///   let mut out = "";
+///   for v in runs {
+///     if out.len() > 0 {
+///       out += " ";
+///     }
+///     out += "${v}";
+///   }
+///   println(out);
+///   println(iter::flatMap([3, 1], fn(n) => arrays::repeat(9, n)).len());
+///   0
+/// }
+/// ```
+pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
+  let out: Array[U] = Array.new();
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    let piece: Array[U] = f(xs[i]);
+    let m = piece.len();
+    let mut j = 0;
+    while j < m {
+      out.push(piece[j]);
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+/// The first `n` elements of `xs`, as a NEW array — arrays::slice(xs, 0, n)
+/// with the same clamp law: a negative n answers empty, an n past the end
+/// answers a copy of everything. The input is never touched.
+pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let count = if n < 0 {
+    0
+  } else {
+    n
+  };
+  let total = xs.len();
+  let mut i = 0;
+  while i < count && i < total {
+    out.push(xs[i]);
+    i += 1;
+  }
+  out
+}
+
+/// `xs` without its first `n` elements, as a NEW array — the clamp law
+/// take spells, from the other end: a negative n answers a copy of
+/// everything, an n past the end answers the empty array. The input is
+/// never touched.
+pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
+  let out: Array[T] = Array.new();
+  let count = if n < 0 {
+    0
+  } else {
+    n
+  };
+  let total = xs.len();
+  let mut i = if count > total {
+    total
+  } else {
+    count
+  };
+  while i < total {
+    out.push(xs[i]);
+    i += 1;
+  }
+  out
+}
+
+/// Run `f` on every element, in input order, for the side effects; answers
+/// unit. map's shape with the answer discarded — the honest spelling of a
+/// walk that exists to print, push or mutate rather than to build a value.
+pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
+  let n = xs.len();
+  let mut i = 0;
+  while i < n {
+    f(xs[i]);
+    i += 1;
+  }
+}
+
+// ------------------------------------------------------------- the lazy view --
+
+// The unit header's EAGER OR LAZY section carries the when-to-use law; this
+// block carries the HOW. A view is a struct holding the root array, the two
+// stage closures and the take bound — that is the whole machinery, and the
+// language expresses it exactly: generic struct with fn-typed fields, the
+// light closures the expected fn types name, and composition by rebuilding
+// the struct with a composed closure. Three compiler boundaries shaped the
+// surface, stated here so the next designer does not re-derive them: a
+// method of a generic impl cannot declare its own type parameters
+// (`map[V]` is refused), so the cross-type projection is the free function
+// `lazyMap` while the fluent `.map` spells the same-element transform; an
+// impl block must carry ALL of the struct's type parameters (no
+// `impl Lazy[T, i32]`), so the numeric sums are three methods whose bodies
+// monomorphize per element type — calling `.sum()` on a non-i32 element
+// refuses at the call site, naming the operation, exactly the "checked when
+// first needed" law spec/overview.md gives generic bodies; and a terminal's
+// pass-through branch is inexpressible (`y = if hasMap { f(x) } else { x }`
+// mixes T and U — the checker cannot see that hasMap false implies U == T),
+// which is why a fresh view stores dormant accept-all/identity closures
+// beside the hasKeep/hasMap flags instead of an absent-stage marker, and why
+// the flags branch only in the WRAPS (there both branches are fn values of
+// the same type) — the depth-1 pipeline never executes a wrapper, and the
+// dormant identity is the one call a no-map view still makes.
+
+/// The lazy view over `xs`: the root array, the filter and map stages, and
+/// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
+/// `.take` / `lazyMap`, consume once with a terminal (`.sum`, `.count`,
+/// `.collect`, `.join`, `.forEach`, `.first`, the wide sums). Treat the
+/// fields as private: every legal pipeline is spelled through the methods,
+/// and the terminal loop reads them so the caller never has to.
+///
+/// The fields, for the record (the unit header's THE VIEW'S OWN LAW has the
+/// semantics): `data` is the root the view holds alive and never mutates;
+/// `keep` is the filter stage over the RAW element — the stage the FIRST
+/// `.filter` installs directly (a fresh view's slot holds a dormant
+/// accept-all that no terminal calls), a second filter composes
+/// `old && new`; `f` is the map stage raw-to-current, the first `.map`'s
+/// `g` directly, a second composed `g∘f` (the root's slot holds a dormant
+/// identity); `hasKeep` / `hasMap` say the dormant stages are live, so a
+/// depth-1 pipeline's fused loop makes exactly the calls the hand-rolled
+/// loop makes — one predicate, one transform — and no wrapper ever runs;
+/// `limit` is the survivor bound `take` wrote, negative until then.
+pub struct Lazy[T, U] {
+  data: Array[T],
+  keep: (T) -> bool,
+  hasKeep: bool,
+  f: (T) -> U,
+  hasMap: bool,
+  limit: i32,
+}
+
+/// The lazy view of `xs` — an empty pipeline (no filter, no map, no take
+/// bound) that consumes nothing until a terminal runs it. Building it
+/// allocates one small struct plus the two dormant stage closures the
+/// fields require (no stage is live, so no terminal ever calls them);
+/// each combinator wrap rebuilds the struct, and a wrap that composes a
+/// second stage of the same kind allocates that closure too — never an
+/// array of elements. The terminal runs ONE fused loop applying the whole
+/// chain per element. `xs` is held, not copied: the view keeps the root
+/// alive and never mutates it. The unit header (EAGER OR LAZY) has the
+/// when-to-use law against the eager combinators.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 28
+/// // expect-print: 8 4 16
+/// // expect-print: 2
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // One fused loop per terminal: the filter drops the odds, the map
+///   // doubles the evens, and no intermediate array exists anywhere —
+///   // sum answers 8+4+16 without materializing either stage.
+///   let xs = [3, 1, 4, 1, 5, 2, 8];
+///   let total = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///     .map(fn(v: i32) -> i32 { v * 2 }).sum();
+///   println("${total}");
+///   let doubled = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///     .map(fn(v: i32) -> i32 { v * 2 }).collect();
+///   let mut line = "";
+///   let mut i = 0;
+///   while i < doubled.len() {
+///     if i > 0 {
+///       line += " ";
+///     }
+///     line += "${doubled[i]}";
+///     i += 1;
+///   }
+///   println(line);
+///   // take bounds the SURVIVORS: the first two evens, not the first two
+///   // raw slots — the walk stops once the bound is met.
+///   println("${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}");
+///   0
+/// }
+/// ```
+pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
+  // The dormant slots: the flags say no stage is live, so no terminal
+  // ever calls these — they exist because the fields need a fn value.
+  Lazy { data: xs, keep: fn(x: T) -> bool {
+    true
+  }, hasKeep: false, f: fn(x: T) -> T {
+    x
+  }, hasMap: false, limit: -1 }
+}
+
+/// The CROSS-TYPE projection: `v` with each current element through `g`,
+/// as a view over `g`'s element type. The fluent `.map` cannot spell this
+/// stage — a method of a generic impl cannot declare its own type
+/// parameters, the language boundary this unit documents (see the lazy
+/// view's block comment) — so the one stage that changes the element type
+/// is a free function, and the chain it sits in reads
+/// `lazyMap(iter::lazy(rows).filter(p), fn(r) => r.score).sum()`. `g` composes
+/// onto whatever map stage `v` already carries (written order = application
+/// order); filters keep testing the RAW element (the view's own law).
+pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
+  let oldF = v.f;
+  Lazy[T, V] { data: v.data, keep: v.keep, hasKeep: v.hasKeep, f: fn(x: T) -> V {
+    g(oldF(x))
+  }, hasMap: true, limit: v.limit }
+}
+
+/// The view's state surface. Every wrap (filter/map/take) rebuilds the view
+/// value — fields are immutable, the input view is never touched — and every
+/// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join) spells its
+/// own fused walk: one bounds-checked index, the keep test, the map call,
+/// the survivor-bound check, with the fields hoisted into locals. That shape
+/// is what keeps the lazy pipeline's per-element cost at the hand-rolled
+/// loop's own call floor (lab/notes/std-iter-lazy.md has the numbers and the
+/// attribution of what remains).
+impl Lazy[T, U] {
+  /// `v` keeping the raw elements `p` accepts. `p` ALWAYS tests the raw
+  /// element — the root array's own element type `T` — never a mapped
+  /// value (the view's own law): the chain
+  /// `.filter(p).map(g)` runs p then g per element, and a `.filter` after a
+  /// `.map` filters the same raw slots, not the mapped answers. The first
+  /// filter installs `p` directly (the dormant accept-all never runs); a
+  /// second composes (`old(x) && p(x)`, one closure allocation); order
+  /// preserved; the input view untouched.
+  pub fn filter(self, p: (T) -> bool) -> Lazy[T, U] {
+    let oldKeep = self.keep;
+    let newKeep = if self.hasKeep {
+      fn(x: T) -> bool {
+        oldKeep(x) && p(x)
+      }
+    } else {
+      p
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: newKeep,
+      hasKeep: true,
+      f: self.f,
+      hasMap: self.hasMap,
+      limit: self.limit,
+    }
+  }
+
+  /// `v` with each current element through `g` — the same-element
+  /// transform, `g: (U) -> U`. The first `.map` installs `g` directly; a
+  /// second composes (`g` runs after the earlier map, written order =
+  /// application order, one closure allocation); the element type never
+  /// changes, which is what lets this stage ride the fluent chain (the
+  /// cross-type projection is `lazyMap`, the free function, for the
+  /// language boundary the unit documents). Filters keep testing the raw
+  /// element; the input view untouched.
+  pub fn map(self, g: (U) -> U) -> Lazy[T, U] {
+    let oldF = self.f;
+    let newF = if self.hasMap {
+      fn(x: T) -> U {
+        g(oldF(x))
+      }
+    } else {
+      g
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: self.keep,
+      hasKeep: self.hasKeep,
+      f: newF,
+      hasMap: true,
+      limit: self.limit,
+    }
+  }
+
+  /// `v` answering at most `n` SURVIVORS — the first n elements that pass
+  /// the filters, not the first n raw slots. The clamp law eager `take`
+  /// spells, on the survivor count: a negative n answers nothing, an n
+  /// past the end answers everything that passes; two takes clamp to the
+  /// smaller bound. The input view untouched.
+  pub fn take(self, n: i32) -> Lazy[T, U] {
+    let lim = if n < 0 {
+      0
+    } else {
+      n
+    };
+    let newLimit = if self.limit < 0 {
+      lim
+    } else {
+      if lim < self.limit {
+        lim
+      } else {
+        self.limit
+      }
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: self.keep,
+      hasKeep: self.hasKeep,
+      f: self.f,
+      hasMap: self.hasMap,
+      limit: newLimit,
+    }
+  }
+
+  /// How many elements of the chain pass — the fused walk counting
+  /// survivors within the take bound. 0 for an empty root, for a
+  /// filter that accepts nothing, and for take(0).
+  pub fn count(self) -> i32 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        // The map stage runs once per survivor, exactly as collect's
+        // would — count answers the chain's yield, not the filter's.
+        f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    seen
+  }
+
+  /// The chain's elements' sum, the i32 spelling. Empty in, 0 out. The
+  /// body monomorphizes per element type (the unit's lazy-view block
+  /// comment has the law), so calling `.sum` on a view whose element is
+  /// not i32 refuses at the call site, naming the operation; sumI64 and
+  /// sumF64 are the wide and floating spellings.
+  pub fn sum(self) -> i32 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's elements' sum, the i64 spelling (the i32 walk's exact
+  /// wide twin). Empty in, 0 out; non-i64 elements refuse at the call
+  /// site, naming the operation.
+  pub fn sumI64(self) -> i64 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0i64;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's elements' sum, the f64 spelling — plain left-to-right
+  /// `+`, the language's own float law. Empty in, 0.0 out; non-f64
+  /// elements refuse at the call site, naming the operation.
+  pub fn sumF64(self) -> f64 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0.0;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's surviving elements, in input order, as a NEW array — the
+  /// one terminal that allocates an answer array, because the caller
+  /// asked for one. Empty in, empty out; the root is never aliased into
+  /// the answer (each element rides the map stage first).
+  pub fn collect(self) -> Array[U] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let out: Array[U] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        out.push(f(x));
+        seen += 1;
+      }
+      i += 1;
+    }
+    out
+  }
+
+  /// Run `visit` on every surviving element, in input order, for the side
+  /// effects; answers unit. The fused walk's forEach shape — the honest
+  /// spelling of a view consumed for its effects (print, push, mutate).
+  pub fn forEach(self, visit: (U) -> unit) -> unit {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        visit(f(x));
+        seen += 1;
+      }
+      i += 1;
+    }
+  }
+
+  /// The FIRST surviving element, in an Option — None when nothing passes
+  /// (an empty root, a filter that accepts nothing, take(0) included).
+  /// The chain's short circuit: the walk stops at the first hit, which is
+  /// where the laziness pays — a pipeline answered by `.first` never
+  /// touches the elements past it.
+  pub fn first(self) -> Option[U] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        return Option::Some(f(x));
+      }
+      i += 1;
+    }
+    Option::None
+  }
+
+  /// The surviving elements joined with `sep`, one string — the fused
+  /// walk's join shape (std/text's joinChars law, carried over: the
+  /// separator rides BETWEEN answers, never before the first or after the
+  /// last; empty in, "" out). Each answer prints through the language's
+  /// interpolation law, so the view's element type only needs to print.
+  pub fn join(self, sep: string) -> string {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut out = "";
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        let piece = "${f(x)}";
+        if seen > 0 {
+          out += sep;
+        }
+        out += piece;
+        seen += 1;
+      }
+      i += 1;
+    }
+    out
+  }
+}
