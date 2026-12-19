@@ -22,6 +22,7 @@ rho run program.rho --extern env=shim.mjs  # supply the externs' host functions
 rho test                                # run every *.test.rho under the cwd
 rho fmt src/                            # format *.rho files in place
 rho doc program.rho                     # emit the pub API reference as markdown
+rho watch program.rho --run             # recompile on every save, re-run on each
 ```
 
 `rho run` executes the compiled module with the WebAssembly engine built into

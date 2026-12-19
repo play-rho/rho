@@ -24,7 +24,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   checkProject,
   compileProject,
@@ -82,6 +82,7 @@ import { builtinStdRoot, resolvedStdDependency, withBuiltinStd, dependencyUnitsF
 import { installedStdRoot } from "@play-rho/compiler/node";
 import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
+import { runWatch } from "./watch.js";
 
 /** The usage block's lines, shared by the full manual and the error paths. */
 const USAGE_LINES: string[] = [
@@ -90,6 +91,7 @@ const USAGE_LINES: string[] = [
   "  rho build --lib [--out dist/]                Build the library package (wasm + glue + d.ts + package.json)",
   "  rho check [<file.rho>|<dir>] [--diagnostics json]  Type-check without emitting Wasm",
   "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — a source, a project directory, or a compiled module",
+  "  rho watch [<file.rho>|<dir>] [--run]        Recompile on every save; with --run, run again on each",
   "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
   "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
@@ -121,6 +123,9 @@ const HELP_TEST =
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
   "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
+/** The `rho watch` paragraph. */
+const HELP_WATCH =
+  "rho watch: the dev loop — one compile and its report when watch starts (a diagnostic line, or `ok` with the build's time and its warning count), then the participating files are watched and every save recompiles: one line per build, `10:32:05 ok — 3.1 ms` on a clean one, the first diagnostic's own file:line:col line on a broken one (run 'rho check' for the full caret report). The watched set is the import closure the compiler actually loaded — the entry, the project's sources, the [dependencies] graph files the closure reached, and every rho.toml governing them — never a directory glob; a file the build does not load builds nothing and is ignored, and the toolchain's builtin std stays out of it the way it stays out of 'rho package'. --run re-executes the program after every good build, as its own process (stdout and stderr stream live; a nonzero exit is one line): the next save kills the previous run's whole process group before the replacement starts, so a long-running program never piles up. Build options come from the project's [build] section alone — the flag overrides are 'rho build' and 'rho run' flags. Events inside the debounce window coalesce into one rebuild, and an event whose file did not actually change since the last build rebuilds nothing, so an editor's save-all storm is one build; the window is 50 ms and RHO_WATCH_DEBOUNCE_MS overrides it (a nonnegative integer). Ctrl-C closes with a summary — `watched 12 files, 34 builds, 2 errors` — and exit status 0. A compile failure is a line, not an exit: watch stays up and the next save rebuilds; the nonzero exits are a target that does not resolve at start (a missing file, a directory with no rho.toml at or above it, a compiled module named for watching — run it with 'rho run') and a watch that cannot observe.";
 /** The `rho doc` paragraph. */
 const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
@@ -144,7 +149,7 @@ const HELP_LIB =
   "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side without colliding; a TypeScript app installs the set with npm install <tarball-or-dir> and consumes it through its exports entry.";
 /** The projects paragraph. */
 const HELP_PROJECTS =
-  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file. The project can also be named, not just cd-ed into: a directory argument (or a rho.toml path) — 'rho run examples/app', 'rho build examples/app', 'rho test examples/app', 'rho package examples/app' — acts on the project the manifest at or above that directory describes; a directory with no manifest at or above it is refused, naming the directory and 'rho init' as the cure.";
+  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho watch' recompiles the entry's closure on every save, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file. The project can also be named, not just cd-ed into: a directory argument (or a rho.toml path) — 'rho run examples/app', 'rho build examples/app', 'rho test examples/app', 'rho package examples/app' — acts on the project the manifest at or above that directory describes; a directory with no manifest at or above it is refused, naming the directory and 'rho init' as the cure.";
 /** The path-dependencies paragraph. */
 const HELP_PATH_DEPS =
   'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: a path dependency is vendored into the project, an { npm = "..." } dependency is fetched by npm, and the toolchain itself never fetches. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.';
@@ -214,6 +219,12 @@ const COMMAND_MANUALS: CommandManual[] = [
     ],
   },
   {
+    name: "watch",
+    usage: "watch [<file.rho>|<dir>] [--run]",
+    summary: "Recompile on every save; with --run, run again on each",
+    details: [HELP_WATCH, HELP_PROJECTS, HELP_EXIT],
+  },
+  {
     name: "test",
     usage: "test [paths...] [--list] [--filter S] [-q] [--wasmtime]",
     summary: "Run *.test.rho files",
@@ -278,6 +289,7 @@ function printHelp(): void {
   console.log(HELP_DIAGNOSTICS);
   console.log(HELP_TEST);
   console.log(HELP_FMT);
+  console.log(HELP_WATCH);
   console.log(HELP_DOC);
   console.log(HELP_BUILD_OPTIONS);
   console.log(HELP_PROFILES);
@@ -2683,6 +2695,61 @@ async function runCommand(): Promise<void> {
           ? Number(run.ret & 255n)
           : 0;
     process.exit(status);
+  }
+
+  if (cmd === "watch") {
+    const { input, flags } = parseArgs(
+      "watch",
+      args.slice(1),
+      ["--run"],
+      "accepted flags: --run",
+      [],
+      false,
+      true,
+    );
+    const runIt = flags.has("--run");
+    // A compiled module has no source to watch — its bytes never change with
+    // a save: refused with the cure, the way the source-only commands refuse
+    // it.
+    if (input !== "" && !isProjectInput(input) && isWasmPath(input)) {
+      console.error(
+        `error: '${displayPath(input)}' is a compiled module — 'rho watch' recompiles rho sources, and a module's bytes never change with a save; run it with 'rho run'`,
+      );
+      process.exit(1);
+    }
+    // The startup resolution: the same source-or-project law `rho run`
+    // keeps, and the one place watch refuses — a target with no manifest
+    // behind it (or a single file that cannot be read) exits 1 before
+    // anything is watched. Everything after this point is a line, not an
+    // exit: a failed compile is watch's daily bread.
+    const manifest = projectInput(cmd, input);
+    const real = (p: string): string => {
+      try {
+        return realpathSync(p);
+      } catch {
+        return resolve(p);
+      }
+    };
+    let watchInput: string;
+    const kind: "project" | "file" = manifest === undefined ? "file" : "project";
+    if (manifest !== undefined) {
+      // The directory the manifest is found from: the named directory, the
+      // named rho.toml's directory, or the working directory. The filesystem-
+      // real spelling is what fs.watch events come back in.
+      const base =
+        input === ""
+          ? process.cwd()
+          : basename(input) === "rho.toml"
+            ? dirname(resolve(process.cwd(), input))
+            : resolve(process.cwd(), input);
+      watchInput = real(base);
+    } else {
+      readSource(input); // proves the file readable, with the clean errors
+      watchInput = real(resolve(process.cwd(), input));
+    }
+    process.exit(
+      await runWatch({ input: watchInput, kind, cwd: process.cwd(), run: runIt }, fileURLToPath(import.meta.url)),
+    );
   }
 
   if (cmd === "test") {
