@@ -41,6 +41,15 @@ fn exTimeCivil() -> string {
   out
 }
 
+fn exTimeCivilFormat() -> string {
+  let mut out = "";
+  let c = time::civilUtc(1797156672);
+  out += time::formatDate(c) + "\n";
+  out += time::formatTimeOfDay(c) + "\n";
+  out += time::formatCivil(c) + "\n";
+  out
+}
+
 fn exTimeDuration() -> string {
   let mut out = "";
   let d = time::ofMillis(0 - 1500);
@@ -89,6 +98,12 @@ fn main() -> i32 {
     "time::formatRfc3339",
     "2026-12-13T10:11:12Z\n2026-12-13T10:11:12.500Z\n1797156672 500\nerr at 8: bad day\n",
     exTimeRfc3339(),
+  );
+  let s = check(
+    s,
+    "time civil spellings",
+    "2026-12-13\n10:11:12\n2026-12-13 10:11:12\n",
+    exTimeCivilFormat(),
   );
   if test::failed(s) {
     println(test::report(s));

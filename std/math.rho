@@ -1,4 +1,4 @@
-// version: 1.3.0
+// version: 1.4.0
 /// math — floating-point functions, written in rho with NO wasm
 /// intrinsics: only f64 +, -, *, /, comparisons, and the integer/float
 /// casts.
@@ -9,7 +9,9 @@
 /// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
 /// each a two-line exact walk with its law stated at the fn (the survey
 /// that landed them counted private copies in std/color, std/design,
-/// std/image, std/geom and std/audio before the one home existed). THE
+/// std/image, std/geom and std/audio before the one home existed); 1.4
+/// added `round`, the ties-AWAY-FROM-ZERO integer rounding the builtin
+/// `nearest` (ties to EVEN) deliberately does not carry. THE
 /// METHOD SEAM: f64 and f32 receivers keep the language's own methods for
 /// these shapes (`x.abs()`, `a.min(b)`, the builtin float vocabulary);
 /// this unit is the home for the INTEGER receivers the builtins do not
@@ -1708,6 +1710,57 @@ pub fn clampF64(v: f64, lo: f64, hi: f64) -> f64 {
       hi
     } else {
       v
+    }
+  }
+}
+
+/// `x` rounded to the nearest whole number as an f64, EXACT HALVES GOING
+/// AWAY FROM ZERO: 2.5 rounds to 3.0, -2.5 to -3.0, 0.5 to 1.0, -0.5 to
+/// -1.0 — the tie law std/fmt's fixed form states at every decimal cut,
+/// here at the integer one. The builtin `x.nearest()` is the OTHER tie
+/// law (ties to even: 2.5 to 2.0); this is the free spelling for the
+/// rounding humans and emitters mean. Below one half the value rounds
+/// toward zero (0.49999999999999994 — the largest double below 0.5 —
+/// rounds to 0.0, which the `floor(x + 0.5)` reflex gets wrong through
+/// the addition's rounding). NaN passes through; infinities and every
+/// magnitude at or beyond 2^52 are already whole numbers and pass
+/// through unchanged. THE ZERO SIGN is not observed: a rounded-to-zero
+/// answer is the positive zero (rho's `<` and `==` cannot tell the two
+/// zeros apart). Exact by construction: the fractional part `x - trunc(x)`
+/// is an exact subtraction (both doubles share the scale below one), so
+/// the half decision is exact for every input.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/math";
+///
+/// fn main() -> i32 {
+///   // The tie law is away from zero, both signs; below one half
+///   // rounds toward zero even at the 0.49999999999999994 corner.
+///   println("${math::round(2.5)} ${math::round(-2.5)} ${math::round(0.5)}");
+///   println("${math::round(2.4)} ${math::round(0.49999999999999994)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `3 -3 1`, then `2 0` — halves away from zero, the sub-half corner exact.
+pub fn round(x: f64) -> f64 {
+  if x != x {
+    return x;
+  }
+  if x >= 4.503599627370496e+15 || x <= -4.503599627370496e+15 {
+    return x;
+  }
+  let t = x as i64 as f64;
+  let d = x - t;
+  if d >= 0.5 {
+    t + 1.0
+  } else {
+    if d <= -0.5 {
+      t - 1.0
+    } else {
+      t
     }
   }
 }

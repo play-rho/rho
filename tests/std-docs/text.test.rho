@@ -80,6 +80,13 @@ fn exFmtF64Exp() -> string {
   out
 }
 
+fn exFmtText() -> string {
+  let mut out = "";
+  out += "[${fmt::str("glyphs!", fmt::spec())}]\n";
+  out += "[${fmt::text("glyphs!", fmt::Spec { width: 9, left: true, ..fmt::spec() })}]\n";
+  out
+}
+
 fn exHexEncode() -> string {
   let mut out = "";
   let b = Bytes.new();
@@ -334,6 +341,7 @@ fn main() -> i32 {
   let s = check(s, "fmt::i32", "-00007\nFF\n-ff\n", exFmtI32());
   let s = check(s, "fmt::f64", "0.13\n-0.00\n", exFmtF64());
   let s = check(s, "fmt::f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
+  let s = check(s, "fmt::text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
   let s = check(s, "hex::encode", "00ff\n00FF\n72686f\n", exHexEncode());
   let s = check(
     s,

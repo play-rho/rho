@@ -1,10 +1,20 @@
-// version: 1.1.0
+// version: 1.2.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
-/// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`; members are kept
-/// sorted by key bytes, so serialization is canonical, and a duplicate key
-/// keeps the first position with the last value.
+/// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`. THE MEMBER
+/// ORDER is the parsed tree's own law: the parser inserts members sorted
+/// by key bytes (a duplicate key keeps the first position with the last
+/// value), so a PARSED document serializes canonically and
+/// serialize(parse(text)) is a fixed point. A HAND-BUILT `Json::Obj`
+/// literal serializes in its array's own order — the array IS the object,
+/// and this unit never re-sorts it. `obj` below is the construction
+/// spelling that carries the law: it sorts a copy by key bytes, so an
+/// object built through it holds the parsed tree's laws exactly — the
+/// ordered getters (`findMember`'s binary search, `memberAt`, the
+/// positional `equal`) and the canonical serialization. An out-of-order
+/// literal still parses, serializes and prints, but the getters' answers
+/// are only guaranteed for members already in key order.
 ///
 /// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
 /// `Json::Int`; every other number parses as `Json::Float`, the nearest f64,
@@ -49,7 +59,11 @@
 /// string-key spellings carry the conversion at the boundary — `get` and
 /// `member` for looking up and building members with `string` keys,
 /// `asText` for reading a `Json::Str` back as a `string` — while the
-/// Bytes-taking forms stay for callers already holding bytes.
+/// Bytes-taking forms stay for callers already holding bytes. Since 1.2
+/// the boundary carries two more: `obj`, the sorted-construction spelling
+/// that gives a hand-built object the parsed tree's member order, and
+/// `serializeText`, the canonical bytes as a `string` (the display path
+/// the drivers kept spelling serialize-plus-decode for).
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same value, error, or output; no input
@@ -1414,12 +1428,50 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
 
 // ----------------------------------------------------------- serializer --
 
-/// The canonical serialization: members in key-sorted order, minimal
-/// number spelling, so `serialize(parse(text))` reparses to an equal value.
+/// The serialization: minimal number spelling, and members in the
+/// object's own array order — which for a PARSED document is key-sorted
+/// order (the insertion law), so `serialize(parse(text))` reparses to an
+/// equal value and serialize∘parse is a fixed point. A hand-built
+/// `Json::Obj` literal rides its array's own order; `obj` below builds
+/// the sorted spelling. `serializeText` is the bytes as a `string`.
 pub fn serialize(v: Json) -> Bytes {
   let out = Bytes.new();
   writeJson(v, out);
   out
+}
+
+/// `serialize`'s bytes as a rho string — the display spelling the tree's
+/// drivers kept hand-rolling (serialize, the builtin UTF-8 decode of bytes
+/// to string, then an `if let` around a failure that cannot happen for a
+/// parsed document). The decode law is `asText`'s own, one None answer and
+/// one why: the serializer's output is valid UTF-8 for every value the
+/// parser can produce (its string escapes decode to well-formed
+/// sequences), so the empty-string arm is the guard around hand-built
+/// trees whose Str payloads are not valid UTF-8 — not a live parse path.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // One call from value to display text; the member order is the
+///   // parsed tree's key-sorted law, `2.0` riding as `2` (the minimal
+///   // number spelling).
+///   let doc = json::parse("{\"n\":2.0,\"tag\":\"attic\"}".intoBytes());
+///   if let Result::Ok(v) = doc {
+///     println(json::serializeText(v));
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `{"n":2,"tag":"attic"}` — canonical bytes, as text in one call.
+pub fn serializeText(v: Json) -> string {
+  match string::from_bytes(serialize(v)) {
+    Option::Some(s) => s,
+    Option::None => "",
+  }
 }
 
 fn pushChar(out: Bytes, c: char) {
@@ -2026,7 +2078,10 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
 
 /// The value stored under `key` in `Json::Obj`, None when v is not an
 /// object or the key is absent. Duplicate keys cannot be observed: parsing
-/// collapsed them to one member.
+/// collapsed them to one member. The lookup is a binary search over the
+/// member array's key order — guaranteed for a parsed tree and for
+/// anything `obj` built; a hand-built literal whose members are not in
+/// key order is outside the guarantee (the module header has the split).
 pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
     Json::Obj(members) => {
@@ -2084,6 +2139,73 @@ pub fn get(v: Json, key: string) -> Option[Json] {
 /// the serialization law.
 pub fn member(key: string, val: Json) -> Member {
   Member { key: key.intoBytes(), val }
+}
+
+/// The `Json::Obj` spelling that carries the member-order law: the
+/// members sorted by key bytes into a NEW array (the input is never
+/// touched), duplicates keeping their array order — `obj` never merges,
+/// the last-value-wins law is the parser's own. An object built through
+/// `obj` holds every law the parsed tree holds: the ordered getters
+/// (`findMember`'s binary search, `memberAt`), the positional `equal`,
+/// and the canonical serialization. The bare `Json::Obj(members)`
+/// literal stays legal and rides the array's own order (the module
+/// header has the split); building in key order by hand is the
+/// literal's contract, `obj` is the spelling that does not need one.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // The members go in z, a, m; the object comes out key-sorted, so
+///   // the serialization is the parsed tree's canonical form and the
+///   // lookup finds what the array order would hide.
+///   let v = json::obj([
+///     json::member("zeta", json::Json::Int(1)),
+///     json::member("alpha", json::Json::Int(2)),
+///     json::member("mid", json::Json::Int(3)),
+///   ]);
+///   println(json::serializeText(v));
+///   if let Option::Some(x) = json::get(v, "alpha") {
+///     println(json::asInt(x).unwrapOr(0 - 1));
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `{"alpha":2,"mid":3,"zeta":1}`, then `2` — built out of order,
+/// carried sorted.
+pub fn obj(members: Array[Member]) -> Json {
+  Json::Obj(sortMembers(members))
+}
+
+// The stable insertion sort for obj: a NEW array, equal keys keeping their
+// array order (obj never merges — the fn's doc has the law). Hand-built
+// member lists are small, so the O(n^2) walk is the honest cost, and the
+// unit stays free of a std/sort dependency — the parser's own keySlot
+// binary search is the same story.
+fn sortMembers(members: Array[Member]) -> Array[Member] {
+  let out: Array[Member] = Array.new();
+  let n = members.len();
+  let mut i = 0;
+  while i < n {
+    let m = members[i];
+    let mut slot = out.len();
+    out.push(m);
+    while slot > 0 {
+      let before = out[slot - 1];
+      if bytesCompare(before.key, m.key) > 0 {
+        out[slot] = before;
+        out[slot - 1] = m;
+        slot -= 1;
+      } else {
+        slot = 0;
+      }
+    }
+    i += 1;
+  }
+  out
 }
 
 /// Is v the Null variant? (String interpolation cannot embed an enum,

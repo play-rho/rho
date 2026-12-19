@@ -1,6 +1,12 @@
-// version: 1.0.0
+// version: 1.1.0
 /// bitset — a set of non-negative i32 bit indices over i64 words, written in
 /// rho.
+///
+/// SINCE 1.1: `has` — the builtin Map/Set membership spelling — answers
+/// exactly what the unit's historical `test` answers; they are one
+/// function under two names, kept as a pair so the hash-table
+/// vocabulary carries over. New code can pick either; the two will not
+/// drift (one calls the other).
 ///
 /// LAYOUT. One Array[i64], little word 0 first; bit i lives in word i / 64
 /// at bit position i % 64. The words array is kept TRIMMED: it never ends in
@@ -158,6 +164,42 @@ pub fn test(s: Bitset, i: i32) -> bool {
     return false;
   }
   s.words[w] & 1i64 << i % 64 != 0
+}
+
+/// Is bit `i` set? The builtin tables' `has` spelling — Map and Set both
+/// answer membership with `has`, and this unit's historical name for the
+/// same question is `test`; the two are the SAME function (this call
+/// spells `test`'s body through it), kept as a pair so a caller arriving
+/// from the hash-table vocabulary does not have to re-learn the name.
+/// Same law as `test`: out-of-span and negative indexes answer false,
+/// never a trap.
+///
+/// # Params
+///
+/// - s: the set to test
+/// - i: the bit index; negative or past the span is false
+///
+/// # Returns
+///
+/// - true exactly when bit `i` is set
+///
+/// # Example
+///
+/// ```rho
+/// import "std/bitset";
+///
+/// fn main() -> i32 {
+///   // has and test are one function under two names, the Map/Set
+///   // spelling and the unit's own; both answers come from the same walk.
+///   let s = bitset::set(bitset::set(bitset::new(), 3), 70);
+///   println("${bitset::has(s, 3)} ${bitset::has(s, 4)} ${bitset::test(s, 3)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true false true` — one law, two names.
+pub fn has(s: Bitset, i: i32) -> bool {
+  test(s, i)
 }
 
 /// Set bit `i`; grows the span to cover it when needed. A negative `i` is
