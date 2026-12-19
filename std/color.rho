@@ -153,6 +153,7 @@
 
 import "hex.rho";
 import "image.rho";
+import "math.rho";
 
 // ------------------------------------------------------------- errors --
 
@@ -414,16 +415,6 @@ pub struct Hsl {
   l: i32,
 }
 
-// One i32's magnitude (the paethPredictor spelling — the language has
-// no integer abs method).
-fn absI(v: i32) -> i32 {
-  if v < 0 {
-    0 - v
-  } else {
-    v
-  }
-}
-
 /// The color's HSL reading, integer laws only (module header's THE
 /// HSL): `l` the round-half-up of (max+min)/2, `s` the round-half-up of
 /// the chroma over the lightness headroom, `h` the max channel's
@@ -456,7 +447,7 @@ pub fn toHsl(c: Color) -> Hsl {
   }
   // The saturation: chroma over the headroom the lightness leaves,
   // round-half-up — the denominator is 1..255 exactly when d > 0.
-  let denom = 255 - absI(sum - 255);
+  let denom = 255 - math::abs(sum - 255);
   let s = (d * 255 * 2 + denom) / (2 * denom);
   // The hue: the max channel's sextant, the fraction round-half-up.
   // Ties read r, then g, then b (the documented order).
@@ -487,9 +478,9 @@ pub fn toHsl(c: Color) -> Hsl {
 /// rounding-closed, not an involution, and the suite pins the drift.
 pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
   let hh = (h % 360 + 360) % 360;
-  let ss = clampCh(s);
-  let ll = clampCh(l);
-  let c = ((255 - absI(2 * ll - 255)) * ss + 127) / 255;
+  let ss = math::clamp(s, 0, 255);
+  let ll = math::clamp(l, 0, 255);
+  let c = ((255 - math::abs(2 * ll - 255)) * ss + 127) / 255;
   let sector = hh / 60;
   let rem = hh - sector * 60;
   let x = if sector % 2 == 0 {
@@ -529,7 +520,7 @@ pub fn fromHsl(h: i32, s: i32, l: i32) -> Color {
 /// std/image's blend family. `t` 0 answers `a` bit for bit and `t` 255
 /// answers `b` bit for bit, exactly.
 pub fn mix(a: Color, b: Color, t: i32) -> Color {
-  let tt = clampCh(t);
+  let tt = math::clamp(t, 0, 255);
   Color {
     r: (a.r * (255 - tt) + b.r * tt + 127) / 255,
     g: (a.g * (255 - tt) + b.g * tt + 127) / 255,
@@ -822,8 +813,8 @@ fn lumOf(lin: Array[i32], r: i32, g: i32, b: i32) -> i32 {
 /// written outside the constructor's range law could trap the lookup.
 pub fn contrast(a: Color, b: Color) -> i32 {
   let lin = linTable();
-  let la = lumOf(lin, clampCh(a.r), clampCh(a.g), clampCh(a.b));
-  let lb = lumOf(lin, clampCh(b.r), clampCh(b.g), clampCh(b.b));
+  let la = lumOf(lin, math::clamp(a.r, 0, 255), math::clamp(a.g, 0, 255), math::clamp(a.b, 0, 255));
+  let lb = lumOf(lin, math::clamp(b.r, 0, 255), math::clamp(b.g, 0, 255), math::clamp(b.b, 0, 255));
   // The lighter numerator, the darker denominator; the 5% reflection
   // offset is 127500 on the accumulator's scale. The round-half-up of
   // (hi + 127500) * 100 / (lo + 127500) is one integer divide.
@@ -940,24 +931,10 @@ pub struct Rgba {
   a: i32,
 }
 
-// One value clamped into 0..255 (no wrap surprise — the paint laws;
-// std/geom carries the private twin, the fills' own).
-fn clampCh(v: i32) -> i32 {
-  if v < 0 {
-    0
-  } else {
-    if v > 255 {
-      255
-    } else {
-      v
-    }
-  }
-}
-
 /// The color with `a` as its alpha byte, clamped into 0..255 — the
 /// alpha-preserving face of a color (0 transparent, 255 opaque).
 pub fn withAlpha(c: Color, a: i32) -> Rgba {
-  Rgba { r: c.r, g: c.g, b: c.b, a: clampCh(a) }
+  Rgba { r: c.r, g: c.g, b: c.b, a: math::clamp(a, 0, 255) }
 }
 
 /// The color the pixel carries, its alpha byte DROPPED — the flatten's
@@ -977,7 +954,7 @@ pub fn toColor(p: Rgba) -> Color {
 /// through `image::blendChannel(255, dst.a, ea)`. An opaque `src` replaces
 /// `dst` bit for bit; a fully transparent one leaves it untouched.
 pub fn overPx(src: Rgba, dst: Rgba) -> Rgba {
-  let sa = clampCh(src.a);
+  let sa = math::clamp(src.a, 0, 255);
   Rgba {
     r: image::blendChannel(src.r, dst.r, sa),
     g: image::blendChannel(src.g, dst.g, sa),

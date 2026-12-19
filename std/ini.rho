@@ -94,6 +94,12 @@ fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
 
 // ------------------------------------------------------------- helpers --
 
+// Exactly space and tab: an INI line's horizontal padding. NOT
+// text::isAsciiWhitespace's set — that predicate also takes \n and \r,
+// which a line-range trim must never eat: the ranges it trims are
+// line-bounded (a \r directly before the \n is the line terminator,
+// already excluded by the scanner), so \n and \r have no business in
+// the padding test.
 fn isSpaceOrTab(c: i32) -> bool {
   c == 0x20 || c == 0x09
 }
@@ -185,11 +191,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   if let Option::Some(s) = string::from_bytes(b) {
-///     s
-///   } else {
-///     "?"
-///   }
+///   string::from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
@@ -590,11 +592,7 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
-///   if let Option::Some(s) = string::from_bytes(b) {
-///     s
-///   } else {
-///     "?"
-///   }
+///   string::from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> i32 {
@@ -747,9 +745,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///   match ini::parse(doc) {
 ///     Result::Ok(p) => {
 ///       let out = ini::writeJson(doc, p);
-///       if let Option::Some(s) = string::from_bytes(out) {
-///         print(s);
-///       }
+///       print(string::from_bytes(out).unwrapOr(""));
 ///     },
 ///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }
@@ -948,9 +944,7 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///   match ini::parse(doc) {
 ///     Result::Ok(p) => {
 ///       let out = ini::writeIni(doc, p);
-///       if let Option::Some(s) = string::from_bytes(out) {
-///         print(s);
-///       }
+///       print(string::from_bytes(out).unwrapOr(""));
 ///     },
 ///     Result::Err(e) => println("err at ${e.line}:${e.col}: ${e.msg}"),
 ///   }

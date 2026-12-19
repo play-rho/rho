@@ -928,6 +928,23 @@ describe("std/hash", () => {
       "83d993311d957098", // siphash24 bytes of "héllo 😀"
       "83d993311d957098", // same bytes through the string path
       "290a1607eb437896", // "hello" under the key (1, 2)
+      // The hash/hex agreement pins: u32Hex/u64Hex are one line over
+      // hex::encodeI32(v, 8, false)/encodeI64(v, 16, false) since hash
+      // 1.2.0, so both spellings print the same digits — every corner
+      // line carries its own true.
+      "u32 00000000 00000000 true", // zero: the width floor pads to eight
+      "u32 00000001 00000001 true",
+      "u32 ffffffff ffffffff true", // -1: the unsigned two's-complement view
+      "u32 0000007f 0000007f true",
+      "u32 e40c292c e40c292c true", // the FNV-1a-32("a") digest value
+      "u32 7fffffff 7fffffff true", // i32::MAX
+      "u32 80000000 80000000 true", // i32::MIN: the sign-bit view
+      "u64 0000000000000000 0000000000000000 true", // zero to sixteen digits
+      "u64 0000000000000001 0000000000000001 true",
+      "u64 ffffffffffffffff ffffffffffffffff true", // -1i64
+      "u64 726fdb47dd0e0e31 726fdb47dd0e0e31 true", // the SipHash reference vector
+      "u64 7fffffffffffffff 7fffffffffffffff true", // i64::MAX
+      "u64 8000000000000000 8000000000000000 true", // i64::MIN
       "",
     ]);
     // And the JS reference implementations must agree bit-for-bit.

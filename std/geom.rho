@@ -818,9 +818,9 @@ pub fn fillRings(
     return Result::Err(GeomErr::BadArgs("fill needs a non-empty image"));
   }
   let edges = polyEdges(poly)?;
-  let rr = clampChannel(r);
-  let gg = clampChannel(g);
-  let bb = clampChannel(b);
+  let rr = math::clamp(r, 0, 255);
+  let gg = math::clamp(g, 0, 255);
+  let bb = math::clamp(b, 0, 255);
   // The per-scanline crossing and span buffers, reused across scanlines
   // (no per-scanline allocation).
   let xs: Array[f64] = Array.new(16);
@@ -1137,19 +1137,6 @@ fn spansOf(rule: FillRule, xs: Array[f64], dirs: Array[i32], nc: i32, spans: Arr
     }
   }
   ns
-}
-
-// One color channel clamped into 0..255 (no wrap surprise — THE FILL law).
-fn clampChannel(v: i32) -> i32 {
-  if v < 0 {
-    0
-  } else {
-    if v > 255 {
-      255
-    } else {
-      v
-    }
-  }
 }
 
 // Paint the pixels whose centers sit in [xa, xb) on scanline `y`, and

@@ -180,20 +180,6 @@ pub fn errMsg(e: DesignErr) -> string {
   }
 }
 
-// One channel clamped into 0..255 (no wrap surprise — the paint laws;
-// the local twin of the private helpers the other units carry).
-fn clampCh(v: i32) -> i32 {
-  if v < 0 {
-    0
-  } else {
-    if v > 255 {
-      255
-    } else {
-      v
-    }
-  }
-}
-
 // Round half up and clamp into 0..255 (the byte-cast idiom: the cast
 // truncates toward zero and saturates, so the +0.5 before it rounds).
 fn roundByte(v: f64) -> i32 {
@@ -205,19 +191,6 @@ fn roundByte(v: f64) -> i32 {
 // loop fed one never terminates).
 fn isFin(v: f64) -> bool {
   v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
-}
-
-// One coordinate clamped into lo..hi (the edge-clamp helper).
-fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
-  if v < lo {
-    lo
-  } else {
-    if v > hi {
-      hi
-    } else {
-      v
-    }
-  }
 }
 
 // ------------------------------------------------------------- blends --
@@ -239,18 +212,18 @@ pub enum BlendMode {
 /// Published so callers compositing by hand run the same step the
 /// layers run; `blendPx` is the whole per-pixel law around it.
 pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
-  let s = clampCh(sRaw);
-  let d = clampCh(dRaw);
+  let s = math::clamp(sRaw, 0, 255);
+  let d = math::clamp(dRaw, 0, 255);
   match mode {
     BlendMode::Normal => s,
     BlendMode::Multiply => s * d / 255,
     BlendMode::Screen => s + d - s * d / 255,
     BlendMode::Overlay => {
       if d <= 128 {
-        clampCh(2 * s * d / 255)
+        math::clamp(2 * s * d / 255, 0, 255)
       } else {
         let x = 2 * d - 255;
-        clampCh(s + x - x * s / 255)
+        math::clamp(s + x - x * s / 255, 0, 255)
       }
     },
     BlendMode::Difference => {
@@ -300,7 +273,7 @@ pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
 ///
 /// Prints `105,30,35,255` — the source-over steps worked out in the comment — then `100,200,0,255`.
 pub fn blendPx(mode: BlendMode, src: color::Rgba, dst: color::Rgba) -> color::Rgba {
-  let sa = clampCh(src.a);
+  let sa = math::clamp(src.a, 0, 255);
   color::Rgba {
     r: image::blendChannel(blendChannelMode(mode, src.r, dst.r), dst.r, sa),
     g: image::blendChannel(blendChannelMode(mode, src.g, dst.g), dst.g, sa),
@@ -481,8 +454,8 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
   if y0 > src.h - 1 {
     y0 = src.h - 1;
   }
-  let x1 = clampi(x0 + 1, 0, src.w - 1);
-  let y1 = clampi(y0 + 1, 0, src.h - 1);
+  let x1 = math::clamp(x0 + 1, 0, src.w - 1);
+  let y1 = math::clamp(y0 + 1, 0, src.h - 1);
   let p00 = src.pixels[(y0 * src.w + x0) * 4 + ch];
   let p01 = src.pixels[(y0 * src.w + x1) * 4 + ch];
   let p10 = src.pixels[(y1 * src.w + x0) * 4 + ch];
@@ -819,7 +792,7 @@ fn shadeOnto(dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -
     let mut x = x0;
     while x < x1 {
       let c = sh.sample(x as f64 + 0.5, py);
-      let ea = clampCh(c.a);
+      let ea = math::clamp(c.a, 0, 255);
       if ea > 0 {
         let at = (y * dst.w + x) * 4;
         dst.pixels[at] = image::blendChannel(c.r, dst.pixels[at], ea);
@@ -968,7 +941,7 @@ fn shadeMask(dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader) -> 
       let cov = m.cov[my * m.w + mx];
       if cov > 0 {
         let c = sh.sample((ox + mx) as f64 + 0.5, py);
-        let ea = image::combineAlpha(cov, clampCh(c.a));
+        let ea = image::combineAlpha(cov, math::clamp(c.a, 0, 255));
         if ea > 0 {
           let at = (cy * dst.w + (ox + mx)) * 4;
           dst.pixels[at] = image::blendChannel(c.r, dst.pixels[at], ea);

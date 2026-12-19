@@ -154,7 +154,9 @@ fn width32(v: i32) -> i32 {
 /// at its minimal width — kept re-spelling the nibble loop by hand (the
 /// survey that landed this counted hand-rolled copies in the encodings
 /// and bytesio examples, their test pins, and the fixed-width digest
-/// pair std/hash spells on the same arithmetic). The UNSIGNED pattern is
+/// pair std/hash spelled on the same arithmetic — since hash 1.2.0 the
+/// pair is two one-line wrappers over these functions, the survey's
+/// last copies swept). The UNSIGNED pattern is
 /// the law that makes one function serve them all: a negative i32 is its
 /// two's-complement bits (encodeI32(0 - 1, 8, false) is "ffffffff"), the
 /// same view bits::u32Decimal prints in decimal. `digits` of zero or less
@@ -259,11 +261,7 @@ pub fn encodeI64(v: i64, digits: i32, upper: bool) -> string {
 ///   // at its index — and either case is accepted per digit, mixed
 ///   // freely ("Ff" is 0xFF).
 ///   match hex::decode("666F") {
-///     Result::Ok(b) => {
-///       if let Option::Some(s) = string::from_bytes(b) {
-///         println(s);
-///       }
-///     },
+///     Result::Ok(b) => println(string::from_bytes(b).unwrapOr("")),
 ///     Result::Err(e) => println("err: ${e.msg}"),
 ///   }
 ///   let bad = ["abc", "6z"];
