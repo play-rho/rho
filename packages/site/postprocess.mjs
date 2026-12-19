@@ -270,7 +270,7 @@ for (const page of [...pages, join(DIST, "404.html")]) {
       const end = starts[at + 1]?.index ?? mainEnd;
       const body = html.slice(start, end);
       const heading = /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/.exec(body);
-      if (heading === undefined) continue;
+      if (heading === null) continue;
       const headingText = stripTags(heading[1]);
       const text = stripTags(body.slice(heading.index + heading[0].length));
       entries.push({

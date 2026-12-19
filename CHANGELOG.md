@@ -1702,6 +1702,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the playground page is a real IDE shell** — the icon rail's
+  one-view-at-a-time sidebar is gone. The left column now stacks three
+  collapsible sections — EXPLORER (the project's file tree, the examples
+  gallery of single files and whole projects, and the std library with its
+  filter, each a collapsible group), OUTLINE, and TOOLS (the share link,
+  the .wasm download, the wrap setting) — every header a chevron carrying
+  its honest `aria-expanded`; the bottom panel carries six tabs — Output,
+  Problems (with its badge), Input, Exports, Module, and a working Tests
+  tab that discovers the project's `*.test.rho` suites, runs each in the
+  same worker under the same time limit, and reads the verdict off the
+  exit value (a Run-all walks them when there are several) — behind the
+  dominant editor. Both drag handles and the phone drawer stay; the
+  title bar keeps Run/Format/Share/Download. The DOM law is pinned by the
+  site suite's IDE test (the three sections, the three Explorer groups,
+  the six tabs, exactly one Run button), and the reading-order geometry
+  probe rides beside the screenshots.
 - **the packages' pre-registry consumption story is documented where an
   installer actually looks, with the module-type facts beside it** — every
   claim driven against the real packed tarballs. The root README's Packages

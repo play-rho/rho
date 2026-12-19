@@ -2,22 +2,24 @@
  * The playground's IDE shell: the layout engine behind the VS Code-style
  * page. It owns the four regions the old stacked page grew into —
  *
- *   activity rail + sidebar   (the modules: Explorer, Examples, Std, Outline)
- *   workbench                 (the tabbed editor — the dominant region)
- *   bottom panel              (Output / Problems / Input / Exports / Module)
- *   status bar                (static markup; the engine feeds its labels)
+ *   sidebar     (stacked collapsible sections: Explorer, Outline, Tools)
+ *   workbench   (the tabbed editor — the dominant region)
+ *   bottom panel (Output / Problems / Input / Exports / Module / Tests)
+ *   status bar  (static markup; the engine feeds its labels)
  *
- * — and the three ways a visitor reshapes them: the sidebar's width
- * (drag its edge, or arrow it, or collapse it from the title bar), the
- * bottom panel's height (same three ways), and which view or tab each
- * region shows. Every choice persists in localStorage, so a returning
- * visitor lands in the shape they left.
+ * — and the ways a visitor reshapes them: the sidebar's width (drag its
+ * edge, or arrow it, or collapse it from the title bar), the bottom
+ * panel's height (same three ways), the sections' open/closed states (the
+ * headers' chevrons; registered by the engine, persisted here), and which
+ * tab the panel shows. Every choice persists in localStorage, so a
+ * returning visitor lands in the shape they left.
  *
  * The shell is framework-free vanilla DOM and knows nothing about rho: it
  * never reads the editor or the compiler. The page engine (playground.ts)
- * drives it through the `IdeShell` handle — opening the panel after a run,
- * wearing the problems badge, naming the compiled module's size — and the
- * shell never calls back except through the two optional hooks.
+ * drives it through the `IdeShell` handle — registering its sections,
+ * opening the panel after a run, wearing the problems badge, naming the
+ * compiled module's size — and the shell never calls back except through
+ * the two optional hooks.
  */
 
 /** The regions and controls the shell wires. All are plain DOM elements. */
@@ -26,8 +28,6 @@ export interface IdeShellOptions {
   root: HTMLElement;
   /** The `.pg-sidebar` element (resizable, collapsible, a drawer on phones). */
   sidebar: HTMLElement;
-  /** The `.pg-rail` activity bar (its buttons switch the sidebar's view). */
-  rail: HTMLElement;
   /** The vertical separator between the sidebar and the workbench. */
   sideSplit: HTMLElement;
   /** The `.pg-panel` element (the bottom panel, `#pg-lower` in the page). */
@@ -59,6 +59,25 @@ export interface IdeShellOptions {
 /** The handle the page engine drives the shell through. */
 export interface IdeShell {
   /**
+   * Register one collapsible sidebar piece — a section (`.pg-sec`, named
+   * by its `data-sec`) or a group inside one (`.pg-xgroup`, `data-group`).
+   * The shell owns the open/closed state: the header's `aria-expanded`
+   * and the body's visibility follow it, the click toggles it, and the
+   * choice persists. `defaultOpen` applies only when nothing was saved.
+   */
+  registerSection(name: string, header: HTMLElement, defaultOpen: boolean): void;
+  /** Open or close a registered section or group programmatically. */
+  setSection(name: string, open: boolean): void;
+  /** True when the named section or group is open (or unregistered). */
+  sectionOpen(name: string): boolean;
+  /**
+   * Reveal the piece a sidebar view named (the old rail's names): open
+   * it and its ancestors, then bring it into view. `explorer`,
+   * `outline` and `share` name sections (`share` is the Tools section);
+   * `examples` and `std` name the Explorer's groups.
+   */
+  setView(view: string): void;
+  /**
    * Open the bottom panel, optionally switching it to `tab` first. The
    * opening height is the visitor's stored one — unless `fit` is set, when
    * the opening sizes itself to the content already on the page (the
@@ -87,8 +106,6 @@ export interface IdeShell {
   setProblems(count: number | undefined, title: string): void;
   /** Name the compiled module's size in the status bar (or hide it). */
   setWasmLabel(text: string | undefined): void;
-  /** Switch the sidebar to `view` (one of the rail's data-view names). */
-  setView(view: string): void;
   /** True when the bottom panel is open. */
   panelOpen(): boolean;
   /** Re-read the persisted shape and apply it (a language switch re-runs it). */
@@ -98,24 +115,25 @@ export interface IdeShell {
 /** Where the persisted shape lives. */
 const STORAGE_KEY = "rho.playground.shell";
 
-/** The persisted shape. Numbers are px; strings are view/tab names. */
+/** The persisted shape. Numbers are px; strings name tabs; `sections` holds
+ * the sidebar pieces' open/closed choices (a missing name = its default). */
 interface ShellState {
   sideWidth: number;
   sideCollapsed: boolean;
-  view: string;
   panelHeight: number;
   panelCollapsed: boolean;
   tab: string;
+  sections: Record<string, boolean>;
 }
 
 /** The state this mount starts from (before the persisted shape applies). */
 const DEFAULTS: ShellState = {
   sideWidth: 232,
   sideCollapsed: false,
-  view: "explorer",
   panelHeight: 180,
   panelCollapsed: true,
   tab: "output",
+  sections: {},
 };
 
   /** The sidebar's width floor and ceiling (px). */
@@ -146,8 +164,8 @@ function isNarrow(): boolean {
 }
 
 /** Read a saved state, dropping anything the current DOM cannot honor. */
-function loadState(knownViews: string[], knownTabs: string[]): ShellState {
-  const state: ShellState = { ...DEFAULTS };
+function loadState(knownTabs: string[]): ShellState {
+  const state: ShellState = { ...DEFAULTS, sections: {} };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw === null) return state;
@@ -156,12 +174,16 @@ function loadState(knownViews: string[], knownTabs: string[]): ShellState {
       state.sideWidth = saved.sideWidth;
     }
     if (typeof saved.sideCollapsed === "boolean") state.sideCollapsed = saved.sideCollapsed;
-    if (typeof saved.view === "string" && knownViews.includes(saved.view)) state.view = saved.view;
     if (typeof saved.panelHeight === "number" && Number.isFinite(saved.panelHeight)) {
       state.panelHeight = saved.panelHeight;
     }
     if (typeof saved.panelCollapsed === "boolean") state.panelCollapsed = saved.panelCollapsed;
     if (typeof saved.tab === "string" && knownTabs.includes(saved.tab)) state.tab = saved.tab;
+    if (saved.sections !== null && typeof saved.sections === "object") {
+      for (const [name, open] of Object.entries(saved.sections)) {
+        if (typeof open === "boolean") state.sections[name] = open;
+      }
+    }
   } catch {
     // Storage may be unavailable (private mode) or hold an old shape; the
     // defaults stand.
@@ -182,7 +204,6 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
   const {
     root,
     sidebar,
-    rail,
     sideSplit,
     panel,
     panelSplit,
@@ -196,16 +217,21 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
     onLayout,
   } = options;
 
-  const knownViews = [...rail.querySelectorAll<HTMLElement>("[data-view]")].map(
-    (node) => node.dataset["view"] ?? "",
-  );
   const knownTabs = [...panelTabs.querySelectorAll<HTMLElement>("[data-tab]")].map(
     (node) => node.dataset["tab"] ?? "",
   );
 
-  let state = loadState(knownViews, knownTabs);
+  let state = loadState(knownTabs);
   /** Whether the phone drawer is open (desktop uses `sideCollapsed`). */
   let drawerOpen = false;
+
+  /**
+   * The registered sidebar pieces, by name: the header element (whose
+   * `aria-expanded` follows the state), the body owner (the element the
+   * `is-open` class lands on — the section or group itself), and the
+   * default for a visitor who never chose.
+   */
+  const sections = new Map<string, { owner: HTMLElement; header: HTMLElement; defaultOpen: boolean }>();
 
   const frame = () => root.querySelector<HTMLElement>(".pg-frame");
 
@@ -238,14 +264,6 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
     sidebar.style.width = narrow ? "" : `${state.sideWidth}px`;
     root.classList.toggle("is-side-collapsed", state.sideCollapsed && !narrow);
     root.classList.toggle("is-drawer-open", narrow && drawerOpen);
-    for (const button of rail.querySelectorAll<HTMLElement>("[data-view]")) {
-      const active = (button.dataset["view"] ?? "") === state.view;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    }
-    for (const view of root.querySelectorAll<HTMLElement>(".pg-sidebar .pg-view")) {
-      view.classList.toggle("is-active", (view.dataset["view"] ?? "") === state.view);
-    }
     // Bottom panel: the height rides inline style; the collapsed class
     // hides the panel and its separator entirely.
     panel.style.height = state.panelCollapsed ? "" : `${clampPanelHeight(state.panelHeight)}px`;
@@ -253,6 +271,73 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
     setTab(state.tab);
     syncSeparators();
     if (!narrow && onLayout !== undefined) onLayout();
+  }
+
+  // ---- The sidebar's collapsible sections ----
+
+  /** One place writes a piece's open state onto its DOM. */
+  function applySection(name: string): void {
+    const piece = sections.get(name);
+    if (piece === undefined) return;
+    const open = state.sections[name] ?? piece.defaultOpen;
+    piece.owner.classList.toggle("is-open", open);
+    piece.header.setAttribute("aria-expanded", String(open));
+  }
+
+  /** Register a collapsible sidebar piece (a section or a group). */
+  function registerSection(name: string, header: HTMLElement, defaultOpen: boolean): void {
+    header.addEventListener("click", () => {
+      const current = state.sections[name] ?? defaultOpen;
+      state.sections[name] = !current;
+      applySection(name);
+      persist();
+    });
+    // The owner is the piece itself (the element the is-open class and the
+    // stylesheet's hidden-body rule key on), not the header's row.
+    const owner = header.closest<HTMLElement>(".pg-sec, .pg-xgroup");
+    sections.set(name, { owner: owner ?? header, header, defaultOpen });
+    applySection(name);
+  }
+
+  function setSection(name: string, open: boolean): void {
+    if (!sections.has(name)) return;
+    state.sections[name] = open;
+    applySection(name);
+    persist();
+  }
+
+  function sectionOpen(name: string): boolean {
+    const piece = sections.get(name);
+    if (piece === undefined) return true;
+    return state.sections[name] ?? piece.defaultOpen;
+  }
+
+  /**
+   * The old rail's view names, mapped onto the stacked pieces: `examples`
+   * and `std` live inside the Explorer section, `share` is the Tools
+   * section under its other name. Revealing opens each named piece in
+   * order and brings the last into view.
+   */
+  const VIEW_PIECES: Record<string, string[]> = {
+    explorer: ["explorer"],
+    examples: ["explorer", "examples"],
+    std: ["explorer", "std"],
+    outline: ["outline"],
+    share: ["tools"],
+    tools: ["tools"],
+  };
+
+  /** Open the pieces a view name stands for and scroll the last into view. */
+  function revealView(view: string): void {
+    const names = VIEW_PIECES[view];
+    if (names === undefined) return;
+    let last: HTMLElement | undefined;
+    for (const name of names) {
+      setSection(name, true);
+      const piece = sections.get(name);
+      if (piece !== undefined) last = piece.owner;
+    }
+    last?.scrollIntoView({ block: "nearest" });
   }
 
   /** The separators only exist as controls while both of their panes show. */
@@ -426,25 +511,6 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
     if (event.key === "Escape" && drawerOpen) setDrawer(false);
   });
 
-  // ---- The rail: one click switches the sidebar's view ----
-
-  rail.addEventListener("click", (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-view]");
-    if (button === null) return;
-    const view = button.dataset["view"] ?? "";
-    // Clicking the active view's icon collapses the sidebar (the VS Code
-    // gesture); clicking any other icon shows it.
-    if (view === state.view && !state.sideCollapsed && !isNarrow()) {
-      state.sideCollapsed = true;
-    } else {
-      state.view = view;
-      state.sideCollapsed = false;
-      if (isNarrow()) setDrawer(true);
-    }
-    apply();
-    persist();
-  });
-
   // ---- Crossing the stacked breakpoint: inline sizes stand down ----
 
   const media = window.matchMedia("(max-width: 980px)");
@@ -558,12 +624,20 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
       node.textContent = text ?? "";
     },
 
+    registerSection(name, header, defaultOpen) {
+      registerSection(name, header, defaultOpen);
+    },
+
+    setSection(name, open) {
+      setSection(name, open);
+    },
+
+    sectionOpen(name) {
+      return sectionOpen(name);
+    },
+
     setView(view) {
-      if (!knownViews.includes(view)) return;
-      state.view = view;
-      state.sideCollapsed = false;
-      apply();
-      persist();
+      revealView(view);
     },
 
     panelOpen() {

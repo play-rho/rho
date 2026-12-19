@@ -7,19 +7,22 @@
 
   The page is an IDE, laid out the way a desktop editor is: a TITLE BAR
   (the program's name and the page's actions: Run, Format, Share,
-  Download .wasm, plus the two region toggles); an ACTIVITY RAIL and a
-  SIDEBAR holding the modules — Explorer (the project's files), the
-  Example gallery, the std library's units, the Outline; the WORKBENCH —
-  the tabbed source editor as the dominant region, with the bottom PANEL
-  under it (Output, Problems, Input, Exports, Module, each its own tab);
+  Download .wasm, plus the two region toggles); a SIDEBAR of stacked
+  COLLAPSIBLE sections — EXPLORER (the project's files as a tree, the
+  examples: single files and whole projects, the std library's units,
+  each a collapsible group), OUTLINE (the declarations), and TOOLS (the
+  share link, the .wasm download, the wrap setting) — every chevron
+  remembered by the engine (ide-shell.ts); the WORKBENCH — the tabbed
+  source editor as the dominant region, with the bottom PANEL under it
+  (Output, Problems, Input, Exports, Module, Tests, each its own tab);
   and a STATUS BAR answering "where am I" and "what happened" in one slim
   row. The two separators are real controls (drag, or arrow keys); the
-  engine wires them and remembers the shape across visits (ide-shell.ts).
-  Below the stacked breakpoint the sidebar becomes a drawer and the page
-  flows, the way it always did on a phone. The editor's own actions
-  (Format, Rename, Run) still live in the editor: the hover toolbar and
-  the right-click menu. The page carries no closing help block: every
-  control speaks through its own label or tooltip.
+  engine wires them and remembers the shape across visits. Below the
+  stacked breakpoint the sidebar becomes a drawer and the page flows, the
+  way it always did on a phone. The editor's own actions (Format, Rename,
+  Run) still live in the editor: the hover toolbar and the right-click
+  menu. The page carries no closing help block: every control speaks
+  through its own label or tooltip.
 -->
 
 <main class="wrap">
@@ -70,93 +73,167 @@
         </div>
       </header>
       <div class="pg-frame">
-        <!-- The activity rail: the sidebar's views. Clicking the showing
-             view's icon collapses the sidebar (the VS Code gesture). -->
-        <nav class="pg-rail" id="pg-rail" aria-label="Sidebar views" data-i18n-attr="aria-label:pg.rail.aria">
-          <button class="pg-rail-btn is-active" data-view="explorer" type="button" aria-pressed="true">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 2h4.6l1.3 1.6H14.5a.9.9 0 0 1 .9.9v8.6a.9.9 0 0 1-.9.9h-13a.9.9 0 0 1-.9-.9V2.9a.9.9 0 0 1 .9-.9z" fill="currentColor" opacity="0.25"/><path d="M1.5 2h4.6l1.3 1.6H14.5a.9.9 0 0 1 .9.9v1.1H.6V2.9a.9.9 0 0 1 .9-.9z" fill="currentColor"/></svg>
-            <span class="pg-rail-name" data-i18n="pg.view.explorer">Explorer</span>
-          </button>
-          <button class="pg-rail-btn" data-view="examples" type="button" aria-pressed="false">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.2 15 5v6L8 14.8 1 11V5z" fill="currentColor" opacity="0.25"/><path d="M8 1.2 15 5l-7 3.6L1 5z" fill="currentColor"/><path d="M8 9.9V15L1 11V5.6z" fill="currentColor" opacity="0.55"/><path d="M15 5v6l-7 4V9.9z" fill="currentColor" opacity="0.35"/></svg>
-            <span class="pg-rail-name" data-i18n="pg.example">Example program</span>
-          </button>
-          <button class="pg-rail-btn" data-view="std" type="button" aria-pressed="false">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.2 2.2h9a.7.7 0 0 1 .7.7v10.2a.7.7 0 0 1-.7.7h-9z" fill="currentColor" opacity="0.3"/><path d="M2.5 3.5h9.5v9H2.5a.9.9 0 0 1-.9-.9V4.4a.9.9 0 0 1 .9-.9z" fill="currentColor"/></svg>
-            <span class="pg-rail-name" data-i18n="pg.view.std">Std library</span>
-          </button>
-          <button class="pg-rail-btn" data-view="outline" type="button" aria-pressed="false">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 3.2h10v1.6H3zm2.5 4h7.5v1.6H5.5zm2.5 4h5v1.6H8z" fill="currentColor"/></svg>
-            <span class="pg-rail-name" data-i18n="pg.panel.outline">Outline</span>
-          </button>
-          <button class="pg-rail-btn" data-view="share" type="button" aria-pressed="false">
-            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M12.5 5.2a2.3 2.3 0 1 0-2.14-1.46L6.2 6.03a2.3 2.3 0 1 0 0 3.94l4.16 2.29a2.3 2.3 0 1 0 .63-1.28L6.9 8.73a2.31 2.31 0 0 0 0-.46l4.09-2.25c.4.28.9.45 1.43.45z" fill="currentColor" transform="translate(-1.2 0) scale(1.02)"/></svg>
-            <span class="pg-rail-name" data-i18n="pg.panel.share">Share</span>
-          </button>
-        </nav>
-        <!-- The sidebar: the module views the rail switches between. The
-             width is the engine's (drag the edge, or arrow it); the drawer
-             on phones is the stylesheet's business. -->
+        <!-- The sidebar: stacked COLLAPSIBLE sections, the way a desktop
+             editor's side bar lays out. Each header carries a chevron; the
+             open/closed state rides the engine (ide-shell.ts) and survives
+             the session. EXPLORER holds the three file worlds as groups —
+             the project's own modules (a real tree, folders and all), the
+             examples (single files and whole projects), and the std
+             library's units; OUTLINE holds the program's declarations;
+             TOOLS holds the share link, the .wasm download and the page's
+             one editor setting. -->
         <aside class="pg-sidebar" id="pg-sidebar">
-          <!-- Explorer: the project's files, one row each — the same
-               model the tab strip shows, with the root badge and the
-               remove control. The + adds a file to the project. -->
-          <section class="pg-view is-active" data-view="explorer">
-            <div class="pg-view-head">
-              <span class="pg-view-title" data-i18n="pg.view.explorer">Explorer</span>
+          <section class="pg-sec is-open" data-sec="explorer" id="pg-sec-explorer">
+            <div class="pg-sec-head">
+              <button
+                class="pg-sec-toggle"
+                data-sec="explorer"
+                type="button"
+                aria-expanded="true"
+                aria-controls="pg-sec-body-explorer"
+                title="Collapse or expand this section"
+                data-i18n-attr="title:pg.sec.toggle"
+              >
+                <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="pg-sec-title" data-i18n="pg.view.explorer">Explorer</span>
+              </button>
               <button class="pg-view-tool" id="explorer-add" type="button" title="Add a file to the project" data-i18n-attr="title:pg.tabs.add.title">
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M7.2 2.8h1.6v4.4h4.4v1.6H8.8v4.4H7.2V8.8H2.8V7.2h4.4z" fill="currentColor"/></svg>
               </button>
             </div>
-            <div class="pg-file-tree" id="file-tree" role="tree" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
-          </section>
-          <!-- Examples: the gallery. A row loads the example (and runs
-               it), the showing example wears the active row. -->
-          <section class="pg-view" data-view="examples">
-            <div class="pg-view-head">
-              <span class="pg-view-title" data-i18n="pg.example">Example program</span>
+            <div class="pg-sec-body" id="pg-sec-body-explorer">
+              <!-- The loaded project's modules: the same model the tab
+                   strip shows, grown into a tree (a name with a folder
+                   part nests under its folder), with the root badge and
+                   the remove control. The + in the section head adds. -->
+              <div class="pg-xgroup is-open" data-group="project">
+                <button
+                  class="pg-xgroup-toggle"
+                  data-group="project"
+                  type="button"
+                  aria-expanded="true"
+                  aria-controls="pg-xgroup-body-project"
+                  title="Collapse or expand this section"
+                  data-i18n-attr="title:pg.sec.toggle"
+                >
+                  <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span class="pg-xgroup-title" data-i18n="pg.exp.project">Project</span>
+                </button>
+                <div class="pg-xgroup-body" id="pg-xgroup-body-project">
+                  <div class="pg-file-tree" id="file-tree" role="tree" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
+                </div>
+              </div>
+              <!-- The examples: the single-file programs, then the
+                   multi-file projects. A program row loads and runs it; a
+                   project's row loads the whole project with that file
+                   showing (the project's folder row opens its entry). -->
+              <div class="pg-xgroup is-open" data-group="examples">
+                <button
+                  class="pg-xgroup-toggle"
+                  data-group="examples"
+                  type="button"
+                  aria-expanded="true"
+                  aria-controls="pg-xgroup-body-examples"
+                  title="Collapse or expand this section"
+                  data-i18n-attr="title:pg.sec.toggle"
+                >
+                  <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span class="pg-xgroup-title" data-i18n="pg.exp.examples">Examples</span>
+                </button>
+                <div class="pg-xgroup-body" id="pg-xgroup-body-examples">
+                  <div class="pg-example-list" id="example-list" role="listbox" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></div>
+                </div>
+              </div>
+              <!-- The std library: the toolchain's embedded units, the
+                   filter narrowing them. A row opens the unit the way the
+                   ?std= door does (a main that imports it, the unit's tab
+                   showing). -->
+              <div class="pg-xgroup is-open" data-group="std">
+                <button
+                  class="pg-xgroup-toggle"
+                  data-group="std"
+                  type="button"
+                  aria-expanded="true"
+                  aria-controls="pg-xgroup-body-std"
+                  title="Collapse or expand this section"
+                  data-i18n-attr="title:pg.sec.toggle"
+                >
+                  <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span class="pg-xgroup-title" data-i18n="pg.view.std">Std library</span>
+                </button>
+                <div class="pg-xgroup-body" id="pg-xgroup-body-std">
+                  <input
+                    class="pg-std-filter"
+                    id="std-filter"
+                    type="text"
+                    placeholder="Filter units…"
+                    aria-label="Filter the std units"
+                    data-i18n-attr="placeholder:pg.std.filter;aria-label:pg.std.filter.aria"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                  <div class="pg-std-list" id="std-list" role="listbox" aria-label="Std library" data-i18n-attr="aria-label:pg.view.std"></div>
+                </div>
+              </div>
             </div>
-            <div class="pg-example-list" id="example-list" role="listbox" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></div>
-          </section>
-          <!-- Std library: the toolchain's embedded units. A row opens
-               the unit as its own project (a main that imports it, the
-               unit's tab showing) — the ?std= door, one click deep. -->
-          <section class="pg-view" data-view="std">
-            <div class="pg-view-head">
-              <span class="pg-view-title" data-i18n="pg.view.std">Std library</span>
-            </div>
-            <input
-              class="pg-std-filter"
-              id="std-filter"
-              type="text"
-              placeholder="Filter units…"
-              aria-label="Filter the std units"
-              data-i18n-attr="placeholder:pg.std.filter;aria-label:pg.std.filter.aria"
-              spellcheck="false"
-              autocomplete="off"
-            />
-            <div class="pg-std-list" id="std-list" role="listbox" aria-label="Std library" data-i18n-attr="aria-label:pg.view.std"></div>
           </section>
           <!-- Outline: the program's declarations, fed from the same
                analysis pass the keystroke check runs. -->
-          <section class="pg-view" data-view="outline">
-            <div class="pg-view-head">
-              <span class="pg-view-title" data-i18n="pg.panel.outline">Outline</span>
+          <section class="pg-sec is-open" data-sec="outline" id="pg-sec-outline">
+            <div class="pg-sec-head">
+              <button
+                class="pg-sec-toggle"
+                data-sec="outline"
+                type="button"
+                aria-expanded="true"
+                aria-controls="pg-sec-body-outline"
+                title="Collapse or expand this section"
+                data-i18n-attr="title:pg.sec.toggle"
+              >
+                <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="pg-sec-title" data-i18n="pg.panel.outline">Outline</span>
+              </button>
             </div>
-            <nav class="outline" id="outline" aria-label="Document outline">
-              <p class="outline-empty" data-i18n="pg.outline.empty">No declarations.</p>
-            </nav>
+            <div class="pg-sec-body" id="pg-sec-body-outline">
+              <nav class="outline" id="outline" aria-label="Document outline">
+                <p class="outline-empty" data-i18n="pg.outline.empty">No declarations.</p>
+              </nav>
+            </div>
           </section>
-          <!-- Share: the program's link — the address bar IS the link, so
-               the field follows it; Copy hands it to the clipboard. The
-               title bar's Share button copies without opening this view. -->
-          <section class="pg-view" data-view="share">
-            <div class="pg-view-head">
-              <span class="pg-view-title" data-i18n="pg.panel.share">Share</span>
+          <!-- Tools: the program's link (the address bar IS the link, so
+               the field follows it; Copy hands it to the clipboard — the
+               title bar's Share button copies without opening anything),
+               the compiled module's .wasm download, and the editor's one
+               setting. -->
+          <section class="pg-sec is-open" data-sec="tools" id="pg-sec-tools">
+            <div class="pg-sec-head">
+              <button
+                class="pg-sec-toggle"
+                data-sec="tools"
+                type="button"
+                aria-expanded="true"
+                aria-controls="pg-sec-body-tools"
+                title="Collapse or expand this section"
+                data-i18n-attr="title:pg.sec.toggle"
+              >
+                <svg class="pg-chev" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="pg-sec-title" data-i18n="pg.sec.tools">Tools</span>
+              </button>
             </div>
-            <div class="pg-share">
-              <input id="share-link" readonly aria-label="Link to this program" data-i18n-attr="aria-label:pg.share.link">
-              <button class="btn btn-small" id="copy" type="button" data-i18n="pg.share.copy">Copy</button>
+            <div class="pg-sec-body" id="pg-sec-body-tools">
+              <div class="pg-tools">
+                <div class="pg-share">
+                  <input id="share-link" readonly aria-label="Link to this program" data-i18n-attr="aria-label:pg.share.link">
+                  <button class="btn btn-small" id="copy" type="button" data-i18n="pg.share.copy">Copy</button>
+                </div>
+                <button class="btn btn-small pg-tools-btn" id="download-side" type="button" disabled data-i18n="pg.download">
+                  Download .wasm
+                </button>
+                <label class="pg-tools-check">
+                  <input id="wrap-toggle" type="checkbox" />
+                  <span data-i18n="pg.wrap">Wrap long lines</span>
+                </label>
+              </div>
             </div>
           </section>
         </aside>
@@ -212,6 +289,9 @@
                 </button>
                 <button class="pg-panel-tab" data-tab="module" type="button" role="tab" aria-selected="false">
                   <span data-i18n="pg.panel.module">Module</span>
+                </button>
+                <button class="pg-panel-tab" data-tab="tests" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.tests">Tests</span>
                 </button>
               </div>
               <button
@@ -272,6 +352,19 @@
               </div>
               <div class="pg-panel-view" data-view="module">
                 <div class="module-info is-empty" id="module" data-i18n="pg.module.idle">No module yet.</div>
+              </div>
+              <!-- The project's own test suites (*.test.rho files): one row
+                   per suite, a Run-suite button, the pass/fail law read
+                   from the run's exit value, and the suite's printed
+                   failure report under the row. The header's Run-all walks
+                   every suite in order (hidden while there is none). -->
+              <div class="pg-panel-view pg-tests" data-view="tests">
+                <div class="pg-tests-head">
+                  <button class="btn btn-small" id="tests-run-all" type="button" hidden data-i18n="pg.tests.runAll">
+                    Run all
+                  </button>
+                </div>
+                <ul class="panel-body tests-list" id="tests" data-i18n="pg.tests.empty">No test files in this project. Add a name.test.rho file and write a std/test suite.</ul>
               </div>
             </div>
           </div>

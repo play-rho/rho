@@ -96,6 +96,12 @@ export interface Editor {
    * (or with undefined to switch off).
    */
   setHighlighter(spans: ((source: string) => TokenSpan[]) | undefined): void;
+  /**
+   * Toggle soft line wrapping (long lines fold instead of scrolling
+   * sideways). Off by default, the way a code editor starts; the state
+   * lives in the page that owns the editor.
+   */
+  setWrap(wrap: boolean): void;
   /** The underlying view, for extensions built outside this module. */
   view: EditorView;
   destroy(): void;
@@ -228,6 +234,9 @@ export function attachCodeMirrorEditor(
   // Extensions that arrive after construction (completions, hover, …) go
   // through this compartment; `addExtensions` reconfigures it.
   const languageCompartment = new Compartment();
+  // The soft-wrap toggle rides its own compartment, so flipping the page's
+  // wrap setting never touches the language services.
+  const wrapCompartment = new Compartment();
 
   const docChangeListeners = new Set<() => void>();
   const caretMoveListeners = new Set<() => void>();
@@ -251,6 +260,7 @@ export function attachCodeMirrorEditor(
       highlightActiveLine(),
       highlightExtension,
       languageCompartment.of([]),
+      wrapCompartment.of([]),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorView.contentAttributes.of({
         "aria-label": options.ariaLabel ?? "Code editor",
@@ -355,6 +365,10 @@ export function attachCodeMirrorEditor(
     setHighlighter(next) {
       spanner = next;
       view.dispatch({ effects: RefreshHighlight.of(null) });
+    },
+
+    setWrap(wrap) {
+      view.dispatch({ effects: wrapCompartment.reconfigure(wrap ? EditorView.lineWrapping : []) });
     },
 
     destroy() {

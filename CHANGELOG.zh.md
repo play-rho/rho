@@ -1269,6 +1269,18 @@
 
 ### 变更
 
+- **playground 页面是一个真正的 IDE 外壳**——图标栏那种一次只看一个视图的
+  侧栏没有了。左栏现在纵向堆叠三个可折叠分区——EXPLORER（项目文件树、
+  涵盖单文件与完整工程的示例库、带过滤框的标准库，各自都是可折叠的分组）、
+  OUTLINE 与 TOOLS（分享链接、.wasm 下载、自动换行设置）——每个分区头都是
+  带着真实 `aria-expanded` 的折叠箭头；底部面板有六个标签——Output、
+  Problems（带角标）、Input、Exports、Module，以及一个真正可用的 Tests
+  标签：它发现工程里的 `*.test.rho` 套件，在同一个 worker、同一个时限下
+  逐个运行，从退出值读出判定（套件多于一个时可一键全部运行）——编辑器
+  仍是占主体的区域。两条拖拽分隔条与手机抽屉都保留；标题栏保留
+  Run/Format/Share/Download。DOM 法则由 site 套件的 IDE 测试钉住（三个
+  分区、Explorer 的三个分组、六个标签、恰好一个 Run 按钮），阅读顺序的
+  几何探针与截图并列留存。
 - **包的"进注册表之前"消费故事写进了安装者真正会看的地方，模块类型的事
   实就摆在旁边** —— 每一条主张都对着真实打包出的 tarball 驱动过。根
   README 的 Packages 一节、编译器 README 的 Install 一节和 CLI README 的

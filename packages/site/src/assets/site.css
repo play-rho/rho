@@ -1877,73 +1877,161 @@ footer a:hover {
   white-space: nowrap;
 }
 
-/* The activity rail: the sidebar's views, one icon each, the showing view
-   wearing the accent bar. */
-.pg-rail {
+/* The sidebar's collapsible sections: a header row (the chevron toggle,
+   the section's optional tool at the right) and a body the engine's
+   is-open class shows or hides. The closed state removes the body from
+   the layout AND the tab order — display:none is the whole mechanism. */
+.pg-sec {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   flex: none;
-  width: 46px;
-  padding-top: 2px;
-  background: var(--ide-chrome);
-  border-right: 1px solid var(--ide-line);
+  min-height: 0;
+  border-bottom: 1px solid var(--ide-line);
 }
 
-.pg-rail-btn {
-  position: relative;
+.pg-sec:last-child {
+  border-bottom: 0;
+}
+
+.pg-sec-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 44px;
-  padding: 0;
+  gap: 2px;
+  flex: none;
+  padding: 4px 8px 2px 6px;
+}
+
+.pg-sec-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 4px;
   border: 0;
+  border-radius: 5px;
   background: transparent;
-  color: var(--faint);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.pg-rail-btn svg {
-  width: 20px;
-  height: 20px;
-}
-
-.pg-rail-btn:hover {
+.pg-sec-toggle:hover {
+  background: var(--panel-hover);
   color: var(--text);
 }
 
-.pg-rail-btn.is-active {
-  color: var(--accent);
-}
-
-/* The showing view's indicator: a two-pixel bar on the rail's edge, the
-   way an editor marks the active side bar view. */
-.pg-rail-btn.is-active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-}
-
-/* The rail buttons' accessible names are visually hidden — the icon is the
-   whole face, the name rides the title attribute and this clip. */
-.pg-rail-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.pg-sec-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* The sidebar: the module views the rail switches between. Its width is
-   the engine's (an inline pixel width); the stylesheet keeps the floor. */
+/* The chevron: right when closed, down when open — the one bit of state a
+   section header carries. */
+.pg-chev {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  transition: transform var(--speed) ease;
+}
+
+.pg-sec-toggle[aria-expanded="false"] .pg-chev,
+.pg-xgroup-toggle[aria-expanded="false"] .pg-chev {
+  transform: rotate(0deg);
+}
+
+.pg-sec-toggle[aria-expanded="true"] .pg-chev,
+.pg-xgroup-toggle[aria-expanded="true"] .pg-chev {
+  transform: rotate(90deg);
+}
+
+.pg-sec-toggle:focus-visible,
+.pg-xgroup-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.pg-sec-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pg-sec:not(.is-open) .pg-sec-body {
+  display: none;
+}
+
+/* A section's inner groups (the Explorer's Project / Examples / Std
+   pieces): the same collapse law one step smaller, no bottom border. */
+.pg-xgroup {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+}
+
+.pg-xgroup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-xgroup-toggle:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.pg-xgroup-title {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-xgroup-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pg-xgroup:not(.is-open) .pg-xgroup-body {
+  display: none;
+}
+
+/* The Examples group's two world labels: quiet directory-style captions
+   (they name shipped directories, so they stay literal). */
+.pg-group-label {
+  padding: 5px 8px 2px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The sidebar: the stacked sections live here. Its width is the engine's
+   (an inline pixel width); the stylesheet keeps the floor. */
 .pg-sidebar {
   display: flex;
   flex-direction: column;
@@ -1955,39 +2043,8 @@ footer a:hover {
   background: var(--ide-chrome-deep);
 }
 
-/* One view at a time: the hidden views are display:none, so nothing
-   unreachable sits in the tab order. */
-.pg-view {
-  display: none;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.pg-view.is-active {
-  display: flex;
-}
-
-.pg-view-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex: none;
-  padding: 10px 12px 6px;
-}
-
-.pg-view-title {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* The Explorer section head's one tool: the + that adds a file, living at
+   the header's right edge. */
 .pg-view-tool {
   display: inline-flex;
   align-items: center;
@@ -2035,6 +2092,35 @@ footer a:hover {
 
 .pg-file-row.is-active {
   background: var(--accent-soft);
+}
+
+/* A folder row: a static grouping label above its files (a project tree's
+   directory level), its name in the same voice as a file's. */
+.pg-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--ide-row);
+  padding: 0 4px 0 8px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.pg-folder-ico {
+  flex: none;
+  width: 15px;
+  color: var(--faint);
+  font-size: 0.62rem;
+  text-align: center;
+}
+
+.pg-folder-name {
+  min-width: 0;
+  font-size: var(--ide-font);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pg-file-ico {
@@ -2119,16 +2205,35 @@ footer a:hover {
   outline-offset: -1px;
 }
 
-/* The Example gallery and the std library's units: compact list rows. */
-.pg-example-list,
-.pg-std-list {
-  padding: 0 6px 12px;
+/* The Explorer section is the sidebar's flexible body: when the window is
+   short, ITS body scrolls (the editor's own side bar law) and the Outline
+   and Tools below stay in view. The group lists inside keep their own
+   caps, so a full gallery or library scrolls inside its group before the
+   section body ever does. */
+.pg-sec[data-sec="explorer"] {
+  flex: 1 1 auto;
+  min-height: 120px;
+}
+
+.pg-sec[data-sec="explorer"] .pg-sec-body {
   overflow-y: auto;
   min-height: 0;
 }
 
+/* The Examples group's tree and the std library's units: compact list
+   rows, the two lists capped so a full gallery scrolls inside its group
+   instead of stretching the section body. */
+.pg-example-list,
+.pg-std-list {
+  padding: 0 6px 10px;
+  overflow-y: auto;
+  min-height: 0;
+  max-height: clamp(120px, 18vh, 264px);
+}
+
 .pg-example-row,
-.pg-std-row {
+.pg-std-row,
+.pg-proj-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2147,6 +2252,15 @@ footer a:hover {
   text-overflow: ellipsis;
 }
 
+/* A project's row: the project's name (its entry opens on a click); a
+   file row beneath it carries the file's name. The head row's font weight
+   separates the two levels. */
+.pg-proj-head {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pg-proj-row:hover,
 .pg-example-row:hover,
 .pg-std-row:hover {
   background: var(--panel-hover);
@@ -2163,10 +2277,11 @@ footer a:hover {
   font-size: 0.8rem;
 }
 
-/* The std view's filter: a slim, quiet input between the head and the list. */
+/* The std group's filter: a slim, quiet input between the head and the
+   list. */
 .pg-std-filter {
   flex: none;
-  margin: 0 12px 8px;
+  margin: 0 8px 6px;
   padding: 4px 9px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
@@ -2182,23 +2297,56 @@ footer a:hover {
   outline-offset: -1px;
 }
 
-/* The share view: the link field and its copy button, the sidebar's width
-   constraining the field. */
-.pg-view .pg-share {
-  padding: 2px 12px 12px;
+/* The Tools section: the share field, the download action and the one
+   editor setting, stacked in the section body. */
+.pg-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+}
+
+.pg-tools .pg-share {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.pg-view .pg-share input {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
-/* The Outline view keeps the outline panel's own styles; the view is the
-   scroller. */
-.pg-view .outline {
+.pg-tools .pg-share input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+
+.pg-tools-btn {
+  align-self: flex-start;
+}
+
+.pg-tools-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pg-tools-check:hover {
+  color: var(--text);
+}
+
+/* The Outline section keeps the outline panel's own styles; the body is
+   the scroller, capped so a long program scrolls in place and the Tools
+   section stays reachable below. */
+.pg-sec[data-sec="outline"] .pg-sec-body {
+  flex: 1 1 auto;
+  min-height: 96px;
+  max-height: 260px;
+}
+
+.pg-sec .outline {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -2596,6 +2744,139 @@ footer a:hover {
 .pg-panel-view .module-info {
   padding: 8px 14px;
   max-height: none;
+}
+
+/* The Tests view: the header row (Run all) above one row per suite — a
+   status dot, the suite's name (opens it in the editor), the state word,
+   and the Run-suite action; the suite's printed report and its exit
+   facts follow under the line. The dot carries the state's color: quiet
+   while idle, accent while running, the site's ok/danger pair after. */
+.pg-panel-view.pg-tests {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.pg-tests-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  padding: 6px 10px 0;
+}
+
+.pg-tests-head:empty {
+  display: none;
+}
+
+.tests-list {
+  margin: 0;
+  max-height: none;
+  padding: 6px 8px 10px;
+}
+
+.pg-test-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.pg-test-row:hover {
+  background: var(--panel-hover);
+}
+
+.pg-test-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pg-test-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.pg-test-row.is-running .pg-test-dot {
+  background: var(--accent);
+}
+
+.pg-test-row.is-pass .pg-test-dot {
+  background: var(--ok, #2e8b57);
+}
+
+.pg-test-row.is-fail .pg-test-dot,
+.pg-test-row.is-error .pg-test-dot {
+  background: var(--err);
+}
+
+.pg-test-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-test-open:hover {
+  color: var(--accent);
+}
+
+.pg-test-state {
+  flex: none;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pg-test-row.is-pass .pg-test-state {
+  color: var(--ok, #2e8b57);
+}
+
+.pg-test-row.is-fail .pg-test-state,
+.pg-test-row.is-error .pg-test-state {
+  color: var(--err);
+}
+
+.pg-test-run {
+  flex: none;
+}
+
+.pg-test-report {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--ide-editor);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.pg-test-detail {
+  padding-left: 16px;
+  font-size: 0.75rem;
+  color: var(--faint);
 }
 
 /* The status bar: the IDE's one slim answer row — the page's transient
@@ -5363,10 +5644,6 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     overflow: visible;
   }
 
-  body:has(.pg-app) .pg-rail {
-    display: none;
-  }
-
   body:has(.pg-app) .pg-sidebar {
     position: fixed;
     z-index: 60;
@@ -5385,10 +5662,11 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     transform: none;
   }
 
-  /* The drawer's view list scrolls within the drawer; the frame behind it
-     keeps the page's own scroll. */
-  body:has(.pg-app) .pg-sidebar .pg-view.is-active {
-    max-height: 100dvh;
+  /* The drawer's section stack scrolls within the drawer (the sidebar is
+     the scroller, as on desktop); the frame behind it keeps the page's own
+     scroll. */
+  body:has(.pg-app) .pg-sidebar .pg-sec-body {
+    max-height: none;
   }
 
   body:has(.pg-app) .pg-split-x,

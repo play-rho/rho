@@ -45,13 +45,14 @@
 
 import { build as viteBuild } from "vite";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
 import { docFieldsOf, docRefOf, isDocFieldSection, parseDocSections, splitDocFences } from "@play-rho/compiler/doc-text";
 import { buildDocLinkTable, docFieldsHtml, docInlineHtml, resolveDocRefHref } from "./src/assets/doc-links.ts";
 import { generateGlue } from "@play-rho/cli/glue";
 import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
+import { entryPath, loadDependencyScopes, loadManifest } from "@play-rho/cli/manifest";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
@@ -2671,6 +2672,67 @@ const playgroundExamples = [...listExamples(join(REPO, "examples"))].map((exampl
   title: example.title,
 }));
 
+/* The playground's example projects: every directory under
+   examples/projects/ with a rho.toml, loaded through the CLI's real
+   manifest machinery (the same loadManifest / entryPath /
+   loadDependencyScopes walk `rho run` and the example-project tests use),
+   then flattened into the playground's file model. The keys are the
+   import-visible paths: a src/ module rides its own file name (sibling
+   imports are directory-less), and a path dependency's modules ride
+   `<dependency name>/<rest of the path>` — exactly the spellings the
+   sources import with, so the page's flat resolver answers every import
+   of the project without knowing directories. A project's *.test.rho
+   suites ride along (the Tests tab runs them), and the entry's `// title:`
+   header names the project in the Explorer's tree. */
+const playgroundProjects = [];
+{
+  const projectsDir = join(REPO, "examples", "projects");
+  const rhoFilesUnder = (root) => {
+    const found = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.name === "target") continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".rho")) found.push(full);
+      }
+    };
+    walk(root);
+    return found.sort();
+  };
+  for (const dir of readdirSync(projectsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(projectsDir, entry.name))
+    .sort()) {
+    const manifestPath = join(dir, "rho.toml");
+    if (!existsSync(manifestPath)) continue;
+    const manifest = loadManifest(manifestPath);
+    const entry = entryPath(manifest);
+    const files = {};
+    const srcDir = join(dir, "src");
+    if (!existsSync(srcDir)) throw new Error(`${manifestPath}: the playground loader expects src/`);
+    for (const file of rhoFilesUnder(srcDir)) {
+      files[relative(srcDir, file).split(sep).join("/")] = readFileSync(file, "utf8");
+    }
+    // The root scope's path dependencies: dependency name → the root the
+    // manifest gave it; that root's .rho files answer `name/…` imports.
+    const rootScope = loadDependencyScopes(manifest)[0];
+    for (const dep of rootScope?.dependencies ?? []) {
+      const depRoot = resolve(dep.root);
+      if (!existsSync(depRoot)) throw new Error(`${manifestPath}: dependency '${dep.name}' root is missing`);
+      for (const file of rhoFilesUnder(depRoot)) {
+        files[`${dep.name}/${relative(depRoot, file).split(sep).join("/")}`] = readFileSync(file, "utf8");
+      }
+    }
+    const entryKey = relative(srcDir, entry).split(sep).join("/");
+    if (files[entryKey] === undefined) {
+      throw new Error(`${manifestPath}: the entry does not live under src/`);
+    }
+    const title = /^\/\/ title: (.*)$/m.exec(files[entryKey])?.[1]?.trim() ?? manifest.name;
+    playgroundProjects.push({ name: manifest.name, title, entry: entryKey, files });
+  }
+}
+
 /* Write every page's data module. The bench page is written by the
    benchmark step above: its bench.json carries the page body AND the
    measurement data (date, machine, method, kernels) the tests and the
@@ -2682,7 +2744,7 @@ for (const [page, data] of pages) {
 }
 writeFileSync(
   join(GENERATED, "playground-examples.json"),
-  `${JSON.stringify({ examples: playgroundExamples, bench: benchExamples })}\n`,
+  `${JSON.stringify({ examples: playgroundExamples, bench: benchExamples, projects: playgroundProjects })}\n`,
 );
 
 /* The std units shipped beside the assets: every unit the library carries,

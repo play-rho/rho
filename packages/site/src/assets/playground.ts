@@ -1,8 +1,8 @@
 /**
  * Engine of the playground, mounted by the page's React route once the
  * frame is on the page. The page is an IDE (ide-shell.ts owns the regions'
- * shape: the activity rail, the sidebar's views, the bottom panel's tabs,
- * the two resizable separators, the status bar); the editor is CodeMirror 6
+ * shape: the sidebar's collapsible sections, the bottom panel's tabs, the
+ * two resizable separators, the status bar); the editor is CodeMirror 6
  * (from @play-rho/playground) and stays the dominant region. The compiler
  * is loaded from `compiler.js` next to this file and drives everything: it
  * colors the editor through its own lexer and checks the program as the
@@ -12,14 +12,15 @@
  * The page's regions render as static markup in the page's own fragment;
  * this engine owns them from the mount on — React never touches the
  * fragment after the first render, so the imperative updates stand. The
- * modules the sidebar shows (the Explorer's file tree, the Example gallery,
- * the std library's units, the Outline) and the tools the panel shows
- * (Output, Problems, Input, Exports, Module) are views over this file's
- * state; the shell never reads them and the engine never moves pixels. The
- * editor's own actions (Format, Rename and a Run shortcut) live in the
- * editor itself: the hover toolbar and the right-click context menu this
- * engine builds over the editor. The worker and its time limit are
- * unchanged from the hand-rolled build.
+ * modules the sidebar shows (the Explorer's three trees: the project's
+ * files, the examples — single files and whole projects — and the std
+ * library's units; the Outline; the Tools), the Tests tab's suite rows and
+ * the tools the panel shows (Output, Problems, Input, Exports, Module)
+ * are views over this file's state; the shell never reads them and the
+ * engine never moves pixels. The editor's own actions (Format, Rename and
+ * a Run shortcut) live in the editor itself: the hover toolbar and the
+ * right-click context menu this engine builds over the editor. The worker
+ * and its time limit are unchanged from the hand-rolled build.
  */
 
 import {
@@ -97,6 +98,19 @@ interface PlaygroundExample {
   title?: string;
 }
 
+/**
+ * One multi-file example project, from the build's page data: the files
+ * keyed by their import-visible paths (a src/ module rides its own name, a
+ * path dependency's modules ride `<dependency>/<rest>`), the entry's key,
+ * and the project's display name and title.
+ */
+interface PlaygroundExampleProject {
+  name: string;
+  title?: string;
+  entry: string;
+  files: Record<string, string>;
+}
+
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (node === null) throw new Error(`this page has no #${id}`);
@@ -167,11 +181,11 @@ function stdLayerOf(sources: Record<string, string>): Map<string, string> {
 }
 
 /** Mount the whole playground onto the page's shells. */
-export function mountPlayground(examples: PlaygroundExample[]): void {
+export function mountPlayground(examples: PlaygroundExample[], projects: PlaygroundExampleProject[] = []): void {
   // The IDE shell's regions (ide-shell.ts owns their shape: sidebar width,
-  // panel height, the active view and tab, all persisted).
+  // panel height, the sections' open states and the active tab, all
+  // persisted).
   const appRoot = byId("pg-app");
-  const rail = byId("pg-rail");
   const sidebar = byId("pg-sidebar");
   const sideSplit = byId("pg-side-split");
   const panelTabsBox = byId("panel-tabs");
@@ -184,6 +198,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const formatButton = byId<HTMLButtonElement>("format-tb");
   const shareButton = byId<HTMLButtonElement>("share-tb");
   const downloadButton = byId<HTMLButtonElement>("download");
+  const downloadSideButton = byId<HTMLButtonElement>("download-side");
 
   // The sidebar's module views.
   const fileTree = byId<HTMLElement>("file-tree");
@@ -198,16 +213,18 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const outlineBody = byId<HTMLElement>("outline");
   const exportsBody = byId<HTMLElement>("exports");
   const moduleBody = byId<HTMLElement>("module");
+  const testsList = byId<HTMLElement>("tests");
+  const testsRunAll = byId<HTMLButtonElement>("tests-run-all");
 
-  // The share view and the status bar.
+  // The tools section and the status bar.
   const shareLink = byId<HTMLInputElement>("share-link");
   const copyButton = byId<HTMLButtonElement>("copy");
+  const wrapToggle = byId<HTMLInputElement>("wrap-toggle");
   const status = byId("status");
 
   const shell: IdeShell = attachIdeShell({
     root: appRoot,
     sidebar,
-    rail,
     sideSplit,
     panel: byId("pg-lower"),
     panelSplit: byId("pg-split"),
@@ -219,6 +236,18 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     problemsToggle: byId("problems-toggle"),
     backdrop: byId("pg-backdrop"),
   });
+
+  // The sidebar's collapsible pieces: three sections, and the Explorer's
+  // three groups. The shell owns the state (the chevron's aria-expanded,
+  // the is-open class, the persisted choice); the engine only registers.
+  for (const name of ["explorer", "outline", "tools"]) {
+    const header = byId(`pg-sec-${name}`).querySelector<HTMLElement>(".pg-sec-toggle");
+    if (header !== null) shell.registerSection(name, header, true);
+  }
+  for (const name of ["project", "examples", "std"]) {
+    const header = document.querySelector<HTMLElement>(`.pg-xgroup[data-group="${name}"] .pg-xgroup-toggle`);
+    if (header !== null) shell.registerSection(name, header, true);
+  }
 
   /**
    * Program input (stdin): the bytes a program's readLine() calls receive,
@@ -618,23 +647,39 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   /**
-   * The Explorer view's file tree: the same project model the tab strip
-   * shows, one row per file — the ρ glyph, the name (a click opens it),
-   * the root file's badge (a click moves the root) and a remove control on
-   * the non-root rows. Rebuilt from the same state renderTabs reads, so the
-   * two views can never disagree. The tree carries its own inline new-file
-   * row while `addingInTree` holds (the Explorer's +), separate from the
-   * tab strip's own input.
+   * The Explorer's project group: the same model the tab strip shows,
+   * grown into a tree — a name with a folder part (`geom/vec.rho`) nests
+   * under a folder row, the flat files sit at the root — so a multi-module
+   * project reads as the file set it is. Each file row keeps the shapes
+   * the rest of the page speaks: the ρ glyph, the name (a click opens
+   * it), the root file's badge (a click moves the root) and a remove
+   * control on the non-root rows. The tree carries its own inline
+   * new-file row while `addingInTree` holds (the Explorer's +), separate
+   * from the tab strip's own input.
    */
   let addingInTree = false;
 
   function renderFileTree(): void {
     const rows: Node[] = [];
-    for (const name of files.keys()) {
+    const names = [...files.keys()];
+    // The flat files first (map order, the tab strip's order), then the
+    // folders alphabetical — a project of one file reads exactly as it
+    // always did.
+    const folders = new Map<string, string[]>();
+    for (const name of names) {
+      const cut = name.indexOf("/");
+      if (cut === -1) continue;
+      const folder = name.slice(0, cut);
+      const list = folders.get(folder) ?? [];
+      list.push(name);
+      folders.set(folder, list);
+    }
+    const pushFileRow = (name: string, depth: number): void => {
       const row = document.createElement("div");
       row.className = `pg-file-row${name === activeFile ? " is-active" : ""}`;
       row.setAttribute("role", "treeitem");
       row.setAttribute("aria-selected", String(name === activeFile));
+      row.style.paddingLeft = `${8 + depth * 14}px`;
       const glyph = el("span", "pg-file-ico", "ρ");
       const open = el("button", "pg-file-open", name);
       open.type = "button";
@@ -653,6 +698,20 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         row.append(close);
       }
       rows.push(row);
+    };
+    for (const name of names) {
+      if (!name.includes("/")) pushFileRow(name, 0);
+    }
+    for (const folder of [...folders.keys()].sort()) {
+      const row = document.createElement("div");
+      row.className = "pg-folder-row";
+      row.setAttribute("role", "treeitem");
+      row.setAttribute("aria-expanded", "true");
+      row.append(el("span", "pg-folder-ico", "▸"), el("span", "pg-folder-name", folder));
+      rows.push(row);
+      for (const name of folders.get(folder) ?? []) {
+        pushFileRow(name, 1);
+      }
     }
     if (addingInTree) {
       const input = document.createElement("input");
@@ -750,8 +809,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       });
       window.setTimeout(() => input.focus(), 0);
     }
-    // The Explorer tree reads the same model: keep it in step.
+    // The Explorer tree reads the same model: keep it in step. The Tests
+    // tab follows the file map too (its rows are the *.test.rho tabs).
     renderFileTree();
+    renderTests();
   }
 
   // One listener routes every tab strip click: switch tabs, move the root,
@@ -845,13 +906,35 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   /**
-   * The Example gallery (the sidebar's examples view): one row per example,
-   * titled in the page's language, the pristine example wearing the active
-   * row. A row click loads the example (and runs it), exactly what the old
-   * picker's change event did.
+   * The Examples group: a tree of the shipped programs — the single-file
+   * examples under an `examples/` label, then each multi-file project from
+   * the build's payload under `projects/`, its files nested beneath the
+   * project's row. Titled in the page's language, the pristine example
+   * wearing the active row. A program row loads the example (and runs it);
+   * a project's file row loads the whole project with that file showing;
+   * the project row itself opens its entry.
    */
   function renderExamples(): void {
     const rows: Node[] = [];
+    const label = (text: string): HTMLElement => {
+      // The directory-style captions are presentation only — the listbox's
+      // interactive content stays exactly its options.
+      const head = el("div", "pg-group-label", text);
+      head.setAttribute("role", "none");
+      return head;
+    };
+    const fileRow = (project: PlaygroundExampleProject, file: string, depth: number): HTMLElement => {
+      const row = el("button", "pg-proj-row", "");
+      row.type = "button";
+      row.dataset["project"] = project.name;
+      row.dataset["file"] = file;
+      row.setAttribute("role", "option");
+      row.title = `${project.name}/${file}`;
+      row.textContent = file;
+      row.style.paddingLeft = `${8 + depth * 14}px`;
+      return row;
+    };
+    rows.push(label("examples/"));
     for (const example of examples) {
       const row = el("button", "pg-example-row", "");
       row.type = "button";
@@ -862,13 +945,83 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       row.textContent = exampleTitle(example.file, example.title ?? example.file);
       rows.push(row);
     }
+    if (projects.length > 0) {
+      rows.push(label("projects/"));
+      for (const project of projects) {
+        const head = el("button", "pg-proj-row pg-proj-head", "");
+        head.type = "button";
+        head.dataset["project"] = project.name;
+        head.dataset["file"] = "";
+        head.setAttribute("role", "option");
+        head.title = exampleTitle(project.name, project.title ?? project.name);
+        head.textContent = exampleTitle(project.name, project.title ?? project.name);
+        rows.push(head);
+        const names = Object.keys(project.files).sort((a, b) => {
+          // The entry first, then the rest alphabetical — the suite files
+          // (`.test.rho`) after the modules they test.
+          if (a === project.entry) return -1;
+          if (b === project.entry) return 1;
+          const aTest = a.endsWith(".test.rho") ? 1 : 0;
+          const bTest = b.endsWith(".test.rho") ? 1 : 0;
+          return aTest - bTest || a.localeCompare(b);
+        });
+        for (const file of names) {
+          rows.push(fileRow(project, file, 1));
+        }
+      }
+    }
     exampleList.replaceChildren(...rows);
   }
 
+  /**
+   * Load one multi-file example project as the whole project: every file
+   * of the payload joins (modules and *.test.rho suites alike — the suites
+   * are what the Tests tab runs), the entry is the root, and `openFile`
+   * (a tree row's pick) is the tab showing. The flow is showExample's:
+   * the address bar's link stands down, the title bar names the project,
+   * and Run compiles the project the way the tree row promised.
+   */
+  function showExampleProject(project: PlaygroundExampleProject, openFile?: string): Promise<void> {
+    files.clear();
+    // The entry leads the tab strip; the rest follow in payload order.
+    const entrySource = project.files[project.entry] ?? "";
+    files.set(project.entry, entrySource);
+    for (const [name, source] of Object.entries(project.files)) {
+      if (name !== project.entry) files.set(name, source);
+    }
+    mainFile = project.entry;
+    activeFile =
+      openFile !== undefined && files.has(openFile) ? openFile : project.entry;
+    // The text lands first (its doc-change fires markEdited against the old
+    // state, harmlessly), then the new project's facts, then the renders.
+    editor.setText(files.get(activeFile) ?? "");
+    currentFile = undefined;
+    currentProject = project.name;
+    shown = true;
+    sharedShown = false;
+    renderTabs();
+    renderFileName();
+    setShare(undefined);
+    renderExamples();
+    return run();
+  }
+
+  // One listener routes every row of the examples tree: a program row
+  // loads the example, a project row or a project file row loads the
+  // project (the file row with that file showing).
   exampleList.addEventListener("click", (event) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>(".pg-example-row");
-    if (row === null) return;
-    void showExample(row.dataset["file"] ?? "");
+    if (row !== null) {
+      void showExample(row.dataset["file"] ?? "");
+      return;
+    }
+    const proj = (event.target as HTMLElement).closest<HTMLElement>(".pg-proj-row");
+    if (proj === null) return;
+    const name = proj.dataset["project"] ?? "";
+    const project = projects.find((candidate) => candidate.name === name);
+    if (project === undefined) return;
+    const file = proj.dataset["file"] ?? "";
+    void showExampleProject(project, file === "" ? undefined : file);
   });
 
   /**
@@ -922,6 +1075,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       switchToFile(unitPath);
       sharedShown = false;
       currentFile = undefined;
+      currentProject = undefined;
       shown = true;
       renderFileName();
       await run();
@@ -941,6 +1095,8 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   let outlineUi: OutlineUi | undefined;
   /** The example whose unmodified program is in the editor, if there is one. */
   let currentFile: string | undefined;
+  /** The loaded example project whose files are on the tabs, if one is. */
+  let currentProject: string | undefined;
   /** False until the first example (or shared program) has been shown. */
   let shown = false;
   /** True while the editor holds a program that arrived through a share link. */
@@ -984,6 +1140,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   function fileNameLabel(): string {
     if (activeFile !== mainFile) return activeFile;
     if (currentFile !== undefined) return currentFile;
+    if (currentProject !== undefined) return currentProject;
     if (!shown) return t("pg.file.source");
     return sharedShown ? t("pg.file.shared") : t("pg.file.edited");
   }
@@ -1277,6 +1434,168 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     moduleBody.replaceChildren(...parts);
   }
 
+  // ---- The Tests tab: the project's own suites ----
+
+  /**
+   * A `*.test.rho` file is an ordinary project root whose `main` runs a
+   * std/test suite and returns `test::exitCode(s)` — so the existing run
+   * machinery executes it exactly as it executes the program: compile the
+   * suite's import closure as the project (the dotted stem is the root's
+   * own, never an import), run it in the same worker under the same time
+   * limit, and read the pass/fail law off the exit value ("0" = every
+   * check passed). The suite's printed report (std/test prints the failure
+   * lines, and only those) shows under its row. A suite's run is its own:
+   * it compiles from a snapshot of the files and touches neither the
+   * program's wasm, the exports panel nor the Output tab.
+   */
+  interface TestEntry {
+    status: "idle" | "running" | "pass" | "fail" | "error";
+    /** The suite's own printed report (its failure lines), if it ran. */
+    report?: string | undefined;
+    /** The honest facts line: the exit value and the run time, if it ran. */
+    detail?: string | undefined;
+  }
+  const testsState = new Map<string, TestEntry>();
+  /** True while one suite (or the run-all walk) is in flight. */
+  let testsBusy = false;
+
+  /** The project's test files, in file order. */
+  function testFiles(): string[] {
+    return [...files.keys()].filter((name) => name.endsWith(".test.rho"));
+  }
+
+  /** The status label and row class of one suite, from its entry. */
+  function testStatusLabel(entry: TestEntry | undefined): string {
+    if (entry === undefined) return t("pg.tests.idle");
+    if (entry.status === "running") return t("pg.tests.running");
+    if (entry.status === "pass") return t("pg.tests.pass");
+    if (entry.status === "fail") return t("pg.tests.fail");
+    if (entry.status === "error") return t("pg.tests.error");
+    return t("pg.tests.idle");
+  }
+
+  /** Rebuild the Tests tab from the file map and the recorded entries. */
+  function renderTests(): void {
+    const names = testFiles();
+    testsRunAll.hidden = names.length < 2 || testsBusy;
+    testsRunAll.disabled = testsBusy;
+    setDynamic(testsList, "");
+    testsList.classList.toggle("is-empty", names.length === 0);
+    if (names.length === 0) {
+      testsList.textContent = t("pg.tests.empty");
+      testsList.setAttribute("data-i18n", "pg.tests.empty");
+      return;
+    }
+    for (const name of names) {
+      const entry = testsState.get(name);
+      const row = document.createElement("li");
+      row.className = `pg-test-row${entry !== undefined && entry.status !== "idle" ? ` is-${entry.status}` : ""}`;
+      row.dataset["test"] = name;
+      row.dataset["state"] = entry?.status ?? "idle";
+      const dot = el("span", "pg-test-dot", "");
+      dot.setAttribute("aria-hidden", "true");
+      const open = el("button", "pg-test-open", name);
+      open.type = "button";
+      open.title = tf("pg.tests.open.title", { file: name });
+      const state = el("span", "pg-test-state", testStatusLabel(entry));
+      const runButton = el("button", "btn btn-small pg-test-run", t("pg.tests.runSuite"));
+      runButton.type = "button";
+      runButton.disabled = testsBusy;
+      runButton.title = tf("pg.tests.runSuite.title", { file: name });
+      const header = el("div", "pg-test-line", "");
+      header.append(dot, open, state, runButton);
+      row.append(header);
+      if (entry?.report !== undefined && entry.report.trim() !== "") {
+        const report = document.createElement("pre");
+        report.className = "pg-test-report";
+        report.textContent = entry.report.endsWith("\n") ? entry.report : `${entry.report}\n`;
+        row.append(report);
+      }
+      if (entry?.detail !== undefined && entry.detail !== "") {
+        row.append(el("span", "pg-test-detail", entry.detail));
+      }
+      testsList.append(row);
+    }
+  }
+
+  /**
+   * Run one suite by name: compile it as the project's root (a snapshot —
+   * the visitor may keep typing while the worker runs), execute it under
+   * the same time limit as the program, and record the honest outcome. A
+   * compile failure is an `error` row carrying the compiler's lines, never
+   * a silent nothing.
+   */
+  async function runTestSuite(name: string): Promise<void> {
+    if (api === undefined || testsBusy || !files.has(name)) return;
+    syncActiveFile();
+    testsBusy = true;
+    const entry: TestEntry = testsState.get(name) ?? { status: "idle" };
+    entry.status = "running";
+    entry.report = undefined;
+    entry.detail = undefined;
+    testsState.set(name, entry);
+    renderTests();
+    try {
+      lastStdFailures = await ensureProjectStd();
+      const snapshot = new Map(files);
+      const compiled = compileProjectProgram(api, { files: snapshot, main: name, std: stdLayer });
+      if (!compiled.outcome.ok) {
+        entry.status = "error";
+        entry.report = compiled.outcome.diagnostics
+          .map((d) => `${d.code !== undefined ? `${d.code} ` : ""}${d.line}:${d.col} ${d.severity}: ${d.message}`)
+          .join("\n");
+        entry.detail = undefined;
+      } else {
+        const result = await runInWorker(compiled.outcome.wasm, DEFAULT_LIMIT_MS, undefined, compiled.composite);
+        const passed = result.ok === true && result.value === "0";
+        entry.status = passed ? "pass" : "fail";
+        entry.report = result.printed ?? "";
+        const facts: string[] = [tf("pg.tests.exit", { code: result.value ?? "" })];
+        if (result.runMs !== undefined) facts.push(ms(result.runMs));
+        if (result.timedOut === true) {
+          entry.status = "fail";
+          entry.report = tf("pg.result.stopped", { seconds: DEFAULT_LIMIT_MS / 1000 });
+        } else if (result.runtimeError !== undefined) {
+          entry.status = "fail";
+          entry.report = tf("pg.result.runtimeError", { error: result.runtimeError });
+        }
+        entry.detail = facts.join(" · ");
+      }
+    } catch (error) {
+      entry.status = "error";
+      entry.report = problem(error);
+      entry.detail = undefined;
+    } finally {
+      testsBusy = false;
+      renderTests();
+    }
+  }
+
+  testsList.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    const run = target.closest<HTMLElement>(".pg-test-run");
+    if (run !== null) {
+      const row = run.closest<HTMLElement>(".pg-test-row");
+      if (row !== null) void runTestSuite(row.dataset["test"] ?? "");
+      return;
+    }
+    const open = target.closest<HTMLElement>(".pg-test-open");
+    if (open !== null) {
+      const row = open.closest<HTMLElement>(".pg-test-row");
+      const name = row?.dataset["test"] ?? "";
+      if (files.has(name)) switchToFile(name);
+    }
+  });
+
+  testsRunAll.addEventListener("click", () => {
+    const walk = async (): Promise<void> => {
+      for (const name of testFiles()) {
+        if (!testsBusy) await runTestSuite(name);
+      }
+    };
+    void walk();
+  });
+
   /**
    * Format the editor's program in place. The formatter refuses programs it
    * cannot reformat without moving a comment (and ones that do not parse):
@@ -1405,7 +1724,8 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       // record offset resolves against them, even if the visitor kept typing.
       lastWasmSource = result.wasm !== undefined ? trapSource : undefined;
       lastResult = result;
-      downloadButton.disabled = lastWasm === undefined;
+      // Both Download buttons (title bar, Tools) come alive with the module.
+      setDownloadReady(lastWasm !== undefined);
       // The status strip's last-run segment: the execution time, only when
       // the program actually ran (a failed compile has no time to show).
       if (result.runMs !== undefined) {
@@ -1444,9 +1764,11 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   function showExample(file: string): Promise<void> {
     const example = examples.find((candidate) => candidate.file === file);
     if (example === undefined) return Promise.resolve();
-    // An example is a whole project of one file: any extra tabs go with it.
+    // An example is a whole project of one file: any extra tabs go with it,
+    // and a loaded example project's name stands down with them.
     resetProject(example.program);
     currentFile = example.file;
+    currentProject = undefined;
     shown = true;
     sharedShown = false;
     renderFileName();
@@ -1503,6 +1825,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       currentFile = undefined;
       renderFileName();
       renderExamples();
+    }
+    if (currentProject !== undefined) {
+      currentProject = undefined;
+      renderFileName();
     }
   }
 
@@ -1595,9 +1921,45 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     }
   });
 
-  downloadButton.addEventListener("click", () => {
+  // The two Download buttons (title bar, Tools section) are one action:
+  // both ride the latest compiled module, both enable with it.
+  function setDownloadReady(ready: boolean): void {
+    downloadButton.disabled = !ready;
+    downloadSideButton.disabled = !ready;
+  }
+
+  const downloadWasmNow = (): void => {
     if (lastWasm === undefined) return;
     downloadWasm(lastWasm);
+  };
+  downloadButton.addEventListener("click", downloadWasmNow);
+  downloadSideButton.addEventListener("click", downloadWasmNow);
+
+  /**
+   * The editor's one setting: soft line wrapping, off the way a code editor
+   * starts. The choice persists on its own (a page-scoped preference, not a
+   * region shape), and the checkbox is the setting's whole interface.
+   */
+  const WRAP_KEY = "rho.playground.wrap";
+  function loadWrap(): boolean {
+    try {
+      return window.localStorage.getItem(WRAP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function saveWrap(on: boolean): void {
+    try {
+      window.localStorage.setItem(WRAP_KEY, on ? "1" : "0");
+    } catch {
+      // Without storage the choice holds for this page view only.
+    }
+  }
+  wrapToggle.checked = loadWrap();
+  editor.setWrap(wrapToggle.checked);
+  wrapToggle.addEventListener("change", () => {
+    editor.setWrap(wrapToggle.checked);
+    saveWrap(wrapToggle.checked);
   });
 
   copyButton.addEventListener("click", async () => {
@@ -1627,6 +1989,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     renderProblemsBadge();
     exportsUi.setStrings(exportsStrings());
     renderModule();
+    renderTests();
     if (lastResult !== undefined) show(lastResult, lastDiagnostics);
     else showDiagnostics(lastDiagnostics);
     if (busyNow) setBusy(true);
@@ -1875,19 +2238,30 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       open: (file: string): Promise<void> => showExample(file),
     },
     ui: {
-      /** The IDE shell: open/close the panel, its tab, the sidebar's view. */
+      /** The IDE shell: open/close the panel, its tab, reveal a sidebar piece. */
       openPanel: (tab?: string): void => shell.openPanel(tab),
       closePanel: (): void => shell.closePanel(),
       panelOpen: (): boolean => shell.panelOpen(),
       activeTab: (): string => shell.activeTab(),
+      /** Reveal a named sidebar piece (a section, or an Explorer group). */
       setView: (view: string): void => shell.setView(view),
-      /** The sidebar view showing (one of the rail's data-view names). */
-      view: (): string => document.querySelector(".pg-rail .pg-rail-btn.is-active")?.getAttribute("data-view") ?? "",
+      /** True when the named sidebar section or group is open. */
+      section: (name: string): boolean => shell.sectionOpen(name),
       /** The Explorer tree's file names, in tree order. */
       tree: (): string[] =>
         [...document.querySelectorAll("#file-tree .pg-file-open")].map(
           (node) => node.textContent ?? "",
         ),
+    },
+    tests: {
+      /** The Tests tab's rows: name and recorded status, in file order. */
+      entries: (): Array<{ name: string; state: string }> =>
+        [...document.querySelectorAll(".pg-test-row")].map((row) => ({
+          name: (row as HTMLElement).dataset["test"] ?? "",
+          state: (row as HTMLElement).dataset["state"] ?? "",
+        })),
+      /** Run one suite by name (the row button's own flow). */
+      run: (name: string): Promise<void> => runTestSuite(name),
     },
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
