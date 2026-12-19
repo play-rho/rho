@@ -13,10 +13,10 @@
  *    drivers (`demo/std/`, the JSON entry) print their unit's headline
  *    laws, the exit status judges (0), and the printed lines are pinned
  *    in code below (comments carry prose, never machine expectations).
- * 2. Every touched `.rho` source (std/json.rho included) is
+ * 2. Every `.rho` source under `demo/` (std/json.rho included) is
  *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
- * 4. A seeded number fuzz: ~250 generated and hand-picked numeric inputs
+ * 4. A seeded number fuzz: 235 generated and hand-picked numeric inputs
  *    are parsed by the std library and re-serialized; each printed form is
  *    checked bit-for-bit against what Node's own JSON.parse/Number give,
  *    and reparsed by JSON.parse to confirm the printed form is valid
@@ -28,13 +28,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import {
   compileProject,
-  format,
+  formatResult,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
 
@@ -187,17 +187,36 @@ describe("demo programs", () => {
     });
   }
 
-  it("the demo programs and std/json.rho are formatter-clean", () => {
-    for (const file of [
-      join(stdDir, "json.rho"),
-      join(demoDir, "tools", "json", "main.rho"),
-      join(demoDir, "tools", "json", "json.test.rho"),
-      join(demoDir, "tools", "json", "bench-json.rho"),
-      join(demoDir, "tools", "json", "bench-build.rho"),
-      ...SHOWCASE_ROOTS.map(({ file }) => join(demoDir, file)),
-    ]) {
+  it("every demo .rho source and std/json.rho is formatter-clean", () => {
+    // formatResult, not format: a plain `format(x) === x` holds also when
+    // the printer REFUSED the file (unplaced comments make it return the
+    // input untouched), which is exactly the drift this leg must catch —
+    // a source `rho fmt --check` warns about. Every .rho file under
+    // demo/ (tools, std drivers, interop, the desktop demo) is checked,
+    // so the tree-wide claim `rho fmt --check demo` makes stays pinned.
+    const files = [join(stdDir, "json.rho")];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name.endsWith(".rho")) files.push(p);
+      }
+    };
+    walk(demoDir);
+    assert.ok(files.length > 40, `expected the whole demo tree, got ${files.length} files`);
+    for (const file of files) {
       const source = readFileSync(file, "utf8");
-      assert.equal(format(source), source, `${file} is not formatter-clean`);
+      const result = formatResult(source);
+      assert.equal(
+        result.unplacedComments,
+        0,
+        `${file}: ${result.unplacedComments} comment(s) the formatter cannot place`,
+      );
+      assert.equal(
+        result.text,
+        source,
+        `${file} is not formatter-clean (rho fmt would rewrite it)`,
+      );
     }
   });
 
@@ -561,13 +580,13 @@ fn main() -> i32 {
 
     const perRound = (best.ms - buildMs) / 10;
     report.push(
-      `bench (node): build 55,301-byte doc + 10x (parse + serialize + depth) = ${best.ms.toFixed(
+      `bench (node): build 55,301-byte doc + 10x (parse + depth) = ${best.ms.toFixed(
         1,
       )} ms total; build alone ${buildMs.toFixed(2)} ms; ~${perRound.toFixed(
         2,
       )} ms per round (~${((55301 / 1024 / perRound) * 1000).toFixed(
         0,
-      )} KB/s parsed and re-serialized)`,
+      )} KB/s parsed)`,
     );
 
     const wasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" });

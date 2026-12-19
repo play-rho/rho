@@ -11,13 +11,13 @@
  *
  * The CLI resolves through the package graph, never a checkout path: this
  * directory declares `@play-rho/cli` as its dependency, so an installed
- * user (`npm install @play-rho/cli`, local or -g — see README.md) runs the
- * registry package's bin. A checkout that has not run an install inside
- * this directory has no local @play-rho/cli to resolve; there the script
- * falls back to the workspace's own CLI build — the same substitution
- * `tools/publish.test.mjs` proves at pack level. The toolchain version,
- * installed or workspace, is the only difference; the produced artifacts
- * are the same three files.
+ * user — `npm install @play-rho/cli` once the package is on the registry
+ * (see README.md) — runs the published package's bin. A checkout that has
+ * not run an install inside this directory has no local @play-rho/cli to
+ * resolve; there the script falls back to the workspace's own CLI build —
+ * the same substitution `tools/publish.test.mjs` proves at pack level.
+ * The toolchain version, installed or workspace, is the only difference;
+ * the produced artifacts are the same three files.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -41,7 +41,7 @@ function rhoCliBin() {
   const workspaceCli = fileURLToPath(new URL("../../../packages/cli/dist/cli.js", import.meta.url));
   if (!existsSync(workspaceCli)) {
     throw new Error(
-      "no @play-rho/cli installed and no workspace CLI build found — run `npm install @play-rho/cli`, or `pnpm build` in the repository root",
+      "no @play-rho/cli installed and no workspace CLI build found — run `pnpm build` in the repository root (it writes packages/cli/dist/cli.js)",
     );
   }
   return workspaceCli;

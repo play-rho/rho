@@ -445,6 +445,25 @@ describe("csvjson malformed input", () => {
   }
 });
 
+// ------------------------------------------------- the real CLI transcript --
+
+describe("csvjson through the real CLI", () => {
+  it("a malformed run's terminal transcript: one stderr diagnostic, the echoed status on stdout", () => {
+    // The README's error transcript, pinned: the tool writes nothing to
+    // fd 1 on the error path (the malformed-input law above), so what
+    // the terminal shows besides the stderr line is `rho run`'s own echo
+    // of the quiet main's return value — exactly `1\n`.
+    const run = spawnSync(
+      process.execPath,
+      [cliPath, "run", join("demo", "tools", "csvjson", "main.rho")],
+      { input: 'a,b\n"x\n', encoding: "utf8" },
+    );
+    assert.equal(run.status, 1);
+    assert.equal(run.stdout, "1\n", "stdout is the CLI's status echo only");
+    assert.match(run.stderr, /csvjson: 2:1: unterminated quoted field\n/);
+  });
+});
+
 // ---------------------------------------------------- BOM + UTF-8 decoding --
 
 describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one char each", () => {

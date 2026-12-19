@@ -31,16 +31,22 @@ rho run demo/tools/initool/wmain.rho < file.ini   # INI -> normalized INI
 rho test demo/tools                             # demo/tools/initool/initool.test.rho
 ```
 
-The commands need only the `rho` binary on your `PATH`
-(`npm install -g @play-rho/cli`), run from this repository's root.
+The commands need only the `rho` binary, run from this repository's
+root: the CLI builds here — `pnpm build` at the root writes
+`packages/cli/dist/cli.js` — so invoke it as
+`node packages/cli/dist/cli.js …`, or put that file on your `PATH` as
+`rho`.
 
-On malformed input stdout stays empty, one
+On malformed input the tool writes no document to stdout, one
 `initool: LINE:COL: message` line goes to stderr, and the exit status
-is 1:
+is 1. The tool itself writes nothing to fd 1 on the error path (the
+in-process reference tests pin that); what the terminal shows besides
+the diagnostic is `rho run`'s own echo of a quiet main's return value:
 
 ```text
 $ rho run demo/tools/initool/main.rho < broken.ini
 initool: 2:5: unterminated quoted value
+1
 $ echo $?
 1
 ```
