@@ -1502,7 +1502,12 @@ The law:
   — and the receiver's own surface always wins over the sugar. When several units'
   functions take the receiver, the call is an ambiguity naming both signatures
   (E0205, the `calls & overloads` family; the qualified spelling is the
-  disambiguator). When the name exists on some imported unit but nothing takes the
+  disambiguator). The ambiguity is a property of the import set, not of the call
+  site: with `std/text` and `std/arrays` both imported, `"ab".repeat(3)` is one,
+  and the diagnostic answers with both spellings (`text::repeat`,
+  `arrays::repeat[T]`) and the fix — the qualified call `text::repeat("ab", 3)`,
+  or a trimmed import set.
+  When the name exists on some imported unit but nothing takes the
   receiver — the receiver's type refuses it, or the receiver is a shape the sugar
   does not handle (a slice view's creation, `?`, a block; a binding, a literal, a
   field or index chain over one, a call result, and collection literals it does) —

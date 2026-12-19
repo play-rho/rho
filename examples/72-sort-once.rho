@@ -14,7 +14,9 @@
 // every helper below must agree on, and lowerBound/upperBound split a
 // sorted array into [start, end) halves an exact window or run of
 // equals can be read off of.
+import "std/iter";
 import "std/sort";
+import "std/text";
 
 fn main() -> i32 {
   let pings: Array[i32] = [45, 20, 45, 10, 45, 60, 20, 30];
@@ -23,13 +25,11 @@ fn main() -> i32 {
   };
 
   // The one sort: a new array in `byTime` order; the arrival log keeps
-  // its messy order for anyone still holding it.
+  // its messy order for anyone still holding it. The row prints through
+  // the combinators: map renders each timestamp, join spaces the line.
   let sorted = sort::sortBy(pings, byTime);
-  let mut line = "";
-  for t in sorted {
-    line += " ${t}";
-  }
-  println("sorted:${line}");
+  let line = text::join(iter::map(sorted, fn(t) => "${t}"), " ");
+  println("sorted: ${line}");
 
   // Exact membership: binarySearch is lowerBound plus the ordering's own
   // equality test (neither side less). 30 is at index 3; 35 answers None

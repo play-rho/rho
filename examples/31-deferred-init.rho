@@ -19,8 +19,10 @@ fn main() -> i32 {
   }
 
   // An assignment inside a loop body never counts as definite past the
-  // loop — the loop may run zero times — so a binding fed by a loop
-  // needs its initializing store outside, plainly, like this one.
+  // loop — the loop may run zero times — so a deferred binding fed only
+  // by a loop stays unreadable after it. The shape below honors that:
+  // `total` initializes at its declaration and the body only updates,
+  // while `answer` takes one plain assignment outside any loop.
   let answer: i32;
   answer = total + 2;
 
