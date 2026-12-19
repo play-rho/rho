@@ -194,7 +194,7 @@ fn gainLine() -> string {
 fn fadeLine() -> string {
   // 16 constant-1.0 frames at 8000 Hz: 0.002 s names exactly 16 frames,
   // so every printed value is the fade factor itself.
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut i = 0;
   while i < 16 {
     xs.push(1.0);
@@ -263,7 +263,7 @@ fn fadeLine() -> string {
 // matches the direct sum-of-squares reference within a tiny bound, dbfs
 // of the constant is 20 * log10(0.5), and a silent clip refuses.
 fn meterLine() -> string {
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut seed = 987654321;
   let mut i = 0;
   while i < 256 {
@@ -557,7 +557,7 @@ fn toneLine() -> string {
 fn adsrLine() -> string {
   // 10 frames of constant 1.0 at 1000 Hz; 0.002 s attack, 0.002 s decay,
   // 0.003 s release: segments 2 + 2 + 3 inside 10 frames.
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut i = 0;
   while i < 10 {
     xs.push(1.0);
@@ -593,7 +593,7 @@ fn adsrLine() -> string {
 // silent — while the frame before it still rides the sustain level and
 // the attack head starts at exactly 0.
 fn adsrRelLine() -> string {
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut i = 0;
   while i < 10 {
     xs.push(1.0);

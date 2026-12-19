@@ -62,7 +62,7 @@ describe("literals: the empty spellings", () => {
   it("[] under an annotation is the empty array of the annotated type", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = [];
+        let mut a: Array[i32] = [];
         a.push(41);
         return a.len() * 10 + a[0];
       }`,
@@ -73,7 +73,7 @@ describe("literals: the empty spellings", () => {
   it("[] rides a string element annotation", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[string] = [];
+        let mut a: Array[string] = [];
         a.push("x");
         return a.len() * 10 + a[0].len();
       }`,
@@ -86,14 +86,14 @@ describe("literals: the empty spellings", () => {
     // i32 and reject a string.
     await runMain(
       `fn main() -> i32 {
-        let a = [];
+        let mut a = [];
         a.push(7);
         return a.len() * 10 + a[0];
       }`,
       17,
     );
     reject(
-      `fn main() -> i32 { let a = []; a.push("x"); return 0; }`,
+      `fn main() -> i32 { let mut a = []; a.push("x"); return 0; }`,
       "expected 'i32', found 'string'",
     );
   });
@@ -107,7 +107,7 @@ describe("literals: the empty spellings", () => {
         xs.len()
       }
       fn main() -> i32 {
-        let a = make();
+        let mut a = make();
         a.push(3i64);
         return take([]) * 10 + a.len() + a[0] as i32;
       }`,
@@ -134,14 +134,14 @@ describe("literals: the empty spellings", () => {
   it("{} under no annotation defaults to Map[i32, i32]", async () => {
     await runMain(
       `fn main() -> i32 {
-        let m = {};
+        let mut m = {};
         m.set(1, 2);
         return m.len() * 10 + match m.get(1) { Some(v) => v, None => 0 };
       }`,
       12,
     );
     reject(
-      `fn main() -> i32 { let m = {}; m.set("k", 1); return 0; }`,
+      `fn main() -> i32 { let mut m = {}; m.set("k", 1); return 0; }`,
       "Map.set key: expected 'i32', found 'string'",
     );
   });
@@ -201,7 +201,7 @@ describe("literals: the map key law", () => {
         let mb: Map[bool, i32] = {true: 5};
         let my: Map[byte, i32] = {6byte: 7};
         let mc: Map[char, i32] = {'z': 8};
-        let b: Bytes = Bytes.new();
+        let mut b: Bytes = Bytes.new();
         b.push(1);
         let mm: Map[Bytes, i32] = {b: 9};
         return m.len() + mi.len() + ml.len() + mb.len() + my.len() + mc.len() + mm.len();
@@ -216,12 +216,12 @@ describe("literals: the map key law", () => {
     // the leak check below proves the slot keeps exactly one value).
     await runMain(
       `fn main() -> i32 {
-        let k: Bytes = Bytes.new();
+        let mut k: Bytes = Bytes.new();
         k.push(1);
         k.push(2);
-        let m: Map[Bytes, i32] = {};
+        let mut m: Map[Bytes, i32] = {};
         m.set(k, 1);
-        let twin: Bytes = Bytes.new();
+        let mut twin: Bytes = Bytes.new();
         twin.push(1);
         twin.push(2);
         m.set(twin, 2);

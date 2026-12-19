@@ -850,7 +850,9 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
       .map((p, i) =>
         sig.mutSelf === true && i === 0 && p.name === "self"
           ? `mut self: ${formatRhoType(p.type)}`
-          : `${p.name}: ${formatRhoType(p.type)}`,
+          : p.mutBinding === true
+            ? `mut ${p.name}: ${formatRhoType(p.type)}`
+            : `${p.name}: ${formatRhoType(p.type)}`,
       )
       .join(", ");
     const ret = formatRhoType(sig.returnType);
@@ -867,7 +869,9 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
         ? p.mutSelf === true
           ? "mut self"
           : "self"
-        : `${p.name}: ${formatTypeExpr(p.type)}`,
+        : p.mutBinding === true
+          ? `mut ${p.name}: ${formatTypeExpr(p.type)}`
+          : `${p.name}: ${formatTypeExpr(p.type)}`,
     )
     .join(", ");
   const name = `${fn.name}${typeParamsText(fn.typeParams, fn.typeParamBounds)}`;
@@ -894,7 +898,9 @@ export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
         ? p.mutSelf === true
           ? "mut self"
           : "self"
-        : `${p.name}: ${formatTypeExpr(p.type)}`,
+        : p.mutBinding === true
+          ? `mut ${p.name}: ${formatTypeExpr(p.type)}`
+          : `${p.name}: ${formatTypeExpr(p.type)}`,
     )
     .join(", ");
   const ret =

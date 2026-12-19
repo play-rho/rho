@@ -74,7 +74,7 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
       layout::LItem::P(pts) => {
         // An absolute polyline (the radical hook): the same mapping as a
         // glyph stroke at scale 1.
-        let t: Array[f64] = Array.new(pts.len());
+        let mut t: Array[f64] = Array.new(pts.len());
         let mut i = 0;
         while i + 1 < pts.len() {
           t.push(pts[i] * u + m);
@@ -101,7 +101,7 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
 // One stroke of one glyph instance as a `<path d>` polyline, scaled by
 // the instance and mapped into SVG space.
 fn pathOf(st: Array[f64], g: layout::GlyphInst, top: f64, u: f64) -> string {
-  let out: Array[f64] = Array.new(st.len());
+  let mut out: Array[f64] = Array.new(st.len());
   let mut i = 0;
   while i + 1 < st.len() {
     out.push((g.x + st[i] * g.s) * u + margin() * u);

@@ -41,7 +41,7 @@ fn showL1(r: Result[Bytes, text::Latin1Err]) -> string {
 
 // The code points of `s` (char index order).
 fn cpsOf(s: string) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {

@@ -5,7 +5,7 @@ import "std/test";
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(200);
   b.push(100);
   let s = test::eqI32(s, "push appends one byte", 2, b.len());
@@ -25,7 +25,7 @@ fn main() -> i32 {
   }
   let s = test::eqI32(s, "for yields a byte per element", 94, total);
 
-  let other = Bytes.new();
+  let mut other = Bytes.new();
   other.push(44);
   other.push(50);
   let s = test::eqBool(s, "two buffers compare bytewise", true, b == other);

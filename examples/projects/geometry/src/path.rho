@@ -26,7 +26,7 @@ pub fn twiceArea(points: Array[vec::Vec2]) -> i32 {
 // Translate every point by `v`, in place: `points[i] = ...` is the
 // element write `points.set(i, ...)` is, and it mutates the caller's
 // array because arrays are references.
-pub fn translate(points: Array[vec::Vec2], v: vec::Vec2) -> unit {
+pub fn translate(mut points: Array[vec::Vec2], v: vec::Vec2) -> unit {
   for i in 0..points.len() {
     points[i] = points[i] + v;
   }

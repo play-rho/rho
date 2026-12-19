@@ -25,7 +25,7 @@ fn main() -> i32 {
   let mut k = 0;
   while k < frames {
     let bx = k * 2;
-    let y = Bytes.new(w * h);
+    let mut y = Bytes.new(w * h);
     let mut r = 0;
     while r < h {
       let mut c = 0;
@@ -94,7 +94,7 @@ fn main() -> i32 {
 
 // n Bytes all set to `value`.
 fn fill(n: i32, value: i32) -> Bytes {
-  let out = Bytes.new(n);
+  let mut out = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(value);
@@ -109,7 +109,7 @@ fn headerOf(stream: Bytes) -> string {
   while nl < stream.len() && stream[nl] != 10 {
     nl += 1;
   }
-  let head = Bytes.new(nl);
+  let mut head = Bytes.new(nl);
   let mut i = 0;
   while i < nl {
     head.push(stream[i]);

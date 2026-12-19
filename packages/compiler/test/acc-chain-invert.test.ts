@@ -295,7 +295,7 @@ const op = (code: number) => (o: WasmOp) => o.op === code;
 
 const FUSED_CHAIN = `
 fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(3); xs.push(5); xs.push(7);
   let mut acc: i32 = 0;
   acc += xs.get(0);
@@ -341,7 +341,7 @@ describe("accumulator-chain fusion: the fused shape", () => {
     // change the answer (a reassociation would too — the bit-exactness law).
     const ret = await runI32(`
       fn main() -> i32 {
-        let xs: Array[f32] = Array.new();
+        let mut xs: Array[f32] = Array.new();
         xs.push(16777216.0); xs.push(1.0); xs.push(1.0); xs.push(1.0);
         let mut acc: f32 = 0.0;
         acc += xs.get(0);
@@ -361,7 +361,7 @@ describe("accumulator-chain fusion: the fused shape", () => {
     assert.equal(
       await runI32(`
         fn main() -> i32 {
-          let xs: Array[f32] = Array.new();
+          let mut xs: Array[f32] = Array.new();
           xs.push(0.1); xs.push(0.2); xs.push(0.3); xs.push(0.4);
           let mut acc: f32 = 0.0;
           acc += xs.get(0);
@@ -380,7 +380,7 @@ describe("accumulator-chain fusion: the refused shapes", () => {
   it("interleaved accumulators keep every set/get round-trip", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1); xs.push(3); xs.push(1); xs.push(3); xs.push(1); xs.push(3);
         let mut n: i32 = 0;
         let mut s: i32 = 0;
@@ -413,7 +413,7 @@ describe("accumulator-chain fusion: the refused shapes", () => {
   it("an inter-accumulator transfer never fuses: the head accumulator stays written", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(2); xs.push(2); xs.push(2);
         let mut a: i32 = 0;
         let mut s: i32 = 0;
@@ -449,7 +449,7 @@ describe("while-condition inversion: the inverted shapes", () => {
   it("an integer-lt while test emits the negated compare and no eqz", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(4);
         let mut i: i32 = 0;
         let mut t: i32 = 0;
@@ -473,7 +473,7 @@ describe("while-condition inversion: the inverted shapes", () => {
   it("an unsigned-lt while test inverts exactly (ge_u, no eqz)", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(3);
         let mut i: i32 = 0;
         let mut t: i32 = 0;
@@ -494,7 +494,7 @@ describe("while-condition inversion: the inverted shapes", () => {
   it("a float-eq while test inverts (f32.ne, no eqz) and answers NaN entry", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[f32] = Array.new();
+        let mut xs: Array[f32] = Array.new();
         xs.push(3.0);
         let mut x: f32 = 0.0;
         let mut t: i32 = 0;
@@ -520,7 +520,7 @@ describe("while-condition inversion: the NaN refusal", () => {
   it("a float-lt while keeps its eqz and answers zero trips on a NaN condition", async () => {
     const wasm = compileOk(`
       fn main() -> i32 {
-        let xs: Array[f32] = Array.new();
+        let mut xs: Array[f32] = Array.new();
         xs.push(0.0);
         let nan: f32 = 0.0 / xs.get(0);
         let mut t: i32 = 0;

@@ -5,7 +5,7 @@ import "std/test";
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let scores: Map[string, i32] = Map.new();
+  let mut scores: Map[string, i32] = Map.new();
   scores.set("rho", 4);
   scores.set("wasm", 9);
   let s = test::eqI32(s, "set inserts and len answers", 2, scores.len());

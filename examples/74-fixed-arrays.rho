@@ -107,7 +107,7 @@ fn main() -> i32 {
 
   // A fixed-array field embeds inside a heap object — ONE object, its words
   // inline — and a copy out of it is an independent snapshot.
-  let store = Store { tag: 1, cells: a };
+  let mut store = Store { tag: 1, cells: a };
   let snapshot = store.cells;
   store.cells[0] = 100;
   if snapshot[0] != 1 || store.cells[0] != 100 {

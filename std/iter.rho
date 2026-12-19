@@ -113,7 +113,7 @@
 ///
 /// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
-  let out: Array[U] = Array.new();
+  let mut out: Array[U] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -128,7 +128,7 @@ pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
 /// is empty. The stable-compaction twin that mutates in place is
 /// std/sort::retain.
 pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -586,7 +586,7 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///
 /// Prints `0 1 0 1 2`, then `4`.
 pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
-  let out: Array[U] = Array.new();
+  let mut out: Array[U] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -606,7 +606,7 @@ pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
 /// with the same clamp law: a negative n answers empty, an n past the end
 /// answers a copy of everything. The input is never touched.
 pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
@@ -626,7 +626,7 @@ pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
 /// everything, an n past the end answers the empty array. The input is
 /// never touched.
 pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
@@ -977,7 +977,7 @@ impl Lazy[T, U] {
     let f = self.f;
     let limit = self.limit;
     let n = data.len();
-    let out: Array[U] = Array.new();
+    let mut out: Array[U] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < n && (limit < 0 || seen < limit) {

@@ -624,7 +624,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     // lib.rho declares array_new under `lib::array_new`; the root's bare
     // call consults only the root's own names, so the builtin answers.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -673,7 +673,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     const res = check(`
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
-        let a = array_new();
+        let mut a = array_new();
         a.push(probe(5));
         return a[0] + probe(3);
       }
@@ -888,15 +888,16 @@ describe("mutability, shadowing and capture law", () => {
     mustPass('fn main() -> i32 {\n  let x = 1;\n  let x = "s";\n  return 0;\n}');
   });
 
-  it("parameters are immutable; `mut` is parameter syntax only as a `mut self` receiver", () => {
+  it("parameters are immutable unless declared `mut`; a stray `mut` is refused", () => {
     mustFail("fn f(x: i32) -> i32 { x = 3; return x; } fn main() -> i32 { f(1) }", "cannot assign to immutable variable 'x'");
-    const res = check("fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { f(1) }");
-    assert.equal(res.ok, false);
-    // `mut` before a binding parses, but only the bare `self` may carry it
-    // (the mut-self design's one reading); a typed parameter gets the
-    // misplaced-modifier refusal naming the one legal spelling.
+    // `mut x: T` is the one mutability law's parameter form: the body may
+    // write through the binding. `mut self` stays the method receiver's
+    // own spelling; a `mut` before anything that is not a name refuses.
+    const res = check("fn f(mut x: i32) -> i32 { x = 3; return x; } fn main() -> i32 { f(1) }");
+    assert.equal(res.ok, true, res.diagnostics.map((d) => d.message).join("; "));
+    const stray = check("fn f(mut) -> i32 { return 0; } fn main() -> i32 { return 0; }");
     assert.ok(
-      res.diagnostics.some((d) => d.message.includes("'mut' on a parameter is only spelled 'mut self'")),
+      stray.diagnostics.some((d) => d.message.includes("'mut' on a parameter is spelled before the binding it relaxes")),
       `expected the misplaced-mut refusal, got: ${JSON.stringify(res.diagnostics)}`,
     );
   });

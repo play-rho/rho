@@ -75,7 +75,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // push + get ride the 8-byte f64 slot (the 8f variants)
       fn main() -> i32 {
-        let a: Array[f64] = array_new();
+        let mut a: Array[f64] = array_new();
         a.push(1.5);
         if a.get(0) == 1.5 { 1 } else { 0 }
       }
@@ -105,7 +105,7 @@ describe("f64 values in collections", () => {
     expectMain(`
       // magnitudes that a 4-byte slot could never hold
       fn main() -> i32 {
-        let a: Array[f64] = array_new();
+        let mut a: Array[f64] = array_new();
         a.push(1e300);
         a.push(-1e300);
         let s = a.get(0) + a.get(1);
@@ -187,7 +187,7 @@ describe("f64 values in collections", () => {
         s
       }
       fn main() -> i32 {
-        let a: Array[f64] = array_new();
+        let mut a: Array[f64] = array_new();
         a.push(4294967296.5);
         a.push(-4294967296.5);
         if sum(a) == 0.0 && a.len() == 2 { 1 } else { 0 }
@@ -350,7 +350,7 @@ describe("f64 values in collections", () => {
         Narrow(i32),
       }
       fn main() -> i32 {
-        let a: Array[Hold] = array_new();
+        let mut a: Array[Hold] = array_new();
         a.push(Hold::Wide(1.5));
         a.push(Hold::Narrow(7));
         let mut ok = true;
@@ -372,7 +372,7 @@ describe("f64 values in collections", () => {
         match o { Some(v) => v, None => 0.0 }
       }
       fn main() -> i32 {
-        let a: Array[Option[f64]] = array_new();
+        let mut a: Array[Option[f64]] = array_new();
         a.push(Some(0.1));
         a.push(None);
         if pick(a.get(0)) == 0.1 && pick(a.get(1)) == 0.0 { 1 } else { 0 }

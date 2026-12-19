@@ -68,7 +68,7 @@
 ///
 /// Prints `1267650600228229401496703205376` (2^100), then `-1` (1 orders before it by value), then the 21 factorial `51090942171709440000`.
 pub fn fromI64(v: i64) -> Array[i64] {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   let mut rest = v;
   while rest > 0 {
     a.push(rest & 0x3FFFFFFF);
@@ -87,7 +87,7 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   if n == 0 {
     return None;
   }
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   let mut i = 0;
   while i < n {
     let c = cs[i] as i32;
@@ -171,7 +171,7 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   } else {
     a
   };
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
   let mut i = 0;
   while i < long.len() {
@@ -213,7 +213,7 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if compare(a, b) < 0 {
     return Array.new();
   }
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
   let mut i = 0;
   while i < a.len() {
@@ -242,7 +242,7 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if a.len() == 0 || b.len() == 0 {
     return Array.new();
   }
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let total = a.len() + b.len();
   let mut z = 0;
   while z < total {
@@ -318,7 +318,7 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   } else {
     0
   };
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift {
     out.push(0);
@@ -354,7 +354,7 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   } else {
     0
   };
-  let rem: Array[i64] = Array.new();
+  let mut rem: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift && i < a.len() {
     rem.push(a[i]);
@@ -364,7 +364,7 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
     rem.push(a[limbShift] & (1i64 << bitShift) - 1i64);
   }
   trim(rem);
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   if limbShift >= a.len() {
     let outPair = (out, rem);
     return outPair;
@@ -390,7 +390,7 @@ pub fn pow2(k: i32) -> Array[i64] {
   if k < 0 {
     return Array.new();
   }
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   let mut left = k;
   while left >= 30 {
     a.push(0);
@@ -411,7 +411,7 @@ pub fn pow2(k: i32) -> Array[i64] {
 /// Divide `a` by the small divisor `d` in place: the (quotient, remainder)
 /// pair with 0 <= remainder < d. For `d` outside 1..=2^33 (including d <= 0)
 /// the documented answer is (zero, 0), never a trap.
-pub fn divmodSmall(a: Array[i64], d: i64) -> (Array[i64], i64) {
+pub fn divmodSmall(mut a: Array[i64], d: i64) -> (Array[i64], i64) {
   if d <= 0 || d > 8589934592 {
     let zero: Array[i64] = Array.new();
     let outPair = (zero, 0i64);
@@ -439,7 +439,7 @@ pub fn addOne(q: Array[i64]) {
 /// a *= 5^p in place (p >= 0): p multiplications by the tiny constant 5,
 /// each exact. std/fmt's fixed-point rounding runs this to build 5^27
 /// chains.
-pub fn mulPow5(a: Array[i64], p: i32) {
+pub fn mulPow5(mut a: Array[i64], p: i32) {
   let mut left = p;
   while left > 0 {
     mulSmallAddInPlace(a, 5, 0);
@@ -451,7 +451,7 @@ pub fn mulPow5(a: Array[i64], p: i32) {
 // addend d (0..2^30): every intermediate stays below 2^62. The workhorse
 // behind fromDecimalString (m = 10, d = digit), addOne (m = 1, d = 1)
 // and mulPow5 (m = 5, d = 0).
-fn mulSmallAddInPlace(a: Array[i64], m: i64, d: i64) {
+fn mulSmallAddInPlace(mut a: Array[i64], m: i64, d: i64) {
   let mut carry = d;
   let mut i = 0;
   while i < a.len() {
@@ -469,7 +469,7 @@ fn mulSmallAddInPlace(a: Array[i64], m: i64, d: i64) {
 // --------------------------------------------------------- formatting --
 
 // Drop trailing zero limbs (the zero magnitude is the empty array).
-fn trim(a: Array[i64]) {
+fn trim(mut a: Array[i64]) {
   while a.len() > 0 && a[a.len() - 1] == 0 {
     a.pop();
   }

@@ -47,7 +47,7 @@ pub fn barWidth() -> i32 {
 // The whole human block, newline-terminated (one trailing LF after the
 // verdict line), ready for one `print`.
 pub fn render(st: analyze::Stats) -> string {
-  let lines: Array[string] = Array.new();
+  let mut lines: Array[string] = Array.new();
 
   // The count line: the window for a non-empty run, the honest "(empty
   // input)" for a run without events.
@@ -59,7 +59,7 @@ pub fn render(st: analyze::Stats) -> string {
 
   // The ladder line, always all six buckets.
   if st.total > 0 {
-    let parts: Array[string] = Array.new();
+    let mut parts: Array[string] = Array.new();
     let mut l = 0;
     while l < st.perLevel.len() {
       parts.push("${levelNameAt(st.perLevel, l)} ${fmt::i32(st.perLevel[l], fmt::spec())}");

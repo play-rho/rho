@@ -55,7 +55,7 @@ fn exBitsPack() -> string {
 
 fn exBitsRead() -> string {
   let mut out = "";
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(0xB4);
   if let Result::Ok((v, next)) = bits::readBitsMSB(b, 0, 3) {
     out += "${v} at ${next}\n";

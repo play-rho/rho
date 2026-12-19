@@ -605,7 +605,7 @@ pub fn flattenQuad(
     },
     Result::Ok(_) => {},
   }
-  let out: Array[f64] = Array.new(
+  let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, 0.0, 0.0, false, tol),
   );
   out.push(p0.0);
@@ -614,7 +614,7 @@ pub fn flattenQuad(
   // control points), right half pushed first so the left half walks first
   // and the points come out in curve order. No recursion, no heap objects
   // per segment.
-  let stack: Array[f64] = Array.new(48);
+  let mut stack: Array[f64] = Array.new(48);
   stack.push(p0.0);
   stack.push(p0.1);
   stack.push(p1.0);
@@ -675,14 +675,14 @@ pub fn flattenCubic(
     },
     Result::Ok(_) => {},
   }
-  let out: Array[f64] = Array.new(
+  let mut out: Array[f64] = Array.new(
     2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1, true, tol),
   );
   out.push(p0.0);
   out.push(p0.1);
   // Eight f64s per pending segment (the four control points), the same
   // right-first stack law as flattenQuad.
-  let stack: Array[f64] = Array.new(64);
+  let mut stack: Array[f64] = Array.new(64);
   stack.push(p0.0);
   stack.push(p0.1);
   stack.push(p1.0);
@@ -790,14 +790,14 @@ pub struct Poly {
 /// before the first pixel moves), and the color channels clamp into
 /// 0..255.
 pub fn fillPolygon(
-  img: image::Image,
+  mut img: image::Image,
   xy: Array[f64],
   rule: FillRule,
   r: i32,
   g: i32,
   b: i32,
 ) -> Result[i32, GeomErr] {
-  let ends: Array[i32] = [xy.len() / 2];
+  let mut ends: Array[i32] = [xy.len() / 2];
   fillRings(img, Poly { xy: xy, ringEnds: ends }, rule, r, g, b)
 }
 
@@ -807,7 +807,7 @@ pub fn fillPolygon(
 /// never bridge. See `fillPolygon` and THE FILL law for the rasterization
 /// rules and refusals.
 pub fn fillRings(
-  img: image::Image,
+  mut img: image::Image,
   poly: Poly,
   rule: FillRule,
   r: i32,
@@ -851,11 +851,11 @@ pub fn fillRings(
 /// coverage bytes; a pixel whose quantized coverage is 0 writes nothing).
 /// The refusals are the fill's own — a zero-sided mask, an odd-length
 /// point run, a non-finite coordinate — every one before a byte moves.
-pub fn fillRingsCov(mask: image::Mask, poly: Poly, rule: FillRule) -> Result[i32, GeomErr] {
+pub fn fillRingsCov(mut mask: image::Mask, poly: Poly, rule: FillRule) -> Result[i32, GeomErr] {
   if mask.w < 1 || mask.h < 1 {
     return Result::Err(GeomErr::BadArgs("coverage fill needs a non-empty mask"));
   }
-  let edges = polyEdges(poly)?;
+  let mut edges = polyEdges(poly)?;
   let xs: Array[f64] = Array.new(16);
   let dirs: Array[i32] = Array.new(16);
   let spans: Array[f64] = Array.new(8);
@@ -863,7 +863,7 @@ pub fn fillRingsCov(mask: image::Mask, poly: Poly, rule: FillRule) -> Result[i32
   // each pixel gathers its four sub-scanline overlaps before the row
   // quantizes. (Array.new sizes the buffer, the length fills by push —
   // the known-size-builder law.)
-  let rowAcc: Array[f64] = Array.new(mask.w);
+  let mut rowAcc: Array[f64] = Array.new(mask.w);
   let mut f = 0;
   while f < mask.w {
     rowAcc.push(0.0);
@@ -971,7 +971,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
     i += 1;
   }
   let nPts = poly.xy.len() / 2;
-  let edges: Array[f64] = Array.new(4 * nPts);
+  let mut edges: Array[f64] = Array.new(4 * nPts);
   let mut ringStart = 0;
   let mut k = 0;
   while k < poly.ringEnds.len() {
@@ -1037,7 +1037,7 @@ fn polyEdges(poly: Poly) -> Result[Array[f64], GeomErr] {
 // the count (THE FILL's half-open vertex law: min <= sy < max counts each
 // shared vertex exactly once, so every closed ring crosses an even number
 // of times per scanline).
-fn crossingsOf(edges: Array[f64], sy: f64, xs: Array[f64], dirs: Array[i32]) -> i32 {
+fn crossingsOf(edges: Array[f64], sy: f64, mut xs: Array[f64], mut dirs: Array[i32]) -> i32 {
   let mut nc = 0;
   let mut e = 0;
   while e < edges.len() {
@@ -1074,7 +1074,7 @@ fn crossingsOf(edges: Array[f64], sy: f64, xs: Array[f64], dirs: Array[i32]) -> 
 
 // Insertion sort of the first `nc` crossings by x, stable — ties keep edge
 // order and every run sorts identically (THE FILL's sort law).
-fn sortCrossings(xs: Array[f64], dirs: Array[i32], nc: i32) {
+fn sortCrossings(mut xs: Array[f64], mut dirs: Array[i32], nc: i32) {
   let mut i3 = 1;
   while i3 < nc {
     let xv = xs[i3];
@@ -1095,7 +1095,7 @@ fn sortCrossings(xs: Array[f64], dirs: Array[i32], nc: i32) {
 // (xa, xb) pairs into the reused `spans` buffer, answering the span count.
 // Nonzero walks the crossings with a winding counter (SVG's default rule),
 // even-odd paints them in pairs.
-fn spansOf(rule: FillRule, xs: Array[f64], dirs: Array[i32], nc: i32, spans: Array[f64]) -> i32 {
+fn spansOf(rule: FillRule, xs: Array[f64], dirs: Array[i32], nc: i32, mut spans: Array[f64]) -> i32 {
   let mut ns = 0;
   if nc >= 2 {
     if rule == FillRule::Nonzero {
@@ -1142,7 +1142,7 @@ fn spansOf(rule: FillRule, xs: Array[f64], dirs: Array[i32], nc: i32, spans: Arr
 // Paint the pixels whose centers sit in [xa, xb) on scanline `y`, and
 // answer how many wrote. The span is clamped to the image; empty spans
 // paint nothing.
-fn paintSpan(img: image::Image, xa: f64, xb: f64, y: i32, r: i32, g: i32, b: i32) -> i32 {
+fn paintSpan(mut img: image::Image, xa: f64, xb: f64, y: i32, r: i32, g: i32, b: i32) -> i32 {
   let startF = (xa - 0.5).ceil();
   let endF = (xb - 0.5).ceil() - 1.0;
   let mut start = startF as i32;
@@ -1436,7 +1436,7 @@ fn joinCount(
 // offset start (`side` is folded into the directions the callers pass, so
 // the same code walks both outline sides and both windings).
 fn joinEmit(
-  out: Array[f64],
+  mut out: Array[f64],
   vx: f64,
   vy: f64,
   inx: f64,
@@ -1511,7 +1511,7 @@ fn capCount(cap: LineCap, dstep: f64) -> i32 {
 // fills between them — butt nothing, square the two far corners, round
 // the half-disc's interior sampled under the chord law.
 fn capEmit(
-  out: Array[f64],
+  mut out: Array[f64],
   ex: f64,
   ey: f64,
   dx: f64,
@@ -1562,8 +1562,8 @@ fn capEmit(
 // its width (THE STROKE in the module header carries the orientation
 // note: with no tangent, this unit's own law is axis-aligned).
 fn dotPoly(xy: Array[f64], h: f64, cap: LineCap, dstep: f64) -> Poly {
-  let out: Array[f64] = Array.new(8);
-  let ends: Array[i32] = Array.new(1);
+  let mut out: Array[f64] = Array.new(8);
+  let mut ends: Array[i32] = Array.new(1);
   // The empty run has no point for a dot to sit on (and indexing one
   // would trap — THE NUMBERS' no-trap law): an empty polyline strokes
   // nothing, under every cap.
@@ -1605,7 +1605,7 @@ fn dotPoly(xy: Array[f64], h: f64, cap: LineCap, dstep: f64) -> Poly {
 // One segment's unit direction and both endpoints, pushed when it has a
 // direction (THE STROKE's zero-length law — exactly-equal endpoints have
 // none and drop out of the walk).
-fn pushSeg(segs: Array[f64], xy: Array[f64], a: i32, b: i32) {
+fn pushSeg(mut segs: Array[f64], xy: Array[f64], a: i32, b: i32) {
   let dx = xy[b * 2] - xy[a * 2];
   let dy = xy[b * 2 + 1] - xy[a * 2 + 1];
   let l2 = dx * dx + dy * dy;
@@ -1691,8 +1691,8 @@ pub fn strokeOutline(
       j += 1;
     }
     let total = 2 * (joins + 1 + nS);
-    let out: Array[f64] = Array.new(2 * total);
-    let ends: Array[i32] = Array.new(2);
+    let mut out: Array[f64] = Array.new(2 * total);
+    let mut ends: Array[i32] = Array.new(2);
     // RING A: the traversal-left offsets, closed through the wrap join.
     let v0x = segs[2];
     let v0y = segs[3];
@@ -1791,8 +1791,8 @@ pub fn strokeOutline(
       j += 1;
     }
     let total = 2 * (joins + 1 + nS) + 2 * capCount(cap, dstep);
-    let out: Array[f64] = Array.new(2 * total);
-    let ends: Array[i32] = Array.new(1);
+    let mut out: Array[f64] = Array.new(2 * total);
+    let mut ends: Array[i32] = Array.new(1);
     // LEFT: the head point, then every segment's offset end with the
     // joins between.
     let s0x = segs[2];

@@ -594,7 +594,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
         if xs.len() > 0 { Some(xs) } else { None }
       }
       fn main() -> i32 {
-        let xs: Array[byte] = Array.new();
+        let mut xs: Array[byte] = Array.new();
         xs.push(7 as byte);
         let got = match first(xs) {
           Some(b) => b.len(),
@@ -644,7 +644,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
       import "u.rho";
       import "m.rho";
       fn main() -> i32 {
-        let xs: Array[byte] = Array.new();
+        let mut xs: Array[byte] = Array.new();
         xs.push(3 as byte);
         let a = match u::firstTail(xs) {
           Some(b) => b.len(),
@@ -745,7 +745,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
           Some(v) => v as i32,
           None => 0,
         };
-        let xs: Array[byte] = Array.new();
+        let mut xs: Array[byte] = Array.new();
         xs.push(2 as byte);
         let b = match Some(xs) {
           Some(bytes) => bytes.len(),
@@ -867,7 +867,7 @@ describe("multi-file: bare enum-variant constructors resolve by expected type", 
         Ok(2)
       }
       fn main() -> i32 {
-        let xs: Array[byte] = Array.new();
+        let mut xs: Array[byte] = Array.new();
         xs.push(7 as byte);
         let a = match first(xs) {
           Some(b) => b.len(),
@@ -1345,7 +1345,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
         // The indexed expression is an imported module's call result.
         let first = lib::make()[0];
         // The path sits inside the brackets.
-        let xs: Array[i32] = array_new();
+        let mut xs: Array[i32] = array_new();
         xs.push(10);
         xs.push(20);
         let picked = xs[lib::pick(1)];
@@ -1358,7 +1358,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
       {
         "lib.rho": `
         fn make() -> Array[i32] {
-          let out: Array[i32] = array_new();
+          let mut out: Array[i32] = array_new();
           out.push(7);
           return out;
         }
@@ -1380,7 +1380,7 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
         "lib.rho": `
         fn i() -> i32 { return 1000; }
         fn sum() -> i32 {
-          let xs: Array[i32] = array_new();
+          let mut xs: Array[i32] = array_new();
           xs.push(3);
           xs.push(4);
           let mut acc = 0;
@@ -1576,7 +1576,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
       fn Some(x: i32) -> i32 { x * 2 }
       fn main() -> i32 {
         let a = Some(3);
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("k", 5);
         let b = match m.get("k") { Some(v) => v, None => 0 };
         let c: Option[i32] = Option::Some(4);

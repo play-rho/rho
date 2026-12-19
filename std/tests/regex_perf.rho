@@ -51,11 +51,11 @@ fn main() -> i32 {
   println("run=${regex::isMatch(evil, "aaaaa")}");
   // One-element sinks: the bench bodies are unit functions, so results
   // land in an array cell instead.
-  let sinkB: Array[bool] = Array.new();
+  let mut sinkB: Array[bool] = Array.new();
   sinkB.push(false);
-  let sinkRe: Array[regex::Regex] = Array.new();
+  let mut sinkRe: Array[regex::Regex] = Array.new();
   sinkRe.push(evil);
-  let sinkN: Array[i32] = Array.new();
+  let mut sinkN: Array[i32] = Array.new();
   sinkN.push(0);
   // Compile cost per pattern (a fresh (a+)+$ each op; the previous copy
   // drops when the cell is overwritten).

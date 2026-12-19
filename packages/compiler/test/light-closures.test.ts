@@ -81,7 +81,7 @@ describe("light closures: the accepted forms", () => {
       }
 
       fn main() -> i32 {
-        let xs = Array.new();
+        let mut xs = Array.new();
         xs.push(3);
         xs.push(1);
         xs.push(2);
@@ -154,7 +154,7 @@ describe("light closures: the accepted forms", () => {
       }
 
       fn main() -> i32 {
-        let xs = Array.new();
+        let mut xs = Array.new();
         xs.push(3);
         xs.push(1);
         xs.push(2);

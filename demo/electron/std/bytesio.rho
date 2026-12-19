@@ -319,7 +319,7 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
   if !fits(b, pos, n) {
     return Result::Err(fail("exhausted", pos));
   }
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(b[pos + i]);
@@ -336,40 +336,40 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
 /// Append one byte. `v` is masked to its low 8 bits (a negative `v` writes
 /// its two's-complement low byte, exactly what the language's byte store
 /// does).
-pub fn writeU8(buf: Bytes, v: i32) {
+pub fn writeU8(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
 }
 
 /// Append one byte from an i32's low byte — the signed spelling of writeU8.
-pub fn writeI8(buf: Bytes, v: i32) {
+pub fn writeI8(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
 }
 
 /// Append two bytes, low byte first.
-pub fn writeU16LE(buf: Bytes, v: i32) {
+pub fn writeU16LE(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
   buf.push(v.shr_u(8));
 }
 
 /// Append two bytes, high byte first.
-pub fn writeU16BE(buf: Bytes, v: i32) {
+pub fn writeU16BE(mut buf: Bytes, v: i32) {
   buf.push(v.shr_u(8));
   buf.push(v & 0xFF);
 }
 
 /// Signed intent alias of writeU16LE (the low 16 bits are the two's
 /// complement: writeI16LE(b, -1) writes FF FF).
-pub fn writeI16LE(buf: Bytes, v: i32) {
+pub fn writeI16LE(mut buf: Bytes, v: i32) {
   writeU16LE(buf, v & 0xFFFF);
 }
 
 /// Signed intent alias of writeU16BE.
-pub fn writeI16BE(buf: Bytes, v: i32) {
+pub fn writeI16BE(mut buf: Bytes, v: i32) {
   writeU16BE(buf, v & 0xFFFF);
 }
 
 /// Append four bytes, least significant first.
-pub fn writeU32LE(buf: Bytes, v: i32) {
+pub fn writeU32LE(mut buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
   buf.push(v.shr_u(8));
   buf.push(v.shr_u(16));
@@ -377,7 +377,7 @@ pub fn writeU32LE(buf: Bytes, v: i32) {
 }
 
 /// Append four bytes, most significant first.
-pub fn writeU32BE(buf: Bytes, v: i32) {
+pub fn writeU32BE(mut buf: Bytes, v: i32) {
   buf.push(v.shr_u(24));
   buf.push(v.shr_u(16));
   buf.push(v.shr_u(8));
@@ -386,17 +386,17 @@ pub fn writeU32BE(buf: Bytes, v: i32) {
 
 /// Signed intent alias of writeU32LE (i32 already carries the two's
 /// complement).
-pub fn writeI32LE(buf: Bytes, v: i32) {
+pub fn writeI32LE(mut buf: Bytes, v: i32) {
   writeU32LE(buf, v);
 }
 
 /// Signed intent alias of writeU32BE.
-pub fn writeI32BE(buf: Bytes, v: i32) {
+pub fn writeI32BE(mut buf: Bytes, v: i32) {
   writeU32BE(buf, v);
 }
 
 /// Append eight bytes, least significant first.
-pub fn writeU64LE(buf: Bytes, v: i64) {
+pub fn writeU64LE(mut buf: Bytes, v: i64) {
   buf.push((v & 0xFFi64) as i32);
   buf.push(v.shr_u(8) as i32);
   buf.push(v.shr_u(16) as i32);
@@ -408,7 +408,7 @@ pub fn writeU64LE(buf: Bytes, v: i64) {
 }
 
 /// Append eight bytes, most significant first.
-pub fn writeU64BE(buf: Bytes, v: i64) {
+pub fn writeU64BE(mut buf: Bytes, v: i64) {
   buf.push(v.shr_u(56) as i32);
   buf.push(v.shr_u(48) as i32);
   buf.push(v.shr_u(40) as i32);
@@ -438,7 +438,7 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
 /// ends holding its old bytes twice. A caller that knows the final size
 /// builds `dst` as `Bytes.new(final size)` up front, and the appends then
 /// never reallocate — the known-size-builder law.
-pub fn extendFrom(dst: Bytes, src: Bytes) {
+pub fn extendFrom(mut dst: Bytes, src: Bytes) {
   let n = src.len();
   let mut i = 0;
   while i < n {

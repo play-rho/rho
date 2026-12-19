@@ -910,3 +910,14 @@ registry disagree, so the page cannot drift from the probes.
 ## err
 
 - `err/from-bridge-std`
+
+## mut
+
+- `mut/push-let-refused`
+- `mut/push-mut-runs`
+- `mut/index-write-let-refused`
+- `mut/map-set-let-refused`
+- `mut/set-add-let-refused`
+- `mut/bytes-push-let-refused`
+- `mut/mut-param-caller-let-ok`
+- `mut/for-mut-and-readers-let-ok`

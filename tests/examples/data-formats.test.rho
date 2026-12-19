@@ -28,7 +28,7 @@ fn rowJsonEx39(
   src: Bytes,
   plan: csv::CsvPlan,
   r: i32,
-  stations: Set[string],
+  mut stations: Set[string],
 ) -> Result[json::Json, string] {
   let timeB = csv::fieldBytes(src, plan, r, 0);
   let stationB = csv::fieldBytes(src, plan, r, 1);
@@ -165,7 +165,7 @@ fn newStackEx82[T]() -> StackEx82[T] {
   StackEx82 { items: Array.new() }
 }
 
-fn pushEx82[T](s: StackEx82[T], v: T) -> StackEx82[T] {
+fn pushEx82[T](mut s: StackEx82[T], v: T) -> StackEx82[T] {
   s.items.push(v);
   s
 }
@@ -196,7 +196,7 @@ fn typedArgsEx82() -> (i32, string) {
   let nums = pushEx82[i32](nums, 40);
   let nums = pushEx82[i32](nums, 2);
   let u = packedEx82[string](words.items.get(0), 12i64);
-  let cache = Map.new[string, i32]();
+  let mut cache = Map.new[string, i32]();
   cache.set("depth", nums.items.len());
   cache.set("labelled", 1);
   let shape = Result::Ok[string, ShapeEx82]("cache");

@@ -174,7 +174,7 @@ pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
   if a.samples.len() != b.samples.len() {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < a.samples.len() {
     out.push(clamp1(a.samples[i] + b.samples[i]));
@@ -185,7 +185,7 @@ pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
 
 /// Mix `src` into `dst` in place: the same sum-with-clamp law as mix,
 /// written through `dst`'s own sample array (the caller sees the change).
-pub fn mixInto(dst: Clip, src: Clip) -> Result[unit, AudioErr] {
+pub fn mixInto(mut dst: Clip, src: Clip) -> Result[unit, AudioErr] {
   checkPair(dst, src)?;
   if dst.samples.len() != src.samples.len() {
     return Result::Err(AudioErr::BadParams);
@@ -205,7 +205,7 @@ pub fn toMono(c: Clip) -> Result[Clip, AudioErr] {
   if c.channels != 2 {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i + 1 < c.samples.len() {
     out.push(clamp1((c.samples[i] + c.samples[i + 1]) * 0.5));
@@ -221,7 +221,7 @@ pub fn toStereo(c: Clip) -> Result[Clip, AudioErr] {
   if c.channels != 1 {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
     out.push(c.samples[i]);
@@ -240,7 +240,7 @@ pub fn interleave(l: Array[f32], r: Array[f32]) -> Result[Array[f32], AudioErr] 
   if l.len() != r.len() {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < l.len() {
     out.push(l[i]);
@@ -259,8 +259,8 @@ pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), Audi
   if packed.len() % 2 != 0 {
     return Result::Err(AudioErr::BadParams);
   }
-  let l: Array[f32] = Array.new();
-  let r: Array[f32] = Array.new();
+  let mut l: Array[f32] = Array.new();
+  let mut r: Array[f32] = Array.new();
   let mut i = 0;
   while i + 1 < packed.len() {
     l.push(packed[i]);
@@ -274,7 +274,7 @@ pub fn deinterleave(packed: Array[f32]) -> Result[(Array[f32], Array[f32]), Audi
 /// at the same rate and channels.
 pub fn applyGain(c: Clip, gain: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
     out.push(clamp1(c.samples[i] * gain));
@@ -292,7 +292,7 @@ pub fn normalize(c: Clip) -> Result[Clip, AudioErr] {
   if p == 0.0 {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
     out.push(clamp1(c.samples[i] / p));
@@ -310,7 +310,7 @@ pub fn fadeIn(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
@@ -332,7 +332,7 @@ pub fn fadeOut(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   checkOne(c)?;
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
@@ -357,7 +357,7 @@ pub fn fadeInExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
   let floor = math::ln(0.001);
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
@@ -380,7 +380,7 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
   let n = frames(c);
   let m = fadeFrames(seconds, c.rate, n)?;
   let floor = math::ln(0.001);
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
@@ -499,7 +499,7 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
     return Result::Err(AudioErr::BadParams);
   }
   let nOut = nOut64 as i32;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut k = 0;
   while k < nOut {
     let mut ch = 0;
@@ -527,7 +527,7 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
 /// with different channel counts are a `BadParams`.
 pub fn concat(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
   checkPair(a, b)?;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < a.samples.len() {
     out.push(a.samples[i]);
@@ -549,7 +549,7 @@ pub fn concat(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
 pub fn sine(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds as f64 * rate as f64) as i32;
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let twoPi = 2.0 * math::acos(-1.0);
   let mut k = 0;
   while k < n {
@@ -565,7 +565,7 @@ pub fn sine(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
 pub fn square(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds as f64 * rate as f64) as i32;
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut k = 0;
   while k < n {
     let phase = phaseOf(hz, k, rate);
@@ -585,7 +585,7 @@ pub fn square(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
 pub fn saw(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds as f64 * rate as f64) as i32;
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut k = 0;
   while k < n {
     let phase = phaseOf(hz, k, rate);
@@ -602,7 +602,7 @@ pub fn saw(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
 pub fn triangle(hz: f32, seconds: f32, rate: i32) -> Result[Clip, AudioErr] {
   toneArgs(hz, seconds, rate)?;
   let n = (seconds as f64 * rate as f64) as i32;
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut k = 0;
   while k < n {
     let phase = phaseOf(hz, k, rate);
@@ -670,7 +670,7 @@ pub fn applyAdsr(
   if a < 1 || d < 1 || r < 1 || a + d + r > n {
     return Result::Err(AudioErr::BadParams);
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut s = 0;
   while s < c.samples.len() {
     let f = s / c.channels;
@@ -715,7 +715,7 @@ pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr]
   let fb = clamp1(feedback);
   let n = c.samples.len();
   let total = n + 4 * d * c.channels;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < total {
     out.push(0.0);
@@ -744,7 +744,7 @@ pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr]
 /// (-1, 1) by construction.
 pub fn softClip(c: Clip) -> Result[Clip, AudioErr] {
   checkOne(c)?;
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
     out.push(math::tanh(c.samples[i] as f64) as f32);
@@ -758,7 +758,7 @@ pub fn softClip(c: Clip) -> Result[Clip, AudioErr] {
 /// the negative full scale lands exactly on -1.0 and the positive side
 /// sits within an f32 rounding of +1. Infallible.
 pub fn fromWav(d: wav::WavData) -> Clip {
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < d.samples.len() {
     out.push((d.samples[i] as f64 / 2147483648.0) as f32);
@@ -772,7 +772,7 @@ pub fn fromWav(d: wav::WavData) -> Clip {
 /// `wav::write` takes. An empty clip is an `EmptyBuffer`.
 pub fn toWavSamples(c: Clip) -> Result[Array[i32], AudioErr] {
   checkOne(c)?;
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let mut i = 0;
   while i < c.samples.len() {
     out.push((clamp1(c.samples[i]) as f64 * 2147483647.0) as i32);

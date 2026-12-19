@@ -8,7 +8,7 @@
 
 import "../../../std/json.rho";
 
-fn digits(b: Bytes, n: i32) {
+fn digits(mut b: Bytes, n: i32) {
   // n is 0..999
   if n >= 100 {
     b.push((0x30 + n / 100) as i32);
@@ -24,7 +24,7 @@ fn digits(b: Bytes, n: i32) {
   }
 }
 
-fn put(b: Bytes, c: char) {
+fn put(mut b: Bytes, c: char) {
   b.push(c as i32);
 }
 

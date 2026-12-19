@@ -14,13 +14,13 @@ fn main() -> i32 {
   let b = Bytes.new();
   let s = test::eqI32(s, "Bytes.new() is the empty buffer", 0, b.len());
 
-  let sized = Array.new(64);
+  let mut sized = Array.new(64);
   let s = test::eqI32(s, "Array.new(n) is empty: capacity, not length", 0, sized.len());
   sized.push(1);
   sized.push(2);
   let s = test::eqI32(s, "the pre-sized buffer still grows by the same law", 2, sized.len());
 
-  let hinted: Map[i32, i32] = Map.new(256);
+  let mut hinted: Map[i32, i32] = Map.new(256);
   hinted.set(1, 10);
   let s = test::eqI32(
     s,
@@ -28,11 +28,11 @@ fn main() -> i32 {
     10,
     hinted.get(1).unwrapOr(0),
   );
-  let setHinted: Set[i32] = Set.new(64);
+  let mut setHinted: Set[i32] = Set.new(64);
   setHinted.add(3);
   let s = test::eqBool(s, "a Set hint answers the same membership", true, setHinted.has(3));
 
-  let bytes = Bytes.new(16);
+  let mut bytes = Bytes.new(16);
   bytes.push(255);
   let s = test::eqI32(s, "Bytes.new(n) preallocates for n appends", 255, bytes.get(0));
 

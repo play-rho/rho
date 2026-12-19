@@ -16,7 +16,7 @@
 import "std/image";
 
 fn main() -> i32 {
-  let img = image::newImage(8, 8);
+  let mut img = image::newImage(8, 8);
   for y in 0..8 {
     for x in 0..8 {
       let at = (y * 8 + x) * 3;

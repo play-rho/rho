@@ -24,7 +24,7 @@ fn main() -> i32 {
   }
   let s = test::eqI32(s, "for over Bytes yields each byte", 0, byteSum);
 
-  let buffer = Bytes.new();
+  let mut buffer = Bytes.new();
   buffer.push(200);
   buffer.push(55);
   let mut byteTotal = 0;

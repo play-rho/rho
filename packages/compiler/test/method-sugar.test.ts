@@ -214,7 +214,7 @@ describe("method sugar over imported units", () => {
       `
       import "arr.rho";
       fn main() -> i32 {
-        let xs = [1];
+        let mut xs = [1];
         xs.push(2);
         return xs.len().twice();
       }

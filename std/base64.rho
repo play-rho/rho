@@ -195,7 +195,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   }
   let groups = n / 4;
   // Room for every group fully decoded; padding only shortens the output.
-  let out: Bytes = Bytes.new(groups * 3);
+  let mut out: Bytes = Bytes.new(groups * 3);
   let mut g = 0;
   while g < groups {
     let base = g * 4;

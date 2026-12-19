@@ -1912,6 +1912,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the one mutability law: every write through a binding requires a mutable
+  root** — `let xs = Array.new(); xs.push(1)` and `let m = Map.new();
+  m.set(k, v)` compiled while `c.bump()` on a `let c` was refused (E0218),
+  so "immutable by default" was true for fields and false for collections,
+  the split invisible until a reader compared the two. Mutability is now a
+  property of the binding, everywhere: a builtin mutator (`push`, `pop`,
+  `set`, `setUnchecked`, `insert`, `removeAt`, `clear`, `truncate` on an
+  `Array`; `push`/`set`/`setUnchecked` on `Bytes`; `set`/`remove` on a
+  `Map`; `add`/`remove` on a `Set`; `setUnchecked` on a `Slice`; the SIMD
+  window stores), an index write (`a[i] = v` and its compound forms, over
+  arrays, `Bytes`, fixed arrays and slices), and a `mut self` call — each
+  refuses with E0218 on a `let` root, reusing the mut-self voice with the
+  offending method named (`receiver of a mut call must be a mutable place:
+  'xs' is immutable, and 'push' writes through the caller's object —
+  change its declaration to 'let mut xs'`), and a write into a fresh
+  temporary the value would die in (`Array.new().push(v)`) refuses the
+  same way. Readers stay free on `let`: `get`, `len`, `has`, `keys()`,
+  `values()`, `getOr`, `contains`, `indexOf`, `first`/`last`, the
+  `*Unchecked` reads, re-slicing, and iteration — `for (k, v) in m`
+  snapshots the table at loop entry, so iterating a `let` map is a read. A
+  parameter is a binding like any other: one the body writes through is
+  declared `mut xs: Array[T]` (closures take `fn(mut m: Map[K, V]) ->
+  ...`), and a loop header may spell `for mut x` (or `for mut (k, v)`) to
+  make the element bindings writable — the optional index binding of
+  `for i, v in` stays an immutable counter either way. The caller owes
+  nothing: a `let` binding handed to a `mut` parameter compiles, because
+  arrays are references and the parameter's `mut` is exactly the
+  declaration that the callee's writes ride. Field writes already refused
+  a `let` root; the mutators and index writes joined them, and the
+  migration flipped every declaration the mutators reach across std, the
+  examples, the tests and the showcases (a mechanical rewrite each refusal
+  names — the planned `rho lint --fix` will mechanize it for user code).
+  The overview states the law once (§2 "The one mutability law", en + zh
+  twins); the errors page's E0218 entry covers the whole family; the
+  syntax index gains `tests/syntax/mutability.rho` (compiled, run,
+  leak-checked); the compiler suite pins every mutator family on `let`
+  versus `let mut`, the reader freedoms, the parameter and `for mut`
+  forms, the shadow-rebind scoping and the formatter round-trip
+  (`mutability-law.test.ts`); and seven claimcheck probes
+  (`mut/push-let-refused` through `mut/for-mut-and-readers-let-ok`) hold
+  the law through the real pipeline.
 - **`pub` has one meaning on every kind of item, in every file** — the
   false refusal is gone. `pub` marks an item as its module's surface —
   visible to importers, listed by `rho doc` — and is accepted on a struct,

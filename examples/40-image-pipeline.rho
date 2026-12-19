@@ -11,7 +11,7 @@ import "std/image";
 fn main() -> i32 {
   // The source: a horizontal gradient with a 4x4 checker overlay, so both
   // the smooth and the sharp-edge case ride through the pipeline.
-  let img = image::newImage(32, 16);
+  let mut img = image::newImage(32, 16);
   let mut y = 0;
   while y < 16 {
     let mut x = 0;

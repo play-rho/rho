@@ -1,7 +1,7 @@
 // Micro-bench: Map[string,i32] insert 10_000 keys, then get each once.
 
 fn build(n: i32) -> i32 {
-  let m: Map[string, i32] = map_new();
+  let mut m: Map[string, i32] = map_new();
   let mut i = 0;
   while i < n {
     m.set("key_${i}", i);

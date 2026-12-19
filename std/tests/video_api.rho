@@ -10,7 +10,7 @@ import "../video.rho";
 
 // ASCII bytes of a string literal.
 fn ascii(s: string) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -21,7 +21,7 @@ fn ascii(s: string) -> Bytes {
 }
 
 fn concat(a: Bytes, b: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -46,7 +46,7 @@ fn header(w: i32, h: i32, rn: i32, rd: i32, extra: string) -> Bytes {
 // when `chroma`, the two chroma planes.
 fn frame(y: Array[byte], u: Array[byte], v: Array[byte], chroma: bool, params: string) -> Bytes {
   let line = "FRAME${params}\n";
-  let out = concat(ascii(line), bytesOf(y));
+  let mut out = concat(ascii(line), bytesOf(y));
   if chroma {
     let withU = concat(out, bytesOf(u));
     let withV = concat(withU, bytesOf(v));
@@ -57,7 +57,7 @@ fn frame(y: Array[byte], u: Array[byte], v: Array[byte], chroma: bool, params: s
 
 // The bytes of a byte array.
 fn bytesOf(p: Array[byte]) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < p.len() {
     out.push(p[i] as i32);
@@ -68,7 +68,7 @@ fn bytesOf(p: Array[byte]) -> Bytes {
 
 // A plane of `n` bytes all set to `value`.
 fn planeFill(n: i32, value: i32) -> Array[byte] {
-  let out: Array[byte] = Array.new();
+  let mut out: Array[byte] = Array.new();
   let mut i = 0;
   while i < n {
     out.push(value as byte);
@@ -88,7 +88,7 @@ fn planeBar(
   barWidth: i32,
   barHeight: i32,
 ) -> Array[byte] {
-  let out: Array[byte] = Array.new();
+  let mut out: Array[byte] = Array.new();
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -159,7 +159,7 @@ fn showV(v: video::Y4m, k: i32) -> string {
 
 // n Bytes all set to `value` — the writer's plane shape.
 fn fillB(n: i32, value: i32) -> Bytes {
-  let out = Bytes.new(n);
+  let mut out = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(value);
@@ -170,7 +170,7 @@ fn fillB(n: i32, value: i32) -> Bytes {
 
 // The first `n` bytes of `b`.
 fn prefix(b: Bytes, n: i32) -> Bytes {
-  let out = Bytes.new(n);
+  let mut out = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(b[i]);
@@ -328,7 +328,7 @@ fn rewriteSame(b: Bytes) -> string {
 // A read result's frames rebuilt for the writer: the copied planes
 // (empty list when the read failed — the caller pins the error instead).
 fn framesOf(r: Result[video::Y4m, video::Y4mErr]) -> Array[video::Y4mFrame] {
-  let out: Array[video::Y4mFrame] = Array.new();
+  let mut out: Array[video::Y4mFrame] = Array.new();
   match r {
     Result::Ok(v) => {
       let mut k = 0;

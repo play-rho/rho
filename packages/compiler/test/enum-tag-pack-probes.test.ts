@@ -89,7 +89,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // mangled Some or a Some where None belongs.
     const { value, liveObjects } = await runMain(`
       fn main() -> i64 {
-        let m: Map[string, i64] = Map.new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("a", 5_000_000_000i64);
         m.set("b", -7i64);
         let mut acc = match m.get("a") { Some(v) => v, None => -1i64 };
@@ -102,7 +102,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     assert.equal(liveObjects, 0);
     const { value: f, liveObjects: flive } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, f64] = Map.new();
+        let mut m: Map[string, f64] = Map.new();
         m.set("x", 2.5);
         m.set("y", -0.125);
         let mut acc = match m.get("x") { Some(v) => v, None => -1.0 };
@@ -123,7 +123,7 @@ describe("enum tag packing: the audit's consumer probes", () => {
     // absent key) must land in its arm and exit leak-free.
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, Option[i32]] = Map.new();
+        let mut m: Map[string, Option[i32]] = Map.new();
         m.set("hit", Some(41));
         m.set("miss", Option::None);
         let mut acc = 0;

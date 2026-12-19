@@ -61,7 +61,7 @@ fn main() -> i32 {
     "${opt}".contains("Some(3)"),
   );
 
-  let bytes = Bytes.new();
+  let mut bytes = Bytes.new();
   bytes.push(171);
   let s = test::eqBool(
     s,

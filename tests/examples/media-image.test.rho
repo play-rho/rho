@@ -18,7 +18,7 @@ import "std/video";
 
 // The example's exact printed lines and main's answer, built the same way.
 fn imagePipelineEx40() -> (i32, string) {
-  let img = image::newImage(32, 16);
+  let mut img = image::newImage(32, 16);
   let mut y = 0;
   while y < 16 {
     let mut x = 0;
@@ -76,7 +76,7 @@ fn planeEx42(
   barWidth: i32,
   barHeight: i32,
 ) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for y in 0..h {
     for x in 0..w {
       if x >= barCol && x < barCol + barWidth && y < barHeight {
@@ -90,7 +90,7 @@ fn planeEx42(
 }
 
 fn fillEx42(n: i32, value: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for _ in 0..n {
     out.push(value);
   }
@@ -165,7 +165,7 @@ fn videoMotionEx42() -> (i32, string) {
 // --- 46-picture-ppm.rho: a PPM written to stdout, one cast per byte ---
 
 fn picturePpmEx46() -> (i32, string) {
-  let img = image::newImage(8, 8);
+  let mut img = image::newImage(8, 8);
   let mut y = 0;
   while y < 8 {
     let mut x = 0;
@@ -193,7 +193,7 @@ fn picturePpmEx46() -> (i32, string) {
 // --- 63-video-write.rho: a generated animation into a y4m stream ---
 
 fn fillEx63(n: i32, value: i32) -> Bytes {
-  let out = Bytes.new(n);
+  let mut out = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(value);
@@ -207,7 +207,7 @@ fn headerOfEx63(stream: Bytes) -> string {
   while nl < stream.len() && stream[nl] != 10 {
     nl += 1;
   }
-  let head = Bytes.new(nl);
+  let mut head = Bytes.new(nl);
   let mut i = 0;
   while i < nl {
     head.push(stream[i]);
@@ -234,7 +234,7 @@ fn videoWriteEx63() -> (i32, string) {
   let mut k = 0;
   while k < frames {
     let bx = k * 2;
-    let y = Bytes.new(w * h);
+    let mut y = Bytes.new(w * h);
     let mut r = 0;
     while r < h {
       let mut c = 0;

@@ -81,7 +81,7 @@ fn bitWDone(w: BitW) -> Bytes {
 
 // Two zero bytes: room for the decoder's byte-granular lookahead, so the
 // 15-step decode walk below never trips "input exhausted" before its miss.
-fn pad2(b: Bytes) -> Bytes {
+fn pad2(mut b: Bytes) -> Bytes {
   b.push(0);
   b.push(0);
   b
@@ -104,7 +104,7 @@ fn dynHeader(w: BitW, hlit: i32, hdist: i32, hclen: i32) -> BitW {
 // Returned in the RFC 1951 transmission order (all 19 triplets, so
 // HCLEN = 15 reads them all).
 fn clcTriplets() -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let mut i = 0;
   while i < 19 {
     if i == 2 || i == 17 {

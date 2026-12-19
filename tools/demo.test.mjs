@@ -247,7 +247,7 @@ const WIDTH = 28; // padding width for one fuzz case, spaces to the right
 
 function pushCaseLines(cases) {
   const lines = [];
-  lines.push("fn c28(b: Bytes, p1: char, p2: char, p3: char, p4: char, p5: char, p6: char, p7: char, p8: char, p9: char, p10: char, p11: char, p12: char, p13: char, p14: char, p15: char, p16: char, p17: char, p18: char, p19: char, p20: char, p21: char, p22: char, p23: char, p24: char, p25: char, p26: char, p27: char, p28: char) {");
+  lines.push("fn c28(mut b: Bytes, p1: char, p2: char, p3: char, p4: char, p5: char, p6: char, p7: char, p8: char, p9: char, p10: char, p11: char, p12: char, p13: char, p14: char, p15: char, p16: char, p17: char, p18: char, p19: char, p20: char, p21: char, p22: char, p23: char, p24: char, p25: char, p26: char, p27: char, p28: char) {");
   for (let i = 1; i <= 28; i++) {
     lines.push(`  b.push(p${i} as i32);`);
   }
@@ -449,7 +449,7 @@ describe("json demo measurements (reported, not asserted hard)", () => {
     const apiDriver = `import "./json.rho";
 
 fn docOf(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }

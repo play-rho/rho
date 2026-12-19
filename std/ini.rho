@@ -517,7 +517,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
 // -------------------------------------------------------------- access --
 
 // Copy the source bytes [a, b) into `out`.
-fn pushRange(src: Bytes, a: i32, b: i32, out: Bytes) {
+fn pushRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
   let mut i = a;
   while i < b {
     out.push(src[i]);
@@ -528,7 +528,7 @@ fn pushRange(src: Bytes, a: i32, b: i32, out: Bytes) {
 // The bytes [a, b) of a segs entry list, unescaped: a marker (-2, cp)
 // becomes the UTF-8 encoding of cp (all five markers are ASCII), a range
 // copies raw. Shared by valueBytes and the writers.
-fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
+fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, mut out: Bytes) {
   let mut j = from;
   while j < to {
     let a = p.segs[j];
@@ -557,7 +557,7 @@ fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
 /// - the key's raw bytes in a fresh buffer; empty for any out-of-range
 ///   section or item
 pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   if s < 0 || s >= p.secItems.len() {
     return out;
   }
@@ -612,7 +612,7 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 ///
 /// Prints `x`, then `one` and `two` on separate lines — the value's `\n` unescapes to a real newline.
 pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   if s < 0 || s >= p.secItems.len() {
     return out;
   }
@@ -628,7 +628,7 @@ pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 // ------------------------------------------------------------- writers --
 
 // Append the ASCII bytes of `s` (literals only) to `out`.
-fn pushStr(out: Bytes, s: string) {
+fn pushStr(mut out: Bytes, s: string) {
   for c in s {
     out.push(c as i32);
   }
@@ -636,7 +636,7 @@ fn pushStr(out: Bytes, s: string) {
 
 // Escape one source byte the way std/json's serializer escapes a
 // character (same law as std/csv's pushEscapedByte).
-fn pushEscapedByte(out: Bytes, c: i32) {
+fn pushEscapedByte(mut out: Bytes, c: i32) {
   if c == 0x22 {
     pushStr(out, "\\\"");
   } else {
@@ -675,7 +675,7 @@ fn pushEscapedByte(out: Bytes, c: i32) {
 }
 
 // The bytes [a, b) of the source, each escaped for a JSON string.
-fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
+fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
   let mut i = a;
   while i < b {
     pushEscapedByte(out, src[i]);
@@ -686,7 +686,7 @@ fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
 // One value as JSON string content: ranges escape raw; an escape marker
 // prints the two-character escape itself, which is the JSON escape of
 // the character it yielded.
-fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
+fn pushValueJson(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
   let from = p.valStart[i];
   let to = p.valEnd[i];
   let mut j = from;
@@ -755,7 +755,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///
 /// Prints `{"a":{"x":"1"}}`.
 pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let sections = p.secNameStart.len();
   if sections == 0 {
     pushStr(out, "{}\n");
@@ -841,7 +841,7 @@ fn valueIsSafe(src: Bytes, p: IniPlan, i: i32) -> bool {
 
 // One value in normalized INI form: raw when the segments hold only
 // safe bytes and no markers, quoted with INI escaping otherwise.
-fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
+fn pushValueIni(src: Bytes, p: IniPlan, i: i32, mut out: Bytes) {
   let from = p.valStart[i];
   let to = p.valEnd[i];
   if valueIsSafe(src, p, i) {
@@ -954,7 +954,7 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///
 /// Prints the four normalized lines `[a]`, `x = 1`, `[b]`, `y = 2`.
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let sections = p.secNameStart.len();
   let mut s = 0;
   while s < sections {

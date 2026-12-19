@@ -83,8 +83,8 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
 // (if any) are already in segs for a quoted field; an unquoted field
 // leaves one range [fieldStart, pos) here when it has content.
 fn closeUnquotedField(
-  segs: Array[i32],
-  fieldOff: Array[i32],
+  mut segs: Array[i32],
+  mut fieldOff: Array[i32],
   fieldStart: i32,
   pos: i32,
   fieldOffStart: i32,
@@ -141,11 +141,11 @@ fn closeUnquotedField(
 ///
 /// Prints `2 records`, then `name=Ada lang=rho, "wasm"` — the quoted field's commas and doubled quotes ride as data.
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
-  let segs: Array[i32] = Array.new();
-  let fieldOff: Array[i32] = Array.new();
+  let mut segs: Array[i32] = Array.new();
+  let mut fieldOff: Array[i32] = Array.new();
   // rowField[0] is 0: the header record starts at field 0 whether or
   // not there is one; every record close appends the next start.
-  let rowField: Array[i32] = Array.new();
+  let mut rowField: Array[i32] = Array.new();
   rowField.push(0);
 
   let mut pos = bytesio::bomSkip(src);
@@ -415,7 +415,7 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 ///
 /// Prints `2 records`, `rho, "wasm"`, then `0` — a field outside the document is empty, never a trap.
 pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   if r < 0 || r + 1 >= p.rowField.len() {
     return out;
   }
@@ -447,7 +447,7 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
 // ------------------------------------------------------------- writers --
 
 // Append the ASCII bytes of `s` (literals only) to `out`.
-fn pushStr(out: Bytes, s: string) {
+fn pushStr(mut out: Bytes, s: string) {
   for c in s {
     out.push(c as i32);
   }
@@ -457,7 +457,7 @@ fn pushStr(out: Bytes, s: string) {
 // character: the two-character JSON escapes for quote, backslash and the
 // five control characters with short forms, \u00xx for the rest, every
 // other byte raw (multi-byte UTF-8 passes through untouched).
-fn pushEscapedByte(out: Bytes, c: i32) {
+fn pushEscapedByte(mut out: Bytes, c: i32) {
   if c == 0x22 {
     pushStr(out, "\\\"");
   } else {
@@ -496,7 +496,7 @@ fn pushEscapedByte(out: Bytes, c: i32) {
 }
 
 // The bytes [a, b) of the source, each escaped for a JSON string.
-fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
+fn pushEscapedRange(src: Bytes, a: i32, b: i32, mut out: Bytes) {
   let mut i = a;
   while i < b {
     pushEscapedByte(out, src[i]);
@@ -506,7 +506,7 @@ fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
 
 // One field as JSON string content: walk its entry list in segs — byte
 // ranges escape through pushEscapedRange, (-1, -1) is one literal quote.
-fn pushField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
+fn pushField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
   let from = p.fieldOff[f];
   let to = p.fieldOff[f + 1];
   let mut i = from;
@@ -523,7 +523,7 @@ fn pushField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 }
 
 // One record as [f0,f1,...].
-fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
+fn pushRecord(src: Bytes, p: CsvPlan, r: i32, mut out: Bytes) {
   out.push(0x5B);
   let first = p.rowField[r];
   let last = p.rowField[r + 1];
@@ -574,7 +574,7 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 ///
 /// Prints `{"header":["n","lang"],"rows":[["1","rho"]]}`.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let records = recordCount(p);
   if records == 0 {
     pushStr(out, "{\"header\":[],\"rows\":[]}\n");
@@ -624,7 +624,7 @@ fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
 
 // One field as CSV text: raw when safe, quoted with doubled quotes when
 // not. Empty fields emit nothing either way.
-fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
+fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, mut out: Bytes) {
   if !fieldNeedsQuotes(src, p, f) {
     let from = p.fieldOff[f];
     let to = p.fieldOff[f + 1];
@@ -704,7 +704,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 ///
 /// Prints `x,"y,z","q""q"` — quoted exactly where a quote, comma, LF or CR sits — plus the writer's trailing LF.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let records = recordCount(p);
   let mut r = 0;
   while r < records {

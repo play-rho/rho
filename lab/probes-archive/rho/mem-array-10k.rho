@@ -1,7 +1,7 @@
 // Memory probe: Array[string] with 10_000 strings, dropped in a helper.
 
 fn build(n: i32) -> i32 {
-  let a: Array[string] = array_new();
+  let mut a: Array[string] = array_new();
   let mut i = 0;
   while i < n {
     a.push("item_${i}");

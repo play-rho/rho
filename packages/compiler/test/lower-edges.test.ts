@@ -125,7 +125,7 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get/array_len on word slots", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         array_set(a, 0, 42);
         array_get(a, 0) + array_len(a)
@@ -137,7 +137,7 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get on wide (i64) slots keep 64-bit values", async () => {
     const { value } = await runMain(`
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(1i64);
         array_set(a, 0, 4294967297i64);
         array_get(a, 0)
@@ -149,7 +149,7 @@ describe("free-call collection builtins (the plain-function spellings)", () => {
   it("array_set/array_get on f64 slots keep exact doubles", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {
-        let a: Array[f64] = array_new();
+        let mut a: Array[f64] = array_new();
         a.push(1.5);
         array_set(a, 0, 2.25);
         if array_get(a, 0) == 2.25 { 1 } else { 0 }

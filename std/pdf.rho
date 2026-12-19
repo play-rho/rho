@@ -291,7 +291,7 @@ pub fn pageCount(doc: Pdf) -> i32 {
 /// be finite and positive, or the refusal names the argument — width at
 /// pos 0, height at pos 1 — and nothing appends. The page starts with an
 /// EMPTY content stream.
-pub fn addPage(doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
+pub fn addPage(mut doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
   if !isFin(w) || w <= 0.0 {
     return Result::Err(PdfErr::BadPage("page width must be finite and positive", 0));
   }
@@ -327,7 +327,7 @@ fn pageOk(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
 // Append one operator line to the page's stream — the amortized in-place
 // append (the std/text::latin1Decode law: `+=` is the cheap spelling,
 // rebuilding through interpolation is the quadratic one).
-fn emit(doc: Pdf, page: i32, op: string) {
+fn emit(mut doc: Pdf, page: i32, op: string) {
   doc.ops[page] += op;
 }
 
@@ -641,7 +641,7 @@ pub fn writePdf(doc: Pdf) -> Bytes {
   let total = 3 + 2 * n;
   // Object k's byte offset, 1-based; every byte of `doc` below is ASCII,
   // so the string length IS the byte offset (THE WRITER).
-  let offs: Array[i32] = Array.new(total + 1);
+  let mut offs: Array[i32] = Array.new(total + 1);
   let mut z = 0;
   while z <= total {
     offs.push(0);

@@ -1408,6 +1408,39 @@
 
 ### 变更
 
+- **单一可变性法则：穿透绑定的每一次写都要求可变的根** ——
+  `let xs = Array.new(); xs.push(1)` 与 `let m = Map.new(); m.set(k, v)`
+  能编译，而 `let c` 上的 `c.bump()` 被拒绝（E0218），于是"默认不可变"
+  对字段成立、对集合不成立，这个分裂直到读者把两者放在一起比较才
+  看得见。可变性现在是绑定的属性，处处如此：内建变异器（`Array` 上的
+  `push`、`pop`、`set`、`setUnchecked`、`insert`、`removeAt`、`clear`、
+  `truncate`；`Bytes` 上的 `push`/`set`/`setUnchecked`；`Map` 上的
+  `set`/`remove`；`Set` 上的 `add`/`remove`；`Slice` 上的
+  `setUnchecked`；SIMD 窗口存储）、下标写（`a[i] = v` 及其复合形式，
+  覆盖数组、`Bytes`、定长数组与切片）、以及 `mut self` 调用——各自
+  在 `let` 根上以 E0218 拒绝，复用 mut-self 的语气并点名方法
+  （`receiver of a mut call must be a mutable place: 'xs' is immutable,
+  and 'push' writes through the caller's object — change its declaration
+  to 'let mut xs'`），写进会随值死掉的新鲜临时值
+  （`Array.new().push(v)`）同样拒绝。读者在 `let` 上保持自由：`get`、
+  `len`、`has`、`keys()`、`values()`、`getOr`、`contains`、`indexOf`、
+  `first`/`last`、`*Unchecked` 读取、再切片与迭代——`for (k, v) in m`
+  在进入循环时快照表，迭代 `let` 映射是读不是写。参数是与其他绑定
+  一样的绑定：主体穿透其写的参数声明为 `mut xs: Array[T]`（闭包写
+  `fn(mut m: Map[K, V]) -> ...`），循环头可以拼 `for mut x`（或
+  `for mut (k, v)`）让元素绑定可写——`for i, v in` 形式的可选下标
+  绑定无论如何保持不可变计数器。调用方不欠任何拼写：`let` 绑定交给
+  `mut` 参数可以编译，因为数组是引用，参数的 `mut` 正是被调者的写
+  所骑的声明。字段写本来就拒绝 `let` 根；变异器与下标写加入了它们，
+  迁移把变异器可达的每一条声明在 std、examples、tests 与 showcase
+  里翻转（每条拒绝点名其绑定的机械重写——计划中的 `rho lint --fix`
+  会为用户代码把它机械化）。概述在 §2"单一可变性法则"一处陈述该
+  法则（中英双语）；错误页的 E0218 条目覆盖整个族；语法索引新增
+  `tests/syntax/mutability.rho`（编译、运行、无泄漏）；编译器套件在
+  `let` 与 `let mut` 上钉住每个变异器族、读者自由、参数与 `for mut`
+  形式、遮蔽重绑定的作用域与格式化往返（`mutability-law.test.ts`）；
+  七个 claimcheck 探针（`mut/push-let-refused` 至
+  `mut/for-mut-and-readers-let-ok`）经真实管线持住该法则。
 - **`pub` 在每一种项上、每一个文件里都只有一个含义** —— 那条虚假的
   拒绝已删除。`pub` 把一个项标记为其模块的表面——对导入者可见、由
   `rho doc` 列出——并且在每个文件里都被接受于结构体、枚举、trait 与

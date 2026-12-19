@@ -98,7 +98,7 @@ async function runMain(source: string): Promise<string> {
 describe("presize: computed-fill recognition (fires)", () => {
   it("fires on the canonical word-slot fill: fresh array, counting loop, one computed push", () => {
     const src = `fn fill(n: i32) -> i64 {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i as i64 * 2);
@@ -115,7 +115,7 @@ fn main() -> i32 { fill(10) as i32 }
 
   it("fires on the f32 fill with a computed value (fir's shape)", () => {
     const src = `fn fill(n: i32) -> f32 {
-  let a: Array[f32] = Array.new();
+  let mut a: Array[f32] = Array.new();
   let mut state: i32 = 12345;
   let mut i = 0;
   while i < n {
@@ -135,7 +135,7 @@ fn main() -> i32 { 0 }
 
   it("fires on the Bytes fill (fnv's shape)", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let b: Bytes = Bytes.new();
+  let mut b: Bytes = Bytes.new();
   let mut state: i32 = 999;
   let mut i = 0;
   while i < n {
@@ -160,7 +160,7 @@ fn main() -> i32 { 0 }
     // the allocation and the loop, so it runs the plain push semantics and
     // both checksums must agree exactly.
     const src = `fn fillFast(n: i32) -> i64 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut state: i32 = 123456789;
   let mut i = 0;
   while i < n {
@@ -174,7 +174,7 @@ fn main() -> i32 { 0 }
   s * 1000 + a.len() as i64
 }
 fn fillSlow(n: i32) -> i64 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let bound = n;
   let mut state: i32 = 123456789;
   let mut i = 0;
@@ -204,7 +204,7 @@ fn main() -> i32 {
 
   it("zero and negative bounds: zero iterations, the length stays 0, nothing leaks", async () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -220,7 +220,7 @@ fn main() -> i32 { println("\${fill(0)} \${fill(0 - 4)} \${fill(5)}"); 0 }
 
   it("the length after the loop is the push loop's exact length, and later pushes still append", async () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i * 7);
@@ -241,7 +241,7 @@ fn main() -> i32 { println("\${fill(4)}"); 0 }
 
   it("the counter stays readable after the loop and holds the push loop's final value", async () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -261,7 +261,7 @@ fn main() -> i32 { println("\${fill(6)} \${fill(0)}"); 0 }
     // shape pins); bool and char ride the unsuffixed word helpers with their
     // own element tags.
     const f64Fill = `fn fill(n: i32) -> f64 {
-  let a: Array[f64] = Array.new();
+  let mut a: Array[f64] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i as f64 * 0.5);
@@ -274,7 +274,7 @@ fn main() -> i32 { println("\${fill(6)} \${fill(0)}"); 0 }
 fn main() -> i32 { 0 }
 `;
     const byteFill = `fn fill(n: i32) -> i32 {
-  let a: Array[byte] = Array.new();
+  let mut a: Array[byte] = Array.new();
   let mut i = 0;
   while i < n {
     a.push((i % 251) as byte);
@@ -287,7 +287,7 @@ fn main() -> i32 { 0 }
 fn main() -> i32 { 0 }
 `;
     const boolFill = `fn fill(n: i32) -> i32 {
-  let a: Array[bool] = Array.new();
+  let mut a: Array[bool] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i % 2 == 0);
@@ -303,7 +303,7 @@ fn main() -> i32 { 0 }
     // unless the range is provable, and a CONSTANT char push would be
     // bulkfill's uniform fill, not this pass's computed one.
     const charFill = `fn fill(n: i32) -> i32 {
-  let a: Array[char] = Array.new();
+  let mut a: Array[char] = Array.new();
   let mut i = 0;
   while i < n {
     a.push((i % 26) as byte as char);
@@ -323,7 +323,7 @@ fn main() -> i32 { 0 }
     // exact halves, the byte sum is the seeded ring, the bool count and the
     // char code-point sum match the loop.
     const src = `fn fillF64(n: i32) -> f64 {
-  let a: Array[f64] = Array.new();
+  let mut a: Array[f64] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i as f64 * 0.5);
@@ -334,7 +334,7 @@ fn main() -> i32 { 0 }
   s
 }
 fn fillByte(n: i32) -> i32 {
-  let a: Array[byte] = Array.new();
+  let mut a: Array[byte] = Array.new();
   let mut i = 0;
   while i < n {
     a.push((i % 251) as byte);
@@ -345,7 +345,7 @@ fn fillByte(n: i32) -> i32 {
   s
 }
 fn fillBool(n: i32) -> i32 {
-  let a: Array[bool] = Array.new();
+  let mut a: Array[bool] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i % 2 == 0);
@@ -356,7 +356,7 @@ fn fillBool(n: i32) -> i32 {
   s
 }
 fn fillChar(n: i32) -> i32 {
-  let a: Array[char] = Array.new();
+  let mut a: Array[char] = Array.new();
   let mut i = 0;
   while i < n {
     a.push((i % 26) as byte as char);
@@ -383,7 +383,7 @@ fn main() -> i32 {
 describe("presize: refusals (does not fire)", () => {
   it("refuses the uniform-constant fill: bulkfill owns it (one memory.fill, not a store loop)", () => {
     const src = `fn fill(len: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < len {
     a.push(0);
@@ -400,7 +400,7 @@ fn main() -> i32 { 0 }
 
   it("refuses a heap-valued push (Array[string]): the element's RC belongs to the call shapes", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[string] = Array.new();
+  let mut a: Array[string] = Array.new();
   let mut i = 0;
   while i < n {
     a.push("x" + "y");
@@ -415,7 +415,7 @@ fn main() -> i32 { 0 }
 
   it("refuses a second call in the body (a get alongside the push)", () => {
     const src = `fn fill(a: Array[i32], n: i32) -> i32 {
-  let b: Array[i32] = Array.new();
+  let mut b: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     b.push(a.get(i) + 1);
@@ -432,7 +432,7 @@ fn main() -> i32 { 0 }
     // A `let n` between the alloc and the loop: the constructor would read
     // the bound before the write that the condition sees.
     const src = `fn fill(base: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let n = base + 3;
   let mut i = 0;
   while i < n {
@@ -449,7 +449,7 @@ fn main() -> i32 { 0 }
   it("refuses a bound written inside the loop (a moving bound)", () => {
     const src = `fn fill(start: i32) -> i32 {
   let mut n = start + 20;
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -465,7 +465,7 @@ fn main() -> i32 { 0 }
 
   it("refuses control flow in the body (an if guarding the push)", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     if i % 2 == 0 {
@@ -482,7 +482,7 @@ fn main() -> i32 { 0 }
 
   it("refuses a non-canonical step (i += 2): slot 1 would never be written", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -497,7 +497,7 @@ fn main() -> i32 { 0 }
 
   it("refuses a second push in the body (two appends per iteration)", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -513,7 +513,7 @@ fn main() -> i32 { 0 }
 
   it("refuses a non-fresh receiver (a second fill loop on the same array keeps its pushes)", () => {
     const src = `fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);
@@ -539,7 +539,7 @@ fn main() -> i32 { 0 }
     // The array leaks into a call before the loop: no fresh-receiver proof.
     const src = `fn take(a: Array[i32]) -> i32 { a.len() }
 fn fill(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let ignored = take(a);
   let mut i = 0;
   while i < n {
@@ -559,7 +559,7 @@ describe("presize: the LCG unroll composition, proven", () => {
   // presizable LCG fill; fillSlow writes its bound between the allocation
   // and the loop, so presize refuses it and the unroll refuses its push.
   const twinsSrc = `fn fillFast(n: i32) -> i64 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut state: i32 = 123456789;
   let mut i = 0;
   while i < n {
@@ -573,7 +573,7 @@ describe("presize: the LCG unroll composition, proven", () => {
   s * 1000 + a.len() as i64
 }
 fn fillSlow(n: i32) -> i64 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let bound = n;
   let mut state: i32 = 123456789;
   let mut i = 0;
@@ -607,7 +607,7 @@ fn main() -> i32 { 0 }
 
   it("the unrolled presized fill is exact at the group edges: a multiple of four (no tail) and fewer than one group (empty group, tail only) (hole: the group/tail boundary at the composition — the twins ran n=37 only; class c)", async () => {
     const src = `fn fill(n: i32) -> i64 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut state: i32 = 123456789;
   let mut i = 0;
   while i < n {

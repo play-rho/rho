@@ -65,7 +65,7 @@
 ///
 /// Prints `1 2 3`, then `2 + 1` — the lengths add, nothing else changes.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -116,7 +116,7 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
   } else {
     b.len()
   };
-  let out: Array[(T, U)] = Array.new();
+  let mut out: Array[(T, U)] = Array.new();
   let mut i = 0;
   while i < n {
     out.push((a[i], b[i]));
@@ -163,7 +163,7 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
 ///
 /// Prints `1 2 3 4`, then `0` for the empty nesting.
 pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   for inner in nested {
     for v in inner {
       out.push(v);
@@ -207,7 +207,7 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
   } else {
     end
   };
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let mut i = if lo > n {
     n
   } else {
@@ -225,7 +225,7 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
 /// values) the new array holds its own references to the same values, like
 /// any rho value copy. Exact.
 pub fn copyOf[T](a: Array[T]) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -239,7 +239,7 @@ pub fn copyOf[T](a: Array[T]) -> Array[T] {
 /// answer is empty — the call never traps. For a value type with reference
 /// semantics every slot holds its own reference to the same value.
 pub fn repeat[T](v: T, n: i32) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
@@ -295,7 +295,7 @@ pub fn repeat[T](v: T, n: i32) -> Array[T] {
 ///
 /// Prints `0 3 6 9`, `5 4 3 2 1`, then `0` — the step-0 request refuses as empty.
 pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   if step == 0 {
     return out;
   }

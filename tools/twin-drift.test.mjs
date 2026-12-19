@@ -91,18 +91,20 @@ describe("fn signature drift: rho doc vs the language server", () => {
     // `-> unit` — the author never wrote one).
     const growTo = byName.get("bitset.rho#growTo");
     assert.ok(growTo !== undefined, "std/bitset.rho lost fn growTo");
-    assert.equal(fnSignature(growTo), "fn growTo(s: Bitset, w: i32)");
-    assert.equal(formatFnSignature(growTo), "fn growTo(s: Bitset, w: i32)");
+    // growTo writes through its `s` parameter, so the one mutability law
+    // spells it `mut s` — and both printers carry the modifier.
+    assert.equal(fnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
+    assert.equal(formatFnSignature(growTo), "fn growTo(mut s: Bitset, w: i32)");
     // A generic fn: the written `[K, V]` list is kept.
     const omapInsert = byName.get("omap.rho#omapInsert");
     assert.ok(omapInsert !== undefined, "std/omap.rho lost fn omapInsert");
     assert.equal(
       fnSignature(omapInsert),
-      "pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
+      "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
     );
     assert.equal(
       formatFnSignature(omapInsert),
-      "pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
+      "pub fn omapInsert[K, V](mut m: Omap[K, V], k: K, v: V) -> Omap[K, V]",
     );
   });
 });

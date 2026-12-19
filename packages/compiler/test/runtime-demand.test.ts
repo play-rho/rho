@@ -81,23 +81,27 @@ function assertHelpers(source: string, must: string[], build?: { fixedMemory?: b
 }
 
 describe("emit: demanded runtime helpers materialize", () => {
-  it("a call-result receiver drives the owned wide pops (rho_array_pop8 / rho_array_pop8f)", () => {
-    // pop has no in-place expansion, so a consumed receiver keeps the helper.
+  it("a consumed wide pop keeps the borrowed pop8 helpers (the receiver is a mut local)", () => {
+    // pop has no in-place expansion, so a mutable local receiver keeps the
+    // helper. (A call-result receiver is refused under the one mutability
+    // law — the write would die with the temp.)
     assertHelpers(
-      `fn nums() -> Array[i64] { let v: Array[i64] = array_new(); v.push(7i64); return v; }` +
-        `fn reals() -> Array[f64] { let v: Array[f64] = array_new(); v.push(0.5); return v; }` +
+      `fn nums() -> Array[i64] { let mut v: Array[i64] = array_new(); v.push(7i64); return v; }` +
+        `fn reals() -> Array[f64] { let mut v: Array[f64] = array_new(); v.push(0.5); return v; }` +
         `fn main() -> i32 {` +
-        ` let a = nums().pop() as i32;` +
-        ` let b = reals().pop() as i32;` +
-        ` return a + b; }`,
-      ["rho_array_pop8", "rho_array_pop8f"],
+        ` let mut a = nums();` +
+        ` let mut b = reals();` +
+        ` let x = a.pop() as i32;` +
+        ` let y = b.pop() as i32;` +
+        ` return x + y; }`,
+      ["rho_array_pop8_b", "rho_array_pop8f_b"],
     );
   });
 
-  it("an owned push on a call result keeps rho_array_push8", () => {
+  it("the borrowed 8-byte push body serves the wide element (a mut local receiver)", () => {
     assertHelpers(
-      `fn mk() -> Array[i64] { return array_new(); } fn main() -> i32 { mk().push(1i64); return 0; }`,
-      ["rho_array_push8"],
+      `fn mk() -> Array[i64] { return array_new(); } fn main() -> i32 { let mut a = mk(); a.push(1i64); return 0; }`,
+      ["rho_array_push8_b"],
     );
   });
 
@@ -105,28 +109,29 @@ describe("emit: demanded runtime helpers materialize", () => {
     // The helper suffix follows the VALUE's slot width; has/remove only need
     // the table stride, so `Map[i32, i64]` picks them too. Each shape stays
     // in its own function so the RC pass's per-site receiver decision is the
-    // simple one: a call-result receiver is handed over (owned helpers).
+    // simple one: the receiver is the function's own mutable local.
     assertHelpers(
-      `fn iimap() -> Map[i32, i64] { let m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
+      `fn iimap() -> Map[i32, i64] { let mut m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
         `fn main() -> i32 {` +
-        ` iimap().set(2, 3i64);` +
-        ` let v = match iimap().get(1) { Some(x) => x as i32, None => 0 };` +
-        ` let r = iimap().remove(2);` +
+        ` let mut m = iimap();` +
+        ` m.set(2, 3i64);` +
+        ` let v = match m.get(1) { Some(x) => x as i32, None => 0 };` +
+        ` let r = m.remove(2);` +
         ` let mut n = v;` +
         ` if r { n += 1; }` +
         ` return n; }`,
-      ["rho_map_new8", "rho_map_set8", "rho_map_get8", "rho_map_remove8"],
+      ["rho_map_new8", "rho_map_set8_b", "rho_map_get8_b", "rho_map_remove8_b"],
     );
     assertHelpers(
-      `fn iimap() -> Map[i32, i64] { let m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
+      `fn iimap() -> Map[i32, i64] { let mut m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
         `fn main() -> i32 { if iimap().has(1) { return 1; } return 0; }`,
       ["rho_map_has8"],
     );
     assertHelpers(
-      `fn fmap() -> Map[i32, f64] { let m: Map[i32, f64] = map_new(); m.set(1, 0.5); return m; }` +
-        `fn main() -> i32 { fmap().set(2, 0.25); let v = match fmap().get(1) { Some(x) => x, None => 0.0 };` +
+      `fn fmap() -> Map[i32, f64] { let mut m: Map[i32, f64] = map_new(); m.set(1, 0.5); return m; }` +
+        `fn main() -> i32 { let mut m = fmap(); m.set(2, 0.25); let v = match m.get(1) { Some(x) => x, None => 0.0 };` +
         ` if v == 0.5 { return 1; } return 0; }`,
-      ["rho_map_set8f", "rho_map_get8f"],
+      ["rho_map_set8f_b", "rho_map_get8f_b"],
     );
   });
 
@@ -134,7 +139,7 @@ describe("emit: demanded runtime helpers materialize", () => {
     // A wide key rides the hash staging area; the compare loads it from the
     // staged slot (emitKeyEq64's slot form) rather than caller locals.
     assertHelpers(
-      `fn mk() -> Map[i64, i32] { let m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
+      `fn mk() -> Map[i64, i32] { let mut m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
         `fn main() -> i32 {` +
         ` let v = match mk().get(1i64) { Some(x) => x, None => 0 };` +
         ` return v; }`,
@@ -146,11 +151,11 @@ describe("emit: demanded runtime helpers materialize", () => {
     // A call-result receiver is consumed, so the snapshot stays owned — the
     // word for-in snapshots are borrowed and never reach these bodies.
     assertHelpers(
-      `fn mii() -> Map[i64, i32] { let m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
-        `fn mvi() -> Map[i32, i64] { let m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
-        `fn mvv() -> Map[i64, i64] { let m: Map[i64, i64] = map_new(); m.set(1i64, 2i64); return m; }` +
-        `fn mvf() -> Map[i64, f64] { let m: Map[i64, f64] = map_new(); m.set(1i64, 0.5); return m; }` +
-        `fn bigset() -> Set[i64] { let s: Set[i64] = set_new(); s.add(1i64); return s; }` +
+      `fn mii() -> Map[i64, i32] { let mut m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
+        `fn mvi() -> Map[i32, i64] { let mut m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
+        `fn mvv() -> Map[i64, i64] { let mut m: Map[i64, i64] = map_new(); m.set(1i64, 2i64); return m; }` +
+        `fn mvf() -> Map[i64, f64] { let mut m: Map[i64, f64] = map_new(); m.set(1i64, 0.5); return m; }` +
+        `fn bigset() -> Set[i64] { let mut s: Set[i64] = set_new(); s.add(1i64); return s; }` +
         `fn main() -> i32 {` +
         ` let a = mii().keys();` +
         ` let b = mvi().keys();` +
@@ -176,7 +181,7 @@ describe("emit: demanded runtime helpers materialize", () => {
     // site and the runtime must not drop it.
     assertHelpers(
       `fn main() -> i32 {` +
-        ` let m: Map[i64, i32] = map_new();` +
+        ` let mut m: Map[i64, i32] = map_new();` +
         ` m.set(1i64, 2);` +
         ` let ks = m.keys();` +
         ` return ks.len() + m.len(); }`,
@@ -188,12 +193,12 @@ describe("emit: demanded runtime helpers materialize", () => {
     // Each (key, value) width pair is its own helper; the borrowed set add is
     // what the loop's body drives through its mutation of the map.
     assertHelpers(
-      `fn pii() -> Map[i32, i32] { let m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }` +
-        `fn kii() -> Map[i64, i32] { let m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
-        `fn ivi() -> Map[i32, i64] { let m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
-        `fn ivf() -> Map[i32, f64] { let m: Map[i32, f64] = map_new(); m.set(1, 0.5); return m; }` +
-        `fn kvv() -> Map[i64, i64] { let m: Map[i64, i64] = map_new(); m.set(1i64, 2i64); return m; }` +
-        `fn kvf() -> Map[i64, f64] { let m: Map[i64, f64] = map_new(); m.set(1i64, 0.5); return m; }` +
+      `fn pii() -> Map[i32, i32] { let mut m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }` +
+        `fn kii() -> Map[i64, i32] { let mut m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
+        `fn ivi() -> Map[i32, i64] { let mut m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
+        `fn ivf() -> Map[i32, f64] { let mut m: Map[i32, f64] = map_new(); m.set(1, 0.5); return m; }` +
+        `fn kvv() -> Map[i64, i64] { let mut m: Map[i64, i64] = map_new(); m.set(1i64, 2i64); return m; }` +
+        `fn kvf() -> Map[i64, f64] { let mut m: Map[i64, f64] = map_new(); m.set(1i64, 0.5); return m; }` +
         `fn count(m: Map[i32, i32]) -> i32 { let mut n = 0; for kv in m { n += 1; } return n; }` +
         `fn main() -> i32 {` +
         ` let mut n = 0;` +
@@ -238,7 +243,7 @@ describe("emit: demanded runtime helpers materialize", () => {
     // Array[f32] elements live in word slots; the value crosses into the
     // word-typed runtime helper as reinterpreted bits (emitInstr's f32bits arm).
     assertHelpers(
-      `fn main() -> i32 { let a: Array[f32] = array_new(); a.push(1.0); a.push(2.0); return a.len(); }`,
+      `fn main() -> i32 { let mut a: Array[f32] = array_new(); a.push(1.0); a.push(2.0); return a.len(); }`,
       ["rho_array_push_b"],
     );
   });
@@ -247,30 +252,31 @@ describe("emit: demanded runtime helpers materialize", () => {
     // pop has no in-place expansion: the word helper hands back the raw word
     // and the call site reinterprets it as f32 (the resultConv arm).
     assertHelpers(
-      `fn mk() -> Array[f32] { let a: Array[f32] = array_new(); a.push(1.0); return a; }` +
-        `fn main() -> i32 { let x = mk().pop(); return x as i32; }`,
-      ["rho_array_pop"],
+      `fn mk() -> Array[f32] { let mut a: Array[f32] = array_new(); a.push(1.0); return a; }` +
+        `fn main() -> i32 { let mut a = mk(); let x = a.pop(); return x as i32; }`,
+      ["rho_array_pop_b"],
     );
   });
 
-  it("a call-result receiver keeps the owned set and string-compare bodies", () => {
-    // The borrowed twins (set_add_b, str_eq_borrow) run when a local stays
-    // owned across the call; the receiver of a call result is handed over,
-    // so these owned bodies are what a consumed receiver demands.
+  it("mut-local receivers keep the borrowed set bodies; the string compare stays owned", () => {
+    // The set mutators through a mutable local drive the borrowed twins;
+    // the string compare is a read and never refused, so the owned
+    // rho_str_eq body stays what a fresh call result demands.
     assertHelpers(
-      `fn set() -> Set[i32] { let s: Set[i32] = set_new(); s.add(1); return s; }` +
+      `fn set() -> Set[i32] { let mut s: Set[i32] = set_new(); s.add(1); return s; }` +
         `fn word() -> string { return "ab"; }` +
         `fn main() -> i32 {` +
-        ` set().add(2);` +
-        ` let h = set().has(1);` +
-        ` let r = set().remove(2);` +
+        ` let mut s = set();` +
+        ` s.add(2);` +
+        ` let h = s.has(1);` +
+        ` let r = s.remove(2);` +
         ` let eq = word() == "ab";` +
         ` let mut n = 0;` +
         ` if h { n += 1; }` +
         ` if r { n += 1; }` +
         ` if eq { n += 1; }` +
         ` return n; }`,
-      ["rho_set_add", "rho_set_has", "rho_set_remove", "rho_str_eq"],
+      ["rho_set_add_b", "rho_set_has_b", "rho_set_remove_b", "rho_str_eq"],
     );
   });
 

@@ -128,13 +128,13 @@ pub struct Stats {
 
 // The run's one-pass aggregation.
 pub fn analyze(events: Array[model::Event]) -> Stats {
-  let perLevel: Array[i32] = [0, 0, 0, 0, 0, 0];
-  let services: Map[string, SvcStat] = Map.new();
-  let durs: Array[i64] = Array.new();
-  let minutes: Map[i64, i32] = Map.new();
-  let patCounts: Map[string, i32] = Map.new();
-  let patSamples: Map[string, string] = Map.new();
-  let codes: Map[string, i32] = Map.new();
+  let mut perLevel: Array[i32] = [0, 0, 0, 0, 0, 0];
+  let mut services: Map[string, SvcStat] = Map.new();
+  let mut durs: Array[i64] = Array.new();
+  let mut minutes: Map[i64, i32] = Map.new();
+  let mut patCounts: Map[string, i32] = Map.new();
+  let mut patSamples: Map[string, string] = Map.new();
+  let mut codes: Map[string, i32] = Map.new();
 
   // The two regexes of the run, compiled once: digit runs for the
   // pattern normalization, the code shape for the error scan. Neither
@@ -285,7 +285,7 @@ fn normalize(digs: Option[regex::Regex], msg: string) -> string {
 // The service rows, worst first: errors descending, then name ascending
 // so equal-error services read in dictionary order.
 fn serviceRows(m: Map[string, SvcStat]) -> Array[ServiceRow] {
-  let rows: Array[ServiceRow] = Array.new();
+  let mut rows: Array[ServiceRow] = Array.new();
   for k in m.keys() {
     let st = m.get(k).unwrapOr(SvcStat { total: 0, errors: 0 });
     rows.push(ServiceRow { name: k, total: st.total, errors: st.errors });
@@ -343,7 +343,7 @@ fn atRank(sorted: Array[i64], p: i32) -> i64 {
 // wins a tie): the tuple keeps the Stats literal's shape flat.
 fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
   let keys = sort::sortBy(m.keys(), fn(a, b) => a < b);
-  let rows: Array[MinuteRow] = Array.new();
+  let mut rows: Array[MinuteRow] = Array.new();
   let mut peakBucket: i64 = 0;
   let mut peakCount = 0;
   for k in keys {
@@ -361,7 +361,7 @@ fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
 // normalized text ascending, top `topK`, each with the first eight hex
 // digits of the message's xxHash64 as the stable short id.
 fn patternRows(counts: Map[string, i32], samples: Map[string, string]) -> Array[PatternRow] {
-  let rows: Array[PatternRow] = Array.new();
+  let mut rows: Array[PatternRow] = Array.new();
   for k in counts.keys() {
     let c = counts.get(k).unwrapOr(0);
     if c >= 2 {
@@ -396,7 +396,7 @@ fn patLess(a: PatternRow, b: PatternRow) -> bool {
 
 // The code rows, count descending then code ascending, top `topK`.
 fn codeRows(m: Map[string, i32]) -> Array[CodeRow] {
-  let rows: Array[CodeRow] = Array.new();
+  let mut rows: Array[CodeRow] = Array.new();
   for k in m.keys() {
     rows.push(CodeRow { code: k, count: m.get(k).unwrapOr(0) });
   }

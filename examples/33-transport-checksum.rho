@@ -36,7 +36,7 @@ fn main() -> i32 {
 
   // A tampered wire: one data character replaced. The text still decodes
   // — and the checksum still says no.
-  let cs = wire.chars();
+  let mut cs = wire.chars();
   cs[5] = 'X';
   let mut tampered = "";
   for c in cs {

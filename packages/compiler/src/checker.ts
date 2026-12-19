@@ -758,6 +758,11 @@ interface LocalVar {
    * to the binding itself is refused (the caller owns the slot).
    */
   isMutSelfRecv?: boolean | undefined;
+  /**
+   * True for a function or closure parameter binding: the mutability hints
+   * name the parameter spelling (`mut xs: T`) instead of a declaration line.
+   */
+  isParameter?: boolean | undefined;
   /** The `let` statement that declared this binding; undefined for parameters. */
   letStmt?: LetStmt | undefined;
 }
@@ -1814,6 +1819,54 @@ const BUILTIN_METHOD_NAMES = new Set([
 ]);
 
 /**
+ * The builtin mutator methods per receiver type — the writes through a
+ * binding the one mutability law names. Every entry mutates the object the
+ * receiver references (an element write, a table entry, the byte buffer),
+ * so a `let` root binding refuses exactly like a `mut self` call (E0218):
+ * mutability is a property of the binding, and "immutable by default" must
+ * be true for collections the way it already is for fields. The readers of
+ * the same surfaces (`get`, `len`, `keys`, `has`, `values`, snapshots) stay
+ * free on `let` — iteration snapshots and copies are reads, not writes.
+ * The `store*` names are the SIMD window stores over `Array[f32|i32]` and
+ * `Bytes`; `setUnchecked` on a `Slice` writes through the view into the
+ * owner region.
+ */
+const MUTATING_BUILTIN_METHODS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    "array",
+    new Set([
+      "push",
+      "pop",
+      "set",
+      "setUnchecked",
+      "insert",
+      "removeAt",
+      "clear",
+      "truncate",
+      "storeF32x4",
+      "storeI32x4",
+      "storeF32x4Unchecked",
+      "storeI32x4Unchecked",
+    ]),
+  ],
+  [
+    "bytes",
+    new Set([
+      "push",
+      "set",
+      "setUnchecked",
+      "storeF32x4",
+      "storeI32x4",
+      "storeF32x4Unchecked",
+      "storeI32x4Unchecked",
+    ]),
+  ],
+  ["map", new Set(["set", "remove"])],
+  ["set", new Set(["add", "remove"])],
+  ["slice", new Set(["setUnchecked"])],
+]);
+
+/**
  * The math intrinsic named by a `float_math` builtin call. Every one compiles
  * to exactly one wasm instruction, so the semantics are the wasm spec's:
  * `sqrt` is correctly rounded IEEE; `nearest` is round-half-to-even (2.5 to
@@ -2841,6 +2894,7 @@ class Checker {
     span: Span,
     letStmt?: LetStmt,
     deferred = false,
+    isParameter = false,
   ): void {
     this.lintName(name, span, "local");
     this.scope[this.scope.length - 1]!.set(name, {
@@ -2852,6 +2906,7 @@ class Checker {
       moved: false,
       boxed: false,
       deferred,
+      ...(isParameter ? { isParameter: true } : {}),
       letStmt,
       // A slice binding starts with the whole function as its owner scope:
       // parameters read "the caller's owner outlives the call by
@@ -4560,6 +4615,7 @@ class Checker {
         name: param.name,
         type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
         nameSpan: param.nameSpan,
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
       }));
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
@@ -4685,6 +4741,7 @@ class Checker {
         name: param.name,
         type: param.isSelf ? instance : this.resolveTypeExpr(param.type),
         nameSpan: param.nameSpan,
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
       }));
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
@@ -4771,6 +4828,7 @@ class Checker {
       name: param.name,
       type: this.resolveTypeExpr(param.type),
       nameSpan: param.nameSpan,
+      ...(param.mutBinding === true ? { mutBinding: true } : {}),
     }));
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
@@ -5262,6 +5320,7 @@ class Checker {
         name: param.name,
         type: this.resolveTypeExpr(param.type),
         nameSpan: param.nameSpan,
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
       });
     }
     return out;
@@ -9454,6 +9513,23 @@ class Checker {
       return { kind: "error" };
     }
 
+    // The one mutability law: a builtin mutator is a WRITE through the
+    // binding — the same law a `mut self` call already obeys, extended to
+    // the methods that ignore it no longer. A receiver whose root binding is
+    // a `let` (or a non-binding temporary the write would be lost in)
+    // refuses with the mut-self voice, the method named; readers of the same
+    // surfaces never reach this gate.
+    const mutatorKey = isSlice(recvType) ? "slice" : recvType.kind;
+    const mutators = MUTATING_BUILTIN_METHODS.get(mutatorKey);
+    if (mutators !== undefined && mutators.has(methodName)) {
+      const placeError = this.mutatorReceiverError(callee.object, methodName);
+      if (placeError !== undefined) {
+        this.error(placeError, callee.fieldSpan, "E0218");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+    }
+
     // Fixed-array surface: exactly one method, `toArray()` — the explicit,
     // copying escape hatch to a heap `Array[T]` (one allocation, N
     // bounds-proven unchecked stores). Everything else is refused with the
@@ -10571,6 +10647,52 @@ class Checker {
       return stepMessage(`an element read ('a[i]')`);
     }
     return tempMessage("the receiver expression");
+  }
+
+  /**
+   * The one mutability law's receiver check for builtin mutators: the write
+   * goes through the binding, so the receiver's ROOT binding decides — a
+   * `let` root refuses with the mut-self voice naming the method, a root
+   * that is not a binding refuses as the lost-write temporary. Field and
+   * index steps descend to the root (a builtin mutator takes the receiver
+   * by value and writes through the shared object, so `grid[i].push(v)` is
+   * a real write wherever the object lives — unlike the borrowed mut-self
+   * receiver, which cannot ride an index step at all); shapes whose own
+   * error already fired at the receiver read (`moved`, unassigned deferred
+   * bindings) return undefined so the site keeps its one diagnostic.
+   */
+  private mutatorReceiverError(recv: Expr, methodName: string): string | undefined {
+    let object: Expr = recv;
+    while (object.kind === "FieldExpr" || object.kind === "IndexExpr") {
+      object =
+        object.kind === "FieldExpr"
+          ? (object as FieldExpr).object
+          : (object as IndexExpr).object;
+    }
+    if (object.kind !== "IdentExpr") {
+      return `receiver of a mut call must be a mutable place: the receiver is a fresh value whose only reference dies at the end of the statement, so '${methodName}' would write into a value nobody observes — bind it first: 'let mut c = <receiver>; c.${methodName}(...);'`;
+    }
+    const name = (object as IdentExpr).name;
+    const local = this.lookupLocal(name);
+    if (local === undefined) return undefined; // a type sugar or an already-reported name
+    if (local.moved) return undefined; // E0208 fired at the receiver read
+    if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+    if (!local.mutable) {
+      return `receiver of a mut call must be a mutable place: '${name}' is immutable, and '${methodName}' writes through the caller's object — ${this.mutableBindingHint(name, local)}`;
+    }
+    return undefined;
+  }
+
+  /**
+   * The fix clause for an immutable root binding, by binding kind: a `let`
+   * changes its own declaration, a parameter declares `mut` on the header,
+   * a `for` variable declares the loop binding `for mut`. The same voice
+   * `immutableAssignHint` speaks for the whole-binding assignment law.
+   */
+  private mutableBindingHint(name: string, local: LocalVar): string {
+    if (local.letStmt !== undefined) return `change its declaration to 'let mut ${name}'`;
+    if (local.isParameter === true) return `declare the parameter 'mut ${name}: ...' keeping its type`;
+    return `declare the loop binding 'for mut ${name}'`;
   }
 
   /**
@@ -12561,6 +12683,7 @@ class Checker {
         name: param.name,
         type: this.resolveTypeExpr(param.type),
         nameSpan: param.nameSpan,
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
       });
     }
     const returnType = this.resolveTypeExpr(expr.returnType);
@@ -12649,6 +12772,7 @@ class Checker {
         name: param.name,
         type: param.type.kind === "ErrorType" ? expected.params[i]! : this.resolveTypeExpr(param.type),
         nameSpan: param.nameSpan,
+        ...(param.mutBinding === true ? { mutBinding: true } : {}),
       });
     }
     // An expected fn type whose return is the error type pins the parameters
@@ -12742,8 +12866,19 @@ class Checker {
     const outerFlow = this.assignedFlow;
     this.assignedFlow = new Set(outerFlow);
     for (const param of params) {
-      this.declareLocal(param.name, param.type, false, param.nameSpan);
+      // `mut xs` — a closure parameter the body writes through (the one
+      // mutability law's binding form for closures).
+      this.declareLocal(
+        param.name,
+        param.type,
+        param.mutBinding === true,
+        param.nameSpan,
+        undefined,
+        false,
+        true,
+      );
     }
+
     const bodyType = this.checkBlock(expr.body, retExpected, "function body");
     this.assignedFlow = outerFlow;
     this.popScope();
@@ -14219,13 +14354,13 @@ class Checker {
    * the tuple def it matches. Destructured bindings are never mutable, so
    * they are never boxed; the letStmt link that drives boxing stays unset.
    */
-  private declareDestructureElems(elems: DestructureElem[], def: StructDef): void {
+  private declareDestructureElems(elems: DestructureElem[], def: StructDef, mutable = false): void {
     elems.forEach((elem, i) => {
       const slotType =
         i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
       if (elem.kind === "name") {
         if (elem.wildcard) return;
-        this.declareLocal(elem.name, slotType, false, elem.nameSpan);
+        this.declareLocal(elem.name, slotType, mutable, elem.nameSpan);
         return;
       }
       if (slotType.kind === "struct" && slotType.def.isTuple) {
@@ -14237,7 +14372,7 @@ class Checker {
             "E0204",
           );
         }
-        this.declareDestructureElems(elem.pattern.elems, sub);
+        this.declareDestructureElems(elem.pattern.elems, sub, mutable);
         return;
       }
       if (slotType.kind !== "error") {
@@ -14348,7 +14483,7 @@ class Checker {
   private placeMutabilityError(
     target: AssignTarget,
     isPlainAssign = true,
-  ): { message: string; downstream: boolean } | undefined {
+  ): { message: string; downstream: boolean; code?: string } | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
       if (local === undefined) return this.undefinedBindingAnswer(target.name);
@@ -14394,13 +14529,52 @@ class Checker {
       }
       return undefined;
     }
-    // Index assignment is sugar over the `set` METHOD, which takes any
-    // receiver: `a[0] = v` needs no `let mut` and accepts temporaries, exactly
-    // like `a.set(0, v)` — the object itself is mutated through its shared
-    // reference, no variable cell is written. The mutability law below is the
-    // FIELD law, and it stays field-only (`a[i].f = v` is a rejected
-    // temporary, same as `a.get(i).f = v`).
-    if (target.kind === "IndexTarget") return undefined;
+    // Index assignment is the element write — the same write through the
+    // binding a builtin mutator is (it lowers to `set`, but the law reads
+    // the source: `a[0] = v` writes what `a` references). The root binding
+    // must be `let mut` under the one mutability law: a `let` root refuses
+    // with the E0218 voice, a non-binding root refuses as the lost-write
+    // temporary, and a binding whose read already refused (`moved`, unassigned
+    // deferred) stays silent here so the site keeps its one diagnostic.
+    // Unlike the whole-binding and field laws there is no cell write to box:
+    // the write lands in the shared object the binding references, so a
+    // mutable captured binding needs no boxing.
+    if (target.kind === "IndexTarget") {
+      let object: Expr = target.object;
+      while (object.kind === "FieldExpr" || object.kind === "IndexExpr") {
+        object =
+          object.kind === "FieldExpr"
+            ? (object as FieldExpr).object
+            : (object as IndexExpr).object;
+      }
+      if (object.kind !== "IdentExpr") {
+        return {
+          message: `receiver of an index write must be a mutable place: the indexed value is a fresh value whose only reference dies at the end of the statement, so the write would be silently lost — bind it first ('let mut a = <value>; a[i] = v;')`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      const name = (object as IdentExpr).name;
+      const local = this.lookupLocal(name);
+      if (local === undefined) return undefined; // the object read fires undefined-variable
+      if (local.moved) return undefined; // E0208 fires at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fires at the read
+      if (this.capturedByActiveChain(local) && !local.mutable) {
+        return {
+          message: `cannot write through captured variable '${name}' by index; captures are immutable`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      if (!local.mutable) {
+        return {
+          message: `receiver of an index write must be a mutable place: '${name}' is immutable, and an index write ('${name}[i] = v') writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      return undefined;
+    }
 
     // Field assignment: walk down to the root variable whose mutability
     // decides whether the write is allowed at all; a root that is not a plain
@@ -14585,7 +14759,7 @@ class Checker {
 
     const err = this.placeMutabilityError(stmt.target, stmt.op === "=");
     if (err !== undefined) {
-      const diag = this.error(err.message, stmt.target.span);
+      const diag = this.error(err.message, stmt.target.span, err.code);
       if (err.downstream && diag !== undefined) diag.downstream = true;
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -15151,12 +15325,14 @@ class Checker {
           stmt.indexNameSpan ?? stmt.span,
         );
       } else {
+        // The index stays an immutable counter even under `for mut` — the
+        // modifier relaxes the ELEMENT bindings only.
         this.declareLocal(stmt.indexName, this.ctx.i32, false, stmt.indexNameSpan ?? stmt.span);
         this.forIndexNames.set(stmt, stmt.indexName);
       }
     }
     if (stmt.destructure === undefined) {
-      this.declareLocal(stmt.name, varType, false, stmt.nameSpan);
+      this.declareLocal(stmt.name, varType, stmt.mutVars === true, stmt.nameSpan);
       return;
     }
     const pat = stmt.destructure;
@@ -15178,7 +15354,7 @@ class Checker {
       );
     }
     if (def !== undefined) {
-      this.declareDestructureElems(pat.elems, def);
+      this.declareDestructureElems(pat.elems, def, stmt.mutVars === true);
     }
   }
 
@@ -15250,13 +15426,19 @@ class Checker {
     const outerFlow = this.assignedFlow;
     this.assignedFlow = new Set();
     this.pushScope();
+    let paramIndex = 0;
     for (const param of sig.params) {
-      // A `mut self` receiver is the one mutable parameter binding: the body
-      // law makes it a mutable, never-moveable view (field writes ride the
-      // ordinary field path; whole-binding mentions are reads). Everything
-      // else — parameters, `for` variables — stays immutable.
+      // The mutable parameter bindings: a `mut self` receiver (the borrowed
+      // view the mut-self design reserves — mutable but never moveable) and,
+      // under the one mutability law, an ordinary parameter declared
+      // `mut name: T` whose body writes through it (field writes, builtin
+      // mutators, index writes). Everything else — plain parameters, `for`
+      // variables — stays immutable.
       const isMutSelfRecv = sig.mutSelf === true && param.name === "self";
-      this.declareLocal(param.name, param.type, isMutSelfRecv, param.nameSpan);
+      const astParam = decl.params[paramIndex];
+      const isMutBinding = astParam !== undefined && astParam.mutBinding === true;
+      paramIndex++;
+      this.declareLocal(param.name, param.type, isMutSelfRecv || isMutBinding, param.nameSpan, undefined, false, true);
       if (isMutSelfRecv) {
         const declared = this.scope[this.scope.length - 1]!.get(param.name);
         if (declared !== undefined) declared.isMutSelfRecv = true;

@@ -149,7 +149,7 @@ describe("scan: the checksum boundary", () => {
 describe("scan: real emitted bodies", () => {
   it("every code body of a compiled module decodes exactly", () => {
     const result = compile(`fn main() -> i32 {
-      let a: Array[i32] = array_new();
+      let mut a: Array[i32] = array_new();
       a.push(2);
       return a.len();
     }
@@ -244,8 +244,8 @@ describe("scan: real emitted bodies", () => {
       return _r.i32x4ExtractLane(3);
     }
     fn main() -> i32 {
-      let xs: Array[f32] = Array.new(8);
-      let ys: Array[i32] = Array.new(8);
+      let mut xs: Array[f32] = Array.new(8);
+      let mut ys: Array[i32] = Array.new(8);
       let mut bs: Bytes = Bytes.new();
       let mut i = 0;
       while i < 8 { xs.push(1.0); ys.push(i); bs.push(0); i += 1; }

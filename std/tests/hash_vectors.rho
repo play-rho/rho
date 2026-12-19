@@ -12,7 +12,7 @@ import "../hex.rho";
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).
 fn bytesOf(s: string) -> Bytes {
-  let out: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {

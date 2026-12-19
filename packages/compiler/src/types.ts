@@ -1248,7 +1248,7 @@ export class TypeContext {
 export interface FnSignature {
   name: string;
   nameSpan: Span;
-  params: { name: string; type: RhoType; nameSpan: Span }[];
+  params: { name: string; type: RhoType; nameSpan: Span; mutBinding?: boolean }[];
   returnType: RhoType;
   declSpan: Span;
   /**

@@ -228,7 +228,7 @@ fn main() -> i32 {
   line("fcontains-negzero", "${zs.contains(-0.0)}");
 
   // forEach: the side effect ran once per element, in order.
-  let seen: Array[i32] = Array.new();
+  let mut seen: Array[i32] = Array.new();
   iter::forEach(xs, fn(x: i32) -> unit {
     seen.push(x);
   });
@@ -326,7 +326,7 @@ fn main() -> i32 {
   line("lazyall-sum", "${lmissSum}");
   line("lazyall-count", "${lall.count()}");
   line("lazyall-join", "${lall.join(",")}");
-  let lfeSeen: Array[i32] = Array.new();
+  let mut lfeSeen: Array[i32] = Array.new();
   iter::lazy(lempty).filter(isEven).forEach(fn(v: i32) -> unit {
     lfeSeen.push(v);
   });
@@ -364,7 +364,7 @@ fn main() -> i32 {
   // never mutates it), and the two spellings agree element for element on
   // a longer walk — lazily answered, eagerly cross-checked.
   line("lazyinput", "${lxs.len()} ${show(lxs) == show(lxs)}");
-  let agree: Array[i32] = Array.new();
+  let mut agree: Array[i32] = Array.new();
   let mut seed = 42;
   let mut k = 0;
   while k < 64 {

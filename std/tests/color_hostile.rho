@@ -39,7 +39,7 @@ fn main() -> i32 {
   // The hostile spellings, in order; each f<i> line is the parse's
   // verdict (the one parse law under both faces, driven through the
   // alpha-preserving face).
-  let cases: Array[string] = Array.new();
+  let mut cases: Array[string] = Array.new();
   cases.push("");
   cases.push("#");
   cases.push("ff00ff");

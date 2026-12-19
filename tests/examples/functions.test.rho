@@ -356,7 +356,7 @@ fn showTraitEx80() -> i32 {
 
 // Maximal ASCII-letter runs — the census's corpus, as the example builds it.
 fn wordsEx83(doc: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let mut cur = "";
   for c in doc {
     if text::isAsciiAlpha(c) {

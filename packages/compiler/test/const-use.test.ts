@@ -72,10 +72,10 @@ describe("const-at-use: every served position answers exactly", () => {
   it("a const value stores through an element set and reads back through an alias", async () => {
     const ret = await runI32(`
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(7); xs.push(8); xs.push(9);
         let alias = xs;
-        let s = xs[1..3];
+        let mut s = xs[1..3];
         s.setUnchecked(0, 80);
         let mut t = s.getUnchecked(0) * 10 + s.getUnchecked(1);
         t += alias.get(1) * 100;
@@ -91,7 +91,7 @@ describe("const-at-use: every served position answers exactly", () => {
   it("a const value through a byte set keeps the store8 truncation law", async () => {
     const ret = await runI32(`
       fn main() -> i32 {
-        let b: Bytes = Bytes.new();
+        let mut b: Bytes = Bytes.new();
         b.push(1);
         b.set(0, 300);
         return b.get(0) as i32 * 10 + (Bytes.new()).len() as i32;
@@ -105,7 +105,7 @@ describe("const-at-use: every served position answers exactly", () => {
     const ret = await runI32(`
       fn pick(a: Array[i32], k: i32) -> i32 { a.get(k) }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(10); xs.push(20); xs.push(30);
         return pick(xs, 2) * 100 + xs.get(1);
       }
@@ -350,7 +350,7 @@ describe("set-value reposition: the repositioned shapes answer exactly", () => {
     // Fires the reposition: 3392 -> 3388 module bytes master-vs-lane.
     const ret = await runI32(`
       fn fill(len: i32) -> i32 {
-        let b: Bytes = Bytes.new();
+        let mut b: Bytes = Bytes.new();
         let mut i = 0;
         while i < len { b.push(0); i += 1; }
         let mut k = 0;

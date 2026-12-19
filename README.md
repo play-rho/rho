@@ -75,7 +75,10 @@ fn main() -> i32 {
 `divide(84, 2)` answers `42`.
 
 Control flow reads the same way. `for` walks exclusive and inclusive ranges and arrays,
-loop variables are immutable, and `match` takes variants apart or compares literals,
+loop variables are immutable unless the header spells `for mut x` (the one mutability
+law: every write through a binding — a builtin mutator like `push` or `set`, an index
+write, a `mut self` call — needs a mutable root, and a parameter the body writes
+through is declared `mut xs: T`), and `match` takes variants apart or compares literals,
 with or-patterns, guards, struct patterns, range patterns and float arms available
 wherever they make sense:
 
@@ -239,7 +242,7 @@ fn main() -> i32 {
   let point = (3, "wasm");
   let (units, label) = point;
 
-  let prices: Map[string, i32] = map_new();
+  let mut prices: Map[string, i32] = map_new();
   prices.set("rho", 4);
   prices.set("wasm", 9);
   let mut total = 0;

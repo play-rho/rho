@@ -521,7 +521,7 @@ describe("if let / while let: pattern-shape and scoping edges", () => {
     // is the fresh i32 — one program, two meanings, no shadowing either way.
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("5", 7);
         let x = "5";
         if let Some(x) = m.get(x) {

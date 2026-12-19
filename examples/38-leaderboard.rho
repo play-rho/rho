@@ -71,7 +71,7 @@ fn main() -> i32 {
   }
 
   // The map iterates in key order, whatever order the members joined.
-  let labels: Array[string] = Array.new();
+  let mut labels: Array[string] = Array.new();
   for (id, pts) in omap::omapPairs(totals) {
     labels.push("${id} ${nameOf(roster, id)}");
   }

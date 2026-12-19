@@ -50,7 +50,7 @@ describe("i64 values in collections", () => {
   describe("Array[i64]", () => {
     expectMain(`
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(4294967297i64);
         a.get(0)
       }
@@ -76,7 +76,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // min and max i64 ride the wide slots unchanged
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(9223372036854775807i64);
         a.push(-9223372036854775807i64);
         a.get(0) + a.get(1)
@@ -99,7 +99,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // growth past the initial capacity takes the bulk memory.copy path
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         let mut i: i64 = 1;
         while i <= 100 {
           a.push(i * 1000000000i64);
@@ -115,7 +115,7 @@ describe("i64 values in collections", () => {
     expectMain(`
       // for over Array[i64]: the loop var carries the full width
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(4000000000i64);
         a.push(5000000000i64);
         let mut sum: i64 = 0;
@@ -132,7 +132,7 @@ describe("i64 values in collections", () => {
         s
       }
       fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(4294967297i64);
         a.push(-4294967297i64);
         sum(a)
@@ -353,7 +353,7 @@ describe("i64 values in collections", () => {
         Small(i32),
       }
       fn main() -> i64 {
-        let a: Array[Hold] = array_new();
+        let mut a: Array[Hold] = array_new();
         a.push(Hold::Big(4294967297i64));
         a.push(Hold::Small(7));
         let mut s: i64 = 0;

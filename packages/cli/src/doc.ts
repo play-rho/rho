@@ -204,7 +204,15 @@ function typeText(t: TypeExpr): string {
 /** A parameter list, `self` spelled bare (`mut self` when the receiver mutates): `b: Bytes, upper: bool`. */
 function paramsText(params: Param[]): string {
   return params
-    .map((p) => (p.isSelf ? (p.mutSelf === true ? "mut self" : "self") : `${p.name}: ${typeText(p.type)}`))
+    .map((p) =>
+      p.isSelf
+        ? p.mutSelf === true
+          ? "mut self"
+          : "self"
+        : p.mutBinding === true
+          ? `mut ${p.name}: ${typeText(p.type)}`
+          : `${p.name}: ${typeText(p.type)}`,
+    )
     .join(", ");
 }
 

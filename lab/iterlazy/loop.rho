@@ -7,7 +7,7 @@
 // (lab/notes/std-iter-lazy.md) carries the method and the caveat. All three
 // spellings answer the same checksum (2503024) — the agreement run.mjs
 // gates on before anything is recorded.
-fn fill(xs: Array[i32], n: i32) -> Array[i32] {
+fn fill(mut xs: Array[i32], n: i32) -> Array[i32] {
   let mut state = 12345;
   let mut i = 0;
   while i < n {

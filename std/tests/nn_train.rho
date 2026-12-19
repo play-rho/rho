@@ -18,7 +18,7 @@ import "../random.rho";
 // answers on a rejected call, whose shape (1 x 1 of 9) no pinned line
 // shows.
 fn oneM(v: f32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   data.push(v);
   let out = nn::Matrix { rows: 1, cols: 1, data: data };
   out
@@ -35,7 +35,7 @@ fn zerosM(rows: i32, cols: i32) -> nn::Matrix {
 // A rows x cols matrix over exact dyadic weights derived from the indices
 // (the same quarter-step grid the forward driver uses).
 fn gridM(rows: i32, cols: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut r = 0;
   while r < rows {
     let mut c = 0;
@@ -51,7 +51,7 @@ fn gridM(rows: i32, cols: i32) -> nn::Matrix {
 
 // A rows x cols all-ones matrix.
 fn onesM(rows: i32, cols: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = rows * cols;
   let mut i = 0;
   while i < n {
@@ -215,7 +215,7 @@ fn fixed7(v: f32) -> string {
 // A fresh copy of v (the finite-difference probes perturb copies, never
 // the caller's arrays).
 fn copyV(v: Array[f32]) -> Array[f32] {
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut i = 0;
   while i < v.len() {
     out.push(v[i]);
@@ -228,11 +228,11 @@ fn copyV(v: Array[f32]) -> Array[f32] {
 // vector: element i perturbed by +eps and -eps, the quotient by 2 * eps.
 fn fdOf(f: (Array[f32]) -> f32, x: Array[f32], eps: f32) -> Array[f32] {
   let twoEps: f32 = 2.0 * eps;
-  let g: Array[f32] = Array.new();
+  let mut g: Array[f32] = Array.new();
   let mut i = 0;
   while i < x.len() {
-    let xp = copyV(x);
-    let xm = copyV(x);
+    let mut xp = copyV(x);
+    let mut xm = copyV(x);
     xp[i] = x[i] + eps;
     xm[i] = x[i] - eps;
     g.push((f(xp) - f(xm)) / twoEps);
@@ -243,7 +243,7 @@ fn fdOf(f: (Array[f32]) -> f32, x: Array[f32], eps: f32) -> Array[f32] {
 
 // A rows x cols one-hot target: row r carries its 1 at column r % cols.
 fn oneHot(rows: i32, cols: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut r = 0;
   while r < rows {
     let mut c = 0;
@@ -281,7 +281,7 @@ fn naiveMseGrad(pred: nn::Matrix, target: nn::Matrix) -> (f32, nn::Matrix) {
   let loss = naiveMse(pred.data, target.data);
   let n = pred.rows * pred.cols;
   let twoOverN: f32 = 2.0 / n as f32;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut i = 0;
   while i < n {
     data.push((pred.data[i] - target.data[i]) * twoOverN);
@@ -324,14 +324,14 @@ fn naiveSce(logits: nn::Matrix, target: nn::Matrix) -> f32 {
 // The softmax formula restated per row (the stable max subtraction, f64
 // exponentials and sum, one f32 rounding per quotient).
 fn naiveSoftmax(m: nn::Matrix) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
+  let mut out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
   let mut r = 0;
   while r < m.rows {
     let base = r * m.cols;
@@ -364,7 +364,7 @@ fn naiveSoftmax(m: nn::Matrix) -> nn::Matrix {
 fn naiveSceGrad(logits: nn::Matrix, target: nn::Matrix) -> nn::Matrix {
   let probs = naiveSoftmax(logits);
   let rowsF = logits.rows as f32;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = logits.rows * logits.cols;
   let mut i = 0;
   while i < n {
@@ -383,14 +383,14 @@ fn naiveDenseBackward(
   gradOut: nn::Matrix,
 ) -> (nn::Matrix, Array[f32], nn::Matrix) {
   // dW = input^T x gradOut, restated per cell.
-  let dwData: Array[f32] = Array.new();
+  let mut dwData: Array[f32] = Array.new();
   let nW = input.cols * gradOut.cols;
   let mut i = 0;
   while i < nW {
     dwData.push(0.0);
     i += 1;
   }
-  let dW = nn::Matrix { rows: input.cols, cols: gradOut.cols, data: dwData };
+  let mut dW = nn::Matrix { rows: input.cols, cols: gradOut.cols, data: dwData };
   let mut a = 0;
   while a < input.cols {
     let mut b = 0;
@@ -407,7 +407,7 @@ fn naiveDenseBackward(
     a += 1;
   }
   // db = the column sums of gradOut, left to right.
-  let dbArr: Array[f32] = Array.new();
+  let mut dbArr: Array[f32] = Array.new();
   let mut j = 0;
   while j < gradOut.cols {
     let mut acc: f32 = 0.0;
@@ -420,14 +420,14 @@ fn naiveDenseBackward(
     j += 1;
   }
   // dX = gradOut x weights^T, restated per cell.
-  let dxData: Array[f32] = Array.new();
+  let mut dxData: Array[f32] = Array.new();
   let nX = input.rows * weights.rows;
   i = 0;
   while i < nX {
     dxData.push(0.0);
     i += 1;
   }
-  let dX = nn::Matrix { rows: input.rows, cols: weights.rows, data: dxData };
+  let mut dX = nn::Matrix { rows: input.rows, cols: weights.rows, data: dxData };
   let mut r = 0;
   while r < input.rows {
     let mut c = 0;
@@ -454,14 +454,14 @@ fn naiveConvBwdK(input: nn::Matrix, kernel: nn::Matrix, gradOut: nn::Matrix) -> 
   let k = kernel.rows;
   let oh = gradOut.rows;
   let ow = gradOut.cols;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = k * k;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: k, cols: k, data: data };
+  let mut out = nn::Matrix { rows: k, cols: k, data: data };
   let mut ky = 0;
   while ky < k {
     let mut kx = 0;
@@ -493,14 +493,14 @@ fn naiveConvBwdX(input: nn::Matrix, kernel: nn::Matrix, gradOut: nn::Matrix) -> 
   let k = kernel.rows;
   let h = input.rows;
   let w = input.cols;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = h * w;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut out = nn::Matrix { rows: h, cols: w, data: data };
   let mut dv = 0;
   while dv < h {
     let mut du = 0;
@@ -531,14 +531,14 @@ fn naiveConvBwdX(input: nn::Matrix, kernel: nn::Matrix, gradOut: nn::Matrix) -> 
 // maxpool2x2Backward's law restated: the strict-> first-index scan over
 // the window's four cells in row-major order, run through argmax itself.
 fn naivePoolBwd(input: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = input.rows * input.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: input.rows, cols: input.cols, data: data };
+  let mut out = nn::Matrix { rows: input.rows, cols: input.cols, data: data };
   let w = input.cols;
   let mut y = 0;
   while y < gradOut.rows {
@@ -546,7 +546,7 @@ fn naivePoolBwd(input: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
     while x < gradOut.cols {
       let r = y * 2;
       let c = x * 2;
-      let cells: Array[(i32, i32)] = Array.new();
+      let mut cells: Array[(i32, i32)] = Array.new();
       cells.push((r, c));
       cells.push((r, c + 1));
       cells.push((r + 1, c));
@@ -576,7 +576,7 @@ fn naivePoolBwd(input: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
 // The optimizer formulas restated, one elementwise loop each — sgd's
 // p - lr * g, the momentum step's v' = mu*v + g then p - lr * v'.
 fn naiveSgd(p: nn::Matrix, g: nn::Matrix, lr: f32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = p.rows * p.cols;
   let mut i = 0;
   while i < n {
@@ -593,8 +593,8 @@ fn naiveMom(
   lr: f32,
   mu: f32,
 ) -> (nn::Matrix, nn::Matrix) {
-  let pv: Array[f32] = Array.new();
-  let pp: Array[f32] = Array.new();
+  let mut pv: Array[f32] = Array.new();
+  let mut pp: Array[f32] = Array.new();
   let n = p.rows * p.cols;
   let mut i = 0;
   while i < n {
@@ -637,9 +637,9 @@ fn naiveAdam(
   let oneMinusB2: f32 = 1.0 - beta2;
   let corrM: f32 = (1.0 - betaPowRef(beta1, t)) as f32;
   let corrV: f32 = (1.0 - betaPowRef(beta2, t)) as f32;
-  let pm: Array[f32] = Array.new();
-  let pv: Array[f32] = Array.new();
-  let pp: Array[f32] = Array.new();
+  let mut pm: Array[f32] = Array.new();
+  let mut pv: Array[f32] = Array.new();
+  let mut pp: Array[f32] = Array.new();
   let n = p.rows * p.cols;
   let mut i = 0;
   while i < n {

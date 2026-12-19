@@ -378,7 +378,7 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 ///
 /// Prints `2`, `alpha|beta`, then `x-y-z`.
 pub fn split(s: string, sep: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let cs = s.chars();
   let cp = sep.chars();
   let pn = cp.len();
@@ -434,7 +434,7 @@ pub fn split(s: string, sep: string) -> Array[string] {
 ///
 /// Prints `2`, `a|b`, then `0`.
 pub fn splitWhitespace(s: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let cs = s.chars();
   let n = cs.len();
   let mut i = 0;
@@ -484,7 +484,7 @@ pub fn splitWhitespace(s: string) -> Array[string] {
 ///
 /// Prints `2`, `a|b`, then `0` — the final newline adds no line.
 pub fn lines(s: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let cs = s.chars();
   let n = cs.len();
   let mut start = 0;
@@ -1060,7 +1060,7 @@ pub fn utf8Width(cp: i32) -> i32 {
 // std/bytesio.
 /// UTF-8 encode one code point onto `out`, returning the bytes written
 /// (1 to 4, the encoding's width — the shapes utf8SeqLen decodes).
-pub fn utf8Push(out: Bytes, cp: i32) -> i32 {
+pub fn utf8Push(mut out: Bytes, cp: i32) -> i32 {
   if cp < 0x80 {
     out.push(cp);
     1
@@ -1196,7 +1196,7 @@ pub struct Utf8Fed {
 
 /// A fresh feed: nothing pending, nothing consumed.
 pub fn utf8FeedNew() -> Utf8Feed {
-  let pend: Array[i32] = Array.new();
+  let mut pend: Array[i32] = Array.new();
   Utf8Feed { pend: pend, start: 0, pos: 0 }
 }
 
@@ -1269,7 +1269,7 @@ fn utf8Assemble(pend: Array[i32]) -> i32 {
 // Empty the pending-sequence buffer (the one mutation the state machine
 // makes between sequences; the array is shared with older feed values, the
 // documented collection-aliasing law).
-fn utf8PendClear(pend: Array[i32]) {
+fn utf8PendClear(mut pend: Array[i32]) {
   while pend.len() > 0 {
     pend.pop();
   }
@@ -1285,10 +1285,10 @@ fn utf8PendClear(pend: Array[i32]) {
 /// sequence's first byte (that byte counts as consumed, later bytes of
 /// this push are not fed). An empty `b` is legal and re-runs nothing.
 pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
-  let cps: Array[i32] = Array.new();
+  let mut cps: Array[i32] = Array.new();
   let mut pos = feed.pos;
   let mut start = feed.start;
-  let pend = feed.pend;
+  let mut pend = feed.pend;
   let n = b.len();
   let mut i = 0;
   while i < n {
@@ -1413,7 +1413,7 @@ pub struct Latin1Err {
 /// units are in the code-point order of the string; `utf16Units(s).len()`
 /// is exactly the number of UTF-16 code units the string occupies.
 pub fn utf16Units(s: string) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -1442,7 +1442,7 @@ pub fn utf16Units(s: string) -> Array[i32] {
 /// "lone surrogate" at the offending unit's index, never silent
 /// corruption. Code points return as Array[i32].
 pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let mut i = 0;
   while i < units.len() {
     let u = units[i];
@@ -1480,7 +1480,7 @@ pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
 /// CHARACTER index — the stated rule is rejection, never silent corruption
 /// (there is no Windows-1252 fallback and no replacement byte).
 pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -1603,7 +1603,7 @@ pub fn isCjkChar(c: char) -> bool {
 /// (its end — the run collapses), the module header's LINE BREAKING
 /// RULE carries the rest, and `lineBreaks` cuts its chunks exactly here.
 pub fn breakPoints(text: string) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let cs = text.chars();
   let n = cs.len();
   let mut i = 1;
@@ -1664,7 +1664,7 @@ pub fn breakPoints(text: string) -> Array[i32] {
 ///
 /// Prints `The quick|brown fox|jumps`, `漢字|テス|ト`, then `aa bb|cc`.
 pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Array[string] {
-  let lines: Array[string] = Array.new();
+  let mut lines: Array[string] = Array.new();
   let pts = breakPoints(text);
   let n = text.charsCount();
   let mut start = 0;

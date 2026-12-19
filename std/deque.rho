@@ -88,7 +88,7 @@ pub struct Deque[T] {
 ///
 /// Prints `0 4` — empty, with room for four pushes before the first doubling.
 pub fn new[T](sample: T) -> Deque[T] {
-  let buf: Array[Option[T]] = Array.new();
+  let mut buf: Array[Option[T]] = Array.new();
   let none: Option[T] = Option::None;
   let mut i = 0;
   while i < 4 {
@@ -120,7 +120,7 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   } else {
     4
   };
-  let buf: Array[Option[T]] = Array.new();
+  let mut buf: Array[Option[T]] = Array.new();
   let none: Option[T] = Option::None;
   let mut i = 0;
   while i < cap {
@@ -209,7 +209,7 @@ impl Deque[T] {
   ///
   /// Prints `3`, then `1 2`.
   pub fn toFrontArray(self) -> Array[T] {
-    let out: Array[T] = Array.new();
+    let mut out: Array[T] = Array.new();
     let mut i = 0;
     while i < self.len {
       match self.buf[(self.head + i) % self.buf.len()] {

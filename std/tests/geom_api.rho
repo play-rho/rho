@@ -64,7 +64,7 @@ fn covSum(m: image::Mask) -> i64 {
 // Two point runs joined into one flat list (the hole pins build their
 // Poly runs with it).
 fn joinPts(a: Array[f64], b: Array[f64]) -> Array[f64] {
-  let out: Array[f64] = Array.new(a.len() + b.len());
+  let mut out: Array[f64] = Array.new(a.len() + b.len());
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -739,7 +739,7 @@ fn main() -> i32 {
   // onto an opaque green surface through maskOnto, blue at alpha 255 —
   // the interior writes its color bit for bit, the hypotenuse blends
   // through combineAlpha, the untouched pixel keeps the background.
-  let bg = image::rgbaNew(4, 4);
+  let mut bg = image::rgbaNew(4, 4);
   let mut i5 = 0;
   while i5 < 16 {
     bg.pixels[i5 * 4] = 0;

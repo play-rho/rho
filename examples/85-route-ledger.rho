@@ -43,9 +43,9 @@ fn main() -> i32 {
 
   // Three tables grown by the same one-call idiom; `errors` only ever
   // sees a 5xx route, so most routes have no row there at all.
-  let hits: Map[string, i32] = Map.new();
-  let ms: Map[string, i64] = Map.new();
-  let errors: Map[string, i32] = Map.new();
+  let mut hits: Map[string, i32] = Map.new();
+  let mut ms: Map[string, i64] = Map.new();
+  let mut errors: Map[string, i32] = Map.new();
   for h in log {
     hits.set(h.route, hits.getOr(h.route, 0) + 1);
     ms.set(h.route, ms.getOr(h.route, 0i64) + h.ms as i64);

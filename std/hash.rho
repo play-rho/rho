@@ -94,7 +94,7 @@ pub fn u32Hex(v: i32) -> string {
 /// significant first — one line over `hex::encodeI64(v, 16, false)`, the
 /// same fixed-width agreement law as u32Hex (a 64-bit pattern is never
 /// wider than sixteen digits).
-pub fn u64Hex(v: i64) -> string {
+pub fn u64Hex(mut v: i64) -> string {
   hex::encodeI64(v, 16, false)
 }
 
@@ -212,7 +212,7 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
 // of dropped functions does not apply: there are no literals here to keep
 // alive.) Verify with the wasm sizes in tools/std.test.mjs.
 fn crcTable() -> Array[i32] {
-  let table: Array[i32] = Array.new();
+  let mut table: Array[i32] = Array.new();
   let mut n = 0;
   while n < 256 {
     let mut c = n;
@@ -483,7 +483,7 @@ fn crc64Poly() -> i64 {
 // ones and `-1 & poly` is exactly `poly`, which folds the branch away
 // without a logical-shift mask.
 fn crc64Table() -> Array[i64] {
-  let table: Array[i64] = Array.new();
+  let mut table: Array[i64] = Array.new();
   let mut n = 0;
   while n < 256 {
     let mut c = n as i64 << 56;
@@ -551,7 +551,7 @@ fn sipC3() -> i64 {
 //   v2 += v1; v1 = rotl(v1, 17) ^ v2; v2 = rotl(v2, 32);
 // Every store happens only after all its right-hand reads, in spec order;
 // the rotations are the compiler's one-instruction `rotl` intrinsic.
-fn sipRound(v: Array[i64]) {
+fn sipRound(mut v: Array[i64]) {
   v[0] += v[1];
   v[1] = v[1].rotl(13) ^ v[0];
   v[0] = v[0].rotl(32);
@@ -577,7 +577,7 @@ fn sipRound(v: Array[i64]) {
 /// vectors (input 00 01 .. n-1 bytes; the n=9 vector is bytes 00..08, not
 /// the ASCII "123456789") and the empty-input vector pin the spelling.
 pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
-  let v: Array[i64] = Array.new();
+  let mut v: Array[i64] = Array.new();
   v.push(k0 ^ sipC0());
   v.push(k1 ^ sipC1());
   v.push(k0 ^ sipC2());

@@ -1,7 +1,7 @@
 // Feature-cost probe: baseline plus Set[i32] add/has.
 
 fn work(n: i32) -> i32 {
-  let s: Set[i32] = set_new();
+  let mut s: Set[i32] = set_new();
   let mut i = 0;
   while i < n {
     s.add(i);

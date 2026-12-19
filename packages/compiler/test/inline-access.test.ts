@@ -67,7 +67,7 @@ describe("inline element access: values", () => {
   it("Array[i32] get/set/len round-trip through the inlined word-slot path", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(10);
         a.push(20);
         a.set(1, 30);
@@ -82,7 +82,7 @@ describe("inline element access: values", () => {
     // stored (the word-slot ride with a call-boundary reinterpret).
     await runMain(
       `fn main() -> i64 {
-        let a: Array[f32] = array_new();
+        let mut a: Array[f32] = array_new();
         a.push(0.1);
         let v = a.get(0);
         return ((v - 0.1f32) * 1e9f32) as f64 as i64;
@@ -94,10 +94,10 @@ describe("inline element access: values", () => {
   it("Array[f64] and Array[i64] use the wide-slot inline paths", async () => {
     await runMain(
       `fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(4294967297i64);
         a.set(0, 4294967298i64);
-        let f: Array[f64] = array_new();
+        let mut f: Array[f64] = array_new();
         f.push(0.5);
         f.set(0, 2.25);
         return a.get(0) + f.get(0) as i64 * 100 + a.len() as i64;
@@ -109,7 +109,7 @@ describe("inline element access: values", () => {
   it("Bytes get/len read through the inlined byte load", async () => {
     await runMain(
       `fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(65);
         b.push(66);
         b.push(67);
@@ -128,7 +128,7 @@ describe("inline element access: values", () => {
   it("for-in-array keeps reading every element through the inlined get", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.push(2);
         a.push(3);
@@ -145,7 +145,7 @@ describe("inline element access: values", () => {
   it("heap-element get dups and set drops the old element (no leak, no double free)", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[string] = array_new();
+        let mut a: Array[string] = array_new();
         a.push("alpha");
         a.push("beta");
         let first = a.get(0);
@@ -161,7 +161,7 @@ describe("inline element access: values", () => {
   it("a consumed temp receiver keeps the owned path: the expansion drops it", async () => {
     await runMain(
       `fn make() -> Array[i32] {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(7);
         return a;
       }
@@ -175,7 +175,7 @@ describe("inline element access: values", () => {
   it("a statement-position get drops its value", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(5);
         a.get(0);
         a.len();
@@ -188,7 +188,7 @@ describe("inline element access: values", () => {
   it("far out-of-bounds get traps through the bounds check with a filled trap record", async () => {
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.get(100000000)
       }`,
@@ -208,7 +208,7 @@ describe("inline element access: values", () => {
   it("far out-of-bounds set traps too, with the record filled", async () => {
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.set(100000000, 2);
         0
@@ -231,7 +231,7 @@ describe("inline element access: the runtime stays out of the module", () => {
     // and no rho_array_get/_b or rho_array_len/_b body anywhere.
     const wasm = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         let s = a.get(0) + a.len();
         return s;
@@ -242,7 +242,7 @@ describe("inline element access: the runtime stays out of the module", () => {
     // len_b bodies too; two fewer bodies is the size win this feature sells.
     const arithmeticOnly = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         let s = 1 + 1;
         return s;
@@ -254,7 +254,7 @@ describe("inline element access: the runtime stays out of the module", () => {
   it("a bytes program leaves out the bytes runtime", () => {
     const wasm = compile(
       `fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(65);
         return b.get(0) as i32 + b.len();
       }`,

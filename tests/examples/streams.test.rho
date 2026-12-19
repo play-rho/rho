@@ -123,7 +123,7 @@ fn bytesioFormatEx73() -> (i32, string) {
     failLine = "${e.msg} at ${e.pos}";
   }
   out += "\nread past the end: ${failLine}";
-  let bomd = Bytes.new();
+  let mut bomd = Bytes.new();
   bomd.push(0xEF);
   bomd.push(0xBB);
   bomd.push(0xBF);

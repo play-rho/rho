@@ -17,7 +17,7 @@ import "../inflate.rho";
 // The IDAT payload of an encoded PNG: walk the chunk list from the
 // signature and copy the first IDAT's data bytes.
 fn pngIdat(png: Bytes) -> Bytes {
-  let out: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new();
   let mut pos = 8;
   while pos + 8 <= png.len() {
     let len = bytesio::loadBE(png, pos, 4) as i32;
@@ -188,14 +188,14 @@ fn covLine(m: image::Mask) -> string {
 
 // -- fixture crafting -----------------------------------------------------
 
-fn pushBe32(out: Bytes, v: i32) {
+fn pushBe32(mut out: Bytes, v: i32) {
   out.push(v >> 24 & 0xFF);
   out.push(v >> 16 & 0xFF);
   out.push(v >> 8 & 0xFF);
   out.push(v & 0xFF);
 }
 
-fn pushAscii(out: Bytes, s: string) {
+fn pushAscii(mut out: Bytes, s: string) {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -266,7 +266,7 @@ fn assemble(parts: Array[Bytes]) -> Bytes {
 }
 
 fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < data.len() {
     if i == at {
@@ -281,7 +281,7 @@ fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
 
 // A copy of `data` without its last `n` bytes (a truncated stream).
 fn dropEnd(data: Bytes, n: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let keep = data.len() - n;
   let mut i = 0;
   while i < keep {
@@ -293,7 +293,7 @@ fn dropEnd(data: Bytes, n: i32) -> Bytes {
 
 // One extra byte after the end.
 fn withTail(data: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < data.len() {
     out.push(data[i]);
@@ -447,7 +447,7 @@ fn plainBytes(n: i32) -> Bytes {
 
 // An image whose pixel i carries (i, i, i) — width * height pixels.
 fn grayIndexed(w: i32, h: i32) -> image::Image {
-  let img = image::newImage(w, h);
+  let mut img = image::newImage(w, h);
   let mut i = 0;
   while i < w * h {
     img.pixels[i * 3] = i;
@@ -460,7 +460,7 @@ fn grayIndexed(w: i32, h: i32) -> image::Image {
 
 // The x+y image: pixel (x, y) carries (x + y, x + y, x + y).
 fn xSumImage(w: i32, h: i32) -> image::Image {
-  let img = image::newImage(w, h);
+  let mut img = image::newImage(w, h);
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -478,7 +478,7 @@ fn xSumImage(w: i32, h: i32) -> image::Image {
 }
 
 fn copyBytes(data: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < data.len() {
     out.push(data[i]);
@@ -514,7 +514,7 @@ fn main() -> i32 {
   // -- round trips --------------------------------------------------------
   // A generated 6x4 image: encode -> decode keeps the pixels, and encode is
   // a fixed point: encode(decode(encode(g))) is byte-equal to encode(g).
-  let g = image::newImage(6, 4);
+  let mut g = image::newImage(6, 4);
   let mut seed = 424242;
   let mut i = 0;
   while i < 6 * 4 {
@@ -543,7 +543,7 @@ fn main() -> i32 {
   println("palrt=${image::pixelsEqual(palImg, imgOf(image::decodePng(pe)))} bytes=${pe == image::encodePng(imgOf(image::decodePng(pe)))}");
 
   // -- the five filters, hand-built ---------------------------------------
-  let want = grayIndexed(2, 2);
+  let mut want = grayIndexed(2, 2);
   want.pixels[0] = 10;
   want.pixels[1] = 10;
   want.pixels[2] = 10;
@@ -617,7 +617,7 @@ fn main() -> i32 {
   // -- operations ----------------------------------------------------------
   // toGray: integer BT.601 luma of the three primaries:
   // 255*299/1000 = 76; 255*587/1000 = 149; 255*114/1000 = 29.
-  let prim = image::newImage(1, 3);
+  let mut prim = image::newImage(1, 3);
   prim.pixels[0] = 255;
   prim.pixels[4] = 255;
   prim.pixels[8] = 255;
@@ -632,7 +632,7 @@ fn main() -> i32 {
   println("fliph ${redsOf(image::flipH(f2x2), 4)} flipv ${redsOf(image::flipV(f2x2), 4)}");
   // resize: 2x2 -> 4x4, src = (dst + 0.5) * 2 / 4 - 0.5 clamped to the
   // edges; the JS side recomputes every byte from the same formula.
-  let r2 = image::newImage(2, 2);
+  let mut r2 = image::newImage(2, 2);
   r2.pixels[3] = 100;
   r2.pixels[4] = 100;
   r2.pixels[5] = 100;
@@ -775,7 +775,7 @@ fn main() -> i32 {
   println("rgbafrom ${rq.w}x${rq.h} a=${rq.pixels[3]},${rq.pixels[7]},${rq.pixels[35]}");
   // over: the half-alpha blend and the two identities (opaque replaces bit
   // for bit, transparent leaves the pixel untouched).
-  let od = image::rgbaNew(2, 1);
+  let mut od = image::rgbaNew(2, 1);
   od.pixels[0] = 255;
   od.pixels[1] = 255;
   od.pixels[2] = 255;
@@ -784,7 +784,7 @@ fn main() -> i32 {
   od.pixels[5] = 20;
   od.pixels[6] = 30;
   od.pixels[7] = 255;
-  let os = image::rgbaNew(2, 1);
+  let mut os = image::rgbaNew(2, 1);
   os.pixels[0] = 200;
   os.pixels[1] = 0;
   os.pixels[2] = 0;
@@ -803,7 +803,7 @@ fn main() -> i32 {
   }
   println("overmis ${showRgba(image::over(os, image::rgbaNew(3, 1)))}");
   // plus: additive with saturation (no wrap), the coverage adds too.
-  let pd = image::rgbaNew(1, 2);
+  let mut pd = image::rgbaNew(1, 2);
   pd.pixels[0] = 255;
   pd.pixels[1] = 255;
   pd.pixels[2] = 255;
@@ -812,7 +812,7 @@ fn main() -> i32 {
   pd.pixels[5] = 100;
   pd.pixels[6] = 100;
   pd.pixels[7] = 50;
-  let ps = image::rgbaNew(1, 2);
+  let mut ps = image::rgbaNew(1, 2);
   ps.pixels[0] = 200;
   ps.pixels[1] = 0;
   ps.pixels[2] = 0;
@@ -832,7 +832,7 @@ fn main() -> i32 {
   println("plusmis ${showRgba(image::plus(ps, image::rgbaNew(9, 9)))}");
   // erase: the alphas fall by the round-half-up scale, the color bytes
   // keep, the amount clamps.
-  let ed = image::rgbaNew(1, 2);
+  let mut ed = image::rgbaNew(1, 2);
   ed.pixels[0] = 10;
   ed.pixels[1] = 20;
   ed.pixels[2] = 30;
@@ -846,7 +846,7 @@ fn main() -> i32 {
   println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == image::erase(ed, 0).pixels}");
   // the flatten: resolve onto opaque black, alpha dropped — the one place
   // alpha is lost (a fully transparent pixel resolves to black).
-  let fd = image::rgbaNew(1, 2);
+  let mut fd = image::rgbaNew(1, 2);
   fd.pixels[0] = 200;
   fd.pixels[1] = 100;
   fd.pixels[2] = 50;
@@ -911,7 +911,7 @@ fn main() -> i32 {
   );
 
   // -- the RGBA round trip: encode/decode is a fixed point ---------------
-  let rqa = image::rgbaNew(5, 3);
+  let mut rqa = image::rgbaNew(5, 3);
   let mut seed2 = 90210;
   let mut i2 = 0;
   while i2 < 5 * 3 {

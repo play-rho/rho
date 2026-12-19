@@ -506,10 +506,18 @@ describe("mut methods: the formatter and the E0218 refusal family", () => {
     );
   });
 
-  it("`mut` before a typed parameter is refused at the parser with the one legal spelling named", () => {
-    expectE0218noCascade(
-      "fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { return f(1); }",
-      "'mut' on a parameter is only spelled 'mut self', the receiver of a mutating method — write 'mut self', or drop the 'mut' from 'x'",
+  it("`mut` before a typed parameter is the one mutability law's binding form; a stray `mut` is refused with both spellings named", () => {
+    // `mut x: T` declares a parameter the body writes through (a parameter
+    // is a binding like any other), so it parses and checks clean.
+    const ok = check("fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { return f(1); }");
+    assert.equal(ok.ok, true, ok.diagnostics.map((d) => d.message).join("; "));
+    // A `mut` before anything that is not a parameter name refuses with the
+    // two legal spellings named (the missing-name error follows — the
+    // misplaced modifier is the first diagnostic).
+    const errs = errorsOf("fn f(mut) -> i32 { return 0; } fn main() -> i32 { return f(); }");
+    assert.equal(
+      errs[0]!.message,
+      "'mut' on a parameter is spelled before the binding it relaxes — 'mut self' for a mutating method's receiver, or 'mut ): T' for a parameter the body writes through",
     );
   });
 

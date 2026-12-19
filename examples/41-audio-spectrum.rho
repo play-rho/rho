@@ -18,7 +18,7 @@ fn main() -> i32 {
   let halfScale = 1073741824;
   let twoPi = 2.0 * math::pi();
 
-  let samples: Array[i32] = Array.new();
+  let mut samples: Array[i32] = Array.new();
   for i in 0..n {
     let t = i as f64 / rate as f64;
     samples.push((halfScale as f64 * math::sin(twoPi * hz as f64 * t)) as i32);

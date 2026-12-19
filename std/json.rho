@@ -171,7 +171,7 @@ fn fail(msg: string, pos: i32) -> Result[Parsed, JErr] {
 }
 
 // UTF-8 encode one scalar into `out`.
-fn utf8Encode(out: Bytes, cp: i32) {
+fn utf8Encode(mut out: Bytes, cp: i32) {
   if cp < 0x80 {
     out.push(cp);
   } else {
@@ -528,7 +528,7 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 // to `out`; returns the position just past the escape. The escape byte
 // dispatches through a match: one arm per legal escape (`"` `\` `/` and the
 // five short controls), the `\u` arm deferring to its own function.
-fn parseEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
+fn parseEscape(b: Bytes, i: i32, mut out: Bytes) -> Result[i32, JErr] {
   match bytesio::peek(b, i + 1) {
     0x22 => {
       out.push(0x22);
@@ -613,7 +613,7 @@ fn hex4(b: Bytes, i: i32) -> i32 {
 // The first slot of the key-sorted `members` whose key does not order
 // before `key` — the slot an equal key already occupies, or the slot `key`
 // would insert at (binary search, O(log n) compares).
-fn keySlot(members: Array[Member], key: Bytes) -> i32 {
+fn keySlot(mut members: Array[Member], key: Bytes) -> i32 {
   let mut lo = 0;
   let mut hi = members.len();
   while lo < hi {
@@ -631,7 +631,7 @@ fn keySlot(members: Array[Member], key: Bytes) -> i32 {
 // its position and takes the new value (last value wins). The insertion
 // point is a binary search; the array shift itself stays O(n), which is
 // what an Array-backed member list costs per fresh key.
-fn insertMember(members: Array[Member], key: Bytes, val: Json) {
+fn insertMember(mut members: Array[Member], key: Bytes, val: Json) {
   let idx = keySlot(members, key);
   if idx < members.len() && members[idx].key == key {
     members[idx] = Member { key: key, val: val };
@@ -958,7 +958,7 @@ fn exactSlow(dd: Array[byte], exp: i32, neg: bool) -> f64 {
   }
   if prec <= 0 {
     // Below the smallest subnormal: 0 or exactly the min subnormal.
-    let q = bigToI64(roundRatio(n, den, k - 1074));
+    let mut q = bigToI64(roundRatio(n, den, k - 1074));
     let mut x = q as f64;
     let mut steps = 1074;
     while steps > 0 {
@@ -1036,12 +1036,12 @@ fn limbMask() -> i64 {
 }
 
 fn bigOne() -> Array[i64] {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   a.push(1);
   a
 }
 
-fn bigTrim(a: Array[i64]) {
+fn bigTrim(mut a: Array[i64]) {
   let mut n = a.len();
   while n > 0 && a[n - 1] == 0 {
     n -= 1;
@@ -1061,7 +1061,7 @@ fn bigIsOdd(a: Array[i64]) -> bool {
 
 // Multiply by a small scalar (<= 10^9) and add a small value.
 fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut carry = add;
   let mut i = 0;
   while i < a.len() {
@@ -1106,7 +1106,7 @@ fn pow10i(cnt: i32) -> i64 {
 }
 
 fn bigFromI64(v: i64) -> Array[i64] {
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut x = v;
   while x > 0 {
     out.push(x & limbMask());
@@ -1161,7 +1161,7 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if bigIsZero(a) || bigIsZero(b) {
     return [];
   }
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let total = a.len() + b.len();
   let mut k = 0;
   while k < total {
@@ -1236,7 +1236,7 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
   }
   let limbs = n / limbBits();
   let bits = n % limbBits();
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let alen = a.len();
   let mut i = 0;
   while i < alen + limbs + 1 {
@@ -1262,7 +1262,7 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
 }
 
 fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
   let mut i = 0;
   let n = if a.len() > b.len() {
@@ -1296,7 +1296,7 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
 
 // a - b; requires a >= b.
 fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
   let mut i = 0;
   while i < a.len() {
@@ -1403,7 +1403,7 @@ fn bigToDecimal(a: Array[i64]) -> Array[byte] {
   while n > 1 && digits[n - 1] as i32 == 0 {
     n -= 1;
   }
-  let out: Array[byte] = Array.new();
+  let mut out: Array[byte] = Array.new();
   let mut i = n;
   while i > 0 {
     out.push(digits[i - 1]);
@@ -1419,7 +1419,7 @@ struct DivModSmall {
 
 // Divide by a small scalar (<= 10^9), limb by limb from the top.
 fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
-  let q: Array[i64] = Array.new();
+  let mut q: Array[i64] = Array.new();
   let mut rem: i64 = 0;
   let mut i = a.len();
   while i > 0 {
@@ -1452,7 +1452,7 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
 /// `Json::Obj` literal rides its array's own order; `obj` below builds
 /// the sorted spelling. `serializeText` is the bytes as a `string`.
 pub fn serialize(v: Json) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   writeJson(v, out);
   out
 }
@@ -1491,7 +1491,7 @@ pub fn serializeText(v: Json) -> string {
   }
 }
 
-fn pushChar(out: Bytes, c: char) {
+fn pushChar(mut out: Bytes, c: char) {
   out.push(c as i32);
 }
 
@@ -1555,7 +1555,7 @@ fn writeJson(v: Json, out: Bytes) {
 }
 
 // Emit one child: containers go back on the stack, scalars write now.
-fn writeTask(v: Json, out: Bytes, stack: Array[WFrame]) {
+fn writeTask(v: Json, out: Bytes, mut stack: Array[WFrame]) {
   match v {
     Json::Arr(_) => {
       stack.push(WFrame { v: v, idx: 0 });
@@ -1708,7 +1708,7 @@ struct DecimalForm {
 // factors of ten folded away.
 fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
   if bigIsZero(nBig) {
-    let z: Array[byte] = Array.new();
+    let mut z: Array[byte] = Array.new();
     z.push(0);
     return DecimalForm { digits: z, e10: 0 };
   }
@@ -2274,7 +2274,7 @@ pub fn obj(members: Array[Member]) -> Json {
 // unit stays free of a std/sort dependency — the parser's own keySlot
 // binary search is the same story.
 fn sortMembers(members: Array[Member]) -> Array[Member] {
-  let out: Array[Member] = Array.new();
+  let mut out: Array[Member] = Array.new();
   let n = members.len();
   let mut i = 0;
   while i < n {

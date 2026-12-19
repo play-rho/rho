@@ -320,11 +320,11 @@ describe("user-defined generics: functions and inference", () => {
       }
 
       fn main() -> i32 {
-        let words: Array[string] = array_new();
+        let mut words: Array[string] = array_new();
         words.push("a");
         words.push("b");
         words.push("c");
-        let nums: Array[i32] = array_new();
+        let mut nums: Array[i32] = array_new();
         nums.push(10);
         nums.push(20);
         return total(words, 7) + total(nums, 1);
@@ -451,7 +451,7 @@ describe("user-defined generics: functions and inference", () => {
       }
 
       fn main() -> i32 {
-        let words: Array[string] = array_new();
+        let mut words: Array[string] = array_new();
         words.push("first");
         words.push("second");
         let mut acc = 0;
@@ -463,7 +463,7 @@ describe("user-defined generics: functions and inference", () => {
           Option::Some(w) => { acc = acc + 1000; }
           Option::None => { acc = acc + 3; }
         }
-        let hits: Array[i32] = array_new();
+        let mut hits: Array[i32] = array_new();
         hits.push(30);
         match find(hits, 0) {
           Option::Some(v) => { acc = acc + v; }
@@ -768,13 +768,13 @@ describe("user-defined generics: nesting and built-ins", () => {
           Option::Some(strong) => { acc = acc + strong.v; }
           Option::None => { acc = acc + 100; }
         }
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("k", 4);
         match m.get("k") {
           Option::Some(v) => { acc = acc + v; }
           Option::None => { acc = acc + 100; }
         }
-        let st: Set[i32] = set_new();
+        let mut st: Set[i32] = set_new();
         st.add(2);
         if st.has(2) { acc = acc + 2; }
         return acc;
@@ -802,7 +802,7 @@ describe("user-defined generics: nesting and built-ins", () => {
             acc = acc + w.len();
           }
         }
-        let lookup: Map[i32, Pair[i32, i32]] = map_new();
+        let mut lookup: Map[i32, Pair[i32, i32]] = map_new();
         lookup.set(9, Pair { a: 3, b: 4 });
         match lookup.get(9) {
           Option::Some(p) => { acc = acc + p.a + p.b; }
@@ -899,10 +899,10 @@ describe("explicit type arguments at call sites", () => {
         return Stack { items: Array.new() };
       }
       fn main() -> i32 {
-        let s = newStack[i32]();
+        let mut s = newStack[i32]();
         s.items.push(3);
         s.items.push(4);
-        let m = Map.new[string, i64]();
+        let mut m = Map.new[string, i64]();
         m.set("a", 10i64);
         let mut total = 0;
         for v in s.items {
@@ -944,9 +944,9 @@ describe("explicit type arguments at call sites", () => {
   it("the builtin constructor sugar takes the list and the arg forms keep working", async () => {
     const { value, live } = await runMain(`
       fn main() -> i32 {
-        let a = Array.new[string](2);
+        let mut a = Array.new[string](2);
         a.push("xy");
-        let s = Set.new[i64]();
+        let mut s = Set.new[i64]();
         s.add(7i64);
         let mut total = a.len() * 100 + a.get(0).len();
         for v in s {
@@ -1079,7 +1079,7 @@ describe("explicit type arguments at call sites", () => {
     expectError(
       `
       fn main() -> i32 {
-        let fns: Array[(i32) -> i32] = Array.new();
+        let mut fns: Array[(i32) -> i32] = Array.new();
         fns.push(fn(a: i32) -> i32 { return a; });
         let i = 0;
         let x = fns[i](5);
@@ -1106,7 +1106,7 @@ describe("explicit type arguments at call sites", () => {
   it("a numeric index before a call stays an index and runs", async () => {
     const { value, live } = await runMain(`
       fn main() -> i32 {
-        let fns: Array[(i32) -> i32] = Array.new();
+        let mut fns: Array[(i32) -> i32] = Array.new();
         fns.push(fn(a: i32) -> i32 { return a + 1; });
         return fns[0](5);
       }

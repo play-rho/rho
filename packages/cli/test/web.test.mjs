@@ -626,7 +626,7 @@ describe("web glue: char at the boundary", () => {
 
 describe("web glue: zero-copy view mode", () => {
   const VIEW_SOURCE = [
-    "pub fn invert(a: Array[byte]) -> Array[byte] {",
+    "pub fn invert(mut a: Array[byte]) -> Array[byte] {",
     "  let n = a.len();",
     "  let mut i = 0;",
     "  while i < n {",
@@ -636,7 +636,7 @@ describe("web glue: zero-copy view mode", () => {
     "  a",
     "}",
     "pub fn ramp(n: i32) -> Bytes {",
-    "  let b = Bytes.new();",
+    "  let mut b = Bytes.new();",
     "  let mut i = 0;",
     "  while i < n {",
     "    b.push(i as byte);",
@@ -1054,7 +1054,7 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       buildWeb(dir, [
         'extern "env" fn rows() -> Array[byte];',
         "pub fn total() -> i32 {",
-        "  let a = rows();",
+        "  let mut a = rows();",
         "  a.push(40);",
         "  let mut t = 0;",
         "  let mut i = 0;",
@@ -1637,7 +1637,7 @@ describe("web glue: the borrow law's live bytes", () => {
       buildWeb(dir, [
         'extern "env" fn inspect(b: Bytes) -> i32;',
         "pub fn drive() -> i32 {",
-        "  let b = Bytes.new();",
+        "  let mut b = Bytes.new();",
         "  b.push(7);",
         "  b.push(9);",
         "  b.push(250);",
@@ -1667,10 +1667,10 @@ describe("web glue: the borrow law's live bytes", () => {
       buildWeb(dir, [
         'extern "env" fn peek(b: Bytes) -> i32;',
         "pub fn twice() -> i32 {",
-        "  let a = Bytes.new();",
+        "  let mut a = Bytes.new();",
         "  a.push(1);",
         "  let n = peek(a);",
-        "  let b = Bytes.new();",
+        "  let mut b = Bytes.new();",
         "  b.push(2);",
         "  n + peek(b)",
         "}",
@@ -1695,7 +1695,7 @@ describe("web glue: the borrow law's live bytes", () => {
       buildWeb(dir, [
         'extern "env" fn peek(b: Bytes) -> i32;',
         "pub fn borrow1k() -> i32 {",
-        "  let b = Bytes.new();",
+        "  let mut b = Bytes.new();",
         "  let mut i = 0;",
         "  while i < 1000 {",
         "    b.push(i as byte);",
@@ -1704,7 +1704,7 @@ describe("web glue: the borrow law's live bytes", () => {
         "  peek(b)",
         "}",
         "pub fn grow() -> i32 {",
-        "  let b = Bytes.new();",
+        "  let mut b = Bytes.new();",
         "  let mut i = 0;",
         "  while i < 1200000 {",
         "    b.push(1);",

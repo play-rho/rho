@@ -183,7 +183,7 @@ describe("functional bytes_set", () => {
 describe("Map.has receiver laws materialize both runtime helpers", () => {
   it("a call-result receiver keeps the owned rho_map_has body", async () => {
     const source =
-      "fn mk() -> Map[i32, i32] { let m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }\n" +
+      "fn mk() -> Map[i32, i32] { let mut m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }\n" +
       "fn main() -> i32 { if mk().has(1) { return 1; } return 0; }";
     const result = compile(source);
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
@@ -194,7 +194,7 @@ describe("Map.has receiver laws materialize both runtime helpers", () => {
 
   it("a local receiver keeps the borrowed rho_map_has_b body", async () => {
     const source =
-      "fn main() -> i32 { let m: Map[i32, i32] = map_new(); m.set(1, 2); if m.has(1) { return 1; } return 0; }";
+      "fn main() -> i32 { let mut m: Map[i32, i32] = map_new(); m.set(1, 2); if m.has(1) { return 1; } return 0; }";
     const result = compile(source);
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     assert.ok(funcNames(result.wasm!).includes("rho_map_has_b"), "borrowed rho_map_has_b demanded");

@@ -160,7 +160,7 @@ describe("wasm engine parity (engine boundary pins)", () => {
     const verdict = await parityEntry(
       inlineProgram(
         "pin/trap-both",
-        'fn main() -> i32 {\n  println("before");\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(5)\n}\n',
+        'fn main() -> i32 {\n  println("before");\n  let mut a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(5)\n}\n',
       ),
       findWasmtime(),
     );

@@ -6060,7 +6060,7 @@ import "../text.rho";
 import "../hash.rho";
 
 fn monoStream() -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let header = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\\nFRAME\\n";
   let cs = header.chars();
   let mut i = 0;

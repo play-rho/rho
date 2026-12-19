@@ -196,7 +196,7 @@ pub fn loadF32x4(a: Array[f32], index: i32) -> V128 {
 
 /// Store a v128 across the 4-element window `index..index+3` of an
 /// Array[f32]; same width law as loadF32x4.
-pub fn storeF32x4(a: Array[f32], index: i32, v: V128) -> unit {
+pub fn storeF32x4(mut a: Array[f32], index: i32, v: V128) -> unit {
   a.storeF32x4(index, v)
 }
 
@@ -207,7 +207,7 @@ pub fn loadI32x4(a: Array[i32], index: i32) -> V128 {
 
 /// Store a v128 across an Array[i32]'s 4-element window; same law as
 /// storeF32x4.
-pub fn storeI32x4(a: Array[i32], index: i32, v: V128) -> unit {
+pub fn storeI32x4(mut a: Array[i32], index: i32, v: V128) -> unit {
   a.storeI32x4(index, v)
 }
 
@@ -220,7 +220,7 @@ pub fn loadBytesF32x4(b: Bytes, byteIndex: i32) -> V128 {
 
 /// Store a v128 into a Bytes object's 16-byte window; same law as
 /// loadBytesF32x4.
-pub fn storeBytesF32x4(b: Bytes, byteIndex: i32, v: V128) -> unit {
+pub fn storeBytesF32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
   b.storeF32x4(byteIndex, v)
 }
 
@@ -230,6 +230,6 @@ pub fn loadBytesI32x4(b: Bytes, byteIndex: i32) -> V128 {
 }
 
 /// Store a v128 into a Bytes object as four i32 lanes.
-pub fn storeBytesI32x4(b: Bytes, byteIndex: i32, v: V128) -> unit {
+pub fn storeBytesI32x4(mut b: Bytes, byteIndex: i32, v: V128) -> unit {
   b.storeI32x4(byteIndex, v)
 }

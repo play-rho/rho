@@ -51,7 +51,7 @@ fn classifyEx16(r: ReadingEx16) -> i32 {
 }
 
 fn structPatternsEx16() -> i32 {
-  let feed: Array[ReadingEx16] = Array.new();
+  let mut feed: Array[ReadingEx16] = Array.new();
   feed.push(ReadingEx16 { sensor: "core", celsius: 55, ok: true });
   feed.push(ReadingEx16 { sensor: "wing", celsius: 21, ok: true });
   feed.push(ReadingEx16 { sensor: "core", celsius: 19, ok: false });
@@ -94,13 +94,13 @@ fn collectionLiteralsEx30() -> i32 {
 // --- 32-constructor-sugar.rho: Array.new/Map.new/Set.new/Bytes.new ---
 
 fn constructorSugarEx32() -> i32 {
-  let a: Array[i32] = Array.new();
-  let m: Map[string, i32] = Map.new();
-  let s: Set[string] = Set.new();
+  let mut a: Array[i32] = Array.new();
+  let mut m: Map[string, i32] = Map.new();
+  let mut s: Set[string] = Set.new();
   a.push(2);
   m.set("m", 3);
   s.add("s");
-  let b: Bytes = Bytes.new(4096);
+  let mut b: Bytes = Bytes.new(4096);
   let mut i = 0;
   while i < 4096 {
     b.push(72);
@@ -252,7 +252,7 @@ fn fixedArraysEx74() -> i32 {
     return -5;
   }
   t += rowSumsEx74(grid);
-  let store = StoreEx74 { tag: 1, cells: a };
+  let mut store = StoreEx74 { tag: 1, cells: a };
   let snapshot = store.cells;
   store.cells[0] = 100;
   if snapshot[0] != 1 || store.cells[0] != 100 {
@@ -295,7 +295,7 @@ fn windowSumEx75(v: Slice[i32], width: i32) -> i32 {
 }
 
 fn slicesEx75() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(3);
   xs.push(1);
   xs.push(4);
@@ -304,9 +304,9 @@ fn slicesEx75() -> i32 {
   xs.push(9);
   xs.push(2);
   xs.push(6);
-  let ys = xs;
+  let mut ys = xs;
   let s = xs[0..xs.len()];
-  let head = s[0..4];
+  let mut head = s[0..4];
   let tail = s[4..8];
   head[0] = 30;
   let mut acc = sumSliceEx75(tail) * 10 + head[0] + s[0];
@@ -315,7 +315,7 @@ fn slicesEx75() -> i32 {
   acc += ys.get(8) * s.len();
   let none = s[2..2];
   acc += none.len();
-  let buf = Bytes.new();
+  let mut buf = Bytes.new();
   buf.push(202);
   buf.push(101);
   let b = buf[0..2];
@@ -403,7 +403,7 @@ fn windowMeanEx84(v: Slice[f64]) -> f64 {
 
 // The example's dataset: fifty hours of demand, deterministic.
 fn loadDatasetEx84() -> Array[f64] {
-  let data: Array[f64] = Array.new();
+  let mut data: Array[f64] = Array.new();
   for h in 0..50 {
     let hour = h % 24;
     let peak = if hour >= 10 && hour < 16 {

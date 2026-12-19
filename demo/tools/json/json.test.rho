@@ -17,7 +17,7 @@ import "../../../std/test.rho";
 // ---- tiny byte writers (fixtures build exact bytes: invalid UTF-8,
 // raw BOM prefixes and mid-string control bytes have no string spelling) ----
 
-fn w(b: Bytes, c: char) {
+fn w(mut b: Bytes, c: char) {
   b.push(c as i32);
 }
 
@@ -66,7 +66,7 @@ fn w7(b: Bytes, a: char, c: char, d: char, e: char, f: char, g: char, h: char) {
   w(b, h);
 }
 
-fn wbyte(b: Bytes, v: i32) {
+fn wbyte(mut b: Bytes, v: i32) {
   b.push(v);
 }
 

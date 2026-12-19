@@ -32,7 +32,7 @@ fn joinF32(v: Array[f32]) -> string {
 // every value exactly, so the differential sums against the naive
 // references stay exact too.
 fn gridM(rows: i32, cols: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut r = 0;
   while r < rows {
     let mut c = 0;
@@ -54,7 +54,7 @@ fn rowM(v: Array[f32]) -> nn::Matrix {
 
 // A 1 x 1 matrix over one weight.
 fn oneM(v: f32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   data.push(v);
   let out = nn::Matrix { rows: 1, cols: 1, data: data };
   out
@@ -65,7 +65,7 @@ fn oneM(v: f32) -> nn::Matrix {
 // so every product and add in the ops below rounds and any summation-order
 // slip moves bits. The JS twin regenerates the identical stream.
 fn lcgMatrix(rows: i32, cols: i32, seed: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut state = seed;
   let zero: f32 = 0.0;
   let scale: f32 = 1.0 / 8388608.0;
@@ -151,14 +151,14 @@ fn diffVec(x: Array[f32], y: Array[f32]) -> i32 {
 // ascending order — the order every product op in the unit keeps, so the
 // comparisons here are exact.
 fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = a.rows * b.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
+  let mut out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
   let mut r = 0;
   while r < a.rows {
     let mut c = 0;
@@ -179,7 +179,7 @@ fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
 
 // The naive elementwise twin of an op: one visited weight per index.
 fn naiveMap(a: nn::Matrix, f: (f32) -> f32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = a.rows * a.cols;
   let mut i = 0;
   while i < n {
@@ -204,14 +204,14 @@ fn tanhOne(v: f32) -> f32 {
 // The softmax formula over one row: the max subtracted, f64 exponentials
 // and sum, one f32 rounding per quotient.
 fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
+  let mut out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
   let mut r = 0;
   while r < m.rows {
     let base = r * m.cols;
@@ -242,14 +242,14 @@ fn softmaxRef(m: nn::Matrix) -> nn::Matrix {
 // The dense formula restated: per output cell the f32 sum over k ascending,
 // then the bias added on top of the finished sum.
 fn naiveDense(input: nn::Matrix, weights: nn::Matrix, bias: Array[f32]) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = input.rows * weights.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: input.rows, cols: weights.cols, data: data };
+  let mut out = nn::Matrix { rows: input.rows, cols: weights.cols, data: data };
   let mut r = 0;
   while r < input.rows {
     let mut c = 0;
@@ -283,14 +283,14 @@ fn naiveConvValid(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
   let k = kernel.rows;
   let h = input.rows - k + 1;
   let w = input.cols - k + 1;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = h * w;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut out = nn::Matrix { rows: h, cols: w, data: data };
   let mut y = 0;
   while y < h {
     let mut x = 0;
@@ -319,14 +319,14 @@ fn naiveConvSame(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
   let pad = (k - 1) / 2;
   let h = input.rows;
   let w = input.cols;
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = h * w;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut out = nn::Matrix { rows: h, cols: w, data: data };
   let mut y = 0;
   while y < h {
     let mut x = 0;

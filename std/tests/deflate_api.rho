@@ -30,7 +30,7 @@ fn b64(b: Bytes) -> string {
 // word in eight the repeated "the" — plentiful matches, skewed code
 // frequencies. The JS twin regenerates it draw for draw.
 fn textBytes(n: i32, seed0: i64) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut seed = seed0;
   let mut wordLen = 0;
   let mut i = 0;
@@ -66,7 +66,7 @@ fn textBytes(n: i32, seed0: i64) -> Bytes {
 // Pseudo-random bytes (the incompressible corpus; the stored path wins
 // these, and the sizes cross deflateStoreRaw's 65535-byte block edges).
 fn lcgBytes(n: i32, seed0: i64) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut seed = seed0;
   let mut i = 0;
   while i < n {
@@ -80,7 +80,7 @@ fn lcgBytes(n: i32, seed0: i64) -> Bytes {
 // One run of a single byte: maximum-length overlapping matches at
 // distance 1 (the 258-byte cap exercised end to end).
 fn runsBytes(n: i32, v: i32) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(v);
@@ -95,7 +95,7 @@ fn runsBytes(n: i32, v: i32) -> Bytes {
 // to in-window matches or literals.
 fn windowEdge() -> Bytes {
   let half = textBytes(32768, 99);
-  let out: Bytes = Bytes.new(65536);
+  let mut out: Bytes = Bytes.new(65536);
   let mut i = 0;
   while i < 65536 {
     out.push(half[i % 32768]);
@@ -167,7 +167,7 @@ fn main() -> i32 {
   println("g1000=" + b64(inflate::gzipCompress(textBytes(1000, 7))));
   println("f0=" + b64(inflate::deflateFixedRaw(Bytes.new())));
   println("d0=" + b64(inflate::deflateDynamicRaw(Bytes.new())));
-  let one1 = Bytes.new(1);
+  let mut one1 = Bytes.new(1);
   one1.push(97);
   println("d1=" + b64(inflate::deflateDynamicRaw(one1)));
   println("rlc=" + b64(inflate::deflateDynamicRaw(runsBytes(3000, 90))));

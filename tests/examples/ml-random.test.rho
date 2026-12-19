@@ -227,7 +227,7 @@ fn bigOnlyEx59(state: random::Xo, size: i32) -> (random::Xo, i32) {
 }
 
 fn halveEx59(v: i32) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   out.push(v / 2);
   if v > 100 {
     out.push(100);

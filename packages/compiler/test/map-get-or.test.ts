@@ -48,7 +48,7 @@ describe("Map.getOr: the checker's resolution law", () => {
   it("resolves the method spelling and answers V, not Option[V]", () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);
         let v: i32 = m.getOr("a", 0);
         return v;
@@ -99,7 +99,7 @@ describe("Map.getOr: the runtime laws", () => {
   it("answers the value on a hit, the fallback on a miss, and the receiver keeps its value", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);
         let hit = m.getOr("a", 99);
         let miss = m.getOr("z", 42);
@@ -121,7 +121,7 @@ describe("Map.getOr: the runtime laws", () => {
     // + miss(2)*10 + count(2).
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);
         let mut count = 0;
         let bump = fn() -> i32 { count += 1; return count; };
@@ -139,7 +139,7 @@ describe("Map.getOr: the runtime laws", () => {
   it("moves heap values and heap fallbacks with no leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, string] = Map.new();
+        let mut m: Map[string, string] = Map.new();
         m.set("k", "hello");
         let hit = m.getOr("k", "fallback");
         let miss = m.getOr("missing", "fallback2");
@@ -155,11 +155,11 @@ describe("Map.getOr: the runtime laws", () => {
   it("rides the wide slots: i64 and f64 values answer exactly", async () => {
     const src = `
       fn main() -> i64 {
-        let m: Map[string, i64] = Map.new();
+        let mut m: Map[string, i64] = Map.new();
         m.set("big", 4294967297i64);
         let hit = m.getOr("big", 0i64);
         let miss = m.getOr("nope", 5000000000i64);
-        let f: Map[i64, f64] = Map.new();
+        let mut f: Map[i64, f64] = Map.new();
         f.set(7i64, 2.5);
         let fh = f.getOr(7i64, 0.0);
         let fm = f.getOr(8i64, 0.25);
@@ -175,7 +175,7 @@ describe("Map.getOr: the runtime laws", () => {
   it("the bare spelling answers the same law", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 7);
         map_get_or(m, "a", 0) * 10 + map_get_or(m, "z", 3)
       }
@@ -190,7 +190,7 @@ describe("Map.getOr: the runtime laws", () => {
     // rides evalArgs' temp on every call, 200 times over.
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         let mut i = 0;
         while i < 200 {
           let key = "k-\${i % 4}";
@@ -219,7 +219,7 @@ describe("Map.getOr: the runtime laws", () => {
         m.getOr(k, fb)
       }
       fn main() -> i32 {
-        let m: Map[i32, P] = Map.new();
+        let mut m: Map[i32, P] = Map.new();
         m.set(1, P { x: 10, tag: "one" });
         let hit = pick(m, 1, P { x: 0, tag: "none" });
         let miss = pick(m, 2, P { x: 99, tag: "default" });
@@ -238,7 +238,7 @@ describe("Map.getOr: the runtime laws", () => {
         // The shape the showcase spelled m.get(k).unwrapOr(0) + 1 per line;
         // getOr is the same law in one call.
         let lines = ["alpha", "beta", "alpha"];
-        let counts: Map[string, i32] = Map.new();
+        let mut counts: Map[string, i32] = Map.new();
         for w in lines {
           counts.set(w, counts.getOr(w, 0) + 1);
         }
@@ -276,12 +276,12 @@ describe("Map.getOr: the runtime laws", () => {
     // different content (the empty buffer) misses.
     const src = `
       fn main() -> i32 {
-        let m: Map[Bytes, i32] = Map.new();
-        let k = Bytes.new();
+        let mut m: Map[Bytes, i32] = Map.new();
+        let mut k = Bytes.new();
         k.push(1);
         k.push(2);
         m.set(k, 9);
-        let probe = Bytes.new();
+        let mut probe = Bytes.new();
         probe.push(1);
         probe.push(2);
         let hit = m.getOr(probe, 0);
@@ -313,7 +313,7 @@ describe("Map.getOr: the method-sugar law", () => {
       `
       import "fb.rho";
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);
         let hit = m.getOr("a", 99);
         let miss = m.getOr("z", 42);

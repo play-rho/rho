@@ -33,7 +33,7 @@ fn blankRunMax() -> i32 {
 
 // Read stdin to end of input as lines, blank lines preserved as "".
 pub fn readAllLines() -> Array[string] {
-  let lines: Array[string] = Array.new();
+  let mut lines: Array[string] = Array.new();
   let mut blanks = 0;
   while blanks < blankRunMax() {
     let line = readLine();
@@ -53,7 +53,7 @@ pub fn readAllLines() -> Array[string] {
 // The whole input as the std parsers scan it: one byte image with LF
 // after every line.
 pub fn imageOf(lines: Array[string]) -> Bytes {
-  let src = Bytes.new();
+  let mut src = Bytes.new();
   for line in lines {
     let bytes = line.intoBytes();
     for b in bytes {

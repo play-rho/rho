@@ -971,30 +971,28 @@ main.rho:1:11: error[E0217]: constant initializer must be a literal — a number
 
 ### E0218 — mut-self-law
 
-`E0218` · type checker · mutating methods (`mut self`)
+`E0218` · type checker · the one mutability law (writes through a binding)
 
-the mut-self design's reserved refusals, one per site naming its carrier and the workaround: `mut self` on a trait requirement or in a trait impl (requirements cannot spell receiver mutability and the dyn path's by-value payload forwarding has no borrowed slot), on an operator-trait impl method (the operator laws pin by-value `self`), on an enum (the payload cannot be rewritten in place), or on a value struct (the borrowed-receiver convention rides the pointer ABI and an inline group of scalars has no pointer); a mut call whose receiver is not a mutable place (a `let mut` binding or a field chain over one) — call results and literals, immutable roots, and paths through call or index steps; a method value of a mut method (a closure over a copy — the mutation would be lost); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut body (the borrowed view is never moveable); and a mut call on a bare type parameter (a bound cannot require receiver mutability)
+a write through a binding whose root is not mutable. Mutability is a property of the binding, and every write through one requires `let mut` (or a `mut` parameter): a `mut self` call whose receiver is not a mutable place (a `let mut` binding or a field chain over one) — call results and literals, immutable roots, and paths through call steps; a builtin mutator (`push`, `pop`, `set`, `setUnchecked`, `insert`, `removeAt`, `clear`, `truncate`, `add`, `remove`, the SIMD `store*` windows) or an index write (`a[i] = v`) whose receiver's root binding is a `let`, or a fresh temporary the write would die in — the same law as `mut self`, with the offending method named; plus the mut-self design's reserved declaration refusals, one per carrier: `mut self` on a trait requirement or in a trait impl (requirements cannot spell receiver mutability and the dyn path's by-value payload forwarding has no borrowed slot), on an operator-trait impl method (the operator laws pin by-value `self`), on an enum (the payload cannot be rewritten in place), or on a value struct (the borrowed-receiver convention rides the pointer ABI and an inline group of scalars has no pointer); a method value of a mut method (a closure over a copy — the mutation would be lost); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut body (the borrowed view is never moveable); and a mut call on a bare type parameter (a bound cannot require receiver mutability)
 
-**Cause.** a `mut self` call or declaration breaks the mut-self law — the receiver is not a mutable place (a `let mut` binding or a field chain over one), the carrier refuses `mut self` outright (trait requirements, operator impls, enums, value structs), or a mut method is used as a value, captured, reassigned, or called on a bare type parameter
+**Cause.** a write goes through a binding whose root is immutable — a `mut self` call, a builtin mutator, or an index write over a `let` binding (or a fresh temporary the write would be lost in) — or a `mut self` declaration breaks the mut-self law (a refused carrier, or a mut method used as a value, captured, reassigned, or called on a bare type parameter)
 
-**Fix.** declare the receiver's root binding `let mut` (the message names it), or move the mut method off the carrier it cannot ride — the diagnostic names the workaround for each refused carrier
+**Fix.** declare the binding the write goes through mutable — the message names it: a local changes its declaration line to `let mut x`, a parameter spells `mut xs: T` on the header, a `for` variable spells `for mut x`; or move the mut method off the carrier it cannot ride — the diagnostic names the workaround for each refused carrier
 
 **Example message.**
 
 ```text
-receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'
+receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-struct C { n: i32 }
-impl C { fn bump(mut self) { self.n += 1; } }
-fn main() -> i32 { let c = C { n: 1 }; c.bump(); 0 }
+fn main() -> i32 { let xs = Array.new(); xs.push(1); 0 }
 ```
 
 ```text
-main.rho:3:42: error[E0218]: receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'
+main.rho:1:45: error[E0218]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
 ```
 
 <a id="E0219"></a>

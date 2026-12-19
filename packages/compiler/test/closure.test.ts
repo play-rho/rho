@@ -1200,7 +1200,7 @@ describe("closures meet generics", () => {
       fn double(x: i32) -> i32 { return x * 2; }
 
       fn main() -> i32 {
-        let m: Map[string, (i32) -> i32] = map_new();
+        let mut m: Map[string, (i32) -> i32] = map_new();
         m.set("d", double);
         match m.get("d") {
           Option::Some(f) => { return f(21); }

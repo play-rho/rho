@@ -41,7 +41,7 @@ fn summarize(r: Result[i32, net::NetErr]) -> string {
 }
 
 fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let mut i = 0;
   while i < xs.len() {
     out.push(xs.get(i));
@@ -73,7 +73,7 @@ fn lines() -> string {
 fn total() -> i32 {
   let builders: Array[(string) -> net::NetErr] = [net::NetErr::Offline, net::NetErr::Offline];
   let fallback = builders.get(0)("offline-host");
-  let hosts: Array[string] = Array.new();
+  let mut hosts: Array[string] = Array.new();
   hosts.push("ccc");
   hosts.push("a");
   hosts.push("dd");
