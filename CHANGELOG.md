@@ -1824,6 +1824,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the two fir transforms reverted for their byte cost re-land on the
+  current pass architecture: the accumulator-chain fusion and the
+  while-condition inversion** — the bundle-size pin that reverted them is
+  retired policy (module size is a recorded fact, never a goal), and both
+  come back with the unsound-shape laws the revert message promised
+  encoded as the plan scan's own guards
+  (`packages/compiler/src/wasm/emit.ts`). The **accumulator-chain fusion**
+  (plan `skipStore` + producer-less `skipGet` pairs): a run of
+  `acc = acc + p` sums — write-once temps, the accumulator read back only
+  by the next add of the run — keeps the running value on the operand
+  stack, one `local.get acc` at the run's head and one `local.set acc` at
+  its tail, the intermediate set/get round-trips gone; purely positional
+  deletions, nothing reorders, so every value stays bit-identical. Two
+  unsound shapes are refused and their laws ARE the scan: **interleaved
+  accumulators** (`n += 1; s += c` unrolled) park deferred stack values on
+  top of each other — the operand stack is LIFO across chains, so the span
+  between a skipped store and its consumer may only park values folded
+  into that consumer (the scan requires every deferred instruction in the
+  span to reach the next member through its single-reader chain and every
+  plain instruction to be emission-neutral and consume no parked value);
+  and the **inter-accumulator transfer** (`a = a + x; s = s + a`) whose
+  tail store writes the OTHER accumulator — the run's last kept store must
+  write the same accumulator the head store writes, or the next head reads
+  a stale local. Discovery is structural; the span laws read the final
+  candidate set through a drop-and-revalidate fixpoint, because a later
+  step can skip a store inside an earlier step's span. The
+  **while-condition inversion** (plan `invertCmp`): the if-less while's
+  condition producer emits inverted so the branch test drops its
+  `i32.eqz` — one op per loop iteration in every kernel; integers invert
+  freely (signed and unsigned — `ult` is the exact negation of `uge`),
+  floats only `eq`/`ne`, because `lt` and `ge` disagree on NaN operands.
+  The FIR forensic correction the re-landing recorded: the first cut's
+  commit message said both unsound shapes were refused before landing, but
+  the shipped code encoded neither — rebuilding the pre-revert tree shows
+  the transfer shape miscompiled (`a += 2; s += a` over 7 trips answered
+  14 where the spelling demands 56) and the interleaved shape never formed
+  (no unroll fired on it there), so neither refusal was ever exercised.
+  Measured on the current kernels (fir's tap loop is now fully unrolled,
+  so its chain is 32 members per sample loop): fir module 5877 -> 5748
+  bytes, emitted ops 2387 -> 2320, the tap loop 360 -> 297 ops/iteration
+  (31 fused boundaries — per tap `load, load, mul, get acc, add, set acc`
+  becomes `load, load, mul, add` — plus 5 inverted loop tests); luma
+  4754 -> 4749, fnv 4500 -> 4496, mandel 3885 -> 3883 bytes; all four
+  kernels' checksums bit-identical pre/post. Compiler bundle bytes
+  recorded as a fact, never a goal: the site's compiler.js grows
+  202344 -> 203391 gzip (the span-law machinery costs more than the first
+  cut's discovery-only scan). Pins: the fused one-get/one-set shape, the
+  f32 rounding law across the ride (2^24 + 1.0 rounds away at every add)
+  and both refusals' un-fused local traffic in
+  `packages/compiler/test/acc-chain-invert.test.ts`; probes
+  `opt/accfuse-fires`, `opt/acc-transfer-refused`,
+  `opt/acc-interleave-refused`, `opt/condinvert-fires`,
+  `opt/condinvert-nan-refused` join claimcheck (+5). The fir note
+  (`lab/notes/fir-tap-loop-gap.md`) restates the pair as landed with the
+  measurement table and the forensic correction.
 - **the playground page is a real IDE shell** — the icon rail's
   one-view-at-a-time sidebar is gone. The left column now stacks three
   collapsible sections — EXPLORER (the project's file tree, the examples

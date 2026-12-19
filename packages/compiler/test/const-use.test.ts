@@ -188,6 +188,10 @@ describe("const-at-use: the measured size pin", () => {
     // channels per group, shift-amount and mask constants per channel.
     // The same program returns 7756 with live 0 on both sides (the value
     // pins above cover the law; this pin owns the size).
+    // 3989 since the accumulator-chain fusion and the while-condition
+    // inversion landed: the sum loop's 2x-unrolled s/j chains fuse (their
+    // intermediate set/get round-trips delete) and the loop tests drop
+    // their `i32.eqz`.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -214,7 +218,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 3996);
+    assert.equal(wasm.length, 3989);
   });
 });
 
@@ -457,6 +461,9 @@ describe("set-value reposition: the measured size pin", () => {
     // that loses the reposition or the crossing walk jumps the number
     // loudly. The program returns 7756 (the same LCG math as the
     // push-shaped pin above).
+    // 3671 since the accumulator-chain fusion and the while-condition
+    // inversion landed: the sum loop's fused boundary deletes one
+    // set/get round-trip and every loop test drops its `i32.eqz`.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -479,7 +486,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 3680);
+    assert.equal(wasm.length, 3671);
   });
 });
 

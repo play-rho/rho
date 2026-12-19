@@ -46,39 +46,78 @@ Net emitted shape for the tap loop's group body: 38 ops / 2 taps (was 46):
 condition 5, two taps x 10 (load cs, load xs, mul, get acc, add, set acc),
 counter 4, TWO walker bumps 8, br 1. Module bytes 4953 -> 4875.
 
-## Two reverted transforms — available, measured, guarded
+## Two reverted transforms — re-landed (2026-12-19)
 
 The first cut with all four transforms measured 128.5 KB of compiler.js
 gzip, and the site's bundle was pinned below 128 KB at the time, so the
 two smallest transforms came back out to get under that pin. The revert
-reason is retired: module size is not a goal, so the two transforms below
-stand as available candidates for re-landing — measured, and guarded by
-the unsound-shape laws on record. Those laws are also the reason the
-surviving zeroExt scan's comments mention spans; any re-landing keeps
-them.
+reason is retired: module size is not a goal, so both transforms below
+are re-landed on the current pass architecture (the const-at-use reader
+index and the frozen-copy law's strength resolve landed since), with the
+unsound-shape laws encoded in the plan scan itself.
 
 1. **Accumulator-chain fusion** (skipStore + producer-less skipGet pairs):
    a run of `acc = acc + p` sums keeps the running value on the operand
-   stack — 2 of the tap loop's ops/group. Two unsound shapes were found and
-   refused, and their laws govern any future attempt: (a) INTERLEAVED
-   accumulators (`n += 1; sum += c` unrolled) park deferred stack values on
-   top of each other — the second chain's operand buries the first's; the
-   span between a skipped store and its consumer may only park values
-   folded into that consumer. (b) INTER-ACCUMULATOR transfer
-   (`a = a + x; s = s + a`) never writes the head accumulator back — the
-   run's last kept store must write acc, or the next head reads a stale
-   local. With the fusion the group body measured 35 ops / 2 taps.
+   stack. Two unsound shapes are on record and their laws ARE the scan's
+   guards: (a) INTERLEAVED accumulators (`n += 1; sum += c` unrolled) park
+   deferred stack values on top of each other — the operand stack is LIFO
+   across chains, so the span between a skipped store and its consumer may
+   only park values folded into that consumer (the scan walks each span and
+   requires every deferred instruction in it to reach the next member
+   through its single-reader chain, and every plain instruction in it to be
+   emission-neutral and consume no parked value); (b) INTER-ACCUMULATOR
+   transfer (`a = a + x; s = s + a`) matches the next-member shape through
+   the commutative rhs but its tail store writes the OTHER accumulator —
+   the scan requires the tail store to write the same accumulator the head
+   store writes. Discovery is structural; the span laws read the final
+   candidate set through a drop-and-revalidate fixpoint (a later step can
+   skip a store inside an earlier step's span).
 2. **While-condition inversion** (invertCmp): the if-less while's
    comparison producer emits inverted so the branch test drops its
    `i32.eqz` — 1 op per loop iteration in every kernel. Integers invert
-   freely; floats only eq/ne (lt and ge disagree on NaN). Cost ~200 B of
-   module for a ~2% tap-loop op win that the attribution says does not
-   move the wall anyway (the finding below) — measure before expecting
-   wall movement.
+   freely (signed and unsigned: `ult` is the exact negation of `uge`);
+   floats only eq/ne (lt and ge disagree on NaN — the NaN-entry probe
+   opt/condinvert-nan-refused pins the loop answering zero trips, where a
+   wrongly inverted lt would spin).
 
-Re-landing either is a plain pass change again: the bundle-size constraint
-that reverted them no longer applies. The two unsound-shape laws above are
-the safety rail for whoever re-lands them.
+Re-landing measurements (the fir tap loop is now FULLY unrolled — the
+constant-trip unroll dissolved the inner 32-tap loop into straight-line
+copies — so the chain is 32 members per sample loop, 31 fused boundaries):
+
+| Kernel | module bytes | emitted ops | per-loop |
+| --- | ---: | ---: | ---: |
+| fir | 5877 -> 5748 (-129) | 2387 -> 2320 (-67) | tap loop 360 -> 297 ops/iter (31 boundaries x 2 + 1 eqz) |
+| luma | 4754 -> 4749 (-5) | 2107 -> 2102 (-5) | 5 loop tests inverted |
+| fnv | 4500 -> 4496 (-4) | 1967 -> 1963 (-4) | 4 loop tests inverted |
+| mandel | 3885 -> 3883 (-2) | 1666 -> 1664 (-2) | 2 loop tests inverted |
+
+fir's tap core per tap: `load cs, load xs, mul, get acc, add, set acc`
+(8 emitted ops with the two address-register pushes) -> `load cs, load xs,
+mul, add` (6) — the accumulator rides the operand stack between taps.
+The loop test: `lt_s, eqz, br_if` -> `ge_s, br_if`. All four kernels'
+checksums are bit-identical pre/post (fir 140155835816922, luma 32895964
+and mandel 1562711 against the JS oracles at the small sizes; fnv's
+printed digest identical pre/post). Compiler bundle bytes recorded as a
+fact, never a goal: the site's compiler.js grows 202344 -> 203391 gzip
+(+1047 B — the span-law machinery costs more than the first cut's
+discovery-only scan, whose revert message priced the pair at ~534 B).
+Compile CPU on the 4-kernel battery is within contention noise
+(interleaved A/B min-of-3 ~38 ms before, ~37-47 ms after).
+
+**Forensic correction to the record**: the first cut's commit message said
+both unsound shapes were "found and refused before landing", but the code
+that shipped encoded neither. Rebuilding the pre-revert tree and running
+the shapes through it: the transfer shape MISCOMPILED (`a += 2; s += a`
+over 7 trips answered 14 — a stale `a` — where the spelling demands 56),
+and the interleaved shape never formed in that tree (no unroll fired on
+it), so its refusal was never exercised. The laws above are now pinned as
+claims: opt/acc-transfer-refused (126, the exact shape the old build got
+wrong), opt/acc-interleave-refused (39), opt/accfuse-fires (twin byte gap,
+pinned at 100; measured 225), opt/condinvert-fires (float-lt twin keeps
+its eqz, pinned at 12; measured 23), opt/condinvert-nan-refused (0 trips),
+plus the compile-shape pins in packages/compiler/test/acc-chain-invert.test.ts
+(the fused one-get/one-set shape, the f32 rounding law across the ride,
+both refusals' un-fused local traffic).
 
 ## The finding: the tap loop is not op-bound
 
