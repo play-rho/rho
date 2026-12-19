@@ -8713,8 +8713,13 @@ class Checker {
     if (isSlice(objectType)) {
       // Re-slice (or a later slice of a slice-typed parameter): the view is
       // a pure value — no move, and the owner scope is inherited from the
-      // source chain, so the law compares against the ROOT owner.
-      const ownerScope = binding?.sliceOwnerScope;
+      // source chain, so the law compares against the ROOT owner. A chained
+      // source (`xs[a..b][c..d]`) reads the inner slice's recorded owner —
+      // both spellings of one view chain answer the outlives law alike,
+      // against the root's scope, not the re-slice's own.
+      const ownerScope =
+        binding?.sliceOwnerScope ??
+        (expr.object.kind === "SliceExpr" ? this.sliceOwnerScopes.get(expr.object) : undefined);
       this.sliceOwnerScopes.set(expr, ownerScope ?? this.scope.length - 1);
       return objectType;
     }

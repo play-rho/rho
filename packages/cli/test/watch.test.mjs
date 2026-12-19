@@ -341,4 +341,130 @@ describe("rho watch — the dev loop", () => {
       assert.match(flag.stderr, /run 'rho help watch' for this command's manual/);
     });
   });
+
+  it("a rho.toml edit that breaks the manifest is a located error line, and the session stays up for the fix", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(OK_LINE);
+
+        // The manifest save that cannot parse: the error names the spot.
+        writeFileSync(join(proj, "rho.toml"), '[package\nname = "broken"\n');
+        await session.waitFor(/^\d\d:\d\d:\d\d error — .*rho\.toml:1:9: /m);
+
+        // The fix: back to a clean build — the session never died.
+        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
+        await session.waitFor(OK_LINE, 2);
+
+        session.stop();
+        assert.equal(await session.exited, 0, "the manifest error was a line, not an exit");
+        assert.match(session.stdout, /watched 3 files, 3 builds, 1 error\n/);
+      });
+    });
+  });
+
+  it("a watched file deleted mid-watch reports, stays up, and its recreation rebuilds", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(OK_LINE);
+
+        // The deletion: the next build reports the broken import — a line,
+        // not an exit.
+        rmSync(join(proj, "src", "util.rho"));
+        await session.waitFor(/^\d\d:\d\d:\d\d error — /m);
+        await session.waitFor(/E0211\] cannot resolve import 'util\.rho'/);
+
+        // The recreation: the file the failed build shed nothing of — the
+        // errored build keeps the old set joined to what it loaded — so the
+        // recreation itself is seen and rebuilds.
+        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
+        await session.waitFor(OK_LINE, 2);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 3 files, 3 builds, 1 error\n/);
+      });
+    });
+  });
+
+  it("RHO_WATCH_DEBOUNCE_MS=0 still coalesces and never spins", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  1\n}\n");
+
+      await withSession(dir, ["watch", "app.rho"], async (session) => {
+        await session.waitFor(/watching 1 file from app\.rho \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE);
+
+        writeFileSync(file, "fn main() -> i32 {\n  2\n}\n");
+        await session.waitFor(OK_LINE, 2);
+
+        // The zero window arms the rebuild on the next tick; the build's own
+        // save rides the fresh snapshot, so the loop goes quiet again —
+        // no tight rebuild spin.
+        await session.assertQuiet(OK_LINE, 800);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 1 file, 2 builds, 0 errors\n/);
+      });
+    }, 0);
+  });
+
+  it("two saves of the same file inside one debounce window are one rebuild", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  1\n}\n");
+
+      // A wide window: both saves land well inside it.
+      await withSession(dir, ["watch", "app.rho"], async (session) => {
+        await session.waitFor(OK_LINE);
+
+        writeFileSync(file, "fn main() -> i32 {\n  2\n}\n");
+        writeFileSync(file, "fn main() -> i32 {\n  3\n}\n");
+        await session.waitFor(OK_LINE, 2);
+
+        // Past the window: the second save's events were that same save's
+        // tails against the fresh snapshot — nothing else fires.
+        await session.assertQuiet(OK_LINE, 1800);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 1 file, 2 builds, 0 errors\n/);
+      });
+    }, 1000);
+  });
+
+  it("a save that grows the import closure adopts the new file into the watch set", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(/watching 3 files under proj \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE);
+
+        // The stranger arrives first: outside the set, so nothing rebuilds.
+        writeFileSync(join(proj, "src", "extra.rho"), "pub fn bonus() -> i32 {\n  1\n}\n");
+        await session.assertQuiet(OK_LINE, 400);
+
+        // The import lands: the rebuild adopts extra.rho — the summary at
+        // exit counts four watched files.
+        writeFileSync(
+          join(proj, "src", "main.rho"),
+          'import "util.rho";\nimport "extra.rho";\n\nfn main() -> i32 {\n  util::answer() + extra::bonus()\n}\n',
+        );
+        await session.waitFor(OK_LINE, 2);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 4 files, 2 builds, 0 errors\n/);
+      });
+    });
+  });
 });

@@ -1050,3 +1050,190 @@ describe("slices: the builtin equality", () => {
     );
   });
 });
+
+describe("slices: the field-path law's edges", () => {
+  it("a three-hop chain roots at the owner object and stays RC-balanced", async () => {
+    const { ret, liveObjects } = await run(`
+      struct L3 { samples: Array[i32] }
+      struct L2 { deeper: L3 }
+      struct L1 { inner: L2 }
+      fn main() -> i32 {
+        let r = L1 { inner: L2 { deeper: L3 { samples: [1, 2, 3, 4] } } };
+        let v = r.inner.deeper.samples[1..3];
+        return v.len() * 10 + v[0];
+      }
+    `);
+    assert.equal(ret, 22);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a Bytes field-path view rides the same law, byte views included", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Buf { name: string, bytes: Bytes }
+      fn main() -> i32 {
+        let b = Buf { name: "n", bytes: Bytes.new() };
+        b.bytes.push(65);
+        b.bytes.push(66);
+        let v = b.bytes[0..2];
+        let mut acc = v.len() * 10;
+        if v[0] == 65 { acc += 1; }
+        return acc;
+      }
+    `);
+    assert.equal(ret, 21);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a view of a field of an ARRAY ELEMENT refuses with the pointed path law", () => {
+    // rows[0].data has no named owner this scope protects: the element read
+    // dies at the statement's end, so a view would dangle. The refusal names
+    // the shape ("a call result or indexed value") and the cure.
+    expectE0216(
+      "struct Row { data: Array[i32] }\nfn main() -> i32 {\n  let rows: Array[Row] = Array.new();\n  rows.push(Row { data: [1, 2, 3] });\n  let v = rows[0].data[0..2];\n  return v.len();\n}",
+      "a call result or indexed value has no owner this scope protects",
+    );
+    // A call result root refuses with the same pointed message.
+    expectE0216(
+      "struct Inner { samples: Array[i32] }\nstruct Outer { inner: Inner }\nfn mk() -> Outer { return Outer { inner: Inner { samples: [1, 2] } }; }\nfn main() -> i32 {\n  let v = mk().inner.samples[0..2];\n  return v.len();\n}",
+      "a call result or indexed value has no owner this scope protects",
+    );
+  });
+
+  it("the freeze reaches across a deep chain: prefix writes, viewed writes, copy-out, root moves and whole-object uses refuse", () => {
+    const base =
+      "struct Inner { tag: i32, samples: Array[i32] }\nstruct Outer { inner: Inner }\nfn describe(o: Outer) -> i32 { return o.inner.tag; }\nfn main() -> i32 {\n  let mut o = Outer { inner: Inner { tag: 1, samples: [1, 2, 3] } };\n  let v = o.inner.samples[0..2];\n";
+    // Rewriting the PREFIX field would drop the object the viewed slot hangs off.
+    expectE0216(
+      base + "  o.inner = Inner { tag: 2, samples: [4, 5] };\n  return v.len();\n}",
+      "rewriting it would release or replace the region the view borrows",
+    );
+    // Rewriting the viewed field itself, spelled through the full path.
+    expectE0216(
+      base + "  o.inner.samples = [9, 9];\n  return v.len();\n}",
+      "rewriting it would release or replace the region the view borrows",
+    );
+    // Copying the intermediate struct out would put writable copies of the
+    // chain in two places.
+    expectE0216(
+      base + "  let s = o.inner;\n  return s.tag + v.len();\n}",
+      "the owning reference cannot leave the field",
+    );
+    // Reassigning the root moves the whole object.
+    expectE0216(
+      base + "  o = Outer { inner: Inner { tag: 2, samples: [4, 5] } };\n  return v.len();\n}",
+      "a field-path slice view is live over its fields",
+    );
+    // Handing the root to a call is a move, even three hops from the view.
+    expectE0216(
+      base + "  return describe(o) + v.len();\n}",
+      "a field-path slice view is live over its fields",
+    );
+  });
+
+  it("a sibling of the viewed field inside the deep struct writes in place", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Inner { tag: i32, samples: Array[i32] }
+      struct Outer { inner: Inner }
+      fn main() -> i32 {
+        let mut o = Outer { inner: Inner { tag: 1, samples: [1, 2, 3] } };
+        let v = o.inner.samples[0..2];
+        o.inner.tag = 7;
+        return v.len() + o.inner.tag;
+      }
+    `);
+    assert.equal(ret, 9);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("per-iteration views root at a PARAMETER, and two roots take views at once", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      struct P { xs: Array[i32] }
+      fn rowSum(img: Image) -> i32 {
+        let mut total = 0;
+        for row in 0..img.h {
+          let v = img.data[row * img.w..row * img.w + img.w];
+          for px in v { total += px; }
+        }
+        return total;
+      }
+      fn zipSum(a: P, b: P) -> i32 {
+        let mut total = 0;
+        for i in 0..a.xs.len() {
+          let va = a.xs[i..i + 1];
+          let vb = b.xs[i..i + 1];
+          total += va[0] + vb[0];
+        }
+        return total;
+      }
+      fn main() -> i32 {
+        return rowSum(Image { w: 3, h: 2, data: [1, 2, 3, 4, 5, 6] })
+          + zipSum(P { xs: [1, 2] }, P { xs: [10, 20] });
+      }
+    `);
+    // 21 (two rows of 6) + 33 (1+10 + 2+20)
+    assert.equal(ret, 54);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a chained re-slice xs[a..b][c..d] answers the outlives law like the two-step spelling", async () => {
+    // The grammar allows the chain, and the window arithmetic rides the
+    // re-slice law: [1..5) of [1..5) is the two elements at 2 and 3.
+    const { ret, liveObjects } = await run(`
+      fn main() -> i32 {
+        let xs = [1, 2, 3, 4, 5];
+        let v = xs[1..5][0..2];
+        return v.len() * 10 + v[0];
+      }
+    `);
+    assert.equal(ret, 22);
+    assert.equal(liveObjects, 0);
+
+    // The owner scope rides the chain: bound into an outer deferred
+    // binding inside a deeper scope, the chain answers the law against the
+    // ROOT's scope exactly as `let v = xs[0..4]; t = v[0..2];` does — no
+    // refusal from the chain spelling itself. (The remaining E0203 is the
+    // definite-assignment law: an `if` without an `else` may skip the
+    // assignment — the same diagnostic the two-step spelling leaves.)
+    const chained = errorsOf(
+      "fn main() -> i32 {\n  let xs = [1, 2, 3, 4, 5];\n  let t: Slice[i32];\n  if true {\n    t = xs[0..4][0..2];\n  }\n  return t.len();\n}",
+    );
+    assert.ok(
+      !chained.some((e) => e.code === "E0216"),
+      `the chained spelling must not refuse the outlives law: ${JSON.stringify(chained)}`,
+    );
+    const twoStep = errorsOf(
+      "fn main() -> i32 {\n  let xs = [1, 2, 3, 4, 5];\n  let t: Slice[i32];\n  if true {\n    let v = xs[0..4];\n    t = v[0..2];\n  }\n  return t.len();\n}",
+    );
+    assert.deepEqual(
+      chained.map((e) => e.code),
+      twoStep.map((e) => e.code),
+      "both spellings answer with the same diagnostic codes",
+    );
+
+    // The fully-assigned shape runs: both branches' chains feed the one
+    // deferred binding, against the roots' function scope.
+    const assigned = await run(`
+      fn main() -> i32 {
+        let xs = [1, 2, 3, 4, 5];
+        let ys = [9, 8, 7, 6, 5];
+        let t: Slice[i32];
+        if xs.len() > 2 { t = xs[0..4][0..2]; } else { t = ys[0..3][0..2]; }
+        return t.len() * 10 + t[0];
+      }
+    `);
+    assert.equal(assigned.ret, 21);
+    assert.equal(assigned.liveObjects, 0);
+  });
+
+  it("a FIELD-PATH chain bound past its creating scope still refuses — the freeze's honest life", () => {
+    // The chain's inner view is a field-path view: its owner scope is the
+    // creating scope (the freeze's life), and the outer re-slice inherits
+    // it — unlike the plain binding chain above, this one refuses, because
+    // the freeze would end at the block's pop while `t` lived on.
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let t: Slice[i32];\n  if true {\n    t = img.data[0..4][0..2];\n  }\n  return t.len();\n}",
+      "outlive the region it views",
+    );
+  });
+});

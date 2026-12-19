@@ -415,6 +415,12 @@ describe("std/iter", () => {
       "lazymap=12", // lazyMap: rows to scores, the filter still testing the raw row
       "lazyinput=7 true", // the view held the root alive and never mutated it
       "lazyagree=true 1600", // 64 LCG elements: the two spellings agree element for element
+      "lazyfilter-naive=2", // the expressibility law: `.filter` after `.map` tests the RAW slots (only 5 and 8 exceed 4), not the mapped answers (which would keep all four)
+      "lazyfilter-expressed=6 8 10 16", // the expressible spelling: the transform inside the predicate, then the map
+      "lazycapture=3 3 4 5 100", // stage closures capture their own locals through composition; the closure PARAMETER shadows the outer x (still 100)
+      "lazycapture-map=23", // a captured offset rides the map stage: (1+10)+(2+10)
+      "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
+      "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
       "",
     ]);
   });

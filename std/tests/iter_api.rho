@@ -375,5 +375,52 @@ fn main() -> i32 {
   let eagerAgree = iter::sum(iter::map(iter::filter(agree, isEven), double));
   let lazyAgree = iter::lazy(agree).filter(isEven).map(double).sum();
   line("lazyagree", "${eagerAgree == lazyAgree} ${eagerAgree}");
+
+  // THE EXPRESSIBILITY LAW the raw filter implies: "keep the mapped values
+  // over 4" cannot ride `.filter` after `.map` — the filter tests the RAW
+  // slots, and of 3 1 4 1 5 2 8 only 5 and 8 exceed 4 (count 2), while the
+  // mapped reading (6 8 10 16, all over 4) would keep all four. The
+  // pipeline spells the transform inside the predicate instead, which the
+  // fused loop runs once per element.
+  line(
+    "lazyfilter-naive",
+    "${iter::lazy(lxs).map(double).filter(fn(v: i32) -> bool { v > 4 }).count()}",
+  );
+  let expressed = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+    double(x) > 4
+  }).map(double).collect();
+  line("lazyfilter-expressed", show(expressed));
+
+  // The stage closures are real closures: each captures its own locals, a
+  // composed second filter still sees the first's capture, and a closure
+  // PARAMETER shadows an outer binding of the same name — the answer is
+  // the pipeline's, not the outer x's.
+  let threshold = 2;
+  let ceiling = 6;
+  let x = 100;
+  let captured = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+    x > threshold
+  }).filter(fn(x: i32) -> bool {
+    x < ceiling
+  }).collect();
+  line("lazycapture", "${captured.len()} ${show(captured)} ${x}");
+  let mut offset = 10;
+  line("lazycapture-map", "${iter::lazy([1, 2]).map(fn(v: i32) -> i32 { v + offset }).sum()}");
+
+  // The cross-type projection through TWO lazyMap stages: row -> key ->
+  // text, the filter still testing the raw row — and a lazyMap composed
+  // onto a fluent `.map`'d view (written order = application order).
+  let twoHop = iter::lazyMap(iter::lazyMap(iter::lazy(rows).filter(fn(r: Rec) -> bool {
+    r.key > 2
+  }), fn(r: Rec) -> i32 {
+    r.key
+  }), fn(v: i32) -> string {
+    "${v}"
+  }).join("|");
+  line("lazymap-two", twoHop);
+  let ontoMapped = iter::lazyMap(iter::lazy([1, 3]).map(double), fn(v: i32) -> string {
+    "${v}"
+  }).join(":");
+  line("lazymap-onto", ontoMapped);
   return 0;
 }

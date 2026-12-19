@@ -339,4 +339,111 @@ describe("Bytes ordering", () => {
     const live = instance.exports["__rho_live_objects"] as () => number;
     assert.equal(live(), 0, "program must end with zero live objects");
   });
+
+  it("decides a multibyte tie at an interior 0x80 byte by the unsigned law", async () => {
+    // The first bytes tie; the deciding byte is 0x7f vs 0x80 — the signed
+    // reading of the byte words would order [1, 0x80, 0] FIRST (-128 < 127),
+    // so the composite pins the unsigned law where it actually decides.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut lo = Bytes.new();
+        lo.push(1); lo.push(0x7f); lo.push(2);
+        let mut hi = Bytes.new();
+        hi.push(1); hi.push(0x80); hi.push(0);
+        let mut acc = 0;
+        if lo < hi { acc += 1; }
+        if hi > lo { acc += 10; }
+        if lo <= hi && hi >= lo { acc += 100; }
+        if !(hi < lo) && !(lo >= hi) { acc += 1000; }
+        acc
+      }
+      `,
+      1111,
+    );
+  });
+
+  it("orders fresh call-result operands without dropping or double-holding them", async () => {
+    // Every operand is a call result — a value no binding owns. The borrowed
+    // lowering must neither drop one early nor hold one twice; the leak
+    // check pins the balance.
+    await runMain(
+      `
+      fn mk(v: i32) -> Bytes {
+        let mut b = Bytes.new();
+        b.push(v);
+        return b;
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        if mk(1) < mk(2) { acc += 1; }
+        if mk(2) > mk(1) { acc += 10; }
+        if mk(5) <= mk(5) && mk(5) >= mk(5) { acc += 100; }
+        if mk(3) != mk(4) { acc += 1000; }
+        acc
+      }
+      `,
+      1111,
+    );
+  });
+
+  it("sorts mixed-length keys that tie at every position, through the predicate", async () => {
+    // Every pair in the input ties somewhere: 7f vs 7f7f7f (prefix tie),
+    // 7f7f7f vs 7f7f80 (tie at two positions, the third byte decides — the
+    // interior 0x80 again), 7f80 vs 7f7f80 (tie at one position), 80 last
+    // (the unsigned boundary). The sort's answer is the total order's.
+    let out = "";
+    const project = compileProject(
+      `
+      import "std/sort";
+
+      fn lessBytes(a: Bytes, b: Bytes) -> bool {
+        a < b
+      }
+
+      fn spell(bs: Bytes) -> string {
+        let mut s = "";
+        let mut i = 0;
+        while i < bs.len() {
+          if i > 0 { s += " "; }
+          s += "\${bs[i]}";
+          i += 1;
+        }
+        s
+      }
+
+      fn main() -> i32 {
+        let mut a = Bytes.new(); a.push(0x7f);
+        let mut b = Bytes.new(); b.push(0x80);
+        let mut c = Bytes.new(); c.push(0x7f); c.push(0x80);
+        let mut d = Bytes.new(); d.push(0x7f); d.push(0x7f); d.push(0x80);
+        let mut e = Bytes.new(); e.push(0x7f); e.push(0x7f); e.push(0x7f);
+        let xs: Array[Bytes] = [b, e, a, d, c];
+        for bs in sort::sortBy(xs, lessBytes) {
+          println(spell(bs));
+        }
+        0
+      }
+      `,
+      { resolve: files({ "std/sort": STD_SORT }) },
+    );
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+    );
+    assert.ok(project.result.rcVerify?.ok, "RC verify failed");
+    const instance = await instantiateRho(project.result.wasm!.slice(), (t) => {
+      out += t;
+    });
+    const main = instance.exports["main"] as () => number | bigint;
+    assert.equal(main(), 0);
+    assert.equal(
+      out,
+      ["127", "127 127 127", "127 127 128", "127 128", "128", ""].join("\n"),
+      "ties at every position: prefix length, then the first differing unsigned byte",
+    );
+    const live = instance.exports["__rho_live_objects"] as () => number;
+    assert.equal(live(), 0, "program must end with zero live objects");
+  });
 });
