@@ -7145,31 +7145,80 @@ class Checker {
   /**
    * Whether a parsed `${expr:spec}` applies to the embedded expression's type.
    * The knobs carry std/fmt `Spec`'s own semantics: a precision truncates a
-   * string and pins a float's digits and is ignored by integers; `zero` and
-   * `plus` are number knobs (Spec's string law absorbs them as "do not
-   * apply"); a radix redefines the number system, so it is refused everywhere
-   * but on the integer types. `bool` and `char` have no number law at all:
-   * anything beyond a width and `<` alignment is refused with a pointed
-   * message rather than silently ignored.
+   * string and pins a float's digits and is ignored by integers; the radix
+   * types (`x` `X` `o` `b`) redefine the number system and are refused
+   * everywhere but on the integer types, the exponent types (`e` `E`)
+   * everywhere but on the floats; `#` prefixes the radix form and dies
+   * without one; `,` groups a number's digits. `bool` and `char` have no
+   * number law at all: anything beyond a width and an alignment is refused
+   * with a pointed message rather than silently ignored. A dynamic width or
+   * precision (`${expr}`) is checked like any expression and pinned to i32 —
+   * the runtime formatter reads it as a word.
    */
   private checkInterpFormatSpec(spec: InterpFormatSpec, type: RhoType): void {
     const name = type.kind === "prim" ? type.name : undefined;
     const isInteger = name === "i32" || name === "i64" || name === "byte";
-    if (spec.radix !== undefined && !isInteger) {
+    const isFloat = name === "f64" || name === "f32";
+    const radixType = spec.type === "x" || spec.type === "X" || spec.type === "o" || spec.type === "b";
+    if (spec.widthExpr !== undefined) {
+      const widthType = this.checkExpr(spec.widthExpr, this.ctx.i32);
+      if (widthType.kind !== "error" && !typesEqual(widthType, this.ctx.i32)) {
+        this.error(
+          `a dynamic format-spec width must be i32, found '${typeName(widthType)}'`,
+          spec.widthExpr.span,
+        );
+      }
+    }
+    if (spec.precExpr !== undefined) {
+      const precType = this.checkExpr(spec.precExpr, this.ctx.i32);
+      if (precType.kind !== "error" && !typesEqual(precType, this.ctx.i32)) {
+        this.error(
+          `a dynamic format-spec precision must be i32, found '${typeName(precType)}'`,
+          spec.precExpr.span,
+        );
+      }
+    }
+    if (spec.type !== undefined && radixType && !isInteger) {
       this.error(
-        `radix spec '${spec.radix}' applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
+        `radix spec '${spec.type}' applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
         spec.span,
       );
       return;
     }
-    if (name === "bool" || name === "char") {
+    if ((spec.type === "e" || spec.type === "E") && !isFloat) {
+      this.error(
+        `exponent spec '${spec.type}' applies to f64 and f32 only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (spec.prefix && !(isInteger && radixType)) {
+      this.error(
+        isInteger
+          ? `the '#' prefix needs a radix type (x, X, o or b), found '${spec.type ?? "none"}'`
+          : `the '#' prefix applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (spec.group && !isInteger && !isFloat) {
+      this.error(
+        `the ',' grouping applies to numbers only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (name === "bool" || name === "char" || name === "string") {
       let offender: string | undefined;
       if (spec.plus) offender = "'+'";
       else if (spec.zero) offender = "'0'";
-      else if (spec.hasPrec) offender = `'.${spec.prec}'`;
+      else if (spec.group) offender = "','";
+      else if (spec.prefix) offender = "'#'";
+      else if (spec.type !== undefined) offender = `'${spec.type}'`;
+      else if (spec.hasPrec && name !== "string") offender = "'.N'";
       if (offender !== undefined) {
         this.error(
-          `format spec ${offender} does not apply to '${name}'; only a width and '<' alignment do`,
+          `format spec ${offender} does not apply to '${name}'; only a width and an alignment do`,
           spec.span,
         );
       }

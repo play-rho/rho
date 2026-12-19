@@ -93,7 +93,7 @@ export const GUIDE_COPY: Copy = {
     "guide.strings.body2":
       "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
     "guide.strings.body3":
-      "A colon after the interpolation's expression starts a format spec: <code>${pi:5.2}</code> pins a float to two decimals in a width-five field, <code>${code:08}</code> zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right; a misplaced knob or a spec the expression's type cannot take is a compile error, never a runtime surprise.",
+      "A colon after the interpolation's expression starts a format spec: <code>${x:.2}</code> pins a float to two decimals, <code>${code:08}</code> zero-fills to the width, <code>${mask:x}</code> spells hex, <code>${total:,d}</code> groups digits in threes, <code>${255:#x}</code> spells the <code>0x</code> prefix, <code>${t:^8}</code> centers a title — alignment (<code>&lt;</code> <code>&gt;</code> <code>^</code>), an explicit plus, zero fill, grouping, the radix prefix, a literal or dynamic <code>${w}</code> width, <code>.prec</code>, and the radix or exponent letter, read left to right; a misplaced knob or a spec the expression's type cannot take is a compile error, never a runtime surprise. Floats spell their shortest round-trip digits — fixed while the decimal exponent sits in -4..15, scientific <code>d[.ddd]e[-]exp</code> outside it, integral values carrying their <code>.0</code> — and <code>fmt::roundHalfAway</code> answers the decimal reading (<code>2.675</code> rounds to <code>2.68</code> where the template's binary truth is <code>2.67</code>).",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -273,7 +273,7 @@ export const GUIDE_COPY: Copy = {
     "guide.strings.body2":
       "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
-      "插值中表达式之后的冒号开启一份格式说明：<code>${pi:5.2}</code> 把浮点数钉在宽度 5、两位小数上，<code>${code:08}</code> 补零到宽度，<code>${mask:x}</code> 拼出十六进制——对齐、显式加号、补零、宽度、<code>.prec</code> 与进制字母，从左到右读；放错位置的旋钮、不适用于表达式类型的说明，都是编译错误——绝不是运行时的意外。",
+      "插值中表达式之后的冒号开启一份格式说明：<code>${x:.2}</code> 把浮点数钉在两位小数上，<code>${code:08}</code> 补零到宽度，<code>${mask:x}</code> 拼出十六进制，<code>${total:,d}</code> 把数字三位一组，<code>${255:#x}</code> 拼出 <code>0x</code> 前缀，<code>${t:^8}</code> 把标题居中——对齐（<code>&lt;</code> <code>&gt;</code> <code>^</code>）、显式加号、补零、分组、进制前缀、字面或动态的 <code>${w}</code> 宽度、<code>.prec</code>，以及进制或指数字母，从左到右读；放错位置的旋钮、不适用于表达式类型的说明，都是编译错误——绝不是运行时的意外。浮点拼出其最短可往返数字——十进制指数落在 -4..15 之内用定点，其之外用科学版式 <code>d[.ddd]e[-]exp</code>，整数值带着结尾的 <code>.0</code>——而 <code>fmt::roundHalfAway</code> 回答十进制的读法（<code>2.675</code> 舍到 <code>2.68</code>，模板的二进制真相是 <code>2.67</code>）。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":

@@ -64,7 +64,7 @@ fn main() -> i32 {
   let s = check(
     s,
     "test::approxF64 ulps",
-    "true\nfalse\nnear: want 1, got 1.0000000000000002 (off by 1 ulp)\n",
+    "true\nfalse\nnear: want 1.0, got 1.0000000000000002 (off by 1 ulp)\n",
     exTestApprox(),
   );
   if test::failed(s) {

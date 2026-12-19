@@ -233,7 +233,7 @@ describe("rho CLI", () => {
       const result = rho("run", file);
       assert.equal(result.status, 0);
       // The program has printed; its return value stays quiet.
-      assert.equal(result.stdout, "hello\n3.5\n-0\n");
+      assert.equal(result.stdout, "hello\n3.5\n-0.0\n");
       assert.equal(result.stderr, "to stderr\n");
     }));
 

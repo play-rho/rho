@@ -116,7 +116,7 @@ CR true
 DET true
 R.layer a shape needs a layer above it (write 'layer' first) @19 L2
 R.head the scene starts with 'canvas W H', not 'layer' @0 L1
-R.op op out of range (0..1) @54 L3
+R.op op out of range (0.0..1.0) @54 L3
 R.dup duplicate attribute 'fill' @51 L3
 R.attr unknown attribute 'fills' (a shape's attrs: fill op rule rot scale trans stroke cap join limit) @38 L3
 R.line unknown line 'circle' (the scene's lines: canvas layer rect ellipse ngon star poly line) @25 L3
@@ -134,10 +134,10 @@ R.positive rect w and h must be positive @34 L3
 
 // The golden line per design: PNG bytes and checksums, SVG twin size and
 // checksum. Byte-stability: any pixel change moves these.
-const GOLDEN_OUT = `nightlaunch png=5057 crc=10555e1b xxh=5c0294d549c27544 svg=13858 scrc=8acbdbd3
-dunes png=4513 crc=ac88adbd xxh=8259bda3569d6999 svg=2456 scrc=f0af0f70
-orbit png=13289 crc=b3981a5b xxh=d54e779a50dc4a03 svg=5577 scrc=0cc6767d
-kitcard png=4286 crc=ffbbc49f xxh=e1742a0fd1685cf0 svg=3626 scrc=6e66e1e9
+const GOLDEN_OUT = `nightlaunch png=5057 crc=10555e1b xxh=5c0294d549c27544 svg=14756 scrc=a325d2ee
+dunes png=4513 crc=ac88adbd xxh=8259bda3569d6999 svg=2914 scrc=5bc89d8d
+orbit png=13289 crc=b3981a5b xxh=d54e779a50dc4a03 svg=6001 scrc=7f483f13
+kitcard png=4286 crc=ffbbc49f xxh=e1742a0fd1685cf0 svg=4090 scrc=2a0e740e
 `;
 
 // The site driver's marker lines (the base64 lines between them are

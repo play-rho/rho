@@ -604,29 +604,51 @@ export interface StringLitExpr {
 
 /**
  * The parsed format spec of a `${expr:spec}` interpolation piece: a compact
- * field mini-grammar over the std/fmt `Spec` knobs. The parser accepts only
- * well-formed grammars (the strict element order below); whether a spec
- * applies to the embedded expression's type is the checker's law.
+ * field mini-grammar over the std/fmt `Spec` knobs, extended with the
+ * alignment letters, digit grouping, the radix prefix, the exponent types
+ * and a dynamic width or precision (`${expr}`, an i32 expression evaluated
+ * at run time). The parser accepts only well-formed grammars (the strict
+ * element order below); whether a spec applies to the embedded expression's
+ * type is the checker's law.
+ *
+ *   spec := flags? width? ('.' prec)? type?
+ *   flags := ('<' | '>' | '^')? ('+')? ('0')? (',')? ('#')?   ; each at most once
+ *   width := digits | '${' expr '}'                            ; dynamic, i32
+ *   prec  := digits | '${' expr '}'                            ; dynamic, i32
+ *   type  := 'e' | 'E' | 'x' | 'X' | 'o' | 'b' | 'd' | (none)
  */
 export interface InterpFormatSpec {
   /** The spec text exactly as written, without the leading `:`. */
   text: string;
   /** Span of the spec text (after the `:`, before the `}`), in file coordinates. */
   span: Span;
-  /** `<`: pad on the right (left alignment). */
-  left: boolean;
+  /**
+   * The written alignment letter: `<` pads right, `^` centers, `>` pads
+   * left. Absent when no letter was written — the type's own default then
+   * decides (numbers right-align, the string/bool/char plain forms
+   * left-align), so an explicit `>` on a plain form must stay visible.
+   */
+  align: "left" | "right" | "center" | undefined;
   /** `0`: pad numbers with zeros after the sign. */
   zero: boolean;
   /** `+`: a nonnegative finite number carries an explicit `+`. */
   plus: boolean;
+  /** `,`: group an integer's digits in threes (`1234567` as `1,234,567`). */
+  group: boolean;
+  /** `#`: a radix type spells its prefix (`#x` as `0xff`). */
+  prefix: boolean;
   /** Minimum width of the whole result in characters (0 = no padding). */
   width: number;
+  /** The `${expr}` the width comes from at run time, when one was written. */
+  widthExpr: Expr | undefined;
   /** Whether `.prec` was written. */
   hasPrec: boolean;
   /** The digits after `.` (meaningful only when `hasPrec`). */
   prec: number;
-  /** The radix letter, when one was written (`d` is the explicit decimal). */
-  radix: "b" | "d" | "o" | "x" | "X" | undefined;
+  /** The `${expr}` the precision comes from at run time, when one was written. */
+  precExpr: Expr | undefined;
+  /** The type letter, when one was written (`d` is the explicit decimal). */
+  type: "b" | "d" | "e" | "E" | "o" | "x" | "X" | undefined;
 }
 
 /** One piece of an interpolated string: literal text, or an embedded expression in `${...}`. */

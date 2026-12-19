@@ -65,7 +65,15 @@ import {
 import type { Span } from "./span.js";
 import { offsetToLineCol } from "./span.js";
 import { boundaryAbiValue } from "./abi.js";
-import { SPEC_FLAG_LEFT, SPEC_FLAG_PLUS, SPEC_FLAG_UPPER, SPEC_FLAG_ZERO } from "./wasm/fmt_spec.js";
+import {
+  SPEC_FLAG_CENTER,
+  SPEC_FLAG_GROUP,
+  SPEC_FLAG_LEFT,
+  SPEC_FLAG_PLUS,
+  SPEC_FLAG_PREFIX,
+  SPEC_FLAG_UPPER,
+  SPEC_FLAG_ZERO,
+} from "./wasm/fmt_spec.js";
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
  * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
@@ -5702,39 +5710,66 @@ class Lowerer {
    * path, so `"${v:d}"` stays byte-identical to `"${v}"` (and keeps the
    * scalar-append fast path). The checker has already refused the specs that
    * do not apply to the piece's type, so a surviving all-default spec means
-   * the same output on every accepted type.
+   * the same output on every accepted type. A dynamic width or precision is
+   * never a no-op — its value is a run-time fact.
    */
   private static specIsNoop(spec: InterpFormatSpec): boolean {
     return (
-      !spec.left &&
+      (spec.align === undefined || spec.align === "right") &&
       !spec.zero &&
       !spec.plus &&
+      !spec.group &&
+      !spec.prefix &&
       spec.width === 0 &&
+      spec.widthExpr === undefined &&
       !spec.hasPrec &&
-      (spec.radix === undefined || spec.radix === "d")
+      spec.precExpr === undefined &&
+      (spec.type === undefined || spec.type === "d")
     );
   }
 
   /**
    * `"${expr:spec}"`: the value's text through the spec formatters — the
    * runtime helpers behind the mini-grammar, each a documented std/fmt law
-   * (see wasm/fmt_spec.ts). Floats take their shortest form or, with `.N`,
-   * the exact fixed digits with the snap; integers take the signed radix
-   * form; strings take truncation and spaces; bool and char (width and
-   * alignment only, per the checker) ride the string padder. Returns the
+   * (see wasm/fmt_spec.ts). Floats take their shortest form, or with `.N`
+   * the exact fixed digits with the snap, or with `e`/`E` the exact
+   * scientific digits; integers take the signed radix form with optional
+   * grouping and prefix; strings take truncation and alignment; bool and
+   * char (width and alignment only, per the checker) ride the string
+   * padder. A width or precision spelled `${expr}` evaluates the
+   * expression into a temp and hands the word to the same helpers — the
+   * piece cannot stay on any compile-time constant path. Returns the
    * formatted string as a fresh owned temp.
    */
+  /**
+   * The alignment flags a string/bool/char spec piece hands the runtime
+   * string helper: no letter written is the plain forms' left default
+   * (LEFT), `<` forces the same, `>` right-aligns (no bit — the helper's
+   * bare default pads left) and `^` centers.
+   */
+  private plainSpecFlags(spec: InterpFormatSpec): number {
+    if (spec.align === "center") return SPEC_FLAG_CENTER;
+    if (spec.align === "right") return 0;
+    return SPEC_FLAG_LEFT;
+  }
+
   private lowerSpecPiece(expr: Expr, spec: InterpFormatSpec): IrLocal | undefined {
     const type = this.typeOf(expr);
-    const upper = spec.radix === "X" ? SPEC_FLAG_UPPER : 0;
+    const upper = spec.type === "X" ? SPEC_FLAG_UPPER : 0;
     const flags =
-      (spec.left ? SPEC_FLAG_LEFT : 0) |
+      (spec.align === "left" ? SPEC_FLAG_LEFT : 0) |
+      (spec.align === "center" ? SPEC_FLAG_CENTER : 0) |
       (spec.zero ? SPEC_FLAG_ZERO : 0) |
       (spec.plus ? SPEC_FLAG_PLUS : 0) |
+      (spec.group ? SPEC_FLAG_GROUP : 0) |
+      (spec.prefix ? SPEC_FLAG_PREFIX : 0) |
       upper;
-    const width = this.i32Temp(spec.width, "spec.width");
+    const widthTemp = (label: string): IrLocal =>
+      spec.widthExpr !== undefined ? this.evalToTemp(spec.widthExpr, label)! : this.i32Temp(spec.width, label);
+    const precTemp = (label: string): IrLocal =>
+      spec.precExpr !== undefined ? this.evalToTemp(spec.precExpr, label)! : this.i32Temp(spec.prec, label);
     const radixCode =
-      spec.radix === "x" || spec.radix === "X" ? 16 : spec.radix === "o" ? 8 : spec.radix === "b" ? 2 : 10;
+      spec.type === "x" || spec.type === "X" ? 16 : spec.type === "o" ? 8 : spec.type === "b" ? 2 : 10;
     const constTemp = (value: number, label: string): IrLocal => {
       const temp = this.newTemp(I32_TYPE, label);
       this.emit({ k: "const", dst: temp.index, wasm: "i32", value });
@@ -5754,7 +5789,7 @@ class Lowerer {
           func: name === "i64" ? "rho_fmt_i64_spec" : name === "byte" ? "rho_fmt_byte_spec" : "rho_fmt_i32_spec",
           args: [
             value.index,
-            width.index,
+            widthTemp("spec.width").index,
             constTemp(flags, "spec.flags").index,
             constTemp(radixCode, "spec.radix").index,
           ],
@@ -5766,17 +5801,44 @@ class Lowerer {
         const value = this.evalToTemp(expr, "spec.value");
         if (value === undefined) return undefined;
         let text = this.newTemp(STRING_TYPE, "spec.text");
-        if (spec.hasPrec) {
+        if (spec.hasPrec && (spec.type === "e" || spec.type === "E")) {
+          // The exact scientific digits — std/fmt::f64Exp's law.
+          this.emit({
+            k: "call",
+            dst: text.index,
+            func: name === "f64" ? "rho_fmt_f64_exp" : "rho_fmt_f32_exp",
+            args: [
+              value.index,
+              precTemp("spec.prec").index,
+              constTemp(spec.type === "E" ? 1 : 0, "spec.upper").index,
+            ],
+          });
+        } else if (spec.hasPrec) {
           // The exact fixed digits with the snap — std/fmt::fixed's law.
           this.emit({
             k: "call",
             dst: text.index,
             func: name === "f64" ? "rho_fmt_f64_fixed" : "rho_fmt_f32_fixed",
-            args: [value.index, constTemp(spec.prec, "spec.prec").index],
+            args: [value.index, precTemp("spec.prec").index],
+          });
+        } else if (spec.type === "e" || spec.type === "E") {
+          // The scientific layout of the shortest digits at every magnitude.
+          this.emit({
+            k: "call",
+            dst: text.index,
+            func:
+              name === "f64"
+                ? spec.type === "E"
+                  ? "rho_fmt_f64_sci_upper"
+                  : "rho_fmt_f64_sci"
+                : spec.type === "E"
+                  ? "rho_fmt_f32_sci_upper"
+                  : "rho_fmt_f32_sci",
+            args: [value.index],
           });
         } else {
-          // No precision: the piece keeps the plain interpolation's shortest
-          // form; only the padding knobs apply.
+          // No precision and no exponent type: the piece keeps the plain
+          // interpolation's default text; only the padding knobs apply.
           this.emit({
             k: "call",
             dst: text.index,
@@ -5784,13 +5846,13 @@ class Lowerer {
             args: [value.index],
           });
         }
-        if (spec.width > 0 || flags !== 0) {
+        if (spec.width > 0 || spec.widthExpr !== undefined || flags !== 0) {
           const padded = this.newTemp(STRING_TYPE, "spec.padded");
           this.emit({
             k: "call",
             dst: padded.index,
             func: "rho_fmt_pad",
-            args: [text.index, width.index, constTemp(flags, "spec.flags").index],
+            args: [text.index, widthTemp("spec.width").index, constTemp(flags, "spec.flags").index],
           });
           text = padded;
         }
@@ -5806,11 +5868,12 @@ class Lowerer {
           func: "rho_fmt_str_spec",
           args: [
             value.index,
-            constTemp(spec.hasPrec ? spec.prec : 0, "spec.prec").index,
-            width.index,
+            spec.precExpr !== undefined ? this.evalToTemp(spec.precExpr, "spec.prec")!.index : constTemp(spec.hasPrec ? spec.prec : 0, "spec.prec").index,
+            widthTemp("spec.width").index,
             // Spec's string law absorbs the number knobs; the truncation and
-            // the spaces are all that reach the helper.
-            constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index,
+            // the alignment are all that reach the helper. No letter written
+            // rides in as LEFT — the plain forms sit left by default.
+            constTemp(this.plainSpecFlags(spec), "spec.flags").index,
           ],
         });
         return text;
@@ -5823,7 +5886,7 @@ class Lowerer {
           k: "call",
           dst: text.index,
           func: "rho_fmt_str_spec",
-          args: [word.index, constTemp(0, "spec.prec").index, width.index, constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index],
+          args: [word.index, constTemp(0, "spec.prec").index, widthTemp("spec.width").index, constTemp(this.plainSpecFlags(spec), "spec.flags").index],
         });
         return text;
       }
@@ -5837,7 +5900,7 @@ class Lowerer {
           k: "call",
           dst: text.index,
           func: "rho_fmt_str_spec",
-          args: [word.index, constTemp(0, "spec.prec").index, width.index, constTemp(flags & SPEC_FLAG_LEFT, "spec.flags").index],
+          args: [word.index, constTemp(0, "spec.prec").index, widthTemp("spec.width").index, constTemp(this.plainSpecFlags(spec), "spec.flags").index],
         });
         return text;
       }

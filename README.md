@@ -853,14 +853,20 @@ Works today:
   corrupt the heap, or trap, so the record carries nothing reliable for such a trap
 - `weak[T]` with `weak_new` and `weak_upgrade`
 - String concatenation with `+`, interpolation `"${expr}"` for the primitive types,
-  string equality and `.len()`. In literals `\xNN` spells the Latin-1 scalar re-encoded
+  string equality and `.len()`. A colon starts a format spec — `"${x:.2}"` pins two
+  decimals, `"${code:08}"` zero-fills, `"${mask:x}"` spells hex, `"${total:,d}"` groups
+  in threes, `"${255:#x}"` spells the prefix; the [guide's strings stop](https://play-rho.github.io/rho/docs/guide/)
+  walks every knob in one page. In literals `\xNN` spells the Latin-1 scalar re-encoded
   as UTF-8, so `"\xFF"` has length 2, not 1
 - Printing: `print`, `println`, `eprint` and `eprintln` over WASI `fd_write`, in `rho run`
   (Node.js and `--wasmtime`) and in the playground
 - Input: `readLine()` returns one line of stdin without the newline; `rho run` reads
   piped stdin (Ctrl-D ends interactive input) and the playground has an input box
-- Shortest round-trip float formatting with no exponent: `1.0` prints as `1`, `3.5` as
-  `3.5`, and huge floats spell out every digit
+- Rust-Debug-like float text: shortest round-trip digits — fixed while the decimal
+  exponent sits in -4..15 (`1e-4` as `0.0001`, `1e15` as `1000000000000000.0`),
+  scientific outside it (`1e-5` as `1e-5`, `1e16` as `1e16`), integral values carrying
+  their `.0` (`2.0`, `-0.0`), and `std/fmt::roundHalfAway` answering the decimal
+  reading (`2.675` rounds to `2.68`)
 - A command line, a formatter, a language server and a browser playground
 - Multi-file programs: `import "vector.rho";` (or the extension-less `import "vector";`)
   with qualified access (`vector::Item`, `vector::fn(...)`), resolved relative to the

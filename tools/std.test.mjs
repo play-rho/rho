@@ -353,7 +353,7 @@ describe("std/iter", () => {
       "minc64=1",
       "maxc64-empty=none",
       "maxf=2.25",
-      "minf=-1",
+      "minf=-1.0",
       "maxf-nan-late=3.5", // a later NaN never takes the seat
       "minf-nan-late=1.5",
       "maxf-nan-first=nan", // a NaN at index 0 poisons the answer (the builtin comparison law)
@@ -2199,7 +2199,7 @@ describe("std/parse float", () => {
     assert.equal(at("1e309"), "inf");
     assert.equal(at("-1e309"), "-inf");
     assert.equal(at("1e999"), "inf");
-    assert.equal(at("1e-325"), "0");
+    assert.equal(at("1e-325"), "0.0");
   });
 });
 
@@ -2221,45 +2221,45 @@ describe("std/math", () => {
       "nan", "nan", "nan", "nan", // sqrt/ln/log10/log2 of negatives
       "nan", "nan", "nan", "nan", // asin/acos past 1, atan2 NaN, NaN*s
       "-inf", "-inf", // ln(±0)
-      "inf", "0", // exp overflow / underflow
-      "inf", "-inf", "inf", "0", "-0", "0", // pow signed-zero laws incl. ±0 bases
+      "inf", "0.0", // exp overflow / underflow
+      "inf", "-inf", "inf", "0.0", "-0.0", "0.0", // pow signed-zero laws incl. ±0 bases
       // pow(+0, -1) is +inf per IEEE 754 (sign follows the zero base:
       // pow(-0, negative odd) is the -inf). The golden previously pinned
       // -inf there, which was a bug in std/math's pow, fixed 2026-12-13.
       "inf", "-inf", // 2^1024, (-2)^1025
-      "-1546132562196034000000000000000000000000000000000", // pow(-3, 101)
-      "1", "1", "-1", // pow(±1, huge) / (-1)^odd
-      "nan", "0", "0", // pow(-2, 0.5), pow(5, -huge), pow(0.5, huge)
+      "-1.546132562196034e48", // pow(-3, 101)
+      "1.0", "1.0", "-1.0", // pow(±1, huge) / (-1)^odd
+      "nan", "0.0", "0.0", // pow(-2, 0.5), pow(5, -huge), pow(0.5, huge)
       "1.5707963267948966", "-1.5707963267948966", // atan2(±1, ±0)
       "1.5707963267948966", "3.141592653589793", "-3.141592653589793", // atan2(1,-0), atan2(±0,-1)
-      "0", "-0", // atan2(±0, +0)
+      "0.0", "-0.0", // atan2(±0, +0)
       "1.5707963267948966", "-1.5707963267948966", // 1e308 vs tiny / -tiny: folded quadrant
       "2.356194490192345", "-0.7853981633974483", // quadrant II and IV
-      "-0", "-0", "-0", "-0", // signed zeros from sin/tan/atan/asin
-      "2", "1", "1", "-7.5", // identity anchors
-      "0", "0", "0", "0", "1", // ln/log10/log2(1), sin(0), cos(0)
+      "-0.0", "-0.0", "-0.0", "-0.0", // signed zeros from sin/tan/atan/asin
+      "2.0", "1.0", "1.0", "-7.5", // identity anchors
+      "0.0", "0.0", "0.0", "0.0", "1.0", // ln/log10/log2(1), sin(0), cos(0)
       // Hyperbolic specials: signed zeros pass through, tanh saturates to
       // ±1 past 22, sinh overflows to inf at 711, and the half-exponent
       // large path agrees with the host bit for bit at 710 / 709.9.
-      "-0", "-0", "1", "0", "0",
+      "-0.0", "-0.0", "1.0", "0.0", "0.0",
       "-0.7615941559557649", // tanh(-1): host-exact; sinh(-1) rides the ulp grid
-      "-1", "-1", // tanh saturation
-      "111699738308085570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-      "101070102805978180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "-1.0", "-1.0", // tanh saturation
+      "1.1169973830808557e308",
+      "1.0107010280597818e308",
       "inf", "inf", // sinh(711), cosh(711): overflow exactly where the host's does
-      "-1", // tanh(-1e308)
+      "-1.0", // tanh(-1e308)
       // expm1: signed zeros, the -inf cliff at -1, and a value exp(1.0)-1
       // prints differently from the host (0.64872127070012818 vs ...82).
-      "-0", "0", "-1", "0.6487212707001282",
+      "-0.0", "0.0", "-1.0", "0.6487212707001282",
       // fmod: the IEEE special table, then exact integer remainders
       // (checked against JS % bit for bit).
       "nan", "nan", "nan", "nan", "nan", // NaN operands, inf x, zero y
-      "5", "-5", "-0", // x over ±inf answers x; ±0 answers ±0
-      "0", "-0", "0", // equal magnitudes: signed zero of x
-      "1.5", "-1.5", "1", "2", "2", "1", "7",
+      "5.0", "-5.0", "-0.0", // x over ±inf answers x; ±0 answers ±0
+      "0.0", "-0.0", "0.0", // equal magnitudes: signed zero of x
+      "1.5", "-1.5", "1.0", "2.0", "2.0", "1.0", "7.0",
       // fmod: |x| < |y| passes through signed; the result's sign follows the
       // dividend regardless of the divisor's sign; 1e308 wraps to a small +2.
-      "2", "-2", "0", "-0", "2", "-2", "2",
+      "2.0", "-2.0", "0.0", "-0.0", "2.0", "-2.0", "2.0",
       // The scalar-integer family (since 1.3): abs/min/max/clamp over the
       // widths, the f64 clamp's float corners, and the method-sugar seam.
       "7", "7", "0", // abs: magnitude, zero
@@ -2271,7 +2271,7 @@ describe("std/math", () => {
       "0", "0", "255", "255", "200", // clamp: under, both edges, over, inside
       "2", "5", "-2", // inverted ranges answer by the same two tests in order
       "0", "3000000000", // clampI64: under, wide inside
-      "-0.5", "1", "-1", "nan", "-0", "-1", "1", // clampF64: NaN passes, -0 passes, ±inf clamp
+      "-0.5", "1.0", "-1.0", "nan", "-0.0", "-1.0", "1.0", // clampF64: NaN passes, -0 passes, ±inf clamp
       "12", "-5", "2", "-5", // the sugar seam: x.abs(), x.clamp, i32 max/min
       "",
     ];
@@ -3244,6 +3244,24 @@ describe("std/fmt", () => {
       "nan",
       "inf",
       "-inf",
+      // roundHalfAway: the decimal reading — the shortest round-trip
+      // decimal rounds at the digit, half away from zero, and the answer
+      // is the f64 nearest to it (2.68 where the template shows 2.67).
+      "2.68",
+      "-2.68",
+      "0.13",
+      "101.0",
+      "123456789.9877",
+      "0.000123457",
+      "1e21",
+      "-1.0",
+      "-0.0",
+      "-0.0",
+      "3.0",
+      "nan",
+      "inf",
+      "-inf",
+      "3.14159",
       "",
     ]);
   });
@@ -3506,8 +3524,8 @@ describe("std/test", () => {
       "false",
       "true",
       // approx's message law: ulp suffix when computable, none with NaN.
-      "norm: want 1, got 1.0000001 (off by 450359963 ulp)",
-      "nan msg: want 1, got nan",
+      "norm: want 1.0, got 1.0000001 (off by 450359963 ulp)",
+      "nan msg: want 1.0, got nan",
       "final failed=true checked=11 exit=1",
       "",
     ]);
@@ -5814,12 +5832,12 @@ describe("std/dsp", () => {
   it("pins the small DFT, the sine bins, Parseval, the round trip, the convolution twin, and every error path", async () => {
     const out = await driverLines("dsp_api.rho");
     assert.deepEqual(out.split("\n"), [
-      "dft4=true re=10,-2,-2,-1.9999999999999998 im=0,2,0,-2 mag=10,2.8284271247461903,2,2.82842712474619",
+      "dft4=true re=10.0,-2.0,-2.0,-1.9999999999999998 im=0.0,2.0,0.0,-2.0 mag=10.0,2.8284271247461903,2.0,2.82842712474619",
       "delta=true",
-      "sine peak=64 mirror=960 mag=512 off=true windowed=64,960",
-      "roundtrip=true dev=0.000000000000025299207173645755 parseval=true",
-      "conv=0,1,2.5,4,1.5 dev=0 commute=true scale=true",
-      "hann8=0,0.1882550990706332,0.6112604669781572,0.9504844339512095,0.9504844339512095,0.6112604669781573,0.1882550990706333,0 mean=true",
+      "sine peak=64 mirror=960 mag=512.0 off=true windowed=64,960",
+      "roundtrip=true dev=2.5299207173645755e-14 parseval=true",
+      "conv=0.0,1.0,2.5,4.0,1.5 dev=0.0 commute=true scale=true",
+      "hann8=0.0,0.1882550990706332,0.6112604669781572,0.9504844339512095,0.9504844339512095,0.6112604669781573,0.1882550990706333,0.0 mean=true",
       "biquad y0=true dcLp=true dcHp=true fcLp=true fcHp=true nyq=true",
       "err: length must be a power of two err: re and im lengths differ err: re and im lengths differ untouched=true err: sample rate must be positive err: cutoff must be inside (0, sample rate / 2) err: cutoff must be inside (0, sample rate / 2) err: q must be positive",
       "",
@@ -5880,28 +5898,28 @@ describe("std/video", () => {
     const out = await driverLines("video_api.rho");
     assert.deepEqual(out.split("\n"), [
       "ok 10x8 25:1 mono=false prog=true frames=3",
-      "y0 len=80 mean=100",
-      "u0 len=20 mean=50",
-      "v0 len=20 mean=200",
-      "score1=0",
+      "y0 len=80 mean=100.0",
+      "u0 len=20 mean=50.0",
+      "v0 len=20 mean=200.0",
+      "score1=0.0",
       "ok 6x4 8:1 mono=true prog=true frames=2",
       "u0 none",
       "v1 none",
-      "y1 len=24 mean=90",
-      "score2=60",
+      "y1 len=24 mean=90.0",
+      "score2=60.0",
       "ok 4x4 10:1 mono=false prog=true frames=1",
-      "u0 len=4 mean=128",
+      "u0 len=4 mean=128.0",
       "ok 7x5 30000:1001 mono=false prog=false frames=2",
-      "u0 len=12 mean=128",
-      "y1 len=35 mean=16",
+      "u0 len=12 mean=128.0",
+      "y1 len=35 mean=16.0",
       "ok 12x8 25:1 mono=false prog=true frames=3",
       "y0 len=96 mean=43.375",
       "y1 len=96 mean=43.375",
       "y2 len=96 mean=43.375",
       "score5=54.75",
-      "flip=255",
+      "flip=255.0",
       "y5 err frame out of range",
-      "empty=0 score=0",
+      "empty=0 score=0.0",
       "y0 err frame out of range",
       "err not a y4m file@0",
       "err missing width param@18",
@@ -6098,7 +6116,7 @@ fn main() -> i32 {
     assert.equal(stream.length, 60);
     assert.equal(fnvFull > 2 ** 31 - 1 ? fnvFull - 2 ** 32 : fnvFull, -1754506098);
     assert.equal("y4m frames here".indexOf("frames"), 4);
-    assert.deepEqual(out.split("\n"), ["u none", "y mean=90", "at=4", "sum=-1754506098", ""]);
+    assert.deepEqual(out.split("\n"), ["u none", "y mean=90.0", "at=4", "sum=-1754506098", ""]);
   });
 });
 
@@ -6994,37 +7012,37 @@ describe("std/geom", () => {
       return [blendC(0, 0, ea), blendC(0, 200, ea), blendC(255, 0, ea), blendC(255, 255, ea)].join(",");
     };
     assert.deepEqual(lines2, [
-      "id 3.5,-2",
-      "tr 7,10",
-      "sc 8,4",
-      "sh 11,4",
-      "rot 0.00000000000000006123233995736766,1",
-      "ct1 10,1",
-      "ct2 0.0000000000000006735557395310443,11",
-      "inv 4,1.5",
-      "invI 9,-4",
+      "id 3.5,-2.0",
+      "tr 7.0,10.0",
+      "sc 8.0,4.0",
+      "sh 11.0,4.0",
+      "rot 6.123233995736766e-17,1.0",
+      "ct1 10.0,1.0",
+      "ct2 6.735557395310443e-16,11.0",
+      "inv 4.0,1.5",
+      "invI 9.0,-4.0",
       "sing singular matrix",
       "infm non-finite matrix field",
-      "q 0,0 2,2 4,0",
-      "c 0,0 5,7.5 10,0",
-      "qbox 0,0,4,4",
-      "pbox 0,0,4,5",
-      "u box=0,0,4,9 in=true out=false",
+      "q 0.0,0.0 2.0,2.0 4.0,0.0",
+      "c 0.0,0.0 5.0,7.5 10.0,0.0",
+      "qbox 0.0,0.0,4.0,4.0",
+      "pbox 0.0,0.0,4.0,5.0",
+      "u box=0.0,0.0,4.0,9.0 in=true out=false",
       "empty isEmpty=true contains=false",
-      "fq 0,0 1,1.5 2,2 3,1.5 4,0",
-      "fc 9 first=0,0 last=10,0 sum=84.375",
-      "fdeg 2 first=1,1 last=1,1 sum=4",
+      "fq 0.0,0.0 1.0,1.5 2.0,2.0 3.0,1.5 4.0,0.0",
+      "fc 9 first=0.0,0.0 last=10.0,0.0 sum=84.375",
+      "fdeg 2 first=1.0,1.0 last=1.0,1.0 sum=4.0",
       "ftol err tolerance must be positive and finite",
       "fnan err non-finite control point",
       "pip true false false false",
       "pip2 false",
-      "clip-in hit 1,1 5,5",
+      "clip-in hit 1.0,1.0 5.0,5.0",
       "clip-out miss",
-      "clip-cross hit 0,5 10,5",
-      "clip-diag hit 0,0 10,10",
+      "clip-cross hit 0.0,5.0 10.0,5.0",
+      "clip-diag hit 0.0,0.0 10.0,10.0",
       "clip-par miss",
-      "clip-parin hit 1,3 5,3",
-      "clip-pt hit 3,3 3,3",
+      "clip-parin hit 1.0,3.0 5.0,3.0",
+      "clip-pt hit 3.0,3.0 3.0,3.0",
       "clip-ptout miss",
       "clip-empty miss",
       "clip-nan err non-finite clip input",
@@ -7044,31 +7062,31 @@ describe("std/geom", () => {
       "w2Eo 0 sum=0",
       "cancelNz 0 sum=0",
       "cancelEo 0 sum=0",
-      "clip-edge hit 0,0 10,10",
-      "clip-topedge hit 0,10 10,10",
+      "clip-edge hit 0.0,0.0 10.0,10.0",
+      "clip-topedge hit 0.0,10.0 10.0,10.0",
       "clip-topout miss",
-      "clip-cornerpt hit 10,10 10,10",
-      "clip-revdir hit 5,5 0,5",
+      "clip-cornerpt hit 10.0,10.0 10.0,10.0",
+      "clip-revdir hit 5.0,5.0 0.0,5.0",
       "pip-corner true edge=true",
       "pip-empty false",
       "fill-empty 0",
-      "sB rings=1: 1,2 4,2 4,0 1,0",
-      "sS rings=1: 1,2 4,2 5,2 5,0 4,0 1,0 0,0 0,2",
+      "sB rings=1: 1.0,2.0 4.0,2.0 4.0,0.0 1.0,0.0",
+      "sS rings=1: 1.0,2.0 4.0,2.0 5.0,2.0 5.0,0.0 4.0,0.0 1.0,0.0 0.0,0.0 0.0,2.0",
       // The round cap bulges in the direction of travel (the sweep-direction
       // fix): the end-cap arc sits at +x past the segment end, the start
       // cap at -x before the start.
-      "sR rings=1: 1,2 4,2 4.866025403784438,1.5 4.866025403784438,0.5000000000000002 4,0 1,0 0.13397459621556151,0.49999999999999967 0.13397459621556118,1.4999999999999998",
-      "sM rings=1: 1,2 4,2 3,2 3,1 3,4 5,4 5,1 5,0 4,0 1,0",
-      "sV rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
-      "sJ rings=1: 1,2 4,2 3.2928932188134525,1.7071067811865475 3,1 3,4 5,4 5,1 4.707106781186548,0.29289321881345254 4,0 1,0",
-      "sKeep rings=1: 1,2 4,2 2.2679491924311224,2 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 5.732050807568878,0 4,0 1,0",
-      "sFlip rings=1: 1,2 4,2 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 4,0 1,0",
-      "sLow rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
-      "sRing rings=2: 1,1.5 3,1.5 2.5,1.5 2.5,1 2.5,3 2.5,2.5 3,2.5 1,2.5 1.5,2.5 1.5,3 1.5,1 1.5,1.5 1,1.5 0.5,1 0.5,3 0.5,3.5 1,3.5 3,3.5 3.5,3.5 3.5,3 3.5,1 3.5,0.5 3,0.5 1,0.5 0.5,0.5 0.5,1",
+      "sR rings=1: 1.0,2.0 4.0,2.0 4.866025403784438,1.5 4.866025403784438,0.5000000000000002 4.0,0.0 1.0,0.0 0.13397459621556151,0.49999999999999967 0.13397459621556118,1.4999999999999998",
+      "sM rings=1: 1.0,2.0 4.0,2.0 3.0,2.0 3.0,1.0 3.0,4.0 5.0,4.0 5.0,1.0 5.0,0.0 4.0,0.0 1.0,0.0",
+      "sV rings=1: 1.0,2.0 4.0,2.0 3.0,1.0 3.0,4.0 5.0,4.0 5.0,1.0 4.0,0.0 1.0,0.0",
+      "sJ rings=1: 1.0,2.0 4.0,2.0 3.2928932188134525,1.7071067811865475 3.0,1.0 3.0,4.0 5.0,4.0 5.0,1.0 4.707106781186548,0.29289321881345254 4.0,0.0 1.0,0.0",
+      "sKeep rings=1: 1.0,2.0 4.0,2.0 2.2679491924311224,2.0 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 5.732050807568878,0.0 4.0,0.0 1.0,0.0",
+      "sFlip rings=1: 1.0,2.0 4.0,2.0 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 4.0,0.0 1.0,0.0",
+      "sLow rings=1: 1.0,2.0 4.0,2.0 3.0,1.0 3.0,4.0 5.0,4.0 5.0,1.0 4.0,0.0 1.0,0.0",
+      "sRing rings=2: 1.0,1.5 3.0,1.5 2.5,1.5 2.5,1.0 2.5,3.0 2.5,2.5 3.0,2.5 1.0,2.5 1.5,2.5 1.5,3.0 1.5,1.0 1.5,1.5 1.0,1.5 0.5,1.0 0.5,3.0 0.5,3.5 1.0,3.5 3.0,3.5 3.5,3.5 3.5,3.0 3.5,1.0 3.5,0.5 3.0,0.5 1.0,0.5 0.5,0.5 0.5,1.0",
       "sDotB rings=0:",
-      "sDotR rings=1: 3,2 2.3090169943749475,2.9510565162951536 1.1909830056250525,2.5877852522924734 1.1909830056250525,1.412214747707527 2.3090169943749475,1.0489434837048464",
-      "sDotS rings=1: 1,1 3,1 3,3 1,3",
-      "sZero rings=1: 1,2 4,2 4,0 1,0",
+      "sDotR rings=1: 3.0,2.0 2.3090169943749475,2.9510565162951536 1.1909830056250525,2.5877852522924734 1.1909830056250525,1.412214747707527 2.3090169943749475,1.0489434837048464",
+      "sDotS rings=1: 1.0,1.0 3.0,1.0 3.0,3.0 1.0,3.0",
+      "sZero rings=1: 1.0,2.0 4.0,2.0 4.0,0.0 1.0,0.0",
       "sEmpty rings=0:",
       "sEmptyS rings=0:",
       "sPaint 32 band=9,9,9 hole=0,0,0",
@@ -7262,11 +7280,11 @@ describe("std/svg", () => {
       "triRel 6 sum=1680",
       "triImp 6 sum=1680",
       "squareHV 9 sum=2520",
-      "grammar rings=1 first=1,-2 last=4,4 pts=3",
+      "grammar rings=1 first=1.0,-2.0 last=4.0,4.0 pts=3",
       "grammarFill 3 sum=840",
-      "sWalk rings=1 first=0,5 last=20,5 pts=17",
+      "sWalk rings=1 first=0.0,5.0 last=20.0,5.0 pts=17",
       "sFill 102 sum=28560",
-      "tWalk rings=1 first=0,4 last=20,4 pts=17",
+      "tWalk rings=1 first=0.0,4.0 last=20.0,4.0 pts=17",
       "tFill 65 sum=18200",
       "scaled 21 sum=5880",
       "holeNz 25 sum=7000",
@@ -7289,25 +7307,25 @@ describe("std/svg", () => {
       "untouched before=0 after=0",
       `rt 6 same=true png=81 sum32=4093700691 rastersum=1680`,
       idatLine, // pngidat=<base64> (asserted against the twin below)
-      "commaSep rings=1 first=1,1 last=4,4 pts=3",
-      "commaRun rings=1 first=1,2 last=3,4 pts=2",
-      "expPlus rings=1 first=1,1 last=2,2 pts=3",
-      "expNeg rings=1 first=0.1,1 last=2,2 pts=3",
-      "expCapE rings=1 first=10,1 last=2,2 pts=3",
-      "wspForms rings=1 first=1,1 last=2,2 pts=3",
-      "plusLead rings=1 first=1,1 last=2,2 pts=3",
-      "dotLead rings=1 first=-0.5,-0.5 last=2,2 pts=3",
-      "underflow rings=1 first=0,1 last=2,2 pts=3",
-      "arcQ rings=1: 1,0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0,1",
-      "arcF11 rings=1: 0,0 -0.5789316346492224,-0.7030764409047509 -0.9153618557217539,-1.5284909497476091 -0.9947404181554452,-2.4162935454214276 -0.8025170768881469,-3.3065342468190595 -0.35229809526833217,-4.098229382551324 0.29873558903352837,-4.707039325771335 1.0997722095965878,-5.097980162185392 1.9999999999999996,-5.23606797749979 2.9002277904034113,-5.097980162185393 3.7012644109664707,-4.707039325771337 4.352298095268331,-4.098229382551325 4.802517076888146,-3.3065342468190604 4.994740418155445,-2.4162935454214285 4.915361855721754,-1.5284909497476096 4.578931634649222,-0.7030764409047512 4,0",
-      "arcF10 rings=1: 0,0 -0.5789316346492224,0.7030764409047509 -0.9153618557217539,1.5284909497476091 -0.9947404181554452,2.4162935454214276 -0.8025170768881469,3.3065342468190595 -0.35229809526833217,4.098229382551324 0.29873558903352837,4.707039325771335 1.0997722095965878,5.097980162185392 1.9999999999999996,5.23606797749979 2.9002277904034113,5.097980162185393 3.7012644109664707,4.707039325771337 4.352298095268331,4.098229382551325 4.802517076888146,3.3065342468190604 4.994740418155445,2.4162935454214285 4.915361855721754,1.5284909497476096 4.578931634649222,0.7030764409047512 4,0",
-      "arcF01 rings=1: 0,0 0.4521272076756777,-0.334220259843842 0.9452882373436315,-0.5729490168751578 1.4658051483397698,-0.7161862710939472 2,-0.7639320225002102 2.5341948516602306,-0.7161862710939471 3.0547117626563685,-0.5729490168751576 3.5478727923243225,-0.3342202598438419 4,0",
-      "arcF00 rings=1: 0,0 0.4521272076756777,0.334220259843842 0.9452882373436315,0.5729490168751578 1.4658051483397698,0.7161862710939472 2,0.7639320225002102 2.5341948516602306,0.7161862710939471 3.0547117626563685,0.5729490168751576 3.5478727923243225,0.3342202598438419 4,0",
-      "arcCorr rings=1: 0,0 0.04063289161544267,-0.4030697586919008 0.15716991411008924,-0.7784902576697318 0.5857864376269047,-1.414213562373095 1.2215097423302677,-1.8428300858899105 1.5969302413080988,-1.9593671083845572 1.9999999999999996,-2 2.4030697586919008,-1.9593671083845572 2.778490257669732,-1.8428300858899105 3.414213562373095,-1.414213562373095 3.8428300858899105,-0.7784902576697318 3.959367108384557,-0.4030697586919008 4,0",
-      "arcEll rings=1: 0,0 0.7979378997855077,-0.3329823163221167 1.7633877785058965,-0.44397642176282226 2.8471437679733373,-0.3329823163221167 4,0",
-      "arcZr rings=1 first=1,1 last=3,3 pts=2",
-      "arcOmit rings=1 first=2,2 last=2,2 pts=1",
-      "arcNeg rings=1: 1,0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0,1",
+      "commaSep rings=1 first=1.0,1.0 last=4.0,4.0 pts=3",
+      "commaRun rings=1 first=1.0,2.0 last=3.0,4.0 pts=2",
+      "expPlus rings=1 first=1.0,1.0 last=2.0,2.0 pts=3",
+      "expNeg rings=1 first=0.1,1.0 last=2.0,2.0 pts=3",
+      "expCapE rings=1 first=10.0,1.0 last=2.0,2.0 pts=3",
+      "wspForms rings=1 first=1.0,1.0 last=2.0,2.0 pts=3",
+      "plusLead rings=1 first=1.0,1.0 last=2.0,2.0 pts=3",
+      "dotLead rings=1 first=-0.5,-0.5 last=2.0,2.0 pts=3",
+      "underflow rings=1 first=0.0,1.0 last=2.0,2.0 pts=3",
+      "arcQ rings=1: 1.0,0.0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0.0,1.0",
+      "arcF11 rings=1: 0.0,0.0 -0.5789316346492224,-0.7030764409047509 -0.9153618557217539,-1.5284909497476091 -0.9947404181554452,-2.4162935454214276 -0.8025170768881469,-3.3065342468190595 -0.35229809526833217,-4.098229382551324 0.29873558903352837,-4.707039325771335 1.0997722095965878,-5.097980162185392 1.9999999999999996,-5.23606797749979 2.9002277904034113,-5.097980162185393 3.7012644109664707,-4.707039325771337 4.352298095268331,-4.098229382551325 4.802517076888146,-3.3065342468190604 4.994740418155445,-2.4162935454214285 4.915361855721754,-1.5284909497476096 4.578931634649222,-0.7030764409047512 4.0,0.0",
+      "arcF10 rings=1: 0.0,0.0 -0.5789316346492224,0.7030764409047509 -0.9153618557217539,1.5284909497476091 -0.9947404181554452,2.4162935454214276 -0.8025170768881469,3.3065342468190595 -0.35229809526833217,4.098229382551324 0.29873558903352837,4.707039325771335 1.0997722095965878,5.097980162185392 1.9999999999999996,5.23606797749979 2.9002277904034113,5.097980162185393 3.7012644109664707,4.707039325771337 4.352298095268331,4.098229382551325 4.802517076888146,3.3065342468190604 4.994740418155445,2.4162935454214285 4.915361855721754,1.5284909497476096 4.578931634649222,0.7030764409047512 4.0,0.0",
+      "arcF01 rings=1: 0.0,0.0 0.4521272076756777,-0.334220259843842 0.9452882373436315,-0.5729490168751578 1.4658051483397698,-0.7161862710939472 2.0,-0.7639320225002102 2.5341948516602306,-0.7161862710939471 3.0547117626563685,-0.5729490168751576 3.5478727923243225,-0.3342202598438419 4.0,0.0",
+      "arcF00 rings=1: 0.0,0.0 0.4521272076756777,0.334220259843842 0.9452882373436315,0.5729490168751578 1.4658051483397698,0.7161862710939472 2.0,0.7639320225002102 2.5341948516602306,0.7161862710939471 3.0547117626563685,0.5729490168751576 3.5478727923243225,0.3342202598438419 4.0,0.0",
+      "arcCorr rings=1: 0.0,0.0 0.04063289161544267,-0.4030697586919008 0.15716991411008924,-0.7784902576697318 0.5857864376269047,-1.414213562373095 1.2215097423302677,-1.8428300858899105 1.5969302413080988,-1.9593671083845572 1.9999999999999996,-2.0 2.4030697586919008,-1.9593671083845572 2.778490257669732,-1.8428300858899105 3.414213562373095,-1.414213562373095 3.8428300858899105,-0.7784902576697318 3.959367108384557,-0.4030697586919008 4.0,0.0",
+      "arcEll rings=1: 0.0,0.0 0.7979378997855077,-0.3329823163221167 1.7633877785058965,-0.44397642176282226 2.8471437679733373,-0.3329823163221167 4.0,0.0",
+      "arcZr rings=1 first=1.0,1.0 last=3.0,3.0 pts=2",
+      "arcOmit rings=1 first=2.0,2.0 last=2.0,2.0 pts=1",
+      "arcNeg rings=1: 1.0,0.0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0.0,1.0",
       "eFlag err arc flag must be 0 or 1@14",
       "eFlag2 err arc flag must be 0 or 1@16",
       "eFlagTight err missing number@21",
@@ -7316,7 +7334,7 @@ describe("std/svg", () => {
       "strokeQ 6 band=10,20,30 out=0",
       "strokeArc 627",
       "strokeRing 48",
-      "subs rings=2 first=1,0 last=6,6 pts=5",
+      "subs rings=2 first=1.0,0.0 last=6.0,6.0 pts=5",
       "strokeSub 12",
       "hp stroke outline not representable@0 painted=0",
       "sw width must be positive and finite@0",
@@ -7509,18 +7527,18 @@ describe("std/audio", () => {
   it("pins the mix clip law, the fade endpoints, the resample law, the phase law, the echo taps, and every error path", async () => {
     const out = await driverLines("audio_api.rho");
     assert.deepEqual(out.split("\n"), [
-      "mix=0.5,1,-1 into=true kept=true",
+      "mix=0.5,1.0,-1.0 into=true kept=true",
       "stereo dup=true avg=true twin=true odd=params",
-      "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
-      "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
-      "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
-      "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params wrap=params huge=params up44=44100:16",
+      "gain=0.5,-1.0 norm=0.33333334,-1.0 peak=-1.0 silent=params",
+      "fade in=0.0 1.0 0.53333336 out=0.0 1.0 0.46666667 expin=1.0 0.001 expout=0.001 1.0 long=params",
+      "meter half=0.5 exact=true dev=1.1298126101344508e-8 dbfs=-6.0206 dev=7.120809097926895e-8 peak=0.9975891",
+      "resample id=3 exact=true up=16000:0.0,0.5,1.0,1.0 zero=params wrap=params huge=params up44=44100:16",
       "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
-      "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
-      "adsr=0 0.5 0.5 0 over=params",
-      "adsrrel head=0 pre=0.5 tail=0",
-      "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
-      "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
+      "tone ident=true drift=2.4492937051703357e-16 0.0 pk=1.0 sq=1.0 1.0 1.0 -1.0 range=saw=-1.0 0.0 tripeak=1.0 nyq=params",
+      "adsr=0.0 0.5 0.5 0.0 over=params",
+      "adsrrel head=0.0 pre=0.5 tail=0.0",
+      "effects sc=0.24491866 -0.7615942 len=9 taps=1.0 0.5 0.25 0.125 0.0625 rest=true zero=params",
+      "bridge wav rate=8000 ch=1 worst=3.0517578125e-5 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
       "errors empty rates params params params params params params empty params params params",
       "",
     ]);
@@ -7625,17 +7643,17 @@ describe("std/nn", () => {
     assert.equal(40 - 3 + 1, 38);
     assert.equal(Math.ceil((38 - 1 - 4 + 1) / 4), 9);
     assert.deepEqual(out.split("\n"), [
-      "matmul sq=0 ns=0 one=10 rowcol=0 blocked=0 ident=true",
+      "matmul sq=0 ns=0 one=10.0 rowcol=0 blocked=0 ident=true",
       "transpose -2.5,-0.75,0.75,2.5,-1.25,0.5 shape=3x2 twice=true",
       "elem add=0 sub=0 had=0 scale=0 relu=0",
-      "acts sig=0 tanh=0 sig0=0.5 tanh0=0",
-      "softmax big=0.5,0.5,0,0 half=1,0 huge=1,0,0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
+      "acts sig=0 tanh=0 sig0=0.5 tanh0=0.0",
+      "softmax big=0.5,0.5,0.0,0.0 half=1.0,0.0 huge=1.0,0.0,0.0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
       "argmax tie=1 all=0 pick=3 empty=err: empty input",
-      "stats sum=7.5 mean=2.5 mseSelf=0 mse=2.5 emptySum=0",
+      "stats sum=7.5 mean=2.5 mseSelf=0.0 mse=2.5 emptySum=0.0",
       "dense dev=0 head=1.5,1.5 devBig=0",
       "conv valid=0 same=0 eye=true",
       `convSameBig dev=0 shape=40x40 bits=${convBits} head=${convHead}`,
-      "pool 8,12,9,7 twice=12",
+      "pool 8.0,12.0,9.0,7.0 twice=12.0",
       "init replay=true xb=true hb=true hm=true adv=true",
       "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
       "",
@@ -7690,10 +7708,10 @@ describe("std/nn training", () => {
   it("pins the loss, backward, finite-difference, optimizer and seeded-XOR lines", async () => {
     const out = await driverLines("nn_train.rho");
     assert.deepEqual(out.split("\n"), [
-      "losses mse=3.1666667|-0.6666667,-1,1.6666667 dev=00 ln2=0.6931472 won=0 lost=2000 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
-      "denseB devW=0 devB=0 devX=0 tiny=8,4,12 errs=inner dimensions do not match;upstream gradient does not match the output shape",
-      "convB devK=0 devX=0 tiny=12,16,24,28|1,3,2,4,10,6,3,7,4 errs=kernel must be square;ok",
-      "poolB 1,0,0,0,0,0,1,0,0,1,1,0,0,0,0,0 twin=0 tieTopleft=7,0,0,0 errs=height must be even;upstream gradient does not match the pooled shape",
+      "losses mse=3.1666667|-0.6666667,-1.0,1.6666667 dev=00 ln2=0.6931472 won=0.0 lost=2000.0 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
+      "denseB devW=0 devB=0 devX=0 tiny=8.0,4.0,12.0 errs=inner dimensions do not match;upstream gradient does not match the output shape",
+      "convB devK=0 devX=0 tiny=12.0,16.0,24.0,28.0|1.0,3.0,2.0,4.0,10.0,6.0,3.0,7.0,4.0 errs=kernel must be square;ok",
+      "poolB 1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0 twin=0 tieTopleft=7.0,0.0,0.0,0.0 errs=height must be even;upstream gradient does not match the pooled shape",
       "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 ok=true",
       "opt sgd=0.95,-2.05 twin=0 fresh=0 mom=0.855,-2.145|0.95,0.95 mdev=00 adam m=0.0500000 v=0.0002500 p=0.9000000 adev=000 two=0.8000000 errs=step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ",
       "train first=0.7977763 last=0.0024282 preds=0.0013174157,0.99768466,0.99757016,0.0036279955 hit=4 replay=true",
@@ -7849,10 +7867,10 @@ function f32str(v) {
   for (let p = 1; p <= 9; p++) {
     const s = f.toPrecision(p);
     if (Math.fround(Number(s)) === f) {
-      return String(Number(s));
+      return rhoFloat(Number(s));
     }
   }
-  return String(f);
+  return rhoFloat(f);
 }
 
 // The edge-clamped 3x3 convolution twin: f32 accumulation in the same
@@ -7972,7 +7990,7 @@ describe("std/dsp at scale", () => {
     }
     // Line 2: the bin-centered sine keeps its peak law at 64x the api
     // driver's size: bin 1024, mirror 64512, magnitude exactly n/2.
-    assert.equal(lines[1], "sine peak=1024 mirror=64512 mag=32768 off=true");
+    assert.equal(lines[1], "sine peak=1024 mirror=64512 mag=32768.0 off=true");
     // Lines 3: the size laws refuse before touching anything at scale.
     assert.equal(lines[2], "err: length must be a power of two untouched=true err: re and im lengths differ untouched=true");
   });
@@ -8015,7 +8033,7 @@ describe("std/video at scale", () => {
       "ok 64x48 25:1 mono=false prog=true frames=60",
       `y0 len=${W * H} mean=${String(meanOf(planes[0]))}`,
       `y59 len=${W * H} mean=${String(meanOf(planes[59]))}`,
-      `u30 len=${Math.ceil(W / 2) * Math.ceil(H / 2)} mean=128`,
+      `u30 len=${Math.ceil(W / 2) * Math.ceil(H / 2)} mean=128.0`,
       `score=${String(total / (F - 1))}`,
       "",
     ]);
@@ -8063,9 +8081,9 @@ describe("std/nn at scale", () => {
     const aSum = A.flat().reduce((a, v) => a + v, 0);
     const bSum = B.flat().reduce((a, v) => a + v, 0);
     assert.deepEqual(lines.slice(0, 3), [
-      `gen aSum=${String(aSum)} bSum=${String(bSum)}`,
-      `blocked diff=0 plain=0 shape=40x37 sum=${String(sum)} head=${flat.slice(0, 12).map(f32str).join(",")}`,
-      "laws alias=true sig=1,0 shape=40x33",
+      `gen aSum=${rhoFloat(aSum)} bSum=${rhoFloat(bSum)}`,
+      `blocked diff=0 plain=0 shape=40x37 sum=${rhoFloat(sum)} head=${flat.slice(0, 12).map(f32str).join(",")}`,
+      "laws alias=true sig=1.0,0.0 shape=40x33",
     ]);
     // The formula-level infinities: +inf rides exp(-inf) = 0 to 1, -inf
     // rides exp(+inf) = +inf to 0.
@@ -8123,7 +8141,7 @@ describe("std/audio at scale", () => {
     // (including the last frame — the final input frame is 0).
     assert.equal(1048576 + 4 * 262144, 2097152);
     assert.equal(1048575 + 4 * 262144, 2097151);
-    assert.deepEqual(lines[2], "echo n=2097152 taps=1 0.5 0.25 0.125 0.0625 last=0 silent=true");
+    assert.deepEqual(lines[2], "echo n=2097152 taps=1.0 0.5 0.25 0.125 0.0625 last=0.0 silent=true");
     // The ADSR pins: segments of exactly 10000/10000/20000 frames over
     // 100000. Every value is the f32 rounding of the documented factor —
     // the twin recomputes each seam from the same formula.
@@ -8225,7 +8243,7 @@ describe("std/clock + std/bench", () => {
       "bench stats ordered: true",
       "bench nsop ordered: true",
       "bench clamp one: 1 1",
-      "bench nsop exact: 31250 37500",
+      "bench nsop exact: 31250.0 37500.0",
       "sum: batches=5 iters=40 min=1.25ms median=1.5ms",
       "sat nan=0 0 inf=9223372036854775 807000000 neginf=-9223372036854776 192000000",
       "sat negfrac=0 0 negzero=0 0 huge=1000000000000000 0",
@@ -8312,28 +8330,65 @@ describe("std/clock + std/bench", () => {
 
 // ------------------------------------------------------------ std/font --
 
-// rho's float text (shortest digits, never an exponent — the compiler's
-// fmt_float law). The JS shortest form agrees digit for digit except in
-// exponent territory, which the expansion below unwinds; font-unit
-// values (integers and dyadic fractions) never need it, but composites
-// under tiny F2Dot14 scales could.
+// rho's float text — the compiler's fmt_float law: shortest round-trip
+// digits; an integral value spells with a trailing ".0"; the scientific
+// layout d[.ddd]e[-]exp (no '+', no zero padding) takes over when the
+// decimal exponent of the leading digit sits below -4 or at 16 and
+// beyond. The JS shortest form agrees digit for digit except in
+// exponent territory, which the expansion below unwinds into plain
+// digits before the layout law re-applies.
 function rhoFloat(v) {
-  if (Object.is(v, -0)) return "-0";
+  if (Object.is(v, -0)) return "-0.0";
+  if (v === 0) return "0.0";
   let s = String(v);
-  if (!s.includes("e")) return s;
-  const m = s.match(/^(-?)(\d+\.?\d*)e([+-])(\d+)$/);
-  const digits = m[2].replace(".", "");
-  const dotAt = m[2].indexOf(".");
-  const frac = dotAt < 0 ? 0 : m[2].length - dotAt - 1;
-  const exp = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
-  const body = exp >= 0 ? digits + "0".repeat(exp) : "0." + "0".repeat(-exp - 1) + digits;
-  return m[1] + body;
+  if (s.includes("e")) {
+    const m = s.match(/^(-?)(\d+\.?\d*)e([+-])(\d+)$/);
+    const digits = m[2].replace(".", "");
+    const dotAt = m[2].indexOf(".");
+    const frac = dotAt < 0 ? 0 : m[2].length - dotAt - 1;
+    const exp = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
+    const body = exp >= 0 ? digits + "0".repeat(exp) : "0." + "0".repeat(-exp - 1) + digits;
+    s = m[1] + body;
+  }
+  const neg = s.startsWith("-");
+  const body = neg ? s.slice(1) : s;
+  const dot = body.indexOf(".");
+  let digits;
+  let exp;
+  if (dot < 0) {
+    digits = body;
+    exp = body.length - 1;
+  } else if (body.startsWith("0.")) {
+    const stripped = body.slice(2).replace(/^0+/, "");
+    exp = -1 - (body.length - 2 - stripped.length);
+    digits = stripped;
+  } else {
+    digits = body.replace(".", "");
+    exp = body.slice(0, dot).length - 1;
+  }
+  if (exp >= 16 || exp < -4) {
+    let mant = digits.replace(/0+$/, "");
+    if (mant.length === 0) mant = "0";
+    const head = mant.length === 1 ? mant : `${mant[0]}.${mant.slice(1)}`;
+    return `${neg ? "-" : ""}${head}e${exp}`;
+  }
+  // Fixed layout from digits + decimal exponent: the point sits after
+  // exp+1 digits; the value is integral when every digit is left of it.
+  let text;
+  if (exp < 0) {
+    text = `0.${"0".repeat(-exp - 1)}${digits}`;
+  } else if (digits.length > exp + 1) {
+    text = `${digits.slice(0, exp + 1)}.${digits.slice(exp + 1)}`;
+  } else {
+    text = digits + "0".repeat(exp + 1 - digits.length);
+  }
+  return (neg ? "-" : "") + text + (text.includes(".") ? "" : ".0");
 }
 
 // The font fixture's segment records as one text run (the driver's
-// segLine spelling).
+// segLine spelling; every coordinate is a float under the fmt_float law).
 function segsText(segs) {
-  return segs.map((q) => q.join(",")).join(" ");
+  return segs.map((q) => q.map((c) => rhoFloat(c)).join(",")).join(" ");
 }
 
 // The real fonts the local machine pins std/font against. The files are
@@ -8415,7 +8470,7 @@ function realFontExpected(face, cps, withKern) {
     const rc = pair ? codepointForGlyph(face, pair[1]) : undefined;
     const value =
       pair && lc !== undefined && rc !== undefined ? kernValue(face, pair[0], pair[1]) : 0;
-    lines.push(`kern ${value} miss=0`);
+    lines.push(`kern ${rhoFloat(value)} miss=0.0`);
   }
   for (const cp of cps) {
     const gid = glyphIndex(face, cp);
@@ -8427,7 +8482,7 @@ function realFontExpected(face, cps, withKern) {
     let sum = 0;
     for (const v of p.segs) sum += v;
     lines.push(
-      `cp=${cp} adv=${oracleAdvance(face, cp)} segs=${p.segs.length / 6} rings=${p.ringEnds.length} sum=${rhoFloat(sum)}`,
+      `cp=${cp} adv=${rhoFloat(oracleAdvance(face, cp))} segs=${p.segs.length / 6} rings=${p.ringEnds.length} sum=${rhoFloat(sum)}`,
     );
   }
   lines.push("");
@@ -8445,8 +8500,8 @@ describe("std/font", () => {
       `face glyphs=${spec.numGlyphs} upem=${spec.unitsPerEm} asc=${spec.ascender} desc=${spec.descender} gap=${spec.lineGap} longLoca=false`,
       `m12 asc=${rhoFloat(spec.ascender * scale12)} desc=${rhoFloat(spec.descender * scale12)} adv=${rhoFloat((spec.ascender - spec.descender + spec.lineGap) * scale12)}`,
       `m40 asc=${rhoFloat(spec.ascender * scale40)} desc=${rhoFloat(spec.descender * scale40)} adv=${rhoFloat((spec.ascender - spec.descender + spec.lineGap) * scale40)}`,
-      `adv A=${spec.advances[1]} B=${spec.advances[2]} C=${spec.advances[3]} z=0 cp0=0`,
-      `kern AB=${pair1[2]} BA=0 CC=${pair2[2]} ZZ=0`,
+      `adv A=${rhoFloat(spec.advances[1])} B=${rhoFloat(spec.advances[2])} C=${rhoFloat(spec.advances[3])} z=0.0 cp0=0.0`,
+      `kern AB=${rhoFloat(pair1[2])} BA=0.0 CC=${rhoFloat(pair2[2])} ZZ=0.0`,
       `A segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
       `B segs=${spec.glyphB.segments.length} rings=1: ${segsText(spec.glyphB.segments)}`,
       `C segs=${spec.glyphCSegments.length} rings=2: ${segsText(spec.glyphCSegments)}`,
@@ -8461,7 +8516,7 @@ describe("std/font", () => {
       "long longLoca=true",
       `longA segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
       `longB segs=${spec.glyphB.segments.length} rings=1: ${segsText(spec.glyphB.segments)}`,
-      "f12 adv A=600 z=0 kernAB=-100",
+      "f12 adv A=600.0 z=0.0 kernAB=-100.0",
       `f12A segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
       "f12z err U+90 maps to no glyph in the cmap",
       "",
@@ -9206,7 +9261,7 @@ describe("std/design", () => {
       "X.count 204",
       "X.width 45.6",
       "X.kern 31.2",
-      "X.unmapped 0 0",
+      "X.unmapped 0 0.0",
       "X.err the text size must be positive and finite",
       "F.clip 4 0",
       "F.alpha0 0",

@@ -302,7 +302,7 @@ describe("SIMD arithmetic executes per lane", () => {
       }
     `);
     assert.equal(ok, true);
-    assert.deepEqual(stdout.split("\n"), ["1", "100.5", "3", "-3", "8", "42", "5", ""]);
+    assert.deepEqual(stdout.split("\n"), ["1.0", "100.5", "3.0", "-3.0", "8.0", "42", "5", ""]);
   });
 });
 
@@ -343,7 +343,7 @@ describe("window loads and stores", () => {
       }
     `);
     assert.equal(ok, true);
-    assert.deepEqual(stdout.split("\n"), ["-2.5", "4", "0", "99", "3", "2", ""]);
+    assert.deepEqual(stdout.split("\n"), ["-2.5", "4.0", "0.0", "99", "3", "2.0", ""]);
   });
 
   it("traps with the element-access record when the whole window does not fit", async () => {
@@ -457,7 +457,7 @@ describe("window loads and stores", () => {
     assert.equal(checkedWindows, 0, "the sliding window renames; only the Unchecked spelling remains");
     assert.equal(uncheckedWindows, 2, "the renamed slide site plus the explicit stride-4 spelling");
     const { stdout } = await runMain(source);
-    assert.deepEqual(stdout.split("\n"), ["480", "120", ""]);
+    assert.deepEqual(stdout.split("\n"), ["480.0", "120.0", ""]);
   });
 });
 
@@ -594,7 +594,7 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
       }
     `);
     assert.equal(ok, true);
-    assert.deepEqual(stdout.split("\n"), ["3", "6", ""]);
+    assert.deepEqual(stdout.split("\n"), ["3.0", "6.0", ""]);
 
     // Bytes: len 20 admits exactly one 16-byte window (byteIndex 0..4);
     // byteIndex 5 refuses with the byte law's record.
@@ -722,10 +722,10 @@ describe("window edges: store parity, negatives, tails, unaligned bytes, Uncheck
     // is 66. Bytes: 2.5f32 is 0x40200000 (little-endian 00 00 20 40 =
     // 1075838976), read back at 3 both spellings; then the i32 15s.
     assert.deepEqual(stdout.split("\n"), [
-      "4",
-      "4",
-      "7",
-      "8",
+      "4.0",
+      "4.0",
+      "7.0",
+      "8.0",
       "9",
       "9",
       "66",
@@ -886,7 +886,7 @@ describe("std/simd wrappers", () => {
       stdout += chunk;
     });
     (instance.exports["main"] as () => unknown)();
-    assert.equal(stdout, "7\n");
+    assert.equal(stdout, "7.0\n");
   });
 
   it("keeps a V128-heavy loop leak-free (V128 is not a heap object)", async () => {
@@ -932,7 +932,7 @@ describe("std/simd wrappers", () => {
       stdout += chunk;
     });
     (instance.exports["main"] as () => unknown)();
-    assert.equal(stdout, "2016\n"); // 252 sliding iterations x 4 lanes x (1.0 * 2.0)
+    assert.equal(stdout, "2016.0\n"); // 252 sliding iterations x 4 lanes x (1.0 * 2.0)
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });

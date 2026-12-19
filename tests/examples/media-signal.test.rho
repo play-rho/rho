@@ -224,7 +224,7 @@ fn main() -> i32 {
 
   let (acValue, acLines) = audioChainEx44();
   let s = test::eqI32(s, "44-audio-chain: 2000 frames + four taps of 800", 5200, acValue);
-  let s = test::eqStr(s, "44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1\nfade-in: frame 0 is 0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
+  let s = test::eqStr(s, "44-audio-chain: printed lines", "tone: 2000 frames at 8000 Hz, peak 1.0\nfade-in: frame 0 is 0.0, frame 400 rides the tone: true\necho: 5200 frames (2000 + four taps of 800)\nnormalized: peak 1, rms 0.48381278, level -6.306453 dBFS", acLines);
 
   println(test::report(s));
   test::exitCode(s)

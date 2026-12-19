@@ -105,7 +105,7 @@ const SHOWCASE_ROOTS = [
     stdout: [
       "parseI32 2147483647 = ok 2147483647, 2147483648 = refused",
       "parseI64In ff/16 = ok 255, parseI64 -9223372036854775808 = ok -9223372036854775808",
-      "parseF64 2.5e3 = ok 2500, 1e999 = inf, abc = refused",
+      "parseF64 2.5e3 = ok 2500.0, 1e999 = inf, abc = refused",
     ],
   },
   {
