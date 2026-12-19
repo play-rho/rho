@@ -844,6 +844,7 @@ export const TRAP_KIND_OPTION_NONE = 8;
  * `offset` the operator's source site; `msgPtr`/`msgLen` stay 0.
  */
 export const TRAP_KIND_INT_OVERFLOW = 9;
+/**
  * Negative constructor count: `Array.new(count, fill)` / `Array.new(count,
  * fn(i) => …)` or `Bytes.new(count, fill)` saw a negative count. A length is
  * data, not a hint — unlike the one-argument capacity forms, whose counts
