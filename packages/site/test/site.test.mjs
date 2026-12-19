@@ -4383,6 +4383,122 @@ describe("website in a real browser", () => {
     }
   });
 
+  it("playground: the editor is the protagonist — it fills its column and the run stack stays bounded", { skip }, async () => {
+    // The layout law in numbers, not words: at a desktop window the code
+    // pane owns most of the column (no fixed short strip while the window
+    // is tall), the run stack below the split is one bounded region that
+    // scrolls inside itself, a run may fill the outputs but must not
+    // shrink the editor back, the handle really moves the boundary (drag
+    // and arrow keys), and at stacked widths the editor keeps a dominant
+    // floor. The numbers here are regression pins: if the editor loses
+    // height to the chrome again, this test says so.
+    const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const geo = await page.evaluate(`(() => {
+        const col = document.querySelector('.pg-col');
+        const c = col.getBoundingClientRect();
+        const e = document.querySelector('#editor').getBoundingClientRect();
+        const l = document.querySelector('.pg-lower').getBoundingClientRect();
+        const s = document.querySelector('.pg-split').getBoundingClientRect();
+        return {
+          col: c.height,
+          editor: e.height,
+          lower: l.height,
+          split: s.height,
+          colScroll: col.scrollHeight - col.clientHeight,
+        };
+      })()`);
+      assert.ok(geo.editor >= 400, `the editor must be tall at 1440x900, got ${geo.editor}px`);
+      assert.ok(
+        geo.editor >= geo.col * 0.5,
+        `the editor must own at least half the column, got ${geo.editor}/${geo.col}`,
+      );
+      assert.equal(geo.colScroll, 0, "the framed column must not scroll at 1440x900");
+      assert.ok(geo.split > 0, "the split handle must be visible at desktop width");
+      assert.ok(
+        geo.lower <= geo.col * 0.4 + 2,
+        `the run stack must stay within its 40% cap, got ${geo.lower}/${geo.col}`,
+      );
+      assert.ok(
+        geo.editor > geo.lower,
+        `the editor must dominate the run stack, got editor ${geo.editor} vs lower ${geo.lower}`,
+      );
+
+      // A run fills the outputs; the bounded region absorbs it and the
+      // editor keeps its height. (The default example returns a value, so
+      // the run's own stats line — `.detail` — is the readiness signal.)
+      const before = geo.editor;
+      await page.evaluate("document.getElementById('run').click()");
+      await page.waitFor("document.querySelector('#output .detail') !== null");
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const after = await page.evaluate("document.querySelector('#editor').getBoundingClientRect().height");
+      assert.ok(after >= before - 2, `a run must not shrink the editor, ${before} -> ${after}`);
+
+      // The handle moves the boundary: a drag on the bar gives the run
+      // stack more room (and the code pane yields), an ArrowDown press
+      // gives it back.
+      const dragged = await page.evaluate(`(() => {
+        const bar = document.getElementById('pg-split');
+        const stack = document.getElementById('pg-lower');
+        const before = stack.getBoundingClientRect().height;
+        bar.dispatchEvent(new PointerEvent('pointerdown', { clientY: 400, bubbles: true, pointerId: 1 }));
+        bar.dispatchEvent(new PointerEvent('pointermove', { clientY: 320, bubbles: true, pointerId: 1 }));
+        bar.dispatchEvent(new PointerEvent('pointerup', { clientY: 320, bubbles: true, pointerId: 1 }));
+        const afterDrag = stack.getBoundingClientRect().height;
+        bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        const afterKey = stack.getBoundingClientRect().height;
+        const editor = document.querySelector('#editor').getBoundingClientRect().height;
+        return { before, afterDrag, afterKey, editor };
+      })()`);
+      assert.ok(
+        dragged.afterDrag > dragged.before,
+        `dragging the handle must grow the run stack, ${dragged.before} -> ${dragged.afterDrag}`,
+      );
+      assert.ok(
+        dragged.afterKey < dragged.afterDrag,
+        `ArrowDown on the handle must shrink the run stack, ${dragged.afterDrag} -> ${dragged.afterKey}`,
+      );
+      assert.ok(
+        dragged.editor >= 240,
+        `the editor must keep its floor however the stack is resized, got ${dragged.editor}px`,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+
+    // Stacked widths: the editor keeps a real, dominant floor (62% of the
+    // viewport, clamped into 320..440 — at 390x844 that is the same 440px
+    // phone pane as before, at 600-tall windows it yields to 372 instead
+    // of pinning 440 and eating the page), the split handle stands down
+    // there (a stacked column has no second pane to trade height with),
+    // and nothing overflows sideways.
+    for (const [width, height] of [[390, 844], [900, 600]]) {
+      const stacked = await browser.open({ url: `${server.origin}/playground/`, width, height });
+      try {
+        await stacked.waitFor("document.querySelector('#output .value') !== null");
+        const got = await stacked.evaluate(`(() => {
+          const editor = document.querySelector('#editor').getBoundingClientRect();
+          return {
+            editor: editor.height,
+            splitHidden: document.getElementById('pg-split').offsetParent === null,
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        })()`);
+        const floor = Math.min(440, Math.max(320, Math.round(height * 0.62)));
+        assert.ok(
+          got.editor >= floor - 2 && got.editor <= floor + 2,
+          `the editor must hold its ${floor}px stacked window at ${width}x${height}, got ${got.editor}px`,
+        );
+        assert.equal(got.splitHidden, true, `the split handle must hide at ${width}x${height}`);
+        assert.equal(got.sideways, 0, `the page must not overflow sideways at ${width}x${height}`);
+      } finally {
+        await stacked.close();
+      }
+    }
+  });
+
   it("playground: a docs card's ?code= link loads the program, and a project link opens its tabs", { skip }, async () => {
     // The docs cards' door (SITECODE): the build-time links land on the
     // playground with the card's program in the query — `code` the root

@@ -468,8 +468,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
           );
           await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
-          // The layout's reading order as pixels — code, input, actions,
-          // outputs — recorded beside the pictures for the visual check.
+          // The layout's reading order as pixels — code, split, bounded run
+          // stack, outputs, side column — recorded beside the pictures for
+          // the visual check.
           const geometry = await page.evaluate(
             `(() => {
               const row = (sel) => {
@@ -478,7 +479,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
                 const r = node.getBoundingClientRect();
                 return sel + " " + Math.round(r.top + window.scrollY) + "+" + Math.round(r.height);
               };
-              return [".pg-picker", "#file-tabs", "#editor", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
+              return [".pg-picker", "#file-tabs", "#editor", ".pg-split", ".pg-lower", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
                 .map(row).join("  ");
             })()`,
           );
@@ -603,6 +604,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await page.waitFor("document.documentElement.dataset.theme === 'light'");
       }],
       ["chrome-nav-drawer", "/guide/", 390, 844, "light", async (page) => {
+        // The toggle's listener arrives with hydration; clicking before it
+        // loses the click (the drawer stays closed and the wait times out).
+        await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
         await page.click("#nav-toggle");
         await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
       }],

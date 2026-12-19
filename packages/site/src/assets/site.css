@@ -1752,11 +1752,14 @@ footer a:hover {
 /* ---------- 13. Playground page: bar and layout ---------- */
 
 /* The example picker: the page's first control, above the file list. The
-   visible label names the select; the select takes the rest of the row. */
+   visible label names the select; the select takes the rest of the row;
+   the active-file label rides the row's tail and wraps under it when the
+   column runs narrow. */
 .pg-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 6px 12px;
   min-width: 0;
 }
 
@@ -1825,8 +1828,9 @@ footer a:hover {
 }
 
 /* The main column reads like a session goes: the example picker, then the
-   project's file list, then the code, then the input that feeds it, then
-   the actions and the outputs they produce. */
+   project's file list, then the code, then — behind one split handle — the
+   bounded run stack: the input that feeds it, the actions, the two status
+   lines on one row, and the outputs they produce. */
 .pg-col {
   display: flex;
   flex-direction: column;
@@ -1836,6 +1840,63 @@ footer a:hover {
 
 .pg-col > .editor {
   flex: 1 0 auto;
+}
+
+/* The split between the code and the run stack: a visible grip that the
+   engine turns into a real handle (drag, arrow keys) in the framed
+   playground. The page-flow fallback has no column height to redistribute,
+   so the handle stands down there. */
+.pg-split {
+  display: none;
+}
+
+/* The run stack below the editor, wrapped as one region so it can be
+   bounded as a whole: the program input, the action bar, the notes row and
+   the run's two output panels, the latter side by side (each scrolls its
+   own body in place). */
+.pg-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.pg-lower > .pg-stdin,
+.pg-lower > .pg-actions,
+.pg-lower > .pg-notes {
+  grid-column: 1 / -1;
+}
+
+/* The two status lines share one row: the page's status (Run's feedback)
+   and the editor's quiet "where am I" strip, baseline-aligned, the strip
+   yielding its width first. */
+.pg-notes {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pg-notes .pg-status {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pg-notes .pg-info {
+  flex: 1 1 auto;
+}
+
+/* The run stack's output panels sit closer to the code than the side
+   panels do: slimmer labels and bodies, so an idle run stack is a short
+   band and the editor keeps the height. */
+.pg-lower .panel > .label {
+  padding: 4px 14px;
+}
+
+.pg-lower .panel-body {
+  padding: 8px 14px;
+  min-height: 36px;
+  max-height: 220px;
 }
 
 /* ---------- 13a. The playground app frame ---------- */
@@ -1880,39 +1941,81 @@ body:has(.pg-main) .pg-main {
   padding-bottom: 14px;
 }
 
-/* The editor column: the fixed rows (picker, file list, input, actions,
-   status) keep their compact footprints, the editor is the protagonist and
-   takes every pixel they leave, and the two output panels give way first —
-   each capped to a quarter of the column (long output scrolls its own body
-   in place), so a chatty run can never push the code out of the frame. The
-   editor's zero flex basis makes it shrink-proof under column overflow
-   (shrink weight rides the basis), its 280px floor keeps a usable pane on
-   a laptop's browser window. On a window too short even for those
-   minimums the column itself scrolls: the one deliberate scrollbar, and it
-   takes a very short window to see. */
+/* The editor column: the fixed rows (picker, file list) keep their compact
+   footprints, and below them exactly two panes share the column's height —
+   the code and the run stack. The editor is the protagonist: it holds the
+   bulk of the line (its flex basis) and takes every pixel of growth on
+   top, so on a tall window the code pane is most of the column, not a
+   fixed strip. The run stack is one bounded region: a fixed 260px band
+   that never answers a run by growing (long output scrolls the region and
+   the panels' bodies in place), capped to two fifths of the column, and
+   the first pane to yield when the window is short. The editor's 240px
+   floor keeps a usable pane on a laptop's browser window. On a window too
+   short even for those minimums the column itself scrolls: the one
+   deliberate scrollbar, and it takes a very short window to see. */
 body:has(.pg-main) .pg-col {
   min-height: 0;
   overflow-y: auto;
 }
 
 body:has(.pg-main) .pg-col > .editor {
-  flex: 1 1 0;
-  min-height: 280px;
+  flex: 1 1 380px;
+  min-height: 240px;
 }
 
-body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) {
+/* The split handle between the code and the run stack: a real control —
+   drag it, or focus it and arrow it (the engine owns the behavior). The
+   grip line sits in the gap the column already draws. */
+body:has(.pg-main) .pg-split {
   display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 24%;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+body:has(.pg-main) .pg-split::before {
+  content: "";
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+body:has(.pg-main) .pg-split:hover::before,
+body:has(.pg-main) .pg-split.is-dragging::before {
+  background: var(--accent);
+}
+
+body:has(.pg-main) .pg-split:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The bounded run stack: a fixed 260px band by default (the idle stack —
+   input, actions, notes, both output panels — fits inside it, so nothing
+   hides until a run fills the outputs), capped to two fifths of the
+   column, scrolling inside itself — never growing the page, never growing
+   for a run, and never crushing the editor above it. The rows are
+   content-sized and top-aligned: a shorter window scrolls the band, it
+   never squeezes the panels' own boxes. The handle writes a plain pixel
+   height onto it; this rule is the default it overrides. */
+body:has(.pg-main) .pg-lower {
   flex: 0 1 auto;
-  min-height: 44px;
-  max-height: none;
-  overflow: auto;
+  height: 260px;
+  min-height: 96px;
+  max-height: 40%;
+  grid-template-rows: max-content max-content max-content max-content;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* The side column: the reference panels keep their capped bodies (the
@@ -1956,7 +2059,7 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 14px;
-  padding: 8px 14px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
 }
@@ -2129,7 +2232,6 @@ body:has(.pg-main) .pg-side .panel > :last-child {
 }
 
 .pg-picker .label,
-.pg-col > .label,
 .panel > .label,
 .pg-stdin-head .label {
   color: var(--faint);
@@ -4453,6 +4555,12 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The run stack's two output panels join the stack at narrow widths:
+     half-width result and diagnostics cards would be unreadable. */
+  .pg-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* The spec outline joins the flow: a normal block above the body, the
      whole viewport available for scrolling it. */
   .spec-layout {
@@ -4513,8 +4621,11 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     padding-top: 0;
   }
 
+  /* The editor's stacked floor: the framed rule below caps the window with
+     `clamp(320px, 62dvh, 440px)`; this fallback floor matches it so the
+     page-flow playground keeps a real pane too. */
   .editor {
-    min-height: 440px;
+    min-height: 320px;
   }
 
   /* The nav folds into a disclosure: the menu button appears, and the nav
@@ -4583,11 +4694,14 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 
   /* The playground app frame at stacked widths: the frame stays one
      viewport tall, the two columns stack inside it, and the stack itself
-     is the one scroller — the editor keeps its phone-sized window and the
-     panels their capped bodies, each scrolling internally, so the page
-     never grows a second scrollbar. The desktop frame's shrink-to-fit
-     rules stand down: stacked sections take their natural heights and
-     the app container does the scrolling. */
+     is the one scroller — the editor keeps a dominant, height-capped
+     window (a floor of 320px, a phone ceiling of 440px, 62% of the
+     viewport between) and the panels their capped bodies, each scrolling
+     internally, so the page never grows a second scrollbar. The desktop
+     frame's shrink-to-fit rules stand down: stacked sections take their
+     natural heights and the app container does the scrolling. The split
+     handle stands down too — a stacked column has no second pane to
+     trade height with. */
   body:has(.pg-main) .pg-main {
     display: flex;
     flex-direction: column;
@@ -4602,16 +4716,32 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 
   body:has(.pg-main) .pg-col > .editor {
     flex: none;
-    height: 440px;
-    min-height: 440px;
+    height: clamp(320px, 62dvh, 440px);
+    min-height: 320px;
   }
 
-  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin),
+  body:has(.pg-main) .pg-split {
+    display: none;
+  }
+
+  /* The run stack goes back to page flow: any height the handle dragged
+     onto it is discarded (the `!important` beats the inline style), the
+     panels stack again, and each body keeps its capped internal scroll. */
+  body:has(.pg-main) .pg-lower {
+    height: auto !important;
+    max-height: none;
+    min-height: 0;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body:has(.pg-main) .pg-lower .panel,
   body:has(.pg-main) .pg-side .panel {
     flex: none;
   }
 
-  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+  body:has(.pg-main) .pg-lower .panel-body {
     flex: none;
     min-height: 0;
     max-height: 360px;
@@ -4619,6 +4749,12 @@ figure.api-doc-code .api-doc-copy:focus-visible {
 
   body:has(.pg-main) .pg-side .panel > :last-child {
     flex: none;
+  }
+
+  /* The notes row wraps like the stdin head: a short window stacks the
+     page's status line and the editor's strip instead of forcing one. */
+  .pg-notes {
+    flex-wrap: wrap;
   }
 }
 

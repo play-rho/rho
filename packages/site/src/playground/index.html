@@ -7,17 +7,22 @@
 
   The page reads top to bottom the way a session goes: pick an EXAMPLE
   (the picker is the page's first control), then the project's FILE LIST
-  under it, then the CODE — the editor is the protagonist, and its actions
-  live in the editor itself: a small toolbar fades in over the editor's
-  corner while the pointer or the focus is there, and a right-click menu
-  carries Format and Rename (keyboard visitors keep the chords: F2,
-  Alt+Shift+F, Ctrl/Cmd+Enter). The program input that feeds the code
-  follows, then the page's own actions (the one Run button, Download
-  .wasm) and the outputs they produce (result, diagnostics). The
-  reference panels that describe the program rather than a run — outline,
-  exports, module, share — sit in the side column. The page carries no
-  closing help block: every control speaks through its own label or
-  tooltip, and the editor's menus name their chords at the point of use.
+  under it, then the CODE — the editor is the protagonist: it takes the
+  column's free height, and a split handle under it moves the boundary
+  between the code and the run stack (drag, or arrow keys). The editor's
+  own actions live in the editor itself: a small toolbar fades in over
+  the editor's corner while the pointer or the focus is there, and a
+  right-click menu carries Format and Rename (keyboard visitors keep the
+  chords: F2, Alt+Shift+F, Ctrl/Cmd+Enter). Below the split sits the run
+  stack as one bounded region: the program input that feeds the code,
+  the page's own actions (the one Run button, Download .wasm), the two
+  status lines and the outputs they produce (result, diagnostics); the
+  region scrolls inside itself, so a chatty run never pushes the code
+  out of the frame. The reference panels that describe the program
+  rather than a run — outline, exports, module, share — sit in the side
+  column. The page carries no closing help block: every control speaks
+  through its own label or tooltip, and the editor's menus name their
+  chords at the point of use.
 -->
 
 <main class="wrap">
@@ -30,76 +35,103 @@
             Example program
           </label>
           <select class="select" id="example" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></select>
+          <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
         </div>
-        <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
         <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
         <div class="editor" id="editor" aria-label="rho source code"></div>
-        <!-- The program input (stdin): a panel below the editor it feeds —
-             the strip's label row also carries the file half (Load file, the
-             mode hint, Clear), which feeds a visitor's own image or audio
-             file through stdin (as base64 text — rho's stdin is a text law)
-             and names which half is live. A file dropped onto the panel
-             loads the same way. The engine wires it up and relabels it on a
-             language switch. -->
-        <div class="panel pg-stdin" id="stdin-box">
-          <div class="pg-stdin-head">
-            <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
-            <span class="pg-stdin-load">
-              <button
-                class="btn btn-small"
-                id="stdin-load"
-                type="button"
-                title="Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)"
-                data-i18n="pg.stdin.load"
-                data-i18n-attr="title:pg.stdin.load.title"
-              >
-                Load file…
-              </button>
-              <input class="visually-hidden" id="stdin-file" type="file" tabindex="-1" aria-hidden="true" />
-              <span class="pg-stdin-mode" id="stdin-mode" data-i18n="pg.stdin.mode.text">text mode</span>
-              <button class="btn btn-small pg-stdin-clear" id="stdin-clear" type="button" hidden data-i18n="pg.stdin.clear">
-                Clear
-              </button>
-            </span>
+        <!-- The split between the code and everything a run produces: a real
+             handle (drag it, or arrow it — it is a focused separator) that
+             moves the boundary. The editor above it is the protagonist and
+             takes the column's free height; the run stack below is one
+             bounded region that scrolls inside itself, so a chatty run can
+             never push the code out of the frame. The engine wires the
+             dragging; the stylesheet keeps the editor-side floor. -->
+        <div
+          class="pg-split"
+          id="pg-split"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-valuemin="96"
+          tabindex="0"
+          aria-label="Resize the code pane"
+          title="Drag, or press Arrow Up / Arrow Down, to resize the code pane"
+          data-i18n-attr="aria-label:pg.split;title:pg.split.title"
+        ></div>
+        <!-- The run stack: the program input that feeds the code, the page's
+             ONE Run button and the compiled module's download, the two
+             status lines (the page's status and the editor's quiet strip)
+             sharing one row, and the run's outputs (result, diagnostics)
+             side by side. Bounded as a region; long output scrolls the
+             panels' bodies in place. -->
+        <div class="pg-lower" id="pg-lower">
+          <!-- The program input (stdin): a panel below the editor it feeds —
+               the strip's label row also carries the file half (Load file, the
+               mode hint, Clear), which feeds a visitor's own image or audio
+               file through stdin (as base64 text — rho's stdin is a text law)
+               and names which half is live. A file dropped onto the panel
+               loads the same way. The engine wires it up and relabels it on a
+               language switch. -->
+          <div class="panel pg-stdin" id="stdin-box">
+            <div class="pg-stdin-head">
+              <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
+              <span class="pg-stdin-load">
+                <button
+                  class="btn btn-small"
+                  id="stdin-load"
+                  type="button"
+                  title="Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)"
+                  data-i18n="pg.stdin.load"
+                  data-i18n-attr="title:pg.stdin.load.title"
+                >
+                  Load file…
+                </button>
+                <input class="visually-hidden" id="stdin-file" type="file" tabindex="-1" aria-hidden="true" />
+                <span class="pg-stdin-mode" id="stdin-mode" data-i18n="pg.stdin.mode.text">text mode</span>
+                <button class="btn btn-small pg-stdin-clear" id="stdin-clear" type="button" hidden data-i18n="pg.stdin.clear">
+                  Clear
+                </button>
+              </span>
+            </div>
+            <textarea
+              id="stdin"
+              rows="2"
+              placeholder="program input (stdin)"
+              aria-label="program input (stdin)"
+              data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
+              spellcheck="false"
+            ></textarea>
           </div>
-          <textarea
-            id="stdin"
-            rows="2"
-            placeholder="program input (stdin)"
-            aria-label="program input (stdin)"
-            data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
-            spellcheck="false"
-          ></textarea>
-        </div>
-        <!-- The action bar: the page's ONE Run button (the primary action)
-             and the compiled module's download. The editor's own actions —
-             Format, Rename — live in the editor's hover toolbar and its
-             right-click menu, not here. The status line rides under the
-             row. -->
-        <div class="pg-actions">
-          <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">
-            Run
-          </button>
-          <button class="btn" id="download" type="button" disabled data-i18n="pg.download">
-            Download .wasm
-          </button>
-        </div>
-        <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
-          Loading the compiler…
-        </p>
-        <!-- The editor's status strip: caret position, indent width, the
-             compiler version and the last run's time — "where am I" as a
-             read, not a hover. Out of the accessibility tree (the editor
-             already conveys the caret); the engine re-renders it on caret
-             moves, compiler load, runs and language switches. -->
-        <p class="pg-info" id="editor-status" aria-hidden="true"></p>
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.result">Result</span>
-          <pre class="panel-body is-empty" id="output" aria-live="polite" data-i18n="pg.result.idle">No output yet.</pre>
-        </div>
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.diagnostics">Diagnostics</span>
-          <ul class="panel-body issue-list is-empty" id="diagnostics" data-i18n="pg.result.noDiagnostics">No diagnostics.</ul>
+          <!-- The action bar: the page's ONE Run button (the primary action)
+               and the compiled module's download. The editor's own actions —
+               Format, Rename — live in the editor's hover toolbar and its
+               right-click menu, not here. -->
+          <div class="pg-actions">
+            <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">
+              Run
+            </button>
+            <button class="btn" id="download" type="button" disabled data-i18n="pg.download">
+              Download .wasm
+            </button>
+          </div>
+          <div class="pg-notes">
+            <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
+              Loading the compiler…
+            </p>
+            <!-- The editor's status strip: caret position, indent width, the
+                 compiler version and the last run's time — "where am I" as a
+                 read, not a hover. Out of the accessibility tree (the editor
+                 already conveys the caret); the engine re-renders it on caret
+                 moves, compiler load, runs and language switches. -->
+            <p class="pg-info" id="editor-status" aria-hidden="true"></p>
+          </div>
+          <div class="panel">
+            <span class="label" data-i18n="pg.panel.result">Result</span>
+            <pre class="panel-body is-empty" id="output" aria-live="polite" data-i18n="pg.result.idle">No output yet.</pre>
+          </div>
+          <div class="panel">
+            <span class="label" data-i18n="pg.panel.diagnostics">Diagnostics</span>
+            <ul class="panel-body issue-list is-empty" id="diagnostics" data-i18n="pg.result.noDiagnostics">No diagnostics.</ul>
+          </div>
         </div>
       </div>
       <div class="pg-side">
