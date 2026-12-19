@@ -422,7 +422,7 @@ the playground (multi-file projects, the library units, the exports panel, the
 module-size panel, the download); the language server across files (rename,
 references, go-to-definition into dependencies, extern completion, auto-imports,
 signature help, quick fixes, semantic highlighting, inlay hints); the publish
-shape — exports maps, the pack gate packing and auditing the six public
+shape — exports maps, the pack gate packing and auditing the eight public
 packages, tarball-install and two-library strict-tsc proofs.
 
 Remaining:
@@ -567,7 +567,7 @@ unchecked access out of range is undefined inside the sandbox.
 
 The release path itself — the runnable gates, the readiness records and the
 publishing steps — lives in `docs/release-gates.md`. The owner's calls it names:
-the word to publish the six public packages to npm (everything mechanical is
+the word to publish the eight public packages to npm (everything mechanical is
 tested and green), the VS Code Marketplace publication, the supported-engine
 minimums once the matrix legs are measured, and the support window for old
 versions that `spec/versions.md` proposes.

@@ -39,6 +39,10 @@
     "./std": {
       "types": "./dist/std.d.ts",
       "import": "./dist/std.js"
+    },
+    "./embed": {
+      "types": "./dist/embed.d.ts",
+      "import": "./dist/embed.js"
     }
   },
   "bin": {

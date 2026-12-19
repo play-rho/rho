@@ -227,10 +227,10 @@ describe("README", () => {
     );
   });
 
-  it("spells the pre-registry tarball recipe in Packages: six packs, six tarballs, one npm install", () => {
+  it("spells the pre-registry tarball recipe in Packages: eight packs, eight tarballs, one npm install", () => {
     const block = blocks.find((b) => b.code.includes("pack-destination") && b.code.includes("npm install"));
     assert.ok(block, "no tarball recipe block in the Packages section");
-    for (const stem of ["compiler", "cli", "vite-plugin", "lsp", "playground", "std"]) {
+    for (const stem of ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "lsp", "playground", "std"]) {
       assert.ok(
         block.code.includes(`play-rho-${stem}-<version>.tgz`),
         `the recipe's npm install names the ${stem} tarball`,

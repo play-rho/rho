@@ -13,7 +13,7 @@ into one written policy.
 ## The pre-publication clause
 
 Nothing is on the npm registry yet. Every number below is therefore
-**pre-publication**: `0.1.0` across the eight packages, ABI format version
+**pre-publication**: `0.1.0` across the ten packages, ABI format version
 3. The first published release fixes both anchors, and from that moment
 the laws in this document bind in full. Before publication the ABI version
 still moves when the layout changes (v1 gained the composite boundary

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -465,6 +465,101 @@ describe("site docs: the pages only show code that is real", () => {
       const run = spawnSync(process.execPath, [join(dir, "app.mjs")], { encoding: "utf8", cwd: dir });
       assert.equal(run.status, 0, `the no-bundler card failed: ${run.stderr}`);
       assert.equal(run.stdout, "rho ready\nmain() → 24\n", "the card's documented output");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the node section's documented command runs: node --import @play-rho/register app.mjs", () => {
+    const page = pages.get("docs/interop/index.html");
+    const cards = cardsOf(page);
+    const appCard = cards.find((card) => card.body.includes("app.mjs — the import is the whole setup"));
+    assert.ok(appCard, "the register app card");
+
+    // The documented flow, end to end: the app card verbatim imports a
+    // math.rho whose main prints "rho ready" and returns double(42) — the
+    // terminal block's own numbers — through the real register package,
+    // resolved the way an installed app resolves it (a node_modules link).
+    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-"));
+    try {
+      mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
+      symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
+      writeFileSync(
+        join(dir, "math.rho"),
+        "pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println(\"rho ready\");\n  double(42)\n}\n",
+      );
+      const app = appCard.code;
+      assert.ok(app.includes('from "./math.rho"'), "the card imports the module");
+      writeFileSync(join(dir, "app.mjs"), app);
+      const run = spawnSync(process.execPath, ["--import", "@play-rho/register", "app.mjs"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, `the documented command failed:\n${run.stderr || run.stdout}`);
+      // The terminal block's documented output, exactly.
+      assert.equal(run.stdout, "rho ready\n84\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the node section's refusal card is what a broken file actually prints", () => {
+    const page = pages.get("docs/interop/index.html");
+    const cards = cardsOf(page);
+    const refusalCard = cards.find((card) => card.body.includes("a broken file refuses with a diagnostic"));
+    assert.ok(refusalCard, "the refusal card");
+
+    // The card's text claims to be Node's own report: run the exact broken
+    // file the card shows and hold the card to the run's stderr.
+    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-broken-"));
+    try {
+      mkdirSync(join(dir, "node_modules", "@play-rho"), { recursive: true });
+      symlinkSync(join(ROOT, "packages", "register"), join(dir, "node_modules", "@play-rho", "register"), "dir");
+      writeFileSync(join(dir, "bad.rho"), "fn helper() -> i32 { 1 }\n\nfn main() -> i32 { nope }\n");
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./bad.rho";\nmain();\n');
+      const run = spawnSync(process.execPath, ["--import", "@play-rho/register", "app.mjs"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      assert.notEqual(run.status, 0, "the broken file must refuse");
+      assert.ok(run.stderr.includes(refusalCard.code), `the card drifted from the real refusal:\n${run.stderr}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the node section's esbuild card builds the same file, and the bundle runs", async () => {
+    const page = pages.get("docs/interop/index.html");
+    const cards = cardsOf(page);
+    const esbuildCard = cards.find((card) => card.body.includes("the same file through esbuild"));
+    assert.ok(esbuildCard, "the esbuild card");
+    for (const line of ['import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";', "plugins: [rhoEsbuildPlugin()]"]) {
+      assert.ok(esbuildCard.code.includes(line), `the esbuild card no longer shows: ${line}`);
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "rho-site-node-esbuild-"));
+    try {
+      // The card's entry name and the module it imports, resolved through
+      // the workspace's own esbuild and esbuild-plugin packages.
+      writeFileSync(
+        join(dir, "math.rho"),
+        "pub fn double(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 {\n  println(\"rho ready\");\n  double(42)\n}\n",
+      );
+      // The card verbatim, its two specifiers pointed at the workspace's own
+      // packages (the names an installed app writes are unchanged).
+      const app = esbuildCard.code
+        .replace('import esbuild from "esbuild";', `import esbuild from ${JSON.stringify(pathToFileURL(join(ROOT, "node_modules", "esbuild", "lib", "main.js")).href)};`)
+        .replace('import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";', `import { rhoEsbuildPlugin } from ${JSON.stringify(pathToFileURL(join(ROOT, "packages", "esbuild-plugin", "dist", "index.js")).href)};`)
+        .replace('entryPoints: ["app.mjs"]', `entryPoints: [${JSON.stringify(join(dir, "app.mjs"))}]`)
+        .replace('outfile: "out/app.js"', `outfile: ${JSON.stringify(join(dir, "out", "app.js"))}`);
+      writeFileSync(join(dir, "app.mjs"), 'import lib, { double, main } from "./math.rho";\n\ndouble(42);\nconst status = main();\n\nconsole.log(status);\n');
+      const buildFile = join(dir, "build.mjs");
+      writeFileSync(buildFile, app);
+      const build = spawnSync(process.execPath, [buildFile], { encoding: "utf8" });
+      assert.equal(build.status, 0, `the documented build failed:\n${build.stderr || build.stdout}`);
+      const run = spawnSync(process.execPath, [join(dir, "out", "app.js")], { encoding: "utf8" });
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "rho ready\n84\n", "the same documented output as the register flow");
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }

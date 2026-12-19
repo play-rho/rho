@@ -1133,7 +1133,7 @@ fn main() -> i32 {
           <p data-i18n-html="guide.modules.body2">
             The toolchain's std is reached the same way: <code>import "std/json";</code> resolves
             into the std directory the toolchain ships — a builtin dependency every host
-            (CLI, language server, vite build) registers. The units
+            (CLI, language server, vite build, Node import, esbuild build) registers. The units
             flatten in at compile time: a program using std still builds to one standard wasm module
             whose import section names only the WASI calls it needs, and the same bytes run under
             <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing

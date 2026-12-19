@@ -355,7 +355,7 @@ server 与端到端套件；`rho init`/`rho new` 模板；供给网站 std 参�
 生成器；playground（多文件项目、库单元、导出面板、模块体积面板、下载）；
 跨文件的语言服务器（重命名、查找引用、进入依赖的 go-to-definition、
 extern 补全、自动导入、签名帮助、快速修复、语义高亮、inlay 提示）；发布
-形态——exports maps、打包并审计六个公共包的 pack 门、tarball 安装与双库
+形态——exports maps、打包并审计八个公共包的 pack 门、tarball 安装与双库
 strict-tsc 证明。
 
 尚待：
@@ -477,7 +477,7 @@ semver 规则、ABI 格式版本法则与弃用规则；以零存活对象收尾
 ## 8. 所有者的发布步骤
 
 发布路径本身——可运行的门、就绪记录与发布步骤——住在
-`docs/release-gates.md`。它点名的所有者决断：把六个公共包发布到 npm 的
+`docs/release-gates.md`。它点名的所有者决断：把八个公共包发布到 npm 的
 指令（机械的一切都已测试且为绿）、VS Code Marketplace 的发布、矩阵腿
 测完之后的受支持引擎最低版本，以及 `spec/versions.md` 提议的旧版本支持
 窗口。

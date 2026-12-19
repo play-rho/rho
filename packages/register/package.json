@@ -1,0 +1,53 @@
+{
+  "name": "@play-rho/register",
+  "version": "0.1.0",
+  "description": "Run .rho files from Node: node --import @play-rho/register app.mjs resolves every .rho import through Node's module.register hooks — compiled with the project's rho.toml, instantiated through the same glue rho build --web generates.",
+  "keywords": [
+    "rho",
+    "node",
+    "loader",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/register"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./hooks": {
+      "types": "./dist/hooks.d.ts",
+      "default": "./dist/hooks.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@play-rho/cli": "workspace:^",
+    "@play-rho/compiler": "workspace:^"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test $(ls test/*.test.mjs | grep -v browser.test)",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}

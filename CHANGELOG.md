@@ -321,6 +321,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test::approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
   `test::approx(s, label, want, got, maxUlps = 4, absTol = 0.0)` — call sites
   that spelled `false`/`8`/`16`/`4, 0.0` drop them.
+- **running `.rho` from Node, and the other bundlers** — the only build
+  integration was the vite plugin; a Node project had to run
+  `rho build --web` and import the artifact by hand, and Rollup, webpack and
+  esbuild users had nothing. Two new packages join the workspace, both
+  riding one shared loader surface (`@play-rho/cli/embed`: the project
+  context at a `.rho` file — the `rho.toml` walk, the `[build]` emit
+  options, the `[dependencies]` graph, the `[web]` glue configuration — plus
+  the compile diagnostics as one refusal message, and the embedding of the
+  `rho build --web` glue into one ES module). **`@play-rho/register`**:
+  `node --import @play-rho/register app.mjs` resolves every `.rho` import
+  through Node's synchronous module hooks (`module.registerHooks`, the
+  loader-thread `register()` spelling being deprecated in current Node) —
+  the file compiles at import time, the wasm instantiates once (top-level
+  await), and the import answers one function per `pub fn` plus `main`,
+  `liveObjects` and `setWrite`, with the whole module object as the default
+  export; `rhoRegister({ externs })` from a wrapper binds a host module for
+  `extern` declarations, and a compile failure refuses the import with the
+  compiler's own diagnostics (file, line:col, snippet — code
+  `RHO_COMPILE_ERROR`, no stack frames of a raw engine crash). The esbuild
+  plugin (`@play-rho/esbuild-plugin`) compiles the same import at build
+  time and serves the same glue — `externs`/`stdRoot`/`simd` options, the
+  wasm inline as base64, a `.rho` compile error as an esbuild build failure
+  carrying the diagnostic — and its README ships a working Rollup wrapper
+  (one `load` hook capturing the plugin's own esbuild handler), run
+  against a real `rollup()` build by the package's suite. The register
+  suite runs the documented command end to end in a temp dir with the
+  package linked the way npm lays it down: the import, the manifest and
+  std-import flows, the externs pair, the broken-file refusal (the
+  diagnostic in the message, and no stack frames anywhere in the report).
+  The interop page gains a "Node, no bundler" section whose three cards are
+  pinned by the site-docs suite to real runs of the documented commands.
+  webpack's plugin waits for the same surface.
 
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`

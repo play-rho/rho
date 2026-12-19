@@ -43,7 +43,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `metadata` | gate | `node --test tools/versions.test.mjs` | The release-metadata law: every package declares the compiler's `VERSION`, MIT `LICENSE` copies match the root, `files` whitelists are exact, internal ranges use the `workspace:^` protocol, non-publishable packages stay private. |
 | `bench-programs` | gate | `node lab/bench-run.mjs` | Every program in `lab/kernels/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
 | `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome) and the compile-scaling soak pins (`pnpm test:soak`). |
-| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the six public packages (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
+| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the eight public packages (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`, `register`, `esbuild-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
 | `fuzz` | gate | `node tools/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
@@ -113,10 +113,10 @@ mechanized form already lives in `.github/workflows/release.yml` (whose
 header is the per-release checklist):
 
 1. The gate run above, green (`node tools/release-gate.mjs`).
-2. The changelog move and the version bump across the eight packages and
+2. The changelog move and the version bump across the ten packages and
    the compiler's `VERSION` (the release workflow verifies them against the
    tag and stops on any mismatch).
-3. Tag and push; the Release workflow publishes the six npm packages with
+3. Tag and push; the Release workflow publishes the eight npm packages with
    `pnpm publish` (which substitutes the `workspace:^` ranges — plain
    `npm pack` does not, so release tarballs are always pnpm-built; that is
    the law `tools/publish.test.mjs` pins), packages the VS Code extension

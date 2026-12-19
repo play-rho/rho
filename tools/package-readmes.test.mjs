@@ -60,7 +60,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
 const STD_DIR = join(ROOT, "std");
 
-/** packages/<pkg>/README.md as text, for the six public packages + vscode. */
+/** packages/<pkg>/README.md as text, for the public packages + vscode. */
 function readme(pkg) {
   return readFileSync(join(ROOT, "packages", pkg, "README.md"), "utf8");
 }
@@ -113,6 +113,7 @@ const GITHUB_TREE_SKIPS = {
   "packages/lsp/README.md": ["https://github.com/play-rho/rho/tree/master/packages/vscode"],
   "packages/cli/README.md": ["https://github.com/play-rho/rho/tree/master/packages/vite-plugin"],
   "packages/playground/README.md": ["https://github.com/play-rho/rho/tree/master/packages/site"],
+  "packages/register/README.md": ["https://github.com/play-rho/rho/tree/master/packages/vite-plugin"],
 };
 
 /** The markdown with fenced blocks and inline code removed (readme.test.mjs). */
@@ -218,8 +219,8 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
   const s = scratch("tarballs");
   after(() => s.clean());
 
-  /** The six public packages the recipe documents, as their tarball stems. */
-  const DOCUMENTED = ["compiler", "cli", "vite-plugin", "lsp", "playground", "std"];
+  /** The public packages the recipe documents, as their tarball stems. */
+  const DOCUMENTED = ["compiler", "cli", "vite-plugin", "register", "esbuild-plugin", "lsp", "playground", "std"];
   /**
    * The registry-free core the hermetic run consumes: vite-plugin and
    * playground pull their third-party dependencies (vite, the CodeMirror
@@ -230,7 +231,7 @@ describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
    */
   const HERMETIC = ["compiler", "cli", "lsp", "std"];
 
-  it("spells the whole recipe: six pnpm packs, six tarballs, one npm install", () => {
+  it("spells the whole recipe: eight pnpm packs, eight tarballs, one npm install", () => {
     const block = fencedBlocks(markdown).find((b) => b.code.includes("pack-destination"));
     assert.ok(block, "no tarball recipe block");
     assert.ok(block.code.includes("pnpm --filter"), "the pack command is a pnpm --filter pack");
@@ -778,6 +779,99 @@ describe("@play-rho/vite-plugin README", () => {
 
   it("links only to files that exist beside it", () => {
     assertLinksResolve("vite-plugin", markdown);
+  });
+});
+
+describe("@play-rho/register README", () => {
+  const markdown = readme("register");
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install @play-rho/register");
+  });
+
+  it("the quick-start app snippet parses and names the module surface the hooks serve", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes('from "./math.rho"'));
+    assert.ok(block, "no app.mjs quick-start block");
+    const s = scratch("register-app");
+    try {
+      const file = join(s.dir, "app.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+      for (const name of ["double(21)", "main()"]) {
+        assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+      }
+    } finally {
+      s.clean();
+    }
+  });
+
+  it("the externs wrapper snippet parses and is the documented rhoRegister({ externs }) spelling", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("rhoRegister"));
+    assert.ok(block, "no rho-register.mjs wrapper block");
+    const s = scratch("register-wrapper");
+    try {
+      const file = join(s.dir, "rho-register.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+    assert.ok(block.code.includes('externs: "./rho-env.mjs"'), "the wrapper no longer spells the externs option");
+  });
+
+  it("the documented surface is exported from the built package", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/register/dist/index.js")).href);
+    assert.equal(typeof dist.rhoRegister, "function", "rhoRegister is exported");
+    assert.equal(typeof dist.makeHooks, "function", "makeHooks is exported");
+    const hooks = dist.makeHooks();
+    assert.equal(typeof hooks.resolve, "function", "resolve hook");
+    assert.equal(typeof hooks.load, "function", "load hook");
+    assert.ok(new dist.RhoModuleError("x") instanceof Error, "RhoModuleError is exported");
+    assert.throws(() => dist.makeHooks({ nope: true }), /unknown rhoRegister option 'nope'/, "unknown options refuse by name");
+  });
+
+  it("links only to files that exist beside it (GitHub-tree deep links are skipped by name)", () => {
+    assertLinksResolve("register", markdown);
+  });
+});
+
+describe("@play-rho/esbuild-plugin README", () => {
+  const markdown = readme("esbuild-plugin");
+
+  it("carries an install block naming this package (the registry call itself stays manual)", () => {
+    assert.equal(installLine(markdown), "npm install -D @play-rho/esbuild-plugin");
+  });
+
+  it("the quick-start build snippet parses and is the documented rhoEsbuildPlugin spelling", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("rhoEsbuildPlugin()"));
+    assert.ok(block, "no build.mjs quick-start block");
+    const s = scratch("esbuild-quickstart");
+    try {
+      const file = join(s.dir, "build.mjs");
+      writeFileSync(file, block.code);
+      const checked = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+      assert.equal(checked.status, 0, `the snippet does not parse:\n${checked.stderr}`);
+    } finally {
+      s.clean();
+    }
+    for (const name of ["bundle: true", 'format: "esm"']) {
+      assert.ok(block.code.includes(name), `the snippet no longer shows: ${name}`);
+    }
+  });
+
+  it("rhoEsbuildPlugin and the RhoCompileError family are on the package root", async () => {
+    const dist = await import(pathToFileURL(join(ROOT, "packages/esbuild-plugin/dist/index.js")).href);
+    assert.equal(typeof dist.rhoEsbuildPlugin, "function", "rhoEsbuildPlugin is exported");
+    const plugin = dist.rhoEsbuildPlugin();
+    assert.equal(plugin.name, "@play-rho/esbuild-plugin", "the plugin's rollup-style name");
+    assert.equal(typeof plugin.setup, "function", "the plugin's setup hook");
+    assert.ok(new dist.RhoCompileError("x") instanceof Error, "RhoCompileError is exported");
+  });
+
+  it("links only to files that exist beside it", () => {
+    assertLinksResolve("esbuild-plugin", markdown);
   });
 });
 
