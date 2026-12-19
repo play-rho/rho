@@ -55,7 +55,18 @@
 //           kernel per-iteration re-slice idiom), and the std call surface
 //           (sort::byCmp/sortBy/binarySearch/fill/retain over light
 //           closures, plus the arrays/iter/text combinators — one focused
-//           generator per draw, mirror-checked)
+//           generator per draw, mirror-checked) — plus the cov9 families:
+//           value structs and `[T; N]` fixed arrays (the data-layout trio's
+//           other two ships: inline storage, independent copies, churn
+//           loops, unrolled iteration, `toArray()`), `dyn` trait objects
+//           through closures (captured, passed, returned, per-iteration),
+//           method-call sugar resolving over imported std (both spellings
+//           in one program; the two-unit ambiguity kept as a clean
+//           rejection), slice aliasing across a call boundary (a helper
+//           writes through a view, the caller reads live through the same
+//           view and its re-slices), and dependency-scoped multi-file
+//           projects (a `[dependencies]` root routing `name/…` imports
+//           into a vendor tree whose own manifest table routes deeper)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources — one draw in
@@ -74,7 +85,10 @@
 //           ctor spellings mixed (the bare-ctor gate shape, shadow user
 //           variants included), and one in five (cov8) is a lib module
 //           importing the new std units (arrays/iter/text/sort) with main
-//           calling the std surface across the module boundary
+//           calling the std surface across the module boundary, and one in
+//           eight (cov9) is a dependency-scoped project: a `[dependencies]`
+//           vendor tree whose own manifest routes a deeper dependency, the
+//           scopes the host hands compileProject
 //   extern  programs with `extern "env"` declarations plus a matching host
 //           import table, so the module actually instantiates and runs (the
 //           only mode that generates host imports; every other program
@@ -1659,12 +1673,13 @@ function genResultMainProgram(r) {
 
 /** Option/Result builtin method chains: isSome/isOk tests, unwrapOr, map over a closure or a first-class fn, mapErr, andThen — from locals, constructors and Map.get receivers. */
 function genOptMethodsProgram(r) {
+  let s = "";
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
   const k = r.int(1, 9);
   const present = r.chance(0.6);
   main += `  let oInt: Option[i32] = ${present ? `Some(${k})` : "None"};\n`;
-  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "getOr", "strOpt", "flags"]).slice(0, r.int(3, 5));
+  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "getOr", "strOpt", "flags", "getOrLoop", "bareNone"]).slice(0, r.int(3, 5));
   for (const site of sitePool) {
     if (site === "unwrap") {
       const fb = r.int(20, 30);
@@ -1726,6 +1741,28 @@ function genOptMethodsProgram(r) {
       main += `  let sOpt: Option[string] = ${has ? 'Some("ab")' : "None"};\n`;
       main += `  x0 += sOpt.unwrapOr("wxyz").len();\n`;
       x0 += has ? 2 : 4;
+    } else if (site === "getOrLoop") {
+      // The counting idiom: getOr drives a set-and-bump loop, hits and
+      // misses interleaved, the absent key answering its fallback at the
+      // read-back. The mirror is the same fold in JS.
+      const words = r.pick([["alpha", "beta", "alpha"], ["w", "w", "w", "v"], ["x", "y", "z", "x", "y"]]);
+      const fb = r.int(1, 5);
+      main += `  let counts: Map[string, i32] = Map.new();\n`;
+      for (const w of words) main += `  counts.set(${JSON.stringify(w)}, counts.getOr(${JSON.stringify(w)}, 0) + 1);\n`;
+      main += `  x0 += counts.getOr(${JSON.stringify(words[0])}, -1) * 10 + counts.getOr("absent", ${fb});\n`;
+      const counts = {};
+      for (const w of words) counts[w] = (counts[w] ?? 0) + 1;
+      x0 += (counts[words[0]] ?? -1) * 10 + fb;
+    } else if (site === "bareNone") {
+      // The bare None literal in a generic body: the sibling arm fixes the
+      // payload, the generic re-resolves per instantiation, and the churn
+      // loop replays both spellings per iteration. The bare `None` under a
+      // string instantiation must answer the string fallback, under i32 the
+      // numeric one.
+      s += `fn pickOpt[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option::Some(v) => v,\n    None => fb,\n  }\n}\n`;
+      const iters = r.int(2, 5);
+      main += `  let mut acc = 0;\n  let sn: Option[string] = None;\n  let mut j = 0;\n  while j < ${iters} {\n    acc += pickOpt(Some(j), -1);\n    acc += pickOpt(None, 1);\n    acc += pickOpt(sn, "ab").len();\n    j += 1;\n  }\n  x0 += acc;\n`;
+      for (let j = 0; j < iters; j++) x0 += j + 1 + 2;
     } else {
       const kind = r.pick(["isNone", "isErr"]);
       if (kind === "isNone") {
@@ -1745,7 +1782,7 @@ function genOptMethodsProgram(r) {
     x0 += d1 * 2;
   }
   main += `  return x0;\n}\n`;
-  return { src: sprinkleComment(r, main), expect: x0 };
+  return { src: sprinkleComment(r, s + main), expect: x0 };
 }
 
 /** Struct update `..base`: subset overrides in any order, base-only copies, a base-as-call, the copy law under a later base write, and the generic spellings. */
@@ -2977,6 +3014,525 @@ function genStdProgram(r) {
 }
 
 
+// ---------- cov9 focused generators (data-layout trio's other ships, dyn
+// closures, sugar, slice aliasing) ----------
+// These families cover the surfaces the earlier campaigns left blind: the
+// `value struct` / `[T; N]` inline-storage ships (no generated program ever
+// declared one), `dyn` trait objects behind closures, method-call sugar
+// resolving over imported std units, slice views whose aliasing is observed
+// ACROSS a call boundary, and dependency-scoped projects (a `[dependencies]`
+// table the host resolves into `scopes`). Every family is mirror-checked;
+// the sugar family also keeps its ambiguity shape as a clean rejection.
+
+/**
+ * Value structs and `[T; N]` fixed arrays: inline storage with independent
+ * copies. The shapes are the ones the checker's placements allow — locals,
+ * parameters, fixed-array elements, fields of heap structs — with the
+ * refused placements (returns, `mut self` receivers, closure captures)
+ * never emitted. Copies are member-wise everywhere: a write to a copy never
+ * moves the original, a helper's churn stays in its own locals, and a
+ * snapshot copied out of a heap struct's fixed-array field is independent.
+ * Every value folds into main()'s mirror.
+ */
+function genValueStructProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const px = r.int(1, 9);
+  const py = r.int(1, 9);
+  s += `value struct P {\n  x: i32,\n  y: i32,\n}\n`;
+  s += `impl P {\n  fn dot(self, o: P) -> i32 {\n    self.x * o.x + self.y * o.y\n  }\n}\n`;
+  main += `  let a = P { x: ${px}, y: ${py} };\n`;
+  main += `  let mut b = a;\n`;
+  const bumps = r.int(1, 3);
+  const bumpK = r.int(1, 9);
+  main += `  let mut i = 0;\n  while i < ${bumps} {\n    b.x += ${bumpK};\n    i += 1;\n  }\n`;
+  // The copy law under churn: a keeps its fields, b took every bump.
+  main += `  x0 += a.x * 1000 + b.x;\n`;
+  x0 += px * 1000 + px + bumps * bumpK;
+  // A helper takes P by value and churns its OWN copy into a local mut.
+  const nChurn = r.int(1, 3);
+  const churnK = r.int(1, 5);
+  s += `fn churn(p: P, n: i32) -> i32 {\n  let mut q = p;\n  let mut i = 0;\n  while i < n {\n    q.x += 1;\n    q.y += 2;\n    i += 1;\n  }\n  q.x * 100 + q.y\n}\n`;
+  main += `  x0 += churn(a, ${nChurn});\n`;
+  x0 += (px + nChurn) * 100 + (py + nChurn * 2);
+  // A pick helper: both arguments arrive as copies; the answer is a scalar.
+  s += `fn pickBig(p: P, q: P) -> i32 {\n  if p.x + p.y > q.x + q.y {\n    p.x\n  } else {\n    q.x\n  }\n}\n`;
+  main += `  x0 += pickBig(a, b) * 2;\n`;
+  x0 += Math.max(px, px + bumps * bumpK) * 2;
+  // A fixed array: the snapshot copy is independent of the later write, and
+  // `toArray()` lifts the elements to a fresh heap Array. The snapshot fold
+  // uses the PRE-write fv[0]; the loop below walks the LIVE array, so the
+  // mirror state takes the write before the unrolled walk mirrors it.
+  const fv = [r.int(1, 9), r.int(10, 19), r.int(20, 29)];
+  const wv = r.int(30, 90);
+  main += `  let mut fixed: [i32; 3] = [${fv.join(", ")}];\n  let snap = fixed;\n  fixed[0] = ${wv};\n`;
+  main += `  x0 += snap[0] + fixed[1] + fixed.toArray().len();\n`;
+  x0 += fv[0] + fv[1] + 3;
+  fv[0] = wv;
+  // The unrolled for: one binding per element, in order, `continue` skipping
+  // only the current element and `break` ending the rest.
+  if (r.chance(0.6)) {
+    const stop = r.int(1, 2); // the index that breaks the walk
+    main += `  let mut seen = 0;\n  for j, v in fixed {\n    if j == 1 {\n      continue;\n    }\n    if j == ${stop} {\n      break;\n    }\n    seen = seen * 10 + j + v;\n  }\n`;
+    // Mirror the same walk: j=0 folds, j=1 skips, j=stop breaks.
+    let seen = 0;
+    const order = [0, 1, 2];
+    for (const j of order) {
+      if (j === 1) continue;
+      if (j === stop) break;
+      seen = seen * 10 + j + fv[j];
+    }
+    main += `  x0 += seen;\n`;
+    x0 += seen;
+  }
+  // A nested fixed array: element write, whole-row write, iteration.
+  if (r.chance(0.5)) {
+    const g0 = [r.int(1, 9), r.int(1, 9)];
+    const g1 = [r.int(1, 9), r.int(1, 9)];
+    const rowW = [r.int(10, 20), r.int(10, 20)];
+    const g1v0w = r.int(30, 49);
+    main += `  let mut grid: [[i32; 2]; 2] = [[${g0.join(", ")}], [${g1.join(", ")}]];\n`;
+    main += `  grid[1][0] = ${g1v0w};\n  grid[0] = [${rowW.join(", ")}];\n`;
+    const grid = [rowW, [g1v0w, g1[1]]];
+    main += `  let mut gt = 0;\n  for row in grid {\n    for v in row {\n      gt += v;\n    }\n  }\n  x0 += gt;\n`;
+    x0 += grid.flat().reduce((t, v) => t + v, 0);
+  }
+  // A value struct holding a fixed array: the field write goes through the
+  // index straight into the binding's own inline words.
+  if (r.chance(0.5)) {
+    const c1 = [r.int(1, 5), r.int(1, 5)];
+    const c2 = [r.int(1, 5), r.int(1, 5)];
+    s += `value struct Cell {\n  tag: i32,\n  pair: [P; 2],\n}\n`;
+    const tagK = r.int(1, 8);
+    const pxw = r.int(20, 40);
+    main += `  let mut cell = Cell { tag: ${tagK}, pair: [P { x: ${c1[0]}, y: ${c1[1]} }, P { x: ${c2[0]}, y: ${c2[1]} }] };\n`;
+    main += `  cell.pair[1].x = ${pxw};\n  cell.tag += 1;\n`;
+    main += `  x0 += cell.pair[0].dot(cell.pair[1]) + cell.tag;\n`;
+    x0 += (c1[0] * pxw + c1[1] * c2[1]) + tagK + 1;
+  }
+  // A heap struct embedding value structs: ONE object, its words inline; a
+  // member write through it lands in that storage.
+  if (r.chance(0.5)) {
+    const wv64 = r.int(1, 9);
+    s += `value struct Seg {\n  a: P,\n  b: P,\n  w: i64,\n}\nstruct Line {\n  name: string,\n  seg: Seg,\n}\n`;
+    const bxw = r.int(10, 30);
+    main += `  let mut line = Line { name: "d", seg: Seg { a: a, b: b, w: ${wv64} } };\n`;
+    main += `  line.seg.b.x = ${bxw};\n`;
+    main += `  x0 += line.seg.b.x * 10 + line.seg.a.x + line.name.len();\n`;
+    x0 += bxw * 10 + px + 1;
+  }
+  // The generic value struct at two instantiations, one nested.
+  if (r.chance(0.4)) {
+    s += `value struct Wrap[T] {\n  v: T,\n}\n`;
+    const wv0 = r.int(2, 9);
+    const wnK = r.int(1, 4);
+    main += `  let w = Wrap[i32] { v: ${wv0} };\n  let nested = Wrap[Wrap[i32]] { v: w };\n  let mut wn = nested;\n  wn.v.v += ${wnK};\n`;
+    // The nested copy's write is its own: w and nested keep their values.
+    main += `  x0 += w.v * 100 + nested.v.v + wn.v.v;\n`;
+    x0 += wv0 * 100 + wv0 + wv0 + wnK;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/**
+ * `dyn` trait objects through closures: captured by a closure body, passed
+ * as a closure parameter, received from a factory fn, carried per loop
+ * iteration, and walked from an Array[dyn T] the closure reads. Every shape
+ * the classic soup's `Array[dyn Area]` never reached. Values fold into the
+ * mirror; the two impls keep distinct magnitudes so a swapped vtable shows.
+ */
+function genDynClosureProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  s += `trait Area {\n  fn area(self) -> i32;\n}\n`;
+  s += `struct C {\n  r: i32,\n}\nimpl Area for C {\n  fn area(self) -> i32 {\n    self.r * 2\n  }\n}\n`;
+  s += `struct S {\n  w: i32,\n}\nimpl Area for S {\n  fn area(self) -> i32 {\n    self.w\n  }\n}\n`;
+  const cVal = r.int(1, 9);
+  const sVal = r.int(1, 9);
+  // A factory fn returning the trait object (the if picks the impl).
+  s += `fn mkDyn(pick: bool, a: i32, b: i32) -> dyn Area {\n  if pick {\n    C { r: a }\n  } else {\n    S { w: b }\n  }\n}\n`;
+  // A helper invoking the object's method twice through its parameter.
+  s += `fn callTwice(d: dyn Area) -> i32 {\n  d.area() + d.area()\n}\n`;
+  const factC = r.int(1, 6);
+  const factS = r.int(1, 6);
+  const calledC = r.int(1, 4);
+  // Capture: the closure reads the box through its env; the box outlives nothing.
+  main += `  let d: dyn Area = C { r: ${cVal} };\n  let f = fn() -> i32 {\n    d.area()\n  };\n  x0 += f();\n`;
+  x0 += cVal * 2;
+  // A closure whose PARAMETER is the trait object; the factory's result feeds it.
+  main += `  let g = mkDyn(false, ${factC}, ${factS});\n  let h = fn(v: dyn Area) -> i32 {\n    v.area() * 10\n  };\n`;
+  main += `  x0 += h(g) + callTwice(mkDyn(true, ${calledC}, 1));\n`;
+  x0 += factS * 10 + calledC * 2 * 2;
+  // An Array[dyn T] captured by a closure and walked inside it.
+  if (r.chance(0.6)) {
+    const boxC = r.int(1, 5);
+    const boxS = r.int(1, 5);
+    main += `  let box: Array[dyn Area] = Array.new();\n  box.push(C { r: ${boxC} });\n  box.push(S { w: ${boxS} });\n`;
+    main += `  let sum = fn() -> i32 {\n    let mut t = 0;\n    for sh in box {\n      t += sh.area();\n    }\n    t\n  };\n  x0 += sum();\n`;
+    x0 += boxC * 2 + boxS;
+  }
+  // A fresh object per loop iteration, dispatched in the same pass.
+  if (r.chance(0.5)) {
+    const kC = r.int(1, 4);
+    const kS = r.int(1, 4);
+    main += `  let mut acc = 0;\n  for k in 0..2 {\n    let dk = mkDyn(k == 0, ${kC} + k, ${kS});\n    acc += dk.area();\n  }\n  x0 += acc;\n`;
+    x0 += kC * 2 + kS;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/**
+ * Method-call sugar resolving over imported std: `recv.name(args)` whose
+ * builtin receiver surface has no such method falls through to an imported
+ * unit's free function. Both spellings appear in one program — the sugar
+ * site and its qualified twin fold side by side, so a resolution that picks
+ * a different member than `text::trim(s)` shows in the value. The pool only
+ * draws names unique across the drawn units (a generic like arrays::repeat
+ * fits ANY receiver, so `repeat` is never sugared); the rare ambiguity coin
+ * emits the E0205 shape deliberately and drops the mirror (a clean
+ * rejection is the expected outcome; a crash is the bug).
+ */
+function genSugarProgram(r) {
+  const units = r.shuffle(["text", "iter", "arrays"]).slice(0, r.int(1, 3));
+  const ambig = units.includes("text") && units.includes("arrays") && r.chance(0.1);
+  let src = "";
+  for (const u of units) src += `import "../${u}.rho";\n`;
+  src += "\n";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  if (ambig) {
+    // Two units provide `repeat` and arrays' is generic (its first parameter
+    // fits every receiver), so the sugar call is ambiguous — E0205, cleanly
+    // rejected. No mirror: the program must not compile.
+    main += `  x0 += "xy".repeat(2).len();\n  return x0;\n}\n`;
+    return { src: sprinkleComment(r, src + main), std: units };
+  }
+  const sites = r.shuffle(["trim", "split", "contains", "indexOf", "padStart", "compare", "map", "filter", "sum", "count", "position", "takeDrop", "fold", "maxBy", "concat", "copyOf", "slice"]).slice(0, r.int(4, 7));
+  // The string sites need text; the array sites need iter or arrays.
+  const sWord = r.pick(["  pad me  ", "a-b-c", "wide load"]);
+  if (sites.some((t) => ["trim", "split", "contains", "indexOf", "padStart", "compare"].includes(t)) && !units.includes("text")) units.push("text");
+  if (sites.some((t) => ["map", "filter", "sum", "count", "position", "takeDrop", "fold", "maxBy"].includes(t)) && !units.includes("iter")) units.push("iter");
+  if (sites.some((t) => ["concat", "copyOf", "slice"].includes(t)) && !units.includes("arrays")) units.push("arrays");
+  src = "";
+  for (const u of units) src += `import "../${u}.rho";\n`;
+  src += "\n";
+  const xs = Array.from({ length: r.int(3, 6) }, () => r.int(0, 40));
+  if (sites.some((t) => ["trim", "split", "contains", "indexOf", "padStart", "compare"].includes(t))) {
+    main += `  let s = ${JSON.stringify(sWord)};\n`;
+  }
+  if (sites.some((t) => !["trim", "split", "contains", "indexOf", "padStart", "compare"].includes(t))) {
+    main += `  let xs: Array[i32] = [${xs.join(", ")}];\n`;
+  }
+  for (const site of sites) {
+    if (site === "trim") {
+      const t = sWord.trim();
+      main += `  let t1 = s.trim();\n  let t2 = text::trim(s);\n  x0 += t1.len() * 100 + t2.len();\n`;
+      x0 += t.length * 100 + t.length;
+    } else if (site === "split") {
+      const sep = sWord.includes("-") ? "-" : " ";
+      const parts = sWord.trim().split(sep);
+      main += `  let parts = s.trim().split(${JSON.stringify(sep)});\n  x0 += parts.len() * 10 + parts[parts.len() - 1].len();\n`;
+      x0 += parts.length * 10 + parts[parts.length - 1].length;
+    } else if (site === "contains") {
+      const needle = sWord.trim().includes("a") ? "a" : sWord.trim().slice(0, 1);
+      const hit = sWord.includes(needle);
+      main += `  if s.contains(${JSON.stringify(needle)}) {\n    x0 += 1;\n  }\n`;
+      x0 += hit ? 1 : 0;
+    } else if (site === "indexOf") {
+      const needle = sWord.includes("-") ? "-" : "d";
+      const at = sWord.indexOf(needle);
+      main += `  match s.indexOf(${JSON.stringify(needle)}) {\n    Some(ix) => { x0 += ix + 1; }\n    None => { x0 += 9; }\n  }\n`;
+      x0 += at >= 0 ? at + 1 : 9;
+    } else if (site === "padStart") {
+      const w = sWord.length + r.int(1, 5);
+      main += `  x0 += s.trim().padStart(${w}, '.').len();\n`;
+      x0 += Math.max(w, sWord.trim().length);
+    } else if (site === "compare") {
+      const other = r.pick(["m", "z", "a"]);
+      const cmp = sWord < other ? -1 : sWord > other ? 1 : 0;
+      main += `  x0 += s.compare(${JSON.stringify(other)}) + 1;\n`;
+      x0 += cmp + 1;
+    } else if (site === "map") {
+      const k = r.int(2, 5);
+      const mapped = xs.map((v) => v * k + 1);
+      main += `  let up = xs.map(fn(v) => v * ${k} + 1);\n  x0 += up.get(0) + up.get(up.len() - 1);\n`;
+      x0 += mapped[0] + mapped[mapped.length - 1];
+    } else if (site === "filter") {
+      const parity = r.chance(0.5) ? 0 : 1;
+      const kept = xs.filter((v) => v % 2 === parity);
+      main += `  let kept = xs.filter(fn(v) => v % 2 == ${parity});\n  x0 += kept.len();\n`;
+      x0 += kept.length;
+    } else if (site === "sum") {
+      main += `  x0 += xs.sum() + iter::sum(xs);\n`;
+      x0 += xs.reduce((t, v) => t + v, 0) * 2;
+    } else if (site === "count") {
+      const cnt = xs.filter((v) => v > 10).length;
+      main += `  x0 += xs.count(fn(v) => v > 10);\n`;
+      x0 += cnt;
+    } else if (site === "position") {
+      const posT = xs.findIndex((v) => v > 25);
+      main += `  match xs.position(fn(v) => v > 25) {\n    Some(ix) => { x0 += ix + 2; }\n    None => { x0 += 7; }\n  }\n`;
+      x0 += posT >= 0 ? posT + 2 : 7;
+    } else if (site === "takeDrop") {
+      const takeN = r.int(1, xs.length);
+      const dropN = r.int(0, xs.length - 1);
+      const taken = xs.slice(0, takeN);
+      const dropped = xs.slice(dropN);
+      main += `  let taken = xs.take(${takeN});\n  let dropped = xs.drop(${dropN});\n  x0 += taken.len() * 10 + dropped.len();\n`;
+      x0 += taken.length * 10 + dropped.length;
+    } else if (site === "fold") {
+      const folded = xs.reduce((t, v) => t + v, 3);
+      main += `  x0 += xs.fold(3, fn(a, v) => a + v);\n`;
+      x0 += folded;
+    } else if (site === "maxBy") {
+      const mx = xs.reduce((m, v) => (m === -1 || m < v ? v : m), -1);
+      main += `  match xs.maxBy(fn(a, b) => a < b) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 5; }\n  }\n`;
+      x0 += mx;
+    } else if (site === "concat") {
+      const other = Array.from({ length: r.int(1, 3) }, () => r.int(50, 90));
+      main += `  let more: Array[i32] = [${other.join(", ")}];\n  let both = xs.concat(more);\n  x0 += both.len() + both.get(xs.length);\n`;
+      x0 += xs.length + other.length + other[0];
+    } else if (site === "copyOf") {
+      main += `  x0 += xs.copyOf().len();\n`;
+      x0 += xs.length;
+    } else {
+      const sl0 = r.int(0, xs.length - 1);
+      const sl1 = r.int(sl0 + 1, xs.length);
+      const slic = xs.slice(sl0, sl1);
+      main += `  let win = xs.slice(${sl0}, ${sl1});\n  x0 += win.len()${slic.length > 0 ? " + win[0]" : ""};\n`;
+      x0 += slic.length + (slic.length > 0 ? slic[0] : 0);
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, src + main), expect: x0, std: units };
+}
+
+/**
+ * Slice aliasing observed ACROSS a call boundary: a helper writes through a
+ * Slice[T] parameter while the caller keeps its own view of the same owner
+ * and reads the writes back live — through the same view, through a
+ * re-slice of it, and from inside a later loop iteration's window. The
+ * mirror keeps one live JS array as the owner and models views as
+ * {base, len} windows onto it, so aliasing falls out of the model instead
+ * of being asserted. Bytes roots ride the same shapes with `as i32` reads
+ * and byte-range writes.
+ */
+function genSliceAliasProgram(r) {
+  const bytesRoot = r.chance(0.25);
+  const n = r.int(3, 5);
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // The owner's live memory; the view windows hang off it.
+  const live = [];
+  for (let i = 0; i < n; i++) live.push(bytesRoot ? r.int(0, 99) : r.int(0, 99));
+  if (bytesRoot) {
+    main += `  let buf: Bytes = Bytes.new();\n`;
+    for (const v of live) main += `  buf.push(${v});\n`;
+    main += `  let s = buf[1..${n - 1}];\n`;
+    live.splice(0, 1);
+    live.pop();
+  } else {
+    main += `  let xs: Array[i32] = [${live.join(", ")}];\n  let s = xs[0..${n}];\n`;
+  }
+  const read = (w, i) => (bytesRoot ? `${w}[${i}] as i32` : `${w}[${i}]`);
+  const wLen = live.length;
+  // The writer helper: deterministic v+i stores (byte carriers stay <= 255).
+  if (bytesRoot) {
+    main = `fn fillB(s: Slice[byte], v: byte) -> i32 {\n  let mut i = 0;\n  let mut seen = 0;\n  while i < s.len() {\n    s[i] = v;\n    seen += s[i] as i32;\n    i += 1;\n  }\n  seen\n}\n` + main;
+  } else {
+    main = `fn fillView(s: Slice[i32], v: i32) -> i32 {\n  let mut i = 0;\n  let mut seen = 0;\n  while i < s.len() {\n    s[i] = v + i;\n    seen += s[i];\n    i += 1;\n  }\n  seen\n}\n` + main;
+  }
+  const wv = bytesRoot ? r.int(100, 200) : r.int(10, 40);
+  main += `  x0 += ${bytesRoot ? `fillB(s, ${wv})` : `fillView(s, ${wv})`};\n`;
+  x0 += bytesRoot ? wv * wLen : wLen * wv + (wLen - 1) * wLen / 2;
+  for (let i = 0; i < wLen; i++) live[i] = bytesRoot ? wv : wv + i;
+  // The caller's OWN view reads the writes back live (the alias law across
+  // the call boundary), then a re-slice hangs off it and sees them too.
+  main += `  x0 += ${read("s", 0)} + ${read("s", wLen - 1)};\n`;
+  x0 += live[0] + live[wLen - 1];
+  if (wLen > 1) {
+    const tEnd = r.int(1, wLen - 1);
+    main += `  let t = s[0..${tEnd}];\n  x0 += t.len() + ${read("t", 0)};\n`;
+    x0 += tEnd + live[0];
+    if (tEnd > 1) {
+      main += `  x0 += ${read("t", tEnd - 1)};\n`;
+      x0 += live[tEnd - 1];
+    }
+  }
+  // Per-iteration re-slices of the caller's view; the SECOND iteration's
+  // write lands where the FIRST iteration's re-slice already read — the
+  // final whole-window read folds the accumulated state.
+  if (wLen >= 4 && r.chance(0.5)) {
+    const half = Math.floor(wLen / 2);
+    const kv = bytesRoot ? r.int(1, 30) : r.int(1, 20);
+    main += `  let mut acc = 0;\n  for k in 0..2 {\n    let win = s[k * ${half}..k * ${half} + ${half}];\n    acc += ${bytesRoot ? `fillB(win, ${kv})` : `fillView(win, ${kv} + k)`};\n  }\n`;
+    main += `  x0 += acc + ${read("s", 0)} + ${read("s", wLen - 1)};\n`;
+    let acc = 0;
+    for (let k = 0; k < 2; k++) {
+      for (let i = 0; i < half; i++) {
+        acc += bytesRoot ? kv : kv + k + i;
+        live[k * half + i] = bytesRoot ? kv : kv + k + i;
+      }
+    }
+    x0 += acc + live[0] + live[wLen - 1];
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** The lexical join the dep projects' in-memory resolver plays the disk with. */
+function dirOf(path) {
+  const cut = path.lastIndexOf("/");
+  return cut === -1 ? "" : path.slice(0, cut);
+}
+function joinDisplay(dir, path) {
+  const raw = dir.length > 0 ? `${dir}/${path}` : path;
+  const absolute = raw.startsWith("/");
+  const out = [];
+  for (const part of raw.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (out.length > 0 && out[out.length - 1] !== "..") out.pop();
+      else if (!absolute) out.push("..");
+      continue;
+    }
+    out.push(part);
+  }
+  return (absolute ? "/" : "") + out.join("/");
+}
+/** Resolve candidates the way the disk would: rooted candidates as-is, written paths joined to the importing file's directory. */
+function depResolver(table) {
+  return (path, importingFile) => {
+    const joined = path.startsWith("/") ? path : joinDisplay(dirOf(importingFile), path);
+    return table.get(joined) ?? null;
+  };
+}
+
+/**
+ * Dependency-scoped multi-file projects: the root's `[dependencies]` table
+ * (as the host resolves it into `scopes`) routes `name/…` imports into a
+ * vendor tree; the dependency's OWN table routes its files' deeper imports;
+ * every module's name stays its file stem in the one project-wide
+ * namespace. The rare ambiguity coin makes two dep units publish a name
+ * that fits the same receiver and sugared at the call — the E0205
+ * ambiguity, a clean rejection (no mirror). Files are keyed by their rooted
+ * display paths, exactly the identities the driver hands the resolver.
+ */
+function genDepProject(r) {
+  const px = r.int(10, 40);
+  const py = r.int(1, 9);
+  const depth = r.int(2, 9);
+  const utilK = r.int(2, 5);
+  const mainPath = "/proj/src/main.rho";
+  const files = [];
+  // The vendor tree: the named dependency, and the dependency's own deeper
+  // dependency its manifest routes.
+  files.push(["/proj/vendor/geomlib/inner/core.rho", `pub fn depth() -> i32 {\n  ${depth}\n}\n`]);
+  files.push(["/proj/vendor/geomlib/shape.rho", [
+    'import "inner/core.rho";',
+    "pub struct Point {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "pub fn sum(p: Point) -> i32 {",
+    "  p.x + p.y + core::depth()",
+    "}",
+  ].join("\n")]);
+  const scaleK = r.int(2, 4);
+  files.push(["/proj/vendor/geomlib/scale.rho", `import "inner2/one.rho";\n\npub fn scale(v: i32) -> i32 {\n  v * ${scaleK} + one::one()\n}\n`]);
+  files.push(["/proj/vendor/geomlib/inner2/one.rho", `pub fn one() -> i32 {\n  1\n}\n`]);
+  // The root project's sibling module — it routes dep imports too.
+  files.push(["/proj/src/util.rho", [
+    'import "geomlib/inner/core.rho";',
+    "pub fn twice() -> i32 {",
+    "  core::depth() * 2",
+    "}",
+  ].join("\n")]);
+  // main.rho: the entry file the manifest names. The dep route, the deep
+  // route through the SAME dep prefix, the sibling, and the dep's second
+  // unit — four different resolutions in one file.
+  const main = [
+    'import "geomlib/shape.rho";',
+    'import "geomlib/scale.rho";',
+    'import "util.rho";',
+    "",
+    "fn main() -> i32 {",
+    `  let p = shape::Point { x: ${px}, y: ${py} };`,
+    "  let total = shape::sum(p) + util::twice() + scale::scale(2);",
+    "  total",
+    "}",
+  ].join("\n");
+  const expect = (px + py + depth) + depth * 2 + (2 * scaleK + 1);
+  const scopes = [
+    { dir: "/proj/src", dependencies: [{ name: "geomlib", root: "/proj/vendor/geomlib" }] },
+    {
+      dir: "/proj/vendor/geomlib",
+      dependencies: [
+        { name: "inner", root: "/proj/vendor/geomlib/inner" },
+        { name: "inner2", root: "/proj/vendor/geomlib/inner2" },
+      ],
+    },
+    { dir: "/proj/vendor/geomlib/inner", dependencies: [] },
+    { dir: "/proj/vendor/geomlib/inner2", dependencies: [] },
+  ];
+  const withAmbig = r.chance(0.1);
+  if (withAmbig) {
+    // Two dep units publish `shake` over a string first parameter; the
+    // sugared call fits both — the E0205 ambiguity, cleanly rejected.
+    files.push(["/proj/vendor/geomlib/shakeA.rho", `pub fn shake(s: string) -> i32 {\n  s.len()\n}\n`]);
+    files.push(["/proj/vendor/geomlib/shakeB.rho", `pub fn shake(s: string) -> i32 {\n  s.len() * 2\n}\n`]);
+    const ambigMain = [
+      'import "geomlib/shakeA.rho";',
+      'import "geomlib/shakeB.rho";',
+      "",
+      "fn main() -> i32 {",
+      '  "ab".shake()',
+      "}",
+    ].join("\n");
+    return {
+      files: [...files, [mainPath, sprinkleComment(r, ambigMain)]],
+      scopes,
+      mainPath,
+    };
+  }
+  // The entry/root law: a DEPENDENCY file defining `main` is refused (the
+  // root owns the entry point), another clean rejection the oracles hold to
+  // no-crash and the span law. The module's own shape.rho entry is replaced,
+  // never duplicated.
+  const withModuleMain = r.chance(0.1);
+  if (withModuleMain) {
+    const shapeIdx = files.findIndex(([name]) => name === "/proj/vendor/geomlib/shape.rho");
+    files[shapeIdx] = ["/proj/vendor/geomlib/shape.rho", [
+      'import "inner/core.rho";',
+      "pub struct Point {",
+      "  x: i32,",
+      "  y: i32,",
+      "}",
+      "pub fn sum(p: Point) -> i32 {",
+      "  p.x + p.y + core::depth()",
+      "}",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+    ].join("\n")];
+    return {
+      files: [...files, [mainPath, sprinkleComment(r, main)]],
+      scopes,
+      mainPath,
+    };
+  }
+  return {
+    files: [...files, [mainPath, sprinkleComment(r, main)]],
+    scopes,
+    mainPath,
+    expect,
+  };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per surface.
 // Weights are of the gen-mode slice only, out of 129. The 2025-2026 surface
 // generators (if let / while let / Result main / Option-Result methods /
@@ -2991,51 +3547,62 @@ function genStdProgram(r) {
 // `loop`, std calls — sort::byCmp with arrays/iter/text, 11 points) are
 // funded by the classic soup again (9 -> 5), keeping the table's shape and
 // the wall time flat while the newest surfaces each get a focused,
-// mirror-checked family.
+// mirror-checked family. The cov9 families (value structs + fixed arrays 3,
+// dyn-through-closures 2, method-call sugar 3, cross-call slice aliasing 2
+// — 10 points) are funded one point each by classic, bounds, capture,
+// string, question, ifLet, whileLet, optMethods, math (2 -> 1) and slice,
+// whose laws their older families and the new siblings still hammer — the
+// total stays 129 and the wall time flat.
 function genProgram(r) {
   const roll = r.f() * 129;
-  if (roll < 5) return { src: genClassicProgram(r) };
-  if (roll < 8) return genCollectionLiteralProgram(r);
-  if (roll < 13) return genBoundsProgram(r);
-  if (roll < 17) return genBoundsRefusalProgram(r);
-  if (roll < 21) return { src: genMatchProgram(r) };
-  if (roll < 25) return { src: genGenericProgram(r) };
-  if (roll < 29) return { src: genWeakProgram(r) };
-  if (roll < 33) return { src: genBytesProgram(r) };
-  if (roll < 37) return { src: genCaptureProgram(r) };
-  if (roll < 41) return { src: genStringProgram(r) };
-  if (roll < 45) return { src: genCastProgram(r) };
-  if (roll < 50) return { src: genQuestionProgram(r) };
-  if (roll < 54) return { src: genCharProgram(r) };
-  if (roll < 57) return { src: genPubExportProgram(r) };
-  if (roll < 60) return { src: genTupleProgram(r) };
-  if (roll < 63) return genDeferredInitProgram(r);
-  if (roll < 67) return genLabeledLoopProgram(r);
+  if (roll < 4) return { src: genClassicProgram(r) };
+  if (roll < 7) return genCollectionLiteralProgram(r);
+  if (roll < 11) return genBoundsProgram(r);
+  if (roll < 15) return genBoundsRefusalProgram(r);
+  if (roll < 19) return { src: genMatchProgram(r) };
+  if (roll < 23) return { src: genGenericProgram(r) };
+  if (roll < 27) return { src: genWeakProgram(r) };
+  if (roll < 31) return { src: genBytesProgram(r) };
+  if (roll < 34) return { src: genCaptureProgram(r) };
+  if (roll < 37) return { src: genStringProgram(r) };
+  if (roll < 41) return { src: genCastProgram(r) };
+  if (roll < 45) return { src: genQuestionProgram(r) };
+  if (roll < 49) return { src: genCharProgram(r) };
+  if (roll < 52) return { src: genPubExportProgram(r) };
+  if (roll < 55) return { src: genTupleProgram(r) };
+  if (roll < 58) return genDeferredInitProgram(r);
+  if (roll < 62) return genLabeledLoopProgram(r);
   // The deepened new-surface generators: one focused shape each, every
   // program mirror-checked.
-  if (roll < 71) return genIfLetProgram(r);
-  if (roll < 75) return genWhileLetProgram(r);
-  if (roll < 79) return genResultMainProgram(r);
-  if (roll < 83) return genOptMethodsProgram(r);
-  if (roll < 86) return genStructUpdateProgram(r);
-  if (roll < 89) return genCharStringProgram(r);
-  if (roll < 91) return genMathProgram(r);
+  if (roll < 65) return genIfLetProgram(r);
+  if (roll < 68) return genWhileLetProgram(r);
+  if (roll < 72) return genResultMainProgram(r);
+  if (roll < 75) return genOptMethodsProgram(r);
+  if (roll < 78) return genStructUpdateProgram(r);
+  if (roll < 81) return genCharStringProgram(r);
+  if (roll < 82) return genMathProgram(r);
   // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 94) return genSimdProgram(r);
+  if (roll < 85) return genSimdProgram(r);
   // The cov7 families: the post-12-17 surfaces, three (or two) points each.
-  if (roll < 98) return genSliceProgram(r);
-  if (roll < 101) return genShowUserProgram(r);
-  if (roll < 104) return genMutSelfProgram(r);
-  if (roll < 107) return genFromChainProgram(r);
-  if (roll < 110) return genLightClosureProgram(r);
-  if (roll < 112) return genIndexedWriteProgram(r);
-  if (roll < 115) return genPunningProgram(r);
-  if (roll < 118) return genOverloadProgram(r);
+  if (roll < 88) return genSliceProgram(r);
+  if (roll < 91) return genShowUserProgram(r);
+  if (roll < 94) return genMutSelfProgram(r);
+  if (roll < 97) return genFromChainProgram(r);
+  if (roll < 100) return genLightClosureProgram(r);
+  if (roll < 102) return genIndexedWriteProgram(r);
+  if (roll < 105) return genPunningProgram(r);
+  if (roll < 108) return genOverloadProgram(r);
   // The cov8 families: format specs, `loop`, and the std call surface.
-  if (roll < 122) return genFormatSpecProgram(r);
-  if (roll < 125) return genLoopProgram(r);
-  return genStdProgram(r);
+  if (roll < 112) return genFormatSpecProgram(r);
+  if (roll < 115) return genLoopProgram(r);
+  if (roll < 119) return genStdProgram(r);
+  // The cov9 families: the data-layout trio's other ships, dyn closures,
+  // sugar, cross-call slice aliasing.
+  if (roll < 122) return genValueStructProgram(r);
+  if (roll < 124) return genDynClosureProgram(r);
+  if (roll < 127) return genSugarProgram(r);
+  return genSliceAliasProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -3336,7 +3903,7 @@ const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "el
  * traps/loops (mut mode abandons those) — never a harness crash.
  */
 function mutateTargeted(r, src) {
-  const op = r.int(0, 5);
+  const op = r.int(0, 8);
   const all = (re) => {
     const sites = [];
     let m;
@@ -3392,6 +3959,54 @@ function mutateTargeted(r, src) {
     const hit = r.pick(sites);
     const tail = r.pick([" }", ") }", " ;", " } else {", "}"]);
     return src.slice(0, hit.index + 2) + tail + src.slice(hit.index + 2);
+  }
+  if (op === 6) {
+    // Value-struct aimed: drop the `value` keyword off one decl (the
+    // placements that refuse heap types flip to refusals or stay valid as
+    // heap structs), or inject a heap field into one (fields must be
+    // non-heap — a clean E0xxx refusal naming the field).
+    const decls = all(/value struct (\w+)\s*\{/g);
+    if (decls.length > 0 && r.chance(0.5)) {
+      const hit = r.pick(decls);
+      const kwAt = hit.index;
+      return src.slice(0, kwAt) + src.slice(kwAt + "value ".length);
+    }
+    const heads = all(/(value struct|struct) (\w+)\s*\{/g);
+    if (heads.length === 0) return null;
+    const hit = r.pick(heads);
+    const close = src.indexOf("}", hit.index);
+    if (close === -1) return null;
+    const field = r.pick(["s: string,", "xs: Array[i32],", "o: Option[i32],"]);
+    return src.slice(0, close) + "  " + field + "\n" + src.slice(close);
+  }
+  if (op === 7) {
+    // Fixed-array aimed: bump one `[T; N]` count (the literal/count match
+    // law — too few or too many elements is a clean refusal), or replace a
+    // literal index with a computed one (indexing wants a compile-time
+    // literal — the E0215 family).
+    const counts = all(/\[\s*([a-zA-Z]+(?:\[[a-zA-Z]*\])?)\s*;\s*(\d+)\s*\]/g);
+    if (counts.length === 0) return null;
+    const hit = r.pick(counts);
+    const n = parseInt(hit[2], 10);
+    const next = r.chance(0.5) ? Math.max(0, n - 1) : n + 1;
+    const swapped = hit[0].replace(/;\s*\d+\s*\]/, `; ${next}]`);
+    return src.slice(0, hit.index) + swapped + src.slice(hit.index + hit[0].length);
+  }
+  if (op === 8) {
+    // Receiver-law aimed: flip one `self` receiver to `mut self` (the
+    // borrowed-receiver convention — a clean refusal on value structs, a
+    // still-valid mutating method on heap structs), or drop the dot off one
+    // method/sugar call (a parse refusal at the name).
+    const sites = all(/fn (self|mut self)/g);
+    if (sites.length > 0 && r.chance(0.6)) {
+      const hit = r.pick(sites);
+      const flipped = hit[0] === "fn self" ? "fn mut self" : "fn self";
+      return src.slice(0, hit.index) + flipped + src.slice(hit.index + hit[0].length);
+    }
+    const calls = all(/\.([a-zA-Z][a-zA-Z0-9]*)\(/g);
+    if (calls.length === 0) return null;
+    const hit = r.pick(calls);
+    return src.slice(0, hit.index) + src.slice(hit.index + 1);
   }
   if (op === 4) {
     // A value (or a bare `=`) right after `break`: the no-break-value law
@@ -3671,11 +4286,14 @@ function genMulti(r) {
   // fields and enum payloads in BOTH units, bare and qualified builtin ctor
   // spellings mixed against both units' expected types. One project in five
   // (cov8) imports the new std units from a lib module and calls the std
-  // surface across the module boundary.
+  // surface across the module boundary. One project in eight (cov9) is a
+  // dependency-scoped project: a [dependencies] vendor tree whose own
+  // manifest routes a deeper dependency, compiled through `scopes`.
   const roll = r.f();
-  if (roll < 0.32) return genQualifiedProject(r);
-  if (roll < 0.58) return genCrossUnitProject(r);
-  if (roll < 0.78) return genStdProject(r);
+  if (roll < 0.30) return genQualifiedProject(r);
+  if (roll < 0.54) return genCrossUnitProject(r);
+  if (roll < 0.72) return genStdProject(r);
+  if (roll < 0.85) return genDepProject(r);
   const nFiles = r.int(2, 4);
   const files = [];
   const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
@@ -4326,6 +4944,12 @@ const SURFACE_CHECKS = [
   ["loop", (s) => /\bloop \{/.test(s)],
   ["sort::byCmp", (s) => /sort::byCmp\(/.test(s)],
   ["std arrays/iter/text/sort import", (s) => /import "\.\.\/(?:arrays|iter|text|sort)\.rho"/.test(s)],
+  // The cov9 surfaces: each names the generator family that emits it.
+  ["value struct", (s) => /\bvalue struct\b/.test(s)],
+  ["fixed array", (s) => /\[\s*[a-zA-Z0-9]+(?:\[[a-zA-Z0-9]+\])?\s*;\s*\d+\s*\]/.test(s)],
+  ["dyn through closure", (s) => /fn\([^)]*dyn [A-Z][^)]*\)|: dyn [A-Z][a-zA-Z]* = |\[dyn [A-Z][a-zA-Z]*\]/.test(s)],
+  ["method sugar", (s) => /\.\b(?:trim|split|contains|indexOf|padStart|compare|map|filter|sum|count|position|take|drop|fold|maxBy|concat|copyOf|slice)\(/.test(s)],
+  ["cross-call slice write", (s) => /fn fill(View|B)\(s: Slice\[[a-z0-9]+\], [a-z]+: (?:byte|i32)\)/.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
@@ -4344,6 +4968,9 @@ function runEmitRate(n) {
       const joined = files.map(([, src]) => src).join("\n");
       return /(?<!::)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)::(?:Some|None|Ok|Err)/.test(joined);
     }],
+    // The cov9 surface: a dependency-scoped project, its files keyed by
+    // rooted display paths under a vendor tree.
+    ["dependency-scoped project", (files) => files.some(([name]) => /\/vendor\/.+\/.+\.rho$/.test(name))],
   ];
   const multiHits = new Map(multiChecks.map(([name]) => [name, 0]));
   for (let k = 0; k < n; k++) {
@@ -4477,11 +5104,20 @@ async function fuzzSeed(r, seed, mode, label) {
     const stdTable = gen.stdUnits !== undefined
       ? new Map(gen.stdUnits.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]))
       : null;
-    const root = table.get("main.rho");
+    // The dependency-scoped project's files are keyed by rooted display
+    // paths and compile with the scopes the generator built; the resolver
+    // plays the disk the way the CLI's does.
+    const depProject = gen.scopes !== undefined;
+    const mainPath = depProject ? gen.mainPath : "main.rho";
+    const root = table.get(mainPath);
+    const resolveFor = (t) => depProject
+      ? depResolver(t)
+      : (p) => t.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null);
     try {
       const pc = compileProject(root, {
-        path: "main.rho",
-        resolve: (p) => table.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null),
+        path: mainPath,
+        resolve: resolveFor(table),
+        ...(depProject ? { scopes: gen.scopes } : {}),
       });
       const res = pc.result;
       if (res.ok) {
@@ -4510,9 +5146,10 @@ async function fuzzSeed(r, seed, mode, label) {
           fmtSemSkipped++;
           fmtSkip.unchanged++;
         } else {
-          const fpc = compileProject(fmtTable.get("main.rho"), {
-            path: "main.rho",
-            resolve: (p) => fmtTable.get(p.replace(/^\.\//, "")) ?? (stdTable !== null ? stdTable.get(p.replace(/^.*\//, "")) ?? null : null),
+          const fpc = compileProject(fmtTable.get(mainPath), {
+            path: mainPath,
+            resolve: resolveFor(fmtTable),
+            ...(depProject ? { scopes: gen.scopes } : {}),
           });
           spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
           if (!fpc.result.ok) {
@@ -4529,6 +5166,13 @@ async function fuzzSeed(r, seed, mode, label) {
           }
         }
       } else {
+        // A project carrying a mirror must compile: a rejection here is a
+        // generator bug (the shape was meant to be valid), never a clean
+        // reject — only the expect-less ambiguity probes are meant to
+        // refuse. Without this pin a rejected project would pass silently.
+        if (expect !== undefined) {
+          fail(label, seed, "multi", files.map((f) => f[0]).join(", "), `mirrored project rejected: ${res.diagnostics[0]?.message}`);
+        }
         spanLaw(res.diagnostics, files.map((f) => f.join("\n")).join("\n---\n"), label, seed, "multi");
       }
     } catch (e) {
