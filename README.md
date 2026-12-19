@@ -735,7 +735,11 @@ Works today:
   `text::contains(s, "ell")`, and generics infer from the receiver like any call
   (`xs.map(fn(x) => x * 2)` over std/iter). The receiver's own surfaces (built-in
   methods, impl and trait methods, the enum vocabulary) always win, and two units
-  offering the same name are an ambiguity naming both candidates. A receiver the
+  offering the same name are an ambiguity naming both candidates — the ambiguity
+  rides the import set, not the call: with `std/text` and `std/arrays` both
+  imported, `"ab".repeat(3)` is one, and the diagnostic names both spellings
+  (`text::repeat`, `arrays::repeat[T]`) plus the fix, the qualified call
+  `text::repeat("ab", 3)` (dropping one of the imports works too). A receiver the
   sugar handles directly (a binding, a literal, a field or index chain, a call
   result, a collection literal) resolves; any other receiver shape, and any receiver
   nothing takes, keeps the no-method error — now hinting the qualified call when an

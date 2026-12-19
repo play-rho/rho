@@ -16,7 +16,9 @@
 // of the state replays its continuation, because four words ARE the
 // whole generator. Nothing is cryptographic: it is reproducibility the
 // unit sells.
+import "std/iter";
 import "std/random";
+import "std/text";
 
 fn main() -> i32 {
   let mut x = random::xoshiro256new(20261217);
@@ -67,11 +69,10 @@ fn main() -> i32 {
   let deck: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6];
   let sh = x.shuffle(deck);
   x = sh.state;
-  let mut line = "";
-  for c in sh.items {
-    line += " ${c}";
-  }
-  println("deck shuffled:${line}");
+  // The dealt hand prints through the combinators: map renders each
+  // card, join spaces the line together.
+  let line = text::join(iter::map(sh.items, fn(c) => "${c}"), " ");
+  println("deck shuffled: ${line}");
 
   // The law only a value-state generator can give: save the state, draw
   // twice from the SAME saved copy, and both draws return the identical

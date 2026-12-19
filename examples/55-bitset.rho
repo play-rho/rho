@@ -11,6 +11,8 @@
 // population count per word, and the whole set compares with ==.
 // The classic presence-map workload is a sieve.
 import "std/bitset";
+import "std/iter";
+import "std/text";
 
 fn main() -> i32 {
   // Mark the composite numbers below 50. Setting a bit past the span
@@ -41,15 +43,11 @@ fn main() -> i32 {
   let primes = bitset::intersection(wide, bitset::setRange(bitset::new(), 0, 50));
   println("primes below 50: ${bitset::count(primes)}");
 
-  // bits() lists the members in ascending order — the iteration story.
+  // bits() lists the members in ascending order — the iteration story,
+  // spelled with the eager combinators: map renders each member, join
+  // spaces the line together.
   let listed = bitset::bits(primes);
-  let mut line = "";
-  for p in listed {
-    if line != "" {
-      line += " ";
-    }
-    line += "${p}";
-  }
+  let line = text::join(iter::map(listed, fn(p) => "${p}"), " ");
   println("primes: ${line}");
 
   // The set algebra closes over itself: union says every number below
