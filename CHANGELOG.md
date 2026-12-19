@@ -39,6 +39,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`std/iter` 1.5: the lazy view grows the producers — `enumerate`,
+  `chunks`, `windows`, `chain`, and the free `lazyZip` / `lazyFlatten`** —
+  the exit-shaped terminals beside the fused-loop terminals: the same one
+  fused walk over the view's fields with the answer shaped at the exit.
+  `enumerate()` pairs the survivors with their SURVIVOR indices — the same
+  counter the take bound checks, never the raw slots — `chunks(n)` cuts
+  the survivors into consecutive runs with the tail chunk carrying the
+  remainder (a non-positive `n` answers no chunks, never a trap),
+  `windows(n)` answers exactly `survivors − n + 1` overlapping windows
+  and nothing when the chain yields fewer than `n` (no short window), and
+  `chain(more)` appends a second array after the survivors with the take
+  bound bounding the survivors only. THE WHY: the view had `map` /
+  `filter` / `take` only, so every indexed, grouped or appended read of a
+  filtered pipeline materialized the survivors first — a `collect()` the
+  caller never wanted. The producers are TERMINALS, not wraps, and the
+  shape is forced by the same compiler walls the lazy-view block comment
+  records: zip and enumerate need the survivor INDEX in the produced
+  value and chunks/windows need grouping state across survivors, neither
+  of which rides a per-element closure — and a closure counting its own
+  calls would answer the first consumption and lie on the second (the
+  view is a value; the stateless walk re-answers, which the driver pins
+  by consuming one view twice). The cross-type spellings sit beside
+  `lazyMap` for its clause (a method of a generic impl cannot declare its
+  own type parameters): `lazyZip(v, ys)` pairs the k-th survivor with
+  `ys[k]` and stops at the shorter side, `lazyFlatten(v)` answers the
+  pieces' elements in piece order with `take` bounding the PIECES. The
+  allocation law holds — the product's own arrays are the only heap
+  traffic, the pipeline never materializes — and every answer is pinned
+  beside an eager twin (`arrays::zip`/`concat`/`flatten`,
+  filter-then-loop) in the driver, with chunks/windows recomputed by the
+  JS slice oracle in `tools/std.test.mjs`; the new doc examples ride the
+  collections std-docs suite, and the claimcheck probe
+  (`std-law/iter-lazy-producers-leakfree`) holds the whole law leak-free
+  through the real pipeline. The unit moves to 1.5.0; every existing pin
+  unchanged.
+- **`std/text` 1.9: the literal seam's limited forms, and one metric** —
+  `replaceFirst(s, from, to)` (the one-splice twin of `replaceAll`: the
+  first occurrence spliced and the scan stopped there — a `to` containing
+  `from` changes nothing further; a miss answers `s`, an empty `from`
+  never splices, replaceAll's law), `splitN(s, sep, n)` (the
+  at-most-n-pieces cut: the first `n - 1` separators cut exactly like
+  `split` — empty pieces included — and the remainder rides WHOLE as the
+  final piece; the budget caps the CUTS, not the contents — the CSV and
+  arg-parser shape that kept post-processing split's output to rejoin the
+  tail; a non-positive `n` answers no pieces, `n == 1` answers `[s]`, an
+  empty separator follows split's one-piece law), `splitOnce(s, sep)` (the
+  first cut as an `Option` pair — `Some((before, after))` at the first
+  occurrence, `None` on a miss, and an empty separator cutting at
+  position 0 under `indexOf`'s empty-needle law, where split's one-piece
+  answer is the piece-count law for a separator that matches everywhere),
+  and `editDistance(a, b)` (Levenshtein under the UNIT COST LAW: one
+  insertion, deletion or substitution costs 1 — no weighted table, and a
+  transposition is NOT one operation, "ab" -> "ba" costs 2; that is
+  Damerau's extension and out of scope). THE COST LAW: a two-row dynamic
+  program over the CHARACTERS (the module's index law), the rows
+  `min(na, nb) + 1` wide after the shorter string rides the columns —
+  two i32 arrays per call whatever the input lengths, symmetric in its
+  arguments, an empty side answering the other's character count, the
+  no-trap law intact. THE WHY: the fill-ins survey — `replaceAll` existed,
+  the first-only and limited forms did not, and the distance metric every
+  fuzzy-match caller kept hand-rolling. The drivers pin every documented
+  edge (`tools/std.test.mjs` recomputes every editDistance line against
+  its independent JS reference and adds a seeded 154-pair grid), the new
+  doc examples ride the text std-docs suite, and the claimcheck probe
+  (`std-law/text-literal-seam-leakfree`) holds the whole seam leak-free
+  through the real pipeline. The unit moves to 1.9.0; every existing pin
+  unchanged.
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

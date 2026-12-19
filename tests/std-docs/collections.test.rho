@@ -339,6 +339,61 @@ fn exIterLazy() -> string {
   out
 }
 
+fn exIterLazyEnumerate() -> string {
+  let mut out = "";
+  for (i, v) in iter::lazy([10, 21, 32, 43]).filter(fn(v: i32) -> bool {
+    v % 2 == 1
+  }).enumerate() {
+    out += "${i}: ${v}\n";
+  }
+  out
+}
+
+fn exIterLazyZip() -> string {
+  let mut out = "";
+  let names: Array[string] = ["ana", "bo", "cy"];
+  for (v, name) in iter::lazyZip(iter::lazy([1, 2, 3, 4]).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }), names) {
+    out += "${v}=${name}\n";
+  }
+  out
+}
+
+fn exIterLazyChunks() -> string {
+  let mut out = "";
+  for c in iter::lazy([1, 2, 3, 4, 5]).chunks(2) {
+    out += joinI32(c) + "\n";
+  }
+  out
+}
+
+fn exIterLazyWindows() -> string {
+  let mut out = "";
+  for w in iter::lazy([1, 2, 3]).windows(2) {
+    out += joinI32(w) + "\n";
+  }
+  out
+}
+
+fn exIterLazyChain() -> string {
+  let mut out = "";
+  let added = iter::lazy([1, 2, 3, 4]).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }).take(1).chain([9, 7]);
+  out += joinI32(added) + "\n";
+  out
+}
+
+fn exIterLazyFlatten() -> string {
+  let mut out = "";
+  let none: Array[i32] = Array.new();
+  let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
+  out += joinI32(iter::lazyFlatten(iter::lazy(rows))) + "\n";
+  out += joinI32(iter::lazyFlatten(iter::lazy(rows).take(2))) + "\n";
+  out
+}
+
 fn exOmapNew() -> string {
   let mut out = "";
   let m = omap::omapNew("", lessInt);
@@ -565,6 +620,12 @@ fn main() -> i32 {
   let s = check(s, "iter::find", "Mara\ntrue\n", exIterFind());
   let s = check(s, "iter::flatMap", "0 1 0 1 2\n4\n", exIterFlatMap());
   let s = check(s, "iter::lazy", "28\n8 4 16\n2\n", exIterLazy());
+  let s = check(s, "iter::lazy enumerate", "0: 21\n1: 43\n", exIterLazyEnumerate());
+  let s = check(s, "iter::lazyZip", "2=ana\n4=bo\n", exIterLazyZip());
+  let s = check(s, "iter::lazy chunks", "1 2\n3 4\n5\n", exIterLazyChunks());
+  let s = check(s, "iter::lazy windows", "1 2\n2 3\n", exIterLazyWindows());
+  let s = check(s, "iter::lazy chain", "2 9 7\n", exIterLazyChain());
+  let s = check(s, "iter::lazyFlatten", "1 2 3 4\n1 2 3\n", exIterLazyFlatten());
   let s = check(s, "omap::omapNew", "0\n", exOmapNew());
   let s = check(s, "omap::omapPairs/omapMin", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
   let s = check(s, "omap::omapGet", "apple\nnone\n", exOmapGet());

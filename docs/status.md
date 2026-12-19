@@ -454,9 +454,11 @@ registry disagree, so the page cannot drift from the probes.
 - `std-law/fmt-fixed-snap-law`
 - `std-law/char-predicates-byte-ride`
 - `std-law/text-linebreak-mixed-script`
+- `std-law/text-literal-seam-leakfree`
 - `std-law/parse-error-positions-leakfree`
 - `std-law/arrays-unit-surface`
 - `std-law/iter-unit-surface`
+- `std-law/iter-lazy-producers-leakfree`
 - `std-law/csv-quoted-grammar`
 - `std-law/ini-dup-key-quoting`
 - `std-law/hex-strict-decode`

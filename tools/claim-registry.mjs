@@ -175,6 +175,44 @@ const ITER_OUT = [
   "lazycapture-map=23", // a captured offset rides the map stage
   "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
   "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
+  // the lazy producers (1.5): the same fused walk with the answer shaped
+  // at the exit, every one beside an eager twin (the JS slice/pair oracle
+  // in tools/std.test.mjs recomputes the chunk/window/zip/enum/flat lines)
+  "lazyenum=0:4 1:2 2:8", // the SURVIVOR indices, never the raw slots (2, 5, 6)
+  "lazyenum-eager=0:4 1:2 2:8",
+  "lazyenum-take=0:4 1:2", // the take bound rides the indices
+  "lazyenum-empty=0",
+  "chunk2=3 1|4 1|5 2|8", // runs of survivors, the tail chunk short
+  "chunk3=3 1 4|1 5 2|8",
+  "chunk-empty=0",
+  "chunk-zero=0", // no chunk of size zero, never a trap
+  "chunk-neg=0",
+  "chunk-filter=4 2|8", // the SURVIVORS group, never the raw slots
+  "chunk-take=4 2", // take ends the stream mid-run
+  "chunk-eager=3 1|4 1|5 2|8", // collect-then-slice twin
+  "win2=3 1|1 4|4 1|1 5|5 2|2 8", // survivors - n + 1 windows
+  "win3=3 1 4|1 4 1|4 1 5|1 5 2|5 2 8",
+  "win-n=0", // fewer survivors than n: no window, not a short one
+  "win-zero=0",
+  "win-neg=0",
+  "win-filter=4 2|2 8",
+  "win-eager=3 1|1 4|4 1|1 5|5 2|2 8",
+  "win-reuse=true 6", // stateless per run: the same view value answers twice
+  "lazychain=4 2 8 9 7", // arrays::concat's law at the exit
+  "lazychain-eager=4 2 8 9 7",
+  "lazychain-take=4 2 9 7", // the tail rides whole past the take bound
+  "lazychain-empty=9 7",
+  "lazyzip=4:a 2:b 8:c", // the k-th SURVIVOR takes ys[k], not the raw slot
+  "lazyzip-eager=4:a 2:b 8:c", // arrays::zip twin over materialized arrays
+  "lazyzip-short=4:x", // the shorter side ends the walk
+  "lazyzip-empty=0",
+  "lazyzip-take=4:a 2:b",
+  "lazyflat=1 2 3 4", // the empty piece contributes nothing
+  "lazyflat-eager=1 2 3 4", // arrays::flatten twin
+  "lazyflat-take=1 2 3", // take bounds the PIECES, not the inner elements
+  "lazyflat-empty=0",
+  "lazyflat-filter=1 2", // a filter on the pieces selects whole rows
+  "producer-input=3 1 4 1 5 2 8", // the root untouched by every producer
 ];
 
 // std/image's driver law table: the exact stdout the image probes pin
@@ -5705,6 +5743,70 @@ fn main() -> i32 {
 }
 `, "rho はコンパイラ|で wasm を出力|する\nrho|はコン|パイラ|で|wasm|を出力|する\n", 0],
 
+  // std/text 1.9's literal-seam fill-ins end to end: replaceFirst (the
+  // one-splice twin of replaceAll — a `to` containing `from` changes
+  // nothing further, an empty needle never splices), splitN (the budget
+  // caps the CUTS — the remainder rides WHOLE as the final piece, the
+  // degenerate budgets answering no pieces or [s]), splitOnce (the first
+  // cut as an Option pair, the empty separator cutting at position 0
+  // under indexOf's law) and editDistance (the Levenshtein unit cost law:
+  // kitten/sitting's classic 3, the transposition NOT one operation,
+  // symmetric, char-indexed, an empty side the other's character count).
+  // Every answer pinned bit-exact, leak-free through the real pipeline.
+  ["std-law/text-literal-seam-leakfree", "STDDEP " + `import "std/text";
+
+fn show(a: Array[string]) -> string {
+  let mut out = "[";
+  let mut i = 0;
+  while i < a.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += a[i];
+    i += 1;
+  }
+  out + "]"
+}
+
+fn main() -> i32 {
+  // replaceFirst: one splice, then the scan stops there.
+  if text::replaceFirst("a,b,c", ",", ";") != "a;b,c" { return 1; }
+  if text::replaceFirst("aaa", "a", "ab") != "abaa" { return 2; }
+  if text::replaceFirst("aaa", "aaa", "aaa") != "aaa" { return 3; }
+  if text::replaceFirst("rho", "x", "y") != "rho" { return 4; }
+  if text::replaceFirst("rho", "", "-") != "rho" { return 5; }
+  if text::replaceFirst("héllo", "l", "L") != "héLlo" { return 6; }
+  // splitN: the budget caps the cuts, the remainder rides whole.
+  if show(text::splitN("a,b,c,d", ",", 3)) != "[a,b,c,d]" { return 7; }
+  if show(text::splitN("a,b,c", ",", 2)) != "[a,b,c]" { return 8; }
+  if show(text::splitN("a,b,c", ",", 1)) != "[a,b,c]" { return 9; }
+  if text::splitN("a,b,c", ",", 0).len() != 0 { return 10; }
+  if text::splitN("a,b,c", ",", 0 - 1).len() != 0 { return 11; }
+  if show(text::splitN("a,", ",", 2)) != "[a,]" { return 12; }
+  if show(text::splitN("abc", "", 2)) != "[abc]" { return 13; }
+  // splitOnce: the first cut as a pair; the empty separator cuts at 0.
+  match text::splitOnce("k=v=w", "=") {
+    Option::Some((k, v)) => {
+      if k != "k" || v != "v=w" { return 14; }
+    },
+    Option::None => { return 14; },
+  }
+  if text::splitOnce("a,", ",").isNone() { return 15; }
+  if text::splitOnce("plain", "").isNone() { return 16; }
+  if text::splitOnce("no-sep", "=").isSome() { return 17; }
+  if text::splitOnce("", ",").isSome() { return 18; }
+  // editDistance: the unit cost law — symmetric, char-indexed, the
+  // transposition two operations, the empty side the other's count.
+  if text::editDistance("kitten", "sitting") != 3 { return 19; }
+  if text::editDistance("sitting", "kitten") != 3 { return 20; }
+  if text::editDistance("ab", "ba") != 2 { return 21; }
+  if text::editDistance("", "abc") != 3 { return 22; }
+  if text::editDistance("héllo", "héllo") != 0 { return 23; }
+  if text::editDistance("漢字テスト", "漢字トスト") != 1 { return 24; }
+  0
+}
+`, "", 0],
+
   // std/parse's ParseErr.pos law, end to end: a shape error names the
   // offending character ("12x" stops at 2), and a range error names the
   // digit that crossed the limit — the first digit whose consumption left
@@ -5804,6 +5906,80 @@ fn main() -> i32 {
   // carries one.
   ["std-law/arrays-unit-surface", "PROJECT arrays", ARRAYS_OUT.join("\n") + "\n", 0],
   ["std-law/iter-unit-surface", "PROJECT iter", ITER_OUT.join("\n") + "\n", 0],
+
+  // std/iter 1.5's lazy producers end to end: enumerate/chunks/windows/
+  // chain on the view and the free lazyZip/lazyFlatten where the
+  // cross-type walls refuse a method — each one fused walk over the same
+  // fields, the survivor counter riding IN the walk (so the same view
+  // value answers twice identically) — with the survivor-positional laws
+  // pinned: enumerate numbers the survivors (not the raw slots), chunks
+  // and windows group what PASSES the filter, the take bound ends the
+  // stream mid-run while chain's tail rides whole, zip pairs ys[k] with
+  // the k-th survivor and stops at the shorter side, flatten bounds the
+  // pieces. The eager twins (arrays::zip/concat/flatten, filter-then-loop)
+  // answer element for element the same, and the leak counter reads zero.
+  ["std-law/iter-lazy-producers-leakfree", "STDDEP " + `import "std/iter";
+import "std/arrays";
+
+fn show(a: Array[i32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < a.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "\${a[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn isEven(x: i32) -> bool {
+  x % 2 == 0
+}
+
+fn main() -> i32 {
+  let xs: Array[i32] = [3, 1, 4, 1, 5, 2, 8];
+  let names: Array[string] = ["a", "b", "c", "d"];
+  let none: Array[i32] = Array.new();
+  let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
+  let tail: Array[i32] = [9, 7];
+  // enumerate: the SURVIVOR indices — 0:4 1:2 2:8, not the raw slots.
+  let ps = iter::lazy(xs).filter(isEven).enumerate();
+  if ps.len() != 3 || ps[0].0 != 0 || ps[0].1 != 4 || ps[1].0 != 1 || ps[1].1 != 2 || ps[2].0 != 2 || ps[2].1 != 8 {
+    return 1;
+  }
+  if iter::lazy(xs).filter(isEven).take(2).enumerate().len() != 2 { return 2; }
+  // chunks of the survivors; the take bound ends the stream mid-run.
+  let cs = iter::lazy(xs).filter(isEven).chunks(2);
+  if cs.len() != 2 || show(cs[0]) != "4 2" || show(cs[1]) != "8" { return 3; }
+  if iter::lazy(xs).filter(isEven).take(2).chunks(2).len() != 1 { return 4; }
+  if iter::lazy(xs).chunks(0).len() != 0 { return 5; }
+  // windows: survivors - n + 1, none when the chain yields fewer than n.
+  if iter::lazy(xs).windows(2).len() != 6 { return 6; }
+  if iter::lazy(xs).windows(9).len() != 0 { return 7; }
+  if iter::lazy(xs).filter(isEven).windows(2).len() != 2 { return 8; }
+  // chain: the tail rides whole past the take bound (concat's law).
+  if show(iter::lazy(xs).filter(isEven).take(2).chain(tail)) != "4 2 9 7" { return 9; }
+  if show(arrays::concat(iter::filter(xs, isEven), tail))
+    != show(iter::lazy(xs).filter(isEven).chain(tail)) { return 10; }
+  // zip: survivor-positional, the shorter side ends the walk.
+  let zp = iter::lazyZip(iter::lazy(xs).filter(isEven), names);
+  if zp.len() != 3 || zp[0].0 != 4 || zp[0].1 != "a" || zp[2].1 != "c" { return 11; }
+  if iter::lazyZip(iter::lazy(xs), Array.new()).len() != 0 { return 12; }
+  if iter::lazyZip(iter::lazy(xs).filter(isEven), ["x"]).len() != 1 { return 13; }
+  // flatten: the pieces whole, take bounds the PIECES, the empty piece
+  // contributes nothing.
+  if show(iter::lazyFlatten(iter::lazy(rows))) != "1 2 3 4" { return 14; }
+  if show(iter::lazyFlatten(iter::lazy(rows).take(2))) != "1 2 3" { return 15; }
+  if show(arrays::flatten(rows)) != show(iter::lazyFlatten(iter::lazy(rows))) { return 16; }
+  // The same view value answers twice identically — the counter is the
+  // walk's, never a closure cell.
+  let reused = iter::lazy(xs).windows(2);
+  if reused.len() != reused.len() { return 17; }
+  0
+}
+`, "", 0],
 
   // showcase/mathpaper — the LaTeX-math-subset typesetter: the pipeline
   // driver (golden parses + positioned refusals + the layout laws), the

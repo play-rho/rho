@@ -1,4 +1,4 @@
-// version: 1.8.0
+// version: 1.9.0
 /// text — string helpers, written in rho on top of the language's built-in
 /// string access (`len`, `chars`, `charAt`, `charsCount`).
 ///
@@ -172,15 +172,18 @@
 /// chunk walk terminates for every input: a chunk wider than maxWidth
 /// gets its own line (the honest greedy overflow), never a loop.
 ///
-/// THE PATTERN SEAM (split / replaceAll). One home per operation, the
-/// text-side half of std/regex's TEXT SEAM paragraph: the literal-string
-/// spellings live HERE — `split` cuts `s` on a literal `sep` substring,
-/// `replaceAll` splices a literal `to` over every occurrence of a literal
-/// `from` — while the pattern-taking spellings of the same names live in
-/// std/regex, because they need the engine: the pieces BETWEEN matches of
-/// a compiled Regex, `$n`-expanded replacements, a positioned RegexErr.
-/// The Regex-typed first argument keeps the two signatures unconfusable,
-/// and neither unit re-exports the other's spelling.
+/// THE PATTERN SEAM (split / replaceAll and their limited forms). One home
+/// per operation, the text-side half of std/regex's TEXT SEAM paragraph:
+/// the literal-string spellings live HERE — `split` cuts `s` on a literal
+/// `sep` substring, `splitN` cuts at most n - 1 times and rides the
+/// remainder whole as the final piece, `splitOnce` answers the FIRST cut
+/// as an Option pair, `replaceAll` splices a literal `to` over every
+/// occurrence of a literal `from`, and `replaceFirst` stops after the
+/// first splice — while the pattern-taking spellings of the same names
+/// live in std/regex, because they need the engine: the pieces BETWEEN
+/// matches of a compiled Regex, `$n`-expanded replacements, a positioned
+/// RegexErr. The Regex-typed first argument keeps the two signatures
+/// unconfusable, and neither unit re-exports the other's spelling.
 ///
 /// EVERYDAY SPELLINGS (since 1.7): the parsing conveniences callers kept
 /// re-spelling by hand — `lastIndexOf` (the search that answers where an
@@ -195,6 +198,27 @@
 /// (the identifier-continuation test). Each is a small exact walk carrying
 /// the same laws as the function it twins — nothing here replaces a
 /// std/regex pattern, and nothing traps.
+///
+/// THE LIMITED SEAM FORMS AND ONE METRIC (since 1.9): `replaceFirst` (the
+/// one-splice twin of replaceAll — the first occurrence spliced, the rest
+/// of the scan never started), `splitN` (the at-most-n-pieces cut: the
+/// first n - 1 separators cut, the remainder rides WHOLE as the final
+/// piece — the shape the CSV/arg-parser callers kept post-processing
+/// split's output for; a non-positive n answers no pieces, n == 1 answers
+/// [s], an empty separator follows split's one-piece law), `splitOnce`
+/// (the key=value first cut as an Option pair — Some((before, after)) at
+/// the first occurrence, None on a miss, and an empty separator cutting
+/// at position 0 under indexOf's empty-needle law, where split's
+/// one-piece answer is the PIECE-COUNT law for a separator that matches
+/// everywhere), and `editDistance` (Levenshtein under the UNIT COST LAW:
+/// one insertion, deletion or substitution costs 1 — no weighted table,
+/// and a transposition is NOT one operation, "ab" -> "ba" costs 2, that
+/// is Damerau's extension and out of scope). The distance is a two-row
+/// dynamic program over the CHARACTERS (the module's index law), the rows
+/// min(na, nb) + 1 wide after the shorter string rides the columns — two
+/// i32 arrays per call whatever the input lengths, symmetric in its
+/// arguments, and the no-trap law intact: an empty side answers the
+/// other's character count.
 ///
 /// Deterministic behavior (stated once, holds for every function):
 /// - No function ever traps. Empty inputs, empty separators and out-of-range
@@ -403,6 +427,124 @@ pub fn split(s: string, sep: string) -> Array[string] {
   out
 }
 
+/// `s` cut on `sep` into AT MOST `n` pieces: the first `n - 1` separators
+/// cut exactly like split (empty pieces included), and the remainder —
+/// separators and all — rides WHOLE as the final piece. The budget caps
+/// the CUTS, not the pieces' contents: splitN("a,b,c", ",", 2) answers
+/// ["a", "b,c"], the everyday CSV/arg-parser shape that kept
+/// post-processing split's output to rejoin the tail. A non-positive `n`
+/// answers the empty array (no pieces at all — there is no piece before
+/// the first cut); `n` of 1 answers [s] with the walk never started;
+/// an empty separator follows split's one-piece law ([s], this module
+/// refuses the per-character guess); a `sep` longer than `s` never
+/// matches, answering [s]. Fewer separators than the budget answers one
+/// piece per cut exactly as split would. Never traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/text";
+///
+/// fn show(parts: Array[string]) -> string {
+///   text::join(parts, "|")
+/// }
+///
+/// fn main() -> i32 {
+///   // The first two commas cut; the rest of the line rides as the last
+///   // piece, separators and all.
+///   println(show(text::splitN("a,b,c,d", ",", 3)));
+///   // The budget caps the cuts, not the contents: one cut or none.
+///   println(show(text::splitN("a,b,c", ",", 2)));
+///   println(show(text::splitN("a,b,c", ",", 1)));
+///   // A budget past the separators is split's own answer.
+///   println(show(text::splitN("a,b,c", ",", 9)));
+///   0
+/// }
+/// ```
+///
+/// Prints `a|b|c,d`, then `a|b,c`, then `a,b,c`, then `a|b|c`.
+pub fn splitN(s: string, sep: string, n: i32) -> Array[string] {
+  let out: Array[string] = Array.new();
+  if n <= 0 {
+    return out;
+  }
+  let cs = s.chars();
+  let cp = sep.chars();
+  let pn = cp.len();
+  if pn == 0 {
+    out.push(s);
+    return out;
+  }
+  let nC = cs.len();
+  let mut piece = "";
+  let mut i = 0;
+  let mut cuts = 0;
+  while i < nC && cuts < n - 1 {
+    if matchesAt(cs, i, cp, pn) {
+      out.push(piece);
+      piece = "";
+      cuts += 1;
+      i += pn;
+    } else {
+      piece += "${cs[i]}";
+      i += 1;
+    }
+  }
+  // The budget is spent (or the string ended): whatever remains rides
+  // whole as the final piece — one substring, not a re-walk.
+  if i < nC {
+    piece += substring(s, i, nC);
+  }
+  out.push(piece);
+  out
+}
+
+/// The FIRST cut of `s` on `sep`, as a pair (before, after) in an Option —
+/// None when `sep` does not occur. splitN's one-cut twin: the key=value
+/// split ("k=v=w" cuts to ("k", "v=w") — the second separator stays in the
+/// after half), the extension cut ("file.tar.gz" on the LAST dot is
+/// splitOnce on the reverse — this function answers the first), the
+/// scheme://rest cut. An empty separator follows the search family's law
+/// (indexOf answers 0 for an empty needle): it occurs at position 0, so
+/// the cut gives ("", s) — split's one-piece answer is the PIECE-COUNT
+/// law for a separator that matches at every position, and one cut at the
+/// first occurrence is exact. Never traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // The first cut answers the pair; the second '=' stays in the
+///   // after half.
+///   if let Option::Some((key, value)) = text::splitOnce("k=v=w", "=") {
+///     println("${key}|${value}");
+///   }
+///   println(text::splitOnce("no-sep", "=").isNone());
+///   // An empty separator occurs at position 0 (indexOf's law): the
+///   // before half is empty, the after half is s whole.
+///   if let Option::Some((before, after)) = text::splitOnce("plain", "") {
+///     println("[${before}][${after}]");
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `k|v=w`, then `true`, then `[][plain]` — the empty separator
+/// cuts at position 0.
+pub fn splitOnce(s: string, sep: string) -> Option[(string, string)] {
+  let pn = sep.charsCount();
+  if pn == 0 {
+    // The search family's law: an empty needle occurs at position 0.
+    return Option::Some(("", s));
+  }
+  match indexOf(s, sep) {
+    Option::Some(at) => Option::Some((substring(s, 0, at), substring(s, at + pn, s.charsCount()))),
+    Option::None => Option::None,
+  }
+}
+
 /// The whitespace-separated tokens of `s`, empty pieces dropped: runs of
 /// the module's six ASCII whitespace characters act as ONE separator, and
 /// leading or trailing whitespace produces nothing. The tokenize shape —
@@ -574,6 +716,48 @@ pub fn replaceAll(s: string, from: string, to: string) -> string {
     }
   }
   out
+}
+
+/// The FIRST occurrence of `from` in `s` replaced with `to` — replaceAll's
+/// literal splice, stopped after one hit: the scan answers the first
+/// occurrence's position (indexOf's walk), the splice is the same literal
+/// one, and nothing after it is examined or re-spliced, so a `to`
+/// containing `from` changes nothing further. The everyday shape: the
+/// first line ending normalized, the first delimiter upgraded, a prefix
+/// rewritten once (stripPrefix is the affix-anchored twin — it tests the
+/// FRONT instead of searching). A miss answers `s` itself; an EMPTY
+/// `from` answers `s` unchanged (replaceAll's law). Exact, deterministic;
+/// never traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // Only the first comma splices; the second stays.
+///   println(text::replaceFirst("a,b,c", ",", ";"));
+///   // The first hit only, even where the needle recurs.
+///   println(text::replaceFirst("aaa", "a", "ab"));
+///   // A miss answers s; an empty `from` never splices either.
+///   println(text::replaceFirst("rho", "x", "y"));
+///   println(text::replaceFirst("rho", "", "-"));
+///   0
+/// }
+/// ```
+///
+/// Prints `a;b,c`, then `abaa`, then `rho`, then `rho`.
+pub fn replaceFirst(s: string, from: string, to: string) -> string {
+  let fromLen = from.charsCount();
+  if fromLen == 0 {
+    // replaceAll's law: an empty `from` answers s unchanged — nothing to
+    // find, nothing to splice.
+    return s;
+  }
+  match indexOf(s, from) {
+    Option::Some(at) => substring(s, 0, at) + to + substring(s, at + fromLen, s.charsCount()),
+    Option::None => s,
+  }
 }
 
 /// Does `s` begin with `prefix`? An empty prefix is a prefix of everything.
@@ -977,6 +1161,126 @@ pub fn eqIgnoreCase(a: string, b: string) -> bool {
     i += 1;
   }
   true
+}
+
+/// The Levenshtein edit distance between `a` and `b`: the minimum number
+/// of single-character insertions, deletions and substitutions that turns
+/// one string into the other, under the UNIT COST LAW — each operation
+/// costs 1, there is no weighted table, and a transposition is NOT one
+/// operation ("ab" -> "ba" costs 2, not 1; that is Damerau's extension,
+/// a different metric and out of scope). THE COST LAW (the allocation
+/// answer): a two-row dynamic program over the CHARACTERS — the module's
+/// index law, a char count never a byte count — with the rows
+/// min(na, nb) + 1 wide after the shorter string rides the columns, so
+/// the allocation is exactly two i32 arrays per call whatever the input
+/// lengths, and the work is na * nb cell updates. Symmetric by
+/// construction (editDistance(a, b) == editDistance(b, a)); equal strings
+/// answer 0; an empty side answers the other's character count; never
+/// traps.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // kitten -> sitting: k->s, e->i, insert g — three unit operations.
+///   println(text::editDistance("kitten", "sitting"));
+///   // An empty side answers the other's character count (the char law,
+///   // not bytes); equal strings answer 0.
+///   println(text::editDistance("", "abc"));
+///   println(text::editDistance("héllo", "héllo"));
+///   0
+/// }
+/// ```
+///
+/// Prints `3`, then `3`, then `0`.
+pub fn editDistance(a: string, b: string) -> i32 {
+  let ca = a.chars();
+  let cb = b.chars();
+  let na = ca.len();
+  let nb = cb.len();
+  if na == 0 {
+    return nb;
+  }
+  if nb == 0 {
+    return na;
+  }
+  // The rows run over the SHORTER string — Levenshtein is symmetric, so
+  // the caller's spelling order is irrelevant and both DP rows are
+  // min(na, nb) + 1 wide. One assignment picks the orientation; there is
+  // no second code path to drift.
+  let rowC = if na <= nb {
+    ca
+  } else {
+    cb
+  };
+  let colC = if na <= nb {
+    cb
+  } else {
+    ca
+  };
+  let rn = if na <= nb {
+    na
+  } else {
+    nb
+  };
+  let cn = if na <= nb {
+    nb
+  } else {
+    na
+  };
+  // The two rows: prev is row i-1 (seeded 0..=cn), cur is row i (scratch,
+  // re-seeded per row). Every slot of cur is written before it is read,
+  // so the swap below reuses both arrays row after row.
+  let mut prev: Array[i32] = Array.new();
+  let mut j = 0;
+  while j <= cn {
+    prev.push(j);
+    j += 1;
+  }
+  let mut cur: Array[i32] = Array.new();
+  j = 0;
+  while j <= cn {
+    cur.push(0);
+    j += 1;
+  }
+  let mut i = 1;
+  while i <= rn {
+    cur[0] = i;
+    j = 1;
+    while j <= cn {
+      // The unit cost law: the diagonal costs 1 exactly when the two
+      // characters differ; otherwise the cell is the best of the three
+      // neighbors' one-step moves.
+      let cost = if rowC[i - 1] == colC[j - 1] {
+        0
+      } else {
+        1
+      };
+      let del = prev[j] + 1;
+      let ins = cur[j - 1] + 1;
+      let sub = prev[j - 1] + cost;
+      let best = if del < ins {
+        del
+      } else {
+        ins
+      };
+      cur[j] = if sub < best {
+        sub
+      } else {
+        best
+      };
+      j += 1;
+    }
+    // Swap the rows: prev becomes the row just finished, cur the scratch
+    // the next row overwrites whole.
+    let t = prev;
+    prev = cur;
+    cur = t;
+    i += 1;
+  }
+  prev[cn]
 }
 
 /// `s` with its characters in last-to-first order. CODE POINTS are

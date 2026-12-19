@@ -106,6 +106,54 @@
   `bytes/new-negative-count-record`、`fixarr/repeat-literal` 与
   `array/new-fill-count-zero-and-clamp` 探针，连同新的
   `tests/language/array-new.test.rho` 套件，一起钉住这个家族。
+- **`std/iter` 1.5：惰性视图长出生产器 —— `enumerate`、`chunks`、
+  `windows`、`chain`，以及自由函数 `lazyZip` / `lazyFlatten`** ——
+  与融合循环终端并列的出口成形终端：同一趟对视图字段的融合行走，答案在
+  出口成形。`enumerate()` 把幸存者与它们的幸存者下标配对——与 take 上界
+  共用同一个计数器，绝不是原始槽位——`chunks(n)` 把幸存者切成连续的段，
+  尾段装余量（非正 `n` 不回答任何段，从不出陷阱），`windows(n)` 恰好
+  回答 `survivors − n + 1` 个重叠窗口，链上产出不足 `n` 个时什么都不
+  回答（绝不给出短窗），`chain(more)` 在幸存者之后追加第二个数组，
+  take 上界只约束幸存者一侧。缘由：视图原本只有 `map` / `filter` /
+  `take`，每一条对过滤管线的带下标、分组或追加的读取都要先物化幸存者
+  ——一次调用方并不想要的 `collect()`。生产器是终端而非包装，其形状
+  正是惰性视图块注释记录的同一批编译器墙逼出来的：zip 与 enumerate
+  需要把幸存者下标带进产出的值里，chunks/windows 需要跨幸存者的分组
+  状态，两者都无法骑在逐元素闭包上——而一个给自己计数的闭包会在第一次
+  消费时回答、第二次消费时说谎（视图是值；无状态的行走可以重复回答，
+  驱动用同一视图消费两次钉住这一点）。跨类型拼写与 `lazyMap` 并列，
+  理由同它的条款（泛型 impl 的方法不能自带类型参数）：`lazyZip(v, ys)`
+  把第 k 个幸存者与 `ys[k]` 配对并在较短一侧停止，`lazyFlatten(v)` 按
+  片序回答各片的元素，`take` 约束的是片。分配法则依旧——产物自己的
+  数组是唯一的堆流量，管线从不物化——每个答案都与急切孪生
+  （`arrays::zip`/`concat`/`flatten`、先过滤后循环）并排钉在驱动里，
+  chunks/windows 由 `tools/std.test.mjs` 的 JS 切片谕示重算；新文档示例
+  随 collections std-docs 套件落地，claimcheck 探针
+  （`std-law/iter-lazy-producers-leakfree`）把整条法则经真实管线
+  免泄漏地钉住。单元升到 1.5.0；既有钉全部不变。
+- **`std/text` 1.9：字面量接缝的受限形式，加一个度量** ——
+  `replaceFirst(s, from, to)`（`replaceAll` 的单次拼接孪生：第一处出现
+  拼接后扫描即止——含 `from` 的 `to` 不再引发后续变化；未命中回答
+  `s`，空 `from` 从不拼接，与 replaceAll 同法）、`splitN(s, sep, n)`
+  （至多 n 段的切分：前 `n - 1` 个分隔符按 `split` 的法则切开——空段
+  在内——余量整段作为最后一片；预算封顶的是切数而非段的内容——正是
+  过去反复后处理 split 输出以接回尾部的 CSV 与参数解析形状；非正 `n`
+  不回答段，`n == 1` 回答 `[s]`，空分隔符沿用 split 的单段法则）、
+  `splitOnce(s, sep)`（第一次切分回答为一对 `Option`——首次出现处回答
+  `Some((before, after))`，未命中 `None`，空分隔符依 `indexOf` 的空针
+  法则在位置 0 切开，而 split 的单段答案是"处处匹配的分隔符"的段数
+  法则）、以及 `editDistance(a, b)`（单位代价法则下的 Levenshtein：
+  一次插入、删除或替换各记 1——没有加权表，换位也不是一次操作，
+  "ab" -> "ba" 记 2；那是 Damerau 的扩展，不在范围内）。代价法则：
+  对字符的两行动态规划（模块的下标法则），较短串骑在列上后每行为
+  `min(na, nb) + 1` 宽——无论输入多长，每次调用只分配两个 i32 数组，
+  对参数对称，空侧回答另一侧的字符数，永不入陷阱的法则照旧。缘由：
+  补缺清点——`replaceAll` 已有，首个命中与限量形式没有，而模糊匹配的
+  调用方一直在手写这个距离度量。驱动钉住每条已记档的边界
+  （`tools/std.test.mjs` 用独立的 JS 参考实现重算每一行 editDistance，
+  并另加 154 对种子的网格），新文档示例随 text std-docs 套件落地，
+  claimcheck 探针（`std-law/text-literal-seam-leakfree`）把整条接缝
+  经真实管线免泄漏地钉住。单元升到 1.9.0；既有钉全部不变。
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——
   教学页新增三张可运行卡片，每张都与那里的所有卡片一样，由浏览器自测
   编译并运行。`window-stats.rho` 剪出 `84-load-report.rho` 确立典范的

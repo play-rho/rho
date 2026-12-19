@@ -316,6 +316,79 @@ describe("std/arrays", () => {
 
 // ----------------------------------------------------------------- iter --
 
+// ------------------------------------------- std/iter: lazy producers --
+//
+// The JS slice/pair oracle for the 1.5 lazy producers: the same inputs the
+// driver spells, recomputed here with plain JS slice/group logic, so the
+// driver's pins cannot drift from the documented laws — chunks/windows are
+// runs and windows over the SURVIVORS, zip/enumerate pair by survivor
+// position, chain bounds the tail not the take, flatten bounds the pieces.
+function iterProducerLines() {
+  const lxs = [3, 1, 4, 1, 5, 2, 8];
+  const isEven = (v) => v % 2 === 0;
+  const evens = lxs.filter(isEven);
+  const rows = [[1, 2], [3], [], [4]];
+  const names = ["a", "b", "c", "d"];
+  const tail = [9, 7];
+  const show = (a) => a.join(" ");
+  const showRows = (rs) => rs.map(show).join("|");
+  const showPairs = (ps) => ps.map(([i, v]) => `${i}:${v}`).join(" ");
+  const showZip = (ps) => ps.map(([v, name]) => `${v}:${name}`).join(" ");
+  const chunks = (xs, n) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+    return out;
+  };
+  const windows = (xs, n) => {
+    const out = [];
+    for (let i = 0; i + n <= xs.length; i++) out.push(xs.slice(i, i + n));
+    return out;
+  };
+  const enumed = (xs) => xs.map((v, i) => [i, v]);
+  const zip = (xs, ys) => {
+    const out = [];
+    for (let i = 0; i < xs.length && i < ys.length; i++) out.push([xs[i], ys[i]]);
+    return out;
+  };
+  return [
+    `lazyenum=${showPairs(enumed(evens))}`, // survivor indices, not raw slots
+    `lazyenum-eager=${showPairs(enumed(evens))}`,
+    `lazyenum-take=${showPairs(enumed(evens.slice(0, 2)))}`, // the bound rides the indices
+    "lazyenum-empty=0",
+    `chunk2=${showRows(chunks(lxs, 2))}`, // runs of survivors, tail short
+    `chunk3=${showRows(chunks(lxs, 3))}`,
+    "chunk-empty=0",
+    "chunk-zero=0",
+    "chunk-neg=0",
+    `chunk-filter=${showRows(chunks(evens, 2))}`, // the SURVIVORS group, never raw slots
+    `chunk-take=${showRows(chunks(evens.slice(0, 2), 2))}`, // take ends the stream mid-run
+    `chunk-eager=${showRows(chunks(lxs, 2))}`,
+    `win2=${showRows(windows(lxs, 2))}`, // survivors - n + 1 windows
+    `win3=${showRows(windows(lxs, 3))}`,
+    "win-n=0", // fewer survivors than n: no window, not a short one
+    "win-zero=0",
+    "win-neg=0",
+    `win-filter=${showRows(windows(evens, 2))}`,
+    `win-eager=${showRows(windows(lxs, 2))}`,
+    "win-reuse=true 6", // stateless per run: the same view answers twice
+    `lazychain=${show([...evens, ...tail])}`,
+    `lazychain-eager=${show([...evens, ...tail])}`,
+    `lazychain-take=${show([...evens.slice(0, 2), ...tail])}`, // the tail rides whole
+    `lazychain-empty=${show(tail)}`,
+    `lazyzip=${showZip(zip(evens, names))}`, // the k-th SURVIVOR takes ys[k]
+    `lazyzip-eager=${showZip(zip(evens, names))}`,
+    `lazyzip-short=${showZip(zip(evens, ["x"]))}`, // the shorter side ends the walk
+    "lazyzip-empty=0",
+    `lazyzip-take=${showZip(zip(evens.slice(0, 2), names))}`,
+    `lazyflat=${show(rows.flat())}`, // empty piece contributes nothing
+    `lazyflat-eager=${show(rows.flat())}`,
+    `lazyflat-take=${show(rows.slice(0, 2).flat())}`, // take bounds the PIECES
+    "lazyflat-empty=0",
+    `lazyflat-filter=${show(rows.filter((p) => p.length > 1).flat())}`,
+    `producer-input=${show(lxs)}`, // the root untouched by every producer
+  ];
+}
+
 describe("std/iter", () => {
   it("pins every combinator's answer, order law and vacuous case, and a chained pipeline", async () => {
     const out = await driverLines("iter_api.rho");
@@ -421,12 +494,60 @@ describe("std/iter", () => {
       "lazycapture-map=23", // a captured offset rides the map stage: (1+10)+(2+10)
       "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
       "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
+      // the lazy producers (1.5): every line below is recomputed by the
+      // JS slice/pair oracle above, so the pins cannot drift from the
+      // documented laws — survivor-positional pairing, survivor grouping,
+      // the take bound riding every walk, the eager twins agreeing.
+      ...iterProducerLines(),
       "",
     ]);
   });
 });
 
 // ----------------------------------------------------------------- text --
+
+// The independent JS oracle for text::editDistance: the classic two-row
+// Levenshtein over code points (the spread iterates scalars, matching
+// rho's char law), the same unit cost law the unit documents — insert,
+// delete, substitute each 1, transpositions are not one operation.
+function jsEditDistance(a, b) {
+  const va = [...a];
+  const vb = [...b];
+  let prev = Array.from({ length: vb.length + 1 }, (_, j) => j);
+  let cur = new Array(vb.length + 1).fill(0);
+  for (let i = 1; i <= va.length; i++) {
+    cur[0] = i;
+    for (let j = 1; j <= vb.length; j++) {
+      const cost = va[i - 1] === vb[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return prev[vb.length];
+}
+// The reference is anchored to the world-known values before it may pin
+// the driver's lines (a wrong oracle would otherwise pin a wrong unit).
+assert.equal(jsEditDistance("kitten", "sitting"), 3);
+assert.equal(jsEditDistance("flaw", "lawn"), 2);
+assert.equal(jsEditDistance("ab", "ba"), 2);
+assert.equal(jsEditDistance("", "abc"), 3);
+assert.equal(jsEditDistance("abcdef", "azced"), 3);
+// The driver's fixed editDistance cases — the same table the driver
+// spells, each line pinned against the reference above.
+const ED_CASES = [
+  ["kitten", "sitting"],
+  ["", "abc"],
+  ["abc", ""],
+  ["", ""],
+  ["héllo", "héllo"],
+  ["ab", "ba"],
+  ["sitting", "kitten"],
+  ["flaw", "lawn"],
+  ["abcdef", "azced"],
+  ["漢字テスト", "漢字トスト"],
+  ["abc", "abc"],
+  ["a", "ab"],
+];
 
 describe("std/text", () => {
   it("covers every function's documented behavior and edge cases", async () => {
@@ -573,6 +694,52 @@ describe("std/text", () => {
       "[x,,y]",
       "1",
       "1",
+      // replaceFirst: the first hit splices and the scan stops there — a
+      // `to` containing `from` changes nothing further (aaa/aaa/aaa),
+      // a miss answers s, an empty needle never splices, the empty
+      // string and multibyte content ride the char indices.
+      "a;b,c",
+      "abaa", // first 'a' -> "ab", the other two untouched
+      "ba", // first "aa" -> "b", the tail 'a' rides
+      "aaa", // the whole-string needle, to == from
+      "héLlo",
+      "rho",
+      "rho",
+      "",
+      // splitN: the budget caps the CUTS, not the contents — the first
+      // n - 1 separators cut (empty pieces included) and the remainder
+      // rides WHOLE as the final piece; no budget no pieces, one budget
+      // [s], an empty separator split's one-piece law, a too-long
+      // separator never matches, multibyte separators cut by characters.
+      "[a,b,c,d]", // budget 2: two cuts, "c,d" rides whole
+      "[a,b,c]",
+      "[a,b,c]",
+      "[a,b,c]",
+      "[]",
+      "[]",
+      "[a,,b]", // empty pieces still cut inside the budget
+      "[a,]", // the budget ends the string: a trailing empty piece
+      "[]", // the empty string, one empty piece (the count is 1)
+      "[abc]",
+      "[abc]",
+      "[a,bØb]",
+      // splitOnce: the first cut as an Option pair — the second separator
+      // stays in the after half, a miss "none", an empty separator cuts
+      // at position 0 (indexOf's empty-needle law), a trailing separator
+      // answers an empty after half, a leading one an empty before half.
+      "[k|v=w]",
+      "[a|b]",
+      "[a|]",
+      "[|a]",
+      "[|plain]",
+      "[héllo|wörld]",
+      "0",
+      "0",
+      // editDistance: every line recomputed by the JS reference above —
+      // the oracle pin (kitten/sitting's classic 3, an empty side the
+      // other's char count, symmetry, the transposition NOT one
+      // operation, multibyte characters one unit each).
+      ...ED_CASES.map(([a, b]) => `ed=${jsEditDistance(a, b)}`),
       // eqIgnoreCase: ASCII and the Latin-1 one-delta pairs fold (all
       // four true, lengths must match), then ÿ (U+00FF, outside the
       // one-delta table) vs Ÿ and Greek ω vs Ω compare exactly while
@@ -694,6 +861,38 @@ describe("std/text", () => {
       assert.equal(jsValid, valid, `case ${i} (${Buffer.from(bytes).toString("hex")}) disagrees with the WHATWG decoder`);
       assert.equal(flags[i], valid ? "1" : "0", `case ${i} (${Buffer.from(bytes).toString("hex")})`);
     }
+  });
+
+  it("editDistance matches the JS reference on a seeded 154-pair grid", async () => {
+    const rnd = makeRandom(20261220);
+    const alpha = "abcde";
+    const word = (maxLen) => {
+      const len = Math.floor(rnd() * (maxLen + 1));
+      let w = "";
+      for (let k = 0; k < len; k++) w += alpha[Math.floor(rnd() * alpha.length)];
+      return w;
+    };
+    const pairs = [];
+    for (let i = 0; i < 150; i++) pairs.push([word(10), word(10)]);
+    // The corners the random draws rarely land on: empty sides both ways,
+    // equal strings, and a pair whose shorter side rides the columns.
+    pairs.push(["", "abcde"], ["abcde", ""], ["", ""], ["abcde", "abcde"]);
+    let src = 'import "../text.rho";\n\nfn main() -> i32 {\n';
+    for (const [a, b] of pairs) src += `  println(text::editDistance("${a}", "${b}"));\n`;
+    src += "  0\n}";
+    const out = await runDriver(src, join(testsDir, "text_edit_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, pairs.length, "one line per pair");
+    let bad = 0;
+    for (let i = 0; i < pairs.length; i++) {
+      const expected = jsEditDistance(pairs[i][0], pairs[i][1]);
+      const got = Number(lines[i]);
+      if (!Number.isInteger(got) || got !== expected) {
+        if (bad < 8) console.log(`  ed grid: ${JSON.stringify(pairs[i])} rho=${lines[i]} js=${expected}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${pairs.length} grid cases off from the JS reference`);
   });
 });
 

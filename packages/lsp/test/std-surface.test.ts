@@ -788,11 +788,14 @@ describe("dot completion offers the imported units' callable fns", () => {
         textDocument: { uri },
         position: after(source, "s.sp"),
       }) as CompletionItem[];
-      // std/text carries both `split` spellings the prefix matches — the
-      // second one arrived with the string-key conveniences round — and
-      // the filter works on bare names, so both surface.
+      // std/text carries the `split` spellings the prefix matches —
+      // splitWhitespace arrived with the 1.7 parsing conveniences,
+      // splitN/splitOnce with the 1.9 limited seam forms — and the
+      // filter works on bare names, so all four surface.
       assert.deepEqual(items.map((item) => item.label), [
         "text::split",
+        "text::splitN",
+        "text::splitOnce",
         "text::splitWhitespace",
       ]);
     } finally {

@@ -1,4 +1,4 @@
-// version: 1.4.0
+// version: 1.5.0
 /// iter — eager combinators over Array[T] plus the lazy view (the
 /// per-element zero-allocation fused pipeline), written in rho.
 ///
@@ -42,7 +42,13 @@
 /// `.first()`, the wide sums) runs ONE fused loop over the whole chain —
 /// zero per-element heap traffic, so a filter that drops most of a large
 /// input never materializes what it drops, and the peak pages stay at the
-/// root's. The measured shape (lab/notes/std-iter-lazy.md, method and
+/// root's. Since 1.5 the view also carries the PRODUCERS —
+/// `.enumerate()`, `.chunks(n)`, `.windows(n)`, `.chain(more)`, and the
+/// free `lazyZip`/`lazyFlatten` where the cross-type walls refuse a
+/// method — terminals too, the same fused loop with the answer shaped at
+/// the exit (indexed pairs, runs, windows, the appended tail): the only
+/// allocation is the product's own, never a materialized pipeline. The
+/// measured shape (lab/notes/std-iter-lazy.md, method and
 /// attribution there): on a filter+map+sum over 100k i32 the lazy pipeline
 /// allocates NOTHING per element — the same peak pages as the hand-rolled
 /// loop, no intermediate array — and lands between the hand-rolled loop
@@ -684,8 +690,10 @@ pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
 
 /// The lazy view over `xs`: the root array, the filter and map stages, and
 /// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
-/// `.take` / `lazyMap`, consume once with a terminal (`.sum`, `.count`,
-/// `.collect`, `.join`, `.forEach`, `.first`, the wide sums). Treat the
+/// `.take` / `lazyMap`, consume with a terminal (`.sum`, `.count`,
+/// `.collect`, `.join`, `.forEach`, `.first`, the wide sums) or a producer
+/// (`.enumerate`, `.chunks(n)`, `.windows(n)`, `.chain(more)`, the free
+/// `lazyZip` / `lazyFlatten`) — every walk one fused loop. Treat the
 /// fields as private: every legal pipeline is spelled through the methods,
 /// and the terminal loop reads them so the caller never has to.
 ///
@@ -781,7 +789,9 @@ pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
 
 /// The view's state surface. Every wrap (filter/map/take) rebuilds the view
 /// value — fields are immutable, the input view is never touched — and every
-/// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join) spells its
+/// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join, and since
+/// 1.5 the producers enumerate/chunks/windows/chain — the exit-shaped
+/// terminals the block comment above the free spellings records) spells its
 /// own fused walk: one bounds-checked index, the keep test, the map call,
 /// the survivor-bound check, with the fields hoisted into locals. That shape
 /// is what keeps the lazy pipeline's per-element cost at the hand-rolled
@@ -1063,4 +1073,413 @@ impl Lazy[T, U] {
     }
     out
   }
+
+  // ------------------------------------------------------ the producers --
+  //
+  // The view's producing half (1.5): the four methods below, and the two
+  // free spellings after the impl (lazyZip / lazyFlatten). They are
+  // TERMINALS, not wraps — the same fused walk every terminal runs, with
+  // the answer shaped at the exit — and the shape is forced by the same
+  // compiler boundaries the lazy-view block comment records, so the law is
+  // stated once here: zip and enumerate need the survivor INDEX in the
+  // produced value, chunks and windows need grouping state across
+  // survivors, and neither rides the map stage (a per-element closure sees
+  // only the element — no index, no neighbors). A closure counting its own
+  // calls would answer the first consumption and lie on the second (the
+  // view is a VALUE: the driver consumes one view three times), so the
+  // counter lives in the walk, which starts at zero every run. Being
+  // terminals, they compose the other direction: a pipeline that wants
+  // more view stages after the product re-enters through `lazy(...)` over
+  // the answer — the product array is the seam, exactly `collect`'s. The
+  // allocation law holds: one fused walk, the product's own arrays the
+  // only heap traffic, and the root never touched.
+
+  /// The surviving elements paired with their SURVIVOR indices, in output
+  /// order, as a NEW array of (index, element) pairs — the fused walk's
+  /// enumerate shape. The index is the pair's position in the CHAIN'S
+  /// YIELD (the same counter the take bound checks), never the raw slot:
+  /// `.filter(p).enumerate()` numbers the survivors 0, 1, 2 ... and
+  /// `.take(2).enumerate()` answers 0 and 1 whatever the root's length.
+  /// The eager twin — filter into an array, then a loop building the same
+  /// pairs — costs the intermediate array the walk never materializes;
+  /// the root is never touched.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/iter";
+  ///
+  /// fn main() -> i32 {
+  ///   // The odd survivors numbered in output order: 0 and 1 — not the
+  ///   // raw slots 1 and 3 the odds sit at (the view's own law).
+  ///   for (i, v) in iter::lazy([10, 21, 32, 43])
+  ///     .filter(fn(v: i32) -> bool { v % 2 == 1 }).enumerate() {
+  ///     println("${i}: ${v}");
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0: 21`, then `1: 43`.
+  pub fn enumerate(self) -> Array[(i32, U)] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let out: Array[(i32, U)] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        out.push((seen, f(x)));
+        seen += 1;
+      }
+      i += 1;
+    }
+    out
+  }
+
+  /// The survivors cut into consecutive runs of at most `n`, left to
+  /// right, as a NEW array of NEW arrays — the fused walk's chunks shape.
+  /// Every chunk but possibly the last holds exactly `n` survivors; the
+  /// tail chunk holds the remainder (never an empty run — an empty view
+  /// answers NO chunks, not one empty chunk, the eager arrays law). A
+  /// non-positive `n` answers the empty array: there is no chunk of size
+  /// zero, and the module never traps (the clamp law eager `take` spells,
+  /// stated for a size). The take bound ends the survivor stream the way
+  /// it ends every terminal's — a chunk is never split across it, the run
+  /// simply ends early. One array per chunk is the product's own shape
+  /// (collect's law, per chunk); the root is never touched.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/iter";
+  ///
+  /// fn show(a: Array[i32]) -> string {
+  ///   let mut out = "";
+  ///   let mut i = 0;
+  ///   while i < a.len() {
+  ///     if i > 0 {
+  ///       out += " ";
+  ///     }
+  ///     out += "${a[i]}";
+  ///     i += 1;
+  ///   }
+  ///   out
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // Runs of two over the whole root; the tail chunk holds the
+  ///   // remainder — five survivors, so the last run carries one.
+  ///   for c in iter::lazy([1, 2, 3, 4, 5]).chunks(2) {
+  ///     println(show(c));
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2`, `3 4`, then `5` — the tail chunk carries the remainder.
+  pub fn chunks(self, n: i32) -> Array[Array[U]] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    // `total` is the root's length — the walk bound; the parameter `n` is
+    // the chunk SIZE. (The other terminals' `let n = data.len()` would
+    // shadow the size here.)
+    let total = data.len();
+    let out: Array[Array[U]] = Array.new();
+    if n < 1 {
+      return out;
+    }
+    let mut cur: Array[U] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < total && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        cur.push(f(x));
+        seen += 1;
+        if cur.len() == n {
+          out.push(cur);
+          cur = Array.new();
+        }
+      }
+      i += 1;
+    }
+    // The tail run: any remainder survivors, never an empty chunk.
+    if cur.len() > 0 {
+      out.push(cur);
+    }
+    out
+  }
+
+  /// The survivors' sliding windows of exactly `n`, left to right,
+  /// overlapping by `n - 1`, as a NEW array of NEW arrays — the fused
+  /// walk's windows shape. `survivors - n + 1` windows when the chain
+  /// yields at least `n` survivors, and NONE when it yields fewer: there
+  /// is no window of that size to answer, and the honest answer is the
+  /// empty array, not a short window (the eager arrays law). A
+  /// non-positive `n` answers the empty array, never a trap. The walk
+  /// rolls a buffer of the last `n` survivors and snapshots it per
+  /// window — one fresh array per window is the product's own shape
+  /// (collect's law, per window); the root is never touched.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/iter";
+  ///
+  /// fn show(a: Array[i32]) -> string {
+  ///   let mut out = "";
+  ///   let mut i = 0;
+  ///   while i < a.len() {
+  ///     if i > 0 {
+  ///       out += " ";
+  ///     }
+  ///     out += "${a[i]}";
+  ///     i += 1;
+  ///   }
+  ///   out
+  /// }
+  ///
+  /// fn main() -> i32 {
+  ///   // Windows of two overlap by one: each element but the first and
+  ///   // last appears in two windows, and each window is its own array.
+  ///   for w in iter::lazy([1, 2, 3]).windows(2) {
+  ///     println(show(w));
+  ///   }
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `1 2`, then `2 3` — overlapping by n - 1.
+  pub fn windows(self, n: i32) -> Array[Array[U]] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    // `total` is the root's length — the walk bound; the parameter `n` is
+    // the window SIZE (the chunks body spells the same split).
+    let total = data.len();
+    let out: Array[Array[U]] = Array.new();
+    if n < 1 {
+      return out;
+    }
+    let buf: Array[U] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < total && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        buf.push(f(x));
+        seen += 1;
+        if buf.len() > n {
+          buf.removeAt(0);
+        }
+        if buf.len() == n {
+          let win: Array[U] = Array.new();
+          let mut k = 0;
+          while k < n {
+            win.push(buf[k]);
+            k += 1;
+          }
+          out.push(win);
+        }
+      }
+      i += 1;
+    }
+    out
+  }
+
+  /// The survivors followed by `more`'s elements, as one NEW array — the
+  /// fused walk's chain shape (arrays::concat's law at the exit: the
+  /// answer never aliases either side, and the inputs are never touched).
+  /// The take bound bounds the SURVIVORS only — `take(2).chain(more)`
+  /// answers two survivors plus all of `more` — because the bound is the
+  /// view's survivor law, and `more` rides whole. An empty chain answers
+  /// a fresh copy of `more`.
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/iter";
+  ///
+  /// fn main() -> i32 {
+  ///   // The evens, then the appended tail; take(1) bounds the survivor
+  ///   // side only — the tail rides whole.
+  ///   let out = iter::lazy([1, 2, 3, 4])
+  ///     .filter(fn(v: i32) -> bool { v % 2 == 0 }).take(1).chain([9, 7]);
+  ///   let mut line = "";
+  ///   let mut i = 0;
+  ///   while i < out.len() {
+  ///     if i > 0 {
+  ///       line += " ";
+  ///     }
+  ///     line += "${out[i]}";
+  ///     i += 1;
+  ///   }
+  ///   println(line);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `2 9 7` — the tail rides whole past the take bound.
+  pub fn chain(self, more: Array[U]) -> Array[U] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let out: Array[U] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        out.push(f(x));
+        seen += 1;
+      }
+      i += 1;
+    }
+    let m = more.len();
+    let mut j = 0;
+    while j < m {
+      out.push(more[j]);
+      j += 1;
+    }
+    out
+  }
+}
+
+// The two cross-type producers, beside lazyMap where the unit's
+// lazy-view block comment already sits. Both run the same fused walk the
+// methods run (the fields hoisted, the keep test, the map call, the
+// survivor bound), and both are FREE FUNCTIONS for lazyMap's clause: a
+// method of a generic impl cannot declare its own type parameters, and
+// lazyZip needs the second array's element type V while lazyFlatten needs
+// to name the piece type W inside the view's Array[W] element.
+
+/// The lazy zip: the k-th survivor of `v` paired with `ys[k]`, left to
+/// right, as a NEW array of (element, ys-element) pairs — the fused walk's
+/// zip shape. The answer holds min(the chain's yield, ys.len()) pairs and
+/// the walk STOPS at the shorter side (zip's short-circuit: a long root
+/// with a short `ys` never reads past the last pair, and an empty `ys`
+/// runs no element through the chain at all). The take bound bounds the
+/// survivors as everywhere, so the yield side is the bound survivors, and
+/// `seen` — the same counter the bound checks — is the pair index, which
+/// is what makes the pairing SURVIVOR-positional: `.filter(p)` then zip
+/// pairs ys[0] with the first element that PASSES, not the first raw
+/// slot. The eager twin over materialized arrays is arrays::zip; here the
+/// survivor side never becomes an array.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // The evens paired with the names: the k-th SURVIVOR takes ys[k],
+///   // and the third name rides nowhere — the shorter side ends the walk.
+///   let names: Array[string] = ["ana", "bo", "cy"];
+///   for (v, name) in iter::lazyZip(iter::lazy([1, 2, 3, 4])
+///     .filter(fn(v: i32) -> bool { v % 2 == 0 }), names) {
+///     println("${v}=${name}");
+///   }
+///   0
+/// }
+/// ```
+///
+/// Prints `2=ana`, then `4=bo` — the shorter side ends the walk.
+pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
+  let data = v.data;
+  let keep = v.keep;
+  let f = v.f;
+  let limit = v.limit;
+  let n = data.len();
+  let yn = ys.len();
+  let out: Array[(U, V)] = Array.new();
+  let mut seen = 0;
+  let mut i = 0;
+  while i < n && (limit < 0 || seen < limit) && seen < yn {
+    let x = data[i];
+    if keep(x) {
+      out.push((f(x), ys[seen]));
+      seen += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+/// The lazy flatten: the elements of each surviving PIECE, in piece
+/// order, as one NEW array — the fused walk's flatten shape
+/// (arrays::flatten's law at the exit: one level of nesting removed, an
+/// empty piece contributes nothing, the pieces never touched). The view's
+/// element type is the piece type `Array[W]`; the take bound bounds the
+/// PIECES (the chain's yield), not the inner elements — `take(2)`
+/// flattens the first two pieces whole. A FREE FUNCTION for lazyMap's
+/// clause: naming the piece type inside `Array[W]` needs a type parameter
+/// the fluent chain cannot declare. The eager twin over materialized
+/// pieces is arrays::flatten(collect()); here the pieces are visited one
+/// fused walk at a time and the survivor side never materializes.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/iter";
+///
+/// fn show(a: Array[i32]) -> string {
+///   let mut out = "";
+///   let mut i = 0;
+///   while i < a.len() {
+///     if i > 0 {
+///       out += " ";
+///     }
+///     out += "${a[i]}";
+///     i += 1;
+///   }
+///   out
+/// }
+///
+/// fn main() -> i32 {
+///   // The pieces' elements in piece order; the empty piece contributes
+///   // nothing, and take(2) bounds the PIECES — the first two rows whole.
+///   let none: Array[i32] = Array.new();
+///   let rows: Array[Array[i32]] = [[1, 2], [3], none, [4]];
+///   println(show(iter::lazyFlatten(iter::lazy(rows))));
+///   println(show(iter::lazyFlatten(iter::lazy(rows).take(2))));
+///   0
+/// }
+/// ```
+///
+/// Prints `1 2 3 4`, then `1 2 3` — take bounds the pieces, not the
+/// inner elements.
+pub fn lazyFlatten[T, W](v: Lazy[T, Array[W]]) -> Array[W] {
+  let data = v.data;
+  let keep = v.keep;
+  let f = v.f;
+  let limit = v.limit;
+  let n = data.len();
+  let out: Array[W] = Array.new();
+  let mut seen = 0;
+  let mut i = 0;
+  while i < n && (limit < 0 || seen < limit) {
+    let x = data[i];
+    if keep(x) {
+      let piece: Array[W] = f(x);
+      let m = piece.len();
+      let mut j = 0;
+      while j < m {
+        out.push(piece[j]);
+        j += 1;
+      }
+      seen += 1;
+    }
+    i += 1;
+  }
+  out
 }
