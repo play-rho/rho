@@ -65,7 +65,9 @@ import {
   WasiRead,
   errorsAnchor,
   registryEntry,
+  EmitReport,
 } from "@play-rho/compiler";
+import { renderBuildReport, renderComparison, renderRunReport, moduleUnitOf } from "./report.js";
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
 import { generateApiDoc, generateBuiltinsDoc, renderApiMarkdown, renderBuiltinsMarkdown, stemOf } from "./doc.js";
@@ -93,11 +95,11 @@ import { runWatch } from "./watch.js";
 
 /** The usage block's lines, shared by the full manual and the error paths. */
 const USAGE_LINES: string[] = [
-  "  rho build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--diagnostics json]",
+  "  rho build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json]",
   "                                               Compile to WebAssembly binary",
   "  rho build --lib [--out dist/]                Build the library package (wasm + glue + d.ts + package.json)",
   "  rho check [<file.rho>|<dir>] [--diagnostics json]  Type-check without emitting Wasm",
-  "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — a source, a project directory, or a compiled module",
+  "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report]  Run main() — a source, a project directory, or a compiled module",
   "  rho watch [<file.rho>|<dir>] [--run]        Recompile on every save; with --run, run again on each",
   "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
@@ -146,6 +148,12 @@ const HELP_BUILD_OPTIONS =
 /** The profiles paragraph. */
 const HELP_PROFILES =
   "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
+/** The build-report paragraph. */
+const HELP_REPORT_BUILD =
+  "Build report: rho build --report prints, after the module, a per-function size report — every code-section body's byte weight (user functions, the demand-included runtime helpers, the _start wrapper), the chain of reasons the tree-shaking kept each user function ('main (program entry) -> checksum (called by main)'; a pub export roots at '(export)', a hoisted closure at '(closure in ...)'), what was tree-shaken away, the string pool's literal count and bytes, the imports, and a per-unit split for a multi-file build (each source file's own bodies and bytes). 'rho build --report=<file>' writes the same text to the file instead of stdout ('-' means stdout, so 'rho build --report' and 'rho build --report=-' are the same). 'rho build --report=r --compare <prev>' reads a previous report and prints the per-function byte deltas over it — changed functions first, then the added and removed names, with the totals on the header line. The report is measurement only: a reported build emits bytes identical to an unreported one. --lib refuses --report and --compare (the artifact set is the shape); --compare without --report is refused.";
+/** The run-report paragraph. */
+const HELP_REPORT_RUN =
+  "Run report: rho run --report recompiles the program with the run instrumentation on — a counter region in linear memory, three words per function (allocations, dups, drops) — and prints, to stderr after the run, the exit-time live-object count plus every function whose counters moved: 'counters <fn> <allocs> <dups> <drops>', allocations attributed to the function whose code caused them (object constructions and calls to allocating runtime helpers; a callee's own allocations stay in the callee's row), functions whose whole row stayed zero folded into one 'quiet N' line. The report never mixes with the program's stdout. A run that traps ends before any report. --report needs the in-process engine's counter table, so it refuses beside a compiled module and beside --wasmtime; it is a debugging build, so it pairs with the debug checks ('rho help build' has the build options) rather than replacing them.";
 /** The declarations paragraph. */
 const HELP_DECLARATIONS =
   "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.";
@@ -204,12 +212,13 @@ const HELP_EXPLAIN =
 const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
-    usage: "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--diagnostics json] | build --lib [--out dist/]",
+    usage: "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--out dist/]",
     summary: "Compile to WebAssembly binary, or build the library package with --lib",
     details: [
       HELP_DIAGNOSTICS,
       HELP_BUILD_OPTIONS,
       HELP_PROFILES,
+      HELP_REPORT_BUILD,
       HELP_DECLARATIONS,
       HELP_WEB_GLUE,
       HELP_WEB_IMPORTS,
@@ -226,13 +235,14 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "run",
-    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]",
+    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs] [--report]",
     summary: "Run main() — a source, a project directory, or a compiled module",
     details: [
       HELP_RUN_STDIN,
       HELP_RUN_EXTERN,
       HELP_RUN_CLOCK,
       HELP_RUN_WASM,
+      HELP_REPORT_RUN,
       HELP_BUILD_OPTIONS,
       HELP_PROFILES,
       HELP_PROJECTS,
@@ -364,6 +374,8 @@ function printHelp(): void {
   console.log(HELP_INIT);
   console.log(HELP_BUILD_OPTIONS);
   console.log(HELP_PROFILES);
+  console.log(HELP_REPORT_BUILD);
+  console.log(HELP_REPORT_RUN);
   console.log(HELP_DECLARATIONS);
   console.log(HELP_WEB_GLUE);
   console.log(HELP_WEB_IMPORTS);
@@ -1674,9 +1686,11 @@ function trapMessage(
  * callers differ on what that should do to the process. `printed` is read
  * through a getter AFTER `main()` returns (it records whether the module
  * wrote anything to fd 1 along the way, in which case its return value stays
- * quiet).
+ * quiet). `afterMain`, when given, runs over the instance after a finished
+ * (ok) main call — the run report's counter read, which wants the exported
+ * memory while the instance is alive — and its throw propagates.
  */
-function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean): MainRun {
+function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, afterMain?: (instance: WebAssembly.Instance) => void): MainRun {
   const main = instance.exports["main"];
   if (typeof main !== "function") {
     return { ok: false, kind: "no-main", reason: "does not define a 'main' function" };
@@ -1706,6 +1720,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
     }
     throw err;
   }
+  if (afterMain !== undefined) afterMain(instance);
   return { ok: true, ret, printed: printed() };
 }
 
@@ -1805,6 +1820,7 @@ async function runMainBytes(
   oomHook: boolean,
   externs?: WebAssembly.Imports,
   externed = false,
+  afterMain?: (instance: WebAssembly.Instance) => void,
 ): Promise<MainRun> {
   // The extern groups bind BEFORE instantiating, so a missing extern is
   // reported by the CLI's own message instead of the engine's loader text:
@@ -1840,7 +1856,7 @@ async function runMainBytes(
     throw err;
   }
   host.attach(instance);
-  return callModuleMain(instance, () => printed);
+  return callModuleMain(instance, () => printed, afterMain);
 }
 
 /**
@@ -2584,11 +2600,20 @@ async function runCommand(): Promise<void> {
     // bare `--out` once silently wrote out.wasm — the parse must keep
     // refusing that spelling).
     const libMode = args.includes("--lib");
+    // `--report` spelled bare means stdout: `--report[=file]` is a value
+    // flag whose value defaults to the `-` sentinel, so the bare spelling
+    // is rewritten before the parser sees it and never eats the next
+    // argument as its value.
+    const buildArgv = args
+      .slice(1)
+      .map((a) => (a === "--report" ? "--report=-" : a));
     const allowed = [
       "-o",
       "--diagnostics",
       "--dts",
       "--web",
+      "--report",
+      "--compare",
       "--profile",
       ...(libMode ? ["--lib", "--out"] : []),
       ...BUILD_FLAG_FLAGS,
@@ -2596,15 +2621,23 @@ async function runCommand(): Promise<void> {
     ];
     const { input, flags, values } = parseArgs(
       "build",
-      args.slice(1),
+      buildArgv,
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
-      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--profile", ...BUILD_VALUE_FLAGS],
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --report[=file], --compare <file>, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
+      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--report", "--compare", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
     );
     const json = diagnosticsMode("build", values);
     const overrides = buildFlagOverrides(flags, values);
+    const reportValue = values.get("--report");
+    const comparePath = values.get("--compare");
+    // The comparison reads a previous report's text, which only exists when
+    // this build is reporting in the first place.
+    if (comparePath !== undefined && reportValue === undefined) {
+      console.error("error: --compare reads a previous --report — pass --report[=file] beside it");
+      process.exit(1);
+    }
     // --lib is the library-packaging shape: an artifact SET in a directory,
     // never a single output file, so the single-output flags contradict it
     // outright instead of being half-honored.
@@ -2613,6 +2646,8 @@ async function runCommand(): Promise<void> {
         values.has("-o") ? "-o" : undefined,
         flags.has("--web") ? "--web" : undefined,
         flags.has("--dts") ? "--dts" : undefined,
+        reportValue !== undefined ? "--report" : undefined,
+        comparePath !== undefined ? "--compare" : undefined,
       ].filter((flag) => flag !== undefined);
       if (clashes.length > 0) {
         console.error(
@@ -2633,6 +2668,11 @@ async function runCommand(): Promise<void> {
     // The resolved build options, kept for the module name the generated
     // declarations' header may carry.
     let buildOpts: EmitOptions;
+    // The build report sink: the compiler fills it during emission when
+    // --report asked for one. The source label and unit paths come off the
+    // compiled project below.
+    const reportSink: { report?: EmitReport } = {};
+    let compiled: ProjectCompileResult | undefined;
     // Declarations are wanted when the flag says so or the manifest's
     // [build] section opted in — either one is enough; there is no --no-dts.
     let wantDts: boolean;
@@ -2650,6 +2690,9 @@ async function runCommand(): Promise<void> {
       // keys over it (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values);
       buildOpts = resolveBuildOptions(base, overrides);
+      if (reportValue !== undefined) {
+        buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
+      }
       if (libMode) {
         buildOpts = { ...buildOpts, library: true };
         const project = compileManifestEntry(manifest, buildOpts, json);
@@ -2660,7 +2703,8 @@ async function runCommand(): Promise<void> {
         writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web);
         process.exit(0);
       }
-      wasm = compileManifestEntry(manifest, buildOpts, json).result.wasm!;
+      compiled = compileManifestEntry(manifest, buildOpts, json);
+      wasm = compiled.result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
       // Declarations are wanted when the flag says so or the active build
       // configuration ([build], with the selected profile's keys over it)
@@ -2673,6 +2717,9 @@ async function runCommand(): Promise<void> {
       // A single-file build has no manifest: --profile is a manifest concept
       // and says so, exactly like the other manifest-only settings.
       buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      if (reportValue !== undefined) {
+        buildOpts = { ...buildOpts, onReport: (r) => { reportSink.report = r; } };
+      }
       if (libMode) {
         buildOpts = { ...buildOpts, library: true };
         libName = stemOf(input);
@@ -2680,7 +2727,7 @@ async function runCommand(): Promise<void> {
         libOut = values.get("--out") ?? "dist";
       }
       const buildScopes = singleFileScopes(input);
-      const project = compileProject(source, {
+      compiled = compileProject(source, {
         path: input,
         resolve: diskResolver(),
         build: buildOpts,
@@ -2689,13 +2736,13 @@ async function runCommand(): Promise<void> {
         // The std/dependency unit names, for the forgotten-import diagnostic.
         dependencyUnits: dependencyUnitsFor(buildScopes),
       });
-      const result = project.result;
+      const result = compiled.result;
       if (result.diagnostics.length > 0) {
-        printProjectDiagnostics(result.diagnostics, project.modules, input);
+        printProjectDiagnostics(result.diagnostics, compiled.modules, input);
       }
       if (!result.ok || !result.wasm) {
         if (json === "json") {
-          console.log(projectDiagnosticsJson(result.diagnostics, project.modules, input));
+          console.log(projectDiagnosticsJson(result.diagnostics, compiled.modules, input));
         }
         process.exit(1);
       }
@@ -2723,6 +2770,50 @@ async function runCommand(): Promise<void> {
     } else if (wantDts) {
       writeBuildDeclarations(wasm, output, buildOpts.moduleName);
     }
+    if (reportValue !== undefined) {
+      const report = reportSink.report;
+      if (report === undefined) {
+        console.error("error: the compiler produced no build report");
+        process.exit(1);
+      }
+      // The comparison reads the previous report BEFORE this build's text
+      // lands (when both name the same file, the deltas are over the file's
+      // old contents).
+      let comparison: string | undefined;
+      if (comparePath !== undefined) {
+        let prevText: string;
+        try {
+          prevText = readFileSync(comparePath, "utf8");
+        } catch {
+          console.error(`error: --compare cannot read '${displayPath(comparePath)}' — build with --report=<that file> first`);
+          process.exit(1);
+        }
+        comparison = renderComparison(comparePath, prevText, report);
+      }
+      const modules = compiled?.modules;
+      const text = renderBuildReport(report, {
+        source: modules !== undefined ? displayPath(modules[0]!.path) : displayPath(input),
+        output,
+        unitPaths: modules !== undefined ? modules.map((m) => displayPath(m.path)) : [displayPath(input)],
+        moduleOfOffset: moduleUnitOf(modules),
+      });
+      if (reportValue !== "-") {
+        try {
+          mkdirSync(dirname(reportValue), { recursive: true });
+          writeFileSync(reportValue, text);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.error(`error: failed to write '${displayPath(reportValue)}': ${msg}`);
+          process.exit(1);
+        }
+        console.log(`wrote ${displayPath(reportValue)} (${Buffer.byteLength(text, "utf8")} bytes)`);
+      } else {
+        process.stdout.write(text);
+      }
+      if (comparison !== undefined) {
+        console.log(comparison);
+      }
+    }
     process.exit(0);
   }
 
@@ -2730,14 +2821,21 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--wasmtime", "--extern", "--profile", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
     );
     const useWasmtime = flags.has("--wasmtime");
+    const wantRunReport = flags.has("--report");
+    if (useWasmtime && wantRunReport) {
+      console.error(
+        "error: --report reads the in-process engine's counter table after the run — --wasmtime runs the module externally and cannot provide it",
+      );
+      process.exit(1);
+    }
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
@@ -2764,12 +2862,22 @@ async function runCommand(): Promise<void> {
     // for file:line:col reports. A prebuilt module has none — its runtime
     // failures report what the record says, without a source position.
     let project: ProjectCompileResult | undefined;
+    // The run report (`--report`): the sink the compiler's onReport fills
+    // with the counter-table metadata, and the instrumented build options
+    // the source paths compile with (undefined — plain build — when no
+    // report was asked for).
+    const runReportSink: { report?: EmitReport } = {};
+    let runReportBuild: EmitOptions | undefined;
     // Whether the run binds the `rho.oom` hook: the resolved build options'
     // decision for a module this run compiles, the module's own import
     // section for a prebuilt one. --wasmtime cannot provide the hook at all.
     let oomHook: boolean;
     if (manifest !== undefined) {
-      const buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      let buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      if (wantRunReport) {
+        buildOpts = { ...buildOpts, counters: true, onReport: (r) => { runReportSink.report = r; } };
+        runReportBuild = buildOpts;
+      }
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       project = compileManifestEntry(manifest, buildOpts);
@@ -2789,7 +2897,7 @@ async function runCommand(): Promise<void> {
       // nothing is compiled and nothing is configured — the oom hook rides
       // the module's own imports, and a build flag (or --profile, a manifest
       // concept) could only be a silent no-op, so those refuse by name.
-      for (const flag of ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+      for (const flag of ["--profile", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
         if (flags.has(flag) || values.has(flag)) {
           console.error(
             `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,
@@ -2805,14 +2913,19 @@ async function runCommand(): Promise<void> {
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     } else {
       const buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
-      oomHook = buildOpts.oom === "hook";
+      const runBuildOpts =
+        wantRunReport
+          ? { ...buildOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
+          : buildOpts;
+      if (wantRunReport) runReportBuild = runBuildOpts;
+      oomHook = runBuildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       const source = readSource(input);
       const runScopes = singleFileScopes(input);
       project = compileProject(source, {
         path: input,
         resolve: diskResolver(),
-        build: buildOpts,
+        build: runBuildOpts,
         // Single-file runs get the builtin `std` dependency like any host.
         scopes: runScopes,
         // The std/dependency unit names, for the forgotten-import diagnostic.
@@ -2888,6 +3001,31 @@ async function runCommand(): Promise<void> {
       ...rhoClockImports(),
       ...(externSpecs.length > 0 ? await externShims(externSpecs) : {}),
     };
+    // The run report's counter read: over the instance, right after a main
+    // call that returned — the counter table lives in the exported memory.
+    let runReportText: string | undefined;
+    const afterMain =
+      wantRunReport && runReportSink.report?.counters !== undefined
+        ? (instance: WebAssembly.Instance) => {
+            const { base, funcs } = runReportSink.report!.counters!;
+            const memory = instance.exports["memory"];
+            const live = instance.exports["__rho_live_objects"];
+            let liveObjects = 0;
+            if (typeof live === "function") liveObjects = live();
+            const counts: [number, number, number][] = [];
+            if (memory instanceof WebAssembly.Memory && base + 12 * funcs.length <= memory.buffer.byteLength) {
+              const view = new DataView(memory.buffer);
+              for (let i = 0; i < funcs.length; i++) {
+                counts.push([
+                  view.getInt32(base + i * 12, true),
+                  view.getInt32(base + i * 12 + 4, true),
+                  view.getInt32(base + i * 12 + 8, true),
+                ]);
+              }
+            }
+            runReportText = renderRunReport(label, liveObjects, { funcs, counts });
+          }
+        : undefined;
     const run = await runMainBytes(
       wasm.slice(),
       writeRaw,
@@ -2895,6 +3033,7 @@ async function runCommand(): Promise<void> {
       oomHook,
       externs,
       externSpecs.length > 0,
+      afterMain,
     );
     if (!run.ok) {
       if (run.kind === "result-err") {
@@ -2915,6 +3054,11 @@ async function runCommand(): Promise<void> {
         console.error(`error: module '${label}' ${run.reason}`);
       }
       process.exit(1);
+    }
+    // The run report goes to stderr after the run: the program's stdout is
+    // byte-exact program output, and the report is the host's own footnote.
+    if (runReportText !== undefined) {
+      console.error(runReportText);
     }
     if (run.ret !== undefined && !run.printed) {
       console.log(String(run.ret));

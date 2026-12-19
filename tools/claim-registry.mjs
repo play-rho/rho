@@ -8,7 +8,7 @@
 //
 // Each probe: name, source, expected stdout (string, may be ""), expected
 // main() return. Markers in the expected-output slot ("RCCOUNT",
-// "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …") select the
+// "TRAP-KIND", "EXTERN-RUN", "PROJECT <unit>", "STDDEP …", "REPORT")  select the
 // specialized passes the runner in tools/claimcheck.mjs carries.
 
 // A probe pass reads the trap record's fixed address, so the registry names
@@ -3674,6 +3674,70 @@ fn main() -> i32 {
   // A rich extern used nowhere pulls in neither an import nor the helpers.
   ["extern/rich-dead-no-helpers", 'extern "env" fn ghost(s: string) -> Bytes;\nfn main() {\n  7;\n}\n',
     "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
+
+  // ---- build report and run report (`rho build --report`, `rho run     ----
+  // ---- --report`): the report's weights are the code section's own     ----
+  // ---- entry sizes, so the sums pin against an independent decode; the ----
+  // ---- keep chains are the tree-shaking's first-discovery paths.       ----
+  // A program with one dead function: the report names what stayed, lists
+  // the dead name as tree-shaken, and its per-function weights sum to the
+  // code section payload (the branch checks the sum law on every REPORT
+  // probe; this one also pins the keep chain's shape).
+  ["report/sums-and-keep-chain", `fn fat(n: i32) -> i32 {
+  let a: Array[i32] = Array.new();
+  let mut i = 0;
+  let mut acc = 0;
+  while i < n {
+    a.push(i + 1);
+    acc += a.get(i) * 2;
+    if acc > 1000 { acc -= 7; }
+    if acc > 2000 { acc -= 11; }
+    a.set(i, acc - 1);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < n {
+    acc += a.get(j) + a.get(j) * 2;
+    if acc < 100 { acc += 3; }
+    if acc < 200 { acc += 5; }
+    j += 1;
+  }
+  acc
+}
+fn dead(n: i32) -> i32 {
+  n * 3
+}
+fn main() -> i32 {
+  fat(7)
+}
+`, "REPORT", { kept: ["fat", "main"], gone: ["dead"], dropped: ["dead"] }],
+  // The run-report counters: a counters build runs leak-free with the
+  // allocating function's row filled in — the array and its push growths
+  // sit in fill's row, never in main's. The push is conditional, a shape
+  // the computed-fill pre-sizing refuses, so the loop keeps its real
+  // growth allocations instead of folding to one exact-capacity
+  // constructor.
+  ["report/counters-run", `fn fill(n: i32) -> i32 {
+  let a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    if i % 3 == 0 {
+      a.push(i * 2);
+    }
+    i += 1;
+  }
+  let mut total = 0;
+  let mut j = 0;
+  while j < a.len() {
+    total += a.get(j);
+    j += 1;
+  }
+  total
+}
+fn main() -> i32 {
+  fill(40)
+}
+`, "REPORT", { counters: true, run: { fn: "fill", allocsGte: 2, ret: 546 } }],
 
   // ---- rich boundary: strings and byte buffers cross as (ptr, len) ----
   // The probes drive the generated glue's exact protocol by hand through the
