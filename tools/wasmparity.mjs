@@ -1,0 +1,634 @@
+/**
+ * The wasm engine parity sweep: rho's execution policy names the external
+ * `wasmtime` engine the reference runtime, and the language promises
+ * deterministic execution — so every module the real pipeline builds must
+ * behave bit-for-bit identically under Node's built-in WebAssembly engine
+ * and under `wasmtime run`. This module is both the harness the fast leg
+ * (tools/wasmparity.test.mjs) drives over a representative subset and the
+ * full-sweep runner over the whole corpus:
+ *
+ *   node tools/wasmparity.mjs            # the whole corpus
+ *   node tools/wasmparity.mjs <filter>   # one probe-name substring, the way
+ *                                        # claimcheck.mjs filters (the unfiltered
+ *                                        # run is the gate: RED must stay 0)
+ *
+ * The corpus is every program the repo's own legs already exercise:
+ * `examples/*.rho`, every `examples/projects/*` entry compiled through its
+ * manifest (plus each project's own `src/*.test.rho` suites), the std
+ * drivers under `std/tests/*.rho`, and the language pin programs under
+ * `tests/` (`tests/examples`, `tests/language`, `tests/std-docs`). Each
+ * program compiles ONCE through the real pipeline (the same compile shapes
+ * `tools/examples.test.mjs` and `tools/claimcheck.mjs` use), then runs under
+ * both engines.
+ *
+ * The Node leg is `rho run`'s own engine path (packages/cli/src/wasi.ts's
+ * byte-exact WASI shim, stdin at end-of-input, the built-in `rho_clock`
+ * clock bound exactly as every `rho run` binds it, `main()` called directly
+ * the way `rho run` calls it). The wasmtime leg mirrors the CLI's
+ * `runWithWasmtime` faithfully: `wasmtime run <module.wasm>`, no linker
+ * flags (the modules the toolchain builds import only standard WASI), stdin
+ * at end-of-input, both output streams captured.
+ *
+ * The oracle is bytes and exit codes, never wall-clock:
+ *
+ *   - a clean run: main()'s status (the low byte, exactly what the module's
+ *     `_start` wrapper hands `proc_exit`) and the stdout AND stderr bytes
+ *     must be equal under both engines;
+ *   - a trapped run: the in-process engine reports the trap as an exception
+ *     while wasmtime exits nonzero with its own crash report — the honest
+ *     agreement is "both engines failed the run", so the status comparison
+ *     relaxes to nonzero-under-wasmtime and stderr degrades to a class
+ *     (the crash text is wasmtime's shape, not the module's); the stdout
+ *     written BEFORE the failure must still match bit-for-bit;
+ *   - a program whose main returns a status outside wasmtime's accepted
+ *     window: the spec promises the low byte (0..255) as the process status,
+ *     but wasmtime 40 refuses `proc_exit` codes outside [0..126) with its
+ *     own refusal and status 1. The computed value, stdout and stderr still
+ *     agree bit-for-bit — only the OS status channel is refused, loudly —
+ *     so the sweep reports such programs as `status-refused` (their own
+ *     tally and tag, never green, never a silent pass), and the boundary
+ *     itself is pinned by the fast leg (tools/wasmparity.test.mjs) so a
+ *     wasmtime that starts accepting 126..255 flips the pin into a real
+ *     full-parity check;
+ *   - a program whose module imports the host clock (`rho_clock`) or the
+ *     oom hook (`rho.oom`) cannot run under wasmtime at all — `rho run
+ *     --wasmtime` refuses both up front — so the sweep classifies them
+ *     out of the wasmtime leg (excluded, reported, never counted green);
+ *   - the Node leg runs every program twice: two in-process runs that
+ *     disagree are nondeterministic on their own terms and say so (a
+ *     determinism claim, not an engine-parity verdict).
+ *
+ * `__rho_live_objects()` is observable only in-process (wasmtime does not
+ * hand linear memory back after `_start` ends), so the live count rides
+ * the Node leg's result as information, not as a parity oracle — the
+ * leak-free law is pinned by `tools/examples.test.mjs` and the drivers.
+ *
+ * Every divergence prints the program label, the drift kind (stdout drift,
+ * status drift, one engine failing where the other succeeded) and the
+ * first differing byte offset, then the sweep exits 1. The tally line is
+ * the gate.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { compile, compileProject, rhoClockImports } from "../packages/compiler/dist/src/index.js";
+import { entryPath, loadDependencyScopes, loadManifest } from "../packages/cli/dist/manifest.js";
+import { wasiByteImports } from "../packages/cli/dist/wasi.js";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const STD_DIR = join(ROOT, "std");
+
+/**
+ * The engine leg `rho run` runs on, mirrored in-process: the CLI's
+ * byte-exact WASI shim, stdin at end-of-input (an empty pipe), the built-in
+ * clock group bound beside the shims exactly as `rho run` merges it, and
+ * `main()` called directly. A run ends when `main` returns (status = the
+ * low byte of its result), when the host's `_start`-style exit relay fires
+ * (`RhoExit`), or when the module traps (`WebAssembly.RuntimeError` — the
+ * failure class the wasmtime leg compares against). Exported so the fast
+ * leg's boundary pins can quote each engine's raw answer.
+ */
+export { nodeLeg };
+async function nodeLeg(wasm) {
+  const stdout = [];
+  const stderr = [];
+  const host = wasiByteImports(
+    (bytes, fd) => {
+      (fd === 2 ? stderr : stdout).push(bytes);
+    },
+    // End-of-input source: the same empty stdin the wasmtime leg sees.
+    () => null,
+  );
+  const imports = { ...rhoClockImports(), ...host.imports };
+  const { instance } = await WebAssembly.instantiate(wasm.slice(), imports);
+  host.attach(instance);
+  const liveExport = instance.exports["__rho_live_objects"];
+  const live = typeof liveExport === "function" ? liveExport() : undefined;
+  const main = instance.exports["main"];
+  if (typeof main !== "function") {
+    return { ended: "no-main", status: 1, stdout: concat(stdout), stderr: concat(stderr), live };
+  }
+  let ret;
+  try {
+    ret = main();
+  } catch (err) {
+    const ended = err instanceof WebAssembly.RuntimeError ? "trap" : "error";
+    return {
+      ended,
+      status: 1,
+      error: String(err.message ?? err).slice(0, 200),
+      stdout: concat(stdout),
+      stderr: concat(stderr),
+      live,
+    };
+  }
+  // The status relay: i32 and i64 results truncated to the low byte, the
+  // way `_start` hands them to `proc_exit`; 0 for a unit main.
+  const status =
+    typeof ret === "number" ? ret & 255 : typeof ret === "bigint" ? Number(ret & 255n) : 0;
+  return { ended: "returned", status, stdout: concat(stdout), stderr: concat(stderr), live };
+}
+
+/** `rho run --wasmtime`'s engine, mirrored: `wasmtime run` on the module bytes. Exported for the fast leg's boundary pins. */
+export { wasmtimeLeg };
+function wasmtimeLeg(wasm, bin) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-wasmparity-"));
+  const wasmPath = join(dir, "module.wasm");
+  try {
+    writeFileSync(wasmPath, wasm);
+    // No linker flags, stdin ignored (end-of-input), both output streams
+    // captured — the contract packages/cli's runWithWasmtime documents.
+    const proc = spawnSync(bin, ["run", wasmPath], {
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    if (proc.error !== undefined && proc.error !== null) {
+      return { spawnError: proc.error.message, status: 1, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+    }
+    return { spawnError: null, status: proc.status ?? 1, stdout: proc.stdout ?? Buffer.alloc(0), stderr: proc.stderr ?? Buffer.alloc(0) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function concat(chunks) {
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Which engine(s) can run this module: the same classification `rho run
+ * --wasmtime` applies before it spawns (the oom hook first, then the host
+ * clock — a plain WASI engine links neither), plus the extern catch-all.
+ * Only `eligible` modules reach the two legs.
+ */
+export function engineClass(wasm) {
+  const mod = new WebAssembly.Module(wasm);
+  const foreign = WebAssembly.Module.imports(mod).filter(
+    (imp) => imp.kind === "function" && imp.module !== "wasi_snapshot_preview1",
+  );
+  if (foreign.some((imp) => imp.module === "rho")) return "oom-hook";
+  if (foreign.some((imp) => imp.module === "rho_clock")) return "host-clock";
+  if (foreign.length > 0) return "extern";
+  return "eligible";
+}
+
+/** The wasmtime binary, or undefined when none answers. `RHO_WASMTIME` names one explicitly. */
+export function findWasmtime() {
+  const named = process.env.RHO_WASMTIME;
+  if (named !== undefined && named !== "") {
+    const probe = spawnSync(named, ["--version"], { stdio: "ignore" });
+    return probe.error === undefined && probe.status === 0 ? named : undefined;
+  }
+  const probe = spawnSync("wasmtime", ["--version"], { stdio: "ignore" });
+  return probe.error === undefined && probe.status === 0 ? "wasmtime" : undefined;
+}
+
+/** First index where the two buffers differ, or -1 when they are equal. */
+function firstDiff(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i] !== b[i]) return i;
+  }
+  return a.length === b.length ? -1 : n;
+}
+
+/** A short printable head for a divergence report. */
+function head(buf, at = 0) {
+  return JSON.stringify(buf.toString("utf8", at, at + 100));
+}
+
+/**
+ * One program through both engines. Returns the verdict:
+ *
+ *   ok              — statuses, stdout and stderr agree bit-for-bit
+ *   ok-trap         — both engines failed the run; pre-trap stdout agrees
+ *   status-refused  — wasmtime refused the status relay (main's low-byte
+ *                     status outside its accepted [0..126) window); the
+ *                     value, stdout and stderr agree, the status channel
+ *                     is the engine's documented refusal
+ *   host-clock      — excluded: the module imports the host clock
+ *   oom-hook        — excluded: the module imports the oom hook
+ *   extern          — excluded: the module declares other host externs
+ *   nondeterministic — the Node leg disagreed with itself; no wasmtime verdict
+ *   compile-error   — the program did not compile (a sweep or corpus problem)
+ *   divergence      — an engine parity failure; `kind` names the drift
+ *
+ * `detail` carries the human-readable evidence for everything but `ok`.
+ */
+export async function parityEntry(entry, bin) {
+  const compiled = entry.compile();
+  if (!compiled.ok) {
+    return {
+      label: entry.label,
+      class: "compile-error",
+      detail: compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n").slice(0, 400),
+    };
+  }
+  const wasm = compiled.wasm;
+  const cls = engineClass(wasm);
+  if (cls !== "eligible") {
+    return { label: entry.label, class: cls, detail: "excluded — rho run --wasmtime refuses this import set too" };
+  }
+  // The determinism guard: the Node leg twice, bytes and status. A program
+  // that disagrees with ITSELF has no parity verdict to give.
+  const n1 = await nodeLeg(wasm);
+  const n2 = await nodeLeg(wasm);
+  const selfDiff =
+    firstDiff(n1.stdout, n2.stdout) >= 0 ||
+    firstDiff(n1.stderr, n2.stderr) >= 0 ||
+    n1.status !== n2.status ||
+    n1.ended !== n2.ended;
+  if (selfDiff) {
+    return {
+      label: entry.label,
+      class: "nondeterministic",
+      detail: `two in-process runs disagree (status ${n1.status} vs ${n2.status}, ended ${n1.ended} vs ${n2.ended})`,
+      node: n1,
+    };
+  }
+  const w = wasmtimeLeg(wasm, bin);
+  if (w.spawnError !== null) {
+    return {
+      label: entry.label,
+      class: "divergence",
+      kind: "spawn-failure",
+      node: n1,
+      wasmtime: w,
+      detail: `wasmtime could not run: ${w.spawnError}`,
+    };
+  }
+  if (n1.ended === "trap" || n1.ended === "error") {
+    // Both engines must fail the run; the stdout written before the failure
+    // must agree bit-for-bit. wasmtime's stderr is its own crash report, so
+    // it is class-checked (nonempty) rather than byte-compared.
+    if (w.status === 0) {
+      return {
+        label: entry.label,
+        class: "divergence",
+        kind: "trap-vs-ok",
+        node: n1,
+        wasmtime: w,
+        detail: `the in-process engine failed the run (${n1.ended}: ${n1.error ?? "?"}) but wasmtime exited 0`,
+      };
+    }
+    const at = firstDiff(n1.stdout, w.stdout);
+    if (at >= 0) {
+      return {
+        label: entry.label,
+        class: "divergence",
+        kind: "stdout-drift",
+        node: n1,
+        wasmtime: w,
+        detail: `pre-trap stdout differs at byte ${at}: node ${head(n1.stdout, at)} vs wasmtime ${head(w.stdout, at)}`,
+      };
+    }
+    return {
+      label: entry.label,
+      class: "ok-trap",
+      detail: `both engines failed the run (${n1.ended}${n1.error ? `: ${n1.error}` : ""}); wasmtime status ${w.status}, pre-trap stdout agrees (${n1.stdout.length} bytes)`,
+    };
+  }
+  // A clean run (a returned main, or the exit relay): status and both output
+  // streams must match bit-for-bit, and wasmtime must have printed nothing
+  // of its own (a clean wasmtime run is silent on stderr) — except the one
+  // documented refusal: wasmtime 40 rejects `proc_exit` codes outside
+  // [0..126), and the spec's status relay is the full low byte (0..255).
+  // When wasmtime's refusal text names exactly that policy, sits strictly
+  // AFTER the module's own agreeing stderr bytes, and the in-process status
+  // is exactly the value outside its window, the engines agree on everything
+  // the program DID; the boundary is pinned by the fast leg, and a wasmtime
+  // that widens the window turns these verdicts into full parity checks.
+  const refusedSuffix =
+    w.stderr.length > n1.stderr.length &&
+    w.stderr.subarray(0, n1.stderr.length).equals(n1.stderr) &&
+    w.stderr.includes("invalid exit status outside of [0..126)", n1.stderr.length);
+  if (refusedSuffix && n1.status > 125) {
+    return {
+      label: entry.label,
+      class: "status-refused",
+      detail: `wasmtime refused the status relay: main's status ${n1.status} is outside its accepted [0..126) window (stdout ${n1.stdout.length}B and stderr ${n1.stderr.length}B agree)`,
+      node: n1,
+      wasmtime: w,
+    };
+  }
+  const outAt = firstDiff(n1.stdout, w.stdout);
+  if (outAt >= 0) {
+    return {
+      label: entry.label,
+      class: "divergence",
+      kind: "stdout-drift",
+      node: n1,
+      wasmtime: w,
+      detail: `stdout differs at byte ${outAt} (node ${n1.stdout.length}B, wasmtime ${w.stdout.length}B): node ${head(n1.stdout, outAt)} vs wasmtime ${head(w.stdout, outAt)}`,
+    };
+  }
+  const errAt = firstDiff(n1.stderr, w.stderr);
+  if (errAt >= 0) {
+    return {
+      label: entry.label,
+      class: "divergence",
+      kind: "stderr-drift",
+      node: n1,
+      wasmtime: w,
+      detail: `stderr differs at byte ${errAt} (node ${n1.stderr.length}B, wasmtime ${w.stderr.length}B): node ${head(n1.stderr, errAt)} vs wasmtime ${head(w.stderr, errAt)}`,
+    };
+  }
+  if (n1.status !== w.status) {
+    return {
+      label: entry.label,
+      class: "divergence",
+      kind: "status-drift",
+      node: n1,
+      wasmtime: w,
+      detail: `exit status ${n1.status} in-process vs ${w.status} under wasmtime (stdout agrees, ${n1.stdout.length} bytes)`,
+    };
+  }
+  return {
+    label: entry.label,
+    class: "ok",
+    detail: `status ${w.status}, stdout ${w.stdout.length}B, stderr ${w.stderr.length}B agree`,
+    node: n1,
+    wasmtime: w,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The corpus: every program the repo's own legs exercise, each as a lazy
+// compile thunk so the fast leg pays only for its subset.
+// ---------------------------------------------------------------------------
+
+/**
+ * A synthetic corpus entry for a source string the fast leg pins directly
+ * (the engine boundary pins): compiled in the CLI's single-file shape.
+ */
+export function inlineProgram(label, source) {
+  return {
+    label,
+    compile() {
+      const compiled = compile(source, {
+        path: join(ROOT, "tools", ".wasmparity-inline.rho"),
+        resolve: diskResolver(),
+        scopes: builtinStdScope(ROOT),
+      });
+      return { ok: compiled.ok === true, wasm: compiled.wasm, diagnostics: compiled.diagnostics ?? [] };
+    },
+  };
+}
+
+/**
+ * The disk resolver the CLI compiles with: an import path as written,
+ * resolved against the importing file's directory; null when unread.
+ */
+function diskResolver() {
+  return (path, importingFile) => {
+    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
+    try {
+      return readFileSync(resolve(baseDir, path), "utf8");
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** The builtin `std` scope every standalone compile gets, exactly as the CLI registers it. */
+function builtinStdScope(dir) {
+  return [{ dir, dependencies: [{ name: "std", root: STD_DIR }] }];
+}
+
+/** A standalone program: one file, the CLI's single-file compile shape. */
+function standalone(label, file) {
+  return {
+    label,
+    compile() {
+      const source = readFileSync(file, "utf8");
+      const compiled = compile(source, {
+        path: file,
+        resolve: diskResolver(),
+        scopes: builtinStdScope(dirname(file)),
+      });
+      return { ok: compiled.ok === true, wasm: compiled.wasm, diagnostics: compiled.diagnostics ?? [] };
+    },
+  };
+}
+
+/**
+ * A program compiled through a project manifest: the entry, or one of the
+ * project's own `src/*.test.rho` suites — the shape `rho run`/`rho test`
+ * build inside the project directory.
+ */
+function projectProgram(label, file, scopes) {
+  return {
+    label,
+    compile() {
+      const source = readFileSync(file, "utf8");
+      const compiled = compileProject(source, {
+        path: file,
+        resolve: diskResolver(),
+        scopes,
+      });
+      return {
+        ok: compiled.result.ok === true,
+        wasm: compiled.result.wasm,
+        diagnostics: compiled.result.diagnostics ?? [],
+      };
+    },
+  };
+}
+
+/**
+ * One `examples/projects/*` project, loaded and validated the way the CLI
+ * loads it (the manifest parsed, its dependency graph walked, the builtin
+ * `std` dependency added to the root scope unless the manifest declares one).
+ * Returns every program the project contributes: its entry and its own
+ * test suites.
+ */
+function projectPrograms(manifestPath) {
+  const dir = dirname(manifestPath);
+  const display = (p) => p.split(sep).join("/");
+  const manifest = loadManifest(manifestPath);
+  const entry = entryPath(manifest);
+  const scopes = loadDependencyScopes(manifest).map((scope) => ({
+    dir: display(scope.dir),
+    dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
+  }));
+  if (!scopes[0].dependencies.some((dep) => dep.name === "std")) {
+    scopes[0].dependencies.push({ name: "std", root: STD_DIR });
+  }
+  const rel = (p) => relative(ROOT, p).split(sep).join("/");
+  const programs = [projectProgram(`${rel(entry)} (manifest entry)`, entry, scopes)];
+  // The project's own test suites, compiled with the project's manifest
+  // exactly the way `rho test` inside the project directory builds them.
+  const srcDir = join(dir, "src");
+  if (existsSync(srcDir)) {
+    for (const name of readdirSync(srcDir).sort()) {
+      if (name.endsWith(".test.rho")) {
+        const file = join(srcDir, name);
+        if (statSync(file).isFile()) {
+          programs.push(projectProgram(rel(file), file, scopes));
+        }
+      }
+    }
+  }
+  return programs;
+}
+
+/** Every `*.rho` file under `root`, recursively, sorted — the tests/ walker. */
+function rhoFiles(root) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "target") continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".rho")) found.push(full);
+    }
+  };
+  walk(root);
+  return found.sort();
+}
+
+/**
+ * The whole parity corpus, lazily compiled. Order is stable: examples, then
+ * example projects (entries and their suites), then the std drivers, then
+ * the tests/ programs.
+ */
+export function collectCorpus() {
+  const programs = [];
+  const examplesDir = join(ROOT, "examples");
+  for (const name of readdirSync(examplesDir).sort()) {
+    if (name.endsWith(".rho")) {
+      const file = join(examplesDir, name);
+      if (statSync(file).isFile()) programs.push(standalone(`examples/${name}`, file));
+    }
+  }
+  const projectsDir = join(ROOT, "examples", "projects");
+  if (existsSync(projectsDir)) {
+    for (const entry of readdirSync(projectsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const manifestPath = join(projectsDir, entry.name, "rho.toml");
+      if (statSync(manifestPath, { throwIfNoEntry: false })?.isFile() === true) {
+        programs.push(...projectPrograms(manifestPath));
+      }
+    }
+  }
+  const stdTestsDir = join(ROOT, "std", "tests");
+  for (const name of readdirSync(stdTestsDir).sort()) {
+    if (name.endsWith(".rho")) {
+      // The std drivers import their units relatively (../arrays.rho), so
+      // the compile needs only the disk resolver — the shape claimcheck's
+      // PROJECT probes use.
+      const file = join(stdTestsDir, name);
+      programs.push({
+        label: `std/tests/${name}`,
+        compile() {
+          const compiled = compileProject(readFileSync(file, "utf8"), {
+            path: file,
+            resolve: diskResolver(),
+          });
+          return {
+            ok: compiled.result.ok === true,
+            wasm: compiled.result.wasm,
+            diagnostics: compiled.result.diagnostics ?? [],
+          };
+        },
+      });
+    }
+  }
+  for (const group of ["examples", "language", "std-docs"]) {
+    const dir = join(ROOT, "tests", group);
+    if (!existsSync(dir)) continue;
+    for (const file of rhoFiles(dir)) {
+      programs.push(standalone(relative(ROOT, file).split(sep).join("/"), file));
+    }
+  }
+  return programs;
+}
+
+// ---------------------------------------------------------------------------
+// The full sweep.
+// ---------------------------------------------------------------------------
+
+const EXCLUDED = new Set(["host-clock", "oom-hook", "extern"]);
+
+/**
+ * Run the sweep over `programs`, calling `onResult` per program. Returns the
+ * tally: compared-green (ok + ok-trap), the status-refused boundary count,
+ * excluded, nondeterministic, compile errors and divergences, with the
+ * divergence kinds broken out.
+ */
+export async function runSweep(programs, bin, onResult = undefined) {
+  const tally = {
+    total: programs.length,
+    ok: 0,
+    okTrap: 0,
+    statusRefused: 0,
+    excluded: 0,
+    nondeterministic: 0,
+    compileError: 0,
+    diverged: 0,
+  };
+  const kinds = {};
+  const excludedKinds = {};
+  for (const entry of programs) {
+    const verdict = await parityEntry(entry, bin);
+    if (verdict.class === "ok") tally.ok++;
+    else if (verdict.class === "ok-trap") tally.okTrap++;
+    else if (verdict.class === "status-refused") tally.statusRefused++;
+    else if (EXCLUDED.has(verdict.class)) {
+      tally.excluded++;
+      excludedKinds[verdict.class] = (excludedKinds[verdict.class] ?? 0) + 1;
+    } else if (verdict.class === "nondeterministic") tally.nondeterministic++;
+    else if (verdict.class === "compile-error") tally.compileError++;
+    else {
+      tally.diverged++;
+      kinds[verdict.kind] = (kinds[verdict.kind] ?? 0) + 1;
+    }
+    onResult?.(verdict);
+  }
+  return { tally, kinds, excludedKinds };
+}
+
+/** The sweep's own main: the whole corpus, a per-divergence report, the gate. */
+export async function sweepMain(argv) {
+  const filter = argv[2];
+  const bin = findWasmtime();
+  if (bin === undefined) {
+    console.error("error: no wasmtime binary found (set RHO_WASMTIME) — the parity sweep is pointless without the reference engine");
+    process.exit(1);
+  }
+  const version = spawnSync(bin, ["--version"], { encoding: "utf8" }).stdout.trim();
+  const all = collectCorpus();
+  const programs = filter ? all.filter((p) => p.label.includes(filter)) : all;
+  console.log(`wasm parity sweep — ${bin} (${version}), ${programs.length} of ${all.length} corpus programs${filter ? ` (filter '${filter}')` : ""}`);
+  const started = Date.now();
+  const { tally, kinds, excludedKinds } = await runSweep(programs, bin, (verdict) => {
+    if (verdict.class === "ok") return; // the tally line speaks for the green
+    const tag =
+      verdict.class === "divergence"
+        ? "RED"
+        : verdict.class === "compile-error"
+          ? "COMPILE"
+          : verdict.class === "nondeterministic"
+            ? "NONDET"
+            : verdict.class === "status-refused"
+              ? "REFUSED"
+              : "SKIP";
+    console.log(`${tag} ${verdict.label} [${verdict.class}${verdict.kind ? `/${verdict.kind}` : ""}] ${verdict.detail}`);
+  });
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(
+    `wasmparity: ${tally.total} programs — ${tally.ok} parity ok, ${tally.okTrap} failed-under-both (pre-failure stdout agrees), ` +
+      `${tally.statusRefused} status-refused (wasmtime's [0..126) window), ` +
+      `${tally.excluded} excluded (${Object.entries(excludedKinds).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}), ` +
+      `${tally.nondeterministic} nondeterministic, ${tally.compileError} compile errors, ${tally.diverged} divergences ` +
+      `${Object.keys(kinds).length > 0 ? `(${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""} — ${seconds}s`,
+  );
+  process.exit(tally.diverged + tally.compileError > 0 ? 1 : 0);
+}
+
+if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? "")).href) {
+  await sweepMain(process.argv);
+}
