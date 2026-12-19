@@ -1682,6 +1682,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the packages' pre-registry consumption story is documented where an
+  installer actually looks, with the module-type facts beside it** — every
+  claim driven against the real packed tarballs. The root README's Packages
+  section, the compiler README's Install section and the CLI README's
+  install area now spell the working recipe: pack the public packages with
+  `pnpm pack` (pnpm rewrites the inter-package `workspace:^` ranges to
+  plain `^0.1.0`, where `npm pack` leaves the protocol in place and a
+  consumer's npm refuses the tarball with `EUNSUPPORTEDPROTOCOL`), then
+  install all the tarballs in ONE npm command — npm resolves the
+  inter-package `^0.1.0` ranges against the sibling tarballs named
+  together in that command, while a lone tarball install sends npm to the
+  registry for the unpublished names (a 404); the CLI's global form — the
+  cli tarball and its compiler dependency in one `npm install -g` command
+  — is documented beside it, and the lsp, vite-plugin, playground and
+  vscode READMEs each name what their package's tarball install must ride
+  with. The module-type facts sit where the install
+  story is told: `@play-rho/compiler` is ESM-only (its `exports` map
+  carries `import` conditions only, so `require()` answers
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`), the `rho build --web` glue is an ES
+  module, so the package that builds one into its own tree sets
+  `"type": "module"` or renames the glue `.mjs` (requiring the `.js` glue
+  from a CommonJS package fails on `import.meta`), and the `rho build
+  --lib` skeleton's package.json already declares `"type": "module"`, so
+  the installed glue imports as ESM from any consumer, a CommonJS app
+  included — the root README's `--lib` artifact list states the field now,
+  and the interop page's two-libraries caption carries the fact in English
+  and Chinese. The README harness grew the teeth to keep it honest:
+  `tools/package-readmes.test.mjs` packs the four registry-free tarballs
+  and installs them in the documented one-command form, then drives the
+  installed tree (the `require()` refusal, the import running the
+  quick-start program, the rewritten `^0.1.0` range the installed cli
+  carries), and `tools/readme.test.mjs` pins the root recipe's spelling.
 - **the CLI's refusals name the near miss, and every manifest error
   displays its path by the CLI's display law** — a production-quality pass
   over every error path the `rho` binary can print, driven through the real

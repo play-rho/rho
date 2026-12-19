@@ -39,6 +39,14 @@ the pages these blocks are built into.
 npm install @play-rho/playground
 ```
 
+Before the packages are on a registry, a checkout consumes them as tarballs:
+this package depends on `@play-rho/compiler` and `@play-rho/lsp` (their
+tarballs install in the same npm command, so the inter-package `^0.1.0`
+ranges resolve against the siblings), plus the CodeMirror packages from the
+registry as usual. The full recipe (packing with pnpm, all six public
+packages) lives in the root README's
+[Packages section](../../README.md).
+
 ## License
 
 [MIT](./LICENSE)

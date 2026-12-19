@@ -14,6 +14,20 @@ This installs the `rho-lsp` executable. Point the
 [rho VS Code extension](https://github.com/play-rho/rho/tree/master/packages/vscode)
 at it (setting `rho.lsp.path`), or drive it yourself over JSON-RPC on stdio.
 
+Before the packages are on a registry, a checkout consumes them as tarballs:
+name this tarball and its two dependencies (the cli and the compiler it
+depends on) in one global install — npm resolves the `^0.1.0` ranges against
+the sibling tarballs named in the same command:
+
+```sh
+npm install -g /tmp/rho-packs/play-rho-lsp-<version>.tgz \
+               /tmp/rho-packs/play-rho-cli-<version>.tgz \
+               /tmp/rho-packs/play-rho-compiler-<version>.tgz
+```
+
+The packs and the whole six-tarball recipe live in the root README's
+[Packages section](../../README.md).
+
 ## What it serves
 
 Diagnostics, hover with types and signatures, go to definition (across

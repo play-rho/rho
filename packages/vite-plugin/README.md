@@ -23,6 +23,14 @@ under `strict` with no editor plugin. Gitignore `*.rho.d.ts`.
 npm install -D @play-rho/vite-plugin
 ```
 
+Before the packages are on a registry, a checkout consumes them as tarballs:
+this plugin depends on `@play-rho/cli` and `@play-rho/compiler`, so the
+tarballs install together in one npm command — npm resolves the inter-package
+`^0.1.0` ranges against the sibling tarballs named in it, and this plugin's
+own `vite` peer comes from the app that hosts it. The full recipe (packing
+with pnpm, all six public packages) lives in the root README's
+[Packages section](../../README.md).
+
 ```js
 // vite.config.mjs
 import { defineConfig } from "vite";

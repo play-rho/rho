@@ -10,6 +10,20 @@ document rho programs, and manage manifest-based rho projects.
 npm install -g @play-rho/cli
 ```
 
+Before the packages are on a registry, a checkout consumes them as tarballs:
+name the cli tarball and the compiler tarball it depends on in one global
+install — npm resolves the `^0.1.0` range against the sibling tarball named
+in the same command (packed with `pnpm pack`, which rewrites the
+`workspace:^` ranges; see the root README's Packages section for the whole
+six-tarball recipe):
+
+```sh
+pnpm --filter @play-rho/cli --filter @play-rho/compiler pack --pack-destination /tmp/rho-packs
+npm install -g /tmp/rho-packs/play-rho-cli-<version>.tgz \
+               /tmp/rho-packs/play-rho-compiler-<version>.tgz
+rho version                          # rho <version> — the tarballed toolchain on your PATH
+```
+
 ## Single files
 
 ```bash
@@ -66,6 +80,12 @@ validated method per export — the glue
 [`@play-rho/vite-plugin`](https://github.com/play-rho/rho/tree/master/packages/vite-plugin)
 serves for `.rho` imports), and `rho build --lib` writes the publishable
 library package (wasm + glue + declarations + a `package.json` skeleton).
+Both glues are ES modules. A `--web` glue lands in the project that builds
+it, so that project's package must say `"type": "module"` (or the glue must
+be renamed `.mjs`) — requiring the `.js` glue from a CommonJS package fails
+with `Cannot use 'import.meta' outside a module`. The `--lib` skeleton's
+own `package.json` already declares `"type": "module"`, so the installed
+glue imports as ESM no matter what the consuming app's package.json says.
 `rho check` and `rho build` accept `--diagnostics json` for tooling.
 
 `rho doc` writes the module's public API — pub fns with signatures, structs,
