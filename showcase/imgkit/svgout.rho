@@ -77,14 +77,9 @@ pub fn crossPaths(scene: shapes::Scene, tol: f64) -> Result[Array[CrossPath], ge
       out.push(cp);
     },
   }
-  let mut li = 0;
-  let nl = scene.layers.len();
-  while li < nl {
-    let layer = scene.layers[li];
-    let mut si = 0;
-    let ns = layer.shapes.len();
-    while si < ns {
-      match shapePath(layer.shapes[si].kind, layer.shapes[si].style, tol) {
+  for layer in scene.layers {
+    for s in layer.shapes {
+      match shapePath(s.kind, s.style, tol) {
         Result::Err(e) => {
           return Result::Err(e);
         },
@@ -92,9 +87,7 @@ pub fn crossPaths(scene: shapes::Scene, tol: f64) -> Result[Array[CrossPath], ge
           out.push(cp);
         },
       }
-      si += 1;
     }
-    li += 1;
   }
   Result::Ok(out)
 }
@@ -136,10 +129,8 @@ fn shapePath(
 /// (THE SUBSET in the header).
 pub fn dOf(p: shapes::Path) -> string {
   let mut out = "M ${p.x0} ${p.y0}";
-  let mut i = 0;
-  let n = p.segs.len();
-  while i < n {
-    match p.segs[i] {
+  for seg in p.segs {
+    match seg {
       shapes::Seg::Ln(x, y) => {
         out += " L ${x} ${y}";
       },
@@ -147,7 +138,6 @@ pub fn dOf(p: shapes::Path) -> string {
         out += " C ${x1} ${y1} ${x2} ${y2} ${x} ${y}";
       },
     }
-    i += 1;
   }
   if p.closed {
     out += " Z";
@@ -176,24 +166,17 @@ pub fn svgDoc(scene: shapes::Scene, tol: f64) -> string {
     color::Paint::Solid(_) => {},
   }
   out += "${fillNote}<path d=\"${rectD(scene.w, scene.h)}\" ${bgAttrs}/>\n";
-  let mut li = 0;
-  let nl = scene.layers.len();
-  while li < nl {
-    let layer = scene.layers[li];
+  for layer in scene.layers {
     let openG = if layer.op < 1.0 {
       "<g opacity=\"${layer.op}\">\n"
     } else {
       "<g>\n"
     };
     out += openG;
-    let mut si = 0;
-    let ns = layer.shapes.len();
-    while si < ns {
-      out += pathXml(layer.shapes[si], tol);
-      si += 1;
+    for s in layer.shapes {
+      out += pathXml(s, tol);
     }
     out += "</g>\n";
-    li += 1;
   }
   out += "</svg>\n";
   out

@@ -51,20 +51,6 @@ fn cpsOf(s: string) -> Array[i32] {
   out
 }
 
-fn arraysEq(a: Array[i32], b: Array[i32]) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 fn unitsJoined(s: string) -> string {
   let us = text::utf16Units(s);
   let mut out = "";
@@ -138,7 +124,7 @@ fn main() -> i32 {
   let back = text::latin1Decode(all);
   match text::latin1Encode(back) {
     Result::Ok(b) => {
-      println("l1all=${bytesEq(b, all)}");
+      println("l1all=${b == all}");
     },
     Result::Err(e) => {
       println("l1all=err ${e.msg}");
@@ -150,14 +136,14 @@ fn main() -> i32 {
 // Round-trip helpers (unwrap the Results before comparing).
 fn rt16(s: string) -> bool {
   match text::utf16ToCodePoints(text::utf16Units(s)) {
-    Result::Ok(cps) => arraysEq(cps, cpsOf(s)),
+    Result::Ok(cps) => cps == cpsOf(s),
     Result::Err(_) => false,
   }
 }
 
 fn self16(s: string) -> bool {
   match text::utf16Self(s) {
-    Result::Ok(cps) => arraysEq(cps, cpsOf(s)),
+    Result::Ok(cps) => cps == cpsOf(s),
     Result::Err(_) => false,
   }
 }
@@ -167,18 +153,4 @@ fn l1rt(s: string) -> bool {
     Result::Ok(b) => text::latin1Decode(b) == s,
     Result::Err(_) => false,
   }
-}
-
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
 }

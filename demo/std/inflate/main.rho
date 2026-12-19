@@ -10,23 +10,9 @@
 
 import "../../../std/inflate.rho";
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 fn inflateOk(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
   match r {
-    Result::Ok(b) => bytesEq(b, want),
+    Result::Ok(b) => b == want,
     Result::Err(_) => false,
   }
 }

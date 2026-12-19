@@ -442,22 +442,7 @@ fn replayLaw() -> Result[bool, string] {
   })?;
   let pngA = image::encodePng(a);
   let pngB = image::encodePng(b);
-  Result::Ok(image::pixelsEqual(a, b) && pngA.len() == pngB.len() && bytesSame(pngA, pngB))
-}
-
-fn bytesSame(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  let n = a.len();
-  while i < n {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
+  Result::Ok(image::pixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB)
 }
 
 // THE REFUSALS: one malformed scene per line, the pinned message and

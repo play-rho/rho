@@ -339,7 +339,7 @@ fn placePoint(dec: string, p: i32) -> string {
   let n = dec.len();
   if n > p {
     let intLen = n - p;
-    return text::substring(dec, 0, intLen) + "." + text::substring(dec, intLen, n);
+    return dec.substring(0, intLen) + "." + dec.substring(intLen, n);
   }
   let mut out = "0.";
   let mut zeros = p - n;
@@ -402,7 +402,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
       // The rounding carried into a new top digit: the exponent moves up
       // one and the extra last digit falls off (9.95 at prec 0 -> "1e+1").
       g += 1;
-      digits = text::substring(digits, 0, p + 1);
+      digits = digits.substring(0, p + 1);
     }
   }
   let mut out = "";
@@ -413,7 +413,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
       out += "+";
     }
   }
-  out += text::substring(digits, 0, 1);
+  out += digits.substring(0, 1);
   if p > 0 {
     out += ".";
     // Every nonzero value carries exactly p+1 digits; zero ("0") pads the
@@ -422,7 +422,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
     let mut i = 1;
     while i < p + 1 {
       if i < have {
-        out += text::substring(digits, i, i + 1);
+        out += digits.substring(i, i + 1);
       } else {
         out += "0";
       }
@@ -655,7 +655,7 @@ fn ilogbAbs(ax: f64) -> i32 {
 pub fn str(v: string, s: Spec) -> string {
   let mut body = v;
   if s.prec > 0 {
-    body = text::substring(body, 0, s.prec);
+    body = body.substring(0, s.prec);
   }
   pad(body, s, false)
 }
@@ -690,13 +690,13 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
         signEnd = 1;
       }
     }
-    let mut out = text::substring(body, 0, signEnd);
+    let mut out = body.substring(0, signEnd);
     let mut zeros = need;
     while zeros > 0 {
       out += "0";
       zeros -= 1;
     }
-    out += text::substring(body, signEnd, n);
+    out += body.substring(signEnd, n);
     return out;
   }
   let mut out = "";

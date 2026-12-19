@@ -318,9 +318,8 @@ fn glyphW(f: glyphs::Font, key: string) -> f64 {
 // LAW B: every item's own box lies inside the laid box.
 fn boxContains(f: glyphs::Font, l: layout::Laid) -> string {
   let mut ok = true;
-  let mut i = 0;
-  while i < l.items.len() {
-    match l.items[i] {
+  for item in l.items {
+    match item {
       layout::LItem::G(g) => {
         let m = glyphs::metricsOf(f, g.key);
         if g.x < -1.0e-9 || g.x + m.adv * g.s > l.wid + 1.0e-9 {
@@ -351,7 +350,6 @@ fn boxContains(f: glyphs::Font, l: layout::Laid) -> string {
         }
       },
     }
-    i += 1;
   }
   if ok {
     "true"
@@ -363,9 +361,8 @@ fn boxContains(f: glyphs::Font, l: layout::Laid) -> string {
 // Whether some glyph instance rides at the script scale (0.7).
 fn hasScriptScale(l: layout::Laid) -> string {
   let mut found = false;
-  let mut i = 0;
-  while i < l.items.len() {
-    match l.items[i] {
+  for item in l.items {
+    match item {
       layout::LItem::G(g) => {
         if g.s == 0.7 {
           found = true;
@@ -373,7 +370,6 @@ fn hasScriptScale(l: layout::Laid) -> string {
       },
       _ => {},
     }
-    i += 1;
   }
   if found {
     "true"
@@ -385,11 +381,8 @@ fn hasScriptScale(l: layout::Laid) -> string {
 // The CRC-32 of a string's UTF-8 bytes.
 fn crcOf(s: string) -> string {
   let b: Bytes = Bytes.new(s.len());
-  let cs = s.chars();
-  let mut i = 0;
-  while i < cs.len() {
-    text::utf8Push(b, cs[i] as i32);
-    i += 1;
+  for c in s.chars() {
+    text::utf8Push(b, c as i32);
   }
   hash::u32Hex(hash::crc32Bytes(b))
 }

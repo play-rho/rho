@@ -169,7 +169,7 @@ pub fn genString() -> Gen[string] {
       if n > 1 {
         // The first-half shrink is std/text's substring (the one substring
         // law the tree carries; both bounds clamped, so it is total).
-        out.push(text::substring(v, 0, n / 2));
+        out.push(v.substring(0, n / 2));
       }
     }
     out

@@ -43,10 +43,8 @@ pub fn readAllLines() -> Array[string] {
     if line == "" {
       blanks += 1;
     } else {
-      let mut k = 0;
-      while k < blanks {
+      for _ in 0..blanks {
         lines.push("");
-        k += 1;
       }
       blanks = 0;
       lines.push(line);

@@ -821,15 +821,11 @@ fn fixture14() -> Bytes {
 // deep arrays: depth nested as [ [ [ ... ] ] ]
 fn deepArrays(depth: i32) -> Bytes {
   let b = Bytes.new(depth * 2);
-  let mut i = 0;
-  while i < depth {
+  for _ in 0..depth {
     w(b, '[');
-    i += 1;
   }
-  i = 0;
-  while i < depth {
+  for _ in 0..depth {
     w(b, ']');
-    i += 1;
   }
   b
 }
@@ -837,22 +833,18 @@ fn deepArrays(depth: i32) -> Bytes {
 // deep mixed: ("[{k:" ... ")}]" nesting of arrays and objects
 fn deepMixed(half: i32) -> Bytes {
   let b = Bytes.new();
-  let mut i = 0;
-  while i < half {
+  for _ in 0..half {
     w(b, '[');
     w(b, '{');
     w(b, '"');
     w(b, 'k');
     w(b, '"');
     w(b, ':');
-    i += 1;
   }
   w(b, '7');
-  i = 0;
-  while i < half {
+  for _ in 0..half {
     w(b, '}');
     w(b, ']');
-    i += 1;
   }
   b
 }
@@ -1446,14 +1438,11 @@ fn errorsOk() -> bool {
 
 // Print Bytes as ASCII text (control and non-ASCII bytes show as '?').
 fn printAscii(b: Bytes) {
-  let mut i = 0;
-  while i < b.len() {
-    let c = b[i];
+  for c in b {
     if c >= 0x20 && c < 0x7F {
       print("${c as byte as char}");
     } else {
       print("?");
     }
-    i += 1;
   }
 }

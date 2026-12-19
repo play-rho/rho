@@ -28,34 +28,6 @@ fn dec64(s: string) -> Bytes {
   }
 }
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
-fn samplesEq(a: Array[i32], b: Array[i32]) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 // Copy of `data` with byte `at` replaced (for the corrupt-header cases).
 fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
   let out = Bytes.new();
@@ -175,13 +147,11 @@ fn main() -> i32 {
       println("sum=${sum}");
       // write -> read -> write: byte-exact both hops at 16 bits.
       let back = wav::write(d.sampleRate, d.channels, d.bits, d.samples);
-      println("wtw=${bytesEq(back, fx)}");
+      println("wtw=${back == fx}");
       match wav::read(back) {
         Result::Ok(d2) => {
-          println("samples=${samplesEq(d2.samples, d.samples)}");
-          println(
-            "wtw2=${bytesEq(wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples), back)}",
-          );
+          println("samples=${d2.samples == d.samples}");
+          println("wtw2=${wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples) == back}");
         },
         Result::Err(e) => {
           println("re-read err ${e.msg}");
@@ -198,7 +168,7 @@ fn main() -> i32 {
   let w8 = wav::write(44100, 1, 8, s100);
   match wav::read(w8) {
     Result::Ok(d) => {
-      println("rt8=${samplesEq(d.samples, s100)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w8)}");
+      println("rt8=${d.samples == s100} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w8}");
     },
     Result::Err(e) => {
       println("rt8=err ${e.msg}@${e.pos}");
@@ -207,7 +177,7 @@ fn main() -> i32 {
   let w24 = wav::write(22050, 2, 24, s100);
   match wav::read(w24) {
     Result::Ok(d) => {
-      println("rt24=${samplesEq(d.samples, s100)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w24)}");
+      println("rt24=${d.samples == s100} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w24}");
     },
     Result::Err(e) => {
       println("rt24=err ${e.msg}@${e.pos}");
@@ -224,7 +194,7 @@ fn main() -> i32 {
   let w32 = wav::write(48000, 1, 32, s32);
   match wav::read(w32) {
     Result::Ok(d) => {
-      println("rt32=${samplesEq(d.samples, s32)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w32)}");
+      println("rt32=${d.samples == s32} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w32}");
     },
     Result::Err(e) => {
       println("rt32=err ${e.msg}@${e.pos}");
@@ -235,7 +205,7 @@ fn main() -> i32 {
   let w99 = wav::write(8000, 1, 8, s99);
   match wav::read(w99) {
     Result::Ok(d) => {
-      println("rt99=${samplesEq(d.samples, s99)} bytes=${bytesEq(wav::write(d.sampleRate, d.channels, d.bits, d.samples), w99)}");
+      println("rt99=${d.samples == s99} bytes=${wav::write(d.sampleRate, d.channels, d.bits, d.samples) == w99}");
     },
     Result::Err(e) => {
       println("rt99=err ${e.msg}@${e.pos}");

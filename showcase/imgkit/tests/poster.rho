@@ -240,28 +240,13 @@ fn goldenLines(face: font::Face) -> Result[i32, string] {
   };
   let pngA = image::encodePngRgba(a);
   let pngB = image::encodePngRgba(b);
-  let same = image::rgbaPixelsEqual(a, b) && pngA.len() == pngB.len() && bytesSame(pngA, pngB);
+  let same = image::rgbaPixelsEqual(a, b) && pngA.len() == pngB.len() && pngA == pngB;
   println("poster 480x320 png=${pngA.len()} crc=${hash::u32Hex(hash::crc32Bytes(pngA))} xxh=${hash::u64Hex(hash::xxh64(pngA))}");
   println("poster replay render and encode byte-identical = ${same}");
   if !same {
     return Result::Err("the poster must render deterministically");
   }
   Result::Ok(0)
-}
-
-fn bytesSame(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  let n = a.len();
-  while i < n {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
 }
 
 // The composed design: six layers, bottom-first.
