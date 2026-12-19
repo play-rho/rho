@@ -4709,6 +4709,65 @@ fn main() -> i32 {
   // the mul/div twin (measured gap 50 bytes; pinned at 35). A red means the
   // fold stopped firing (silent perf rot) or folded to a different value
   // (miscompile).
+  // The accumulator-chain fusion (emit plan skipStore + producer-less
+  // skipGet pairs): a run of `acc = acc + p` sums keeps the running value on
+  // the operand stack — one `local.get acc` at the run's head, one
+  // `local.set acc` at its tail, the intermediate set/get round-trips gone.
+  // The twin interleaves a second (zero-valued, opaque) accumulator: the
+  // span between a skipped store and its consumer would then park the other
+  // chain's deferred sums, which fold into nothing of the next member —
+  // the INTERLEAVED-ACCUMULATORS law (the operand stack is LIFO across
+  // chains; the second chain's producer-less pop would grab the wrong
+  // chain's ride) refuses every step, so the twin keeps every round-trip.
+  // Both sides answer the same checksum with zero leaks; the fused side must
+  // be measurably smaller code (measured gap 225 bytes; pinned at 100).
+  ["opt/accfuse-fires",
+    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7);\n  let mut acc: i32 = 0;\n  acc += xs.get(0);\n  acc += xs.get(1);\n  acc += xs.get(2);\n  return acc;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(3); xs.push(5); xs.push(7); xs.push(0); xs.push(0);\n  let mut acc: i32 = 0;\n  let mut n: i32 = 0;\n  acc += xs.get(0);\n  n += xs.get(3);\n  acc += xs.get(1);\n  n += xs.get(4);\n  acc += xs.get(2);\n  return acc + n;\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 100 }],
+  // The INTER-ACCUMULATOR transfer law: `a = a + x; s = s + a` matches the
+  // next-member shape through the commutative rhs, but the run's last kept
+  // store writes the OTHER accumulator — the head accumulator would never be
+  // written back and every later read of it would go stale. The plan scan
+  // refuses it (the tail store must write the same accumulator the head
+  // store writes). This exact shape is why the law exists: the pre-revert
+  // compiler fused it and answered 14 (a stale `a`) where the spelling
+  // demands 56*10+6 = 126 — recorded here so the refusal is a claim, not a
+  // memory.
+  ["opt/acc-transfer-refused",
+    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(2); xs.push(2); xs.push(2);\n  let mut a: i32 = 0;\n  let mut s: i32 = 0;\n  a += xs.get(0);\n  s += a;\n  a += xs.get(1);\n  s += a;\n  a += xs.get(2);\n  s += a;\n  return s * 10 + a;\n}\n',
+    "", 126],
+  // The interleaved-accumulators refusal, as a value: three chains stepping
+  // in alternation keep every set/get round-trip (the span law refuses each
+  // chain), so the answers are the un-fused arithmetic — n=3, s=9.
+  ["opt/acc-interleave-refused",
+    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(3); xs.push(1); xs.push(3); xs.push(1); xs.push(3);\n  let mut n: i32 = 0;\n  let mut s: i32 = 0;\n  n += xs.get(0);\n  s += xs.get(1);\n  n += xs.get(2);\n  s += xs.get(3);\n  n += xs.get(4);\n  s += xs.get(5);\n  return n * 10 + s;\n}\n',
+    "", 39],
+  // The while-condition inversion (emit plan invertCmp): the if-less while's
+  // condition producer emits inverted so the branch test drops its
+  // `i32.eqz` — one op per loop iteration in every kernel. The twin spells
+  // the same loop over f32: float `lt` and `ge` disagree on NaN operands
+  // (both false), so a float lt keeps its comparison and its eqz — the
+  // NaN law the inversion must respect. Both sides answer the same trip
+  // count; the inverted side must be measurably smaller code (measured gap
+  // 23 bytes; pinned at 12). A red means the inversion stopped firing or a
+  // float comparison started inverting (the NaN law broke).
+  ["opt/condinvert-fires",
+    'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(10);\n  let mut i: i32 = 0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1;\n  }\n  return t;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let xs: Array[f32] = Array.new();\n  xs.push(10.0);\n  let mut i: f32 = 0.0;\n  let mut t: i32 = 0;\n  while i < xs.get(0) {\n    t += 1;\n    i += 1.0;\n  }\n  return t;\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 12 }],
+  // The NaN half of the inversion law, as a value: a while whose float-lt
+  // condition is NaN at entry answers zero trips (NaN < 3.0 is false, the
+  // same answer the un-inverted eqz spelling gives). A build that inverted
+  // the float lt would spin until the program's own guard trips and answer
+  // 5 — red.
+  ["opt/condinvert-nan-refused",
+    'fn main() -> i32 {\n  let xs: Array[f32] = Array.new();\n  xs.push(0.0);\n  let nan: f32 = 0.0 / xs.get(0);\n  let mut t: i32 = 0;\n  while nan < 3.0 {\n    t += 1;\n    if t > 5 { break; }\n  }\n  return t;\n}\n',
+    "", 0],
   ["opt/constprop-folds",
     'fn pi() -> f64 { 3.141592653589793 }\nfn deg2rad() -> f64 { 360.0 * pi() / 180.0 }\nfn main() -> i32 {\n  let mut x = 0.0;\n  let mut i = 0;\n  while i < 1000 { x += deg2rad(); i += 1; }\n  x as i32\n}\n',
     "OPT",

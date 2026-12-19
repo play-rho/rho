@@ -6950,8 +6950,16 @@ interface FnPlan {
   elementInline: Map<IrInstr, InlineAccess>;
   /** Never-read heap-flag constants of inlined sites: not emitted at all. */
   skipInstr: Set<IrInstr>;
-  /** Consumer instruction -> the folded pairs it consumes (at most two). */
-  skipGet: Map<IrInstr, { producer: IrInstr; local: number; second: boolean }[]>;
+  /**
+   * Consumer instruction -> the folded pairs it consumes (at most two per
+   * operand position). A pair WITH a producer is the local-cleanup pair fold:
+   * the producer skipped its `local.set`, so the value already sits on the
+   * operand stack and only the get is skipped. A pair WITHOUT a producer is
+   * an accumulator-chain fold (see `skipStore`): the chain's running value
+   * sits on the operand stack, so only the get is skipped and nothing is
+   * deferred by the pair itself.
+   */
+  skipGet: Map<IrInstr, { producer?: IrInstr; local: number; second: boolean }[]>;
   /** Producer instructions whose trailing `local.set` is folded away. */
   deferSet: Set<IrInstr>;
   /**
@@ -7007,6 +7015,13 @@ interface FnPlan {
    */
   condFold: Set<IrInstr>;
   /**
+   * Comparison producers (in `condFold` loops) emitted INVERTED so the branch
+   * test drops its `i32.eqz`: `br_if` branches on the negated comparison
+   * directly. Integers invert freely; floats only ever invert `eq`/`ne`
+   * (`lt` and `ge` disagree on NaN operands, so a float `lt` keeps its eqz).
+   */
+  invertCmp: Set<IrInstr>;
+  /**
    * `storeLocal` instructions of an accumulator chain that are not emitted:
    * the chain `acc = acc + p1; acc = acc + p2` (write-once temps, the acc
    * read back only by the next add of the run) keeps the running value on
@@ -7015,6 +7030,8 @@ interface FnPlan {
    * suppressed reads gone. Every skipped store's producer is in `deferSet`
    * (its add's result rides), and the next add's acc-side read is suppressed
    * through a producer-less `skipGet` pair, so the stack shape stays exact.
+   */
+  skipStore: Set<IrInstr>;
   /**
    * i32->i64 `convert` sites emitted as `i64.extend_i32_u`: the source
    * spells the sign-fix idiom `b = x as i64; if x < 0 { b += 2^32 }` — sext
@@ -7253,6 +7270,8 @@ function planFunc(fn: IrFunc): FnPlan {
     rideValue: new Map(),
     maskFold: new Set(),
     condFold: new Set(),
+    invertCmp: new Set(),
+    skipStore: new Set(),
     zeroExt: new Set(),
   };
   const reads = new Map<number, number>();
@@ -8288,6 +8307,18 @@ function planFunc(fn: IrFunc): FnPlan {
       if (!emits) continue;
       plan.condFold.add(loop);
       plan.deferSet.add(producer);
+      // The inverted comparison: `br_if` consumes the negated compare
+      // directly and the `i32.eqz` disappears. Only single comparisons
+      // invert (an `and`/`or` of conditions does not negate into one
+      // instruction), and floats only ever invert equality (see
+      // isInvertibleComparison).
+      if (
+        producer.k === "binop" &&
+        producer.mask !== true &&
+        isInvertibleComparison(producer.op, producer.wasm)
+      ) {
+        plan.invertCmp.add(producer);
+      }
     }
   }
 
@@ -8377,6 +8408,218 @@ function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // Whether the write-once producer chain of `local` can reach a read of
+  // `acc` (the chain's operand check: a product reading the stale local
+  // would compute a different sum). Opaque producers — calls, loads — are
+  // span-checked directly or read values fixed before the span.
+  const chainReads = (local: number, acc: number, depth: number): boolean => {
+    if (local === acc) return true;
+    if (depth > 6) return false;
+    const prod = (writes.get(local) ?? 0) === 1 ? producerOf.get(local) : undefined;
+    if (prod === undefined) return false;
+    switch (prod.k) {
+      case "loadLocal":
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        return chainReads(prod.src, acc, depth + 1);
+      case "storeLocal":
+        return chainReads(prod.src, acc, depth + 1);
+      case "declareLocal":
+        return prod.init !== undefined && chainReads(prod.init, acc, depth + 1);
+      case "binop":
+        return chainReads(prod.lhs, acc, depth + 1) || chainReads(prod.rhs, acc, depth + 1);
+      default:
+        return false;
+    }
+  };
+
+  // Accumulator-chain fusion: a run of `acc = acc + p` (the accumulator is a
+  // plain multi-write scalar, each sum's temp written once and read only by
+  // the next run's add — the unrolled tap-loop shape) keeps the running
+  // value on the operand stack. The head's `local.get acc` and the tail's
+  // `local.set acc` are today's emission; the intermediate set/get pairs in
+  // between are deleted: every skipped store's producer add is already in
+  // `deferSet` (its value rides) and the next add's acc-side read is
+  // suppressed through a producer-less skipGet pair. The operand-order law:
+  // the fused value is the frame's deepest operand, so it pops as the add's
+  // lhs — exact for `acc op p` spellings of any op, and for `p op acc` when
+  // the op is commutative (the swap law the existing folds use). Between two
+  // members nothing may read or write acc — the local is stale while its
+  // fresh value rides the stack — and no control flow may open a frame.
+  //
+  // Two unsound shapes are on record and their laws govern this scan:
+  // (a) INTERLEAVED accumulators (`n += 1; sum += c` unrolled) park deferred
+  //     stack values on top of each other — the second chain's producer-less
+  //     pop would grab the first chain's (or a third chain's) parked value,
+  //     because the operand stack is LIFO across chains. The span between a
+  //     skipped store and its consumer may therefore only park values
+  //     folded into that consumer: every deferred instruction inside the
+  //     span must reach the next member through its single-reader chain
+  //     (the feeder chain of the member's other operand), and every plain
+  //     instruction inside the span must be emission-neutral and consume no
+  //     parked value at all.
+  // (b) INTER-ACCUMULATOR transfer (`a = a + x; s = s + a`) matches the
+  //     next-member shape through the commutative rhs, but its tail store
+  //     writes the OTHER accumulator — the head accumulator is never written
+  //     back and every later read of it sees a stale value. The run's last
+  //     kept store must write the same accumulator the head store writes.
+  // Discovery is purely structural; the span laws read the FINAL candidate
+  // set (a later step can skip a store inside an earlier step's span), so
+  // the validation runs to a fixpoint: a step whose span breaks under the
+  // current set is dropped (its store emits again, its producer-less pair
+  // is removed) and the remaining steps re-validate. Steps are
+  // independently sound — dropping one leaves the others' stack discipline
+  // intact (the dropped step's store pops its own producer's ride again).
+  type AccStep = { instrs: IrInstr[]; store: IrInstr; bin: IrInstr; nextBin: IrInstr; tail: IrInstr; acc: number; accOnRhs: boolean; storeAt: number; nextAt: number; tailAt: number };
+  const accSteps: AccStep[] = [];
+  for (const instrs of lists) {
+    for (let i = 1; i < instrs.length; i++) {
+      const store = instrs[i]!;
+      if (store.k !== "storeLocal") continue;
+      const acc = store.dst;
+      const accTy = fn.locals[acc];
+      if (accTy === undefined || accTy.heap || accTy.isTemp || isGroup(acc)) continue;
+      const accW = accTy.wasm;
+      if (accW !== "i32" && accW !== "i64" && accW !== "f32" && accW !== "f64") continue;
+      const bin = instrs[i - 1]!;
+      if (bin.k !== "binop" || bin.dst !== store.src || bin.wasm !== accW) continue;
+      if (bin.op !== "add" && bin.op !== "sub" && bin.op !== "mul") continue;
+      const accOnRhs = bin.rhs === acc && (bin.op === "add" || bin.op === "mul");
+      if (bin.lhs !== acc && !accOnRhs) continue;
+      // The sum's temp: written once, read once (by this store — whose
+      // emission the fold already redirected), so its value can ride.
+      if ((reads.get(bin.dst) ?? 0) !== 1 || (writes.get(bin.dst) ?? 0) !== 1) continue;
+      if (!plan.deferSet.has(bin)) continue;
+      // The next member: another `acc op p` add with a fresh single-read
+      // temp, close by, across a span that neither touches acc nor opens a
+      // control frame (the deferred product pushes ride the same frame).
+      let next = -1;
+      for (let j = i + 1; j < instrs.length && j <= i + 32; j++) {
+        const mid = instrs[j]!;
+        if (
+          mid.k === "binop" &&
+          mid.wasm === accW &&
+          (mid.op === "add" || mid.op === "sub" || mid.op === "mul") &&
+          (mid.lhs === acc || (mid.rhs === acc && (mid.op === "add" || mid.op === "mul"))) &&
+          (reads.get(mid.dst) ?? 0) === 1 &&
+          (writes.get(mid.dst) ?? 0) === 1
+        ) {
+          next = j;
+          break;
+        }
+        if (!chainSpanNeutral(mid, acc)) break;
+      }
+      if (next < 0) continue;
+      const nextBin = instrs[next]!;
+      if (nextBin.k !== "binop" || !plan.deferSet.has(nextBin)) continue;
+      // The next member's other operand must not read acc: the local holds
+      // the PREVIOUS sum while the fresh one rides the stack.
+      const other = nextBin.lhs === acc ? nextBin.rhs : nextBin.lhs;
+      if (chainReads(other, acc, 0)) continue;
+      // The next member's own store (the fold redirected its get already):
+      // the span up to it is acc-clean too, and the store must exist — the
+      // chain's tail writes acc back. THE TRANSFER LAW: the tail must write
+      // the SAME accumulator (an `a = a + x; s = s + a` step matches the
+      // member shape through the commutative rhs but its tail writes `s` —
+      // refused here, the head accumulator would go stale).
+      let tail = -1;
+      for (let k2 = next + 1; k2 < instrs.length && k2 <= next + 4; k2++) {
+        const mid = instrs[k2]!;
+        if (mid.k === "storeLocal" && plan.skipGet.get(mid)?.some((p) => p.producer === nextBin) === true) {
+          if (mid.dst !== acc) break;
+          tail = k2;
+          break;
+        }
+        if (!chainSpanNeutral(mid, acc)) break;
+      }
+      if (tail < 0) continue;
+      accSteps.push({ instrs, store, bin, nextBin, tail: instrs[tail]!, acc, accOnRhs: nextBin.rhs === acc, storeAt: i, nextAt: next, tailAt: tail });
+    }
+  }
+
+  // The span law, checked against the CURRENT candidate set: one open span
+  // (from, to) exclusive of both ends. `feed` undefined is the tail span —
+  // nothing may park above the tail store's pop; otherwise it is the next
+  // member — deferred feeders may park provided each one's single-reader
+  // chain terminates at that member (law (a): only values folded into the
+  // consumer may park in the span).
+  const spanClean = (step: AccStep, from: number, to: number, feed: IrInstr | undefined): boolean => {
+    const instrs = step.instrs;
+    const feedsMember = (idx: number, instr: IrInstr): boolean => {
+      if (feed === undefined) return false;
+      const dst = producerDst(instr);
+      if (dst === undefined) return false;
+      const reader = readerIndexOf.get(instrs)!.get(dst);
+      if (reader === undefined || reader === instr) return false;
+      if (reader === feed) return true;
+      for (let k = idx + 1; k < to; k++) {
+        if (instrs[k] === reader) {
+          if (!plan.deferSet.has(reader)) return false;
+          return feedsMember(k, reader);
+        }
+      }
+      return false;
+    };
+    for (let m = from; m < to; m++) {
+      const mid = instrs[m]!;
+      // Never emits: parks nothing, pops nothing.
+      if (plan.skipInstr.has(mid)) continue;
+      // Another chain's skipped store: its producer's ride would park past
+      // this span's consumer.
+      if (plan.skipStore.has(mid)) return false;
+      if (plan.deferSet.has(mid)) {
+        if (!chainSpanNeutral(mid, step.acc)) return false;
+        if (!feedsMember(m, mid)) return false;
+        continue;
+      }
+      // A plain emitting mid: stack-neutral (the span discipline refuses
+      // control flow and acc reads/writes), and it consumes no parked value
+      // — a folded pair on it would pop some other chain's ride.
+      if (plan.skipGet.has(mid)) return false;
+      if (!chainSpanNeutral(mid, step.acc)) return false;
+    }
+    return true;
+  };
+
+  if (accSteps.length > 0) {
+    for (const step of accSteps) {
+      plan.skipStore.add(step.store);
+      let pairs = plan.skipGet.get(step.nextBin);
+      if (pairs === undefined) {
+        pairs = [];
+        plan.skipGet.set(step.nextBin, pairs);
+      }
+      pairs.push({ local: step.acc, second: step.accOnRhs });
+    }
+    // Validation fixpoint over the full candidate set. Each round drops
+    // every step whose two spans break; drops can cascade (a dropped step's
+    // store re-enters another step's span), so the loop runs until stable —
+    // each round removes at least one step or ends the loop.
+    for (;;) {
+      let dropped = false;
+      for (const step of accSteps) {
+        if (!plan.skipStore.has(step.store)) continue;
+        // The list positions were fixed at discovery (the plan's walks only
+        // annotate; no IR moves), so the spans are pure index arithmetic.
+        if (
+          !spanClean(step, step.storeAt + 1, step.nextAt, step.nextBin) ||
+          !spanClean(step, step.nextAt + 1, step.tailAt, undefined)
+        ) {
+          plan.skipStore.delete(step.store);
+          const pairs = plan.skipGet.get(step.nextBin);
+          if (pairs !== undefined) {
+            const at = pairs.findIndex((p) => p.producer === undefined && p.local === step.acc);
+            if (at >= 0) pairs.splice(at, 1);
+            if (pairs.length === 0) plan.skipGet.delete(step.nextBin);
+          }
+          dropped = true;
+        }
+      }
+      if (!dropped) break;
+    }
+  }
   return plan;
 }
 
@@ -8397,6 +8640,46 @@ function writesLocal(instr: IrInstr, local: number): boolean {
       return producerDst(instr) === local;
   }
 }
+
+/**
+ * Whether one chain-span instruction is emission-neutral for the fused
+ * accumulator: its emission neither opens a control frame (an `if`/`while`
+ * block starts with an empty operand frame and could not carry the parked
+ * value), jumps (a `return`/`leaveBlock` ends the straight-line span), nor
+ * touches `acc` (reads would see the stale local; writes would clobber the
+ * chain). Every other kind's straight-line emission is push/pop balanced.
+ */
+function chainSpanNeutral(instr: IrInstr, acc: number): boolean {
+  if (instr.k === "if" || instr.k === "while" || instr.k === "blockScope" || instr.k === "return" || instr.k === "leaveBlock") {
+    return false;
+  }
+  return !instrReadsLocal(instr, acc) && !writesLocal(instr, acc);
+}
+
+/**
+ * Whether `op`/`wasm` negates into a single wasm comparison. Float `lt` and
+ * `ge` disagree on NaN operands (both false), so floats only ever invert
+ * equality; integer comparisons — signed and unsigned — negate exactly
+ * (`ult(x, y)` is the exact negation of `uge(x, y)`, and so around).
+ */
+function isInvertibleComparison(op: IrBinOp, wasm: WasmVal): boolean {
+  if (wasm === "f32" || wasm === "f64") return op === "eq" || op === "ne";
+  return op === "lt" || op === "le" || op === "gt" || op === "ge" || op === "eq" || op === "ne" || op === "lt_u" || op === "le_u" || op === "gt_u" || op === "ge_u";
+}
+
+/** The negation table for `isInvertibleComparison` ops. */
+const INVERT_CMP: ReadonlyMap<IrBinOp, IrBinOp> = new Map([
+  ["lt", "ge"],
+  ["le", "gt"],
+  ["gt", "le"],
+  ["ge", "lt"],
+  ["eq", "ne"],
+  ["ne", "eq"],
+  ["lt_u", "ge_u"],
+  ["le_u", "gt_u"],
+  ["gt_u", "le_u"],
+  ["ge_u", "lt_u"],
+]);
 
 class FuncEmitter {
   private readonly fn: IrFunc;
@@ -8689,8 +8972,15 @@ class FuncEmitter {
             stack.push({ kind: "list", instrs: instr.body, i: 0 });
             // The condition producer's fold: its value is already on the
             // operand stack (its trailing local.set was planned away), so the
-            // test emits only the eqz.
-            stack.push({ kind: "condTest", cond: this.plan.condFold.has(instr) ? -1 : cond });
+            // test emits only the eqz — or nothing at all when the producer
+            // comparison was planned inverted (invertCmp: br_if consumes the
+            // negated compare directly).
+            const condProd = instr.condInstrs[instr.condInstrs.length - 1];
+            stack.push({
+              kind: "condTest",
+              cond: this.plan.condFold.has(instr) ? -1 : cond,
+              eqz: !(condProd !== undefined && this.plan.invertCmp.has(condProd)),
+            });
             stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
             break;
           }
@@ -8723,9 +9013,11 @@ class FuncEmitter {
           break;
         case "condTest":
           // cond -1: the condition producer folded — its value is on the
-          // operand stack already (see the while case).
+          // operand stack already (see the while case). eqz false: the
+          // producer comparison was emitted inverted, so br_if consumes it
+          // directly.
           if (top.cond >= 0) this.w.byte(OP_LOCAL_GET).u32(top.cond);
-          this.w.byte(OP_I32_EQZ);
+          if (top.eqz) this.w.byte(OP_I32_EQZ);
           this.w.byte(OP_BR_IF).u32(1); // break out of outer block
           break;
         case "brCont":
@@ -8897,6 +9189,9 @@ class FuncEmitter {
       }
 
       case "storeLocal": {
+        // An accumulator-chain store is not emitted: the running value stays
+        // on the operand stack (see the skipStore plan entries).
+        if (this.plan.skipStore.has(instr)) return;
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
@@ -9015,7 +9310,13 @@ class FuncEmitter {
           if (enc === undefined) throw new Error(`internal: no SIMD opcode for binop '${instr.op}'`);
           w.byte(enc.prefix).u32(enc.sub);
         } else {
-          w.byte(binOpOpcode(instr.op, instr.wasm));
+          // A while-condition comparison planned inverted (invertCmp): the
+          // negated op feeds br_if directly and the test's `i32.eqz` is gone.
+          w.byte(
+            this.plan.invertCmp.has(instr)
+              ? binOpOpcode(INVERT_CMP.get(instr.op)!, instr.wasm)
+              : binOpOpcode(instr.op, instr.wasm),
+          );
         }
         if (instr.mask) {
           // Byte masking law: keep only the low 8 bits of a byte result.
@@ -10103,8 +10404,9 @@ type EmitStep =
   | { kind: "elseMark" }
   /** Close an `if` block. */
   | { kind: "endIf" }
-  /** Emit an `if`-less while's condition test and conditional break. */
-  | { kind: "condTest"; cond: number }
+  /** Emit an `if`-less while's condition test and conditional break; `eqz`
+   *  false when the condition producer was emitted inverted (invertCmp). */
+  | { kind: "condTest"; cond: number; eqz: boolean }
   /** Emit the while body's back-edge. */
   | { kind: "brCont" }
   /** Close a `while`'s loop and block. */
