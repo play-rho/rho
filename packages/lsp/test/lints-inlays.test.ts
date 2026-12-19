@@ -25,8 +25,8 @@ import { INLAY_HINT_KIND_TYPE } from "../src/analysis.js";
  * every hint through the `textDocument/inlayHint` request, all off the real
  * checker's tables. The blocks pin the law each lint states
  * (spec/style.md's enforcement section): the fires, the deliberate shapes
- * that must stay quiet, and the code allocation's contiguity (the server's
- * lint voice starts where the compiler's warning block ends).
+ * that must stay quiet, and the code allocation's contiguity (one
+ * append-only warning block both voices share).
  */
 
 interface Harness {
@@ -548,24 +548,29 @@ describe("the reference-cycle lint (W0206)", () => {
 // ---------------------------------------------------------------------------
 
 describe("the lint codes' allocation law", () => {
-  it("the server's lint voice starts where the compiler's warning block ends, no gaps", () => {
-    // spec/style.md: the checker's warnings own W0200-W0202; the language
-    // server's lint voice continues the block append-only, no gap, no re-use.
-    // The registry carries both voices' rows: the compiler's warning rows end
-    // at W0202, the server's rows (phase `language server`) continue through
-    // W0206, and this table is the append-only tail the registry documents.
-    const topCompilerWarning = Math.max(
-      ...DIAGNOSTIC_CODES.filter(
-        (row) => row.code.startsWith("W") && row.phase !== "language server",
-      ).map((row) => Number(row.code.slice(1))),
+  it("the warning block is one append-only table both voices share, no gaps", () => {
+    // spec/style.md: the warnings block is one append-only table the checker
+    // and the language server share — a family takes the next free code
+    // whichever voice owns it. The registry carries both voices' rows: the
+    // checker's first run owns W0200-W0202, the server's rows (phase
+    // `language server`) continue at W0203-W0206, and the checker's
+    // struct-reference-cycle lint took the next free code, W0207.
+    const compilerWarnings = DIAGNOSTIC_CODES.filter(
+      (row) => row.code.startsWith("W") && row.phase !== "language server",
+    ).map((row) => Number(row.code.slice(1)));
+    assert.deepEqual(
+      compilerWarnings,
+      [200, 201, 202, 207],
+      "the checker's warning rows are W0200-W0202 with the struct-reference-cycle lint continuing at W0207",
     );
-    assert.equal(topCompilerWarning, 202, "the compiler's warning rows end at W0202");
-    const topServerLint = Math.max(
-      ...DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
-        Number(row.code.slice(1)),
-      ),
+    const serverLints = DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
+      Number(row.code.slice(1)),
     );
-    assert.equal(topServerLint, 206, "the server's registered lint rows end at W0206");
+    assert.deepEqual(
+      serverLints,
+      [203, 204, 205, 206],
+      "the server's registered lint rows stay the contiguous W0203-W0206 run",
+    );
     const expected = ["W0203", "W0204", "W0205", "W0206"].map((code) => Number(code.slice(1)));
     const actual = [
       CAMELCASE_LINT_CODE,
@@ -573,11 +578,11 @@ describe("the lint codes' allocation law", () => {
       FLOAT_EQUALITY_LINT_CODE,
       CYCLE_LINT_CODE,
     ].map((code) => Number(code.slice(1)));
-    assert.deepEqual(actual, expected, "the server's lint codes continue the block contiguously");
+    assert.deepEqual(actual, expected, "the server's lint codes are exactly the run the registry documents");
     for (let i = 1; i < actual.length; i++) {
       assert.equal(actual[i]!, actual[i - 1]! + 1, `no gap between the lint codes ${i - 1} and ${i}`);
     }
-    assert.equal(actual[0]!, topCompilerWarning + 1, "the lint voice starts at the next free code");
+    assert.equal(actual[0]!, 203, "the server's voice starts at W0203, the first code its allocation saw");
   });
 });
 

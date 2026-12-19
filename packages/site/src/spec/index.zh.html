@@ -2144,6 +2144,12 @@ fn main() -&gt; i32 {
                   <td>引用循环</td>
                   <td>把引用计数的对象系到自身上的存储——<code>a.next = Option.Some(a)</code>、<code>a.kids.push(a)</code>——写点能检查的那一个自引用</td>
                 </tr>
+                <tr>
+                  <th scope="row"><code>W0207</code></th>
+                  <td>类型检查器</td>
+                  <td>结构体引用循环</td>
+                  <td>结构体字段类型图中存在一个大小大于 1 的强连通分量，其每条边都是强引用字段——经互指强字段相连的实例可能构成引用计数无法释放的循环；诊断会指明应改为 <code>Weak[B]</code> 的回边</td>
+                </tr>
               </tbody>
             </table>
           </div>

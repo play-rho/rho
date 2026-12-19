@@ -331,6 +331,16 @@ registry disagree, so the page cannot drift from the probes.
 - `weak/enum-payload-move`
 - `weak/closure-env-none`
 
+## lint
+
+- `lint/enum-spine-silent`
+- `lint/deprecated-bare-warns`
+
+## alloclog
+
+- `alloclog/cycle-leak-shape`
+- `alloclog/clean-exit-empty`
+
 ## dyn
 
 - `dyn/heterogeneous-array-dispatch`
@@ -768,10 +778,6 @@ registry disagree, so the page cannot drift from the probes.
 - `array/new-fill-struct-reject`
 - `array/new-negative-count-record`
 - `array/new-fill-count-zero-and-clamp`
-
-## lint
-
-- `lint/deprecated-bare-warns`
 
 ## mem
 

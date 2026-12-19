@@ -1,0 +1,205 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  compile,
+  instantiateRho,
+  ALLOC_LOG_STATE_ADDR,
+  ALLOC_LOG_ENTRY_SIZE,
+  IrModule,
+} from "../src/index.js";
+
+/**
+ * The alloc-log side table (`EmitOptions.allocLog` — `[build] alloc-log`,
+ * implied by debug builds): every `rho_alloc` files (address, type tag,
+ * allocation site) in a bump-reserved open-addressing table whose state
+ * cells sit at the fixed address ALLOC_LOG_STATE_ADDR, and the disposal walk
+ * tombstones the entry. The laws pinned here:
+ * - a leaking program's live entries name the leaked type tags and the exact
+ *   source offsets of the allocating expressions (the leak report's data);
+ * - a clean program leaves zero live entries and the tombstones behind;
+ * - churn past the initial capacity rehashes and stays consistent;
+ * - a build without the flag carries no table (the state cells stay zero)
+ *   and compiles byte-identical to the default build;
+ * - the alloc-log build's own bytes are stable across compiles.
+ *
+ * The reads go through the same memory layout the host's leak report walks:
+ * the four state words, then `cap` 12-byte entries keyed by block address.
+ */
+async function runWithLog(source: string): Promise<{
+  live: number;
+  used: number;
+  tombs: number;
+  entries: { ptr: number; tag: number; site: number }[];
+  instance: WebAssembly.Instance;
+}> {
+  const result = compile(source, { build: { allocLog: true } });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const instance = await instantiateRho(result.wasm!.slice(), () => {});
+  (instance.exports["main"] as () => unknown)();
+  const liveExport = instance.exports["__rho_live_objects"] as () => number;
+  const memory = instance.exports["memory"] as WebAssembly.Memory;
+  const view = new DataView(memory.buffer);
+  const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+  const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+  const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+  const tombs = view.getUint32(ALLOC_LOG_STATE_ADDR + 12, true);
+  const entries: { ptr: number; tag: number; site: number }[] = [];
+  if (base !== 0 && cap !== 0) {
+    for (let slot = 0; slot < cap; slot++) {
+      const entry = base + slot * ALLOC_LOG_ENTRY_SIZE;
+      const ptr = view.getUint32(entry, true);
+      if (ptr === 0 || ptr === 0xffffffff) continue;
+      entries.push({
+        ptr,
+        tag: view.getUint32(entry + 4, true),
+        site: view.getUint32(entry + 8, true),
+      });
+    }
+  }
+  return { live: liveExport(), used, tombs, entries, instance };
+}
+
+/** The type ids of a program's structs and enums, by name, from its IR. */
+function typeIds(ir: IrModule | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const s of ir?.structs ?? []) out.set(s.name, s.typeId);
+  for (const e of ir?.enums ?? []) out.set(e.name, e.typeId);
+  return out;
+}
+
+describe("alloc-log: the leak report's side table", () => {
+  const LEAK = `struct Node { next: Option[Node] }
+fn main() -> i32 {
+  let mut a = Node { next: None };
+  let mut b = Node { next: None };
+  a.next = Some(b);
+  b.next = Some(a);
+  0
+}`;
+
+  it("a leaking cycle's live entries name the type tags and the allocation sites", async () => {
+    const { live, used, entries } = await runWithLog(LEAK);
+    // The two Nodes and the two Some payloads are stranded: the counts hold
+    // each other at one, so nothing reaches zero.
+    assert.equal(live, 4);
+    assert.equal(used, 4, "the table's live entries count what the leak counter counts");
+    const ids = typeIds((await compile(LEAK, { build: { allocLog: true } })).ir);
+    const nodeTag = ids.get("Node")!;
+    const optionTag = ids.get("Option[Node]")!;
+    const byTag = new Map<number, number[]>();
+    for (const e of entries) {
+      const sites = byTag.get(e.tag) ?? [];
+      sites.push(e.site);
+      byTag.set(e.tag, sites);
+    }
+    // Two Nodes, allocated at the two struct literals (lines 3 and 4 — the
+    // offsets the IR stamped on the allocStruct instructions).
+    assert.deepEqual(byTag.get(nodeTag)!.sort((a, b) => a - b), [68, 103]);
+    // Two Options, allocated at the two `Some(...)` writes (lines 5 and 6).
+    assert.deepEqual(byTag.get(optionTag)!.sort((a, b) => a - b), [135, 155]);
+  });
+
+  it("a clean program ends with zero live entries and the tombstones behind", async () => {
+    const CLEAN = `struct Node { n: i32 }
+fn main() -> i32 {
+  let a = Node { n: 1 };
+  if a.n != 1 {
+    return 1;
+  }
+  0
+}`;
+    const { live, used, entries } = await runWithLog(CLEAN);
+    assert.equal(live, 0);
+    assert.equal(used, 0);
+    // Every entry the run filed was tombstoned (the death walk removed it);
+    // a physical pass sees no live entry left.
+    assert.equal(entries.length, 0);
+  });
+
+  it("a freed block's address is reusable: its entry moves, never duplicates", async () => {
+    // `keep = Item { ... }` reuses the dropped block's address for the next
+    // Item; the table must hold exactly one live entry for it at any time —
+    // the old entry was tombstoned at the death, the new one filed at the
+    // alloc — and end at zero live entries when the program drops everything.
+    const CHURN = `struct Item { v: i32 }
+fn main() -> i32 {
+  let mut keep = Item { v: -1 };
+  let mut i = 0;
+  while i < 300 {
+    keep = Item { v: i };
+    i += 1;
+  }
+  0
+}`;
+    const { live, used } = await runWithLog(CHURN);
+    assert.equal(live, 0);
+    assert.equal(used, 0);
+  });
+
+  it("churn past the initial capacity rehashes and stays consistent", async () => {
+    // The first table holds 64 entries; growth doubles it. A hundred leaking
+    // mutual pairs (400 objects) survive every rehash with their counts
+    // intact.
+    const GROW = `struct P { q: Option[P] }
+fn main() -> i32 {
+  let mut i = 0;
+  while i < 100 {
+    let mut a = P { q: None };
+    let mut b = P { q: None };
+    a.q = Some(b);
+    b.q = Some(a);
+    i += 1;
+  }
+  0
+}`;
+    const { live, used } = await runWithLog(GROW);
+    // The exact count the leak counter reports is the count the table
+    // reports — through every rehash.
+    assert.equal(live, used, "the table's used count tracks __rho_live_objects exactly");
+    assert.equal(live, 400, "each iteration strands one mutual pair");
+    assert.ok(used > 64, "the run crossed the initial capacity and rehashed");
+  });
+
+  it("a build without the flag carries no table and compiles byte-identical to the default", async () => {
+    const SOURCE = `struct Node { n: i32, next: Option[Node] }
+fn main() -> i32 {
+  let a = Node { n: 1, next: None };
+  if a.n != 1 {
+    return 1;
+  }
+  0
+}`;
+    const plain = compile(SOURCE);
+    const explicitOff = compile(SOURCE, { build: { allocLog: false } });
+    assert.equal(plain.ok, true);
+    assert.equal(explicitOff.ok, true);
+    assert.deepEqual(
+      [...plain.wasm!],
+      [...explicitOff.wasm!],
+      "allocLog: false compiles byte-identical to the flag's absence",
+    );
+    const instance = await instantiateRho(plain.wasm!.slice(), () => {});
+    (instance.exports["main"] as () => unknown)();
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    // No log: the state cells stay zeroed — the host reads "no allocation
+    // log" and the report names the build flags.
+    assert.equal(view.getUint32(ALLOC_LOG_STATE_ADDR, true), 0);
+    assert.equal(view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true), 0);
+  });
+
+  it("the alloc-log build compiles byte-stable across runs", async () => {
+    const first = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`, {
+      build: { allocLog: true },
+    });
+    const second = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`, {
+      build: { allocLog: true },
+    });
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.deepEqual([...first.wasm!], [...second.wasm!]);
+    // And the log build is NOT the release build: the table code is there.
+    const plain = compile(`struct Node { n: i32 }\nfn main() -> i32 { let a = Node { n: 1 }; 0 }`);
+    assert.notDeepEqual([...first.wasm!], [...plain.wasm!]);
+  });
+});

@@ -38,8 +38,10 @@
  *   language server's lint voice continues the block append-only —
  *   `W0203`-`W0206` are the server's camelCase, discarded-result,
  *   float-equality and reference-cycle lints, rows in this table like any
- *   other code. Lint families take the next unallocated number in the
- *   warning block under the same rules.
+ *   other code — and `W0207` returns to the checker's voice for the
+ *   struct-reference-cycle lint, whose struct field-type graph the
+ *   compiler sees whole. Lint families take the next unallocated number
+ *   in the warning block under the same rules.
  *
  * Rule for extension: a new rule takes a new family code (the next free
  * number of its phase's block); a code is never reused; a message joins an
@@ -696,6 +698,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     example:
       "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)",
   },
+  {
+    code: "W0207",
+    name: "struct-reference-cycle",
+    phase: "type checker",
+    family: "struct reference cycles",
+    summary:
+      "two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free",
+    cause:
+      "the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a weak back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)",
+    fix: "make one direction of the cycle weak: declare that field `weak[T]`, store it with `weak_new(value)` and read it back with `weak_upgrade` — or restructure so one struct no longer names the other",
+    example:
+      "structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')",
+    repro: {
+      source:
+        "struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { 0 }",
+    },
+  },
 ];
 
 /**
@@ -764,8 +783,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "W02",
     phase: "type checker, language server",
     purpose:
-      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint — the compiler's rows end there and the language server's lint voice continues the block append-only (the camelCase, discarded-result, float-equality and reference-cycle lints), so the next lint family takes the table's next code",
-    next: "W0207",
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code",
+    next: "W0208",
   },
 ];
 

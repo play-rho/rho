@@ -64,6 +64,7 @@ const FLAGS = [
   "--oom-hook",
   "--wasmtime",
   "--extern",
+  "--leak-report",
   "--run",
   "--list",
   "--filter",

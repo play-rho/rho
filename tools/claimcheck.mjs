@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, rhoClockGroupFor, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, rhoClockGroupFor, TRAP_RECORD_ADDR, ALLOC_LOG_STATE_ADDR, ALLOC_LOG_ENTRY_SIZE } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -959,6 +959,80 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> " + seen.join(", ") + " (default grows, capped clamps at maxPages, fixed frozen)");
+    }
+    continue;
+  }
+  // ALLOCLOG: the alloc-log side table's claims, read through the same
+  // memory layout the leak report walks. The probe compiles with
+  // `build: { allocLog: true }`, runs main(), and the pass pins — the live
+  // count, the table's live-entry count (the two agree), and the exact
+  // multiset of allocation-site offsets over the live entries (sorted, the
+  // order the host's histogram reports). `plainBytesEqual` adds the
+  // zero-cost-when-off law: a build without the flag is byte-identical to
+  // the default build and runs clean with an empty table (the state cells
+  // stay zeroed, so a host reads "no log").
+  if (wantOut === "ALLOCLOG") {
+    const c2 = compile(src, { build: { allocLog: true } });
+    if (!c2.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c2.diagnostics[0] ? c2.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let out2 = "";
+    try {
+      const instance = await instantiateRho(c2.wasm.slice(), (t) => { out2 += t; }, () => null);
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      const view = new DataView(instance.exports.memory.buffer);
+      const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+      const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+      const used = view.getUint32(ALLOC_LOG_STATE_ADDR + 8, true);
+      const sites = [];
+      let sawLog = base !== 0 && cap !== 0;
+      if (sawLog) {
+        for (let slot = 0; slot < cap; slot++) {
+          const entry = base + slot * ALLOC_LOG_ENTRY_SIZE;
+          const ptr = view.getUint32(entry, true);
+          if (ptr === 0 || ptr === 0xffffffff) continue;
+          sites.push(view.getUint32(entry + 8, true));
+        }
+      }
+      const wantSites = [...(wantRet.sites ?? [])].sort((a, b) => a - b);
+      const why = [];
+      if (!typeEq(ret, wantRet.want)) why.push("main()=" + ret + ", want " + wantRet.want);
+      if (out2 !== (wantRet.out ?? "")) why.push("stdout=" + JSON.stringify(out2) + ", want " + JSON.stringify(wantRet.out ?? ""));
+      if (live !== wantRet.live) why.push("live=" + live + ", want " + wantRet.live);
+      if (!sawLog) why.push("the side table was never reserved");
+      if (used !== live) why.push("table used=" + used + ", live=" + live);
+      if (JSON.stringify(sites.sort((a, b) => a - b)) !== JSON.stringify(wantSites)) {
+        why.push("sites=" + JSON.stringify(sites) + ", want " + JSON.stringify(wantSites));
+      }
+      if (wantRet.plainBytesEqual === true) {
+        const plain = compile(src);
+        const off = compile(src, { build: { allocLog: false } });
+        if (!plain.ok || !off.ok) why.push("the plain/off compiles failed");
+        else if (JSON.stringify([...plain.wasm]) !== JSON.stringify([...off.wasm])) {
+          why.push("allocLog:false is not byte-identical to the default build");
+        } else {
+          const i2 = await instantiateRho(off.wasm.slice(), () => {});
+          i2.exports.main();
+          const v2 = new DataView(i2.exports.memory.buffer);
+          if (v2.getUint32(ALLOC_LOG_STATE_ADDR, true) !== 0 || v2.getUint32(ALLOC_LOG_STATE_ADDR + 4, true) !== 0) {
+            why.push("the off build wrote the alloc-log state cells");
+          }
+        }
+      }
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " — live " + live + ", table entries " + sites.length +
+          (wantRet.plainBytesEqual === true ? ", off build byte-identical" : ""));
+      }
+    } catch (err) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + (err && err.message ? err.message.split("\n")[0] : String(err).slice(0, 90)));
     }
     continue;
   }
@@ -3189,7 +3263,15 @@ for (const [name, src, wantOut, wantRet] of P) {
     if (!c2.ok) {
       why.push("longhand twin did not compile: " + c2.diagnostics.map((d) => d.message).join("; "));
     } else if (c.ir !== undefined && c2.ir !== undefined) {
-      const shape = (ir) => JSON.stringify(ir.funcs.filter((f) => f.extern === undefined).map((f) => f.body));
+      // `site` — the leak report's allocation-site stamp — is debug
+      // metadata, not semantics: the two spellings sit at different source
+      // offsets by construction, so the comparison strips it like the
+      // verifier's own span bookkeeping.
+      const shape = (ir) =>
+        JSON.stringify(
+          ir.funcs.filter((f) => f.extern === undefined).map((f) => f.body),
+          (k, v) => (k === "site" ? undefined : v),
+        );
       if (shape(c.ir) !== shape(c2.ir)) {
         why.push("the punned IR differs from the longhand twin's IR");
       }

@@ -25,6 +25,8 @@ import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
   TRAP_RECORD_ADDR,
+  ALLOC_LOG_STATE_ADDR,
+  ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
@@ -851,6 +853,8 @@ export type {
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,
+  ALLOC_LOG_STATE_ADDR,
+  ALLOC_LOG_ENTRY_SIZE,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,

@@ -33,7 +33,7 @@ commit that adds the raise site.
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
-| `W02xx` | type checker, language server | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint — the compiler's rows end there and the language server's lint voice continues the block append-only (the camelCase, discarded-result, float-equality and reference-cycle lints), so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0207` |
+| `W02xx` | type checker, language server | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint, W0207 the struct-reference-cycle lint — the language server's lint voice fills W0203-W0206 in between (the camelCase, discarded-result, float-equality and reference-cycle lints), append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0208` |
 
 ## The codes
 
@@ -1245,3 +1245,33 @@ this assignment stores 'a' inside itself — a reference cycle: reference counti
 ```
 
 **Reproducer.** none — W0206 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+
+<a id="W0207"></a>
+
+### W0207 — struct-reference-cycle
+
+`W0207` · type checker · struct reference cycles
+
+two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free
+
+**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a weak back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0206 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
+
+**Fix.** make one direction of the cycle weak: declare that field `weak[T]`, store it with `weak_new(value)` and read it back with `weak_upgrade` — or restructure so one struct no longer names the other
+
+**Example message.**
+
+```text
+structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct A { b: B }
+struct B { a: A }
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:1:12: warning[W0207]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'weak[B]' in struct 'A' (store it with 'weak_new', read it back with 'weak_upgrade')
+```

@@ -39,6 +39,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the leak report and the struct-reference-cycle lint — the tooling half of
+  the cycles decision** — reference counting cannot free a cycle and the
+  exit-time check was a single number, so a leak had no shape. It has one
+  now: under a build with the allocation log on (`[build] alloc-log = true`,
+  or `debug = true`, which implies it) every heap allocation records
+  `(type tag, allocation-site offset)` in a side table keyed by block
+  address and the disposal walk removes the entry, so the table holds
+  exactly the objects `__rho_live_objects()` counts — and a build without it
+  is byte-identical to the plain shape. `rho run --leak-report` (which also
+  turns the log on for the runs it compiles itself) walks the table after
+  `main` returns and prints the histogram to stderr, one line per leaked
+  type — `2 × Node (allocated at main.rho:6, main.rho:7)` — with the sites
+  resolved against the composite source the way a trap record's location is;
+  a clean run prints nothing, runtime-helper allocations report as
+  `runtime helpers`, a prebuilt module without the log reports the live
+  count and names the flags, and `--wasmtime` refuses the pair (it cannot
+  read the table). The lint catches the shape at the declaration: W0207
+  builds the struct field-type graph (an edge where a struct declares a
+  field of another heap struct), and a strongly connected component of size
+  > 1 whose every edge is strong warns once, naming the back edge and the
+  `weak[T]` spelling that breaks it — weak back edges, enum payload spines
+  (the `List` enum self-references), struct self-reference (W0206 owns the
+  write-site self-store), collections, tuples, fixed arrays and generic
+  instantiations all stay quiet. The compiler suite pins the table
+  end-to-end (leaked cycles name their type tags and allocation offsets,
+  clean runs end at zero live entries, rehash growth keeps the counts, the
+  off build is byte-identical), the lint's fire and silence cases, and the
+  CLI suite pins the report's exact lines; the spec grows a leak-report
+  section in the language reference (en and zh), the errors page documents
+  W0207, and the claimcheck probes hold the whole law leak-free through the
+  real pipeline.
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

@@ -1138,7 +1138,7 @@ class Lowerer {
    * stored as a strong reference. `payload` must already hold an owned
    * reference; the allocation consumes it.
    */
-  private emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal): void {
+  private emitAllocDyn(info: DynUpcastInfo, dst: IrLocal, payload: IrLocal, site?: number): void {
     const layout = this.check.ctx.dynLayout(info.srcType);
     const vtable = this.claimDynVtable(info.dynType.traitName, info.srcType, info.entries, info.dynType);
     this.emit({
@@ -1151,6 +1151,7 @@ class Lowerer {
       payloadOffset: layout.captures[0]?.offset ?? CLOSURE_SLOT_OFFSET + 4,
       payload: payload.index,
       payloadWasm: wasmOf(info.srcType) as WasmVal,
+      ...(site !== undefined ? { site } : {}),
     });
   }
 
@@ -1380,7 +1381,7 @@ class Lowerer {
   }
 
   /** Allocate the zero-capture closure object wrapping a top-level function. */
-  private emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined): void {
+  private emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined, site?: number): void {
     const target = dst ?? this.newTemp(info.fnType, "fnref");
     const { slot, name } = this.fnRefSlot(info);
     const layout = this.check.ctx.closureLayout([]);
@@ -1391,12 +1392,13 @@ class Lowerer {
       size: layout.size,
       fnSlot: slot,
       captures: [],
+      ...(site !== undefined ? { site } : {}),
     });
     this.closureProvenance.set(target.index, name);
   }
 
   /** The fn-value allocation behind a variant constructor (`E::V` as a value). */
-  private emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined): void {
+  private emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined, site?: number): void {
     const target = dst ?? this.newTemp(info.fnType, "ctorval");
     const { slot, name } = this.variantCtorSlot(info);
     const layout = this.check.ctx.closureLayout([]);
@@ -1407,6 +1409,7 @@ class Lowerer {
       size: layout.size,
       fnSlot: slot,
       captures: [],
+      ...(site !== undefined ? { site } : {}),
     });
     this.closureProvenance.set(target.index, name);
   }
@@ -2139,6 +2142,7 @@ class Lowerer {
       typeId: cellDef.typeId,
       size: cellDef.size,
       fields,
+      site: stmt.span.start,
     });
     this.emit({ k: "declareLocal", local: local.index, init: cell.index });
   }
@@ -4217,9 +4221,9 @@ class Lowerer {
         // Discarded position: the box still needs an owner so the RC pass
         // releases it; a throwaway temp dies at frame end.
         const box = this.newTemp(upcast.dynType, "dynBox");
-        this.emitAllocDyn(upcast, box, srcTemp);
+        this.emitAllocDyn(upcast, box, srcTemp, expr.span.start);
       } else {
-        this.emitAllocDyn(upcast, dst, srcTemp);
+        this.emitAllocDyn(upcast, dst, srcTemp, expr.span.start);
       }
       return;
     }
@@ -4284,7 +4288,7 @@ class Lowerer {
         }
         const ctor = this.check.enumCtors.get(expr);
         if (ctor !== undefined) {
-          if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);
+          if (dst !== undefined) this.emitAllocEnum(ctor, dst, [], expr.span.start);
           return;
         }
         const entry = this.lookupEntry(expr.name);
@@ -4306,7 +4310,7 @@ class Lowerer {
         }
         const fnVal = this.check.fnValues.get(expr);
         if (fnVal !== undefined) {
-          this.emitFnRefAlloc(fnVal, dst);
+          this.emitFnRefAlloc(fnVal, dst, expr.span.start);
           return;
         }
         if (entry === undefined || dst === undefined) return;
@@ -4325,12 +4329,12 @@ class Lowerer {
         // zero-capture closure object over the shared constructor thunk.
         const ctorVal = this.check.variantCtorValues.get(expr);
         if (ctorVal !== undefined) {
-          this.emitVariantCtorAlloc(ctorVal, dst);
+          this.emitVariantCtorAlloc(ctorVal, dst, expr.span.start);
           return;
         }
         const info = this.check.enumCtors.get(expr);
         if (info === undefined || dst === undefined) return;
-        this.emitAllocEnum(info, dst, []);
+        this.emitAllocEnum(info, dst, [], expr.span.start);
         return;
       }
 
@@ -4551,6 +4555,7 @@ class Lowerer {
       size: layout.size,
       fnSlot: slot,
       captures,
+      site: expr.span.start,
     });
     this.closureProvenance.set(target.index, name);
   }
@@ -4619,11 +4624,12 @@ class Lowerer {
       size: layout.size,
       fnSlot: slot,
       captures,
+      site: expr.span.start,
     });
     this.closureProvenance.set(target.index, name);
   }
 
-  private emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[]): void {
+  private emitAllocEnum(info: EnumCtorInfo, dst: IrLocal, payloadTemps: (IrLocal | undefined)[], site?: number): void {
     const variant = info.def.variants[info.variantIndex]!;
     const payloads: IrEnumPayload[] = [];
     variant.slots.forEach((slot, slotIdx) => {
@@ -4645,6 +4651,7 @@ class Lowerer {
       size: info.def.size,
       variantTag: info.variantIndex,
       payloads,
+      ...(site !== undefined ? { site } : {}),
     });
   }
 
@@ -8813,7 +8820,7 @@ class Lowerer {
       const payloads = ctor.def.variants[ctor.variantIndex]!.payloads;
       if (payloads.length === 0) {
         for (const arg of expr.args) this.evalExpr(arg, undefined);
-        if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);
+        if (dst !== undefined) this.emitAllocEnum(ctor, dst, [], expr.span.start);
         return;
       }
       const temps: (IrLocal | undefined)[] = [];
@@ -8830,7 +8837,7 @@ class Lowerer {
       for (let i = payloads.length; i < expr.args.length; i++) {
         this.evalExpr(expr.args[i]!, undefined);
       }
-      if (dst !== undefined) this.emitAllocEnum(ctor, dst, temps);
+      if (dst !== undefined) this.emitAllocEnum(ctor, dst, temps, expr.span.start);
       return;
     }
 
@@ -9057,6 +9064,7 @@ class Lowerer {
       typeId: structType.def.typeId,
       size: structType.def.size,
       fields,
+      site: expr.span.start,
     });
   }
 
@@ -9404,6 +9412,7 @@ class Lowerer {
       typeId: def.typeId,
       size: def.size,
       fields,
+      site: expr.span.start,
     });
   }
 

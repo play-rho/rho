@@ -2398,6 +2398,12 @@ fn main() -&gt; i32 {
                   <td>reference cycles</td>
                   <td>a store that ties a reference-counted object to itself — <code>a.next = Option.Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
                 </tr>
+                <tr>
+                  <th scope="row"><code>W0207</code></th>
+                  <td>type checker</td>
+                  <td>struct reference cycles</td>
+                  <td>the struct field-type graph has a strongly connected component of size &gt; 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make <code>Weak[B]</code></td>
+                </tr>
               </tbody>
             </table>
           </div>
