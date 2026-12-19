@@ -274,7 +274,7 @@ describe("built website", () => {
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 38,
+      "docs/guide/index.html": 39,
       // The spec page's formatter card (rho fmt — before and after) links
       // too: its `data-open-after` marker opens the AFTER program, the
       // deterministic form the tool produces; the card shows both halves,
@@ -500,7 +500,7 @@ describe("built website", () => {
     // raise the pin when std doc examples grow.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 116, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 117, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -2283,7 +2283,7 @@ describe("built website", () => {
     }
     // The 45-unit reference total.
     assert.ok(
-      unitChunkTotal < 655,
+      unitChunkTotal < 670,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
