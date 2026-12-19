@@ -341,6 +341,10 @@ describe("site docs: the pages only show code that is real", () => {
       const glue = await import(pathToFileURL(join(dir, "library.js")).href);
       const lib = await glue.loadLibrary();
       assert.equal(lib.add(6, 7), 13);
+      // The i64 parameter law: a plain safe integer crosses (the glue
+      // converts with BigInt(v)), the bigint spelling crosses the same way,
+      // and the result answers bigint either way.
+      assert.equal(lib.fib(30), 832040n);
       assert.equal(lib.fib(30n), 832040n);
       assert.equal(lib.shout("rho"), "Hello, rho!");
       assert.equal(lib.checksum(new Uint8Array([1, 2, 3])), 6);
@@ -364,7 +368,7 @@ describe("site docs: the pages only show code that is real", () => {
       'import { loadLibrary } from "./library.js";',
       "const lib = await loadLibrary();",
       "lib.add(6, 7);                        // 13",
-      "lib.fib(30n);                         // 832040n — a bigint, exact",
+      "lib.fib(30);                          // 832040n — a safe integer in, a bigint out",
       'lib.shout("rho");                     // "Hello, rho!"',
       "lib.checksum(new Uint8Array([1, 2, 3])); // 6",
     ]) {

@@ -333,7 +333,7 @@ describe("rho build --lib", () => {
       const packDts = readFileSync(join(dir, "sensorpack-dist", "sensorpack.d.ts"), "utf8");
       assert.match(gpioDts, /export interface GpioRhoModule \{/);
       assert.match(gpioDts, /setPin\(pin: number, high: boolean\): number;/, "the ABI v2 source names in the glue d.ts");
-      assert.match(gpioDts, /pulse\(width: bigint\): bigint;/);
+      assert.match(gpioDts, /pulse\(width: bigint \| number\): bigint;/);
       assert.match(gpioDts, /scale\(ys: number\[\] \| Int32Array, k: number\): Int32Array;/, "the typed-array union on a collection parameter, the exact class on its result");
       assert.match(packDts, /export interface SensorpackRhoModule \{/);
       assert.match(packDts, /readChannel\(ch: number\): number;/);
@@ -421,7 +421,7 @@ describe("rho build --lib", () => {
     });
   });
 
-  it("i64 types as bigint end-to-end: strict tsc passes BigInt in and reads a bigint back, an Array[i64] crosses as BigInt64Array, and the extern direction hands the host bigints", async () => {
+  it("i64 types end-to-end: the parameter takes bigint or a safe integer number, results stay bigint, an Array[i64] crosses as BigInt64Array, and the extern direction hands the host bigints", async () => {
     await inScratch(async (dir) => {
       // One library carrying every i64 surface the boundary maps: a scalar
       // parameter and result, the identity for the exact-extremes round
@@ -464,9 +464,13 @@ describe("rho build --lib", () => {
       // The declarations spell bigint for every i64 cell — scalar, array
       // element, and the extern both directions — never number.
       const dts = readFileSync(join(dir, "wide-dist", "wide.d.ts"), "utf8");
-      assert.match(dts, /pulse\(width: bigint\): bigint;/);
-      assert.match(dts, /echo64\(v: bigint\): bigint;/);
-      assert.match(dts, /evens\(xs: bigint\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter, the exact class on the result");
+      // The glue's i64 law in the artifact: the safe-integer union on every
+      // parameter (scalar and plain-array element), the exact bigint on every
+      // result, and the extern side unchanged (the module is the caller
+      // there — the engine hands the host a bigint and takes one back).
+      assert.match(dts, /pulse\(width: bigint \| number\): bigint;/);
+      assert.match(dts, /echo64\(v: bigint \| number\): bigint;/);
+      assert.match(dts, /evens\(xs: \(bigint \| number\)\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter, the exact class on the result");
       assert.match(dts, /"tick"\(t: bigint\): bigint;/, "the extern's i64s spell bigint on the import side too");
 
       // The positive consumer: ONE strict TypeScript source passing BigInt
@@ -475,7 +479,8 @@ describe("rho build --lib", () => {
       writeFileSync(
         join(dir, "app.mts"),
         [
-          "// Consumes one rho library: every i64 surface types as bigint.",
+          "// Consumes one rho library: i64 parameters take bigint or a safe",
+          "// integer number; every i64 result types as bigint.",
           'import loadWide, { type WideRhoModule, type WideRhoImports } from "./wide-dist/wide.js";',
           "",
           "const imports: WideRhoImports = {",
@@ -487,21 +492,26 @@ describe("rho build --lib", () => {
           "// The default export reads the sibling wasm; options carry the host imports.",
           "const m: WideRhoModule = await loadWide({ imports });",
           "",
-          "// Scalars: a bigint goes in, a bigint comes back — at the extremes too.",
+          "// Scalars: a bigint goes in, a bigint comes back — at the extremes",
+          "// too. A plain safe integer number crosses the same way (the glue",
+          "// converts with BigInt(v)); the result type is bigint either way.",
           "const doubled: bigint = m.pulse(21n);",
+          "const doubledNumber: bigint = m.pulse(21);",
           "const lo: bigint = m.echo64(-(2n ** 63n));",
           "const hi: bigint = m.echo64(2n ** 63n - 1n);",
           "",
-          "// Array[i64]: the parameter takes the plain array or the exact class;",
-          "// the result is the BigInt64Array the d.ts spells.",
+          "// Array[i64]: the parameter takes the plain array (bigint or safe",
+          "// integer elements) or the exact class; the result is the",
+          "// BigInt64Array the d.ts spells.",
           "const picked: BigInt64Array = m.evens(new BigInt64Array([1n, 2n, 3n, 4n]));",
           "const pickedPlain: BigInt64Array = m.evens([10n, 15n, 20n]);",
+          "const pickedNumbers: BigInt64Array = m.evens([3, 8, 7]);",
           "",
           "// The extern direction at runtime: the host saw a BigInt, answered a BigInt.",
           "const ticked: bigint = m.tickTwice(40n);",
           "",
-          "if (doubled !== 42n || lo !== -(2n ** 63n) || hi !== 2n ** 63n - 1n) {",
-          "  throw new Error(`scalar round-trip wrong: ${doubled} ${lo} ${hi}`);",
+          "if (doubled !== 42n || doubledNumber !== 42n || lo !== -(2n ** 63n) || hi !== 2n ** 63n - 1n) {",
+          "  throw new Error(`scalar round-trip wrong: ${doubled} ${doubledNumber} ${lo} ${hi}`);",
           "}",
           "if (!(picked instanceof BigInt64Array) || picked[0] !== 2n || picked[1] !== 4n) {",
           '  throw new Error("the Array[i64] result is not the BigInt64Array the d.ts spells");',
@@ -509,10 +519,13 @@ describe("rho build --lib", () => {
           "if (pickedPlain[0] !== 10n || pickedPlain[1] !== 20n) {",
           '  throw new Error("the plain bigint[] parameter path is wrong");',
           "}",
+          "if (pickedNumbers.length !== 1 || pickedNumbers[0] !== 8n) {",
+          '  throw new Error("the plain number[] parameter path is wrong");',
+          "}",
           "if (ticked !== 42n) {",
           "  throw new Error(`extern round-trip wrong: ${ticked}`);",
           "}",
-          "console.log(`wide ok: pulse=${doubled} lo=${lo} hi=${hi} evens=${picked[0]},${picked[1]} plain=${pickedPlain[0]} tick=${ticked} live=${m.liveObjects()}`);",
+          "console.log(`wide ok: pulse=${doubled} num=${doubledNumber} lo=${lo} hi=${hi} evens=${picked[0]},${picked[1]} plain=${pickedPlain[0]} tick=${ticked} live=${m.liveObjects()}`);",
           "",
         ].join("\n"),
       );
@@ -551,18 +564,25 @@ describe("rho build --lib", () => {
       // And the app runs: every cell round-trips, the heap stays clean.
       const run = spawnSync(process.execPath, [join(dir, "app.mts")], { encoding: "utf8", cwd: dir });
       assert.equal(run.status, 0, `the bigint app failed:\n${run.stderr}`);
-      assert.match(run.stdout, /wide ok: pulse=42 lo=-9223372036854775808 hi=9223372036854775807 evens=2,4 plain=10 tick=42 live=0/);
+      assert.match(run.stdout, /wide ok: pulse=42 num=42 lo=-9223372036854775808 hi=9223372036854775807 evens=2,4 plain=10 tick=42 live=0/);
 
-      // The negative: a number where the boundary says bigint cannot compile —
-      // on an export call, and on the extern host object the same way.
+
+      // The negative: the type-level union is exactly bigint | number — a
+      // numeric string cannot compile (a fractional or unsafe number passes
+      // the TYPE check and is the runtime TypeError's business, pinned in
+      // web.test.mjs's i64 law test), while the plain safe integer
+      // `m.pulse(21)` compiles (it crossed above). The extern direction is
+      // untouched: results stay bigint, so a host answering a number is an
+      // error the same way it always was.
       writeFileSync(
         join(dir, "bad.mts"),
         [
-          '// Every line below must be a tsc error: i64 is bigint, never number.',
+          "// Every call below must be a tsc error: the i64 parameter union is",
+          "// exactly bigint | number, and the i64 result row stays bigint.",
           'import loadWide, { type WideRhoImports } from "./wide-dist/wide.js";',
           "",
           "const m = await loadWide();",
-          "m.pulse(21);",
+          'm.pulse("21");',
           "",
           "const badImports: WideRhoImports = {",
           "  host: { tick: () => 7 },",
@@ -591,11 +611,16 @@ describe("rho build --lib", () => {
         ),
       );
       const rejected = spawnSync(tscBin, ["-p", "tsconfig.bad.json"], { encoding: "utf8", cwd: dir });
-      assert.notEqual(rejected.status, 0, "tsc must reject a number argument on an i64 parameter");
+      assert.notEqual(rejected.status, 0, "tsc must reject a numeric string on an i64 parameter");
       const tscOut = `${rejected.stdout}\n${rejected.stderr}`;
-      assert.match(tscOut, /TS2345.*number.*not assignable.*bigint/, "the export call: number is not a bigint");
+      // tsc prints the union in its own member order (number | bigint).
+      const pulseErrors = [...tscOut.matchAll(/error TS2345: Argument of type '([^']+)' is not assignable to parameter of type '(?:bigint \| number|number \| bigint)'/g)];
+      assert.deepEqual(
+        pulseErrors.map((m) => m[1]),
+        ["string"],
+        "the numeric string is refused by the union:\n" + tscOut,
+      );
       assert.match(tscOut, /TS2322.*number.*not assignable.*bigint/, "the extern host object is checked the same way");
-      assert.match(tscOut, /bigint/, "the errors name the expected bigint type");
     });
   });
 });

@@ -326,7 +326,9 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<"string" | "bytes" | "array-byte
  * declaration uses. A PARAMETER takes the union — the plain JS array of the
  * element's JS type, or the matching typed array whose class IS the element
  * guarantee (`Array[i32]` as `number[] | Int32Array`, `Array[i64]` as
- * `bigint[] | BigInt64Array`, `Array[char]` as `number[] | Uint32Array` of
+ * `(bigint | number)[] | BigInt64Array` — the plain leg carries the glue's
+ * i64 element law, a safe integer number converting with BigInt(v) on the
+ * way in, `Array[char]` as `number[] | Uint32Array` of
  * code points; `Array[bool]` has no JS typed-array class, so it stays the
  * plain `boolean[]` both ways). A RESULT comes back as exactly the typed
  * array class (or the plain array for bool): the glue copies the elements
@@ -338,7 +340,7 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<"string" | "bytes" | "array-byte
  */
 export const RHO_ARRAY_TS_TYPES: Readonly<Record<RhoAbiArrayKind, { param: string; result: string }>> = {
   "array-i32": { param: "number[] | Int32Array", result: "Int32Array" },
-  "array-i64": { param: "bigint[] | BigInt64Array", result: "BigInt64Array" },
+  "array-i64": { param: "(bigint | number)[] | BigInt64Array", result: "BigInt64Array" },
   "array-f32": { param: "number[] | Float32Array", result: "Float32Array" },
   "array-f64": { param: "number[] | Float64Array", result: "Float64Array" },
   "array-bool": { param: "boolean[]", result: "boolean[]" },

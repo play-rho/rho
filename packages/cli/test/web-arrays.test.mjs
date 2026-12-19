@@ -184,14 +184,20 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
-  it("Array[i64] crosses bigint-exact both ways, including past 2^53", async () => {
+  it("Array[i64] crosses bigint-exact both ways, including past 2^53; a plain array may carry safe integers", async () => {
     await inScratch(async (dir) => {
       const { app } = await buildAndLoad(dir, ARRAYS_SOURCE);
       const big = 2n ** 62n;
       assert.equal(app.total([1n, -2n, big]), big - 1n);
       const out = app.total(new BigInt64Array([5n, 6n, 7n]));
       assert.equal(out, 18n);
-      const twain = app.twain(5n, big);
+      // The plain array's elements carry the i64 parameter law too: a safe
+      // integer number converts with BigInt(v) on the way in, mixed with
+      // bigints or not, and stays exact.
+      assert.equal(app.total([5, 6, 7]), 18n);
+      assert.equal(app.total([-5, 2 ** 53 - 1, 0n]), 9007199254740986n);
+      assert.equal(app.total([2 ** 53 - 1]), 9007199254740991n);
+      const twain = app.twain(5, big);
       assert.ok(twain instanceof BigInt64Array, "an Array[i64] result is a BigInt64Array");
       assert.deepEqual([...twain], [5n, big]);
       assert.equal(app.liveObjects(), 0);
@@ -292,6 +298,12 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         e instanceof TypeError && /xs\[1\]/.test(e.message));
       assert.throws(() => app.total([1n, 2n ** 63n]), (e) =>
         e instanceof TypeError && /total: parameter 'xs\[1\]' must be an i64/.test(e.message));
+      // A plain array's element law is the i64 parameter law: a fractional
+      // or unsafe number is refused by name at its index.
+      assert.throws(() => app.total([1, 2.5]), (e) =>
+        e instanceof TypeError && /total: parameter 'xs\[1\]' must be an i64 \(bigint, or a safe integer number\)/.test(e.message));
+      assert.throws(() => app.total([1, 2 ** 53]), (e) =>
+        e instanceof TypeError && /total: parameter 'xs\[1\]' must be an i64 \(bigint, or a safe integer number\)/.test(e.message));
       assert.throws(() => app.flags([true, 1]), (e) =>
         e instanceof TypeError && /flags: parameter 'xs\[1\]' must be a boolean/.test(e.message));
       assert.throws(() => app.codePoints([65, 0xd800]), (e) =>
@@ -324,8 +336,8 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       const { dts } = await buildAndLoad(dir, ARRAYS_SOURCE);
       assert.match(dts, /sum\(xs: number\[\] \| Int32Array\): number;/);
       assert.match(dts, /ramp\(n: number\): Int32Array;/);
-      assert.match(dts, /total\(xs: bigint\[\] \| BigInt64Array\): bigint;/);
-      assert.match(dts, /twain\(first: bigint, second: bigint\): BigInt64Array;/);
+      assert.match(dts, /total\(xs: \(bigint \| number\)\[\] \| BigInt64Array\): bigint;/);
+      assert.match(dts, /twain\(first: bigint \| number, second: bigint \| number\): BigInt64Array;/);
       assert.match(dts, /halve\(xs: number\[\] \| Float32Array\): Float32Array;/);
       assert.match(dts, /square\(xs: number\[\] \| Float64Array\): Float64Array;/);
       assert.match(dts, /flags\(xs: boolean\[\]\): number;/);
@@ -416,6 +428,14 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       assert.deepEqual([...s.points], [0x72]);
       // The whole object feeds back in as a parameter, typed arrays and all.
       assert.equal(app.weigh(s), 6n);
+      // A plain array field carries the i64 element law inside the composite
+      // too: a safe integer number converts on the way in, a bigint rides as
+      // before (weigh counts lengths only, so the wrongness of a refusal
+      // would show as a TypeError, not a count).
+      assert.equal(
+        app.weigh({ words: [7], bigs: [5, big, 2 ** 53 - 1], shorts: [1.5], doubles: [2.25], bits: [true], points: [0x72] }),
+        8n,
+      );
       // A nested wrong element is named with its path into the object, per
       // kind law: the element scalar each plain array walks, the exact class
       // the typed arrays ride.
@@ -423,6 +443,9 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         e instanceof TypeError && /weigh: parameter 's\.words\[0\]' must be an i32/.test(e.message));
       assert.throws(() => app.weigh({ words: [], bigs: [1n, 2n ** 63n], shorts: [], doubles: [], bits: [], points: [] }), (e) =>
         e instanceof TypeError && /weigh: parameter 's\.bigs\[1\]' must be an i64/.test(e.message));
+      // The composite element walk spells the i64 parameter law's phrase.
+      assert.throws(() => app.weigh({ words: [], bigs: [2.5], shorts: [], doubles: [], bits: [], points: [] }), (e) =>
+        e instanceof TypeError && /weigh: parameter 's\.bigs\[0\]' must be an i64 \(bigint, or a safe integer number\)/.test(e.message));
       assert.throws(() => app.weigh({ words: [], bigs: [], shorts: ["x"], doubles: [], bits: [], points: [] }), (e) =>
         e instanceof TypeError && /weigh: parameter 's\.shorts\[0\]' must be a number/.test(e.message));
       assert.throws(() => app.weigh({ words: [], bigs: [], shorts: [], doubles: [], bits: [1], points: [] }), (e) =>
@@ -431,7 +454,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         e instanceof TypeError && /weigh: parameter 's\.points\[0\]' must be a char/.test(e.message));
       // The d.ts spells every field through the same union.
       assert.match(dts, /words: number\[\] \| Int32Array;/);
-      assert.match(dts, /bigs: bigint\[\] \| BigInt64Array;/);
+      assert.match(dts, /bigs: \(bigint \| number\)\[\] \| BigInt64Array;/);
       assert.match(dts, /shorts: number\[\] \| Float32Array;/);
       assert.match(dts, /doubles: number\[\] \| Float64Array;/);
       assert.match(dts, /bits: boolean\[\];/);
@@ -493,7 +516,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       // outer one references it by the module-prefixed name.
       assert.match(dts, /export interface \w+Inner \{[\s\S]*?words: number\[\] \| Int32Array;[\s\S]*?points: number\[\] \| Uint32Array;/);
       assert.match(dts, /inner: \w+Inner;/);
-      assert.match(dts, /bigs: bigint\[\] \| BigInt64Array;/);
+      assert.match(dts, /bigs: \(bigint \| number\)\[\] \| BigInt64Array;/);
       assert.match(dts, /bits: boolean\[\];/);
       assert.equal(app.liveObjects(), 0);
     });
@@ -996,7 +1019,7 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       // The type keeps the copy mode's identity (the exact class over the
       // payload region); the doc carries the lifetime law.
       assert.ok(dts.includes("ramp(n: number): Int32Array;"), "an Array[i32] view spells its exact class");
-      assert.ok(dts.includes("twain(first: bigint, second: bigint): BigInt64Array;"));
+      assert.ok(dts.includes("twain(first: bigint | number, second: bigint | number): BigInt64Array;"));
       assert.ok(dts.includes("halve(xs: number[] | Float32Array): Float32Array;"), "the parameter keeps the copy union");
       assert.ok(dts.includes("square(xs: number[] | Float64Array): Float64Array;"));
       assert.ok(dts.includes("smiley(): Uint32Array;"));

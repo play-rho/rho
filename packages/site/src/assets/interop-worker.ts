@@ -148,7 +148,15 @@ async function performCall(wasm: Uint8Array, call: BoundaryCall, source?: string
     call.params.forEach((param, i) => {
       const arg = call.args[i];
       if (param.kind === "scalar") {
-        callArgs.push(param.name === "bool" ? (arg ? 1 : 0) : arg);
+        if (param.name === "bool") {
+          callArgs.push(arg ? 1 : 0);
+        } else if (param.name === "i64" && typeof arg === "number") {
+          // The page validated the safe integer; the raw wasm export takes
+          // the bigint alone, so the number converts exactly here.
+          callArgs.push(BigInt(arg));
+        } else {
+          callArgs.push(arg);
+        }
         return;
       }
       const encoded = param.kind === "string" ? new TextEncoder().encode(arg as string) : (arg as Uint8Array);

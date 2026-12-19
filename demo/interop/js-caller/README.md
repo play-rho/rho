@@ -62,7 +62,8 @@ The declarations are what types the caller: `caller.mjs` carries
 composite values are named types in the same file: `AppVec2` an interface,
 `AppHue` a discriminated union, `Option` as `T | null`, and the Err arm an
 `AppRhoError<string>` in a `@throws` doc. The whole boundary mapping
-(numbers/`bigint`/`boolean`, strings, byte buffers, structs, enums, Option,
+(numbers/`bigint` — an i64 parameter also takes a safe integer `number` —
+`boolean`, strings, byte buffers, structs, enums, Option,
 Result, view mode, char mapping) is the `rho build --web` glue documented in
 the repository README's interop section.
 

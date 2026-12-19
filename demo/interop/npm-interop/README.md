@@ -318,7 +318,9 @@ node_modules and all.
 
 ## The glue contract, as this demo exercises it
 
-- **Values**: i32/byte/f32/f64 as numbers, i64 as `bigint`, `bool` as
+- **Values**: i32/byte/f32/f64 as numbers, i64 as `bigint` — a parameter
+  also accepts a safe integer `number` (converted with `BigInt(v)`; results
+  stay `bigint`), `bool` as
   `boolean`, strings as JS strings over UTF-8, `Bytes`/`Array[byte]` as
   `Uint8Array` (copied both ways by default), structs as plain objects,
   `Option[T]` as `T | null`, and `Result[T, E]` as the Ok value — or a

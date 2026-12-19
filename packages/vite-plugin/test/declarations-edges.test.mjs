@@ -49,9 +49,9 @@ describe("generateModuleDeclarations: edge shapes", () => {
     assert.ok(!dts.includes("export interface"), "an extern-free module declares no imports interface");
   });
 
-  it("i64 exports spell bigint and a unit export spells void", () => {
+  it("an i64 parameter spells the safe-integer union and the result stays bigint; a unit export spells void", () => {
     const dts = declarationsOf("pub fn big(x: i64) -> i64 {\n  x\n}\npub fn noop() {\n}\nfn main() -> i32 {\n  1\n}\n");
-    assert.ok(dts.includes("export declare const big: (x: bigint) => bigint;"), `i64 crosses as bigint:\n${dts}`);
+    assert.ok(dts.includes("export declare const big: (x: bigint | number) => bigint;"), `the i64 parameter takes bigint or a safe integer, the result stays bigint:\n${dts}`);
     assert.ok(dts.includes("export declare const noop: () => void;"), "a unit result is void");
   });
 

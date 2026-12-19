@@ -69,7 +69,8 @@
  *   rho                        JavaScript                        declaration
  *   -------------------------  -------------------------------   ------------------------------
  *   i32, byte                  number (range-checked)            number
- *   i64                        bigint (exact)                    bigint
+ *   i64                        bigint, or a safe integer         bigint | number (param);
+ *                              number on a parameter             bigint (result)
  *   f32, f64                   number (NaN/±Infinity pass)       number
  *   bool                       boolean                           boolean
  *   char                       code point number, or a           number | string ([web.chars])
@@ -82,7 +83,8 @@
  *                              Int32Array the host owns — or a
  *                              zero-copy Int32Array view under
  *                              [web.views]
- *   Array[i64]                 bigint[] | BigInt64Array in;      BigInt64Array
+ *   Array[i64]                 (bigint | number)[] |             BigInt64Array
+ *                              BigInt64Array in;
  *                              copied or viewed (BigInt64Array)
  *   Array[f32] / Array[f64]    number[] | Float32Array/          Float32Array /
  *                              Float64Array in; copied or        Float64Array
@@ -228,8 +230,13 @@ export class GlueConfigError extends Error {}
 /** The scalar validation expression per rho scalar name, in generated code. */
 const SCALAR_CHECKS: Record<string, (arg: string) => string> = {
   i32: (a) => `Number.isSafeInteger(${a}) && ${a} >= -2147483648 && ${a} <= 2147483647`,
+  // An i64 takes a bigint (range-checked) or a safe integer number — the
+  // one law the scalar path, the Array[i64] element walk and every composite
+  // i64 slot share. A safe integer is inside the i64 range by construction
+  // (|v| < 2^53 < 2^63), so the number leg needs no range check; the glue
+  // converts with BigInt(v) before anything crosses.
   i64: (a) =>
-    `typeof ${a} === "bigint" && ${a} >= -9223372036854775808n && ${a} <= 9223372036854775807n`,
+    `(typeof ${a} === "bigint" && ${a} >= -9223372036854775808n && ${a} <= 9223372036854775807n) || (typeof ${a} === "number" && Number.isSafeInteger(${a}))`,
   f32: (a) => `typeof ${a} === "number"`,
   f64: (a) => `typeof ${a} === "number"`,
   byte: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 255`,
@@ -245,7 +252,7 @@ function expectedOf(value: RhoAbiValueType): string {
       case "i32":
         return "an i32 (integer in [-2147483648, 2147483647])";
       case "i64":
-        return "an i64 (bigint in [-9223372036854775808, 9223372036854775807])";
+        return "an i64 (bigint, or a safe integer number)";
       case "f32":
       case "f64":
         return "a number (NaN and ±Infinity pass through exactly)";
@@ -754,13 +761,28 @@ class CompositeTsTypes {
     return candidate;
   }
 
-  /** The TypeScript type text for one boundary value, registering declarations. */
-  type(value: RhoAbiValueType): string {
-    if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
+  /**
+   * The TypeScript type text for one boundary value, registering
+   * declarations. `side` spells the position the value rides: the PARAMETER
+   * side carries the glue's i64 law (`bigint | number` — a safe integer
+   * number converts on the way in), the RESULT side keeps the exact row
+   * (`bigint` — reads come back exact). The side flows through the
+   * non-interned kinds (an Option's inner recurses with its position's
+   * side); the interned struct/enum interfaces pin their fields to the
+   * parameter side, since one deduped shape serves both positions — a
+   * struct's i64 field spells the union whichever way the struct itself
+   * crosses, the honest spelling of what the validator accepts.
+   */
+  type(value: RhoAbiValueType, side: "param" | "result" = "param"): string {
+    if (value.kind === "scalar") {
+      if (value.name === "i64" && side === "param") return "bigint | number";
+      return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
+    }
     if (value.kind === "string") return "string";
     if (value.kind === "bytes" || value.kind === "array-byte") return "Uint8Array";
     // A typed scalar-array field or payload spells the parameter union —
-    // the host may hand the plain array or the exact typed-array class.
+    // the host may hand the plain array or the exact typed-array class
+    // (an Array[i64]'s plain leg may carry safe integer numbers).
     if (isArrayValue(value)) return RHO_ARRAY_TS_TYPES[value.kind].param;
     if (value.kind === "struct") {
       const key = JSON.stringify(value);
@@ -791,18 +813,21 @@ class CompositeTsTypes {
       return name;
     }
     if (value.kind === "option") {
-      return `${this.type(value.inner)} | null`;
+      return `${this.type(value.inner, side)} | null`;
     }
     // result: the Err arm rides the module's error class, its payload the type arg.
+    // (A parameter's Err arm is handed back as a value — the parameter side's
+    // union law applies to its Ok arm; a RESULT's Ok arm is read, never
+    // written, and spells the exact row through `resultType` below.)
     this.hasResult = true;
     return `${this.type(value.ok)} | ${this.names.error}<${this.type(value.err)}>`;
   }
 
   /** The result-side spelling: an Ok value; the Err arm is the throw. */
   resultType(value: RhoAbiValueType): { text: string; errText?: string } {
-    if (value.kind !== "result") return { text: this.type(value) };
+    if (value.kind !== "result") return { text: this.type(value, "result") };
     this.hasResult = true;
-    const ok = this.type(value.ok);
+    const ok = this.type(value.ok, "result");
     const err = this.type(value.err);
     return { text: ok, errText: err };
   }
@@ -823,7 +848,11 @@ class CompositeTsTypes {
  * and skip rules are the compiler's raw flavor's (see `walkDeclarableMethods`,
  * called by the caller so its skip list can gate the glue's own method
  * surface); the shape is the glue's, which is why this text is generated
- * beside the glue rather than in the compiler. The per-export configuration
+ * beside the glue rather than in the compiler. The i64 row carries the
+ * glue's parameter law: a parameter spells `bigint | number` (the wrapper
+ * converts a safe integer number with BigInt(v) before anything crosses),
+ * a result — scalar or a Result's Ok arm — spells `bigint`, exact past 2^53
+ * where number would round. The per-export configuration
  * is applied on top of the boundary table's spellings: a char position with
  * the string mapping spells `string`, a view-mode method carries the
  * lifetime law in its doc comment. Composite values spell through their
@@ -886,7 +915,7 @@ export function generateGlueDeclarations(
           throwsDoc = `${names.error}<${spelled.errText}>`;
         }
       } else {
-        result = types.type(method.rawResult);
+        result = types.type(method.rawResult, "result");
       }
     } else if (method.rawResult !== undefined && isArrayValue(method.rawResult)) {
       // A typed scalar-array result comes back as exactly the typed-array
@@ -1299,7 +1328,11 @@ export function generateGlue(
   emit(`// - Buffer lengths are checked against ${MAX_BYTES} (the largest request an`);
   emit("//   addressable linear memory could honor) before anything crosses.");
   emit("// - Every parameter is validated before the call; a wrong call raises");
-  emit("//   TypeError naming the parameter and never traps the module. A module");
+  emit("//   TypeError naming the parameter and never traps the module. An i64");
+  emit("//   value (a scalar parameter, an Array[i64] element, or an i64 slot");
+  emit("//   inside a composite) takes a bigint or a safe integer number —");
+  emit("//   BigInt(v) on the way in — and every i64 RESULT answers bigint, exact");
+  emit("//   past 2^53 where number would round. A module");
   emit("//   that traps MID-call may retain its parameter buffers (its RC pass dies");
   emit("//   with the call); clean calls leave nothing behind.");
   emit("// - IMPORTS (extern declarations) read the same law backwards: a rich");
@@ -1836,7 +1869,7 @@ export function generateGlue(
     emit("      return;");
     emit("    }");
     emit("    if (k === \"i32\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647)) fail(fn, param + path, X(d)); return; }");
-    emit("    if (k === \"i64\") { if (!(typeof v === \"bigint\" && v >= -9223372036854775808n && v <= 9223372036854775807n)) fail(fn, param + path, X(d)); return; }");
+    emit(`    if (k === \"i64\") { if (!(${SCALAR_CHECKS.i64!("v")})) fail(fn, param + path, X(d)); return; }`);
     emit("    if (k === \"f32\" || k === \"f64\") { if (typeof v !== \"number\") fail(fn, param + path, X(d)); return; }");
     emit("    if (k === \"byte\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 255)) fail(fn, param + path, X(d)); return; }");
     emit("    if (k === \"char\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 0x10ffff && !(v >= 0xd800 && v <= 0xdfff))) fail(fn, param + path, X(d)); return; }");
@@ -1852,7 +1885,7 @@ export function generateGlue(
     emit("  const setSlot = (obj, off, d, v) => {");
     emit("    const k = d.k;");
     emit("    if (k === \"i32\") { V().view.setInt32(obj + off, v, true); return; }");
-    emit("    if (k === \"i64\") { V().view.setBigInt64(obj + off, v, true); return; }");
+    emit("    if (k === \"i64\") { V().view.setBigInt64(obj + off, typeof v === \"bigint\" ? v : BigInt(v), true); return; }");
     emit("    if (k === \"f32\") { V().view.setFloat32(obj + off, v, true); return; }");
     emit("    if (k === \"f64\") { V().view.setFloat64(obj + off, v, true); return; }");
     emit("    if (k === \"byte\") { V().view.setUint8(obj + off, v); return; }");
@@ -1869,7 +1902,7 @@ export function generateGlue(
     emit("      const p = ALLOC(v.length, ARR[k].code);");
     emit("      { const w = V(); const d = w.view.getUint32(p + 20, true);");
     emit("        if (ARR[k].c === null) { for (let j = 0; j < v.length; j++) w.view.setUint32(d + 4 * j, v[j] ? 1 : 0, true); }");
-    emit("        else { new (ARR[k].c)(w.bytes.buffer, d, v.length).set(v); }");
+    emit("        else { new (ARR[k].c)(w.bytes.buffer, d, v.length).set(ARR[k].e === \"i64\" && Array.isArray(v) ? v.map((x) => typeof x === \"bigint\" ? x : BigInt(x)) : v); }");
     emit("      }");
     emit("      V().view.setUint32(obj + off, p, true);");
     emit("      return;");
@@ -2019,6 +2052,14 @@ export function generateGlue(
       const encoded = `b${i}`;
       if (param.kind === "string") {
         emit(`    const ${encoded} = ENC.encode(arg${i});`);
+      } else if (param.kind === "array-i64") {
+        // The plain-array leg may carry safe-integer numbers (validation
+        // pinned every element, so BigInt(v) cannot throw); BigInt64Array's
+        // own set refuses a Number element, so the copy normalizes first.
+        // The exact BigInt64Array class needs no conversion.
+        emit(
+          `    const ${encoded} = Array.isArray(arg${i}) ? arg${i}.map((x) => typeof x === "bigint" ? x : BigInt(x)) : arg${i};`,
+        );
       } else {
         emit(`    const ${encoded} = arg${i};`);
       }
@@ -2083,6 +2124,10 @@ export function generateGlue(
       } else if (param.kind === "scalar") {
         if (param.name === "char" && charString) {
           callArgs.push(`arg${i}.codePointAt(0)`);
+        } else if (param.name === "i64") {
+          // The validated safe-integer number converts here, at the last
+          // step before the call; a bigint passes through untouched.
+          callArgs.push(`typeof arg${i} === "number" ? BigInt(arg${i}) : arg${i}`);
         } else {
           callArgs.push(`arg${i}`);
         }

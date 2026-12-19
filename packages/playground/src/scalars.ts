@@ -4,7 +4,10 @@
  * exact scalar signature), and turning an operator's text into the JS values
  * the WebAssembly embedding accepts at that boundary (`number` for i32/f32/
  * f64/byte, `bigint` for i64, `boolean` for bool — the same mapping
- * `RHO_SCALAR_TS_TYPES` spells for declarations).
+ * `RHO_SCALAR_TS_TYPES` spells for declarations). An i64 argument is parsed
+ * to its exact `bigint` always: the generated glue also accepts a safe
+ * integer `number` on an i64 parameter (converting with `BigInt(v)`), but
+ * the panel hands the exact type, and results answer `bigint` either way.
  *
  * Pure logic, no DOM: the panel component (`exports-panel.ts`) renders what
  * this module decides, so both halves are testable on their own.

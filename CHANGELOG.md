@@ -1885,6 +1885,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the JS glue accepts safe integers for `i64`** — an `i64` parameter
+  (scalar, `Array[i64]` element, or an i64 slot inside a composite) takes a
+  `bigint` or a `number` for which `Number.isSafeInteger` holds, converted
+  with `BigInt(v)`; anything else keeps the `TypeError` naming the
+  parameter, worded "an i64 (bigint, or a safe integer number)". Results
+  stay `bigint` — exactness above 2^53 is the documented law, and
+  `Number(bigint)` remains the caller's choice. The generated `.d.ts`
+  spells `bigint | number` on i64 parameters and `bigint` on results (the
+  raw `rho build --dts` flavor keeps the engine's `bigint` row both ways);
+  the interop page's live demo accepts the number spelling in the same
+  law. Pinned by the i64 law test in `packages/cli/test/web.test.mjs`,
+  the Array[i64] and composite crossings, the boundary fuzzer's updated
+  mirror, and the strict-tsc legs in `packages/cli/test/lib-build.test.mjs`.
 - **the two fir transforms reverted for their byte cost re-land on the
   current pass architecture: the accumulator-chain fusion and the
   while-condition inversion** — the bundle-size pin that reverted them is

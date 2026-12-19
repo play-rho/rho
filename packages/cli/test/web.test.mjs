@@ -305,8 +305,8 @@ describe("web glue: the boundary mappings through load()", () => {
         [() => m.f(42, 0, 0n, 0, true, 0.0, ok), "f: parameter 's' must be a string"],
         [() => m.f("s", 1.5, 0n, 0, true, 0.0, ok), "f: parameter 'n' must be an i32 (integer in [-2147483648, 2147483647])"],
         [() => m.f("s", 2147483648, 0n, 0, true, 0.0, ok), "f: parameter 'n' must be an i32 (integer in [-2147483648, 2147483647])"],
-        [() => m.f("s", 0, 1, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
-        [() => m.f("s", 0, 9223372036854775808n, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
+        [() => m.f("s", 0, 2.5, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint, or a safe integer number)"],
+        [() => m.f("s", 0, 9223372036854775808n, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint, or a safe integer number)"],
         [() => m.f("s", 0, 0n, -1, true, 0.0, ok), "f: parameter 'b' must be a byte (integer in [0, 255])"],
         [() => m.f("s", 0, 0n, 256, true, 0.0, ok), "f: parameter 'b' must be a byte (integer in [0, 255])"],
         [() => m.f("s", 0, 0n, 0, 1, 0.0, ok), "f: parameter 't' must be a boolean"],
@@ -323,6 +323,53 @@ describe("web glue: the boundary mappings through load()", () => {
       // The module survived every wrong call and still answers correctly.
       assert.equal(m.f("s", 7, 0n, 0, true, 0.0, ok), 7);
       assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("an i64 parameter takes a bigint or a safe integer number; the rest is refused by name", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn echo(v: i64) -> i64 { v }\nfn main() -> i32 { 0 }\n");
+      const m = await loadGlue(dir, "mod");
+      // A safe integer crosses exactly — the glue converts with BigInt(v) —
+      // and a bigint crosses as before; the result answers bigint either way,
+      // exact past 2^53 where number would round.
+      assert.equal(m.echo(0), 0n);
+      assert.equal(m.echo(5), 5n);
+      assert.equal(m.echo(-5), -5n);
+      assert.equal(m.echo(2 ** 53 - 1), 9007199254740991n);
+      assert.equal(m.echo(-(2 ** 53) + 1), -9007199254740991n);
+      assert.equal(m.echo(30n), 30n);
+      assert.equal(m.echo(-9223372036854775808n), -9223372036854775808n);
+      assert.equal(m.echo(9223372036854775807n), 9223372036854775807n);
+      // The refusals, by name: a fractional number, a number past the safe
+      // range, a numeric string, NaN and the infinities — and a bigint past
+      // the i64 range keeps its refusal. One wording for every wrong shape.
+      const expected = "echo: parameter 'v' must be an i64 (bigint, or a safe integer number)";
+      const wrong = [
+        () => m.echo(2.5),
+        () => m.echo(1e20),
+        () => m.echo(2 ** 53),
+        () => m.echo("5"),
+        () => m.echo(NaN),
+        () => m.echo(Infinity),
+        () => m.echo(-Infinity),
+        () => m.echo(9223372036854775808n),
+        () => m.echo(),
+      ];
+      for (const call of wrong) {
+        assert.throws(call, (err) => {
+          assert.ok(err instanceof TypeError, `expected TypeError, got ${err?.constructor?.name}: ${err?.message}`);
+          assert.equal(err.message, expected);
+          return true;
+        }, `expected ${expected}`);
+      }
+      // The module survived every wrong call and still answers correctly.
+      assert.equal(m.echo(7), 7n);
+      assert.equal(m.liveObjects(), 0);
+      // The declarations carry the law: the parameter spells the union, the
+      // result stays the exact bigint.
+      const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
+      assert.ok(dts.includes("  echo(v: bigint | number): bigint;"), `the i64 row:\n${dts}`);
     });
   });
 

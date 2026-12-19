@@ -10,7 +10,8 @@
  *
  * The generated build/app.d.ts types this whole file: under `tsc -p .` the
  * import below resolves `./build/app.js` to those declarations, so `app`'s
- * methods, their parameter types (numbers here, `bigint` for i64), the
+ * methods, their parameter types (numbers here, `bigint | number` on an
+ * i64 parameter — a safe integer crosses, the result answers `bigint`), the
  * struct/enum shapes (Vec2 as the AppVec2 interface, Hue as the AppHue
  * discriminated union, Option as `number | null`, a Result's Err arm as
  * `AppRhoError<string>`) and the string results are all checked — the demo

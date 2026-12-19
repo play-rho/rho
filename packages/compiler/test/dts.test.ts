@@ -600,6 +600,26 @@ describe("dts: walkDeclarableMethods", () => {
     // (memory, the leak counter, _start) stays plumbing.
     assert.deepEqual(unit.imports, []);
   });
+
+  it("the glue flavors' i64 parameter row spells the safe-integer union; the raw flavor keeps bigint", () => {
+    const walked = walkDeclarableMethods(compileOk(SCALARS, "9.9.9-test"), [])!;
+    const mix = walked.methods.find((m) => m.name === "mix")!;
+    // The walk feeds exactly the declaration flavors whose runtime is the
+    // generated glue (the CLI's and the vite plugin's): an i64 parameter
+    // accepts a bigint or a safe integer number there, so the flat text
+    // spells the union. The result-side row is untouched.
+    assert.equal(mix.params[1], "bigint | number");
+    assert.equal(mix.rawParams[1]?.kind, "scalar");
+    assert.equal((mix.rawParams[1] as { name?: string }).name, "i64");
+    // The raw flavor re-derives its texts from the raw values through the
+    // scalar table: a direct wasm host passes what the engine takes, and the
+    // engine's i64 row stays the exact bigint.
+    const raw = generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!;
+    assert.ok(
+      raw.text.includes("export declare function mix(i: number, l: bigint"),
+      `the raw declarations keep the engine's bigint row:\n${raw.text}`,
+    );
+  });
 });
 
 describe("dts: tsParamName (the ABI v2 name-to-binding law)", () => {

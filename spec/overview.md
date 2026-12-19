@@ -2395,5 +2395,10 @@ each engine pinned to the same stdout line and exit status):
    ES-module `load()` whose methods validate every argument before anything
    crosses — called bare it reads its sibling module itself, so the consumer
    names no `.wasm` path; the vite plugin covers the import-a-`.rho`-file
-   flow. A consumer that prefers no generated code reads the same contract
-   from the `.d.ts` and calls the exports raw.
+   flow. An `i64` parameter takes a `bigint` or a safe integer `number`
+   (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with `BigInt(v)`; anything
+   else raises the `TypeError` naming the parameter), and an `i64` result
+   answers `bigint`, exact past 2<sup>53</sup> where `number` would round —
+   `Number(bigint)` stays the caller's choice. A consumer that prefers no
+   generated code reads the same contract from the `.d.ts` and calls the
+   exports raw.

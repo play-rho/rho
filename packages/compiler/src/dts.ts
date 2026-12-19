@@ -266,7 +266,17 @@ function declarableMethods(
       skipped.push(exp.name);
       continue;
     }
-    const paramTypes = exp.params.map((t) => rhoValueTsType(t));
+    // The parameter spellings carry the GLUE flavors' i64 law (this walk
+    // feeds exactly the flavors whose runtime is the generated glue — the
+    // CLI's and the vite plugin's): an i64 parameter accepts a bigint or a
+    // safe integer number, the wrapper converting with BigInt(v), so the
+    // declaration spells `bigint | number`. The raw flavor never reads this
+    // row — `generateDeclarations` re-derives its texts from `rawParams`
+    // through `rawTsType`, whose i64 stays the engine's exact `bigint`.
+    const paramTypes = exp.params.map((t) => {
+      const base = rhoValueTsType(t);
+      return base !== undefined && t.kind === "scalar" && t.name === "i64" ? "bigint | number" : base;
+    });
     const resultType = exp.result !== undefined ? rhoValueTsType(exp.result) : "void";
     // A signature with a type outside the boundary table has no declared
     // shape: skip the whole export rather than spell an approximation.
