@@ -8,6 +8,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`rho test` runs its files in parallel on worker threads, with a
+  per-file timeout** — the old runner executed its files one after another,
+  so a hung test hung the whole suite and a big suite paid its wall time
+  serially. Files now run on a pool of worker lanes — one thread per lane,
+  as wide as the machine's cores (`os.availableParallelism()`, capped by
+  the file count) — each lane keeping its worker alive across its files
+  (the engine import is paid once per lane) and replacing any worker a file
+  kills. Every verdict is the same `runOneTest` computation as before, the
+  same engines and the same output law: verdict lines print in the
+  discovery order (sorted paths) the moment all earlier files' verdicts
+  have printed, so the output reads exactly like the serial run's, and the
+  exit status is 0 only when every file passed. **`--timeout S`** (default
+  60, `--timeout 0` disables) bounds each file's whole run, compile
+  included: a file still going when the deadline lapses has its worker
+  terminated — the one interrupt a wasm `loop {}` cannot outwait — and
+  fails naming it (`✘ <file> — timed out after Ss`), with the stdout it
+  printed before the kill indented under the line; under `--wasmtime` the
+  external engine's own spawn kills itself at the same deadline, so no
+  engine can hang past the limit. **`--coverage`** is accepted and refused
+  for now: it will report per-statement line coverage with an LCOV summary
+  once the debug section carries the per-statement counters, and until
+  then the flag fails naming that instead of silently running without it.
+  The built cli.js now runs a command only as the entry script (the
+  workers import its engine as a module), and `--timeout`/`--coverage`
+  ride the help↔parser cross-check; the new `testrun.test.mjs` pins the
+  ordered verdicts under out-of-order completion, the timeout naming with
+  partial output, filter/list under parallelism, and the wasmtime
+  verdicts.
+
 - **the recursion limit is a stack-byte budget, not a call count** — the
   depth check counted calls and fired at 5000 regardless of frame size, so a
   frame-heavy program died on the ENGINE's stack first: a frame-heavy

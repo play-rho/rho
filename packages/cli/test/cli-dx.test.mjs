@@ -170,7 +170,7 @@ describe("rho test -q/--quiet", () => {
       const result = rhoIn(dir, "test", "-Q");
       assert.equal(result.status, 1);
       assert.match(result.stderr, /error: unknown flag '-Q' for 'rho test'/);
-      assert.match(result.stderr, /accepted flags: --wasmtime, --list, --filter <S>, -q\/--quiet/);
+      assert.match(result.stderr, /accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, -q\/--quiet/);
     }));
 
   it("an empty filter value is a clean error", () =>
@@ -508,12 +508,17 @@ describe("the scaffold's smoke test and README", () => {
 });
 
 describe("help names the new verbs", () => {
-  it("the usage block and footnotes carry --filter, -q and --diff", () => {
+  it("the usage block and footnotes carry --filter, --timeout, -q and --diff", () => {
     const help = rho("--help");
-    assert.ok(help.stdout.includes("rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]"), help.stdout);
+    assert.ok(
+      help.stdout.includes("rho test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]"),
+      help.stdout,
+    );
     assert.ok(help.stdout.includes("rho fmt [paths...] [--check] [--diff]"), help.stdout);
     assert.match(help.stdout, /--filter S \(repeatable\) keeps the tests whose name/);
     assert.match(help.stdout, /a filter matching nothing is an error naming it, never an empty pass/);
+    assert.match(help.stdout, /--timeout S bounds each file's whole run/);
+    assert.match(help.stdout, /--coverage is reserved for the per-statement line coverage/);
     assert.match(help.stdout, /-q\/--quiet drops the passing lines/);
     assert.match(help.stdout, /--diff prints what would change as a unified diff/);
     assert.match(help.stdout, /combined, --check --diff keeps the check summary on stdout/);

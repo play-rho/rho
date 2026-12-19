@@ -22,7 +22,8 @@ import {
   writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
+import { isMainThread, Worker } from "node:worker_threads";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -99,7 +100,7 @@ const USAGE_LINES: string[] = [
   "  rho check [<file.rho>|<dir>] [--diagnostics json]  Type-check without emitting Wasm",
   "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — a source, a project directory, or a compiled module",
   "  rho watch [<file.rho>|<dir>] [--run]        Recompile on every save; with --run, run again on each",
-  "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
+  "  rho test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
   "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
   "  rho init [<dir>] [--force]                 Scaffold a hello-world project",
@@ -127,7 +128,7 @@ const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. One additive field: a diagnostic the compiler proved derivative of an earlier error also carries \"downstream\": true (absent on every other entry, and the list is never filtered). A failed rho check also closes with a per-file error tally on stderr — its header splits the count when followers exist, `2 errors in 2 files (1 root, 1 downstream)` — and --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
-  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
+  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. The files run in parallel — each on its own worker thread (one per file, a pool as wide as the machine's cores), the same compile-and-run engines as ever — and every verdict line prints in the discovery order (sorted paths) the moment every earlier file's verdict has printed, so the output reads exactly like a serial run. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --timeout S bounds each file's whole run (compile included): a file still going when its time is up fails naming it — `✘ <file> — timed out after Ss` — with whatever it printed under the line; the default is 60 seconds, and --timeout 0 disables the limit. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. --coverage is reserved for the per-statement line coverage the debug section will instrument — the compiler does not carry the counters yet, so the flag refuses with that named, and the suite runs without it. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
 /** The `rho check` paragraph. */
 const HELP_CHECK =
   "rho check <file>: the file is checked the way its project uses it. Outside a project the file IS the program — the root law applies: its pub fns are the compiled module's exports and must keep the ABI-safe shapes ('pub' on a struct, enum, trait or const is accepted everywhere and carries no export rule). Inside a project (a rho.toml at or above the file) the project decides: the entry and a *.test.rho check as the programs they are — the same root rules, the manifest's [dependencies] routing their imports — and any other file checks as a module of the project, exactly the way an import of it compiles: 'pub' stays the module's public-surface notation, the export rules don't apply, imports route through the manifest's dependency graph — so a library module checks cleanly mid-development, before anything imports it. A directory (or rho.toml) argument — or no argument inside a project — checks the entry's import closure: a module the entry never reaches is not in it, and naming the file is how it gets checked.";
@@ -247,7 +248,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "test",
-    usage: "test [paths...] [--list] [--filter S] [-q] [--wasmtime]",
+    usage: "test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]",
     summary: "Run *.test.rho files — a test passes when its run exits 0",
     details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_EXIT],
   },
@@ -874,6 +875,23 @@ function stackBudgetFlagValue(flag: string, values: Map<string, string>): number
     process.exit(1);
   }
   return budget;
+}
+
+/**
+ * The value of a `--timeout` flag: a non-negative number of seconds, where
+ * 0 disables the limit, or a clean exit-1 error naming the flag and the
+ * constraint. Undefined when the flag was not given (the caller applies its
+ * own default — `rho test` bounds each file at 60 seconds).
+ */
+function timeoutFlagValue(values: Map<string, string>): number | undefined {
+  const raw = values.get("--timeout");
+  if (raw === undefined) return undefined;
+  const seconds = Number(raw);
+  if (raw === "" || !Number.isFinite(seconds) || seconds < 0) {
+    console.error(`error: --timeout must be a non-negative number of seconds, found '${raw}'`);
+    process.exit(1);
+  }
+  return seconds;
 }
 
 /** What the command's own flags name of the build options, before merging. */
@@ -2058,6 +2076,8 @@ interface WasmtimeRun {
   stdout: string;
   /** Why wasmtime could not be spawned, when it could not. */
   spawnError: string | null;
+  /** Whether the run was killed for outliving `timeoutMs`, when that was given. */
+  timedOut?: boolean;
 }
 
 /**
@@ -2073,9 +2093,12 @@ interface WasmtimeRun {
  * through. A runtime failure under this engine shows wasmtime's own crash
  * report (function names from the name section, no rho source position —
  * the trap record lives in memory wasmtime does not expose afterwards); the
- * located `error:` lines are the in-process engine's.
+ * located `error:` lines are the in-process engine's. `timeoutMs` bounds the
+ * run: a module still going when it lapses is killed with the engine's own
+ * process and `timedOut` says so — the external engine cannot be interrupted
+ * the way the in-process one is, so its kill has to ride the spawn.
  */
-function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): WasmtimeRun {
+function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean, timeoutMs?: number): WasmtimeRun {
   const dir = mkdtempSync(join(tmpdir(), "rho-run-"));
   const wasmPath = join(dir, "module.wasm");
   try {
@@ -2083,6 +2106,7 @@ function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): Wasmt
     const proc = spawnSync("wasmtime", ["run", wasmPath], {
       stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
       encoding: "utf8",
+      ...(timeoutMs !== undefined && timeoutMs > 0 ? { timeout: timeoutMs } : {}),
     });
     if (proc.error) {
       // The pointed fix for the common shape (spawn wasmtime ENOENT): the
@@ -2093,7 +2117,10 @@ function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): Wasmt
         spawnError: `${proc.error.message} — is a wasmtime binary installed and on PATH?`,
       };
     }
-    return { status: proc.status ?? 1, stdout: proc.stdout ?? "", spawnError: null };
+    // A timed-out run reports no status (the child died to the timeout's
+    // signal), so the kill is named here rather than dressed up as exit 1.
+    const timedOut = timeoutMs !== undefined && timeoutMs > 0 && proc.signal === "SIGTERM";
+    return { status: proc.status ?? 1, stdout: proc.stdout ?? "", spawnError: null, ...(timedOut ? { timedOut } : {}) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -2161,7 +2188,7 @@ function discoverTests(root: string): string[] {
 }
 
 /** What one test file did under `rho test`. */
-interface TestOutcome {
+export interface TestOutcome {
   /** The result line's name: the file's `// title:`, else its path from cwd. */
   name: string;
   passed: boolean;
@@ -2171,6 +2198,14 @@ interface TestOutcome {
   diagnostic?: string;
   /** The run's own stdout, shown under a failure: the suite's report lines. */
   stdout?: string;
+}
+
+/** The optional observers a host hangs on one test file's run. */
+export interface TestRunHooks {
+  /** The test's display name, as soon as the file's title has been read. */
+  onStart?: (name: string) => void;
+  /** Every chunk the test's own run writes to stdout, as it is written. */
+  onStdout?: (text: string) => void;
 }
 
 /**
@@ -2187,14 +2222,24 @@ interface TestOutcome {
  * project-rooted run resolves `name/…` imports against the manifest's
  * dependencies. The same engines `rho run` uses do the running; a compile
  * error, a trap or a nonzero exit is a failed test, never a crashed
- * `rho test`.
+ * `rho test`. `timeoutSec` (the `--timeout` value, 0 disabling) bounds the
+ * external engine only — the in-process run is bounded by its host (the
+ * worker thread the parallel runner gives each file, whose terminate is the
+ * only interrupt a wasm loop cannot outwait); the wasmtime spawn kills
+ * itself at the same deadline, so a `--wasmtime` test cannot hang past its
+ * limit either. `hooks` stream the run's progress to that host.
  */
-async function runOneTest(
+export async function runOneTest(
   file: string,
   wasmtime: boolean,
   build: EmitOptions,
-  scopes?: ProjectScope[],
+  options?: {
+    scopes?: ProjectScope[];
+    timeoutSec?: number;
+    hooks?: TestRunHooks;
+  },
 ): Promise<TestOutcome> {
+  const { scopes, timeoutSec, hooks } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -2204,6 +2249,7 @@ async function runOneTest(
     return { name: path, passed: false, reason: `failed to read: ${msg}` };
   }
   const name = parseTestTitle(source) ?? path;
+  hooks?.onStart?.(name);
   const testScopes = scopes ?? singleFileScopes(file);
 
   const project = compileProject(source, {
@@ -2253,9 +2299,17 @@ async function runOneTest(
     if (!hasMain) {
       return { name, passed: false, reason: "does not define a 'main' function" };
     }
-    const run = runWithWasmtime(result.wasm.slice(), true);
+    const run = runWithWasmtime(result.wasm.slice(), true, timeoutSec !== undefined && timeoutSec > 0 ? timeoutSec * 1000 : undefined);
     if (run.spawnError !== null) {
       return { name, passed: false, reason: `failed to run wasmtime: ${run.spawnError}` };
+    }
+    if (run.timedOut === true) {
+      return {
+        name,
+        passed: false,
+        reason: `timed out after ${String(timeoutSec)}s (the wasmtime run was killed)`,
+        stdout: run.stdout,
+      };
     }
     // The verdict is the exit status, under wasmtime as in-process: a run
     // that exits nonzero — a suite with a failed check, or any other
@@ -2274,7 +2328,10 @@ async function runOneTest(
     run = await runMainText(
       result.wasm.slice(),
       (text, fd) => {
-        if (fd !== 2) stdout += text;
+        if (fd !== 2) {
+          stdout += text;
+          hooks?.onStdout?.(text);
+        }
       },
       () => null,
       build.oom === "hook",
@@ -2305,6 +2362,170 @@ async function runOneTest(
     return { name, passed: false, reason: `main() returned ${String(run.ret)}`, stdout };
   }
   return { name, passed: true };
+}
+
+/**
+ * The worker entry `rho test` runs one file in: a sibling of this module,
+ * loaded from the build output this file itself sits in. Its code (see
+ * test-worker.ts) imports the test engine from here and answers one `run`
+ * message per file with the file's outcome — the same `runOneTest` verdict
+ * a serial run computed, on the worker's own thread.
+ */
+const TEST_WORKER_URL = new URL("./test-worker.js", import.meta.url);
+
+/** One test file queued for the parallel runner, with its run's inputs. */
+interface TestTask {
+  file: string;
+  wasmtime: boolean;
+  build: EmitOptions;
+  /** The project's dependency graph, when the file's group has a manifest. */
+  scopes?: ProjectScope[];
+  /** The file's `--timeout` budget in seconds; 0 disables the limit. */
+  timeoutSec: number;
+}
+
+/** The per-file `--timeout` default, in seconds: one minute, then it fails. */
+const DEFAULT_TEST_TIMEOUT_SEC = 60;
+
+/**
+ * Run one test file on a worker thread and wait for its verdict: the worker
+ * is created here, sent the task, and resolved by the first of the outcome
+ * message, an unexpected worker crash, or the file's `--timeout` deadline —
+ * at which the worker is terminated, the one interrupt a wasm loop cannot
+ * outwait (the thread is gone; the event loop here never stopped ticking).
+ * Whatever the test printed before the kill arrives as streamed `stdout`
+ * messages, so a timed-out file fails with its partial output under the
+ * line, like any other failure. `dead` reports whether the worker is no
+ * longer usable (terminated for the timeout, or crashed), so the calling
+ * lane can replace it before the next file.
+ */
+async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcome: TestOutcome; dead: boolean }> {
+  return new Promise((resolve) => {
+    // The partial stdout, streamed over while the run is still going — the
+    // text a timed-out file printed before its kill.
+    let streamed = "";
+    let name: string | undefined;
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const settle = (outcome: TestOutcome, dead: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ outcome, dead });
+    };
+    timer =
+      task.timeoutSec > 0
+        ? setTimeout(() => {
+            // The deadline law: the worker dies at the timeout, the file
+            // fails naming it, and the streamed output shows what got done.
+            void worker.terminate();
+            settle(
+              {
+                name: name ?? relative(process.cwd(), task.file),
+                passed: false,
+                reason: `timed out after ${String(task.timeoutSec)}s`,
+                stdout: streamed,
+              },
+              true,
+            );
+          }, task.timeoutSec * 1000)
+        : undefined;
+    // One run's listeners only: a reused worker arrives here with the
+    // previous file's handlers still attached.
+    worker.removeAllListeners("message");
+    worker.removeAllListeners("error");
+    worker.removeAllListeners("exit");
+    worker.on("message", (msg: { kind: string; name?: string; text?: string; outcome?: TestOutcome }) => {
+      if (msg.kind === "name" && typeof msg.name === "string") {
+        name = msg.name;
+      } else if (msg.kind === "stdout" && typeof msg.text === "string") {
+        streamed += msg.text;
+      } else if (msg.kind === "outcome" && msg.outcome !== undefined) {
+        settle(msg.outcome, false);
+      }
+    });
+    worker.on("error", (err: Error) => {
+      settle(
+        {
+          name: name ?? relative(process.cwd(), task.file),
+          passed: false,
+          reason: `test worker failed: ${err.message}`,
+        },
+        true,
+      );
+    });
+    worker.on("exit", () => {
+      // An exit without a verdict: the timeout's terminate above is the
+      // expected sender (it settles first); anything else lost its verdict
+      // and is a failed test naming that, never a hung runner.
+      settle(
+        {
+          name: name ?? relative(process.cwd(), task.file),
+          passed: false,
+          reason: "test worker exited without a verdict",
+        },
+        true,
+      );
+    });
+    worker.postMessage({
+      kind: "run",
+      task: { file: task.file, wasmtime: task.wasmtime, build: task.build, scopes: task.scopes, timeoutSec: task.timeoutSec },
+    });
+  });
+}
+
+/**
+ * One lane of the parallel runner: a worker thread kept alive across the
+ * lane's files — the engine import is paid once per lane, not per file —
+ * replaced whenever a file kills it (the `--timeout` terminate, a crash),
+ * so the next file in the lane starts on a fresh worker.
+ */
+class TestLane {
+  private worker: Worker | null = null;
+
+  async run(task: TestTask): Promise<TestOutcome> {
+    const worker = this.worker ?? new Worker(TEST_WORKER_URL);
+    this.worker = worker;
+    const { outcome, dead } = await runTestInWorker(worker, task);
+    if (dead) {
+      this.worker = null;
+    }
+    return outcome;
+  }
+}
+
+/**
+ * Run the queued test files on a pool of worker lanes and print every
+ * verdict the moment all earlier files' verdicts have printed: the output is
+ * the serial run's, line for line and in the discovery order (sorted paths),
+ * only faster — the pool is as wide as the machine's cores, capped by the
+ * number of files. The caller reads the tallies back out of `passed` and
+ * `failed`.
+ */
+async function runTestPool(tasks: TestTask[], onOutcome: (outcome: TestOutcome) => void): Promise<void> {
+  const outcomes = new Array<TestOutcome | undefined>(tasks.length);
+  let nextToPrint = 0;
+  const flush = (): void => {
+    while (nextToPrint < tasks.length && outcomes[nextToPrint] !== undefined) {
+      const outcome = outcomes[nextToPrint]!;
+      outcomes[nextToPrint] = undefined;
+      nextToPrint += 1;
+      onOutcome(outcome);
+    }
+  };
+  let nextTask = 0;
+  const lanes = Array.from({ length: Math.max(1, Math.min(availableParallelism(), tasks.length)) }, async () => {
+    const lane = new TestLane();
+    for (;;) {
+      const index = nextTask;
+      nextTask += 1;
+      if (index >= tasks.length) return;
+      outcomes[index] = await lane.run(tasks[index]!);
+      flush();
+    }
+  });
+  await Promise.all(lanes);
+  flush();
 }
 
 async function runCommand(): Promise<void> {
@@ -2990,9 +3211,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -3003,6 +3224,17 @@ async function runCommand(): Promise<void> {
     const filters = multiValues.get("--filter") ?? [];
     if (filters.some((f) => f.length === 0)) {
       console.error("error: --filter needs a non-empty substring");
+      process.exit(1);
+    }
+    const timeoutSec = timeoutFlagValue(values) ?? DEFAULT_TEST_TIMEOUT_SEC;
+    if (flags.has("--coverage")) {
+      // The flag's surface is real, the counters are not: coverage reads the
+      // per-statement counts the debug section instruments, and the debug
+      // section does not carry them yet — refusing says so and names the
+      // dependency, never silently running as if the flag were spelled.
+      console.error(
+        "error: --coverage is not available yet — it reports the lines a run reached, counted by the debug section, and the debug section does not carry per-statement counters yet; the suite runs without it once that lands",
+      );
       process.exit(1);
     }
     const overrides = buildFlagOverrides(flags, values);
@@ -3136,42 +3368,61 @@ async function runCommand(): Promise<void> {
       process.exit(0);
     }
 
-    let passed = 0;
-    let failed = 0;
+    // The run queue, in the discovery order the serial loop kept: per group
+    // (a file two groups claim runs under both, as before), each group's
+    // selected files in their sorted order, carrying that group's resolved
+    // build options and dependency graph.
+    const tasks: TestTask[] = [];
     for (const group of groups) {
-      // This group's selected files, in the run order; a group none of whose
-      // tests survived the filter contributes nothing. Its build options are
-      // already resolved; the dependency graph rides the group's project.
+      // This group's selected files; a group none of whose tests survived
+      // the filter contributes nothing. Its build options are already
+      // resolved; the dependency graph rides the group's project.
       const files = selected.filter((file) => group.files.has(file));
       if (files.length === 0) continue;
       const scopes = group.manifest !== undefined ? compilerScopes(group.manifest, true) : undefined;
       for (const file of files) {
-        const outcome = await runOneTest(file, useWasmtime, group.buildOpts, scopes);
-        if (outcome.passed) {
-          passed += 1;
-          // Quiet keeps the verdict to the summary: a passing test says nothing.
-          if (!quiet) console.log(`✔ ${outcome.name}`);
-        } else {
-          failed += 1;
-          console.log(`✘ ${outcome.name} — ${outcome.reason}`);
-          // A failed run's own stdout — the suite's failure report, the lines
-          // that say which check broke and what arrived instead — prints
-          // indented under the result line, and a compile failure carries its
-          // first diagnostic the way `rho check` prints it; both on stderr, so
-          // the result lines stay one per test.
-          if (outcome.stdout !== undefined && outcome.stdout !== "") {
-            const lines = outcome.stdout.split("\n");
-            if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-            for (const line of lines) {
-              console.error(`  ${line}`);
-            }
-          }
-          if (outcome.diagnostic !== undefined) {
-            console.error(outcome.diagnostic);
-          }
-        }
+        tasks.push({
+          file,
+          wasmtime: useWasmtime,
+          build: group.buildOpts,
+          ...(scopes !== undefined ? { scopes } : {}),
+          timeoutSec,
+        });
       }
     }
+
+    let passed = 0;
+    let failed = 0;
+    // The pool: files run on worker lanes — one thread per lane, as many
+    // lanes as the machine has cores — while the verdicts still print in the
+    // queue's order, the serial run's output, streamed. A file that runs
+    // past its `--timeout` dies with its worker and fails naming it (the
+    // deadline is the lane's timer; the test's own thread is gone).
+    await runTestPool(tasks, (outcome) => {
+      if (outcome.passed) {
+        passed += 1;
+        // Quiet keeps the verdict to the summary: a passing test says nothing.
+        if (!quiet) console.log(`✔ ${outcome.name}`);
+      } else {
+        failed += 1;
+        console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+        // A failed run's own stdout — the suite's failure report, the lines
+        // that say which check broke and what arrived instead — prints
+        // indented under the result line, and a compile failure carries its
+        // first diagnostic the way `rho check` prints it; both on stderr, so
+        // the result lines stay one per test.
+        if (outcome.stdout !== undefined && outcome.stdout !== "") {
+          const lines = outcome.stdout.split("\n");
+          if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+          for (const line of lines) {
+            console.error(`  ${line}`);
+          }
+        }
+        if (outcome.diagnostic !== undefined) {
+          console.error(outcome.diagnostic);
+        }
+      }
+    });
     let summary = `${passed} passed, ${failed} failed`;
     if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
     console.log(summary);
@@ -3574,4 +3825,19 @@ async function runCommand(): Promise<void> {
   process.exit(1);
 }
 
-await runCommand();
+// The command runs only when this file IS the entry script. The test
+// runner's workers import this module for its engine (test-worker.ts) and
+// must not re-enter argv parsing; so does any host that imports the built
+// CLI as a module, which is why the entry check goes through the realpath —
+// a bin shim's symlinked path must still match.
+if (isMainThread && process.argv[1] !== undefined) {
+  let entry: string | undefined;
+  try {
+    entry = pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    entry = undefined;
+  }
+  if (entry === import.meta.url) {
+    await runCommand();
+  }
+}

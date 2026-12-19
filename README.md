@@ -910,7 +910,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | `rho check [<file.rho>|<dir>]` | Type-check without emitting a module; a file named inside a project is checked the way its project uses it |
 | `rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, run a project directory, or run a compiled module as it stands — with host functions for its externs |
 | `rho watch [<file.rho>|<dir>] [--run]` | The dev loop: recompile on every save, one line per build (the first diagnostic on a broken one); `--run` re-executes the program after every good build, killing the previous run first |
-| `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
+| `rho test [paths...] [--list] [--filter S] [--timeout S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check] [--diff]` | Format `*.rho` files in place, check that they are formatted, or preview the change as a diff |
 | `rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
 | `rho init [<dir>] [--force]` | Scaffold a hello-world project (`rho new` is an alias) |
@@ -1014,7 +1014,11 @@ Each file reports one line — `✔ name` when it passes, `✘ name — reason` 
 followed by an `N passed, M failed` summary; the exit status is 0 only when everything
 passed, and 1 when nothing was found at all. `name` is the file's `// title:`, or its path
 relative to the current directory. A failing test's own output — its suite's failure
-report — prints indented under the `✘` line, so a broken check names itself. `--wasmtime`
+report — prints indented under the `✘` line, so a broken check names itself. The files
+run in parallel on worker threads, while the verdict lines keep the discovery order
+(sorted paths), so the output reads like a serial run's; `--timeout S` (default 60,
+`--timeout 0` disables) bounds each file's whole run, and a file still going when the
+limit lapses fails naming it, with whatever it printed under the line. `--wasmtime`
 applies the same law through an external wasmtime, where the only relayed value of `main()`
 is the exit status it handed to `proc_exit`, truncated to the low byte.
 
