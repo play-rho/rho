@@ -330,7 +330,14 @@ node_modules and all.
   glue — string parameters arrive decoded (borrowed for the call only),
   string/`Bytes` results may be plain JS values the glue allocates into
   the module's heap, and returning `null` reports allocation failure.
-  The `.d.ts`'s imports interface is the contract's source of truth.
+  The `.d.ts`'s imports interface is the contract's source of truth. A
+  host that instantiates without generated glue rides the compiler's
+  `typedImports` (`instantiateRho`/`run`) — the same natural values,
+  with `Bytes`/`Array[byte]` parameters arriving as fresh copies the
+  host may retain past the call, where this glue borrows a view for the
+  call only; a borrow-view host that minds the copy's cost implements
+  the raw pointer law directly instead (the raw `imports`/`--extern`
+  forms stay the escape hatch).
 - **Names**: every generated TypeScript name carries the module's name
   as a prefix, so independently versioned rho libraries cannot collide
   in one app.
@@ -378,8 +385,10 @@ npm pack + install, `packages/cli/test` through the real command,
 Gaps worth noting (demonstration gaps, not bugs): the CLI's glue does
 not expose a program's `main` as a method (by design — the demo follows
 the `demo/interop/js-caller` shape instead, a `pub fn` as the callable
-surface), and `rho run --extern` shims see raw wasm pointers, so
-rich-typed externs are only comfortable to host through the glue (or a
-runner that uses the compiler's `instantiateRho`) — both documented
-behaviors, quoted here so the next reader does not mistake them for
-surprises.
+surface), and the raw wasm pointer law is the escape hatch, not the
+price of admission: rich-typed externs are hosted in natural JavaScript
+either through the glue's `options.imports` (this demo's way) or the
+compiler's `typedImports` on `instantiateRho`/`run`, and only a
+`rho run --extern` shim — or a host that binds the raw `imports` form —
+implements the borrow/alloc encoding itself — all documented behaviors,
+quoted here so the next reader does not mistake them for surprises.

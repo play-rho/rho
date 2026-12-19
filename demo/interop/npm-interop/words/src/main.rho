@@ -18,12 +18,12 @@
 //   candidate).
 //
 // report() returns 0 when every host answer arrived — the consumer pins
-// these exact lines and refuses a drift. Running the program under
-// `rho run` needs the same hosts supplied as shims (`--extern
-// pluralize=... --extern leven=...`), and a raw shim implements the
-// pointer law itself; the demo's real runner is the Node consumer beside
-// this project, where the generated glue does the conversions around the
-// npm functions.
+// these exact lines and refuses a drift. The demo's real runner is the
+// Node consumer beside this project, where the generated glue hands the
+// npm functions natural JS values both ways; running the program under
+// `rho run` instead means supplying the same hosts as `--extern` shims
+// (`--extern pluralize=... --extern leven=...`) — the raw escape hatch,
+// where each shim implements the pointer law itself.
 
 import "words.rho";
 
