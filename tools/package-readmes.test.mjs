@@ -763,8 +763,11 @@ describe("rho (vscode) README", () => {
     }
   });
 
-  it("the commands table names exactly the commands contributes registers", () => {
-    const titles = contributes.commands.map((c) => c.title).sort();
+  it("the commands table names exactly the commands contributes registers, in the palette's spelling", () => {
+    // The palette renders `category: title` — the README documents that
+    // spelling, so the pin composes it (a command without a category, or a
+    // title that drifts from the docs, breaks loudly).
+    const titles = contributes.commands.map((c) => `${c.category}: ${c.title}`).sort();
     const documented = [...markdown.matchAll(/\| `(rho: [^`]+)` \|/g)].map((m) => m[1]).sort();
     assert.deepEqual(documented, titles);
   });

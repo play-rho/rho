@@ -1699,6 +1699,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   map/filter/fold, the three concrete sums, maxBy/minBy with the
   first-of-equal law, take/drop clamping, reverse, forEach; NO lazy iterators
   — the unit header states the alloc-per-combinator law itself).
+- **`rho: Check Project` and `rho: Format Project` — the two task-type
+  subcommands that had no command entry point** — the `rho` task type always
+  accepted `check` and `fmt` alongside `build`/`test`/`run`, but the command
+  palette only offered three of the five: the entry points now mirror the
+  CLI one-to-one, each running the best matching task in the folder the
+  focused document belongs to (project-wide where a manifest is reachable,
+  the focused file otherwise — `check` and `build` take a file, `fmt`
+  searches the folder the way `rho test` does when nothing is focused). The
+  status bar's toolchain menu carries the two new items beside the old
+  three, and a `rho: Troubleshoot Toolchain` command reports the CLI probe
+  directly — the healthy version, or the failure with the install command
+  and the `rho.cli.path` setting as the fixes (the same dialog the status
+  bar's warning state offers, now reachable from the palette). Behind the
+  five task commands sits a shared cached probe (`rho.cli.path` keyed, a
+  healthy answer reused for the status bar's 10-minute interval, a failed
+  one for 5 seconds), so a command click answers from the picture the
+  status bar already has and a burst of clicks cannot start a probe storm.
+  Pins: the extension suite checks the registered command set against the
+  manifest both ways and the manifest test pins the category/title spelling,
+  `test/tasks.test.mjs` drives the two new commands and the gate over real
+  folders and a real missing binary, and `test/toolchain.test.mjs` pins the
+  cache against traced wrapper scripts.
 
 ### Changed
 
@@ -2225,6 +2247,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **the rho extension's command palette, its dead terminals, and the
+  settings that pretended a restart would do** — a production-usability pass
+  over the VS Code extension, each fix driven against the real suite. The
+  palette spelled every command twice (`rho: rho: Build Project`): the
+  titles embedded the `rho:` prefix the `rho` category already renders, so
+  the titles lose the prefix and every command carries the category —
+  `rho.restartServer` included, which had none. `rho: Show Toolchain Menu`
+  and `rho.showInstallHelp` were registered by the status bar only, so with
+  `rho.statusBar.enabled` off the palette listed a menu command that answered
+  "command not found" — both now register on activation, unconditionally (the
+  menu must answer with the status bar off; the tests pin the registered set
+  against the manifest in both directions). Pointing a task command at a
+  missing CLI started a task that died in its terminal with a bare "command
+  not found" and nothing actionable — the commands now probe first through
+  the shared cache and show the troubleshooting dialog instead, and the
+  per-command refusals cover all five subcommands (`nothing to check`,
+  `nothing to format` beside the older three). And two settings lied about
+  when they apply: `rho.lsp.changeDebounceMs` was read once per client
+  construction, so the README's "restart after changing rho.lsp.*" promise
+  broke for it (the debouncer is rebuilt on every server start now, pinned
+  by a test that restarts with a 5 ms window and watches the flush), and
+  `rho.statusBar.enabled` says "takes effect after a window reload" in its
+  description instead of staying silent. `rho: Restart Language Server` runs
+  under a progress notification (the handshake is the slow part and the
+  click deserved the feedback), and the quick-fix provider advertises its
+  `quickfix` kind, letting the editor filter without calling into it.
 - **`rho check <file>` checks the file the way its project uses it** — naming one
   module of a multi-file project used to run the single-file law on it and
   false-fail: a library file's `pub struct`/`pub enum` refused with E0201

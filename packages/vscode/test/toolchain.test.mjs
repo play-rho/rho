@@ -11,7 +11,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Module, { createRequire } from "node:module";
@@ -77,8 +77,9 @@ Module._load = function patched(request, ...rest) {
   return request === "vscode" ? fakeVscode : originalLoad.call(this, request, ...rest);
 };
 
-const { parseVersionOutput, probeVersion, versionSpawn } = require("../dist/toolchain.js");
-const { statusBarPresentation, showInstallHelp, startStatusBar } = require("../dist/statusBar.js");
+const { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } = require("../dist/toolchain.js");
+const { statusBarPresentation, startStatusBar } = require("../dist/statusBar.js");
+const { showInstallHelp } = require("../dist/cliHelp.js");
 // The file's tests keep the vscode patch for their lifetime: node --test
 // runs this file in its own process, so nothing leaks elsewhere.
 
@@ -148,6 +149,51 @@ describe("the version probe against real processes", () => {
     assert.equal(state.version, null);
     assert.match(state.error, /timed out after 200 ms/);
     assert.ok(elapsed < 1500, `the timeout must cut the wait short (took ${elapsed} ms)`);
+  });
+});
+
+describe("the cached probe the commands and the status bar share", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "rho-vscode-probecache-"));
+
+  /** How many times the traced wrapper actually spawned. */
+  const spawnCount = (trace) => (existsSync(trace) ? readFileSync(trace, "utf8").trimEnd().split("\n").length : 0);
+
+  /** A CLI wrapper that appends one line to a trace file per actual spawn. */
+  function tracedCli(name, script) {
+    const trace = join(scratch, `${name}.trace`);
+    const cli = makeCliScript(scratch, `echo spawned >> "${trace}"; ${script}`);
+    return { cli, trace };
+  }
+
+  it("answers a healthy CLI once and reuses the answer without spawning again", async () => {
+    const { cli, trace } = tracedCli("healthy", 'echo "rho 8.1.2 — probe build"');
+    const first = await probeVersionCached(cli);
+    assert.equal(first.version, "8.1.2");
+    assert.equal(spawnCount(trace), 1);
+    const second = await probeVersionCached(cli);
+    assert.deepEqual(second, first);
+    assert.equal(spawnCount(trace), 1, "the second call answers from the cache");
+  });
+
+  it("caches a failure too, with the same reason the dialog shows", async () => {
+    const { cli, trace } = tracedCli("failing", 'echo "boom" >&2; exit 3');
+    const first = await probeVersionCached(cli);
+    assert.equal(first.version, null);
+    assert.match(first.error, /exited with code 3/);
+    assert.equal(spawnCount(trace), 1);
+    const second = await probeVersionCached(cli);
+    assert.deepEqual(second, first);
+    assert.equal(spawnCount(trace), 1, "the failed answer is reused within its short window");
+  });
+
+  it("keys the cache by the configured path, so a settings change re-probes", async () => {
+    const a = makeCliScript(scratch, 'echo "rho 8.1.3 — probe build"');
+    const b = makeCliScript(scratch, 'echo "rho 8.1.4 — probe build"');
+    const first = await probeVersionCached(a);
+    const other = await probeVersionCached(b);
+    assert.equal(first.version, "8.1.3");
+    assert.equal(other.version, "8.1.4");
+    assert.equal((await probeVersionCached(a)).version, "8.1.3");
   });
 });
 
@@ -287,8 +333,9 @@ describe("the live status bar against a fake VS Code", () => {
       assert.equal(items[0].command, "rho.showToolchainMenu");
       assert.equal(statusBar.state().text, "rho 4.5.6");
       assert.ok(output.lines.some((line) => line.includes("rho CLI: rho 4.5.6")));
-      assert.ok(localVscode.commands.registered.has("rho.showToolchainMenu"));
-      assert.ok(localVscode.commands.registered.has("rho.showInstallHelp"));
+      // The item's two click commands are registered by the extension's
+      // activation, never here (the menu must answer with the status bar
+      // setting off, too) — that pin lives in extension.test.mjs.
 
       // Pointing rho.cli.path at a missing binary flips the item to the
       // warning state, with the failure logged for the user.

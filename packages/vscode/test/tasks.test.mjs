@@ -11,7 +11,7 @@
  * their build output.
  */
 
-import { describe, it } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -338,7 +338,27 @@ describe("the task provider against the fake VS Code", () => {
   });
 });
 
-describe("the rho build/test/run commands", () => {
+describe("the rho build/check/test/fmt/run commands", () => {
+  let healthyCli;
+
+  before(() => {
+    // A wrapper that answers the version probe the commands run before
+    // starting a task: the probe is the gate — a command whose CLI cannot be
+    // probed must refuse instead of starting a dead terminal.
+    healthyCli = join(tmpdir(), `rho-vscode-fake-cli-${process.pid}-${Math.random().toString(36).slice(2)}`);
+    writeFileSync(healthyCli, "#!/bin/sh\necho \"rho 9.9.9 — stub build\"\n", { mode: 0o755 });
+    fakeVscode.cliPath = healthyCli;
+  });
+
+  after(() => {
+    fakeVscode.cliPath = undefined;
+    try {
+      rmSync(healthyCli, { force: true });
+    } catch {
+      // a scratch wrapper that already vanished is fine
+    }
+  });
+
   it("execute the matching provided task when a workspace folder exists", async () => {
     const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-runcmd-"));
     try {
@@ -431,10 +451,41 @@ describe("the rho build/test/run commands", () => {
     fakeVscode.window.lastErrorMessage = undefined;
     assert.equal(await runRhoTask("build"), false);
     assert.match(fakeVscode.window.lastErrorMessage, /nothing to build/);
+    assert.equal(await runRhoTask("check"), false);
+    assert.match(fakeVscode.window.lastErrorMessage, /nothing to check/);
     assert.equal(await runRhoTask("test"), false);
     assert.match(fakeVscode.window.lastErrorMessage, /no tests to run/);
     assert.equal(await runRhoTask("run"), false);
     assert.match(fakeVscode.window.lastErrorMessage, /nothing to run/);
+    assert.equal(await runRhoTask("fmt"), false);
+    assert.match(fakeVscode.window.lastErrorMessage, /nothing to format/);
+  });
+
+  it("refuses to start a task the CLI cannot run, with the install dialog instead", async () => {
+    const folderPath = mkdtempSync(join(tmpdir(), "rho-vscode-missingcli-"));
+    try {
+      writeFileSync(join(folderPath, "rho.toml"), '[package]\nname = "probe"\nversion = "0.1.0"\n');
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: folderPath }, name: "probe", index: 0 }];
+      fakeVscode.cliPath = "/no/such/rho-toolchain-binary";
+      fakeVscode.tasks.executed.length = 0;
+      fakeVscode.window.lastErrorMessage = undefined;
+
+      // The build would die in a terminal ("command not found") with nothing
+      // actionable; the command answers the dialog instead and starts
+      // nothing.
+      for (const command of ["build", "check", "test", "fmt", "run"]) {
+        fakeVscode.window.lastErrorMessage = undefined;
+        assert.equal(await runRhoTask(command), false, `${command} starts no task`);
+      }
+      assert.equal(fakeVscode.tasks.executed.length, 0, "no task was started");
+      assert.match(fakeVscode.window.lastErrorMessage, /rho CLI was not found/);
+      assert.match(fakeVscode.window.lastErrorMessage, /npm install -g @play-rho\/cli/);
+    } finally {
+      fakeVscode.workspace.workspaceFolders = undefined;
+      fakeVscode.cliPath = healthyCli;
+      fakeVscode.tasks.executed.length = 0;
+      rmSync(folderPath, { recursive: true, force: true });
+    }
   });
 });
 

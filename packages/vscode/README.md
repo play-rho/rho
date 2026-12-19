@@ -86,6 +86,15 @@ extension starts and talks to over stdio)
   when the run would find one. The commands run in the folder the focused
   document belongs to, so a multi-root workspace builds the project you are
   looking at, and a manifest-less folder falls back to the focused file.
+- Five command entry points, one per CLI subcommand: `rho: Build Project`,
+  `rho: Check Project`, `rho: Run Tests`, `rho: Run Project` and
+  `rho: Format Project` (each runs the best matching task — project task
+  where a manifest is reachable, the focused file otherwise; `rho fmt`'s
+  bare form searches the folder the way `rho test` does, and the editor's
+  Format Document stays the separate, buffer-only formatter). A command
+  whose CLI cannot be reached starts nothing: the troubleshooting dialog
+  names the failure and offers the fixes, instead of a terminal printing
+  "command not found".
 - The `$rho` problem matcher maps the compiler's
   `file:line:col: error[CODE]: message` output onto the Problems panel with
   exact positions, and `$rho-test` maps `rho test`'s failing-test lines
@@ -93,9 +102,11 @@ extension starts and talks to over stdio)
   `// title:` comment) the same way. Both are attached to the tasks the
   extension provides automatically; when you write your own tasks, add
   `"problemMatcher": ["$rho", "$rho-test"]`.
-- A status bar item shows the rho toolchain version. When the CLI is missing
-  it turns into a `rho not found` warning that offers the install command
-  (`npm install -g @play-rho/cli`) and opens the `rho.cli.path` setting.
+- A status bar item shows the rho toolchain version; clicking it opens a
+  quick pick over build, check, test, run, format and language-server
+  commands. When the CLI is missing it turns into a `rho not found` warning
+  that offers the install command (`npm install -g @play-rho/cli`) and opens
+  the `rho.cli.path` setting.
 
 ## Requirements
 
@@ -122,13 +133,13 @@ extension starts and talks to over stdio)
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `rho.lsp.enabled` | `true` | Enable the rho language server (`rho-lsp`). |
+| `rho.lsp.enabled` | `true` | Enable the rho language server (`rho-lsp`). Read when the server starts — run `rho: Restart Language Server` after changing it. |
 | `rho.lsp.path` | `"rho-lsp"` | Path or command name for the language server executable. |
 | `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
-| `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. |
-| `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/test tasks and the status bar. |
+| `rho.lsp.changeDebounceMs` | `200` | How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — a restart applies a change, no reload needed. |
+| `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/check/test/fmt/run tasks and the status bar. |
 | `rho.format.onSave` | `true` | Format rho documents with the language server every time they are saved (the formatter refuses to drop comments). |
-| `rho.statusBar.enabled` | `true` | Show the rho toolchain version in the status bar. |
+| `rho.statusBar.enabled` | `true` | Show the rho toolchain version in the status bar. Changing this takes effect after a window reload. |
 
 The extension also sets itself as the default formatter for `[rho]` documents,
 so a plain `"editor.formatOnSave": true` formats rho files out of the box.
@@ -137,11 +148,17 @@ so a plain `"editor.formatOnSave": true` formats rho files out of the box.
 
 | Command | What it does |
 | --- | --- |
-| `rho: Restart Language Server` | Stops and starts `rho-lsp`; pick it after changing `rho.lsp.*` settings. |
+| `rho: Restart Language Server` | Stops and starts `rho-lsp` (under a progress notification); pick it after changing `rho.lsp.*` settings. |
 | `rho: Build Project` | Runs the best matching `rho build` task (project or the active file). |
+| `rho: Check Project` | Runs `rho check` the same way — diagnostics without writing output files. |
 | `rho: Run Tests` | Runs the best matching `rho test` task. |
 | `rho: Run Project` | Runs the best matching `rho run` task (the project's entry, or the focused file outside a project). |
-| `rho: Show Toolchain Menu` | Quick pick over build, test, run and language-server commands (the status bar item, when the CLI is healthy). |
+| `rho: Format Project` | Runs the best matching `rho fmt` task (the project-wide file search, or the active file where no manifest is reachable). |
+| `rho: Show Toolchain Menu` | Quick pick over build, check, test, run, format and language-server commands. |
+| `rho: Troubleshoot Toolchain` | Reports the CLI probe: healthy (with the version), or the failure with the install command and the `rho.cli.path` setting as fixes. |
+
+The five task commands refuse to start a task the CLI cannot run: the
+troubleshooting dialog explains instead of a dead terminal.
 
 ## Tasks
 
@@ -177,6 +194,13 @@ module for `run` (`rho run target/app/app.wasm`); `args` are appended
 verbatim. Without a `file`, the command runs project-wide — the CLI finds the
 enclosing `rho.toml` manifest by walking up from the workspace folder, exactly
 like on the command line.
+
+The tasks the extension provides carry their group (`build` for build and
+run, `test` for test) but never `isDefault` — that flag cannot be set through
+the task API, so making one the default is a `tasks.json` concern, as the
+example above shows. With a default build task in place, VS Code's
+**Run Build Task** keybinding (Cmd+Shift+B / Ctrl+Shift+B) runs it without
+asking; without one, the keybinding offers the list of rho build tasks.
 
 ## How the servers are found
 
@@ -232,14 +256,18 @@ pnpm --filter rho smoke    # the real-host smoke (see below)
 - `test/snippets.test.mjs` — every snippet expanded through the real
   compiler: it must type-check and already be formatter-canonical.
 - `test/tasks.test.mjs` — task definitions and discovery over real layouts,
-  and the `$rho` matchers pinned against the real CLI's failing and passing
-  `build`/`test` output.
+  the command handlers' folder/target choice and their refusal when the CLI
+  cannot be probed, and the `$rho` matchers pinned against the real CLI's
+  failing and passing `build`/`test` output.
 - `test/toolchain.test.mjs` — the version probe against real processes
-  (healthy, missing, failing, hanging) and the status bar rendering.
+  (healthy, missing, failing, hanging), the cached probe the commands and
+  the status bar share, and the status bar rendering.
 - `test/extension.test.mjs` — the client module against the real spawned
   server with a stand-in VS Code API (handshake, diagnostics, hover,
-  definition, references, symbols, rename, format-on-save, restart, and the
-  code-action echo carrying the diagnostic's code).
+  definition, references, symbols, rename, format-on-save, restart under a
+  progress notification with the debounce re-read, the troubleshooting
+  command, and the code-action echo carrying the diagnostic's code), with
+  the registered command set checked against the manifest.
 - `test/server.test.mjs` — `resolveServerCommand` against real layouts, plus
   a raw LSP JSON-RPC conversation with the spawned `rho-lsp`.
 - `test/smoke.test.mjs` — a real VS Code (your installed one when present,

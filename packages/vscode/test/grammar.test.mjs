@@ -54,6 +54,37 @@ describe("VS Code extension manifest and grammar", () => {
     assert.equal(manifest.devDependencies["@types/vscode"], manifest.engines.vscode.replace(/^\^/, ""));
   });
 
+  it("contributes every command under the rho category, spelled so the palette does not double it", () => {
+    const commands = manifest.contributes.commands;
+    assert.ok(commands.length >= 6, "build, check, test, fmt, run and restart are contributed");
+    const seen = new Set();
+    for (const command of commands) {
+      assert.equal(command.category, "rho", `'${command.command}' carries the rho category`);
+      // The palette renders `category: title` itself; a "rho:" prefix in the
+      // title would show as "rho: rho: ...".
+      assert.doesNotMatch(command.title, /^rho:/, `'${command.command}' title must not repeat the category`);
+      assert.ok(!seen.has(command.command), `'${command.command}' is contributed once`);
+      seen.add(command.command);
+    }
+    for (const id of ["rho.build", "rho.check", "rho.test", "rho.fmt", "rho.run", "rho.restartServer", "rho.showToolchainMenu", "rho.showInstallHelp"]) {
+      assert.ok(seen.has(id), `'${id}' is contributed`);
+    }
+  });
+
+  it("documents the settings it reads and spells when each takes effect", () => {
+    const properties = manifest.contributes.configuration.properties;
+    const names = Object.keys(properties);
+    for (const expected of ["rho.lsp.enabled", "rho.lsp.path", "rho.lsp.args", "rho.lsp.changeDebounceMs", "rho.cli.path", "rho.format.onSave", "rho.statusBar.enabled"]) {
+      assert.ok(names.includes(expected), `'${expected}' is a contributed setting`);
+    }
+    assert.match(properties["rho.lsp.enabled"].description, /Restart Language Server/);
+    assert.match(properties["rho.lsp.changeDebounceMs"].description, /Restart Language Server/);
+    assert.match(properties["rho.statusBar.enabled"].description, /window reload/);
+    assert.equal(properties["rho.lsp.changeDebounceMs"].default, 200);
+    assert.equal(properties["rho.lsp.changeDebounceMs"].type, "number");
+    assert.deepEqual(properties["rho.lsp.args"].items, { type: "string" });
+  });
+
   it("highlights exactly the keywords the lexer reserves", () => {
     const candidates = new Set();
     for (const pattern of matchPatterns()) {

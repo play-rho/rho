@@ -2,14 +2,17 @@ import * as vscode from "vscode";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as path from "node:path";
 import { resolveServerCommand } from "./serverCommand.js";
-import { RhoTaskProvider, runRhoTask } from "./taskProvider.js";
-import { startStatusBar } from "./statusBar.js";
+import { RhoTaskProvider, cliPathOf, runRhoTask } from "./taskProvider.js";
+import { showToolchainMenu, startStatusBar } from "./statusBar.js";
+import { showInstallHelp } from "./cliHelp.js";
+import { probeVersionCached } from "./toolchain.js";
 
 export { resolveServerCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
 export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, manifestExistsAbove, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
-export { statusBarPresentation, showToolchainMenu, showInstallHelp } from "./statusBar.js";
-export { parseVersionOutput, probeVersion, versionSpawn } from "./toolchain.js";
+export { statusBarPresentation, showToolchainMenu } from "./statusBar.js";
+export { showInstallHelp } from "./cliHelp.js";
+export { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } from "./toolchain.js";
 export { RhoTaskProvider, makeTask, runRhoTask, cliPathOf } from "./taskProvider.js";
 
 interface LspPosition {
@@ -508,7 +511,17 @@ class RhoLspClient implements vscode.Disposable {
     this.extensionPath = extensionPath;
     this.output = output;
     this.diagnostics = vscode.languages.createDiagnosticCollection("rho");
-    this.changeScheduler = new ChangeScheduler(
+    this.changeScheduler = this.makeChangeScheduler();
+  }
+
+  /**
+   * The didChange coalescer, built from the current configuration. Built on
+   * every start, not once per client: `rho.restartServer` promises that
+   * rho.lsp.* settings changes need a restart, not a window reload, and the
+   * debounce window is one of those settings.
+   */
+  private makeChangeScheduler(): ChangeScheduler<vscode.TextDocument> {
+    return new ChangeScheduler(
       vscode.workspace.getConfiguration("rho.lsp").get<number>("changeDebounceMs", CHANGE_DEBOUNCE_MS_DEFAULT),
       (entries) => {
         for (const entry of entries) {
@@ -529,6 +542,9 @@ class RhoLspClient implements vscode.Disposable {
       this.output.appendLine("rho-lsp is disabled by configuration (rho.lsp.enabled = false).");
       return;
     }
+
+    this.changeScheduler?.dispose();
+    this.changeScheduler = this.makeChangeScheduler();
 
     const configuredPath = config.get<string>("path", "rho-lsp");
     const configuredArgs = config.get<string[]>("args", []);
@@ -697,9 +713,15 @@ class RhoLspClient implements vscode.Disposable {
         },
         new vscode.SemanticTokensLegend(SEMANTIC_TOKEN_TYPES, SEMANTIC_TOKEN_MODIFIERS),
       ),
-      vscode.languages.registerCodeActionsProvider(selector, {
-        provideCodeActions: (doc, range, context) => this.provideCodeActions(doc, range, context),
-      }),
+      vscode.languages.registerCodeActionsProvider(
+        selector,
+        {
+          provideCodeActions: (doc, range, context) => this.provideCodeActions(doc, range, context),
+        },
+        // Everything the server answers is a quick fix; the metadata lets the
+        // editor filter without calling into the provider.
+        { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+      ),
       // Inlay hints: the inferred type printed after an unannotated `let`,
       // read off the checker's tables — a decoration, never an edit.
       vscode.languages.registerInlayHintsProvider(selector, {
@@ -1624,23 +1646,63 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
 
   client.registerProviders(context);
 
-  const restartCommand = vscode.commands.registerCommand("rho.restartServer", async () => {
-    output.appendLine("Restarting rho-lsp...");
-    await client.stop();
-    await client.start();
-  });
+  // The restart runs under a progress notification: the handshake usually
+  // takes a moment, and the user picking the command deserves to see that
+  // something is happening (and when it is done).
+  const restartCommand = vscode.commands.registerCommand("rho.restartServer", () =>
+    vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: "Starting the rho language server…" },
+      async () => {
+        output.appendLine("Restarting rho-lsp...");
+        await client.stop();
+        await client.start();
+      },
+    ),
+  );
   const buildCommand = vscode.commands.registerCommand("rho.build", () => runRhoTask("build"));
+  const checkCommand = vscode.commands.registerCommand("rho.check", () => runRhoTask("check"));
   const testCommand = vscode.commands.registerCommand("rho.test", () => runRhoTask("test"));
   const runCommand = vscode.commands.registerCommand("rho.run", () => runRhoTask("run"));
+  const fmtCommand = vscode.commands.registerCommand("rho.fmt", () => runRhoTask("fmt"));
+  // The two status-bar click commands are registered here, unconditionally:
+  // the menu and the troubleshooting dialog answer whether or not the status
+  // bar setting is on (a contributed command that is not registered errors
+  // "command not found" from the palette).
+  const toolchainMenuCommand = vscode.commands.registerCommand("rho.showToolchainMenu", () =>
+    showToolchainMenu(vscode),
+  );
+  const installHelpCommand = vscode.commands.registerCommand("rho.showInstallHelp", async () => {
+    const probe = await probeVersionCached(cliPathOf());
+    if (probe.version !== null) {
+      void vscode.window.showInformationMessage(
+        `The rho CLI is healthy (${probe.detail ?? `rho ${probe.version}`}).`,
+      );
+      return;
+    }
+    await showInstallHelp(vscode, probe.error ?? "the rho CLI could not be probed");
+  });
 
   const taskProvider = vscode.tasks.registerTaskProvider("rho", new RhoTaskProvider());
   const statusBar = startStatusBar(vscode, context, {
     appendLine: (line) => output.appendLine(line),
   });
 
-  context.subscriptions.push(output, client, restartCommand, buildCommand, testCommand, runCommand, taskProvider, {
-    dispose: () => statusBar.dispose(),
-  });
+  context.subscriptions.push(
+    output,
+    client,
+    restartCommand,
+    buildCommand,
+    checkCommand,
+    testCommand,
+    runCommand,
+    fmtCommand,
+    toolchainMenuCommand,
+    installHelpCommand,
+    taskProvider,
+    {
+      dispose: () => statusBar.dispose(),
+    },
+  );
   void client.start();
 
   return {

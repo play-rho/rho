@@ -3,10 +3,13 @@
  * CLI answers `--version`, and an actionable `$(warning) rho not found`
  * state when it does not (missing on PATH, a bad `rho.cli.path`, a crash).
  * Clicking the healthy item opens the toolchain menu; clicking the failure
- * offers the fixes.
+ * offers the fixes (the dialog lives in `./cliHelp.js` — the task commands
+ * show the same one). The two click commands themselves are registered by
+ * the extension's activation, never here: the menu and the help dialog must
+ * answer whether or not the status bar setting is on.
  */
 import type * as vscode from "vscode";
-import { probeVersion, type RhoToolchain } from "./toolchain.js";
+import { probeVersionCached, type RhoToolchain } from "./toolchain.js";
 import { runRhoTask } from "./taskProvider.js";
 
 /** How often the probe re-runs while nothing else changed (10 minutes). */
@@ -20,8 +23,10 @@ export async function showToolchainMenu(vscodeApi: typeof import("vscode")): Pro
   const pick = await vscodeApi.window.showQuickPick(
     [
       { label: "$(package) Build Project", action: () => runRhoTask("build") },
+      { label: "$(check) Check Project", action: () => runRhoTask("check") },
       { label: "$(beaker) Run Tests", action: () => runRhoTask("test") },
       { label: "$(play) Run Project", action: () => runRhoTask("run") },
+      { label: "$(wand) Format Project", action: () => runRhoTask("fmt") },
       {
         label: "$(restart) Restart Language Server",
         action: () => vscodeApi.commands.executeCommand("rho.restartServer"),
@@ -34,28 +39,6 @@ export async function showToolchainMenu(vscodeApi: typeof import("vscode")): Pro
   }
 }
 
-/**
- * The click behavior for a failed probe: explain and offer the two fixes —
- * installing the CLI (npm install -g @play-rho/cli) or pointing
- * `rho.cli.path` at it.
- */
-export async function showInstallHelp(vscodeApi: typeof import("vscode"), reason: string): Promise<void> {
-  const install = "Copy install command";
-  const settings = "Open rho.cli.path setting";
-  const choice = await vscodeApi.window.showErrorMessage(
-    `The rho CLI was not found (${reason}). rho build/test tasks and the status bar need it. ` +
-      `Install it globally (npm install -g @play-rho/cli) or set "rho.cli.path".`,
-    install,
-    settings,
-  );
-  if (choice === install) {
-    await vscodeApi.env.clipboard.writeText("npm install -g @play-rho/cli");
-    void vscodeApi.window.showInformationMessage("Copied: npm install -g @play-rho/cli");
-  } else if (choice === settings) {
-    await vscodeApi.commands.executeCommand("workbench.action.openSettings", "rho.cli.path");
-  }
-}
-
 /** The status bar presentation for a probe result. */
 export function statusBarPresentation(state: RhoToolchain): {
   text: string;
@@ -65,7 +48,7 @@ export function statusBarPresentation(state: RhoToolchain): {
   if (state.version !== null) {
     return {
       text: `rho ${state.version}`,
-      tooltip: `rho toolchain ${state.version}\n\nClick for build, test and language server commands.`,
+      tooltip: `rho toolchain ${state.version}\n\nClick for build, check, test, run, format and language server commands.`,
       command: "rho.showToolchainMenu",
     };
   }
@@ -78,7 +61,9 @@ export function statusBarPresentation(state: RhoToolchain): {
 
 /**
  * Owns the status bar item: probes on activation, on `rho.cli.path`
- * changes, and on an interval; re-renders after each probe.
+ * changes, and on an interval; re-renders after each probe. The probes go
+ * through the shared `probeVersionCached`, so the command handlers answer
+ * from the same picture of the toolchain without spawning again.
  */
 export function startStatusBar(
   vscodeApi: typeof import("vscode"),
@@ -104,15 +89,6 @@ export function startStatusBar(
   item.name = "rho toolchain";
   context.subscriptions.push(item);
 
-  let lastError: string | null = null;
-
-  context.subscriptions.push(
-    vscodeApi.commands.registerCommand("rho.showToolchainMenu", () => showToolchainMenu(vscodeApi)),
-    vscodeApi.commands.registerCommand("rho.showInstallHelp", async () => {
-      await showInstallHelp(vscodeApi, lastError ?? "the rho CLI could not be probed");
-    }),
-  );
-
   let rendered: { text: string | undefined; tooltip: string | undefined; command: string | undefined } = {
     text: undefined,
     tooltip: undefined,
@@ -121,8 +97,7 @@ export function startStatusBar(
 
   const refresh = async (): Promise<void> => {
     const cliPath = vscodeApi.workspace.getConfiguration("rho").get<string>("cli.path", "rho");
-    const state = await probeVersion(cliPath);
-    lastError = state.error;
+    const state = await probeVersionCached(cliPath);
     const presentation = statusBarPresentation(state);
     rendered = {
       text: presentation.text,
