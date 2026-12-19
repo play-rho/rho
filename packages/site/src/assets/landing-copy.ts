@@ -89,7 +89,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "Real kernels, measured",
     "bench.lab.lede":
-      "The benchmarks above run three showcase programs right here; this table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, inputs and checksum, on one quiet machine. Per-kernel ratios, the machine record and the full method: the <a href=\"./bench/\">benchmarks page</a>.",
+      "The benchmarks above run three showcase programs right here; this table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, inputs and checksum, measured in one session on the lab's machine. Per-kernel ratios, the machine record and the full method: the <a href=\"./bench/\">benchmarks page</a>.",
     "bench.lab.th.kernel": "Kernel",
     "bench.lab.th.rho": "rho ms",
     "bench.lab.th.rust": "Rust→wasm ms",
@@ -100,7 +100,7 @@ export const LANDING_COPY: Copy = {
     // prose stays date-free (a hand-written date here is what drifted before).
     "bench.lab.measured": "Measured",
     "bench.lab.note":
-      "Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the checksum. The machine and the recorded method: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
+      "Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the checksum. Walls taken while the machine carried parallel load are upper bounds; the record's load note says which runs those were, and a quiet-window re-take refines them. The machine and the recorded method: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
 
     "install.eyebrow": "Get started",
     "install.title": "Install",
@@ -181,7 +181,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "真实内核，实测数据",
     "bench.lab.lede":
-      "上方的基准在这个浏览器里编译运行三个展示程序；这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
+      "上方的基准在这个浏览器里编译运行三个展示程序；这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台机器的同一次测量会话中完成。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
     "bench.lab.th.kernel": "内核",
     "bench.lab.th.rho": "rho (ms)",
     "bench.lab.th.rust": "Rust→wasm (ms)",
@@ -191,7 +191,7 @@ export const LANDING_COPY: Copy = {
     // 单元格与日期，文案里不再手写日期（此前 zh 文案里漂移的 2026-12-13 就是教训）。
     "bench.lab.measured": "测量于",
     "bench.lab.note":
-      "每个实现先预热 3 次，再取 9 次挂钟时间（<code>performance.now</code>）中的最小值，并做抖动复查（3 次复测须落在最小值的 1.5 倍以内）；计时段包含输入生成与校验和。机器记录与完整方法见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
+      "每个实现先预热 3 次，再取 9 次挂钟时间（<code>performance.now</code>）中的最小值，并做抖动复查（3 次复测须落在最小值的 1.5 倍以内）；计时段包含输入生成与校验和。机器承载并行负载时测得的挂钟时间是上界——记录中的负载说明写明了哪些次运行如此——安静窗口的复测会让它们更精确。机器记录与完整方法见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
 
     "install.eyebrow": "开始上手",
     "install.title": "安装",

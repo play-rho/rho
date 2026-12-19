@@ -41,6 +41,20 @@ export const BENCH_COPY: Copy = {
     "lab.machine.lede":
       "The machine the numbers were measured on, as the results file records it. Absolute wall times compare only against numbers from the same machine and a comparable load.",
     "lab.asRecorded": "The method, as recorded in the results file:",
+    // The machine section's honesty block: the run's own load note (data,
+    // rendered verbatim from the results file next to it), the churn
+    // guard's verdict (the build picks ok or failed per the record), the
+    // dated results copy the record lives in, and how to read walls taken
+    // under load. The phrasing stays true whatever the next re-measure's
+    // load is: the load note itself says what the run experienced.
+    "lab.asRecordedLoad": "The load during the run, as recorded in the results file:",
+    "lab.churn.ok": "Every kernel's churn guard passed: the re-check's min stayed within 1.5x of the batch min.",
+    "lab.churn.failedLead": "The churn guard failed for",
+    "lab.churn.failedTail": "— the re-check's min exceeded 1.5x of the batch min; read those columns as unstable.",
+    "lab.datedCopy":
+      "The full record of this measurement — the machine, the method, the per-kernel and per-column churn guards — is the repository's dated copy",
+    "lab.machine.caveat":
+      "The walls are only as quiet as the machine was: the load note above is part of the record, so read it with the numbers. Where the machine carried parallel load, the min-of-9 churn-guarded walls are upper bounds — mutually comparable column for column, because all four implementations ran in one session — and a quiet-window re-take, per the lab's wall-measurement recipe, refines them.",
     "lab.startup.title": "Start-up and memory",
     "lab.startup.lede":
       "rho's start-up path is recorded separately from the steady-state runs: compile, instantiate and first call, each measured once on a warmed process. Memory growth is the linear-memory growth (64 KiB pages) observed over one default run.",
@@ -164,6 +178,17 @@ export const BENCH_COPY: Copy = {
     "lab.machine.lede":
       "测量这些数字所用的机器，照结果文件的记录原样呈现。绝对挂钟时间只能与同一台机器、相近负载下测得的数字比较。",
     "lab.asRecorded": "方法说明，照结果文件原文：",
+    // 机器与方法一节的诚实块：本次运行的负载说明（数据，与结果文件的记录
+    // 并排原样呈现）、抖动复查的判定（构建期按记录选定通过或未通过）、
+    // 记录所在的按日存档副本，以及如何读带负载测得的挂钟时间。无论下次
+    // 重测的负载如何，措辞都保持为真：运行经历了什么由负载说明本身陈述。
+    "lab.asRecordedLoad": "运行期间的负载情况，照结果文件原文：",
+    "lab.churn.ok": "每个内核的抖动复查都通过了：复测的最小值落在整批最小值的 1.5 倍以内。",
+    "lab.churn.failedLead": "抖动复查未通过的列：",
+    "lab.churn.failedTail": "——复测的最小值超出了整批最小值的 1.5 倍，这些列请当作不稳定读数。",
+    "lab.datedCopy": "本次测量的完整记录——机器、方法、逐内核与逐列的抖动复查判定——存于仓库的按日存档副本",
+    "lab.machine.caveat":
+      "挂钟时间只和测量时的机器一样安静：上方的负载说明是记录的一部分，请连同数字一起读。机器承载并行负载时，min-of-9 抖动复查下的挂钟时间是上界——因为四个实现都在同一次会话中测量，各列之间仍可相互比较——而按实验室挂钟测量守则做一次安静窗口复测，会让这些数字更精确。",
     "lab.startup.title": "启动与内存",
     "lab.startup.lede":
       "rho 的启动路径与稳态运行分开记录：编译、实例化、首次调用，各在预热后的进程上测一次。内存增长是一次默认运行观察到的线性内存增长（64 KiB 页）。",

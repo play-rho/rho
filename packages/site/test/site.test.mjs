@@ -506,12 +506,24 @@ describe("built website", () => {
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
     }
 
-    // The bench page's kernel cards: each link's payload is the lab's own
+    // The bench page's kernel cards: the card SET is bench.json's kernel
+    // set (one scalar card per kernel, plus the SIMD card for the kernels
+    // that carry a variant), and each link's payload is the lab's own
     // kernel file, byte for byte — the same source the tables time and the
     // live section compiles.
+    const benchLive = JSON.parse(
+      readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"),
+    ).live;
+    const expectedCards = benchLive.kernels.flatMap((kernel) =>
+      kernel.simd ? [`${kernel.name}.rho`, `${kernel.name}-simd.rho`] : [`${kernel.name}.rho`],
+    );
     const bench = readFileSync(join(DIST, "bench/index.html"), "utf8");
     const kernelCards = [...bench.matchAll(/<figure class="code-card">[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(kernelCards.length, 5, "the bench page's kernel-source card count drifted (4 kernels + fir-simd)");
+    assert.deepEqual(
+      kernelCards.map((figure) => /class="name">lab\/kernels\/([^<]+)<\/span>/.exec(figure)?.[1]),
+      expectedCards,
+      "the bench page's kernel-source cards drifted from bench.json's kernel set",
+    );
     for (const figure of kernelCards) {
       const name = /class="name">lab\/kernels\/([^<]+)<\/span>/.exec(figure)?.[1];
       assert.ok(name !== undefined, "a kernel card lost its lab-file caption");
@@ -1939,6 +1951,72 @@ describe("built website", () => {
         `${name}: the bench page's kernel cells drifted from bench.json`,
       );
     }
+
+    for (const [, name, row] of [...page.matchAll(/<tr data-bench-startup="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)]) {
+      const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+      const kernel = kernels[name];
+      assert.deepEqual(
+        cells,
+        [
+          String(kernel.startup.compile_ms),
+          String(kernel.startup.instantiate_ms),
+          String(kernel.startup.first_call_ms),
+          String(kernel.memory_growth_pages),
+        ],
+        `${name}: the bench page's startup cells drifted from bench.json`,
+      );
+    }
+
+    // Every rendered number carries its measurement: the same measured-at
+    // date on both pages, straight from the data.
+    const homeDate = /<span class="lab-date">([^<]*)<\/span>/.exec(home)?.[1];
+    const pageDate = /<span class="lab-date">([^<]*)<\/span>/.exec(page)?.[1];
+    assert.equal(homeDate, bench.date, "the landing's measured-at date drifted");
+    assert.equal(pageDate, bench.date, "the bench page's measured-at date drifted");
+
+    // The machine section's honesty block, all from the same data: the dl
+    // renders bench.json's machine record field for field (the load rows
+    // render only when the recording run sampled them), the method and the
+    // load-note paragraphs are the record's own words, and the churn
+    // verdict and the dated-copy pointer follow the record, not copy.
+    const machineSection = /<section class="lab-block" id="machine">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    const machineDl = [...machineSection.matchAll(/<div><dt>([^<]+)<\/dt><dd>([^<]*)<\/dd><\/div>/g)];
+    const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const machineFields = [
+      ["Node", bench.machine.node],
+      ["V8", bench.machine.v8],
+      ["CPU", bench.machine.cpu],
+      ["OS", bench.machine.os],
+      ["rustc", bench.machine.rustc],
+      ["cargo", bench.machine.cargo],
+      ["wasmtime", bench.machine.wasmtime],
+      ["Load 1m", bench.machine.load_1m],
+      ["Load 15m", bench.machine.load_15m],
+    ].filter(([, value]) => typeof value === "string" && value !== "");
+    assert.deepEqual(
+      machineDl.map(([, name, value]) => [name, value]),
+      machineFields,
+      "the machine dl drifted from bench.json's machine record",
+    );
+    assert.ok(machineSection.includes(escape(bench.method)), "the method paragraph is not the record's method");
+    assert.ok(machineSection.includes(escape(bench.loadNote)), "the load-note paragraph is not the record's load note");
+    const dated = /<a class="lab-dated" href="([^"]+)"[^>]*><code>([^<]+)<\/code><\/a>/.exec(machineSection);
+    assert.ok(dated, "the dated-copy pointer is missing");
+    assert.equal(dated[1], bench.datedCopy.url, "the dated-copy URL drifted from bench.json");
+    assert.equal(dated[2], bench.datedCopy.file, "the dated-copy file name drifted from bench.json");
+    // The churn verdict follows the record: the ok sentence when every
+    // column's guard passed, otherwise the failing columns named (the list
+    // is data — kernel:kind identifiers — and must equal bench.json's).
+    if (bench.churn.ok) {
+      assert.match(machineSection, /data-i18n="lab\.churn\.ok"/, "the churn verdict must be the record's");
+      assert.ok(!machineSection.includes("lab-churn-failed"), "no failed-churn list may ship when every guard passed");
+    } else {
+      assert.match(machineSection, /data-i18n="lab\.churn\.failedLead"/, "a failed guard must be said");
+      const failedList = /<span class="lab-churn-failed">([^<]*)<\/span>/.exec(machineSection)?.[1] ?? "";
+      assert.deepEqual(failedList.split(", "), bench.churn.failed, "the failed-churn list drifted from bench.json");
+    }
+  });
+
   it("the landing math showcase embeds exactly what the typesetter renders", async () => {
     // The anti-stale pin for the showcase section: re-run the mathpaper
     // site driver here, through the same real pipeline prepare.mjs used,
@@ -2018,29 +2096,6 @@ describe("built website", () => {
         );
       }
     }
-  });
-
-    for (const [, name, row] of [...page.matchAll(/<tr data-bench-startup="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)]) {
-      const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
-      const kernel = kernels[name];
-      assert.deepEqual(
-        cells,
-        [
-          String(kernel.startup.compile_ms),
-          String(kernel.startup.instantiate_ms),
-          String(kernel.startup.first_call_ms),
-          String(kernel.memory_growth_pages),
-        ],
-        `${name}: the bench page's startup cells drifted from bench.json`,
-      );
-    }
-
-    // Every rendered number carries its measurement: the same measured-at
-    // date on both pages, straight from the data.
-    const homeDate = /<span class="lab-date">([^<]*)<\/span>/.exec(home)?.[1];
-    const pageDate = /<span class="lab-date">([^<]*)<\/span>/.exec(page)?.[1];
-    assert.equal(homeDate, bench.date, "the landing's measured-at date drifted");
-    assert.equal(pageDate, bench.date, "the bench page's measured-at date drifted");
   });
 
   it("the bench page's engine record renders the exercised engines and the feature surface", () => {

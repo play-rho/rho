@@ -252,8 +252,8 @@
             The benchmarks above run three showcase programs right here; this table is the
             performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a
             32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the
-            same algorithm, inputs and checksum, on one quiet machine. Per-kernel ratios, the
-            machine record and the full method: the
+            same algorithm, inputs and checksum, measured in one session on the lab's machine.
+            Per-kernel ratios, the machine record and the full method: the
             <a href="./bench/">benchmarks page</a>.
           </p>
           <div class="table-scroll">
@@ -275,7 +275,7 @@
           <p class="lab-note muted">
             <span data-i18n="bench.lab.measured">Measured</span>
             <span class="lab-date"><!-- @lab-date --></span> —
-            <span data-i18n-html="bench.lab.note">Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the checksum. The machine and the recorded method: the repository's <a href="https://github.com/play-rho/rho/tree/master/lab" rel="noopener noreferrer">lab/ directory ↗</a>.</span>
+            <span data-i18n-html="bench.lab.note">Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the checksum. Walls taken while the machine carried parallel load are upper bounds; the record's load note says which runs those were, and a quiet-window re-take refines them. The machine and the recorded method: the repository's <a href="https://github.com/play-rho/rho/tree/master/lab" rel="noopener noreferrer">lab/ directory ↗</a>.</span>
           </p>
         </div>
       </div>
