@@ -13,10 +13,17 @@
  * - only the root file owns `main`; generics monomorphize across modules;
  * - bare enum-variant constructors (`Some(x)`, `Ok(e)`) resolve by expected
  *   type in every unit — no unit's monomorphized Option/Result answers
- *   another unit's bare name (the ctor-resolution law below).
+ *   another unit's bare name (the ctor-resolution law below);
+ * - `pub` marks an item as its module's surface on every kind of item — a
+ *   non-root file's pub struct, enum, trait and const are all usable through
+ *   the import — while only a root-file `pub fn` exports to the host;
+ * - a std unit checked as a root file (the way `rho check std/<unit>.rho`
+ *   reads it) checks clean: the unit's pub items carry no refusal.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   check,
   compile,
@@ -154,6 +161,103 @@ describe("multi-file: qualified access", () => {
       },
     );
     assert.equal(value, 7);
+  });
+});
+
+describe("multi-file: pub marks the module's surface", () => {
+  // `pub` on every kind of item, in a NON-root file: the struct, the enum,
+  // the trait and the constant are the module's surface — the importing
+  // root constructs the struct, matches the enum's variants, reads the
+  // constant qualified, and calls the trait method through the module's own
+  // impl — and the whole program runs leak-free. (The old checker refused
+  // `pub` on these kinds in the root file; the refusal is gone and `pub`
+  // means the same thing in every file.)
+  it("a non-root file's pub struct, enum, trait and const are all usable through the import", async () => {
+    const { value, live } = await runProject(
+      `
+      import "lib.rho";
+      fn main() -> i32 {
+        let m = lib::Meter { v: 7 };
+        let u = lib::Unit::M;
+        let rendered = match u { lib::Unit::M => m.labeled(), lib::Unit::Cm => 0 };
+        let scaled = lib::scaled(5);
+        println("\${lib::SCALE} \${rendered} \${scaled}");
+        return lib::SCALE + rendered + scaled;
+      }
+      `,
+      {
+        "lib.rho": `
+        pub struct Meter { v: i32 }
+        pub enum Unit { M, Cm }
+        pub const SCALE: i32 = 3;
+        pub trait Labeled {
+          fn labeled(self) -> i32;
+        }
+        impl Labeled for Meter {
+          fn labeled(self) -> i32 { self.v }
+        }
+        pub fn scaled(n: i32) -> i32 {
+          n * SCALE
+        }
+        `,
+      },
+    );
+    assert.equal(value, 25);
+    assert.equal(live, 0);
+  });
+
+  it("the module's pub types still answer only through qualification", () => {
+    // The surface mark changes nothing about the namespace law: an
+    // unqualified use of the module's pub struct is still undefined in the
+    // root, exactly as for a non-pub one.
+    const result = checkProject(
+      [
+        'import "lib.rho";',
+        "fn main() -> i32 {",
+        "  let m = Meter { v: 1 };",
+        "  return m.v;",
+        "}",
+        "",
+      ].join("\n"),
+      { resolve: (p) => (p === "lib.rho" ? "pub struct Meter { v: i32 }\n" : null) },
+    );
+    assert.equal(result.check.ok, false, "the unqualified use must stay undefined");
+    assert.ok(
+      result.check.diagnostics.some((d) => d.message.includes("Meter")),
+      `expected the unknown-name diagnostic, got: ${JSON.stringify(result.check.diagnostics.map((d) => d.message))}`,
+    );
+  });
+});
+
+describe("a std unit checked as a root file", () => {
+  // `rho check std/bits.rho` outside a project reads the unit as the ROOT:
+  // its pub fns take the export roles and every pub item must check without
+  // the old "'pub' on a struct is not supported yet" refusal. std/bits.rho
+  // carries a pub struct (`BitW`, the writer state crossing the export
+  // boundary inside the pub fns' signatures), so this is exactly the shape
+  // the old law broke.
+  it("std/bits.rho checks clean with its pub items and export-shaped pub fns", () => {
+    const stdDir = fileURLToPath(new URL("../../../../std/", import.meta.url));
+    const path = `${stdDir}bits.rho`;
+    const source = readFileSync(path, "utf8");
+    const checked = checkProject(source, {
+      path,
+      resolve: (p, importingFile) => {
+        const target = p.startsWith("/") ? p : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${p}`;
+        try {
+          return readFileSync(target, "utf8");
+        } catch {
+          return null;
+        }
+      },
+      scopes: [{ dir: stdDir, dependencies: [] }],
+    });
+    assert.equal(
+      checked.check.ok,
+      true,
+      `std/bits.rho as a root file must check: ${JSON.stringify(checked.check.diagnostics)}`,
+    );
+    assert.equal(checked.check.diagnostics.length, 0, "no diagnostics of any kind");
   });
 });
 

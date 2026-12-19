@@ -212,11 +212,12 @@ fn floorF(x: f64) -> f64 {
 
 // ----------------------------------------------------------- constants --
 
-// rho has no `pub const` mechanism in 0.1.x, so the named constants are the
-// smallest honest spelling the language already supports: pure functions
-// returning one exact double each. `pi` is acos(-1.0) — the correctly
-// rounded double — and `e` is its own exact decimal literal; both are what
-// the host libm's constants print as.
+// The named constants ride the zero-arg fn spelling (`pi()`/`e()`, pinned by
+// the unit's own drivers), so callers read them as the module's other math
+// functions. A `pub const` with a literal initializer would serve new code
+// the same way: `pi` is acos(-1.0) — the correctly rounded double — and `e`
+// is its own exact decimal literal; both are what the host libm's constants
+// print as.
 
 /// The circle constant, pi: the correctly rounded IEEE 754 double,
 /// 3.141592653589793 (what `acos(-1.0)` answers).

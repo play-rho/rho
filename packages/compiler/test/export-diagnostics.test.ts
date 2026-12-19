@@ -261,25 +261,25 @@ describe("export restrictions (E0201)", () => {
     );
   });
 
-  it("rejects 'pub' on a struct, an enum and a trait", () => {
-    expectExportError(
-      "pub struct S { x: i32 }",
-      "'pub' on a struct is not supported yet — 'pub' currently marks exported top-level functions only",
-      11,
-      12,
+  it("accepts 'pub' on a struct, an enum, a trait and a const in the root file", () => {
+    // `pub` has one meaning on every kind of item: the module's surface —
+    // visible to importers, listed by `rho doc`. Only `pub fn` in the root
+    // file additionally exports to the host, so these types and the constant
+    // carry no export-shape law at all: a struct, an enum, a trait and a
+    // constant all check cleanly as the root file's own declarations (the
+    // old "'pub' on a struct is not supported yet" refusal is gone).
+    const result = check(
+      [
+        "pub struct S { x: i32 }",
+        "pub enum E { A, B(i32) }",
+        "pub trait Draw { fn draw(self); }",
+        "pub const LIMIT: i32 = 42;",
+        "impl Draw for S { fn draw(self) {} }",
+        "fn main() -> i32 { LIMIT }",
+        "",
+      ].join("\n"),
     );
-    expectExportError(
-      "pub enum E { A }",
-      "'pub' on a enum is not supported yet — 'pub' currently marks exported top-level functions only",
-      9,
-      10,
-    );
-    expectExportError(
-      "pub trait T { fn draw(self); }",
-      "'pub' on a trait is not supported yet — 'pub' currently marks exported top-level functions only",
-      10,
-      11,
-    );
+    assert.equal(result.ok, true, `pub types must check: ${JSON.stringify(result.diagnostics)}`);
   });
 });
 

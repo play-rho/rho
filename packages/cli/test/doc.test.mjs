@@ -372,6 +372,80 @@ describe("rho doc: a project", () => {
       assert.ok(!out.includes("part of the project's source"), out);
     });
   });
+
+  it("a library project's pub struct, enum, trait and const are all listed", async () => {
+    await inScratch(async (dir) => {
+      // A library project: no `main` anywhere — the documented surface is
+      // the root file's pub items of every kind. `pub` marks the module's
+      // surface the same way on each of them.
+      const project = join(dir, "shapes");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(
+        join(project, "rho.toml"),
+        ['[package]', 'name = "shapes"', 'version = "0.1.0"', ""].join("\n"),
+      );
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "/// A point on the plane.",
+          "pub struct Point {",
+          "  x: i32,",
+          "  y: i32,",
+          "}",
+          "",
+          "/// A fill: solid or none.",
+          "pub enum Fill {",
+          "  Solid(i32),",
+          "  None",
+          "}",
+          "",
+          "/// Something that renders itself.",
+          "pub trait Render {",
+          "  fn render(self) -> i32;",
+          "}",
+          "",
+          "/// The renderer's version contract.",
+          "pub const VERSION: i32 = 3;",
+          "",
+          "struct Internal {",
+          "  hidden: i32,",
+          "}",
+          "",
+          "impl Render for Point {",
+          "  fn render(self) -> i32 {",
+          "    self.x + self.y",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "doc");
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      // Every pub kind is listed, with its section and exact signature.
+      assert.ok(out.includes("## Structs"), out);
+      assert.ok(out.includes("```rho\npub struct Point\n```"), out);
+      assert.ok(out.includes("## Enums"), out);
+      assert.ok(out.includes("```rho\npub enum Fill\n```"), out);
+      assert.ok(out.includes("- `Solid(i32)`"), out);
+      assert.ok(out.includes("- `None`"), out);
+      assert.ok(out.includes("## Traits"), out);
+      assert.ok(out.includes("```rho\npub trait Render\n```"), out);
+      assert.ok(out.includes("## Constants"), out);
+      assert.ok(out.includes("```rho\npub const VERSION: i32\n```"), out);
+      // Descriptions ride the /// runs; a non-pub item is not the API, and
+      // impls stay listed as before.
+      assert.ok(out.includes("A point on the plane."), out);
+      assert.ok(out.includes("The renderer's version contract."), out);
+      assert.ok(!out.includes("Internal"), out);
+      assert.ok(!out.includes("hidden"), out);
+      assert.ok(out.includes("### `impl Render for Point`"), out);
+      // Deterministic across runs.
+      const again = rhoIn(project, "doc");
+      assert.equal(again.status, 0);
+      assert.equal(again.stdout, out);
+    });
+  });
 });
 
 describe("rho doc: doc-comment placement edges", () => {

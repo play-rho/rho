@@ -1771,8 +1771,8 @@ A declaration's description is a contiguous run of `///` comment lines whose las
 sits directly above the declaration (a blank line, a plain `//` comment, or any code
 ends the run; a run not ending on the line immediately above attaches to nothing).
 `rho doc [<file>] [--builtins] [--out <file>]` renders a file's or a project's public
-API — the `pub` surface with those descriptions, structs, enums, traits and impls
-included, private items excluded — as deterministic markdown; `--builtins` documents
+API — the `pub` surface with those descriptions, structs, enums, traits, constants and
+impls included, private items excluded — as deterministic markdown; `--builtins` documents
 the builtin types' methods from the same table the language server completes from.
 The website's standard-library reference is generated from exactly this command's
 machinery over `std/`.
@@ -2127,8 +2127,11 @@ Inside a project — the manifest, the root file, the imported files and the pat
 dependencies (§4) — the compiler flattens every reachable file into one module.
 The toolchain's std rides the same law: `import "std/json";` routes into the
 std directory the host ships (§4's builtin dependency), and its units flatten
-in like any other import — nothing std-specific survives into the module. The
-root file is the module's public surface:
+in like any other import — nothing std-specific survives into the module.
+`pub` marks an item as its module's surface — visible to importers, listed by
+`rho doc` — in every file, on a function, a struct, an enum, a trait or a
+constant alike. In the root file of a program or library build, `pub fn`
+additionally exports to the host:
 
 - A root `main` becomes two exports: `main` itself, and `_start`, a
   WASI-command wrapper that calls `main` and relays a status-returning `main`'s
@@ -2169,9 +2172,9 @@ root file is the module's public surface:
     anything richer is rejected at the build, naming the parameter.
 
   A `pub fn` in an imported file or a dependency stays internal: import it and
-  reach it through the root's own exported API. `pub` marks exports from the
-  root file only — the file a host compiled for is the file whose API a host
-  sees.
+  reach it through the root's own exported API. The export role rides the root
+  file alone — the file a host compiled for is the file whose API a host
+  sees — while `pub` itself keeps its one surface meaning everywhere.
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for

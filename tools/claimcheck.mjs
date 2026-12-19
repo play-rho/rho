@@ -898,6 +898,15 @@ const P = [
   ["const/annotation-mismatch-reject", 'const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
   ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n', "", 9],
 
+  // ---- pub: one meaning, every file ----
+  // `pub` marks an item as its module's surface on every kind of item. A
+  // non-root file's pub struct, enum, trait and const are all usable through
+  // the import (construct, match, qualified read, trait method through the
+  // module's own impl), leak-free; the root file's own pub items carry no
+  // refusal either. Only a root-file `pub fn` exports to the host.
+  ["modsurf/pub-surface-import", 'MODSURF import "lib";\n\nfn main() -> i32 {\n  let m = lib::Meter { v: 7 };\n  let u = lib::Unit::M;\n  let rendered = match u { lib::Unit::M => m.labeled(), lib::Unit::Cm => 0 };\n  let scaled = lib::scaled(5);\n  println("${lib::SCALE} ${rendered} ${scaled}");\n  return lib::SCALE + rendered + scaled;\n}\n', "3 7 15\n", 25],
+  ["pub/root-surface-kinds", 'pub struct Pt {\n  x: i32\n}\npub enum Side {\n  L,\n  R(i32)\n}\npub trait Spot {\n  fn at(self) -> i32;\n}\npub const K: i32 = 4;\nimpl Spot for Pt {\n  fn at(self) -> i32 {\n    self.x\n  }\n}\nfn main() -> i32 {\n  let p = Pt { x: 6 };\n  let hit = match Side::R(2) {\n    Side::L => 0,\n    Side::R(n) => n,\n  };\n  return p.at() * K + hit;\n}\n', "", 26],
+
   // Enum-payload arms with early returns exercise the same carrier default.
   ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
 
@@ -7831,6 +7840,68 @@ for (const [name, src, wantOut, wantRet] of P) {
       if (!typeEq(pret, wantRet) || plive !== 0) {
         red++; reds.push(name);
         console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", live=" + plive);
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // MODSURF probes: the one-meaning `pub` claim through the real multi-file
+  // pipeline. "MODSURF <main-source>" compiles the source importing an
+  // inline module whose pub struct, pub enum, pub trait and pub const are
+  // all the module's surface — the root constructs the struct, matches the
+  // enum's variants, reads the constant qualified and calls the trait
+  // method through the module's own impl — then the usual result/leak
+  // checks. Only a root-file `pub fn` exports to the host; nothing here
+  // carries a refusal.
+  if (src.startsWith("MODSURF ")) {
+    const main = src.slice("MODSURF ".length);
+    const lib = [
+      "pub struct Meter { v: i32 }",
+      "",
+      "pub enum Unit { M, Cm }",
+      "",
+      "pub const SCALE: i32 = 3;",
+      "",
+      "pub trait Labeled {",
+      "  fn labeled(self) -> i32;",
+      "}",
+      "",
+      "impl Labeled for Meter {",
+      "  fn labeled(self) -> i32 { self.v }",
+      "}",
+      "",
+      "pub fn scaled(n: i32) -> i32 {",
+      "  n * SCALE",
+      "}",
+      "",
+    ].join("\n");
+    const pc = compileProject(main, {
+      path: join(claimDir, "modsurf-main.rho"),
+      resolve: (p) => (p === "lib" ? lib : null),
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let pout = "";
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || pout !== wantOut || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", stdout=" + JSON.stringify(pout) + ", live=" + plive);
       } else {
         green++;
         console.log("OK  " + name + " -> " + pret);
