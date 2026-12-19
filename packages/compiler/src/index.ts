@@ -757,7 +757,7 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult } from "./format.js";
+export { format, formatResult, formatConstDefault } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
 export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo } from "./checker.js";
@@ -823,6 +823,8 @@ export type {
   VariantSlotLayout,
   FnSignature,
   FnType,
+  FnParamSig,
+  ParamDefault,
   ClosureDef,
   WasmVal,
 } from "./types.js";

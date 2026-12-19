@@ -319,8 +319,8 @@ pub fn sky() -> Color {
 // One 0..255 channel as its two lower-case hex digits, through
 // std/hex's digitChar (one hex-digit law in this repo).
 fn byteHex(v: i32) -> string {
-  let hi = hex::digitChar(v >> 4 & 0xF, false) as byte as char;
-  let lo = hex::digitChar(v & 0xF, false) as byte as char;
+  let hi = hex::digitChar(v >> 4 & 0xF) as byte as char;
+  let lo = hex::digitChar(v & 0xF) as byte as char;
   "${hi}${lo}"
 }
 

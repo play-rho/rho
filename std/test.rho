@@ -265,7 +265,10 @@ pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
 
 /// The approximate-equality law of the module header: NaN never passes, `==`
 /// passes, the absTol escape passes, and otherwise the ulp distance decides.
-pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
+/// The knobs default to `approx`'s own reading — 4 ulp, no absolute
+/// tolerance — so `test::approxF64(want, got)` is the ordinary near-equality
+/// question.
+pub fn approxF64(a: f64, b: f64, maxUlps: i64 = 4, absTol: f64 = 0.0) -> bool {
   if a != a || b != b {
     return false;
   }
@@ -312,7 +315,14 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
 /// ```
 ///
 /// Prints `true`, `false`, then the failure line `near: want 1, got 1.0000000000000002 (off by 1 ulp)`.
-pub fn approx(s: Suite, label: string, want: f64, got: f64, maxUlps: i64, absTol: f64) -> Suite {
+pub fn approx(
+  s: Suite,
+  label: string,
+  want: f64,
+  got: f64,
+  maxUlps: i64 = 4,
+  absTol: f64 = 0.0,
+) -> Suite {
   let ok = approxF64(want, got, maxUlps, absTol);
   if ok {
     return accept(s);

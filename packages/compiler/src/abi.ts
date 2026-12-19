@@ -37,15 +37,24 @@
  * ([u32 size][u32 type tag][u32 Some-slot offset] and the inner VALUE — None
  * is variant 1 packed into the tag word's high half); 7 result ([u32 size]
  * [u32 type tag][u32 Ok-slot offset][u32 Err-slot offset] and the ok then
- * the err VALUE — Ok is variant 0, Err is variant 1). The struct/enum names
+ * the err VALUE — Ok is variant 0, Err is variant 1). Each EXPORT parameter
+ * carries, after its source name, a v4 has-default byte and — when set — the
+ * trailing default's folded constant VALUE (a row kind byte: 0 scalar, the
+ * prim name then the value in its own width; 1 string, length-prefixed
+ * UTF-8): the declaration generators spell the parameter optional
+ * (`width?: number`) and the generated glue fills an omitted JS argument
+ * with this exact value, the same constant the rho source's call sites
+ * inline. The import table carries no default bytes (an extern refuses
+ * defaults). The struct/enum names
  * are the declared
  * names, so a declaration generator spells a named interface/union without
  * re-deriving one. The layout was numbered 1..5 while the language was in
  * development, renumbered to 1 as the first published ABI, version 2
  * added the parameter names (v1 carried kinds only, so a v1 module's
- * declarations cannot be spelled with source names), and version 3 recorded
+ * declarations cannot be spelled with source names), version 3 recorded
  * the Option/Result slot offsets (the packed variant makes the slot
- * width-dependent); a reader that only
+ * width-dependent), and version 4 added the export parameters' trailing
+ * defaults; a reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing, and this reader refuses a v1 section the same way.
  *
@@ -61,7 +70,7 @@
  */
 
 import { RHO_ABI_VERSION } from "./host.js";
-import type { RhoType } from "./types.js";
+import type { ParamDefault, RhoType } from "./types.js";
 
 /**
  * The boundary value kinds the `rho_abi` section records, with the one-byte
@@ -235,6 +244,17 @@ export interface RhoAbiExport {
    * for an empty name.
    */
   paramNames: string[];
+  /**
+   * The parameters' trailing defaults (v4), parallel to `params`: the row
+   * for a defaulted trailing parameter carries its folded constant VALUE
+   * (scalar or string) — what the parameter fills at the call sites that
+   * omit it; the rho source's call sites inline the default EXPRESSION, and
+   * the generated glue fills an omitted JS argument with this spelled
+   * value. A required parameter's row is undefined. Present (non-empty)
+   * only when at least one parameter carries a default; the import table
+   * never carries defaults, an extern refuses them.
+   */
+  paramDefaults?: (ParamDefault | undefined)[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
 }
@@ -624,6 +644,67 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     return text;
   };
 
+  const readS32 = (): number => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const byte = readByte();
+      result |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) {
+        // Sign-extend the low bit of the final byte's high half (LEB128's
+        // signed law): byte 0x7f reads -1, not 127.
+        if (shift < 32 && (byte & 0x40) !== 0) result |= -1 << shift;
+        return result;
+      }
+    }
+  };
+
+  const readS64 = (): bigint => {
+    let result = 0n;
+    let shift = 0n;
+    for (;;) {
+      const byte = readByte();
+      result |= BigInt(byte & 0x7f) << shift;
+      shift += 7n;
+      if ((byte & 0x80) === 0) {
+        if (shift < 64n && (byte & 0x40) !== 0) result |= -1n << shift;
+        return result;
+      }
+    }
+  };
+
+  const readF32 = (): number => {
+    const bytes = [readByte(), readByte(), readByte(), readByte()];
+    return new Float32Array(new Uint8Array(bytes).buffer)[0]!;
+  };
+
+  const readF64 = (): number => {
+    const bytes = Array.from({ length: 8 }, () => readByte());
+    return new Float64Array(new Uint8Array(bytes).buffer)[0]!;
+  };
+
+  /**
+   * Decode one default-parameter record (v4): a row kind byte — 0 scalar
+   * (the prim name, then the value in its own width: bool as a byte, the
+   * 32-bit scalars as s32, i64 as s64, f32/f64 in IEEE bytes), 1 string
+   * (length-prefixed UTF-8) — or undefined for a row the reader does not
+   * implement (a later producer's section is refused wholesale anyway).
+   */
+  const readParamDefault = (): ParamDefault => {
+    const row = readByte();
+    if (row === 0) {
+      const name = readName();
+      if (name === "bool") return { kind: "scalar", name, value: readByte() !== 0 };
+      if (name === "i64") return { kind: "scalar", name, value: readS64() };
+      if (name === "f32") return { kind: "scalar", name, value: readF32() };
+      if (name === "f64") return { kind: "scalar", name, value: readF64() };
+      return { kind: "scalar", name, value: readS32() };
+    }
+    if (row === 1) return { kind: "string", value: readName() };
+    throw new AbiOverrun();
+  };
+
   /** Decode one boundary value: a kind byte, plus the kind's own payload. */
   const readValue = (): RhoAbiValueType => {
     const kind = KIND_BY_CODE[readByte()];
@@ -713,7 +794,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 3's; a different version is not guessed at
+    // The layout below is version 4's; a different version is not guessed at
     // (a v1 module names no parameter sources, so its declarations cannot be
     // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
@@ -727,9 +808,19 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const paramCount = readU32();
       const params: RhoAbiValueType[] = [];
       const paramNames: string[] = [];
+      // v4 rows, parallel to `params`: undefined where required, the folded
+      // constant where the parameter carries a trailing default.
+      const paramDefaults: (ParamDefault | undefined)[] = new Array(paramCount).fill(undefined);
       for (let i = 0; i < paramCount; i++) {
         params.push(readValue());
         paramNames.push(readName());
+        // v4: the parameter's trailing default — a has-default byte, then
+        // the folded constant value when set. The import table carries no
+        // such bytes (an extern refuses defaults), so only the export walk
+        // reads them.
+        const hasDefault = readByte();
+        if (hasDefault !== 0 && hasDefault !== 1) throw new AbiOverrun();
+        if (hasDefault === 1) paramDefaults[i] = readParamDefault();
       }
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
@@ -739,6 +830,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
         kind: kindByte === KIND_MEMORY ? "memory" : "fn",
         params,
         paramNames,
+        ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
         ...(result !== undefined ? { result } : {}),
       });
     }

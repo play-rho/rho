@@ -1,0 +1,91 @@
+// title: default parameter values — a trailing `= expr` a call may omit
+
+import "std/test";
+
+enum Shade {
+  Pale,
+  Deep(i32),
+}
+
+const BASE_WIDTH: i32 = 6;
+
+fn pad(s: string, width: i32 = BASE_WIDTH) -> string {
+  let mut out = s;
+  while out.len() < width {
+    out = out + ".";
+  }
+  out
+}
+
+fn greet(name: string, punct: string = "!") -> string {
+  "hi " + name + punct
+}
+
+fn shadeScore(c: Shade = Shade::Deep(5)) -> i32 {
+  match c {
+    Shade::Pale => 1,
+    Shade::Deep(n) => n,
+  }
+}
+
+fn id[T](x: T, padWidth: i32 = 0) -> T {
+  x
+}
+
+struct Counter {
+  n: i32,
+}
+
+impl Counter {
+  fn bump(self, step: i32 = 2) -> Counter {
+    Counter { n: self.n + step }
+  }
+}
+
+fn twice(f: (i32) -> i32, x: i32) -> i32 {
+  f(x) + f(x)
+}
+
+fn inc(x: i32, step: i32 = 1) -> i32 {
+  x + step
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  // Omission fills from the default at the call site; explicit passing is
+  // the ordinary call.
+  let s = test::eqStr(s, "the omitted width fills from the const default", "ab....", pad("ab"));
+  let s = test::eqStr(s, "an explicit argument replaces the default", "ab", pad("ab", 2));
+  let s = test::eqStr(s, "a string literal default fills on omission", "hi rho!", greet("rho"));
+  let s = test::eqStr(s, "the explicit punct overrides it", "hi rho?", greet("rho", "?"));
+
+  // An enum constructor is a constant default; its payload copies per call.
+  let s = test::eqI32(s, "an enum-constructor default fills on omission", 5, shadeScore());
+  let s = test::eqI32(s, "an explicit enum argument skips the default", 1, shadeScore(Shade::Pale));
+  let s = test::eqI32(
+    s,
+    "each omitting call evaluates the constructor afresh",
+    9,
+    shadeScore(Shade::Deep(9)),
+  );
+
+  // Generics: the default type-checks against the instantiated signature.
+  let s = test::eqI32(s, "a generic call omits the defaulted parameter", 41, id(41));
+  let s = test::eqStr(s, "the instantiated default still adapts its type", "z", id("z"));
+
+  // Methods: the receiver is written, the trailing step may be omitted.
+  let s = test::eqI32(s, "a method call omits the defaulted step", 7, Counter { n: 5 }.bump().n);
+  let s = test::eqI32(s, "a method call passes the step explicitly", 9, Counter { n: 5 }.bump(4).n);
+
+  // Through a light closure's body the default fills at each inner call.
+  let s = test::eqI32(
+    s,
+    "a call inside a light closure fills per evaluation",
+    22,
+    twice(fn(x) => inc(x), 10),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

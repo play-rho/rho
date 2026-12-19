@@ -690,6 +690,11 @@ class Parser {
 
   private parseParamList(): Param[] {
     const params: Param[] = [];
+    // The trailing-default law's state: once one parameter carries `= expr`,
+    // every later parameter must too (`sawDefault`), and the violation's
+    // message names the defaulted parameter ahead of it (`prevName`).
+    let sawDefault = false;
+    let prevName = "";
     this.expect("LParen", "'('");
     // `fn f( -> T { ... }` — the `(` is stray (or a parameter name was never
     // written): the shape's one diagnostic fires here, the return type still
@@ -734,12 +739,20 @@ class Parser {
         break;
       }
       if (pName.text === "self" && !this.at("Colon")) {
+        // The receiver has no written type, but the `= expr` suffix still
+        // parses (a defaulted `self` is refused by the checker with its own
+        // pointed message, never a stray-syntax pileup).
+        let selfDefault: Expr | undefined;
+        if (this.eat("Eq") !== undefined) {
+          selfDefault = this.parseExpr(true);
+        }
         params.push({
           name: "self",
           nameSpan: pName.span,
           type: { kind: "NamedType", name: "Self", typeArgs: [], span: pName.span },
           isSelf: true,
           ...(mutSelf ? { mutSelf: true } : {}),
+          ...(selfDefault !== undefined ? { defaultValue: selfDefault } : {}),
           span: mutSelf && mutSpan !== undefined ? mergeSpans(mutSpan, pName.span) : pName.span,
         });
       } else {
@@ -747,12 +760,30 @@ class Parser {
         // the misplaced-modifier error above already fired.
         this.expect("Colon", "':' after parameter name");
         const pType = this.parseTypeExpr();
+        // A trailing parameter may carry a default: `= expr`. The expression
+        // parses in full (its constant law is the checker's E0200, not the
+        // parser's); only the TRAILING shape is a syntax law — once one
+        // parameter carries a default, every parameter after it must too, or
+        // the omitted-argument reading would be ambiguous at call sites.
+        let defaultValue: Expr | undefined;
+        const eq = this.eat("Eq");
+        if (eq !== undefined) {
+          defaultValue = this.parseExpr(true);
+          sawDefault = true;
+        } else if (sawDefault) {
+          this.error(
+            `a parameter without a default cannot follow '${prevName}' (which has one): default parameters are trailing — give this parameter its own '= expr' default or move it before '${prevName}'`,
+            pName.span,
+          );
+        }
         params.push({
           name: pName.text,
           nameSpan: pName.span,
           type: pType,
+          ...(defaultValue !== undefined ? { defaultValue } : {}),
           span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
         });
+        prevName = pName.text;
       }
       if (!this.eat("Comma")) {
         break;

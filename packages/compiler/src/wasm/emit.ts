@@ -212,6 +212,7 @@ import {
   STRING_TYPE_TAG,
   TYPE_TAG_LOW_MASK,
   TYPE_TAG_OFFSET,
+  ParamDefault,
   WasmVal,
   flattenWasmParams,
   isValueStruct,
@@ -11862,7 +11863,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
    * `pub fn` export, empty strings for the compiler's own plumbing entries —
    * those are never declared, so no name needs recovering.
    */
-  type ExportSig = { params: RhoAbiValueType[]; paramNames: string[]; result?: RhoAbiValueType };
+  type ExportSig = {
+    params: RhoAbiValueType[];
+    paramNames: string[];
+    /** The trailing defaults (v4), parallel to `params`; rows undefined where required. */
+    paramDefaults?: (ParamDefault | undefined)[];
+    result?: RhoAbiValueType;
+  };
   const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
     {
       name: "memory",
@@ -11945,10 +11952,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // byte buffer reads back by its kind — every export passed the checker's
     // boundary set, so the classifier never misses here). The source
     // parameter names ride along verbatim (ABI v2): an exported `pub fn`'s
-    // parameters are user declarations, so each carries its identifier.
+    // parameters are user declarations, so each carries its identifier. A
+    // trailing default rides its folded constant value (ABI v4): the
+    // generated glue fills an omitted JS argument with it.
     const sig: ExportSig = {
       params: fn.params.map((p) => boundaryAbiValue(p.type)!),
       paramNames: fn.params.map((p) => p.name ?? ""),
+      ...(fn.paramDefaults !== undefined ? { paramDefaults: fn.paramDefaults } : {}),
     };
     if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
     exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
@@ -12139,15 +12149,34 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   abiPayload.u32(RHO_ABI_VERSION);
   abiPayload.name(opts?.compilerVersion ?? "");
   abiPayload.u32(exports.length);
+  const abiDefaultValue = (dflt: ParamDefault): void => {
+    if (dflt.kind === "string") {
+      abiPayload.byte(1).name(dflt.value);
+      return;
+    }
+    abiPayload.byte(0).name(dflt.name);
+    if (typeof dflt.value === "boolean") abiPayload.byte(dflt.value ? 1 : 0);
+    else if (typeof dflt.value === "bigint") abiPayload.s64(dflt.value);
+    else if (dflt.name === "f32") abiPayload.f32(dflt.value);
+    else if (dflt.name === "f64") abiPayload.f64(dflt.value);
+    else abiPayload.s32(dflt.value);
+  };
   for (const exp of exports) {
     abiPayload.name(exp.name).byte(exp.kind);
     abiPayload.u32(exp.sig?.params.length ?? 0);
     const names = exp.sig?.paramNames ?? [];
+    const defaults = exp.sig?.paramDefaults;
     exp.sig?.params.forEach((p, i) => {
       abiValue(p);
       // ABI v2's per-parameter source name: "" where the producer has none
       // (the plumbing entries), the rho identifier for a pub fn export.
       abiPayload.name(names[i] ?? "");
+      // ABI v4's trailing default: a has-default byte, then the folded
+      // constant value when set — what the generated glue fills an omitted
+      // JS argument with.
+      const dflt = defaults?.[i];
+      abiPayload.byte(dflt !== undefined ? 1 : 0);
+      if (dflt !== undefined) abiDefaultValue(dflt);
     });
     abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
     if (exp.sig?.result !== undefined) abiValue(exp.sig.result);

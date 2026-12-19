@@ -67,6 +67,19 @@ export interface Param {
    * (trait requirements and impls, operator traits, enums, value structs).
    */
   mutSelf?: boolean;
+  /**
+   * A trailing parameter's default value, `= expr`: a call may omit the
+   * argument, and the call site fills the slot by evaluating this expression
+   * there (no hidden thunk — the expression compiles into every omitting
+   * call site, exactly like a written argument). The parser accepts it only
+   * on a declaration's trailing parameters (once one parameter carries a
+   * default, every parameter after it must too), and the checker holds the
+   * expression to the constant law: literals, `const` items and enum
+   * constructors — anything with a side effect or a runtime-only name is
+   * E0200. Defaults are a declaration's own surface: trait requirements and
+   * externs refuse them, and they never take part in overload resolution.
+   */
+  defaultValue?: Expr;
   span: Span;
 }
 

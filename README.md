@@ -707,7 +707,8 @@ line is a claim the real pipeline (compile, run, leak check) verifies and a clai
 without a probe cannot appear. `tools/syntax-index.test.mjs` holds the language's
 syntax surface to the same law: one compiling, running index file per construct under
 `tests/syntax/`, each pinned against the spec. The one-line summary: functions,
-recursion, generics and trait bounds with static dispatch, `dyn Trait` objects,
+recursion, default parameters (`fn pad(s: string, width: i32 = 8)`), generics and trait
+bounds with static dispatch, `dyn Trait` objects,
 closures and method values, enums and exhaustive `match` with patterns and guards,
 `if let` and `while let`, `Option`/`Result` methods (`unwrapOr`, `map`, `andThen`)
 with `?`, tuples, the collections and their literals, `value struct`, fixed arrays

@@ -70,8 +70,8 @@ fn main() -> i32 {
   );
   let fr: Map[string, f64] = Map.new();
   fr.set("x", 2.5);
-  let s = test::approx(s, "an f64 value answers exact", 2.5, fr.getOr("x", 0.0), 4, 0.0);
-  let s = test::approx(s, "an f64 miss answers the fallback", 0.25, fr.getOr("y", 0.25), 4, 0.0);
+  let s = test::approx(s, "an f64 value answers exact", 2.5, fr.getOr("x", 0.0));
+  let s = test::approx(s, "an f64 miss answers the fallback", 0.25, fr.getOr("y", 0.25));
 
   let bm: Map[Bytes, i32] = Map.new();
   let k = Bytes.new();

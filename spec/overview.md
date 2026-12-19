@@ -1370,11 +1370,71 @@ type, `byte` or `char` on either side, and function types — is rejected by the
     refuses the same files under the same message;
   - a bare set name used as a value (`let g = f;`) is rejected — there is no
     single function to wrap, and rho has no call-site pick syntax; call the
-    name with arguments instead.
+    name with arguments instead;
+  - a set member (either side of the join) cannot carry a trailing default
+    parameter — resolution reads only the written arguments, so a default
+    inside a set would never fill (see the section below); one function whose
+    trailing parameters carry defaults serves the arities an overload pair
+    would spell.
 - An internal set is invisible to the module's ABI: exports come only from
   `pub fns`, which cannot join a set, so `rho build --dts`, `rho doc` and the
   `rho_abi` section of an overload-using program are byte-identical to the
   same program with the members named apart.
+
+### Default parameter values
+
+- A trailing parameter of a `fn` declaration may carry a default, `= expr`:
+  `fn pad(s: string, width: i32 = 8)`. A call may omit the argument, and the
+  CALL SITE fills the slot by evaluating the default expression there — no
+  hidden thunk, no wrapper function: the expression is compiled into every
+  omitting call site, exactly like a written argument, so a defaulted string
+  literal allocates a fresh object per omitting call and the ordinary
+  copy/move law (and the reference-counting discipline) holds unchanged.
+  Once one parameter carries a default, every parameter after it must too:
+  defaults are trailing, and the parser refuses a required parameter that
+  follows one. The receiver never takes one (`self` is written by every
+  call).
+- The constant law (E0200): the default expression must name one compile-time
+  value — a literal (an int, float, bool, char or string literal, or a leading
+  `-` on a numeric literal), a `const` item (bare or module-qualified), or an
+  enum constructor (a unit variant, or a payload variant whose every payload
+  argument is itself constant). Anything with a side effect or a runtime-only
+  name — a call, a binding reference, an array literal — is refused: the
+  default is inlined into every omitting call site, so it must have one fixed
+  value to inline. The default also type-checks against its parameter's type
+  at the declaration (literals adapt exactly like a written argument, so
+  `width: i32 = 8` and `name: string = "rho"` both check where they are
+  written).
+- Generic functions take defaults, and the type check runs per call site
+  against the INSTANTIATED parameter type: `fn id[T](x: T, pad: i32 = 0)`
+  accepts `id(41)` and `id[string]("z", 1)`, and a call whose instantiation
+  contradicts the default (`id[string]("z")` — the `0` does not type as
+  `string`) refuses at that call site. A default that mentions one of the
+  function's type parameters is refused outright: it is one fixed constant
+  shared by every instantiation. A defaulted parameter participates in
+  inference like any other argument when its default is written concrete and
+  the call omits it.
+- Defaults never take part in overload resolution: resolution reads only the
+  written arguments (see the boundaries above), so an overload member —
+  either side of a join — cannot carry one. The same surface law keeps them
+  off trait requirements, trait impl methods (a call through the trait or a
+  `dyn` receiver reads the requirement, which carries none) and `extern`
+  declarations (the wasm import takes every parameter). Closures cannot even
+  spell them (the closure parameter grammar has no `=`). Inherent methods
+  take them normally; the receiver is never defaulted. Function TYPES carry
+  no defaults — a call through a fn-typed value (`(i32) -> i32`) always
+  passes every argument.
+- On an exported `pub fn` the declaration is honest in both directions: the
+  folded default VALUE rides the `rho_abi` section (ABI v4), the generated
+  `.d.ts` spells the parameter optional (`width?: number`) in the raw and the
+  glue flavor alike, and the glue's wrapper fills an omitted JS argument with
+  the same constant the rho source's call sites inline. An export's default
+  must fold to a scalar or a string — an enum-constructor default stays legal
+  on non-exported functions but has no boundary spelling (E0201). A direct
+  wasm host passes every slot; the raw `.d.ts` header names that law. Editor
+  surfaces name the defaulted parameter and show its value: signature help
+  reads `fn pad(s: string, width: i32 = 8) -> string`, and hover mirrors the
+  written declaration.
 
 ### Dynamic dispatch: `dyn Trait`
 

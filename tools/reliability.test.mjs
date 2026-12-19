@@ -977,13 +977,82 @@ function parseRhoAbi(payload) {
     if (kind === "scalar") return { kind, name: str() };
     return { kind };
   };
-  const sig = () => {
+  // Signed LEB128 (the default record's s32/s64 rows), sign-extended like
+  // the reader's own walk.
+  const s32 = () => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const byte = b[cur.p++];
+      result |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) {
+        if (shift < 32 && (byte & 0x40) !== 0) result |= -1 << shift;
+        return result;
+      }
+    }
+  };
+  const s64 = () => {
+    let result = 0n;
+    let shift = 0n;
+    for (;;) {
+      const byte = b[cur.p++];
+      result |= BigInt(byte & 0x7f) << shift;
+      shift += 7n;
+      if ((byte & 0x80) === 0) {
+        if (shift < 64n && (byte & 0x40) !== 0) result |= -1n << shift;
+        return result;
+      }
+    }
+  };
+  // ABI v4: an export parameter carries, after its source name, a
+  // has-default byte and — when set — the folded constant value (row byte
+  // 0 scalar: the prim name then the value in its own width; row byte 1
+  // string: length-prefixed UTF-8). The import table carries no such bytes
+  // (an extern refuses defaults), so the export and import signatures parse
+  // through different shapes.
+  const defaultValue = () => {
+    const row = b[cur.p++];
+    if (row === 1) return str();
+    assert.equal(row, 0, "default row kind");
+    const name = str();
+    if (name === "bool") return b[cur.p++] !== 0;
+    if (name === "i64") return s64();
+    if (name === "f32" || name === "f64") {
+      const width = name === "f32" ? 4 : 8;
+      const view = new DataView(b.buffer, b.byteOffset + cur.p, width);
+      const out = name === "f32" ? view.getFloat32(0, true) : view.getFloat64(0, true);
+      cur.p += width;
+      return out;
+    }
+    return s32();
+  };
+  const exportSig = () => {
+    const params = [];
+    const paramNames = [];
+    const paramDefaults = [];
+    const paramCount = u32();
+    for (let p = 0; p < paramCount; p++) {
+      params.push(value());
+      paramNames.push(str()); // ABI v2: the parameter's source name
+      const hasDefault = b[cur.p++]; // ABI v4: the trailing default
+      paramDefaults.push(hasDefault === 1 ? defaultValue() : undefined);
+    }
+    const hasResult = b[cur.p++];
+    return {
+      params,
+      paramNames,
+      ...(paramDefaults.some((d) => d !== undefined) ? { paramDefaults } : {}),
+      result: hasResult ? value() : undefined,
+    };
+  };
+  const importSig = () => {
     const params = [];
     const paramNames = [];
     const paramCount = u32();
     for (let p = 0; p < paramCount; p++) {
       params.push(value());
-      paramNames.push(str()); // ABI v2: the parameter's source name
+      paramNames.push(str());
     }
     const hasResult = b[cur.p++];
     return { params, paramNames, result: hasResult ? value() : undefined };
@@ -993,13 +1062,13 @@ function parseRhoAbi(payload) {
   for (let k = 0; k < count; k++) {
     const name = str();
     const kind = b[cur.p++];
-    abi.exports.push({ name, kind, ...sig() });
+    abi.exports.push({ name, kind, ...exportSig() });
   }
   const importCount = u32();
   for (let k = 0; k < importCount; k++) {
     const impModule = str();
     const impName = str();
-    abi.imports.push({ module: impModule, name: impName, ...sig() });
+    abi.imports.push({ module: impModule, name: impName, ...importSig() });
   }
   assert.equal(cur.p, b.length, "the payload ends at the last import");
   return abi;

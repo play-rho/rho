@@ -57,9 +57,14 @@ import { typedExternImports } from "./typedexterns.js";
  * Version history: 1 the original kind set; 2 added the per-parameter source
  * names; 3 records the Option/Result payload slot offsets (the packed enum
  * variant tag makes the slot width-dependent: +12 for a 4-byte inner, +16 for
- * an 8-byte one — recorded, never recomputed, per the section's own law).
+ * an 8-byte one — recorded, never recomputed, per the section's own law); 4
+ * records an EXPORT parameter's trailing default — a has-default byte per
+ * parameter and, when set, the folded constant VALUE (a scalar or a string),
+ * so the generated glue fills an omitted JS argument with the same constant
+ * the rho source's call sites evaluate. The import table stays unchanged: an
+ * extern refuses defaults, so an imported signature never carries one.
  */
-export const RHO_ABI_VERSION = 3;
+export const RHO_ABI_VERSION = 4;
 
 
 /**

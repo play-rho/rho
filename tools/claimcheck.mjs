@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, rhoClockGroupFor, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, rhoClockGroupFor, RHO_ABI_VERSION, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1703,7 +1703,7 @@ for (const [name, src, wantOut, wantRet] of P) {
   const gain = abi?.imports.find((i) => i.name === "gain");
   const why = [];
   if (abi === undefined) why.push("no readable rho_abi section");
-  if (abi?.version !== 3) why.push("abi version " + abi?.version + ", want 3 (the param-name + slot-offset layout)");
+  if (abi?.version !== RHO_ABI_VERSION) why.push("abi version " + abi?.version + ", want " + RHO_ABI_VERSION + " (the param-name + slot-offset + trailing-default layout)");
   if (JSON.stringify(amplify?.paramNames) !== JSON.stringify(["sample", "factor"])) {
     why.push("amplify paramNames " + JSON.stringify(amplify?.paramNames) + ', want ["sample","factor"]');
   }

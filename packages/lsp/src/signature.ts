@@ -32,6 +32,7 @@ import {
   type SignatureHelp,
   type SignatureInformation,
 } from "./analysis.js";
+import { formatConstDefault } from "@play-rho/compiler";
 import type { Expr, Module, Span } from "@play-rho/compiler";
 
 /**
@@ -136,7 +137,13 @@ function signaturesOfMethod(
       for (let i = 0; i < params.length; i++) {
         if (i > 0) label += ", ";
         const start = label.length;
-        label += `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+        // A trailing default rides its spelled value (`step: i32 = 1`), the
+        // same text the formatter would print (see formatConstDefault).
+        const type = `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+        label +=
+          params[i]!.defaultValue !== undefined
+            ? `${type} = ${formatConstDefault(params[i]!.defaultValue!)}`
+            : type;
         spans.push([start, label.length]);
       }
       label += `) -> ${method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit"}`;
