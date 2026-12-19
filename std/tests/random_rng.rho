@@ -1,0 +1,129 @@
+// std/random Rng-object driver: the equivalence law — the object surface
+// and the pure functions seeded alike answer IDENTICAL streams, method for
+// method (nextInt over a range grid including the inverted range, nextF64,
+// nextGauss), save() answers the same four words the pure path holds at
+// that point, restore() resumes the exact continuation, and the
+// shuffle-through-the-object spelling (save, free shuffle, restore) permutes
+// identically to the pure carrier and lands the state where the pure path
+// holds it. The driver computes both streams in rho and counts mismatches;
+// tools/std.test.mjs asserts the tally lines, and a nonzero exit rides any
+// mismatch the printed tally would already name.
+import "../random.rho";
+
+fn main() -> i32 {
+  // nextInt: the object against the pure path over a grid of seeds and
+  // ranges, the inverted range included (both answer `lo`, state frozen).
+  let seeds: Array[i64] = [1, 42, 20261222];
+  let los: Array[i64] = [0, 1, -50, -1000000, 7];
+  let his: Array[i64] = [9, 6, 50, 1000000, 3];
+  let mut badInt = 0;
+  let mut intDraws = 0;
+  let mut si = 0;
+  while si < seeds.len() {
+    let seed = seeds[si];
+    let mut ri = 0;
+    while ri < los.len() {
+      let lo = los[ri];
+      let hi = his[ri];
+      let mut r = random::new(seed);
+      let mut x = random::xoshiro256new(seed);
+      let mut k = 0;
+      while k < 50 {
+        let a = r.nextInt(lo, hi);
+        let p = random::nextIntIn(x, lo, hi);
+        x = p.0;
+        intDraws += 1;
+        if a != p.1 {
+          badInt += 1;
+        }
+        k += 1;
+      }
+      ri += 1;
+    }
+    si += 1;
+  }
+  println("nextInt ${intDraws} draws mismatches ${badInt}");
+
+  // nextF64 and nextGauss: a thousand draws each, object against pure.
+  let mut f = random::new(7);
+  let mut fx = random::xoshiro256new(7);
+  let mut g = random::new(9);
+  let mut gx = random::xoshiro256new(9);
+  let mut badF = 0;
+  let mut badG = 0;
+  let mut i = 0;
+  while i < 1000 {
+    let a = f.nextF64();
+    let p = random::nextF64(fx);
+    fx = p.0;
+    if a != p.1 {
+      badF += 1;
+    }
+    let b = g.nextGauss();
+    let q = random::nextGauss(gx);
+    gx = q.0;
+    if b != q.1 {
+      badG += 1;
+    }
+    i += 1;
+  }
+  println("nextF64 1000 draws mismatches ${badF}");
+  println("nextGauss 1000 draws mismatches ${badG}");
+
+  // save: the snapshot answers the SAME four words the pure path holds
+  // after the same draws; restore resumes the exact continuation.
+  let mut r = random::new(12345);
+  let mut x2 = random::xoshiro256new(12345);
+  let mut j = 0;
+  while j < 10 {
+    let _ = r.nextInt(0, 100);
+    let p = random::nextIntIn(x2, 0, 100);
+    x2 = p.0;
+    j += 1;
+  }
+  let snap = r.save();
+  let wordsEqual = snap.s0 == x2.s0 && snap.s1 == x2.s1 && snap.s2 == x2.s2 && snap.s3 == x2.s3;
+  let mut resumed = random::restore(snap);
+  let fromObject = resumed.nextInt(-5, 5);
+  let fromPure = random::nextIntIn(x2, -5, 5);
+  let replayEqual = fromObject == fromPure.1;
+  println("save snapshot words equal ${wordsEqual} restore replay equal ${replayEqual}");
+
+  // shuffle through the object: save feeds the free function, restore takes
+  // the advanced state back — the permutation and the continuation land
+  // exactly where the pure carrier leaves them.
+  let mut rs = random::new(77);
+  let xs1: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
+  let xs2: Array[i32] = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8];
+  let obj = random::shuffle(rs.save(), xs1);
+  rs = random::restore(obj.state);
+  let pure = random::shuffle(random::xoshiro256new(77), xs2);
+  let mut same = obj.items.len() == pure.items.len();
+  let mut t = 0;
+  while same && t < obj.items.len() {
+    if obj.items[t] != pure.items[t] {
+      same = false;
+    }
+    t += 1;
+  }
+  let objNext = rs.nextInt(0, 1000000);
+  let pureNext = random::nextIntIn(pure.state, 0, 1000000);
+  let nextEqual = objNext == pureNext.1;
+  println("shuffle permutation equal ${same} next draw equal ${nextEqual}");
+
+  // The exit rides the tallies: 0 only when every comparison held.
+  let mut bad = badInt + badF + badG;
+  if !wordsEqual {
+    bad += 1;
+  }
+  if !replayEqual {
+    bad += 1;
+  }
+  if !same {
+    bad += 1;
+  }
+  if !nextEqual {
+    bad += 1;
+  }
+  bad
+}

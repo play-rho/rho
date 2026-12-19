@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// random — seeded pseudo-random number generators, written in rho.
 ///
 /// FAMILY. xoshiro256** (Blackman & Vigna 2018), the all-purpose 64-bit
@@ -25,7 +25,28 @@
 ///     let x = p.0;      // the advanced state
 ///     let v = p.1;      // the output
 /// A saved copy of an `Xo` value replays the same continuation (the four
-/// words are the entire state; nothing else exists).
+/// words are the entire state; nothing else exists). No global state exists
+/// here either way: the words live in the caller's own binding or object.
+///
+/// THE OBJECT. The `Rng` struct packages the same four words for stateful
+/// callers, so a draw is ONE call instead of the two-line state thread —
+/// the shape whose forgotten `x = p.0` half repeats a draw (a real bug
+/// class the two-line spelling invites):
+///     let mut r = random::new(seed);
+///     let v = r.nextInt(1, 6);   // the four words advance in place, the
+///     let u = r.nextF64();       // mut-self law requiring the `let mut`
+/// The methods and the pure functions are STREAM-IDENTICAL: built from the
+/// same seed, both answer the same value sequence draw for draw (the std
+/// suite pins the equivalence over every method), because each method is
+/// the same arithmetic wrapped — zero drift by construction. `r.save()`
+/// answers the `Xo` snapshot and `random::restore(snap)` resumes it: the
+/// saved object replays exactly like a saved `Xo` value. The pure
+/// functions stay for replay and stateless callers, and `shuffle` keeps
+/// its free-function spelling — a method cannot carry its own type
+/// parameter, so the shuffling surface stays one home, the pure function,
+/// driven through the object with save/restore:
+///     let s = random::shuffle(r.save(), xs);
+///     r = random::restore(s.state);
 ///
 /// SEEDING. `xoshiro256new(seed)` draws the four state words from the
 /// splitmix64 sequence of consecutive counters starting at `seed`: word i
@@ -437,4 +458,255 @@ pub fn shuffle[T](state: Xo, items: Array[T]) -> Shuffled[T] {
     j -= 1;
   }
   Shuffled { state: cur, items: a }
+}
+
+// ------------------------------------------------------------ the object --
+
+/// The generator OBJECT: the same four xoshiro256** words the `Xo` value
+/// carries, held in one place so a draw is one call. Build one with `new`
+/// (or resume a `save()` snapshot with `restore`); the `impl Rng` methods
+/// are the stateful surface — treat the field as private otherwise. The
+/// all-zero law applies identically (the constructor builds through
+/// `xoshiro256new`, and the methods step through the same functions), so an
+/// `Rng` can never lock either.
+pub struct Rng {
+  state: Xo,
+}
+
+/// A fresh generator OBJECT seeded from `seed` through the splitmix64 chain
+/// — the same seeding law as `xoshiro256new`, so an `Rng` and an `Xo` built
+/// from the same seed answer the identical stream (the equivalence law in
+/// the module header). Every seed — 0 included — is a usable full-quality
+/// state. The receiver of every mutating method must root in a `let mut`
+/// binding (the mut-self law).
+///
+/// # Params
+///
+/// - seed: any i64; the four state words are drawn from the splitmix64
+///   chain of consecutive counters starting at it
+///
+/// # Returns
+///
+/// - an `Rng` whose draws reproduce `xoshiro256new(seed)`'s stream exactly
+///
+/// # Panics
+///
+/// - never
+///
+/// # Example
+///
+/// ```rho
+/// import "std/random";
+///
+/// fn main() -> i32 {
+///   // One call per draw, the state advancing in place — no `let p = ...`
+///   // pair to mis-thread, no advanced state to forget to save back.
+///   let mut r = random::new(42);
+///   println(r.nextInt(1, 6));
+///   println(r.nextInt(1, 6));
+///   println(r.nextF64());
+///   0
+/// }
+/// ```
+///
+/// Prints `1`, then `3`, then `0.6800434110281394` — the same draws `xoshiro256new(42)`'s pure path answers, one call each.
+pub fn new(seed: i64) -> Rng {
+  Rng { state: xoshiro256new(seed) }
+}
+
+/// An `Rng` resumed from a `save()` snapshot: the four words ride back in
+/// unchanged, so the resumed object continues the saved stream exactly —
+/// the object spelling of the `Xo` replay law. The natural idiom drives the
+/// free `shuffle` through an object: `let s = random::shuffle(r.save(),
+/// xs); r = random::restore(s.state);`.
+///
+/// # Params
+///
+/// - snap: the `Xo` snapshot a `save()` answered (any `Xo` works — the
+///   words are the entire state)
+///
+/// # Returns
+///
+/// - an `Rng` whose next draw continues `snap`'s stream
+///
+/// # Panics
+///
+/// - never
+///
+/// # Example
+///
+/// ```rho
+/// import "std/random";
+///
+/// fn main() -> i32 {
+///   // The snapshot resumes the exact continuation: the draw after
+///   // `restore(snap)` equals the draw the saved object took next.
+///   let mut r = random::new(2026);
+///   let a = r.nextInt(0, 1000);
+///   let snap = r.save();
+///   let b = r.nextInt(0, 1000);
+///   let mut r2 = random::restore(snap);
+///   let c = r2.nextInt(0, 1000);
+///   println(a);
+///   println(b);
+///   println(c);
+///   0
+/// }
+/// ```
+///
+/// Prints `574`, then `283`, then `283` — the restored object replays `b`.
+pub fn restore(snap: Xo) -> Rng {
+  Rng { state: snap }
+}
+
+/// The generator object's stateful surface: `nextInt`/`nextF64`/`nextGauss`
+/// take `mut self` and advance the four words in place (a `let mut` root
+/// required, the mut-self law), `save` takes the plain `self` and only
+/// reads. Each method is the same arithmetic as its pure twin wrapped —
+/// `nextInt` over `nextIntIn`, `nextF64` over `nextF64`, `nextGauss` over
+/// `nextGauss` — so the object and the pure functions are stream-identical
+/// from the same seed (the module header's equivalence law; the std suite
+/// pins it over every method). A mutation lands in the one object every
+/// alias already sees: a binding copied before a draw (`let e = r;`) is
+/// another view of the SAME generator, not a snapshot — `save` is the
+/// snapshot. `shuffle` keeps its free-function spelling (a method cannot
+/// carry its own type parameter): drive it through the object with
+/// `random::shuffle(r.save(), xs)` and `random::restore(s.state)`.
+impl Rng {
+  /// A uniform integer in [lo, hi], both bounds included, unbiased — the
+  /// pure `nextIntIn` advanced in place. An empty or inverted range
+  /// answers `lo` and leaves the object unchanged — never a trap.
+  ///
+  /// # Params
+  ///
+  /// - lo: the range's lower bound, included
+  /// - hi: the range's upper bound, included
+  ///
+  /// # Returns
+  ///
+  /// - a uniform value in [lo, hi] (`lo` when the range is empty or
+  ///   inverted), the generator advanced past the draw
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/random";
+  ///
+  /// fn main() -> i32 {
+  ///   // Ten coin flips from a fixed seed, counted; the identical loop
+  ///   // over the pure functions counts the same — the equivalence law.
+  ///   let mut r = random::new(7);
+  ///   let mut heads = 0;
+  ///   let mut i = 0;
+  ///   while i < 10 {
+  ///     if r.nextInt(0, 1) == 0 {
+  ///       heads += 1;
+  ///     }
+  ///     i += 1;
+  ///   }
+  ///   println(heads);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `5`.
+  pub fn nextInt(mut self, lo: i64, hi: i64) -> i64 {
+    let p = nextIntIn(self.state, lo, hi);
+    self.state = p.0;
+    p.1
+  }
+
+  /// A uniform double in [0, 1) — the exact 53-bit construction the pure
+  /// `nextF64` spells, the generator advanced in place.
+  ///
+  /// # Returns
+  ///
+  /// - the next uniform double of the stream, exactly
+  ///   `(raw >> 11) * 2^-53` as the pure twin answers it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/random";
+  ///
+  /// fn main() -> i32 {
+  ///   // Three uniform doubles from a fixed seed — the same values the
+  ///   // pure path answers from the same seed, bit for bit.
+  ///   let mut r = random::new(9);
+  ///   println(r.nextF64());
+  ///   println(r.nextF64());
+  ///   println(r.nextF64());
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `0.0025834396857136177`, then `0.25148937241585745`, then `0.13246225011289547`.
+  pub fn nextF64(mut self) -> f64 {
+    let p = nextF64(self.state);
+    self.state = p.0;
+    p.1
+  }
+
+  /// One standard normal draw (mean 0, variance 1) — the pure `nextGauss`
+  /// advanced in place: however many uniforms the polar method's acceptance
+  /// took, the object has consumed them, deterministically for the seed.
+  ///
+  /// # Returns
+  ///
+  /// - the next standard normal of the stream, the pair's second value
+  ///   dropped exactly as the pure twin drops it
+  ///
+  /// # Panics
+  ///
+  /// - never
+  pub fn nextGauss(mut self) -> f64 {
+    let p = nextGauss(self.state);
+    self.state = p.0;
+    p.1
+  }
+
+  /// The four-word state as an `Xo` snapshot: an ordinary value replayable
+  /// by the pure functions directly or resumable into an object with
+  /// `restore`. The object is left untouched — `save` only reads (and an
+  /// alias of the object is NOT a snapshot: it sees every later draw).
+  ///
+  /// # Returns
+  ///
+  /// - the `Xo` holding the exact words the next draw would start from
+  ///
+  /// # Panics
+  ///
+  /// - never
+  ///
+  /// # Example
+  ///
+  /// ```rho
+  /// import "std/random";
+  ///
+  /// fn main() -> i32 {
+  ///   // The snapshot answers the four words; the pure functions replay
+  ///   // it exactly — one draw from `snap` equals the object's next draw.
+  ///   let mut r = random::new(31);
+  ///   let _ = r.nextInt(0, 100);
+  ///   let snap = r.save();
+  ///   let fromObject = r.nextInt(0, 100);
+  ///   let fromPure = random::nextIntIn(snap, 0, 100);
+  ///   println(fromObject);
+  ///   println(fromPure.1);
+  ///   0
+  /// }
+  /// ```
+  ///
+  /// Prints `52`, then `52` — the snapshot is the whole state.
+  pub fn save(self) -> Xo {
+    self.state
+  }
 }

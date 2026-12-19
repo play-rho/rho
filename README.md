@@ -1307,7 +1307,7 @@ the exactness and determinism claims the drivers pin.
 | `base64` | ~300 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~440 | ring-buffer double-ended queue |
 | `design` | ~1,320 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
-| `random` | ~440 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
+| `random` | ~710 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles — with the `Rng` object beside the pure functions (`random::new(seed)`, the mut-self methods advancing the state in place, `save`/`restore` for the snapshot), stream-identical to the pure path from the same seed |
 | `sort` | ~380 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf live in std/arrays, one home per function across the array units |
 | `pqueue` | ~310 | binary heap over a caller ordering |
 | `omap` | ~590 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
