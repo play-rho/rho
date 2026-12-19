@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// hash — FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.
 ///
 /// Every digest is the canonical specification, implemented to the bit: the
@@ -80,28 +80,22 @@ import "text.rho";
 
 /// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
 /// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
-/// a digest value; rho's decimal printing is signed and would not do. The
-/// digits are std/hex::digitChar's lower case.
+/// a digest value; rho's decimal printing is signed and would not do.
+///
+/// One line over the fixed-width spelling std/hex owns since hex 1.2.0 —
+/// `encodeI32(v, 8, false)`: a 32-bit pattern is never wider than eight
+/// digits, so the width floor always answers exactly eight, lower case.
+/// The hash driver pins the two spellings agreeing on the corner values.
 pub fn u32Hex(v: i32) -> string {
-  let mut out = "";
-  let mut k = 28;
-  while k >= 0 {
-    out += "${hex::digitChar((v >> k) & 0xF, false) as byte as char}";
-    k -= 4;
-  }
-  out
+  hex::encodeI32(v)
 }
 
 /// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
-/// significant first.
+/// significant first — one line over `hex::encodeI64(v)`, the
+/// same fixed-width agreement law as u32Hex (a 64-bit pattern is never
+/// wider than sixteen digits).
 pub fn u64Hex(v: i64) -> string {
-  let mut out = "";
-  let mut k = 60;
-  while k >= 0 {
-    out += "${hex::digitChar((v >> k & 0xF) as i32, false) as byte as char}";
-    k -= 4;
-  }
-  out
+  hex::encodeI64(v)
 }
 
 // The bytes of `s`: its UTF-8 encoding, character by character.
