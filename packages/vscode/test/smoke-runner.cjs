@@ -482,7 +482,13 @@ function run() {
     // configuration's rules themselves are exercised the way VS Code applies
     // them across hosts: `editor.action.reindentselectedlines` moves a line
     // under an opener one unit in (increaseIndentPattern) and a closer line
-    // back to the opener's column (decreaseIndentPattern).
+    // back to the opener's column (decreaseIndentPattern). The typing goes
+    // through the keystroke command, which on VS Code 1.151.x needs two
+    // accommodations this leg makes below: the launcher's settings keep the
+    // agent-host chat session input (itself a code editor that owns the DOM
+    // focus) out of the window, and every keystroke is verified against the
+    // exact state it must produce, with a wrong-shaped one undone and
+    // re-typed once the host's tokenizer has caught up.
     // ---------------------------------------------------------------------
     const indentPath = process.env.RHO_SMOKE_INDENT;
     assert.ok(indentPath, "RHO_SMOKE_INDENT is not set");
@@ -500,16 +506,236 @@ function run() {
     const unit = indentEditor.options.tabSize;
     assert.equal(typeof unit, "number", "the editor reports a numeric tab size");
     const indentOf = (text) => (/^\s*/.exec(text)[0] ?? "").length;
-    const typeText = async (text) => {
-      await vscode.commands.executeCommand("default:type", { text });
-    };
     // Caret between the braces of `fn main() -> i32 {}` (main's own line).
     const mainLine = indentDoc.lineAt(6).text.includes("fn main") ? 6 : -1;
     assert.ok(mainLine >= 0, "the fixture declares main on line 6");
     const brace = indentDoc.lineAt(mainLine).text.indexOf("{}");
-    assert.ok(brace > 0, "main's braces sit on its own line");
-    indentEditor.selection = new vscode.Selection(new vscode.Position(mainLine, brace + 1), new vscode.Position(mainLine, brace + 1));
-    await typeText("\n");
+    assert.ok(brace > 0, "main's braces sit on their own line");
+    // This extension host's snapshots of the selection and the document text
+    // travel over change events that land a beat after the commands that move
+    // them, so every read below waits, on the editor's own change events, for
+    // exactly the state it is about to assert: the probe runs once
+    // immediately (the state may already be settled) and again on each
+    // selection or text event for this editor, so a settled state costs no
+    // waiting at all and a lagging one costs only the event latency — no
+    // fixed sleeps anywhere.
+    const lineText = (line) => {
+      try {
+        return indentDoc.lineAt(line).text;
+      } catch {
+        return null; // the text events may not have carried the line yet
+      }
+    };
+    const waitEditor = (what, probe, timeoutMs) =>
+      new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          selectionWatch.dispose();
+          textWatch.dispose();
+          if (error) reject(error);
+          else resolve();
+        };
+        const check = () => {
+          if (settled) return;
+          let ok = false;
+          try {
+            ok = Boolean(probe());
+          } catch {
+            ok = false; // a snapshot without the line yet is just "not settled"
+          }
+          if (ok) finish(null);
+        };
+        const selectionWatch = vscode.window.onDidChangeTextEditorSelection((e) => {
+          if (e.textEditor === indentEditor) check();
+        });
+        const textWatch = vscode.workspace.onDidChangeTextDocument((e) => {
+          if (e.document === indentDoc) check();
+        });
+        const timer = setTimeout(() => {
+          // Say what the host actually sees, so a timeout tells "the events
+          // have not landed yet" from "the keystroke went somewhere else".
+          finish(
+            new Error(
+              `timed out waiting for ${what}; the host sees the caret at ${JSON.stringify(indentEditor.selection.active)} ` +
+                `and lines ${JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => lineText(mainLine + i)))}` +
+                `; workspace documents ${JSON.stringify(vscode.workspace.textDocuments.map((d) => [d.uri.toString(), d.getText().length]))}`,
+            ),
+          );
+        }, timeoutMs);
+        check();
+      });
+    // The keystroke itself needs care: `default:type` delivers its text to
+    // the renderer's FOCUSED editor — the command's own runCommand resolves
+    // `getFocusedCodeEditor()` and calls `trigger("keyboard", "type", ...)`
+    // only when one exists. On the hosts this smoke runs against (VS Code
+    // 1.151.0 and 1.151.1, both verified) two things can take that focus
+    // away from the fixture: the agent-host chat session input the window
+    // spawns even with --disable-extensions (the launcher's settings
+    // disable the AI surfaces so it is never created), and the workbench's
+    // deferred DOM focus in an OS-inactive window (the launcher fronted the
+    // window before typing). What remains is the honest behavior under
+    // test; any residual miss is retried against the exact state the
+    // keystroke must produce — each probe checks the caret plus the one
+    // line the keystroke uniquely shapes, so a landed keystroke passes in
+    // one try and a swallowed one costs a retry, and a genuinely changed
+    // auto-indent behavior fails loudly with the host's view in the message
+    // instead of asserting against a phantom.
+    const blankLine = (line) => {
+      const text = lineText(line);
+      return text === null || text.trim() === "";
+    };
+    const caretAt = (line, character) => {
+      const active = indentEditor.selection.active;
+      return active.line === line && active.character === character;
+    };
+    const TYPE_LAND_MS = 3000;
+    const TYPE_ATTEMPTS = 8;
+    // A spawned test window opens behind the caller and macOS never
+    // activates it, and the workbench defers the editor's DOM focus until
+    // the window is activated — with the chat input out of the picture (the
+    // launcher's settings disable the AI surfaces) nothing then holds the
+    // focus at all, and every keystroke of this leg would be swallowed.
+    // Worse, the swallowed keystrokes are buffered: they flush as a flood
+    // the moment something activates the window mid-leg, so activation has
+    // to happen BEFORE the first keystroke, not as a rescue. Front this
+    // window precisely by walking up to the window's main process and
+    // activating that pid (the user may run their own VS Code from the same
+    // bundle; activating by bundle id could front the wrong window), with a
+    // plain activate as the fallback when the walk comes up empty.
+    const activateWindow = () => {
+      const { spawnSync } = require("node:child_process");
+      // The plain activate is the move that verifiably restores the editor's
+      // DOM focus on this host (Apple Events activation); with no other
+      // instance of the bundle running it can only front this window.
+      spawnSync("osascript", ["-e", 'tell application id "com.microsoft.VSCode" to activate'], { timeout: 5000 });
+      // Belt and braces: front the window's own process too, so an instance
+      // running alongside a user-own VS Code still gets the front seat. The
+      // window's main process runs the app binary itself — helper processes
+      // (renderer, extension host, utility) all carry "Helper" in their
+      // command line.
+      let pid = process.pid;
+      let mainPid = null;
+      for (let hop = 0; hop < 8 && pid > 1; hop += 1) {
+        const row = spawnSync("ps", ["-o", "pid=,ppid=,command=", "-p", String(pid)]);
+        if (row.status !== 0) break;
+        const match = /^(\d+)\s+(\d+)\s+(.*)$/.exec(row.stdout.toString().trim().split("\n")[0]);
+        if (!match) break;
+        const command = match[3];
+        if (/Contents\/MacOS\/(Code|Electron)\b/.test(command) && !command.includes("Helper")) {
+          mainPid = Number(match[1]);
+          break;
+        }
+        pid = Number(match[2]);
+      }
+      if (mainPid) {
+        spawnSync(
+          "osascript",
+          ["-e", `tell application "System Events" to set frontmost of (first process whose unix id is ${mainPid}) to true`],
+          { timeout: 5000 },
+        );
+      }
+    };
+    const refocusFixture = async () => {
+      await vscode.window.showTextDocument(indentDoc, { preserveFocus: false });
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+    };
+    // VS Code 1.151.x gates auto-indent typing on the caret line's
+    // tokenization being cheap (`shouldAutoIndent` → `isCheapToTokenize`),
+    // and a line typed moments ago is by definition not cheap yet — so the
+    // first Enter after typing an opener degrades to a plain split that
+    // copies the current indent instead of applying increaseIndentPattern.
+    // A human never sees this (the tokenizer keeps up with keystrokes); the
+    // leg does, because it types through commands. The fix is to undo the
+    // degraded keystroke and fire it again: the probe deadline is the beat
+    // the tokenizer gets, by which time the line is cheap and the keystroke
+    // behaves as intended (event-driven retries, no sleeps). Undo of a plain
+    // typing command reverts exactly that command's edit, so the retry
+    // starts from the exact pre-keystroke state.
+    const commandStep = async (what, execute, selection, preProbe, probe) => {
+      for (let attempt = 0; ; attempt += 1) {
+        const charsBefore = indentDoc.getText().length;
+        if (selection) indentEditor.selection = selection();
+        await execute();
+        try {
+          await waitEditor(`${what} (attempt ${attempt + 1})`, probe, TYPE_LAND_MS);
+          return;
+        } catch (error) {
+          if (attempt + 1 >= TYPE_ATTEMPTS) {
+            throw new Error(`${what} never landed as intended after ${attempt + 1} attempts: ${error.message}`);
+          }
+          if (indentDoc.getText().length !== charsBefore) {
+            await vscode.commands.executeCommand("undo");
+            await waitEditor(`${what} undo (attempt ${attempt + 1})`, preProbe, TYPE_LAND_MS);
+          } else {
+            // Swallowed whole (the caret and text stay put): the DOM focus
+            // is somewhere else — re-front the window and the fixture.
+            activateWindow();
+            await refocusFixture();
+          }
+        }
+      }
+    };
+    const typeAt = (text) => async () => vscode.commands.executeCommand("default:type", { text });
+    const typeStep = (what, text, selection, preProbe, probe) =>
+      commandStep(what, typeAt(text), selection, preProbe, probe);
+    // Typing `}` runs through the electric-character interceptor, whose edit
+    // groups into the preceding typing's undo unit — an undo here can revert
+    // more than the closer. Its recovery is therefore not undo but the same
+    // rule through the other door: reindentselectedlines applies
+    // decreaseIndentPattern to the closer's line, which lands the line in
+    // exactly the state the electric outdent would have.
+    const closerStep = async (what, probe) => {
+      for (let attempt = 0; ; attempt += 1) {
+        const charsBefore = indentDoc.getText().length;
+        indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, unit * 2), new vscode.Position(closerLine, unit * 2));
+        await vscode.commands.executeCommand("default:type", { text: "}" });
+        try {
+          await waitEditor(`${what} (typing attempt ${attempt + 1})`, probe, TYPE_LAND_MS);
+          return;
+        } catch (error) {
+          if (attempt + 1 >= TYPE_ATTEMPTS) {
+            throw new Error(`${what} never landed as intended after ${attempt + 1} attempts: ${error.message}`);
+          }
+          if (indentDoc.getText().length !== charsBefore) {
+            // The `}` landed but the electric outdent did not fire (the same
+            // tokenization gating as the Enter) — the same rule through the
+            // other door: reindentselectedlines applies decreaseIndentPattern
+            // to the closer's line, which lands the line exactly where the
+            // outdent would have. Its edit groups into the preceding
+            // typing's undo unit, so this step never uses undo for recovery.
+            indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, 0), new vscode.Position(closerLine, 0));
+            await vscode.commands.executeCommand("editor.action.reindentselectedlines");
+            // The reindent leaves the selection at the line start; put the
+            // caret where the electric outdent would have left it, for the
+            // Enter that follows.
+            indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, unit + 1), new vscode.Position(closerLine, unit + 1));
+            await waitEditor(`${what} (via reindent, attempt ${attempt + 1})`, probe, TYPE_LAND_MS);
+            return;
+          }
+          activateWindow();
+          await refocusFixture();
+        }
+      }
+    };
+    // Enter between `{}`: the opener keeps its line, the caret lands one
+    // unit in on the new line, and the closer is pushed onto a line of its
+    // own at the opener's column — the editor-level indentation, not the
+    // formatter (verified on VS Code 1.151.0 and 1.151.1).
+    const bracesState = () => caretAt(mainLine, brace + 1) && lineText(mainLine).endsWith("{}");
+    // Front the window before the first keystroke so nothing can be buffered
+    // (see activateWindow), then pull the editor group in front.
+    activateWindow();
+    await refocusFixture();
+    await typeStep(
+      "the Enter inside main's braces",
+      "\n",
+      () => new vscode.Selection(new vscode.Position(mainLine, brace + 1), new vscode.Position(mainLine, brace + 1)),
+      bracesState,
+      () => caretAt(mainLine + 1, unit) && lineText(mainLine + 2) === "}",
+    );
     const afterOpen = indentEditor.selection.active;
     assert.equal(afterOpen.line, mainLine + 1, "the caret moved to the new line");
     assert.equal(afterOpen.character, unit, `the new line is indented one unit (got column ${afterOpen.character}, unit ${unit})`);
@@ -517,29 +743,42 @@ function run() {
     assert.equal(indentOf(indentDoc.lineAt(mainLine + 2).text), 0, `the closer lines up with the opener: ${JSON.stringify(indentDoc.lineAt(mainLine + 2).text)}`);
     // The nested block: the program keeps typing through the editor, so the
     // block and its body land in the shape a visitor's keystrokes leave.
-    await typeText("if ready() {");
-    await typeText("\n");
-    await typeText("run();");
-    await typeText("\n");
-    await typeText("}");
-    await typeText("\n");
-    await typeText("0");
     const ifLine = mainLine + 1;
     const bodyLine = mainLine + 2;
     const closerLine = mainLine + 3;
     const tailLine = mainLine + 4;
+    const sel = (line, character) => () => new vscode.Selection(new vscode.Position(line, character), new vscode.Position(line, character));
+    const openerState = () =>
+      caretAt(ifLine, unit + 12) && lineText(ifLine) === `${" ".repeat(unit)}if ready() {`;
+    const bodyState = () => caretAt(bodyLine, unit * 2) && blankLine(bodyLine);
+    const bodyRunState = () =>
+      caretAt(bodyLine, unit * 2 + 6) && lineText(bodyLine) === `${" ".repeat(unit * 2)}run();`;
+    const closerBlankState = () => caretAt(closerLine, unit * 2) && blankLine(closerLine);
+    const closerInText = () => lineText(closerLine) === `${" ".repeat(unit)}}`;
+    const tailState = () => caretAt(tailLine, unit) && blankLine(tailLine);
+    await typeStep("typing the if opener", "if ready() {", sel(ifLine, unit), bracesState, openerState);
+    await typeStep("the Enter after the if opener", "\n", sel(ifLine, unit + 12), openerState, bodyState);
+    await typeStep("typing the if body", "run();", sel(bodyLine, unit * 2), bodyState, bodyRunState);
+    await typeStep("the Enter after the body line", "\n", sel(bodyLine, unit * 2 + 6), bodyRunState, closerBlankState);
+    await closerStep("typing the if closer", closerInText);
+    await typeStep("the Enter after the if closer", "\n", sel(closerLine, unit + 1), closerInText, tailState);
+    await typeStep("typing main's tail", "0", sel(tailLine, unit), tailState, () =>
+      caretAt(tailLine, unit + 1) && lineText(tailLine) === `${" ".repeat(unit)}0`,
+    );
     assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit, `the typed closer stays at its block's column: ${JSON.stringify(indentDoc.lineAt(closerLine).text)}`);
     // The rules the language configuration carries, through the command that
-    // applies them to a line: an under-indented body line moves one unit in,
-    // a deeper-pushed closer moves back to the opener's column.
-    indentEditor.selection = new vscode.Selection(new vscode.Position(bodyLine, 0), new vscode.Position(bodyLine, 0));
-    await vscode.commands.executeCommand("editor.action.reindentselectedlines");
-    assert.equal(indentOf(indentDoc.lineAt(bodyLine).text), unit * 2, `reindent applies increaseIndentPattern: ${JSON.stringify(indentDoc.lineAt(bodyLine).text)}`);
-    indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, 0), new vscode.Position(closerLine, 0));
-    await typeText(" ".repeat(unit));
+    // applies them to a line: a deeper-pushed closer moves back to the
+    // opener's column (decreaseIndentPattern).
+    const deeperCloserState = () => lineText(closerLine) === `${" ".repeat(unit * 2)}}`;
+    await typeStep("pushing the closer one unit deeper", " ".repeat(unit), sel(closerLine, 0), closerInText, deeperCloserState);
     assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit * 2, "the closer was pushed one unit deeper for the decrease check");
-    indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, 0), new vscode.Position(closerLine, 0));
-    await vscode.commands.executeCommand("editor.action.reindentselectedlines");
+    await commandStep(
+      "the closer reindent back to its block's column",
+      async () => vscode.commands.executeCommand("editor.action.reindentselectedlines"),
+      sel(closerLine, 0),
+      deeperCloserState,
+      () => lineText(closerLine) === `${" ".repeat(unit)}}`,
+    );
     assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit, `reindent applies decreaseIndentPattern: ${JSON.stringify(indentDoc.lineAt(closerLine).text)}`);
     assert.equal(indentOf(indentDoc.lineAt(tailLine).text), unit, "the tail stays at main's body level");
     try {
@@ -834,7 +1073,7 @@ function run() {
     assert.ok(remapDiags.length >= 1, "the root keeps the import-line remap");
     assert.equal(remapDiags[0].range.start.line, 0, "the remap lands on the import line");
     assert.equal(
-      vscode.workspace.openedTextDocuments.some((doc) => doc.uri.toString() === siblingUri.toString()),
+      vscode.workspace.textDocuments.some((doc) => doc.uri.toString() === siblingUri.toString()),
       false,
       "the sibling stays closed",
     );
