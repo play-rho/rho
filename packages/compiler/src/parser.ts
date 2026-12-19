@@ -1301,7 +1301,10 @@ class Parser {
       // block meaning (scoped statements, labels, a tail expression); a map
       // or set literal must ride through a `let`, an argument, a return, or
       // another nested position.
-      const expr = this.parseExpr(true, 1, false);
+      // The statement-head parse: `stmtHead` is what turns a following `(` at
+      // statement level into a fresh statement instead of a call on a
+      // block-like head (see the gate in parsePostfixExpr).
+      const expr = this.parseExpr(true, 1, false, true);
 
       // Check for assignment operator (=, +=, -=)
       const assignOp = ASSIGN_OPS[this.peek().kind];
@@ -1868,12 +1871,24 @@ class Parser {
     return stmt;
   }
 
-  private parseExpr(allowStructLit: boolean, minPrec = 1, allowBraceLit = allowStructLit): Expr {
+  /**
+   * `stmtHead` marks the statement-head parse (the one call from
+   * parseBlockExprInner): there a trailing `(` begins a fresh statement, never
+   * a call on a block-like head — see the gate in parsePostfixExpr. Every
+   * nested position (binary operands, arguments, initializers, arm bodies)
+   * parses with it off and keeps the ordinary postfix grammar.
+   */
+  private parseExpr(
+    allowStructLit: boolean,
+    minPrec = 1,
+    allowBraceLit = allowStructLit,
+    stmtHead = false,
+  ): Expr {
     if (!this.enterNesting(this.peek().span)) {
       return { kind: "ErrorExpr", span: this.peek().span };
     }
     try {
-      let left = this.parsePrefixExpr(allowStructLit, allowBraceLit);
+      let left = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
 
       // Every fold grows the left operand's tree one level, so the chain is
       // charged against the nesting budget even though this loop is iterative
@@ -1922,7 +1937,7 @@ class Parser {
     );
   }
 
-  private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean): Expr {
+  private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
     if (this.at("Minus") || this.at("Bang")) {
       // Unary operators chain by direct recursion (`- - - x`), so each level
       // is guarded like any other nesting construct.
@@ -1932,7 +1947,7 @@ class Parser {
       try {
         const opTok = this.advance();
         const op = opTok.kind === "Minus" ? "-" : "!";
-        const operand = this.parsePrefixExpr(allowStructLit, allowBraceLit);
+        const operand = this.parsePrefixExpr(allowStructLit, allowBraceLit, stmtHead);
         return {
           kind: "UnaryExpr",
           op,
@@ -1943,10 +1958,10 @@ class Parser {
         this.leaveNesting();
       }
     }
-    return this.parsePostfixExpr(allowStructLit, allowBraceLit);
+    return this.parsePostfixExpr(allowStructLit, allowBraceLit, stmtHead);
   }
 
-  private parsePostfixExpr(allowStructLit: boolean, allowBraceLit: boolean): Expr {
+  private parsePostfixExpr(allowStructLit: boolean, allowBraceLit: boolean, stmtHead = false): Expr {
     let expr = this.parsePrimaryExpr(allowStructLit, allowBraceLit);
 
     // Like binary folds, postfix steps (`f()`, `.x`, `?`, `as T`) deepen the
@@ -2078,6 +2093,19 @@ class Parser {
           break;
         }
         continue;
+      }
+
+      // In statement position a leading `(` always begins a fresh statement:
+      // it never reads as a call on the previous statement's block-like value.
+      // The mis-glue this refuses — the line after `if cond { }` opening with
+      // `(f())` glued onto the if as `(ifexpr)(f())`, one call on the if's
+      // value that reached the checker as E0205 "unit is not callable" while
+      // the statement after it was reported as a stray token. Call shapes that
+      // mean a call on a block's value are spelled through a binding
+      // (`let h = if cond { f } else { g }; h(x)`); a closure keeps its
+      // immediately-invoked call in ordinary expression position.
+      if (stmtHead && this.at("LParen") && isBlockLikeExpr(expr)) {
+        break;
       }
 
       if (this.eat("LParen")) {
