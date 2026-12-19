@@ -1555,6 +1555,46 @@ describe("rho CLI", () => {
       assert.equal(list[0].code, "E0200");
       assert.equal(existsSync(out), false, "no module should be written");
     }));
+
+  it("check --diagnostics json: a cascade keeps every diagnostic and adds downstream only on the derivative one", () =>
+    inScratch((dir) => {
+      // One root (the module's bad return type) poisons the call the match
+      // scrutinees, so the arm's pattern binding is never declared. The JSON
+      // stays the full, unfiltered list — both diagnostics — and the
+      // derivative entry alone gains `downstream: true`; the root entry keeps
+      // the exact six-field shape the stable schema pins above.
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+      );
+      writeFileSync(
+        join(dir, "events.rho"),
+        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+      );
+      const result = rho("check", join(dir, "main.rho"), "--diagnostics", "json");
+      assert.equal(result.status, 1);
+      const list = JSON.parse(result.stdout);
+      assert.deepEqual(list, [
+        {
+          file: join(dir, "events.rho"),
+          line: 6,
+          col: 18,
+          severity: "error",
+          code: "E0200",
+          message: "unknown type 'Evnt'",
+        },
+        {
+          file: join(dir, "main.rho"),
+          line: 5,
+          col: 28,
+          severity: "error",
+          code: "E0200",
+          message:
+            "undefined variable 'evs'; the match scrutinee failed to check, so this arm's pattern did not bind 'evs' — fix that error first",
+          downstream: true,
+        },
+      ]);
+    }));
 });
 
 describe("rho run: extern declarations", () => {

@@ -2608,6 +2608,21 @@ class Checker {
    */
   private openExpectations: { closureSpan: Span; rootCause: number }[] = [];
 
+  /**
+   * The dropped pattern bindings of the construct being checked, when the
+   * construct failed earlier and its patterns therefore resolved to nothing:
+   * a match whose scrutinee errored (arms checked loosely), an arm pattern
+   * that resolved to a wildcard despite binding names, an `if let` whose
+   * scrutinee errored. The set holds the names those patterns bind and the
+   * reason the bindings died. `checkIdentExpr` consults it: an undefined
+   * variable one of those patterns WOULD have bound is derivative of the
+   * earlier error — its message names the cause and the diagnostic is marked
+   * `downstream` — while any other undefined variable keeps the plain message.
+   * Saved and restored around each body, like a scope frame.
+   */
+  private loosePatternBindings: { names: Set<string>; reason: string; binding: string } | undefined =
+    undefined;
+
   /** Errors emitted so far — the frame's delta is the "already refused" test. */
   private errorCount = 0;
 
@@ -2629,15 +2644,17 @@ class Checker {
     this.moduleHints = opts?.moduleHints;
   }
 
-  error(message: string, span: Span, code = "E0200"): void {
+  error(message: string, span: Span, code = "E0200"): Diagnostic | undefined {
     // Counted before the limit guard: a refusal the list had to drop still
     // refused the call, and the open-expectation frames read this counter.
     this.errorCount++;
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
       this.truncated = true;
-      return;
+      return undefined;
     }
-    this.diagnostics.push(makeError(message, span, code));
+    const diag = makeError(message, span, code);
+    this.diagnostics.push(diag);
+    return diag;
   }
 
   warning(message: string, span: Span, code = "W0200"): void {
@@ -6330,6 +6347,20 @@ class Checker {
         "undefined variable 'self'; 'self' names the receiver inside an impl method",
         expr.span,
       );
+      return { kind: "error" };
+    }
+    // Attribution: when the enclosing construct's pattern bindings were
+    // dropped (a failed match scrutinee, a pattern that resolved to nothing),
+    // a name that pattern WOULD have bound is not an independent mistake —
+    // the message names the cause and the diagnostic is marked downstream,
+    // so one root cause stops reading as a second bug in this file.
+    const loose = this.loosePatternBindings;
+    if (loose !== undefined && loose.names.has(expr.name)) {
+      const diag = this.error(
+        `undefined variable '${expr.name}'; ${loose.reason}, so ${loose.binding} did not bind '${expr.name}' — fix that error first`,
+        expr.span,
+      );
+      if (diag !== undefined) diag.downstream = true;
       return { kind: "error" };
     }
     this.error(`undefined variable '${expr.name}'`, expr.span);
@@ -12586,11 +12617,16 @@ class Checker {
     const pattern = expr.letPattern!;
     const scrutineeType = this.checkExpr(expr.cond, undefined);
     let sawPatternError = false;
+    // Why the pattern's bindings may have been dropped, when they were: the
+    // message `checkIdentExpr` attaches to a downstream undefined variable
+    // names this cause. Undefined when the scrutinee and pattern both stand.
+    let droppedReason: string | undefined;
     if (scrutineeType.kind === "error") {
       // The scrutinee already failed; resolve the pattern loosely so the
       // branches still check.
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
       sawPatternError = true;
+      droppedReason = "the 'if let' scrutinee failed to check";
     } else if (!isMatchableScrutinee(scrutineeType)) {
       this.error(
         `'if let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
@@ -12599,12 +12635,14 @@ class Checker {
       );
       this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
       sawPatternError = true;
+      droppedReason = "the 'if let' scrutinee's type is not matchable";
     } else {
       const before = this.diagnostics.length;
       const resolved = this.resolvePattern(pattern, scrutineeType, false);
       this.patternInfo.set(pattern, resolved);
       if (this.diagnostics.length > before) {
         sawPatternError = true;
+        droppedReason = "this pattern failed to resolve";
       } else if (patternIsIrrefutable(resolved, scrutineeType)) {
         this.error(
           `'if let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' branch can never run; bind with 'let' instead`,
@@ -12614,13 +12652,32 @@ class Checker {
       }
     }
 
+    // Bindings the written pattern names, for the dropped-bindings context:
+    // set only when the resolution answered a wildcard (nothing was bound)
+    // while the pattern itself binds names — the uses of those names in the
+    // then-branch are derivative of `droppedReason`, not independent mistakes.
+    const droppedNames = new Set<string>();
+    this.rawPatternNames(pattern, droppedNames);
+    const resolvedInfo = this.patternInfo.get(pattern)!;
+    const dropsBindings =
+      droppedReason !== undefined && resolvedInfo.kind === "wildcard" && droppedNames.size > 0;
+
     let branchExpected = expected;
     if (expr.elseBranch === undefined) {
       const flowBefore = new Set(this.assignedFlow);
+      const savedLoose = this.loosePatternBindings;
+      if (dropsBindings) {
+        this.loosePatternBindings = {
+          names: droppedNames,
+          reason: droppedReason!,
+          binding: "the pattern",
+        };
+      }
       this.pushScope();
       this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
       const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
       this.popScope();
+      this.loosePatternBindings = savedLoose;
       if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
         if (!this.ifDiscardWarned.has(expr.thenBranch.span.start)) {
           this.ifDiscardWarned.add(expr.thenBranch.span.start);
@@ -12635,11 +12692,20 @@ class Checker {
     }
 
     const flowBefore = new Set(this.assignedFlow);
+    const savedLoose = this.loosePatternBindings;
+    if (dropsBindings) {
+      this.loosePatternBindings = {
+        names: droppedNames,
+        reason: droppedReason!,
+        binding: "the pattern",
+      };
+    }
     this.pushScope();
     this.assignedFlow = new Set(flowBefore);
     this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
     const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
     this.popScope();
+    this.loosePatternBindings = savedLoose;
     const thenDiv = blockDiverges(expr.thenBranch);
     const thenFlow = sawPatternError ? new Set(flowBefore) : this.assignedFlow;
     this.assignedFlow = flowBefore;
@@ -12676,7 +12742,9 @@ class Checker {
   private checkMatchExpr(expr: MatchExpr, expected: RhoType | undefined): RhoType {
     const scrutineeType = this.checkExpr(expr.scrutinee, undefined);
     if (scrutineeType.kind === "error") {
-      for (const arm of expr.arms) this.checkArmLoosely(arm, expected);
+      for (const arm of expr.arms) {
+        this.checkArmLoosely(arm, expected, "the match scrutinee failed to check");
+      }
       return expected ?? { kind: "error" };
     }
     const matchable =
@@ -12689,7 +12757,9 @@ class Checker {
         expr.scrutinee.span,
         "E0204",
       );
-      for (const arm of expr.arms) this.checkArmLoosely(arm, expected);
+      for (const arm of expr.arms) {
+        this.checkArmLoosely(arm, expected, "the match scrutinee's type is not matchable");
+      }
       return expected ?? { kind: "error" };
     }
 
@@ -12715,6 +12785,22 @@ class Checker {
       // guarded arms wrapped so they never satisfy exhaustiveness.
       infos.push(arm.guard !== undefined ? { kind: "guarded", inner: resolved } : resolved);
 
+      // A resolution that died to a wildcard while the written pattern binds
+      // names lost exactly those bindings: uses of them in the arm body are
+      // derivative of whatever refused the pattern, so the arm checks under
+      // the loose-binding context and `checkIdentExpr` can say so. A pattern
+      // that binds nothing (a literal, a `_`) has no names to lose.
+      const armNames = new Set<string>();
+      this.rawPatternNames(arm.pattern, armNames);
+      const savedLoose = this.loosePatternBindings;
+      if (resolved.kind === "wildcard" && armNames.size > 0) {
+        this.loosePatternBindings = {
+          names: armNames,
+          reason: "this arm's pattern failed to resolve",
+          binding: "it",
+        };
+      }
+
       this.pushScope();
       this.assignedFlow = new Set(matchFlowBefore);
       this.declarePatternBindings(resolved, arm.pattern.span);
@@ -12733,6 +12819,7 @@ class Checker {
       const armDiverges = arm.guard === undefined && exprDiverges(arm.body);
       const armType = this.checkExpr(arm.body, expected);
       this.popScope();
+      this.loosePatternBindings = savedLoose;
 
       if (armDiverges) {
         // Control never reaches the match's exit from this arm: its value is
@@ -12896,10 +12983,43 @@ class Checker {
     return `${base} (guarded arms do not count toward exhaustiveness)`;
   }
 
-  private checkArmLoosely(arm: MatchArm, expected: RhoType | undefined): void {
+  private checkArmLoosely(arm: MatchArm, expected: RhoType | undefined, reason: string): void {
     this.patternInfo.set(arm.pattern, { kind: "wildcard" });
+    const saved = this.loosePatternBindings;
+    const names = new Set<string>();
+    this.rawPatternNames(arm.pattern, names);
+    if (names.size > 0) this.loosePatternBindings = { names, reason, binding: "this arm's pattern" };
     if (arm.guard !== undefined) this.checkExpr(arm.guard, undefined);
     this.checkExpr(arm.body, expected);
+    this.loosePatternBindings = saved;
+  }
+
+  /**
+   * Names a raw pattern binds — ident patterns, recursively into variant
+   * payloads, struct fields, tuple elements and or-alternatives. Runs on the
+   * written pattern (before resolution), so it answers "what WOULD this arm
+   * have bound" even when resolution died and bound nothing.
+   */
+  private rawPatternNames(pattern: Pattern, into: Set<string>): void {
+    switch (pattern.kind) {
+      case "IdentPat":
+        into.add(pattern.name);
+        return;
+      case "VariantPat":
+        for (const field of pattern.fields) this.rawPatternNames(field, into);
+        return;
+      case "StructPat":
+        for (const field of pattern.fields) this.rawPatternNames(field.pattern, into);
+        return;
+      case "TuplePat":
+        for (const elem of pattern.elems) this.rawPatternNames(elem, into);
+        return;
+      case "OrPat":
+        for (const alt of pattern.alts) this.rawPatternNames(alt, into);
+        return;
+      default:
+        return; // wildcards, literals, ranges and error patterns bind nothing
+    }
   }
 
   /** Declare every binding of a (possibly nested) resolved pattern in the current scope. */

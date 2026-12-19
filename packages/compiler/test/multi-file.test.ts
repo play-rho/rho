@@ -948,6 +948,40 @@ describe("multi-file: import diagnostics are pinned", () => {
   });
 });
 
+// A module error that kills a signature poisons every call into it: a match
+// on such a call checks its arms loosely and their pattern bindings are never
+// declared, so each binding use reports `undefined variable` — far from the
+// cause, reading as an independent bug in the importing file. The checker
+// proves the link (the name is one the arm pattern binds) and marks the
+// diagnostic downstream of the module's own error; nothing is suppressed.
+describe("multi-file: cascade attribution", () => {
+  it("a module's signature failure names itself on the importing file's lost binding", () => {
+    const checked = checkProject(
+      'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+      {
+        path: "main.rho",
+        resolve: files({
+          "events.rho":
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+        }),
+      },
+    );
+    assert.equal(checked.ok, false);
+    const root = checked.diagnostics.find((d) => d.message.includes("unknown type 'Evnt'"));
+    assert.ok(root !== undefined, `root error missing: ${JSON.stringify(checked.diagnostics)}`);
+    assert.equal(root.file, "events.rho", "the root error sits in the module");
+    assert.equal(root.downstream, undefined, "the root is not marked downstream");
+    const follow = checked.diagnostics.find(
+      (d) =>
+        d.message.includes("undefined variable 'evs'") &&
+        d.message.includes("the match scrutinee failed to check"),
+    );
+    assert.ok(follow !== undefined, `attributed follower missing: ${JSON.stringify(checked.diagnostics)}`);
+    assert.equal(follow.file, "main.rho", "the follower sits in the importing file");
+    assert.equal(follow.downstream, true, "the follower is marked downstream");
+  });
+});
+
 // The toolchain's std is an ordinary dependency named `std`: the host
 // registers it (the CLI, LSP and browser hosts each point it at the
 // toolchain's std directory), and the driver routes `std/…` imports with the
