@@ -7119,6 +7119,7 @@ export type RenameTargetKind =
   | "local" // parameters, lets, pattern bindings, loop variables, closure parameters
   | "fn"
   | "method" // an impl method named through method-call sugar (`recv.name(...)`)
+  | "traitMethod" // a trait's own method signature, reached through `dyn` dispatch
   | "const"
   | "struct"
   | "enum"
@@ -7155,6 +7156,17 @@ export interface RenameTarget {
   variantName?: string;
   /** The declaring module's index in `doc.project.modules` (imported targets only). */
   moduleIndex?: number;
+  /**
+   * A trait method's declaring anchor (kind `traitMethod`): the owning trait
+   * declaration's name span, in the trait's own file's coordinates. Together
+   * with `nameSpan` (the method signature's name span, same coordinates) it
+   * is the identity every resolution of the trait method carries — a `dyn`
+   * dispatch site resolves to (trait declaration, method index), and this
+   * span pair pins the exact declaration that resolution names — so the
+   * reverse walk matches checker-exactly and a same-named method of another
+   * trait, or of an impl, never joins.
+   */
+  traitDeclSpan?: Span;
 }
 
 /**
@@ -7315,23 +7327,45 @@ function implMethodMangledName(doc: AnalysisDoc, decl: FnDecl): string | undefin
 }
 
 /**
- * Whether `decl` is a trait's own method signature (not an impl's method of
- * the same shape). A trait method navigates — hover, go to definition and
- * references treat it as the declaration a `dyn` dispatch site resolves to —
- * but does not rename: the interactive rename reaches only what the
- * declaring unit's importers re-resolve structurally, and a trait method's
- * dispatch sites answer through the checker's per-file tables, so a rename
- * offered from the declaration could silently miss sites in other files.
+ * The trait declaration whose method signature `decl` is, by node identity
+ * over the merged module. Undefined when `decl` is not a trait's own method
+ * signature (a free fn or an impl method of the same shape).
  */
-function isTraitMethodDecl(doc: AnalysisDoc, decl: FnDecl): boolean {
+function owningTraitDecl(doc: AnalysisDoc, decl: FnDecl): TraitDecl | undefined {
   for (const item of doc.module.items) {
     if (item.kind === "TraitDecl") {
       for (const method of item.methods) {
-        if ((method as unknown as FnDecl) === decl) return true;
+        if ((method as unknown as FnDecl) === decl) return item;
       }
     }
   }
-  return false;
+  return undefined;
+}
+
+/**
+ * The rename target for a trait's own method signature: the declaration a
+ * `dyn` dispatch site resolves to, in the declaring file's own coordinates
+ * (the imported-target law) with the trait's name span riding along as the
+ * identity anchor. A trait method navigates and — through the project-wide
+ * reverse walk (`collectProjectReferences`' trait-method branch and the
+ * server's reverse importer walk) — renames: the walk aggregates every
+ * dispatch site and every impl of the trait across the project's known
+ * files, which is the reach a rename of a trait method must prove.
+ */
+function traitMethodTarget(
+  doc: AnalysisDoc,
+  method: { name: string; nameSpan: Span },
+  trait: TraitDecl,
+): RenameTarget {
+  const moduleIndex = moduleIndexForSpan(doc, method.nameSpan);
+  const base = moduleBaseOf(doc, moduleIndex);
+  return {
+    kind: "traitMethod",
+    name: method.name,
+    nameSpan: { start: method.nameSpan.start - base, end: method.nameSpan.end - base },
+    traitDeclSpan: { start: trait.nameSpan.start - base, end: trait.nameSpan.end - base },
+    moduleIndex,
+  };
 }
 
 /**
@@ -7375,7 +7409,8 @@ export function methodTargetOfFieldAccess(
   // A dyn dispatch (`s.area()` on a `dyn Area` receiver) has no static impl
   // to land on: the trait's own method declaration is the declaration the
   // name spells, and the one target every dispatch site of that trait
-  // method shares.
+  // method shares. The target carries the trait anchor, so references and
+  // rename aggregate the trait method's sites across the project's files.
   for (const [call, info] of analysis.dynMethodCalls) {
     const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
     if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
@@ -7385,15 +7420,9 @@ export function methodTargetOfFieldAccess(
     const trait = findTraitDecl(doc.module, info.traitName);
     const method = trait?.methods[info.methodIndex];
     if (trait === undefined || method === undefined) return null;
-    const moduleIndex = moduleIndexForSpan(doc, method.nameSpan);
-    const base = moduleBaseOf(doc, moduleIndex);
-    return {
-      kind: "method",
-      name: field,
-      nameSpan: { start: method.nameSpan.start - base, end: method.nameSpan.end - base },
-      siteSpan: fieldSpan,
-      moduleIndex,
-    };
+    const target = traitMethodTarget(doc, method, trait);
+    target.siteSpan = fieldSpan;
+    return target;
   }
   return null;
 }
@@ -7421,10 +7450,15 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
           moduleIndex,
         };
       }
-      // A trait method's signature navigates but does not rename: the
-      // refusal is definitive (null, not undefined) so the position never
-      // falls through to the free-function lookups below.
-      if (isTraitMethodDecl(doc, ctx.decl)) return null;
+      // A trait method's signature navigates and renames through the
+      // project-wide reverse walk: every `dyn` dispatch site and every impl
+      // of the trait resolves to this same declaration, and the walk
+      // aggregates them across the project's known files. The declaring file
+      // must sit on disk for the rename to run (the server refuses when the
+      // walk cannot ground itself) — that check lives with the rename
+      // request, not here.
+      const traitOwner = owningTraitDecl(doc, ctx.decl);
+      if (traitOwner !== undefined) return traitMethodTarget(doc, ctx.decl, traitOwner);
       // A name with overloads declares several FnDecls; every member's
       // declaration — and every call site, which resolves through the same
       // first-declaration lookup — must resolve to ONE target, so rename
@@ -8205,8 +8239,8 @@ export function collectReferences(
     if (doc.text.slice(span.start, span.end) !== target.name) return;
     // A token that IS the target's declaration span counts by position:
     // the declaration is that span, whether or not the occurrence resolves
-    // to a renamable target (a trait method's signature is navigable but
-    // refuses rename, and its dyn dispatch sites still name it).
+    // to a renamable target (a trait method's dyn dispatch sites still name
+    // the declaration even where the file-local rename refuses it).
     if (sameSpan(span, target.nameSpan)) {
       if (!includeDeclaration) return;
       found.push(span);
@@ -8341,6 +8375,116 @@ export function collectProjectReferences(
       const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
       if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
       push(callee.fieldSpan, false);
+    }
+    out.sort((a, b) => a.moduleIndex - b.moduleIndex || a.span.start - b.span.start);
+    return out;
+  }
+
+  // A trait method is collected through the merged program's own dyn records:
+  // every `dyn` dispatch site the merge carries resolves to (trait
+  // declaration, method index), and the entries whose resolution names this
+  // exact declaration join — node-exact, so a same-named method of another
+  // trait never joins. The trait's impls complete the answer: a rename of a
+  // trait method must also rename every impl's matching method (requirement
+  // matching is by name) and every direct call site of those impl methods,
+  // or the renamed project stops compiling. This is the forward half of the
+  // coverage law — the analyzed document's whole import closure; the server's
+  // reverse walk adds the declaring unit's importers (see
+  // `reverseProjectReferences`), and together they cover every dispatch site
+  // in the project's known file set.
+  if (target.kind === "traitMethod" && doc.analysis !== undefined) {
+    const out: ProjectReference[] = [];
+    const push = (span: Span, isDeclaration: boolean): void => {
+      const moduleIndex = moduleIndexForSpan(doc, span);
+      const base = moduleBaseOf(doc, moduleIndex);
+      out.push({
+        moduleIndex,
+        span: { start: span.start - base, end: span.end - base },
+        isDeclaration,
+      });
+    };
+    // The declaration the target anchors: its name span back in merged
+    // coordinates locates the exact signature node in the merged module.
+    const base = moduleBaseOf(doc, target.moduleIndex ?? 0);
+    const mergedNameSpan: Span = {
+      start: target.nameSpan.start + base,
+      end: target.nameSpan.end + base,
+    };
+    let traitNode: TraitDecl | undefined;
+    for (const item of doc.module.items) {
+      if (item.kind !== "TraitDecl") continue;
+      if (
+        item.methods.some(
+          (method) =>
+            method.nameSpan.start === mergedNameSpan.start &&
+            method.nameSpan.end === mergedNameSpan.end,
+        )
+      ) {
+        traitNode = item;
+        break;
+      }
+    }
+    if (traitNode !== undefined) {
+      if (includeDeclaration) {
+        out.push({
+          moduleIndex: target.moduleIndex ?? 0,
+          span: target.nameSpan,
+          isDeclaration: true,
+        });
+      }
+      for (const [call, info] of doc.analysis.dynMethodCalls) {
+        const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+        if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+        const trait = findTraitDecl(doc.module, info.traitName);
+        if (trait !== traitNode) continue;
+        const method = trait.methods[info.methodIndex];
+        if (
+          method === undefined ||
+          method.nameSpan.start !== mergedNameSpan.start ||
+          method.nameSpan.end !== mergedNameSpan.end
+        ) {
+          continue;
+        }
+        push(callee.fieldSpan, false);
+      }
+      // The trait's impls: an impl header names the trait the same way a
+      // `dyn` type does (the merged spelling), so the resolved trait
+      // declaration decides membership — every impl method sharing the trait
+      // method's name renames with it, and its resolved call sites ride the
+      // methodCalls table exactly like an inherent method's. A generic
+      // impl's materialized instance clones keep the original's nameSpan, so
+      // the call-site match runs on node identity OR that span — one test
+      // covers the original declaration and every instantiation's clone —
+      // and the method-value sites (`let f = c.area`) join through the same
+      // fnDecls entries: the value's written field span renames with the
+      // method or the renamed project stops compiling.
+      const implMethods: FnDecl[] = [];
+      for (const item of doc.module.items) {
+        if (item.kind !== "ImplDecl" || item.traitName === undefined) continue;
+        if (findTraitDecl(doc.module, item.traitName) !== traitNode) continue;
+        for (const method of item.methods) {
+          if (method.name === target.name) implMethods.push(method);
+        }
+      }
+      for (const method of implMethods) {
+        push(method.nameSpan, false);
+      }
+      if (implMethods.length > 0) {
+        const renames = new Set<FnDecl>(implMethods);
+        const renameSpans = new Set(implMethods.map((method) => method.nameSpan.start));
+        const renamesDecl = (declNode: FnDecl | undefined): boolean =>
+          declNode !== undefined && (renames.has(declNode) || renameSpans.has(declNode.nameSpan.start));
+        for (const [call, mangled] of doc.analysis.methodCalls) {
+          if (!renamesDecl(doc.analysis.fnDecls.get(mangled))) continue;
+          const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+          if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+          push(callee.fieldSpan, false);
+        }
+        for (const [expr, info] of doc.analysis.methodValues) {
+          if (!renamesDecl(doc.analysis.fnDecls.get(info.fnName))) continue;
+          push(expr.fieldSpan, false);
+        }
+      }
     }
     out.sort((a, b) => a.moduleIndex - b.moduleIndex || a.span.start - b.span.start);
     return out;
@@ -8562,6 +8706,13 @@ export function renameEditsAt(
 ): LspTextEdit[] {
   const target = resolveRenameTargetAt(doc, position);
   if (target === null) return [];
+  // A trait method's occurrences resolve through the receiver's type — the
+  // in-document walk sees this file's dispatch sites, but the impls and the
+  // dispatch sites of the other files are exactly what a rename of a trait
+  // method must reach, and a file-local edit set cannot prove them. The
+  // file-local fix (the naming lint's quick fix) refuses; the project-wide
+  // rename is the server's reverse-walk path, not this one.
+  if (target.kind === "traitMethod") return [];
   // A resolved analysis's merged module answers an imported name's use with
   // the declaration's composite span (past this file's text): the edits the
   // references collect stay in this file, but the declaration itself is
