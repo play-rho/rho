@@ -37,6 +37,11 @@ import { STD_UNIT_PAGES_COPY } from "../app/data/generated/std-unit-copy.ts";
 // resolves std imports through (std-embed.ts serves this module lazily).
 import { STD_SOURCES } from "../app/data/generated/std-sources.ts";
 import { EXAMPLE_TITLES } from "../src/assets/example-titles-data.ts";
+// The /bench record's build-time validators: the same functions the build
+// runs over the committed lab/results/baseline.json, fired here against
+// constructed records so every refusal arm is exercised, not just the
+// committed file's happy path.
+import { assertBenchCopyAgreement, benchCopyLookup, validateBenchBaseline } from "../bench-validate.mjs";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -6650,5 +6655,144 @@ describe("website in a real browser", () => {
     } finally {
       await math.close();
     }
+  });
+});
+
+describe("the bench record's build-time validators", () => {
+  /**
+   * A minimal VALID record over the real lab registry: every field the
+   * pages render present and usable, so each test below mutates exactly
+   * one thing and the refusal it gets is the named arm. `wasmtime_ms`
+   * stays null (the CLI is optional on a measuring machine), which also
+   * keeps the global churn-guard table to the three in-process kinds.
+   */
+  function validBaseline() {
+    const kernels = {};
+    const guards = {};
+    for (const kernel of LAB_KERNELS) {
+      kernels[kernel.name] = {
+        rho_ms: 1.5,
+        rust_ms: 1.0,
+        js_ms: 2.0,
+        ratio_rust: 1.5,
+        ratio_js: 0.75,
+        bytes: 4096,
+        wasmtime_ms: null,
+        memory_growth_pages: 2,
+        startup: { compile_ms: 3, instantiate_ms: 1, first_call_ms: 0.5 },
+        checksums: { default: "12345", small: "678" },
+        churn_guard: { min: 1.4, reMin: 1.6, max: 1.5, ok: true },
+      };
+      for (const kind of ["rho", "rust", "js"]) {
+        guards[`${kernel.name}:${kind}`] = { min: 1.4, reMin: 1.6, max: 1.5, ok: true };
+      }
+    }
+    return {
+      date: "2026-12-19",
+      machine: { os: "test", cpu: "test", node: "test", rustc: "test", cargo: "test" },
+      method: "min of 9 runs, interleaved, with a churn re-check between halves — the lab's house method",
+      load_note: "one quiet session; the machine idled below the lab's load ceiling throughout",
+      kernels,
+      churn_guard: guards,
+    };
+  }
+
+  it("accepts a complete record over the real registry, untouched", () => {
+    const baseline = validBaseline();
+    assert.equal(validateBenchBaseline(baseline, LAB_KERNELS), baseline);
+  });
+
+  it("refuses a kernel whose rho_ms is missing, naming the kernel and the field", () => {
+    const baseline = validBaseline();
+    delete baseline.kernels[LAB_KERNELS[0].name].rho_ms;
+    assert.throws(
+      () => validateBenchBaseline(baseline, LAB_KERNELS),
+      (err) =>
+        err.message.includes(`missing a usable 'rho_ms' for '${LAB_KERNELS[0].name}'`) &&
+        err.message.includes("lab/results/baseline.json"),
+    );
+    // A non-finite time is as unusable as a missing one.
+    const nan = validBaseline();
+    nan.kernels[LAB_KERNELS[0].name].rho_ms = Number.NaN;
+    assert.throws(
+      () => validateBenchBaseline(nan, LAB_KERNELS),
+      /missing a usable 'rho_ms'/,
+    );
+  });
+
+  it("refuses a kernel missing from the registry comparison in both directions", () => {
+    // A kernel the registry knows and the file lacks...
+    const missing = validBaseline();
+    delete missing.kernels[LAB_KERNELS[LAB_KERNELS.length - 1].name];
+    assert.throws(
+      () => validateBenchBaseline(missing, LAB_KERNELS),
+      /out of step with the lab's kernel registry \(file records: .*; registry: .*\)/,
+    );
+    // ...and one the file carries that the registry does not know.
+    const extra = validBaseline();
+    extra.kernels.phantom = structuredClone(extra.kernels[LAB_KERNELS[0].name]);
+    assert.throws(
+      () => validateBenchBaseline(extra, LAB_KERNELS),
+      /out of step with the lab's kernel registry/,
+    );
+  });
+
+  it("refuses a per-kernel churn guard that is missing or not usable", () => {
+    const baseline = validBaseline();
+    delete baseline.kernels[LAB_KERNELS[0].name].churn_guard;
+    assert.throws(
+      () => validateBenchBaseline(baseline, LAB_KERNELS),
+      new RegExp(`missing a usable 'churn_guard' for '${LAB_KERNELS[0].name}'`),
+    );
+  });
+
+  it("refuses a global churn guard missing for one kernel:kind column", () => {
+    const baseline = validBaseline();
+    delete baseline.churn_guard[`${LAB_KERNELS[1].name}:rust`];
+    assert.throws(
+      () => validateBenchBaseline(baseline, LAB_KERNELS),
+      new RegExp(`missing a usable churn guard for '${LAB_KERNELS[1].name}:rust'`),
+    );
+    // A failed guard is DATA (the page renders the failed verdict), not a
+    // refusal: the record stays valid.
+    const failing = validBaseline();
+    failing.churn_guard[`${LAB_KERNELS[1].name}:rho`].ok = false;
+    assert.equal(validateBenchBaseline(failing, LAB_KERNELS), failing);
+  });
+
+  it("refuses an empty or stub load note — the caveat is the record's", () => {
+    const empty = validBaseline();
+    empty.load_note = "";
+    assert.throws(() => validateBenchBaseline(empty, LAB_KERNELS), /missing its load note/);
+    const stub = validBaseline();
+    stub.load_note = "short";
+    assert.throws(() => validateBenchBaseline(stub, LAB_KERNELS), /missing its load note/);
+    const absent = validBaseline();
+    delete absent.load_note;
+    assert.throws(() => validateBenchBaseline(absent, LAB_KERNELS), /missing its load note/);
+  });
+
+  it("refuses a body fragment whose prerendered English drifted from the copy layer", () => {
+    const copy = benchCopyLookup(SHARED_COPY.en);
+    const key = "lab.methodNote";
+    assert.equal(typeof copy[key], "string", "the fixture needs a real copy key");
+    // The drift, constructed: a stale sentence the route never registered.
+    const drifted = `<div><p data-i18n="${key}">Best of 5, hand-typed long ago.</p></div>`;
+    assert.throws(
+      () => assertBenchCopyAgreement(drifted, copy),
+      (err) =>
+        err.message.includes(`'${key}' drifted from the copy layer`) &&
+        err.message.includes("fragment:") &&
+        err.message.includes("copy:"),
+    );
+    // The honest fragment — whitespace differences are the one allowed
+    // drift (the source wraps, the dictionary does not).
+    const wrapped = `<div><p data-i18n="${key}">\n      ${copy[key].replace(" ", "\n      ")}\n    </p></div>`;
+    assert.doesNotThrow(() => assertBenchCopyAgreement(wrapped, copy));
+    // A key the copy layer lacks is its own refusal.
+    assert.throws(
+      () => assertBenchCopyAgreement('<p data-i18n="no.such.key">x</p>', copy),
+      /references copy key 'no\.such\.key', which the page's copy lacks/,
+    );
   });
 });

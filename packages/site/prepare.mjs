@@ -56,6 +56,13 @@ import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
 import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
+import {
+  assertBenchCopyAgreement,
+  benchCopyLookup,
+  decodeEntities,
+  staleResults,
+  validateBenchBaseline,
+} from "./bench-validate.mjs";
 import { API_COPY } from "./src/assets/api-copy.ts";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
@@ -122,16 +129,6 @@ function codeOf(file) {
     throw new Error(`the website refers to '${file}', which is not a program in examples/`);
   }
   return highlightToHtml(compiler, example.program);
-}
-
-/** Decode the five entities the pages' inline sources may use. */
-function decodeEntities(text) {
-  return text
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&");
 }
 
 /** Escape text into the pages' HTML. */
@@ -1849,115 +1846,18 @@ const benchExamples = [...listExamples(join(REPO, "lab", "kernels", "bench"))].m
  */
 function loadBenchResults() {
   const file = join(REPO, "lab", "results", "baseline.json");
-  const stale = (what) =>
-    new Error(
-      `lab/results/baseline.json is ${what}; run \`pnpm bench\` ` +
-        `to record the kernel measurements the site renders`,
-    );
-  if (!existsSync(file)) throw stale("missing");
+  if (!existsSync(file)) throw staleResults("missing");
   let baseline;
   try {
     baseline = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
-    throw stale(`unparseable (${error.message})`);
+    throw staleResults(`unparseable (${error.message})`);
   }
-  if (typeof baseline.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(baseline.date)) {
-    throw stale("missing its measurement date");
-  }
-  if (baseline.machine === null || typeof baseline.machine !== "object") {
-    throw stale("missing its machine record");
-  }
-  if (typeof baseline.method !== "string" || baseline.method.length < 40) {
-    throw stale("missing its method record");
-  }
-  // The run's own load note: what the machine was (or may have been) doing
-  // during the session, rendered verbatim on the /bench page next to the
-  // method — the load caveat is the record's, not the copy layer's.
-  if (typeof baseline.load_note !== "string" || baseline.load_note.length < 20) {
-    throw stale("missing its load note");
-  }
-  if (baseline.kernels === null || typeof baseline.kernels !== "object") {
-    throw stale("missing its kernel table");
-  }
-  // The kernel set must match the lab's registry exactly — a kernel the
-  // registry gained and the file lacks fails here, and so does a kernel the
-  // file carries that the registry does not know (it would otherwise be
-  // silently dropped from the rendered tables).
-  const recorded = Object.keys(baseline.kernels).sort().join(",");
-  const registry = LAB_KERNELS.map((kernel) => kernel.name).sort().join(",");
-  if (recorded !== registry) {
-    throw stale(
-      `out of step with the lab's kernel registry (file records: ${recorded}; registry: ${registry})`,
-    );
-  }
-  // The columns the pages render, per kernel: the three in-process
-  // languages must carry usable finite numbers; the wasmtime column may be
-  // null (the CLI is optional on the measuring machine) but must then be
-  // exactly null, never a string or a missing field.
-  for (const kernel of LAB_KERNELS) {
-    const entry = baseline.kernels[kernel.name];
-    if (entry === null || typeof entry !== "object") {
-      throw stale(`missing a measurement for '${kernel.name}'`);
-    }
-    for (const field of ["rho_ms", "rust_ms", "js_ms", "ratio_rust", "ratio_js", "bytes"]) {
-      if (typeof entry[field] !== "number" || !Number.isFinite(entry[field])) {
-        throw stale(`missing a usable '${field}' for '${kernel.name}'`);
-      }
-    }
-    if (entry.wasmtime_ms !== null && (typeof entry.wasmtime_ms !== "number" || !Number.isFinite(entry.wasmtime_ms))) {
-      throw stale(`missing a usable 'wasmtime_ms' for '${kernel.name}'`);
-    }
-    if (typeof entry.memory_growth_pages !== "number" || !Number.isFinite(entry.memory_growth_pages)) {
-      throw stale(`missing a usable 'memory_growth_pages' for '${kernel.name}'`);
-    }
-    for (const field of ["compile_ms", "instantiate_ms", "first_call_ms"]) {
-      if (typeof entry.startup?.[field] !== "number" || !Number.isFinite(entry.startup[field])) {
-        throw stale(`missing a usable 'startup.${field}' for '${kernel.name}'`);
-      }
-    }
-    // The live bench's correctness gate pins these (the checksum every
-    // implementation must reproduce at each size), so a record without them
-    // is as unusable as one without times.
-    for (const field of [["checksums", "default"], ["checksums", "small"]]) {
-      const value = entry[field[0]]?.[field[1]];
-      if (typeof value !== "string" || !/^-?\d+$/.test(value)) {
-        throw stale(`missing a usable '${field[0]}.${field[1]}' checksum for '${kernel.name}'`);
-      }
-    }
-    // The rho column's churn guard rides each kernel's entry ({min, reMin,
-    // ok, max}); a record without it cannot back the page's churn sentence.
-    const guard = entry.churn_guard;
-    if (
-      guard === null ||
-      typeof guard !== "object" ||
-      ![guard.min, guard.reMin, guard.max].every((v) => typeof v === "number" && Number.isFinite(v)) ||
-      typeof guard.ok !== "boolean"
-    ) {
-      throw stale(`missing a usable 'churn_guard' for '${kernel.name}'`);
-    }
-  }
-  // The global churn guards: one entry per kernel per column kind (the
-  // wasmtime entries only when the wasmtime columns are present). The
-  // page's churn verdict derives from these.
-  if (baseline.churn_guard === null || typeof baseline.churn_guard !== "object") {
-    throw stale("missing its churn-guard record");
-  }
-  for (const kernel of LAB_KERNELS) {
-    const kinds = ["rho", "rust", "js"];
-    if (baseline.kernels[kernel.name].wasmtime_ms !== null) kinds.push("wasmtime");
-    for (const kind of kinds) {
-      const guard = baseline.churn_guard[`${kernel.name}:${kind}`];
-      if (
-        guard === null ||
-        typeof guard !== "object" ||
-        typeof guard.ok !== "boolean" ||
-        ![guard.min, guard.reMin, guard.max].every((v) => typeof v === "number" && Number.isFinite(v))
-      ) {
-        throw stale(`missing a usable churn guard for '${kernel.name}:${kind}'`);
-      }
-    }
-  }
-  return baseline;
+  // The record's shape law — every rendered field present and usable, the
+  // kernel set equal to the lab's registry — lives in bench-validate.mjs,
+  // where the test suite can fire each refusal arm against constructed
+  // records. This is the build's one caller over the committed file.
+  return validateBenchBaseline(baseline, LAB_KERNELS);
 }
 
 /**
@@ -2359,29 +2259,10 @@ function benchEngineRows() {
   // switch and the prerendered fallback agree by construction, and a
   // hand-edit to one side (a stale method sentence, a Best-of-5 that
   // survived a min-of-9 re-measure) fails the build instead of shipping.
-  // Whitespace is the one allowed difference (the fragment's source lines
-  // wrap; the dictionary strings do not). The lookup merges the shared
+  // The check lives in bench-validate.mjs beside the record validator (the
+  // tests fire it against drifted fragments); the lookup merges the shared
   // layer with the page's own — the route registers exactly that union.
-  const normCopy = (text) => text.replace(/\s+/g, " ").trim();
-  const benchCopyEn = { ...SHARED_COPY.en, ...BENCH_COPY.en };
-  for (const [, key] of body.matchAll(/data-i18n(?:-html)?="([^"]+)"/g)) {
-    const expected = benchCopyEn[key];
-    if (typeof expected !== "string") {
-      throw new Error(`the bench page references copy key '${key}', which the page's copy lacks`);
-    }
-    const element = new RegExp(`<([a-z0-9]+)[^>]*data-i18n(?:-html)?="${key}"[^>]*>([\\s\\S]*?)</\\1>`).exec(body);
-    if (element === null) {
-      throw new Error(`the bench page's element for copy key '${key}' cannot be checked against the copy layer`);
-    }
-    const inline = decodeEntities(element[2]).replace(/\s+/g, " ").trim();
-    if (inline !== normCopy(expected)) {
-      throw new Error(
-        `the bench page's prerendered English for '${key}' drifted from the copy layer:\n` +
-          `  fragment: ${inline}\n` +
-          `  copy:     ${normCopy(expected)}`,
-      );
-    }
-  }
+  assertBenchCopyAgreement(body, benchCopyLookup(SHARED_COPY.en));
   // The generated pages' breadcrumb: Lib (the section's plain-text root
   // crumb) / Bench (the current page). The chrome'd body is what the
   // route renders — bench.json carries it, so the pages-map row (which

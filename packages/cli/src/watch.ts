@@ -9,7 +9,10 @@
  * compiler loaded (`project.modules`), plus every rho.toml governing the
  * build (the root manifest and each dependency project's own); the
  * toolchain's builtin std sources stay out of it, the way `rho package`
- * leaves them out of the archive. The watchers sit on the smallest set of
+ * leaves them out of the archive — and a build that ended in error unions
+ * the previous set rather than replacing it, so a file whose absence broke
+ * the build stays watched until its fix lands. The watchers sit on the
+ * smallest set of
  * directories covering the files (`fs.watch`, recursive — the project
  * directory itself is always one of them), and an event rebuilds only when
  * its path is in the set — and, since fs.watch delivers several events per
@@ -467,10 +470,10 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
       dependencyUnits: dependencyUnitsFor(scopes),
     });
     const ms = performance.now() - started;
-    adopt(manifestPaths, project.modules, stdRoots);
+    const result = project.result;
+    adopt(manifestPaths, project.modules, stdRoots, !result.ok || result.wasm === undefined);
     if (stopping) return { ok: false, line: "", project: null };
 
-    const result = project.result;
     if (!result.ok || result.wasm === undefined) {
       errors += 1;
       const first = result.diagnostics.find((d) => d.severity === "error") ?? result.diagnostics[0];
@@ -496,15 +499,29 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
   /**
    * Make `manifestPaths ∪ this compile's closure` the watch set. No compile
    * result, no adoption: the previous set stands, so a build that failed
-   * before anything loaded still watches what fixed it last time.
+   * before anything loaded still watches what fixed it last time. A compile
+   * that ran but ENDED IN ERROR unions the previous set instead of
+   * replacing it — its closure is whatever loaded before the failing load,
+   * so a clean replace would shed the very file whose absence broke the
+   * build (a deleted import, a rename mid-flight) and its recreation would
+   * never rebuild; the fix must be seen. A clean compile's closure is the
+   * honest set and replaces outright.
    */
-  function adopt(manifestPaths: string[], modules: ProjectModuleInfo[], stdRoots: string[]): void {
+  function adopt(
+    manifestPaths: string[],
+    modules: ProjectModuleInfo[],
+    stdRoots: string[],
+    errored: boolean,
+  ): void {
     const underStd = (p: string): boolean =>
       stdRoots.some((root) => p === root || p.startsWith(root + sep));
     const next = new Set<string>(manifestPaths);
     for (const module of modules) {
       const abs = realOf(resolve(target.cwd, module.path));
       if (!underStd(abs)) next.add(abs);
+    }
+    if (errored) {
+      for (const p of watchFiles) next.add(p);
     }
     watchFiles.clear();
     for (const p of next) watchFiles.add(p);

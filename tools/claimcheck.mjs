@@ -162,6 +162,12 @@ const ITER_OUT = [
   "lazymap=12",
   "lazyinput=7 true",
   "lazyagree=true 1600",
+  "lazyfilter-naive=2", // the expressibility law: `.filter` after `.map` tests the RAW slots, not the mapped answers
+  "lazyfilter-expressed=6 8 10 16", // the expressible spelling: the transform inside the predicate, then the map
+  "lazycapture=3 3 4 5 100", // stage closures capture their own locals; the closure PARAMETER shadows the outer x
+  "lazycapture-map=23", // a captured offset rides the map stage
+  "lazymap-two=7|5", // lazyMap through TWO stages: row -> key -> text, the filter still on the raw row
+  "lazymap-onto=2:6", // a lazyMap composed onto a fluent `.map`'d view: double then stringify
 ];
 
 // std/image's driver law table: the exact stdout the image probes pin

@@ -365,6 +365,153 @@ describe("dot completion survives a parse-dropped receiver", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("a dot inside a string literal never repair-completes the string's contents", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const h = createHarness();
+    const source = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      '  let s = "ab.";',
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const { uri, dir } = openFixture(h, "strdot.rho", source);
+    try {
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, '"ab."'),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      // The dot sits inside a string token: no receiver exists, the repair's
+      // placeholder lands inside the literal where no AST node types it, and
+      // the answer is the general surface — module fns and keywords, never a
+      // string's method names with the text:: prefix stripped.
+      assert.ok(labels.includes("text::trim"), `the general surface: ${labels.join(", ")}`);
+      assert.ok(labels.includes("fn"), "the keyword list rides the general answer");
+      for (const method of ["trim", "intoBytes", "padLeft", "toUpper"]) {
+        assert.ok(!labels.includes(method), `no bare method '${method}' may leak from the string's content`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // A partial word after the dot inside the string: still no receiver —
+    // the answer carries no member surface at all (an empty list here, the
+    // general list filtered to a prefix nothing matches inside a literal).
+    const h2 = createHarness();
+    const prefixed = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      '  let s = "ab.in";',
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const opened = openFixture(h2, "strdot2.rho", prefixed);
+    try {
+      const items = h2.request("textDocument/completion", {
+        textDocument: { uri: opened.uri },
+        position: after(prefixed, '"ab.in'),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      for (const method of ["trim", "intoBytes", "indexOf", "padLeft"]) {
+        assert.ok(!labels.includes(method), `no method '${method}' may repair-complete inside a string`);
+      }
+    } finally {
+      rmSync(opened.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("two dropped dots on one line: the dot before the caret drives the repair", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const h = createHarness();
+    const source = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      '  let s = "hi";',
+      '  let t = text::contains(s.trim()., s.trim().);',
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const { uri, dir } = openFixture(h, "twodot.rho", source);
+    try {
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "s.trim()., s.trim()."),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      // The patch inserts its placeholder after the NEAREST dot — the one
+      // before the caret — so the receiver is that `s.trim()` call's string,
+      // not the first dot's.
+      assert.ok(labels.includes("intoBytes"), `the string surface at the caret's dot: ${labels.join(", ")}`);
+      assert.ok(labels.includes("text::substring"), "the callable module fns ride along");
+      assert.ok(!labels.includes("fn"), "the keyword list stays out — this is a receiver answer");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the repair types a receiver that is a PARAMETER", () => {
+    if (builtinStdRoot() === null) {
+      console.log("skipped: this CLI install ships no std directory");
+      return;
+    }
+    const h = createHarness();
+    const source = [
+      'import "std/text";',
+      "",
+      "fn greet(name: string) -> i32 {",
+      '  if text::contains(name.trim()., "x") {',
+      "    return 1;",
+      "  }",
+      "  return 0;",
+      "}",
+      "",
+      'fn main() -> i32 { return greet("alex"); }',
+    ].join("\n");
+    const { uri, dir } = openFixture(h, "paramrecv.rho", source);
+    try {
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "name.trim()."),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      assert.ok(labels.includes("intoBytes"), `the parameter's string surface: ${labels.join(", ")}`);
+      assert.ok(labels.includes("text::substring"), "the callable module fns ride along");
+      assert.ok(!labels.includes("let"), "the keyword list stays out — this is a receiver answer");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a document with no dot answers the general list — no receiver answer can exist", () => {
+    const h = createHarness();
+    const source = ["fn main() -> i32 {", "  return 0;", "}"].join("\n");
+    const { uri, dir } = openFixture(h, "nodot.rho", source);
+    try {
+      const items = h.request("textDocument/completion", {
+        textDocument: { uri },
+        position: after(source, "return "),
+      }) as CompletionItem[];
+      const labels = items.map((item) => item.label);
+      assert.ok(labels.includes("fn"), `the general surface with keywords: ${labels.join(", ")}`);
+      assert.ok(labels.includes("main"), "the file's own declarations ride the general list");
+      // The repair's receiver answer never carries keywords — its presence
+      // here is the proof the hook had nothing to fire on.
+      assert.ok(!labels.includes("intoBytes"), "no receiver surface exists without a dot");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the qualified-call quick fix", () => {
