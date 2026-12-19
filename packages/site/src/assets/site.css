@@ -1749,333 +1749,1043 @@ footer a:hover {
   color: var(--ink);
 }
 
-/* ---------- 13. Playground page: bar and layout ---------- */
+/* ---------- 13. Playground page: the IDE shell ---------- */
 
-/* The example picker: the page's first control, above the file list. The
-   visible label names the select; the select takes the rest of the row;
-   the active-file label rides the row's tail and wraps under it when the
-   column runs narrow. */
-.pg-picker {
-  display: flex;
-  flex-wrap: wrap;
+/* The playground is an IDE now, so its chrome pieces share one block: the
+   title bar, the activity rail, the sidebar's views, the tab strip, the
+   bottom panel's tabs and the status bar. The frame rules (who owns the
+   viewport, who scrolls) are the 13a block below; this block dresses the
+   pieces. Both consume the site's tokens, so both schemes stay consistent
+   by construction; the few IDE-specific aliases live on .pg-app. */
+
+.pg-app {
+  /* The IDE's own aliases: the chrome surfaces are the site's panels, the
+     editor surface is the site's code background — the relationship an
+     editor keeps between its file tree and its code. The dark scheme runs
+     chrome (lightest) > sidebar > editor (darkest); the light scheme
+     mirrors it, editor brightest, mapped in the two light blocks below. */
+  --ide-chrome: var(--panel-soft);
+  --ide-chrome-deep: var(--panel);
+  --ide-editor: var(--code-bg);
+  --ide-line: var(--border);
+  --ide-row: 26px;
+  --ide-font: 12.5px;
+}
+
+/* The light scheme's IDE steps: the editor is the brightest surface, the
+   sidebar a step darker, the chrome a step darker again — the same
+   relationship the dark defaults above keep, mirrored. Two blocks, one per
+   light route (the OS preference and a visitor's pinned theme), matching
+   the token mapping's shape at the top of the sheet. */
+:root[data-theme="light"] .pg-app {
+  --ide-chrome: var(--panel-hover);
+  --ide-chrome-deep: var(--panel-soft);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .pg-app {
+    --ide-chrome: var(--panel-hover);
+    --ide-chrome-deep: var(--panel-soft);
+  }
+}
+
+/* Slim icon button, the title bar's and the panel header's toggles. */
+.pg-tb-iconbtn {
+  display: inline-flex;
   align-items: center;
-  gap: 6px 12px;
-  min-width: 0;
-}
-
-.pg-picker .label {
-  flex: none;
-  white-space: nowrap;
-}
-
-.pg-picker .select {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 480px;
-}
-
-.select {
-  max-width: min(100%, 340px);
-  padding: 7px 32px 7px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.93rem;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
 }
 
-/* The playground's action bar: the page's own buttons, sitting between the
-   program input and the outputs they act on. Run is the row's one primary
-   action (and the page's one Run button — the editor's actions live in the
-   editor's hover toolbar and its right-click menu); Download is the quiet
-   secondary. */
-.pg-actions {
+.pg-tb-iconbtn:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.pg-tb-iconbtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The title bar: the program's name on the left, the page's actions on the
+   right. Slim by design — an IDE's chrome never competes with the editor. */
+.pg-titlebar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 12px;
+  gap: 8px;
+  flex: none;
+  height: 42px;
+  padding: 0 8px;
+  background: var(--ide-chrome);
+  border-bottom: 1px solid var(--ide-line);
+  min-width: 0;
 }
 
-/* The stack's buttons sit a step slimmer than the site's cards' buttons:
-   the band is a working strip, not a hero. */
-.pg-actions .btn {
-  padding-block: 7px;
+.pg-titlebar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.pg-status {
-  margin: 0;
-  color: var(--faint);
+/* The product mark: the rho glyph in a rounded chip. */
+.pg-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-family: var(--mono);
-  font-size: 0.82rem;
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
-/* The editor's status strip: caret, indent, version, last run — one quiet
-   mono line above the result panel (the rewrite plan's editor deltas). */
-.pg-info {
-  margin: 0;
+.pg-title-name {
+  font-size: var(--ide-font);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.pg-titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+/* The title bar's buttons run a step slimmer than the site's card buttons:
+   the bar is chrome, not a hero. Run keeps the primary dress. */
+.pg-titlebar .btn {
+  padding: 4px 12px;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+
+/* The activity rail: the sidebar's views, one icon each, the showing view
+   wearing the accent bar. */
+.pg-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: none;
+  width: 46px;
+  padding-top: 2px;
+  background: var(--ide-chrome);
+  border-right: 1px solid var(--ide-line);
+}
+
+.pg-rail-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--faint);
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.pg-rail-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.pg-rail-btn:hover {
+  color: var(--text);
+}
+
+.pg-rail-btn.is-active {
+  color: var(--accent);
+}
+
+/* The showing view's indicator: a two-pixel bar on the rail's edge, the
+   way an editor marks the active side bar view. */
+.pg-rail-btn.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* The rail buttons' accessible names are visually hidden — the icon is the
+   whole face, the name rides the title attribute and this clip. */
+.pg-rail-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The sidebar: the module views the rail switches between. Its width is
+   the engine's (an inline pixel width); the stylesheet keeps the floor. */
+.pg-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 170px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--ide-chrome-deep);
+}
+
+/* One view at a time: the hidden views are display:none, so nothing
+   unreachable sits in the tab order. */
+.pg-view {
+  display: none;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pg-view.is-active {
+  display: flex;
+}
+
+.pg-view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+  padding: 10px 12px 6px;
+}
+
+.pg-view-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.pg-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
-  gap: 16px;
-  align-items: stretch;
-  padding-top: 22px;
-  padding-bottom: 36px;
+.pg-view-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
 }
 
-/* The main column reads like a session goes: the example picker, then the
-   project's file list, then the code, then — behind one split handle — the
-   bounded run stack: the input that feeds it, the actions, the two status
-   lines on one row, and the outputs they produce. */
-.pg-col {
+.pg-view-tool:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.pg-view-tool svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The Explorer's file tree: one row per project file, the root file's dot
+   badge, the remove control revealed on hover (a row's hover also reveals
+   it for keyboard users' focus). */
+.pg-file-tree {
+  padding: 0 6px 12px;
+}
+
+.pg-file-row {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 4px;
+  height: var(--ide-row);
+  padding: 0 4px 0 8px;
+  border-radius: 5px;
   min-width: 0;
 }
 
-.pg-col > .editor {
-  flex: 1 0 auto;
+.pg-file-row:hover {
+  background: var(--panel-hover);
 }
 
-/* The split between the code and the run stack: a visible grip that the
-   engine turns into a real handle (drag, arrow keys) in the framed
-   playground. The page-flow fallback has no column height to redistribute,
-   so the handle stands down there. */
+.pg-file-row.is-active {
+  background: var(--accent-soft);
+}
+
+.pg-file-ico {
+  flex: none;
+  width: 15px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pg-file-row button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pg-file-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  font-size: var(--ide-font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-file-main {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--faint);
+  padding: 2px;
+}
+
+.pg-file-main.is-main {
+  color: var(--accent);
+}
+
+.pg-file-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.pg-file-row:hover .pg-file-close,
+.pg-file-close:focus-visible {
+  opacity: 1;
+}
+
+.pg-file-close:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+/* The Explorer's inline new-file row: the same slim input the tab strip's
+   + control draws, living in the tree. */
+.pg-file-new {
+  margin: 2px 4px 0 27px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--ide-chrome);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ide-font);
+  min-width: 0;
+  width: calc(100% - 31px);
+}
+
+.pg-file-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The Example gallery and the std library's units: compact list rows. */
+.pg-example-list,
+.pg-std-list {
+  padding: 0 6px 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pg-example-row,
+.pg-std-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: var(--ide-row);
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--ide-font);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-example-row:hover,
+.pg-std-row:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.pg-example-row.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.pg-std-stem {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+/* The std view's filter: a slim, quiet input between the head and the list. */
+.pg-std-filter {
+  flex: none;
+  margin: 0 12px 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--ide-chrome);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  min-width: 0;
+}
+
+.pg-std-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The share view: the link field and its copy button, the sidebar's width
+   constraining the field. */
+.pg-view .pg-share {
+  padding: 2px 12px 12px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.pg-view .pg-share input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The Outline view keeps the outline panel's own styles; the view is the
+   scroller. */
+.pg-view .outline {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  max-height: none;
+}
+
+/* The two separators: quiet sashes that reveal themselves on hover and
+   while dragged, exactly the editor's own gesture. The engine wires the
+   dragging and the arrow keys; `aria-hidden` ones are display:none's
+   cousin (the shell also removes their tabindex). */
 .pg-split {
+  flex: none;
+  display: none; /* the unframed fallback has no panes to trade; the frame re-enables */
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pg-split[aria-hidden="true"] {
   display: none;
 }
 
-/* The run stack below the editor, wrapped as one region so it can be
-   bounded as a whole: the program input, the action bar, the notes row and
-   the run's two output panels, the latter side by side (each scrolls its
-   own body in place). */
-.pg-lower {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
-  min-width: 0;
+/* The sidebar's edge: vertical, three pixels wide, its grip line centered. */
+.pg-split-x {
+  width: 3px;
+  cursor: col-resize;
+  position: relative;
 }
 
-.pg-lower > .pg-stdin,
-.pg-lower > .pg-actions,
-.pg-lower > .pg-notes {
-  grid-column: 1 / -1;
+.pg-split-x::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 1px;
+  background: var(--ide-line);
 }
 
-/* The two status lines share one row: the page's status (Run's feedback)
-   and the editor's quiet "where am I" strip, baseline-aligned, the strip
-   yielding its width first. */
-.pg-notes {
+/* The panel's edge: horizontal, its grip a short bar. */
+#pg-split {
+  height: 5px;
+  cursor: row-resize;
+  position: relative;
+}
+
+#pg-split::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 36px;
+  height: 3px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: var(--border-strong);
+}
+
+.pg-split:hover::before,
+.pg-split.is-dragging::before {
+  background: var(--accent);
+}
+
+.pg-split:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The workbench: the editor column of the IDE. The tab strip dresses it,
+   the editor owns the height, the panel sits behind its sash. */
+.pg-workbench {
   display: flex;
-  align-items: baseline;
-  gap: 14px;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ide-editor);
+}
+
+/* The tab strip: one tab per open module, the active tab dissolving into
+   the editor's surface, the ρ glyph riding every tab as the file icon. */
+.pg-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 35px;
+  background: var(--ide-chrome);
+  border-bottom: 1px solid var(--ide-line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.pg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pg-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  max-width: 220px;
+  height: 100%;
+  padding: 0 6px 0 12px;
+  border-right: 1px solid var(--ide-line);
+  color: var(--muted);
   min-width: 0;
 }
 
-.pg-notes .pg-status {
+.pg-tab::before {
+  content: "ρ";
   flex: none;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  opacity: 0.55;
+}
+
+.pg-tab.is-active {
+  background: var(--ide-editor);
+  color: var(--text);
+}
+
+.pg-tab.is-active::before {
+  opacity: 1;
+}
+
+/* The active tab's accent: a two-pixel bar across the strip's top edge. */
+.pg-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.pg-tab button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pg-tab-switch {
+  font-size: var(--ide-font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.pg-tab.is-active .pg-tab-switch {
+  font-weight: 600;
+}
+
+/* The root badge: the word "main" as a quiet chip, loud on the root. */
+.pg-tab-main {
+  flex: none;
+  font-size: 9.5px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  color: var(--faint);
+  opacity: 0.65;
+}
+
+.pg-tab:hover .pg-tab-main,
+.pg-tab-main:focus-visible {
+  opacity: 1;
+}
+
+.pg-tab-main.is-main {
+  background: var(--accent-soft);
+  color: var(--accent);
+  opacity: 1;
+  font-weight: 700;
+}
+
+/* The tab's × and the strip's +: the close control appears with the hover
+   (and stays for focus), the + is always there. */
+.pg-tab-close,
+.pg-tab-add {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.pg-tab-close {
+  opacity: 0;
+}
+
+.pg-tab:hover .pg-tab-close,
+.pg-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.pg-tab-close:hover,
+.pg-tab-add:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.pg-tab-add {
+  align-self: center;
+  margin-left: 6px;
+}
+
+.pg-tab-new {
+  width: 110px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--ide-editor);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ide-font);
+}
+
+.pg-tab-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* The editor is the protagonist: it takes the workbench's free height and
+   keeps a real floor however the panel is dragged. The framed rules in 13a
+   strip the card dress the unframed fallback keeps (an IDE's editor is
+   edge-to-edge, not a floating card). */
+.pg-workbench > .editor {
+  flex: 1 1 auto;
+  min-height: 240px;
+  min-width: 0;
+}
+
+/* The bottom panel: one region, five tabs, the showing view filling the
+   rest. The header row carries the tabs and the close button. */
+.pg-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 96px;
+  min-width: 0;
+  background: var(--ide-chrome-deep);
+}
+
+.pg-panel-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 32px;
+  padding-right: 4px;
+  background: var(--ide-chrome);
+  border-bottom: 1px solid var(--ide-line);
+  min-width: 0;
+}
+
+.pg-panel-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pg-panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pg-panel-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 100%;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pg-panel-tab:hover {
+  color: var(--text);
+}
+
+/* The showing tab's accent: a two-pixel underline, the panel's counterpart
+   of the tab strip's bar. */
+.pg-panel-tab.is-active {
+  color: var(--text);
+}
+
+.pg-panel-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+/* The problems count: a small pill on the tab, the only badge the IDE
+   wears. The site's error color is the pill's ground in both schemes. */
+.pg-panel-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--err);
+  color: var(--bg);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pg-panel-badge[hidden] {
+  display: none;
+}
+
+.pg-panel-views {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-panel-view {
+  display: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pg-panel-view.is-active {
+  display: block;
+}
+
+/* The Output view is the old result panel: a mono pre, its own scroll. */
+#output.panel-body {
+  padding: 8px 14px;
+  max-height: none;
+  margin: 0;
+}
+
+/* The Problems view: the diagnostics list fills the view (the wrapper is
+   the scroller's child); the old panel paddings stand down. */
+.pg-panel-view .issue-list {
+  margin: 0;
+  max-height: none;
+  padding: 6px 8px;
+}
+
+/* The Input view is the stdin strip: the head row, then the textarea at
+   the view's height. */
+.pg-panel-view.pg-stdin {
+  display: flex;
+  flex-direction: column;
+}
+
+.pg-panel-view.pg-stdin.is-active {
+  display: flex;
+}
+
+.pg-panel-view.pg-stdin textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: none;
+  border: 0;
+}
+
+/* The Exports and Module views: the old panel bodies at full width. */
+.pg-panel-view .exports,
+.pg-panel-view .module-info {
+  padding: 8px 14px;
+  max-height: none;
+}
+
+/* The status bar: the IDE's one slim answer row — the page's transient
+   notes and the problems summary on the left, the "where am I" read and
+   the module's size on the right. */
+.pg-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--accent-soft);
+  border-top: 1px solid var(--ide-line);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.pg-status-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 6px;
+}
+
+.pg-status-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-width: 0;
+}
+
+/* The transient note keeps its aria-live semantics; it truncates instead
+   of pushing the bar taller. */
+.pg-statusbar .pg-status {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.pg-statusbar .pg-info {
+  margin: 0;
+  font-size: 11.5px;
+}
+
+/* The problems summary button: the warning mark and the count, a shortcut
+   to the Problems tab. */
+.pg-status-problems {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pg-status-problems:hover {
+  background: var(--accent-softer);
+}
+
+.pg-status-problems[hidden] {
+  display: none;
+}
+
+.pg-problem-ico {
+  width: 13px;
+  height: 13px;
+}
+
+/* The exclamation mark cuts through the triangle in the bar's own ground
+   color — readable in both schemes without a second palette. */
+.pg-problem-ico .pg-cut {
+  stroke: var(--accent-ink);
+  fill: var(--accent-ink);
+}
+
+.pg-status-wasm {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
   white-space: nowrap;
 }
 
-.pg-notes .pg-info {
-  flex: 1 1 auto;
+.pg-status-wasm[hidden] {
+  display: none;
 }
 
-/* The run stack's output panels sit closer to the code than the side
-   panels do: slimmer labels and bodies, so a run's whole output fits the
-   band and the editor keeps the height. */
-.pg-lower .panel > .label {
-  padding: 3px 14px;
+/* The collapse laws: a collapsed region is gone (its separator with it),
+   and the phone drawer is the engine's class, the stylesheet's geometry. */
+.pg-app.is-side-collapsed .pg-sidebar,
+.pg-app.is-side-collapsed .pg-split-x {
+  display: none;
 }
 
-.pg-lower .panel-body {
-  padding: 6px 14px;
-  min-height: 32px;
-  max-height: 220px;
-  line-height: 1.45;
+.pg-app.is-panel-collapsed .pg-panel,
+.pg-app.is-panel-collapsed #pg-split {
+  display: none;
 }
 
-/* ---------- 13a. The playground app frame ---------- */
+.pg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.5);
+}
 
-/* The playground is the one page that owns the viewport: the document is
-   exactly one viewport tall and the page itself never scrolls — the
-   columns fill the frame and scroll inside themselves, the way an IDE or
-   a REPL does. The rules above are the fallback a browser without `:has()`
-   keeps (the page-flow playground); everything in this block is scoped by
-   `body:has(.pg-main)`, which matches the playground route alone. */
-body:has(.pg-main) {
+.pg-backdrop[hidden] {
+  display: none;
+}
+
+/* ---------- 13a. The IDE frame ---------- */
+
+/* The playground is the one page that owns the viewport, the way an IDE
+   does: the document is exactly one viewport tall and the page itself never
+   scrolls — the regions flex and their bodies scroll inside themselves.
+   The rules above are the fallback a browser without `:has()` keeps
+   (a page-flow page); everything in this block is scoped by
+   `body:has(.pg-app)`, which matches the playground route alone. The app
+   also spends the whole viewport's width: an IDE's frame is edge to edge,
+   not a prose column. */
+body:has(.pg-app) {
   height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-/* The topbar stays the fixed chrome it is; the page's main takes the rest
-   of the frame and hands the height down. Its `margin: 0 auto` would
-   opt it out of the flex item's cross-axis stretch (auto margins absorb
-   the stretch), so the width comes back explicitly. The overflow rides on
-   the main as a last net for the no-JS shell (whose noscript line has no
-   flex column to scroll); the hydrated app always fits and never shows
-   it. */
-body:has(.pg-main) main.wrap {
+body:has(.pg-app) main.wrap {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   width: 100%;
+  max-width: none;
   min-height: 0;
-  overflow-y: auto;
-  /* The playground is an app, not a reading page: it uses the frame's
-     width for code, not for prose measure. */
-  max-width: 1360px;
+  padding: 0;
+  overflow: hidden;
 }
 
-body:has(.pg-main) .pg-main {
+body:has(.pg-app) .pg-app {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  /* The frame is all around: tighter page padding than the scrolled page. */
-  padding-top: 14px;
-  padding-bottom: 14px;
+  min-width: 0;
 }
 
-/* The editor column: the fixed rows (picker, file list) keep their compact
-   footprints, and below them exactly two panes share the column's height —
-   the code and the run stack. The editor is the protagonist: it holds the
-   bulk of the line (its flex basis) and takes every pixel of growth on
-   top, so on a tall window the code pane is most of the column, not a
-   fixed strip. The run stack is one bounded region: a fixed 260px band
-   that never answers a run by growing (long output scrolls the region and
-   the panels' bodies in place), capped to two fifths of the column, and
-   the first pane to yield when the window is short. The editor's 240px
-   floor keeps a usable pane on a laptop's browser window. On a window too
-   short even for those minimums the column itself scrolls: the one
-   deliberate scrollbar, and it takes a very short window to see. */
-body:has(.pg-main) .pg-col {
+body:has(.pg-app) .pg-frame {
+  display: flex;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  min-width: 0;
 }
 
-body:has(.pg-main) .pg-col > .editor {
-  flex: 1 1 380px;
+/* The editor surface inside the frame: the card dress stands down (an
+   IDE's editor is edge-to-edge; the workbench already carries the code
+   ground), the flex floor keeps a usable pane. */
+body:has(.pg-app) .editor {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   min-height: 240px;
 }
 
-/* The split handle between the code and the run stack: a real control —
-   drag it, or focus it and arrow it (the engine owns the behavior). The
-   grip line sits in the gap the column already draws. */
-body:has(.pg-main) .pg-split {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  height: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: row-resize;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+/* The separators exist only in the frame: the page-flow fallback has no
+   panes to trade, so the sashes stay display:none there. */
+body:has(.pg-app) .pg-split {
+  display: block;
 }
 
-body:has(.pg-main) .pg-split::before {
-  content: "";
-  width: 44px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border-strong);
-}
-
-body:has(.pg-main) .pg-split:hover::before,
-body:has(.pg-main) .pg-split.is-dragging::before {
-  background: var(--accent);
-}
-
-body:has(.pg-main) .pg-split:focus-visible {
+/* The Input view's textarea keeps the strip's focus contract: the frame
+   around it is the view's edge, so the textarea itself is naked and the
+   stylesheet's :focus-visible rule owns the ring on the view. */
+body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-/* The bounded run stack: a fixed band (250px, capped to two fifths of the
-   column and to the height that leaves the editor its floor) that the
-   idle stack — input, actions, notes, both output panels — and a small
-   run's output both fit inside, scrolling inside itself for a chattier
-   one. The rows are content-sized and top-aligned; the handle and the
-   post-run growth write plain pixel heights onto it, and this rule is the
-   default they override. The band no longer yields by shrinking: on a
-   window too short even for the editor's floor the column itself scrolls,
-   exactly as the design above documents. */
-body:has(.pg-main) .pg-lower {
-  flex: none;
-  /* The calc reserves the column's fixed rows at their worst (a picker
-     label wrapped at narrow desktop widths) plus the editor's 240px floor,
-     so even the pre-render band never pushes the column into scrolling. */
-  height: min(250px, 40%, calc(100% - 412px));
-  min-height: 96px;
-  max-height: 40%;
-  grid-template-rows: max-content max-content max-content max-content;
-  align-content: start;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* The side column: the reference panels keep their capped bodies (the
-   outline's and exports' own max-heights stand) and yield when the column
-   runs out of height, each body scrolling in place like the output
-   panels' do. Panel labels never bend. */
-body:has(.pg-main) .pg-side {
-  min-height: 0;
-  overflow-y: auto;
-}
-
-body:has(.pg-main) .panel > .label {
-  flex: none;
-}
-
-body:has(.pg-main) .pg-side .panel {
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  min-height: 0;
-}
-
-body:has(.pg-main) .pg-side .panel > :last-child {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-
-/* The side column spends its height on the outline: its grid row takes the
-   column's slack, and the outline's own cap stands down — the slack IS its
-   cap. A 200-line program's outline grows and scrolls in place instead of
-   idling as a two-row sliver, and the other panels keep their natural
-   (capped) bodies. At stacked widths this block is absent: the outline
-   keeps its 200px cap and the column scrolls as a whole. (Standalone rules
-   rather than an override of the framed defaults above, so the stacked
-   media block has nothing to undo.) */
-@media (min-width: 981px) {
-  body:has(.pg-main) .pg-side {
-    grid-template-rows: minmax(0, 1fr) auto auto auto;
-  }
-
-  /* Scoped and weighted to out-rank the `.panel > :last-child` default
-     above (the `:has(> .outline)` and `:last-child` add the class weight the
-     plain `.outline` selector lacks), so the outline — and only the
-     outline — grows into its row. */
-  body:has(.pg-main) .pg-side .panel:has(> .outline) > :last-child {
-    flex: 1 1 auto;
-    max-height: none;
-  }
 }
 
 /* The program input (stdin): a panel below the editor it feeds — one of
@@ -2086,6 +2796,7 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  background: var(--ide-chrome-deep);
 }
 
 .pg-stdin-head {
@@ -2161,111 +2872,10 @@ body:has(.pg-main) .pg-side .panel > :last-child {
 }
 
 .pg-stdin.is-dragover {
-  border-color: var(--accent);
-  border-style: dashed;
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
 }
 
-/* The project's file tabs: one strip of small chips between the label and
-   the editor. The chip marked `main` is the program's root file. */
-.pg-tabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.pg-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  padding: 2px 4px 2px 2px;
-  font-family: var(--mono);
-  font-size: 0.85rem;
-  max-width: 100%;
-}
-
-.pg-tab.is-active {
-  border-color: var(--border-strong);
-  background: var(--panel-soft);
-}
-
-.pg-tab-switch {
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  padding: 3px 6px;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pg-tab.is-active .pg-tab-switch {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.pg-tab-main {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: none;
-  color: var(--faint);
-  font: inherit;
-  font-size: 0.72rem;
-  line-height: 1.4;
-  padding: 1px 8px;
-  cursor: pointer;
-}
-
-.pg-tab.is-active .pg-tab-main {
-  border-color: var(--border-strong);
-}
-
-.pg-tab-main.is-main {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.pg-tab-close,
-.pg-tab-add {
-  border: 0;
-  background: none;
-  color: var(--faint);
-  font: inherit;
-  font-size: 1rem;
-  line-height: 1;
-  padding: 3px 7px;
-  cursor: pointer;
-}
-
-.pg-tab-close:hover,
-.pg-tab-add:hover {
-  color: var(--text);
-}
-
-.pg-tab-new {
-  max-width: 160px;
-  padding: 4px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-family: var(--mono);
-  font-size: 0.85rem;
-}
-
-.pg-tab-note {
-  color: var(--err);
-  font-size: 0.8rem;
-}
-
-.pg-picker .label,
 .panel > .label,
 .pg-stdin-head .label {
   color: var(--faint);
@@ -2816,18 +3426,6 @@ body:has(.pg-main) .pg-side .panel > :last-child {
 }
 
 /* ---------- 16. Playground panels: outline, diagnostics, share ---------- */
-
-.pg-side {
-  display: grid;
-  /* The reference panels (outline, exports, module, share) keep their
-     natural heights; the run's outputs live in the main column, below the
-     actions that produce them. */
-  grid-template-rows: auto auto auto auto;
-  gap: 16px;
-  min-width: 0;
-  align-content: start;
-}
-
 .panel-body .issue-list {
   margin: 0;
   padding: 0;
@@ -4585,17 +5183,10 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   .hero .wrap,
   .tour-stop,
   .get-started,
-  .pg-main,
   .demo-grid,
   .glue-grid,
   .guide-stop,
   .examples-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* The run stack's two output panels join the stack at narrow widths:
-     half-width result and diagnostics cards would be unreadable. */
-  .pg-lower {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -4730,69 +5321,160 @@ figure.api-doc-code .api-doc-copy:focus-visible {
     box-shadow: none;
   }
 
-  /* The playground app frame at stacked widths: the frame stays one
-     viewport tall, the two columns stack inside it, and the stack itself
-     is the one scroller — the editor keeps a dominant, height-capped
-     window (a floor of 320px, a phone ceiling of 440px, 62% of the
-     viewport between) and the panels their capped bodies, each scrolling
-     internally, so the page never grows a second scrollbar. The desktop
-     frame's shrink-to-fit rules stand down: stacked sections take their
-     natural heights and the app container does the scrolling. The split
-     handle stands down too — a stacked column has no second pane to
-     trade height with. */
-  body:has(.pg-main) .pg-main {
+  /* The IDE at stacked widths: the frame yields to page flow (the body
+     scrolls again), the rail joins the title bar's toggle (the sidebar
+     becomes a drawer the toggle opens over a dimmed backdrop), and the
+     editor keeps its dominant, height-capped window — a floor of 320px,
+     a phone ceiling of 440px, 62% of the viewport between. The separators
+     stand down: a stacked column has no second pane to trade with, and
+     any height an engine drag left inline is discarded (`!important`
+     beats the inline style). */
+  body:has(.pg-app) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
   }
 
-  body:has(.pg-main) .pg-col,
-  body:has(.pg-main) .pg-side {
-    flex: none;
+  body:has(.pg-app) main.wrap {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* The app still fills the viewport it has: no dead ground below the
+     status bar on a tall phone. The frame inside goes back to block flow
+     (the regions stack; the body does the scrolling). */
+  body:has(.pg-app) .pg-app {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    height: auto;
     overflow: visible;
   }
 
-  body:has(.pg-main) .pg-col > .editor {
+  body:has(.pg-app) .pg-frame {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  body:has(.pg-app) .pg-rail {
+    display: none;
+  }
+
+  body:has(.pg-app) .pg-sidebar {
+    position: fixed;
+    z-index: 60;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(84vw, 320px) !important;
+    min-width: 0;
+    transform: translateX(-105%);
+    transition: transform var(--speed) ease;
+    box-shadow: var(--shadow-md);
+    background: var(--panel);
+  }
+
+  body:has(.pg-app) .pg-app.is-drawer-open .pg-sidebar {
+    transform: none;
+  }
+
+  /* The drawer's view list scrolls within the drawer; the frame behind it
+     keeps the page's own scroll. */
+  body:has(.pg-app) .pg-sidebar .pg-view.is-active {
+    max-height: 100dvh;
+  }
+
+  body:has(.pg-app) .pg-split-x,
+  body:has(.pg-app) #pg-split {
+    display: none !important;
+  }
+
+  body:has(.pg-app) .pg-workbench {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  body:has(.pg-app) .pg-workbench > .editor {
     flex: none;
     height: clamp(320px, 62dvh, 440px);
     min-height: 320px;
   }
 
-  body:has(.pg-main) .pg-split {
-    display: none;
-  }
-
-  /* The run stack goes back to page flow: any height the handle dragged
-     onto it is discarded (the `!important` beats the inline style), the
-     panels stack again, and each body keeps its capped internal scroll. */
-  body:has(.pg-main) .pg-lower {
+  /* The bottom panel: page flow again, the inline height discarded, its
+     showing view capped so a chatty run scrolls inside the panel instead
+     of pushing the page. */
+  body:has(.pg-app) .pg-panel {
     height: auto !important;
-    max-height: none;
     min-height: 0;
-    overflow: visible;
+    max-height: none;
     display: flex;
     flex-direction: column;
   }
 
-  body:has(.pg-main) .pg-lower .panel,
-  body:has(.pg-main) .pg-side .panel {
-    flex: none;
+  body:has(.pg-app) .pg-app.is-panel-collapsed .pg-panel,
+  body:has(.pg-app) .pg-app.is-panel-collapsed #pg-split {
+    display: none;
   }
 
-  body:has(.pg-main) .pg-lower .panel-body {
+  body:has(.pg-app) .pg-panel-views {
     flex: none;
-    min-height: 0;
-    max-height: 360px;
+    max-height: 340px;
+    display: flex;
+    flex-direction: column;
   }
 
-  body:has(.pg-main) .pg-side .panel > :last-child {
-    flex: none;
+  body:has(.pg-app) .pg-panel-view.is-active {
+    flex: 1 1 auto;
+    max-height: 300px;
   }
 
-  /* The notes row wraps like the stdin head: a short window stacks the
-     page's status line and the editor's strip instead of forcing one. */
-  .pg-notes {
+  /* The title bar at phone widths: the buttons keep their labels but the
+     row scrolls rather than wrapping, and the name yields first. */
+  body:has(.pg-app) .pg-titlebar {
+    padding: 0 6px;
+    gap: 6px;
+  }
+
+  body:has(.pg-app) .pg-titlebar-actions {
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: 1 1 auto;
+  }
+
+  body:has(.pg-app) .pg-titlebar .btn {
+    padding: 4px 10px;
+    font-size: 0.82rem;
+  }
+
+  body:has(.pg-app) .pg-title-name {
+    max-width: 30vw;
+  }
+
+  /* The status bar wraps on a short bar: the transient note, the problems
+     summary and the where-am-I read share two half-rows rather than
+     crushing each other. */
+  body:has(.pg-app) .pg-statusbar {
+    gap: 4px 10px;
     flex-wrap: wrap;
+    height: auto;
+    min-height: 26px;
+    padding-block: 3px;
+  }
+
+  body:has(.pg-app) .pg-status-right {
+    margin-left: auto;
+  }
+
+  body:has(.pg-app) .pg-status-right {
+    overflow: hidden;
   }
 }
 
@@ -4871,10 +5553,6 @@ figure.api-doc-code .api-doc-copy:focus-visible {
   .topbar .wrap {
     gap: 10px;
     height: 54px;
-  }
-
-  .pg-main {
-    padding-top: 14px;
   }
 
   .page-head {

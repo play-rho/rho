@@ -5,158 +5,304 @@
   to the page route. The English text ships with data-i18n attributes so
   the language switch can translate it, exactly as before.
 
-  The page reads top to bottom the way a session goes: pick an EXAMPLE
-  (the picker is the page's first control), then the project's FILE LIST
-  under it, then the CODE — the editor is the protagonist: it takes the
-  column's free height, and a split handle under it moves the boundary
-  between the code and the run stack (drag, or arrow keys). The editor's
-  own actions live in the editor itself: a small toolbar fades in over
-  the editor's corner while the pointer or the focus is there, and a
-  right-click menu carries Format and Rename (keyboard visitors keep the
-  chords: F2, Alt+Shift+F, Ctrl/Cmd+S, Ctrl/Cmd+Enter). Below the split sits the run
-  stack as one bounded region: the program input that feeds the code,
-  the page's own actions (the one Run button, Download .wasm), the two
-  status lines and the outputs they produce (result, diagnostics); the
-  region scrolls inside itself, so a chatty run never pushes the code
-  out of the frame. The reference panels that describe the program
-  rather than a run — outline, exports, module, share — sit in the side
-  column. The page carries no closing help block: every control speaks
-  through its own label or tooltip, and the editor's menus name their
-  chords at the point of use.
+  The page is an IDE, laid out the way a desktop editor is: a TITLE BAR
+  (the program's name and the page's actions: Run, Format, Share,
+  Download .wasm, plus the two region toggles); an ACTIVITY RAIL and a
+  SIDEBAR holding the modules — Explorer (the project's files), the
+  Example gallery, the std library's units, the Outline; the WORKBENCH —
+  the tabbed source editor as the dominant region, with the bottom PANEL
+  under it (Output, Problems, Input, Exports, Module, each its own tab);
+  and a STATUS BAR answering "where am I" and "what happened" in one slim
+  row. The two separators are real controls (drag, or arrow keys); the
+  engine wires them and remembers the shape across visits (ide-shell.ts).
+  Below the stacked breakpoint the sidebar becomes a drawer and the page
+  flows, the way it always did on a phone. The editor's own actions
+  (Format, Rename, Run) still live in the editor: the hover toolbar and
+  the right-click menu. The page carries no closing help block: every
+  control speaks through its own label or tooltip.
 -->
 
 <main class="wrap">
-    <div class="pg-main">
-      <div class="pg-col">
-        <!-- The example picker: the page's first control; the file list
-             sits under it. -->
-        <div class="pg-picker">
-          <label class="label" for="example" data-i18n="pg.example">
-            Example program
-          </label>
-          <select class="select" id="example" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></select>
-          <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
+    <div class="pg-app" id="pg-app">
+      <!-- The title bar: the program's name, the page's actions, the two
+           region toggles. Run is the page's ONE Run button (the editor's
+           hover toolbar repeats it as a shortcut without the name). -->
+      <header class="pg-titlebar">
+        <button
+          class="pg-tb-iconbtn pg-tb-side"
+          id="tb-sidebar"
+          type="button"
+          aria-expanded="true"
+          aria-controls="pg-sidebar"
+          title="Toggle the sidebar (drag its edge, or press Arrow Left / Arrow Right, to resize it)"
+          aria-label="Toggle the sidebar (drag its edge, or press Arrow Left / Arrow Right, to resize it)"
+          data-i18n-attr="title:pg.sidebar.toggle;aria-label:pg.sidebar.toggle"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5zM6 3.6v8.8h6.4a.4.4 0 0 0 .4-.4V4a.4.4 0 0 0-.4-.4zm-1.2 0H3.6a.4.4 0 0 0-.4.4v7.6a.4.4 0 0 0 .4.4h1.2z" fill="currentColor"/></svg>
+        </button>
+        <div class="pg-titlebar-title">
+          <span class="pg-logo" aria-hidden="true">ρ</span>
+          <span class="pg-title-name" id="file-name" data-i18n="pg.file.source">rho source</span>
         </div>
-        <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
-        <div class="editor" id="editor" aria-label="rho source code"></div>
-        <!-- The split between the code and everything a run produces: a real
-             handle (drag it, or arrow it — it is a focused separator) that
-             moves the boundary. The editor above it is the protagonist and
-             takes the column's free height; the run stack below is one
-             bounded region that scrolls inside itself, so a chatty run can
-             never push the code out of the frame. The engine wires the
-             dragging; the stylesheet keeps the editor-side floor. -->
-        <div
-          class="pg-split"
-          id="pg-split"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-valuemin="96"
-          tabindex="0"
-          aria-label="Resize the code pane"
-          title="Drag, or press Arrow Up / Arrow Down, to resize the code pane"
-          data-i18n-attr="aria-label:pg.split;title:pg.split.title"
-        ></div>
-        <!-- The run stack: the program input that feeds the code, the page's
-             ONE Run button and the compiled module's download, the two
-             status lines (the page's status and the editor's quiet strip)
-             sharing one row, and the run's outputs (result, diagnostics)
-             side by side. Bounded as a region; long output scrolls the
-             panels' bodies in place. -->
-        <div class="pg-lower" id="pg-lower">
-          <!-- The program input (stdin): a panel below the editor it feeds —
-               the strip's label row also carries the file half (Load file, the
-               mode hint, Clear), which feeds a visitor's own image or audio
-               file through stdin (as base64 text — rho's stdin is a text law)
-               and names which half is live. A file dropped onto the panel
-               loads the same way. The engine wires it up and relabels it on a
-               language switch. -->
-          <div class="panel pg-stdin" id="stdin-box">
-            <div class="pg-stdin-head">
-              <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
-              <span class="pg-stdin-load">
-                <button
-                  class="btn btn-small"
-                  id="stdin-load"
-                  type="button"
-                  title="Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)"
-                  data-i18n="pg.stdin.load"
-                  data-i18n-attr="title:pg.stdin.load.title"
-                >
-                  Load file…
-                </button>
-                <input class="visually-hidden" id="stdin-file" type="file" tabindex="-1" aria-hidden="true" />
-                <span class="pg-stdin-mode" id="stdin-mode" data-i18n="pg.stdin.mode.text">text mode</span>
-                <button class="btn btn-small pg-stdin-clear" id="stdin-clear" type="button" hidden data-i18n="pg.stdin.clear">
-                  Clear
-                </button>
-              </span>
+        <div class="pg-titlebar-actions">
+          <button class="btn btn-primary pg-tb-run" id="run" type="button" data-i18n="pg.run">
+            Run
+          </button>
+          <button class="btn pg-tb-btn" id="format-tb" type="button" disabled data-i18n="pg.format">
+            Format
+          </button>
+          <button class="btn pg-tb-btn" id="share-tb" type="button" data-i18n="pg.panel.share">
+            Share
+          </button>
+          <button class="btn pg-tb-btn" id="download" type="button" disabled data-i18n="pg.download">
+            Download .wasm
+          </button>
+          <button
+            class="pg-tb-iconbtn pg-tb-panel"
+            id="tb-panel"
+            type="button"
+            title="Toggle the panel"
+            aria-label="Toggle the panel"
+            data-i18n-attr="title:pg.panel.toggle;aria-label:pg.panel.toggle"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5zM3.6 9.4h8.8v3a.4.4 0 0 1-.4.4H4a.4.4 0 0 1-.4-.4zm0-1.2V4a.4.4 0 0 1 .4-.4h8a.4.4 0 0 1 .4.4v4z" fill="currentColor"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="pg-frame">
+        <!-- The activity rail: the sidebar's views. Clicking the showing
+             view's icon collapses the sidebar (the VS Code gesture). -->
+        <nav class="pg-rail" id="pg-rail" aria-label="Sidebar views" data-i18n-attr="aria-label:pg.rail.aria">
+          <button class="pg-rail-btn is-active" data-view="explorer" type="button" aria-pressed="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 2h4.6l1.3 1.6H14.5a.9.9 0 0 1 .9.9v8.6a.9.9 0 0 1-.9.9h-13a.9.9 0 0 1-.9-.9V2.9a.9.9 0 0 1 .9-.9z" fill="currentColor" opacity="0.25"/><path d="M1.5 2h4.6l1.3 1.6H14.5a.9.9 0 0 1 .9.9v1.1H.6V2.9a.9.9 0 0 1 .9-.9z" fill="currentColor"/></svg>
+            <span class="pg-rail-name" data-i18n="pg.view.explorer">Explorer</span>
+          </button>
+          <button class="pg-rail-btn" data-view="examples" type="button" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.2 15 5v6L8 14.8 1 11V5z" fill="currentColor" opacity="0.25"/><path d="M8 1.2 15 5l-7 3.6L1 5z" fill="currentColor"/><path d="M8 9.9V15L1 11V5.6z" fill="currentColor" opacity="0.55"/><path d="M15 5v6l-7 4V9.9z" fill="currentColor" opacity="0.35"/></svg>
+            <span class="pg-rail-name" data-i18n="pg.example">Example program</span>
+          </button>
+          <button class="pg-rail-btn" data-view="std" type="button" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.2 2.2h9a.7.7 0 0 1 .7.7v10.2a.7.7 0 0 1-.7.7h-9z" fill="currentColor" opacity="0.3"/><path d="M2.5 3.5h9.5v9H2.5a.9.9 0 0 1-.9-.9V4.4a.9.9 0 0 1 .9-.9z" fill="currentColor"/></svg>
+            <span class="pg-rail-name" data-i18n="pg.view.std">Std library</span>
+          </button>
+          <button class="pg-rail-btn" data-view="outline" type="button" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 3.2h10v1.6H3zm2.5 4h7.5v1.6H5.5zm2.5 4h5v1.6H8z" fill="currentColor"/></svg>
+            <span class="pg-rail-name" data-i18n="pg.panel.outline">Outline</span>
+          </button>
+          <button class="pg-rail-btn" data-view="share" type="button" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M12.5 5.2a2.3 2.3 0 1 0-2.14-1.46L6.2 6.03a2.3 2.3 0 1 0 0 3.94l4.16 2.29a2.3 2.3 0 1 0 .63-1.28L6.9 8.73a2.31 2.31 0 0 0 0-.46l4.09-2.25c.4.28.9.45 1.43.45z" fill="currentColor" transform="translate(-1.2 0) scale(1.02)"/></svg>
+            <span class="pg-rail-name" data-i18n="pg.panel.share">Share</span>
+          </button>
+        </nav>
+        <!-- The sidebar: the module views the rail switches between. The
+             width is the engine's (drag the edge, or arrow it); the drawer
+             on phones is the stylesheet's business. -->
+        <aside class="pg-sidebar" id="pg-sidebar">
+          <!-- Explorer: the project's files, one row each — the same
+               model the tab strip shows, with the root badge and the
+               remove control. The + adds a file to the project. -->
+          <section class="pg-view is-active" data-view="explorer">
+            <div class="pg-view-head">
+              <span class="pg-view-title" data-i18n="pg.view.explorer">Explorer</span>
+              <button class="pg-view-tool" id="explorer-add" type="button" title="Add a file to the project" data-i18n-attr="title:pg.tabs.add.title">
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M7.2 2.8h1.6v4.4h4.4v1.6H8.8v4.4H7.2V8.8H2.8V7.2h4.4z" fill="currentColor"/></svg>
+              </button>
             </div>
-            <textarea
-              id="stdin"
-              rows="1"
-              placeholder="program input (stdin)"
-              aria-label="program input (stdin)"
-              data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
+            <div class="pg-file-tree" id="file-tree" role="tree" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
+          </section>
+          <!-- Examples: the gallery. A row loads the example (and runs
+               it), the showing example wears the active row. -->
+          <section class="pg-view" data-view="examples">
+            <div class="pg-view-head">
+              <span class="pg-view-title" data-i18n="pg.example">Example program</span>
+            </div>
+            <div class="pg-example-list" id="example-list" role="listbox" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></div>
+          </section>
+          <!-- Std library: the toolchain's embedded units. A row opens
+               the unit as its own project (a main that imports it, the
+               unit's tab showing) — the ?std= door, one click deep. -->
+          <section class="pg-view" data-view="std">
+            <div class="pg-view-head">
+              <span class="pg-view-title" data-i18n="pg.view.std">Std library</span>
+            </div>
+            <input
+              class="pg-std-filter"
+              id="std-filter"
+              type="text"
+              placeholder="Filter units…"
+              aria-label="Filter the std units"
+              data-i18n-attr="placeholder:pg.std.filter;aria-label:pg.std.filter.aria"
               spellcheck="false"
-            ></textarea>
+              autocomplete="off"
+            />
+            <div class="pg-std-list" id="std-list" role="listbox" aria-label="Std library" data-i18n-attr="aria-label:pg.view.std"></div>
+          </section>
+          <!-- Outline: the program's declarations, fed from the same
+               analysis pass the keystroke check runs. -->
+          <section class="pg-view" data-view="outline">
+            <div class="pg-view-head">
+              <span class="pg-view-title" data-i18n="pg.panel.outline">Outline</span>
+            </div>
+            <nav class="outline" id="outline" aria-label="Document outline">
+              <p class="outline-empty" data-i18n="pg.outline.empty">No declarations.</p>
+            </nav>
+          </section>
+          <!-- Share: the program's link — the address bar IS the link, so
+               the field follows it; Copy hands it to the clipboard. The
+               title bar's Share button copies without opening this view. -->
+          <section class="pg-view" data-view="share">
+            <div class="pg-view-head">
+              <span class="pg-view-title" data-i18n="pg.panel.share">Share</span>
+            </div>
+            <div class="pg-share">
+              <input id="share-link" readonly aria-label="Link to this program" data-i18n-attr="aria-label:pg.share.link">
+              <button class="btn btn-small" id="copy" type="button" data-i18n="pg.share.copy">Copy</button>
+            </div>
+          </section>
+        </aside>
+        <!-- The sidebar's edge: a real separator (drag it, or arrow it).
+             The engine wires it; hidden while the sidebar is collapsed. -->
+        <div
+          class="pg-split pg-split-x"
+          id="pg-side-split"
+          role="separator"
+          aria-orientation="vertical"
+          aria-valuemin="170"
+          aria-label="Resize the sidebar"
+          title="Drag, or press Arrow Left / Arrow Right, to resize the sidebar"
+          data-i18n-attr="aria-label:pg.side.split;title:pg.side.split.title"
+        ></div>
+        <!-- The workbench: the tab strip, then the editor — the dominant
+             region — then, behind one separator, the bottom panel. -->
+        <section class="pg-workbench">
+          <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
+          <div class="editor" id="editor" aria-label="rho source code"></div>
+          <div
+            class="pg-split"
+            id="pg-split"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-valuemin="96"
+            tabindex="0"
+            aria-label="Resize the panel"
+            title="Drag, or press Arrow Up / Arrow Down, to resize the panel"
+            data-i18n-attr="aria-label:pg.panel.split;title:pg.panel.split.title"
+          ></div>
+          <!-- The bottom panel: one region, five tabs. Output carries a
+               run's printed text (or its media view); Problems carries the
+               diagnostics with their quick fixes; Input is the program's
+               stdin (text, or a loaded file); Exports and Module describe
+               the compiled wasm. The header's × and the title bar's toggle
+               collapse the whole region; the engine reopens it on a run. -->
+          <div class="pg-panel" id="pg-lower">
+            <div class="pg-panel-head">
+              <div class="pg-panel-tabs" id="panel-tabs" role="tablist" aria-label="Panel views" data-i18n-attr="aria-label:pg.panel.tabs.aria">
+                <button class="pg-panel-tab is-active" data-tab="output" type="button" role="tab" aria-selected="true">
+                  <span data-i18n="pg.panel.output">Output</span>
+                </button>
+                <button class="pg-panel-tab" data-tab="problems" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.problems">Problems</span>
+                  <span class="pg-panel-badge" data-badge="problems" hidden></span>
+                </button>
+                <button class="pg-panel-tab" data-tab="input" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.input">Input</span>
+                </button>
+                <button class="pg-panel-tab" data-tab="exports" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.exports">Exports</span>
+                </button>
+                <button class="pg-panel-tab" data-tab="module" type="button" role="tab" aria-selected="false">
+                  <span data-i18n="pg.panel.module">Module</span>
+                </button>
+              </div>
+              <button
+                class="pg-tb-iconbtn pg-panel-close"
+                id="panel-close"
+                type="button"
+                title="Close the panel"
+                aria-label="Close the panel"
+                data-i18n-attr="title:pg.panel.close;aria-label:pg.panel.close"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4.3 3.2 3.7 3.7 3.7-3.7 1.1 1.1L9.1 8l3.7 3.7-1.1 1.1L8 9.1l-3.7 3.7-1.1-1.1L6.9 8 3.2 4.3z" fill="currentColor"/></svg>
+              </button>
+            </div>
+            <div class="pg-panel-views">
+              <pre class="pg-panel-view panel-body is-active" data-view="output" id="output" aria-live="polite" data-i18n="pg.result.idle">No output yet.</pre>
+              <div class="pg-panel-view" data-view="problems">
+                <ul class="panel-body issue-list" id="diagnostics" data-i18n="pg.result.noDiagnostics">No diagnostics.</ul>
+              </div>
+              <!-- The program input (stdin): the strip's head row carries
+                   the file half (Load file, the mode hint, Clear), which
+                   feeds a visitor's own image or audio file through stdin
+                   (as base64 text — rho's stdin is a text law) and names
+                   which half is live. A drop onto the strip loads the same
+                   way. The engine wires it up and relabels it on a language
+                   switch. -->
+              <div class="pg-panel-view pg-stdin" data-view="input" id="stdin-box">
+                <div class="pg-stdin-head">
+                  <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
+                  <span class="pg-stdin-load">
+                    <button
+                      class="btn btn-small"
+                      id="stdin-load"
+                      type="button"
+                      title="Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)"
+                      data-i18n="pg.stdin.load"
+                      data-i18n-attr="title:pg.stdin.load.title"
+                    >
+                      Load file…
+                    </button>
+                    <input class="visually-hidden" id="stdin-file" type="file" tabindex="-1" aria-hidden="true" />
+                    <span class="pg-stdin-mode" id="stdin-mode" data-i18n="pg.stdin.mode.text">text mode</span>
+                    <button class="btn btn-small pg-stdin-clear" id="stdin-clear" type="button" hidden data-i18n="pg.stdin.clear">
+                      Clear
+                    </button>
+                  </span>
+                </div>
+                <textarea
+                  id="stdin"
+                  rows="1"
+                  placeholder="program input (stdin)"
+                  aria-label="program input (stdin)"
+                  data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
+                  spellcheck="false"
+                ></textarea>
+              </div>
+              <div class="pg-panel-view" data-view="exports">
+                <div class="exports is-empty" id="exports" aria-live="polite" data-i18n="pg.exports.empty">No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.</div>
+              </div>
+              <div class="pg-panel-view" data-view="module">
+                <div class="module-info is-empty" id="module" data-i18n="pg.module.idle">No module yet.</div>
+              </div>
+            </div>
           </div>
-          <!-- The action bar: the page's ONE Run button (the primary action)
-               and the compiled module's download. The editor's own actions —
-               Format, Rename — live in the editor's hover toolbar and its
-               right-click menu, not here. -->
-          <div class="pg-actions">
-            <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">
-              Run
-            </button>
-            <button class="btn" id="download" type="button" disabled data-i18n="pg.download">
-              Download .wasm
-            </button>
-          </div>
-          <div class="pg-notes">
-            <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
-              Loading the compiler…
-            </p>
-            <!-- The editor's status strip: caret position, indent width, the
-                 compiler version and the last run's time — "where am I" as a
-                 read, not a hover. Out of the accessibility tree (the editor
-                 already conveys the caret); the engine re-renders it on caret
-                 moves, compiler load, runs and language switches. -->
-            <p class="pg-info" id="editor-status" aria-hidden="true"></p>
-          </div>
-          <div class="panel">
-            <span class="label" data-i18n="pg.panel.result">Result</span>
-            <pre class="panel-body is-empty" id="output" aria-live="polite" data-i18n="pg.result.idle">No output yet.</pre>
-          </div>
-          <div class="panel">
-            <span class="label" data-i18n="pg.panel.diagnostics">Diagnostics</span>
-            <ul class="panel-body issue-list is-empty" id="diagnostics" data-i18n="pg.result.noDiagnostics">No diagnostics.</ul>
-          </div>
-        </div>
+        </section>
       </div>
-      <div class="pg-side">
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.outline">Outline</span>
-          <nav class="outline" id="outline" aria-label="Document outline">
-            <p class="outline-empty" data-i18n="pg.outline.empty">No declarations.</p>
-          </nav>
+      <!-- The status bar: the page's transient notes (compiler ready, a
+           refused format, a file created) on the left, beside the problems
+           summary button; the quiet "where am I" read, the compiled
+           module's size on the right. Only truthful data rides here. -->
+      <footer class="pg-statusbar">
+        <div class="pg-status-left">
+          <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
+            Loading the compiler…
+          </p>
+          <button class="pg-status-problems" id="problems-toggle" type="button" hidden>
+            <svg class="pg-problem-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.3 15 14H1z" fill="currentColor"/><path class="pg-cut" d="M8 5.8v4.1" fill="none" stroke-width="1.5" stroke-linecap="round"/><circle class="pg-cut" cx="8" cy="12" r="0.9"/></svg>
+            <span data-role="problems-count"></span>
+          </button>
         </div>
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.exports">Exports</span>
-          <div class="exports is-empty" id="exports" aria-live="polite" data-i18n="pg.exports.empty">No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.</div>
+        <div class="pg-status-right">
+          <span class="pg-status-wasm" data-role="status-wasm" hidden></span>
+          <!-- The quiet "where am I" strip: caret position, indent width,
+               the compiler version and the last run's time. Out of the
+               accessibility tree (the editor conveys the caret); the
+               engine re-renders it on caret moves, compiler load, runs and
+               language switches. -->
+          <p class="pg-info" id="editor-status" aria-hidden="true"></p>
         </div>
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.module">Module</span>
-          <div class="module-info is-empty" id="module" data-i18n="pg.module.idle">No module yet.</div>
-        </div>
-        <div class="panel">
-          <span class="label" data-i18n="pg.panel.share">Share</span>
-          <div class="pg-share">
-            <input id="share-link" readonly aria-label="Link to this program" data-i18n-attr="aria-label:pg.share.link">
-            <button class="btn btn-small" id="copy" type="button" data-i18n="pg.share.copy">Copy</button>
-          </div>
-        </div>
-      </div>
+      </footer>
+      <!-- The phone drawer's backdrop: taps it to close the sidebar. -->
+      <div class="pg-backdrop" id="pg-backdrop" hidden></div>
     </div>
     <!-- No help block closes the page: the keyboard chords live in the
          editor's own menus and the controls' tooltips, and the media and

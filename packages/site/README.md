@@ -121,7 +121,10 @@ against its own chunk.)
 - `src/assets/` — the engines and copy layers, unchanged in behavior from
   the hand-rolled build: `docs-cards.ts` (every runnable card on the docs
   pages), `landing.ts` (cards + benchmark table), `playground.ts` (the
-  CodeMirror editor and its panels), `interop.ts` (the boundary demo), the
+  CodeMirror editor and its panels), `ide-shell.ts` (the playground's IDE
+  layout: the activity rail, the sidebar's views, the bottom panel's tabs,
+  the two resizable separators and the status bar, persisted in
+  localStorage), `interop.ts` (the boundary demo), the
   two workers, `std-units.ts` (the std-unit mapping: the cards' fetch step,
   the playground's embedded-sources planner), `std-embed.ts` (the lazy
   loader for the generated std sources) and one copy

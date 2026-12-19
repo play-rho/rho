@@ -468,9 +468,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
           );
           await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
-          // The layout's reading order as pixels — code, split, bounded run
-          // stack, outputs, side column — recorded beside the pictures for
-          // the visual check.
+          // The IDE's reading order as pixels — title bar, rail, sidebar,
+          // tab strip, editor, panel, status bar — recorded beside the
+          // pictures for the visual check.
           const geometry = await page.evaluate(
             `(() => {
               const row = (sel) => {
@@ -479,7 +479,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
                 const r = node.getBoundingClientRect();
                 return sel + " " + Math.round(r.top + window.scrollY) + "+" + Math.round(r.height);
               };
-              return [".pg-picker", "#file-tabs", "#editor", ".pg-split", ".pg-lower", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
+              return [".pg-titlebar", ".pg-rail", ".pg-sidebar", "#file-tabs", "#editor", ".pg-panel", "#output", ".pg-statusbar"]
                 .map(row).join("  ");
             })()`,
           );
@@ -548,6 +548,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(exportsProgram)})`);
           await page.click("#run");
           await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
+          // The Exports view is a panel tab now; bring it forward so the
+          // picture shows the rows it is proving.
+          await page.evaluate("window.rhoPlayground.ui.openPanel('exports')");
+          await page.waitFor("document.querySelector('#exports .export-row')?.offsetParent !== null");
           await page.evaluate(
             "(() => { const inputs = document.querySelectorAll('#exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
           );
