@@ -502,6 +502,28 @@ fn shapeLines() -> Result[i32, string] {
       println("S.err ${design::errMsg(e)}");
     },
   }
+  // The geometry crossing rides the unit's From[geom::GeomErr] bridge
+  // (spec/style.md's error convention): a non-finite coordinate refuses
+  // inside std/geom's stroke outline and lands here as a `GeomErr`
+  // variant, matched by name — the `?` at the crossing needs no mapErr.
+  let nanLine: Array[f64] = [1.0, 1.0, 8.0, 0.0 / 0.0];
+  match design::strokeOnto(
+    image::rgbaNew(4, 4),
+    design::penNew(2.0),
+    nanLine,
+    false,
+    col(0, 0, 255, 255),
+  ) {
+    Result::Ok(_) => {
+      return Result::Err("a non-finite coordinate must refuse");
+    },
+    Result::Err(design::DesignErr::GeomErr(m)) => {
+      println("S.err-bridge ${m}");
+    },
+    Result::Err(_) => {
+      return Result::Err("the geometry refusal must carry the GeomErr variant");
+    },
+  }
   Result::Ok(0)
 }
 

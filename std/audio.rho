@@ -64,6 +64,18 @@ pub enum AudioErr {
   BadParams,
 }
 
+/// The dsp boundary, spelled once: `?` carries a std/dsp refusal into
+/// this unit's own error type through the compiler's From conversion
+/// (spec/style.md's error convention). The one dsp rejection a call here
+/// can hit is the size law (a length that is not a power of two), which
+/// this unit spells `BadParams` — so the bridge answers every dsp
+/// refusal there.
+impl From[dsp::DspErr] for AudioErr {
+  fn from(e: dsp::DspErr) -> AudioErr {
+    return AudioErr::BadParams;
+  }
+}
+
 // The domain clamp: every sample this unit writes goes through here.
 fn clamp1(v: f32) -> f32 {
   if v > 1.0 {
@@ -786,23 +798,9 @@ pub fn toWav(c: Clip, bits: i32) -> Result[Bytes, AudioErr] {
   Result::Ok(wav::write(c.rate, c.channels, bits, lane))
 }
 
-// The dsp bridges: dsp's own error rides in as a `BadParams` (the only
-// dsp rejection either call can hit is the size law, and the module
-// header answers that as `BadParams`), so `?` can carry it — a plain
-// `?` cannot cross the two error types.
-fn dspOkUnit(r: Result[unit, dsp::DspErr]) -> Result[unit, AudioErr] {
-  match r {
-    Result::Ok(_) => Result::Ok(()),
-    Result::Err(_) => Result::Err(AudioErr::BadParams),
-  }
-}
-
-fn dspOkMags(r: Result[Array[f64], dsp::DspErr]) -> Result[Array[f64], AudioErr] {
-  match r {
-    Result::Ok(m) => Result::Ok(m),
-    Result::Err(_) => Result::Err(AudioErr::BadParams),
-  }
-}
+// The dsp crossings ride the From[dsp::DspErr] bridge at the unit's top
+// (the module header answers dsp's one reachable refusal — the size law —
+// as `BadParams`), so each call site writes the call and a `?`.
 
 /// The magnitude spectrum of a clip's samples, through std/dsp: the f32
 /// samples copy into f64 re/im lanes, dsp's radix-2 FFT transforms them
@@ -818,6 +816,6 @@ pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
     im.push(0.0);
     i += 1;
   }
-  dspOkUnit(dsp::fft(re, im))?;
-  Result::Ok(dspOkMags(dsp::magnitude(re, im))?)
+  dsp::fft(re, im)?;
+  Result::Ok(dsp::magnitude(re, im)?)
 }

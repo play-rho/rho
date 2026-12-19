@@ -1408,6 +1408,30 @@
 
 ### 变更
 
+- **错误约定，成文并落地：每个单元一个 `XxxErr`，跨越点用 `From` 桥，
+  报告交给 `Show`** —— spec/style.md 的错误一节从两条扩成完整的法则
+  （中英同步）：错误类型是可匹配的 `pub` 枚举，名为 `<Thing>Err`，以
+  `Result[T, ThingErr]` 传递，变体携带位置（理由与所在之处同行）；调用
+  其他单元的地方用 `impl From[E] for F` 把跨越点桥接一次，每个调用点只
+  写调用和一个 `?`——没有逐点的 `mapErr` 阶梯；`Result[_, string]` 只
+  属于 `main` 和示例；失败行由编译器合成的 `Show` 打印——`error:
+  Font(Truncated("…")) at example.rho:29:9`，变体名、载荷与位置。落地到
+  仍在手写跨越的单元：std/svg 在顶部声明一次
+  `From[geom::GeomErr] for SvgErr`，五处几何跨越点读起来就是普通的调用；
+  std/design 以同样的方式把 `GeomErr` 桥进 `DesignErr::GeomErr`（四处）；
+  std/image 的 IDAT 解压与 std/audio 的 dsp 跨越丢掉手写的包装助手，换
+  成桥（`From[InflateErr] for ImageErr`、`From[dsp::DspErr] for
+  AudioErr`——频谱调用唯一可能撞上的 dsp 拒绝是尺寸法则，这里答作
+  `BadParams`）；每个拒绝与包装助手写的逐字节相同，design 与 svg 的
+  驱动新增桥接拒绝探针（一个非有限坐标在 std/geom 内部被拒，落成包装
+  变体，按名字匹配），claimcheck 注册表也添了 `err/from-bridge-std`
+  探针钉住两层 `?` 的形状。std/tex 的 `TexErr` 转为 `pub`，调用方从此能匹配
+  该单元自己的错误类型——这是最后一个调用方无法命名的 std 错误类型。
+  std/font 与 std/tex 的文档围栏如今用可运行的两单元、三单元链教授这
+  一约定（一个小的本地枚举、各配一个 `From` 桥、裸 `?` 跨越、没有
+  `mapErr`），tests/language/error-from.test.rho 把语言形状钉进代码：
+  桥接的 `?` 提前返回、内层变体穿过两层包装仍按名字匹配、`Show` 文本
+  逐字符钉死。
 - **当年因字节成本被回退的两个 fir 变换，在现在的 pass 架构上重新落地：
   累加链融合与 while 条件取反** —— 逼它们退场的站点包体上限已是废止的
   政策（模块大小只记录事实，从不是目标），两者带着回退信息里承诺的

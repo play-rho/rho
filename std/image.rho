@@ -199,6 +199,17 @@ pub fn errPos(e: ImageErr) -> i32 {
   }
 }
 
+/// The zlib boundary, spelled once: `?` carries a std/inflate refusal
+/// into this unit's own error type through the compiler's From
+/// conversion (spec/style.md's error convention) — the decompressor's
+/// message and its offset ride the `Corrupt` variant, so a truncated
+/// zlib stream reports like any other corrupt raster.
+impl From[inflate::InflateErr] for ImageErr {
+  fn from(e: inflate::InflateErr) -> ImageErr {
+    return ImageErr::Corrupt(e.msg, e.pos);
+  }
+}
+
 // ------------------------------------------------------------- image --
 
 /// An RGB8 image: `width * height * 3` interleaved bytes, row-major from the
@@ -720,16 +731,6 @@ fn channelsOf(colorType: i32) -> i32 {
   }
 }
 
-// Inflate the concatenated IDAT payload, mapping an InflateErr onto the
-// decoder's own error type so `?` can carry it (a plain `?` cannot cross
-// the two error types).
-fn inflateIdat(z: Bytes) -> Result[Bytes, ImageErr] {
-  match inflate::inflateZlib(z) {
-    Result::Ok(b) => Result::Ok(b),
-    Result::Err(e) => Result::Err(ImageErr::Corrupt(e.msg, e.pos)),
-  }
-}
-
 // Everything the conversion loops need from one decoded PNG: the IHDR
 // fields, the palette (color type 3's own), the palette transparency run
 // (the RGBA decode's tRNS, empty when absent) and the inflated pixel
@@ -956,9 +957,10 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
     return Result::Err(ImageErr::BadChunk("missing plte", pos));
   }
   // The zlib stream: one, whole, Adler-32-verified (std/inflate's law).
-  // The error rides the decoder's own type: an InflateErr's message and
-  // IDAT-relative offset become Corrupt's payload (module header's law).
-  let inflated = inflateIdat(idat)?;
+  // The error rides the decoder's own type: the From[InflateErr] bridge
+  // turns an InflateErr's message and IDAT-relative offset into Corrupt's
+  // payload (module header's law).
+  let inflated = inflate::inflateZlib(idat)?;
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);

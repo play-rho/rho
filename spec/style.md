@@ -74,13 +74,43 @@ through `rho build --web`.
 
 ## Errors
 
-- Error types are enums named `<Thing>Err` and travel as
-  `Result[T, ThingErr]`. Data-shaped failures — bad input, truncated
+- **One error type per unit, named `<Thing>Err`, traveling as
+  `Result[T, ThingErr]`.** Data-shaped failures — bad input, truncated
   bytes, unsupported features — return `Result`; `panic` is for broken
-  invariants, never for input the caller could have validated.
-- Error members name the failure, not the place it was found:
-  `BadSignature`, `Truncated`, `Unsupported`. Callers match on the
-  member, so a message string is display text, not an API.
+  invariants, never for input the caller could have validated. The type
+  is a `pub` enum the caller can match: an error a caller cannot name is
+  an error it cannot handle. Variants are positioned — wherever a
+  position exists, a variant carries it next to the reason
+  (`SvgErr::Malformed(reason, pos)`), so a report can point at the
+  offending byte without re-deriving it. Variant members name the
+  failure, not the place it was found: `BadSignature`, `Truncated`,
+  `Unsupported` — the position is the payload's second half, and a
+  message string is display text, not an API.
+- **A unit that calls another unit bridges the crossing once, with
+  `impl From[E] for F`.** The `?` operator consults the project's `From`
+  impls, so a call site writes the call and a `?` and the source error
+  lands in the enclosing function's own error type — no per-site
+  `mapErr`, no hand-rolled `match … { Err(e) => return Err(…) }` ladder.
+  std/svg declares `From[geom::GeomErr] for SvgErr` once at the unit's
+  top and its five geometry crossings read as plain calls. The exception
+  is the crossing that genuinely enriches the failure with context the
+  bridge cannot know — std/pdf names the codepoint a glyph failed at —
+  and that site keeps its explicit match, building the positioned
+  variant by hand.
+- **`Result[_, string]` is for `main` and the examples.** Inside `std/`,
+  no pub fn returns a string error: a string cannot be matched, loses
+  its position, and turns every crossing into ad hoc text surgery. A
+  program's `main` may answer `Result[i32, string]`, and an example that
+  chains several units carries a small local enum — one variant per
+  unit, a `From` bridge apiece (std/font's and std/tex's doc fences show
+  the shape) — so the `?` crossings need no `mapErr` either.
+- **`Show` prints the failure.** The compiler synthesizes `Show` for an
+  error enum like for any enum, and `main` returning `Result[T, E]`
+  reports through it: the failure line reads
+  `error: Font(Truncated("…")) at example.rho:29:9` — the variant's name
+  and its payloads, one line, the position of the failure after it. A
+  unit may still offer `errMsg(e)` for the caller who wants only the
+  reason string; matching stays on the variants.
 
 ## Idioms
 

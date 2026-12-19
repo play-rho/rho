@@ -299,6 +299,7 @@ const DESIGN_OUT = [
   "S.err width must be positive and finite",
   "S.err odd-length point run",
   "S.err the rectangle's sides must be positive",
+  "S.err-bridge non-finite coordinate",
   "X.count 204",
   "X.width 45.6",
   "X.kern 31.2",
@@ -3040,6 +3041,48 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+  // The error convention (spec/style.md) through real units: the app's
+  // own enum lifts std/svg's error through an `impl From` bridge, the
+  // `?` crossing needs no mapErr, and a std/geom refusal that entered
+  // through std/svg's bridge lands matched-able at the outer type — a
+  // transform pushing a finite path point past f64's range refuses
+  // inside the flattener and surfaces as the positioned BadArgs.
+  ["err/from-bridge-std", "STDDEP " + `import "std/geom";
+import "std/image";
+import "std/svg";
+
+enum AppErr {
+  Svg(svg::SvgErr),
+}
+
+impl From[svg::SvgErr] for AppErr {
+  fn from(e: svg::SvgErr) -> AppErr {
+    return AppErr::Svg(e);
+  }
+}
+
+fn render() -> Result[i32, AppErr] {
+  let fill = svg::SvgFill {
+    transform: geom::matScale(1.0e308, 1.0e308),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 200,
+    g: 20,
+    b: 60,
+  };
+  let n = svg::fillPath(image::newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", fill)?;
+  return Result::Ok(n);
+}
+
+fn main() -> i32 {
+  match render() {
+    Result::Ok(n) => println("painted \${n}"),
+    Result::Err(AppErr::Svg(svg::SvgErr::BadArgs(m, p))) => println("refused \${m}@\${p}"),
+    Result::Err(_) => println("refused other"),
+  }
+  0
+}
+`, "refused non-finite coordinate@0\n", 0],
   // std/random's distributions: the polar gauss pair, the exponential
   // inverse CDF, the bernoulli edges and a Fisher-Yates shuffle over a
   // hundred thousand elements — the allocation-heavy churn (a new array
