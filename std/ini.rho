@@ -182,8 +182,6 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 sections
-/// // expect-print: C:\temp
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
@@ -210,6 +208,8 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2 sections`, then `C:\temp` — the Windows path survives, the only unescapes being \n, \t, \r, \" and \\.
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   let mut plan = IniPlan {
     segs: Array.new(),
@@ -587,9 +587,6 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: x
-/// // expect-print: one
-/// // expect-print: two
 /// import "std/ini";
 ///
 /// fn show(b: Bytes) -> string {
@@ -614,6 +611,8 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 ///   0
 /// }
 /// ```
+///
+/// Prints `x`, then `one` and `two` on separate lines — the value's `\n` unescapes to a real newline.
 pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
   let out = Bytes.new();
   if s < 0 || s >= p.secItems.len() {
@@ -739,7 +738,6 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: {"a":{"x":"1"}}
 /// import "std/ini";
 ///
 /// fn main() -> i32 {
@@ -758,6 +756,8 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///   0
 /// }
 /// ```
+///
+/// Prints `{"a":{"x":"1"}}`.
 pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
   let out = Bytes.new();
   let sections = p.secNameStart.len();
@@ -937,10 +937,6 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: [a]
-/// // expect-print: x = 1
-/// // expect-print: [b]
-/// // expect-print: y = 2
 /// import "std/ini";
 ///
 /// fn main() -> i32 {
@@ -961,6 +957,8 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 ///   0
 /// }
 /// ```
+///
+/// Prints the four normalized lines `[a]`, `x = 1`, `[b]`, `y = 2`.
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
   let out = Bytes.new();
   let sections = p.secNameStart.len();

@@ -173,8 +173,6 @@ pub fn dayAndWall(seconds: i64) -> (i64, i32) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2026-12-13 10:11:12
-/// // expect-print: 1797156672
 /// import "std/time";
 ///
 /// fn main() -> i32 {
@@ -186,6 +184,8 @@ pub fn dayAndWall(seconds: i64) -> (i64, i32) {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2026-12-13 10:11:12`, then `1797156672` — exact in both directions.
 pub fn civilUtc(seconds: i64) -> Civil {
   let parts = dayAndWall(seconds);
   let ymd = civilFromDays(parts.0);
@@ -241,8 +241,6 @@ pub fn ofDays(d: i64) -> Duration {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: -2 500000000
-/// // expect-print: -1 0 500000000
 /// import "std/time";
 ///
 /// fn main() -> i32 {
@@ -257,6 +255,8 @@ pub fn ofDays(d: i64) -> Duration {
 ///   0
 /// }
 /// ```
+///
+/// Prints `-2 500000000`, then `-1 0 500000000` — the sign lives in seconds alone.
 pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   if unit == 0 {
     return (0, d);
@@ -379,10 +379,6 @@ fn fracMillis(millis: i32) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2026-12-13T10:11:12Z
-/// // expect-print: 2026-12-13T10:11:12.500Z
-/// // expect-print: 1797156672 500
-/// // expect-print: err at 8: bad day
 /// import "std/time";
 ///
 /// fn main() -> i32 {
@@ -402,6 +398,8 @@ fn fracMillis(millis: i32) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2026-12-13T10:11:12Z`, `2026-12-13T10:11:12.500Z`, `1797156672 500`, then `err at 8: bad day`.
 pub fn formatRfc3339(seconds: i64, millis: i32) -> string {
   let base = stampBody(civilUtc(seconds));
   if millis != 0 {

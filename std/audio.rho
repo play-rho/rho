@@ -132,8 +132,6 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1
-/// // expect-print: 0.5
 /// import "std/audio";
 ///
 /// fn main() -> i32 {
@@ -157,6 +155,8 @@ fn fadeFrames(seconds: f32, rate: i32, n: i32) -> Result[i32, AudioErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1` — the clip law, never a wrap — then `0.5` at half gain.
 pub fn mix(a: Clip, b: Clip) -> Result[Clip, AudioErr] {
   checkPair(a, b)?;
   if a.samples.len() != b.samples.len() {
@@ -391,7 +391,6 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0.70710677
 /// import "std/audio";
 ///
 /// fn main() -> i32 {
@@ -411,6 +410,8 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0.70710677`, 1/sqrt(2) in f32.
 pub fn rms(c: Clip) -> Result[f32, AudioErr] {
   checkOne(c)?;
   let mut acc: f64 = 0.0;

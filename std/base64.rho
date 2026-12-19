@@ -100,8 +100,6 @@ fn dataVal(c: char) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: SGVsbG8sIHJobyE=
-/// // expect-print: Zm8=
 /// import "std/base64";
 ///
 /// fn main() -> i32 {
@@ -113,6 +111,8 @@ fn dataVal(c: char) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `SGVsbG8sIHJobyE=`, then `Zm8=` — two bytes carry one `=` of padding.
 pub fn encode(b: Bytes) -> string {
   let mut out = "";
   let n = b.len();
@@ -163,10 +163,6 @@ pub fn encodeStr(s: string) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: fo
-/// // expect-print: err at 3: invalid base64 length
-/// // expect-print: err at 1: invalid character
-/// // expect-print: err at 1: non-canonical trailing bits
 /// import "std/base64";
 ///
 /// fn main() -> i32 {
@@ -189,6 +185,8 @@ pub fn encodeStr(s: string) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `fo`, then the three failures with their character index: `err at 3: invalid base64 length`, `err at 1: invalid character`, and `err at 1: non-canonical trailing bits`.
 pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   let cs = s.chars();
   let n = cs.len();

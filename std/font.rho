@@ -723,9 +723,6 @@ pub struct Metrics {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 12.8 -3.2 17.6
-/// // expect-print: 600
-/// // expect-print: -100
 /// import "std/base64";
 /// import "std/font";
 ///
@@ -749,6 +746,8 @@ pub struct Metrics {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `12.8 -3.2 17.6` — the fixture's line metrics scaled to 16 pt — then `600` and `-100`, advance and kern in font units.
 pub fn metrics(face: Face, size: f64) -> Metrics {
   let scale = size / face.unitsPerEm as f64;
   Metrics {

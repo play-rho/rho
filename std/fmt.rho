@@ -154,9 +154,6 @@ pub fn spec() -> Spec {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: -00007
-/// // expect-print: FF
-/// // expect-print: -ff
 /// import "std/fmt";
 ///
 /// fn main() -> i32 {
@@ -169,6 +166,8 @@ pub fn spec() -> Spec {
 ///   0
 /// }
 /// ```
+///
+/// Prints `-00007`, `FF`, then `-ff`.
 pub fn i32(v: i32, s: Spec) -> string {
   i64(v as i64, s)
 }
@@ -248,8 +247,6 @@ fn digitStr(d: i32, upper: bool) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0.13
-/// // expect-print: -0.00
 /// import "std/fmt";
 ///
 /// fn main() -> i32 {
@@ -261,6 +258,8 @@ fn digitStr(d: i32, upper: bool) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0.13`, then `-0.00` — the negative keeps its sign even at zero magnitude.
 pub fn f64(v: f64, s: Spec) -> string {
   let p = clampPrec(s.prec);
   if v != v {
@@ -363,8 +362,6 @@ fn placePoint(dec: string, p: i32) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1.063e+4
-/// // expect-print: 1e+1
 /// import "std/fmt";
 ///
 /// fn main() -> i32 {
@@ -375,6 +372,8 @@ fn placePoint(dec: string, p: i32) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1.063e+4`, then `1e+1` — the carry moved the exponent up and dropped the last digit.
 pub fn f64Exp(v: f64, s: Spec) -> string {
   let p = clampPrec(s.prec);
   if v != v {

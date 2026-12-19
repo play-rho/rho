@@ -1,0 +1,97 @@
+// title: std docs: time — clock, time
+//
+// The std doc-comment examples' real checks for the time units. Each `ex*`
+// function rebuilds one doc example's exact stdout in code, the suite pins
+// it with eqStr, and the line prints after the check — the expectation
+// lives in code, never in a comment header.
+
+import "../../std/clock.rho";
+import "../../std/test.rho";
+import "../../std/time.rho";
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
+  let s = test::eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+fn exClockBetween() -> string {
+  let mut out = "";
+  let a = clock::atMs(1000.0);
+  let b = clock::atMs(2500.0);
+  out += "${clock::betweenMs(a, b)}\n";
+  out += "${clock::betweenMs(b, a)}\n";
+  out
+}
+
+fn exClockStamp() -> string {
+  let mut out = "";
+  out += clock::epochRfc3339(0) + "\n";
+  out += clock::epochRfc3339(1797156672000) + "\n";
+  out += clock::epochRfc3339(1797156672456) + "\n";
+  out
+}
+
+fn exTimeCivil() -> string {
+  let mut out = "";
+  let c = time::civilUtc(1797156672);
+  out += "${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}\n";
+  out += "${time::fromCivil(c)}\n";
+  out
+}
+
+fn exTimeDuration() -> string {
+  let mut out = "";
+  let d = time::ofMillis(0 - 1500);
+  out += "${d.seconds} ${d.nanos}\n";
+  let parts = time::divModBy(d, 2);
+  out += "${parts.0} ${parts.1.seconds} ${parts.1.nanos}\n";
+  out
+}
+
+fn exTimeRfc3339() -> string {
+  let mut out = "";
+  out += time::formatRfc3339(1797156672, 0) + "\n";
+  out += time::formatRfc3339(1797156672, 500) + "\n";
+  match time::parseRfc3339("2026-12-13T10:11:12.5Z") {
+    Result::Ok((s, ms)) => {
+      out += "${s} ${ms}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match time::parseRfc3339("2026-02-30T00:00:00Z") {
+    Result::Ok(_) => {
+      out += "ok\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = check(s, "clock::betweenMs", "1500\n-1500\n", exClockBetween());
+  let s = check(
+    s,
+    "clock::epochRfc3339",
+    "1970-01-01T00:00:00Z\n2026-12-13T10:11:12Z\n2026-12-13T10:11:12.456Z\n",
+    exClockStamp(),
+  );
+  let s = check(s, "time::civilUtc", "2026-12-13 10:11:12\n1797156672\n", exTimeCivil());
+  let s = check(s, "time::ofMillis", "-2 500000000\n-1 0 500000000\n", exTimeDuration());
+  let s = check(
+    s,
+    "time::formatRfc3339",
+    "2026-12-13T10:11:12Z\n2026-12-13T10:11:12.500Z\n1797156672 500\nerr at 8: bad day\n",
+    exTimeRfc3339(),
+  );
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
+}

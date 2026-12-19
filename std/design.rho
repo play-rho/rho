@@ -274,8 +274,6 @@ pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 105,30,35,255
-/// // expect-print: 100,200,0,255
 /// import "std/color";
 /// import "std/design";
 ///
@@ -299,6 +297,8 @@ pub fn blendChannelMode(mode: BlendMode, sRaw: i32, dRaw: i32) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `105,30,35,255` — the source-over steps worked out in the comment — then `100,200,0,255`.
 pub fn blendPx(mode: BlendMode, src: color::Rgba, dst: color::Rgba) -> color::Rgba {
   let sa = clampCh(src.a);
   color::Rgba {
@@ -342,7 +342,6 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0,255,0,255
 /// import "std/color";
 /// import "std/design";
 /// import "std/image";
@@ -382,6 +381,8 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0,255,0,255` — the composite answers the bottom layer's opaque green.
 pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, DesignErr] {
   if w < 1 || h < 1 {
     return Result::Err(DesignErr::BadArgs("composite needs a non-empty canvas size"));
@@ -508,7 +509,6 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
 /// import "std/design";
 /// import "std/geom";
 /// import "std/image";
@@ -541,6 +541,8 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true` — the draw copies the whole surface bit for bit.
 pub fn drawImage(dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Result[i32, DesignErr] {
   if src.w < 1 || src.h < 1 {
     return Result::Err(DesignErr::BadArgs("drawImage needs a non-empty source"));

@@ -59,8 +59,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 2 2 2
-/// // expect-print: 1 4 9 16
 /// import "std/simd";
 ///
 /// fn main() -> i32 {
@@ -75,6 +73,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `2 2 2 2`, then `1 4 9 16`.
 pub fn f32x4Splat(x: f32) -> V128 {
   x.f32x4Splat()
 }
@@ -175,7 +175,6 @@ pub fn i32x4Xor(a: V128, b: V128) -> V128 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 11 22 33 44
 /// import "std/simd";
 ///
 /// fn main() -> i32 {
@@ -189,6 +188,8 @@ pub fn i32x4Xor(a: V128, b: V128) -> V128 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `11 22 33 44` — two windows added lane-wise in one instruction.
 pub fn loadF32x4(a: Array[f32], index: i32) -> V128 {
   a.loadF32x4(index)
 }

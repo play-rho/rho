@@ -46,9 +46,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1267650600228229401496703205376
-/// // expect-print: -1
-/// // expect-print: 51090942171709440000
 /// import "std/bigint";
 ///
 /// fn main() -> i32 {
@@ -68,6 +65,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `1267650600228229401496703205376` (2^100), then `-1` (1 orders before it by value), then the 21 factorial `51090942171709440000`.
 pub fn fromI64(v: i64) -> Array[i64] {
   let a: Array[i64] = Array.new();
   let mut rest = v;
@@ -198,8 +197,6 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0
-/// // expect-print: 2
 /// import "std/bigint";
 ///
 /// fn main() -> i32 {
@@ -210,6 +207,8 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0` (the clamped zero magnitude, limbs trimmed to nothing) and `2`.
 pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if compare(a, b) < 0 {
     return Array.new();

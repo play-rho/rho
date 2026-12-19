@@ -92,8 +92,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: badness(65536, 65536) = 100
-/// // expect-print: lines=3 overfull=0
 /// import "std/base64";
 /// import "std/font";
 /// import "std/tex";
@@ -119,6 +117,8 @@
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `badness(65536, 65536) = 100`, then `lines=3 overfull=0`.
 
 import "fmt.rho";
 import "font.rho";

@@ -51,8 +51,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2147483647
-/// // expect-print: none
 /// import "std/checked";
 ///
 /// fn main() -> i32 {
@@ -69,6 +67,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `2147483647`, then `none` — the overflow is an explicit None.
 pub fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0;
@@ -106,9 +106,6 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 7
-/// // expect-print: none
-/// // expect-print: none
 /// import "std/checked";
 ///
 /// fn main() -> i32 {
@@ -129,6 +126,8 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `7`, then `none` twice — the zero divisor, and the MIN / -1 corner.
 pub fn div(a: i32, b: i32) -> Option[i32] {
   if b == 0 || a == -2147483647 - 1 && b == -1 {
     Option::None
@@ -266,8 +265,6 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2147483647
-/// // expect-print: -2147483648
 /// import "std/checked";
 ///
 /// fn main() -> i32 {
@@ -279,6 +276,8 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2147483647` and `-2147483648` — clamped to the nearest edge, never wrapped.
 pub fn saturatingAdd(a: i32, b: i32) -> i32 {
   match add(a, b) {
     Some(v) => v,

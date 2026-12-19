@@ -1,0 +1,380 @@
+// title: std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text
+//
+// The std doc-comment examples' real checks for the text-shaped units. Each
+// `ex*` function rebuilds one doc example's exact stdout in code, the suite
+// pins it with eqStr, and the line prints after the check — the expectation
+// lives in code, never in a comment header.
+
+import "../../std/arrays.rho";
+import "../../std/case.rho";
+import "../../std/fmt.rho";
+import "../../std/hex.rho";
+import "../../std/hyphen.rho";
+import "../../std/parse.rho";
+import "../../std/regex.rho";
+import "../../std/test.rho";
+import "../../std/text.rho";
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
+  let s = test::eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+// The hyphen doc example's break display: word[0 .. p] + "-" + word[p ..].
+fn hyphenMarked(word: string) -> string {
+  let cs = word.chars();
+  let parts: Array[char] = Array.new();
+  let mut prev = 0;
+  for p in hyphen::hyphenate(word) {
+    let mut i = prev;
+    while i < p {
+      parts.push(cs[i]);
+      i += 1;
+    }
+    parts.push('-');
+    prev = p;
+  }
+  let mut i = prev;
+  while i < cs.len() {
+    parts.push(cs[i]);
+    i += 1;
+  }
+  arrays::joinChars(parts, "")
+}
+
+fn exCaseUpper() -> string {
+  let mut out = "";
+  out += case::upper("Ω ω Я ж") + "\n";
+  out += case::upper("straße") + "\n";
+  out
+}
+
+fn exCaseLower() -> string {
+  let mut out = "";
+  out += case::lower("Ÿ Ω Ж Я") + "\n";
+  out += case::lower("İ") + "\n";
+  out
+}
+
+fn exFmtI32() -> string {
+  let mut out = "";
+  out += fmt::i32(-7, fmt::Spec { width: 6, zero: true, ..fmt::spec() }) + "\n";
+  out += fmt::i32(255, fmt::Spec { radix: 16, upper: true, ..fmt::spec() }) + "\n";
+  out += fmt::i32(-255, fmt::Spec { radix: 16, ..fmt::spec() }) + "\n";
+  out
+}
+
+fn exFmtF64() -> string {
+  let mut out = "";
+  out += fmt::f64(0.125, fmt::Spec { prec: 2, ..fmt::spec() }) + "\n";
+  out += fmt::f64(-1e-7, fmt::Spec { prec: 2, ..fmt::spec() }) + "\n";
+  out
+}
+
+fn exFmtF64Exp() -> string {
+  let mut out = "";
+  out += fmt::f64Exp(10625.0, fmt::Spec { prec: 3, ..fmt::spec() }) + "\n";
+  out += fmt::f64Exp(9.95, fmt::Spec { prec: 0, ..fmt::spec() }) + "\n";
+  out
+}
+
+fn exHexEncode() -> string {
+  let mut out = "";
+  let b = Bytes.new();
+  b.push(0x00);
+  b.push(0xFF);
+  out += hex::encode(b, false) + "\n";
+  out += hex::encode(b, true) + "\n";
+  out += hex::encodeStr("rho", false) + "\n";
+  out
+}
+
+fn exHexDecode() -> string {
+  let mut out = "";
+  match hex::decode("666F") {
+    Result::Ok(b) => {
+      if let Option::Some(s) = string::from_bytes(b) {
+        out += "${s}\n";
+      }
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  let bad = ["abc", "6z"];
+  let mut i = 0;
+  while i < bad.len() {
+    if let Result::Err(e) = hex::decode(bad[i]) {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    }
+    i += 1;
+  }
+  out
+}
+
+fn exHyphen() -> string {
+  let mut out = "";
+  out += hyphenMarked("hyphenation") + "\n";
+  out += hyphenMarked("patterns") + "\n";
+  out
+}
+
+fn exParseI32() -> string {
+  let mut out = "";
+  match parse::parseI32("-2147483648") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseI32("-2147483649") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseI32(" 1") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exParseI64() -> string {
+  let mut out = "";
+  match parse::parseI64In("0xFF", 16) {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseI64("-9223372036854775808") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseI64In("10", 8) {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exParseF64() -> string {
+  let mut out = "";
+  match parse::parseF64("0.1") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseF64("2.5e-3") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match parse::parseF64(" 1") {
+    Result::Ok(v) => {
+      out += "${v}\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exRegexGroups() -> string {
+  let mut out = "";
+  match regex::compile("(\\w+)=(\\w+)") {
+    Result::Ok(re) => {
+      if let Option::Some(m) = regex::find(re, "  key=val  ") {
+        if let Option::Some(g1) = regex::group(m, 1) {
+          if let Option::Some(g2) = regex::group(m, 2) {
+            out += "${g1}=${g2}\n";
+          }
+        }
+      }
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match regex::compile("(a)\\1") {
+    Result::Ok(_) => {
+      out += "ok\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exRegexFindAll() -> string {
+  let mut out = "";
+  match regex::compile("a*") {
+    Result::Ok(re) => {
+      let ms = regex::findAll(re, "aba");
+      let pieces: Array[string] = Array.new();
+      let mut i = 0;
+      while i < ms.len() {
+        if let Option::Some(t) = regex::group(ms[i], 0) {
+          pieces.push("\"${t}\"");
+        }
+        i += 1;
+      }
+      out += text::join(pieces, "|") + "\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  match regex::compile("o") {
+    Result::Ok(re) => {
+      match regex::replaceAll(re, "foo boo", "<$0>") {
+        Result::Ok(s) => {
+          out += "${s}\n";
+        },
+        Result::Err(e) => {
+          out += "err at ${e.pos}: ${e.msg}\n";
+        },
+      }
+    },
+    Result::Err(e) => {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exTextSubstring() -> string {
+  let mut out = "";
+  let s = "héllo";
+  out += text::substring(s, 1, s.charsCount()) + "\n";
+  out += text::substring(s, 1, 2) + "\n";
+  out
+}
+
+fn exTextSplit() -> string {
+  let mut out = "";
+  let parts = text::split(" alpha , beta ", ",");
+  out += "${parts.len()}\n";
+  out += text::trim(parts[0]) + "|" + text::trim(parts[1]) + "\n";
+  out += text::join(["x", "y", "z"], "-") + "\n";
+  out
+}
+
+fn exTextSplitWhitespace() -> string {
+  let mut out = "";
+  let toks = text::splitWhitespace("  a  b ");
+  out += "${toks.len()}\n";
+  out += text::join(toks, "|") + "\n";
+  let blank = text::splitWhitespace(" \t\r\n ");
+  out += "${blank.len()}\n";
+  out
+}
+
+fn exTextLines() -> string {
+  let mut out = "";
+  let crlf = text::lines("a\r\nb\n");
+  out += "${crlf.len()}\n";
+  out += text::join(crlf, "|") + "\n";
+  let none = text::lines("");
+  out += "${none.len()}\n";
+  out
+}
+
+fn exTextToUpper() -> string {
+  let mut out = "";
+  out += text::toUpper("héllo") + "\n";
+  out += text::toUpper("ω ж") + "\n";
+  out
+}
+
+fn exTextLineBreaks() -> string {
+  let mut out = "";
+  let lines = text::lineBreaks("The quick brown fox jumps", 10, fn(s) => s.charsCount());
+  out += text::join(lines, "|") + "\n";
+  let cjk = text::lineBreaks("漢字テスト", 2, fn(s) => s.charsCount());
+  out += text::join(cjk, "|") + "\n";
+  let tight = text::lineBreaks("aa bb cc", 6, fn(s) => s.charsCount());
+  out += text::join(tight, "|") + "\n";
+  out
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = check(s, "case::upper", "Ω Ω Я Ж\nSTRAßE\n", exCaseUpper());
+  let s = check(s, "case::lower", "ÿ ω ж я\ni\n", exCaseLower());
+  let s = check(s, "fmt::i32", "-00007\nFF\n-ff\n", exFmtI32());
+  let s = check(s, "fmt::f64", "0.13\n-0.00\n", exFmtF64());
+  let s = check(s, "fmt::f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
+  let s = check(s, "hex::encode", "00ff\n00FF\n72686f\n", exHexEncode());
+  let s = check(
+    s,
+    "hex::decode",
+    "fo\nerr at 3: odd length\nerr at 1: invalid hex digit\n",
+    exHexDecode(),
+  );
+  let s = check(s, "hyphen::hyphenate", "hy-phen-ation\npat-terns\n", exHyphen());
+  let s = check(
+    s,
+    "parse::parseI32",
+    "-2147483648\nerr at 10: integer out of range\nerr at 0: invalid digit\n",
+    exParseI32(),
+  );
+  let s = check(
+    s,
+    "parse::parseI64",
+    "255\n-9223372036854775808\nerr at 0: unsupported radix (use 10 or 16)\n",
+    exParseI64(),
+  );
+  let s = check(s, "parse::parseF64", "0.1\n0.0025\nerr at 0: no digits\n", exParseF64());
+  let s = check(s, "regex::find/groups", "key=val\nerr at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)\n", exRegexGroups());
+  let s = check(
+    s,
+    "regex::findAll/replaceAll",
+    "\"a\"|\"\"|\"a\"|\"\"\nf<o><o> b<o><o>\n",
+    exRegexFindAll(),
+  );
+  let s = check(s, "text::substring", "éllo\né\n", exTextSubstring());
+  let s = check(s, "text::split/trim/join", "2\nalpha|beta\nx-y-z\n", exTextSplit());
+  let s = check(s, "text::splitWhitespace", "2\na|b\n0\n", exTextSplitWhitespace());
+  let s = check(s, "text::lines", "2\na|b\n0\n", exTextLines());
+  let s = check(s, "text::toUpper", "HÉLLO\nω ж\n", exTextToUpper());
+  let s = check(
+    s,
+    "text::lineBreaks",
+    "The quick|brown fox|jumps\n漢字|テス|ト\naa bb|cc\n",
+    exTextLineBreaks(),
+  );
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
+}

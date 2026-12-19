@@ -95,9 +95,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 4
-/// // expect-print: 16
-/// // expect-print: 20
 /// import "std/iter";
 ///
 /// fn main() -> i32 {
@@ -113,6 +110,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
   let out: Array[U] = Array.new();
   let n = xs.len();
@@ -150,8 +149,6 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 60
-/// // expect-print: 0
 /// import "std/iter";
 ///
 /// fn main() -> i32 {
@@ -163,6 +160,8 @@ pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `60`, then `0` — the empty array answers init.
 pub fn fold[T, A](xs: Array[T], init: A, combine: (A, T) -> A) -> A {
   let mut acc = init;
   let n = xs.len();
@@ -244,8 +243,6 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 5
-/// // expect-print: true
 /// import "std/iter";
 ///
 /// fn main() -> i32 {
@@ -257,6 +254,8 @@ pub fn sumF64(xs: Array[f64]) -> f64 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `5`, then `true` — the empty array answers None.
 pub fn max(xs: Array[i32]) -> Option[i32] {
   let n = xs.len();
   if n == 0 {
@@ -379,8 +378,6 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: aa
-/// // expect-print: none
 /// import "std/iter";
 ///
 /// // std/sort's `less` convention: true exactly when `a` orders strictly
@@ -404,6 +401,8 @@ pub fn minF64(xs: Array[f64]) -> Option[f64] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `aa`, then `none` — the first of equal maxima keeps the seat.
 pub fn maxBy[T](xs: Array[T], less: (T, T) -> bool) -> Option[T] {
   let n = xs.len();
   if n == 0 {
@@ -516,8 +515,6 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: Mara
-/// // expect-print: true
 /// import "std/iter";
 ///
 /// struct Row {
@@ -540,6 +537,8 @@ pub fn position[T](xs: Array[T], pred: (T) -> bool) -> Option[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `Mara`, then `true`.
 pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
   let n = xs.len();
   let mut i = 0;
@@ -564,8 +563,6 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0 1 0 1 2
-/// // expect-print: 4
 /// import "std/arrays";
 /// import "std/iter";
 ///
@@ -586,6 +583,8 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0 1 0 1 2`, then `4`.
 pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
   let out: Array[U] = Array.new();
   let n = xs.len();
@@ -724,9 +723,6 @@ pub struct Lazy[T, U] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 28
-/// // expect-print: 8 4 16
-/// // expect-print: 2
 /// import "std/iter";
 ///
 /// fn main() -> i32 {
@@ -755,6 +751,8 @@ pub struct Lazy[T, U] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `28`, `8 4 16`, then `2`.
 pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
   // The dormant slots: the flags say no stage is live, so no terminal
   // ever calls these — they exist because the fields need a fn value.

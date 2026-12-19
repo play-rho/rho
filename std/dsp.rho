@@ -153,9 +153,6 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: 0
-/// // expect-print: 0 1 0 -1
 /// import "std/dsp";
 ///
 /// fn main() -> Result[i32, string] {
@@ -173,6 +170,8 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `2` (bin 1's magnitude), `0`, then `0 1 0 -1` — the samples come back bit-exact.
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, 1);
@@ -239,8 +238,6 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 4
-/// // expect-print: 3 10 13 10
 /// import "std/dsp";
 ///
 /// fn main() -> i32 {
@@ -252,6 +249,8 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `4`, then `3 10 13 10`.
 pub fn convolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
   let out: Array[f64] = Array.new();
   let na = a.len();

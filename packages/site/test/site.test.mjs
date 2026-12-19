@@ -173,10 +173,15 @@ describe("built website", () => {
       math.includes("floating-point functions, written in rho with NO wasm intrinsics"),
       "std/math's intro does not carry the module doc's first line",
     );
-    // A fmt example block shows the pinned output comment (the doc-examples
-    // law pins the run itself; the page shows the same text).
+    // A fmt example block shows the example code plus the doc prose naming
+    // what it prints (the run itself is pinned in code by tests/std-docs;
+    // the fence carries no machine-parsed expectation comment).
     const fmt = readFileSync(join(DIST, "std", "fmt", "index.html"), "utf8");
-    assert.ok(fmt.includes("expect-print: -00007"), "std/fmt's example block lost its pinned output");
+    assert.ok(
+      fmt.includes("Prints <code>-00007</code>, <code>FF</code>, then <code>-ff</code>."),
+      "std/fmt's example block lost its prose output line",
+    );
+    assert.ok(!fmt.includes("expect-print"), "std/fmt's page still renders an expect-print comment");
     // The api reference page renders the doc sections inside its table
     // cells — as styled spans, never heading tags (the outline stays the
     // table's).
@@ -2567,7 +2572,7 @@ describe("built website", () => {
     // prerendered pages at build time. Raise when pages, sections or
     // documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 73, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 74, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search

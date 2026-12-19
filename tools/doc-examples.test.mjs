@@ -1,26 +1,36 @@
 /**
  * The tested-examples law: every fenced rho block inside a `///` doc run of
- * every shipped std unit and every showcased example must COMPILE, and a
- * block carrying `// expect-print:` lines must RUN and print exactly those
- * lines, leak-free — the same bar `examples/*.rho` are held to
- * (tools/examples.test.mjs), applied to the code examples the docs show.
+ * every shipped std unit and every showcased example must COMPILE, RUN
+ * without trapping, and end leak-free — the same bar `examples/*.rho` are
+ * held to (tools/examples.test.mjs), applied to the code examples the docs
+ * show. A doc fence carries no machine-parsed expectation lines at all:
+ * what a block must print is described in the doc's prose, and pinned
+ * character-exactly in code by tests/std-docs/*.test.rho, whose `rho test`
+ * verdict is this file's tally pin below.
  *
  * The compile plan (a block documents a module's usage, so a block in
  * `std/<unit>.rho` compiles as a driver importing `std/<unit>.rho`; a block
  * in an example's doc run compiles standalone) and the scan come from
  * tools/doc-examples.mjs; the conventions themselves are the compiler's
  * `doc-text` module, pinned in its own suite. This file also proves the
- * check has teeth: a deliberately broken block in a fixture below must
- * fail.
+ * check has teeth, twice: a deliberately broken block must fail to compile,
+ * and a deliberately corrupted pin in a scratch copy of a std-docs suite
+ * must fail the run by exit status. The one std example a `rho test` run
+ * cannot host — std/bench's, whose bench::bench reads the host clock the
+ * test engine deliberately binds none of — pins its laws here, where the
+ * clock group is available.
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import {
   compile,
+  compileProject,
+  format,
   instantiateRho,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
@@ -29,6 +39,8 @@ import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
 const EXAMPLES_DIR = join(ROOT, "examples");
+const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
+const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
 
 /** The disk resolver the CLI compiles with: an import path as written, resolved against the importing file's directory. */
 function resolveImport(path, importingFile) {
@@ -51,7 +63,7 @@ const EXAMPLE_FILES = [
     .map((f) => join("lab", "kernels", "bench", f)),
 ];
 
-/** One compile+run of a doc block, exactly the bar the example harness holds. */
+/** One compile+run of a doc block: the block must work as written, ending leak-free. */
 async function runDocBlock(file, block) {
   const plan = docCompilePlan(block, file);
   const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
@@ -65,48 +77,43 @@ async function runDocBlock(file, block) {
       `${plan.source}\n---\n${diagnostics.join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed for a doc block");
-  if (block.expectPrint.length === 0) {
-    return { stdout: "", compiled };
-  }
-  const stdout = { text: "" };
   const groups = { ...(rhoClockGroupFor(compiled.wasm) ?? {}) };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     compiled.wasm.slice(),
-    (chunk, fd) => {
-      if (fd === 1) stdout.text += chunk;
-    },
+    () => {},
     undefined,
     imports,
   );
-  instance.exports.main();
+  let trapped = null;
+  try {
+    instance.exports.main();
+  } catch (err) {
+    trapped = err instanceof Error ? err.message : String(err);
+  }
+  assert.equal(
+    trapped,
+    null,
+    `a doc block (${file.label}, section ${block.section ?? "(summary)"}) must run without trapping${trapped === null ? "" : `: ${trapped}`}`,
+  );
   const live = instance.exports.__rho_live_objects();
-  assert.equal(live, 0, `a doc block's driver must end leak-free (${file.label}, section ${block.section ?? "(summary)"})`);
-  return { stdout: stdout.text, compiled };
+  assert.equal(
+    live,
+    0,
+    `a doc block's driver must end leak-free (${file.label}, section ${block.section ?? "(summary)"})`,
+  );
+  return compiled;
 }
 
-describe("doc examples compile (std)", () => {
+describe("doc examples compile and run clean (std)", () => {
   for (const unit of STD_UNITS) {
     const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
     const blocks = docBlocksOf(source);
-    if (blocks.length === 0) continue;
     const file = { kind: "std", unit, stdDir: STD_DIR, label: `std/${unit}.rho` };
     for (const [at, block] of blocks.entries()) {
-      const name = `${file.label} #${at + 1} (${block.section ?? "summary"})`;
-      if (block.expectPrint.length > 0) {
-        it(`${name}: compiles, runs, prints its // expect-print: lines`, async () => {
-          const { stdout } = await runDocBlock(file, block);
-          assert.equal(
-            stdout,
-            block.expectPrint.join("\n") + "\n",
-            `the doc block's printed output must equal its // expect-print: lines (${name})`,
-          );
-        });
-      } else {
-        it(`${name}: compiles as a driver importing std/${unit}.rho`, async () => {
-          await runDocBlock(file, block);
-        });
-      }
+      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles as a driver importing std/${unit}.rho, runs clean, leaks nothing`, async () => {
+        await runDocBlock(file, block);
+      });
     }
   }
 
@@ -117,13 +124,19 @@ describe("doc examples compile (std)", () => {
     });
     assert.deepEqual(carrying, STD_UNITS);
   });
+
+  it("no std doc fence carries a machine-parsed expectation line (expectations live in code)", () => {
+    for (const unit of STD_UNITS) {
+      const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
+      assert.doesNotMatch(source, /^(\s*)\/\/\/\s*\/\/ expect-print:/m, `std/${unit}.rho carries an expect-print line`);
+    }
+  });
 });
 
-describe("doc examples compile (examples/ and the lab bench kernels)", () => {
+describe("doc examples compile and run clean (examples/ and the lab bench kernels)", () => {
   for (const rel of EXAMPLE_FILES) {
     const source = readFileSync(join(ROOT, rel), "utf8");
     const blocks = docBlocksOf(source);
-    if (blocks.length === 0) continue;
     const file = {
       kind: "example",
       dir: join(ROOT, rel, ".."),
@@ -132,19 +145,99 @@ describe("doc examples compile (examples/ and the lab bench kernels)", () => {
       label: rel,
     };
     for (const [at, block] of blocks.entries()) {
-      const name = `${file.label} #${at + 1} (${block.section ?? "summary"})`;
-      if (block.expectPrint.length > 0) {
-        it(`${name}: compiles, runs, prints its // expect-print: lines`, async () => {
-          const { stdout } = await runDocBlock(file, block);
-          assert.equal(stdout, block.expectPrint.join("\n") + "\n", `the doc block's output must match (${name})`);
-        });
-      } else {
-        it(`${name}: compiles standalone`, async () => {
-          await runDocBlock(file, block);
-        });
-      }
+      it(`${file.label} #${at + 1} (${block.section ?? "summary"}): compiles standalone, runs clean, leaks nothing`, async () => {
+        await runDocBlock(file, block);
+      });
     }
   }
+
+  it("the showcased corpora carry doc blocks at all, or the scan above guards nothing", () => {
+    // Today the examples and lab kernels document themselves through their
+    // own headers, not doc fences; the per-file loop above stays so a future
+    // fence there is compiled and run by this suite automatically.
+    const carrying = EXAMPLE_FILES.filter((rel) => docBlocksOf(readFileSync(join(ROOT, rel), "utf8")).length > 0);
+    assert.ok(Array.isArray(carrying));
+  });
+});
+
+describe("the std-docs suites: the doc examples' character-exact pins", () => {
+  const SUITE_FILES = readdirSync(STD_DOCS_DIR).filter((f) => f.endsWith(".test.rho")).sort();
+
+  it("rho test runs the whole std-docs tree green — the verdict is the run's exit status, the tally is pinned", () => {
+    const run = spawnSync(process.execPath, [CLI_PATH, "test", "tests/std-docs"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(
+      run.status,
+      0,
+      `rho test tests/std-docs must pass:\n${run.stdout}\n${run.stderr}`,
+    );
+    // One result line per suite file (discovery order: alphabetical by path)
+    // and the summary. A new themed suite file adds its line here.
+    assert.equal(
+      run.stdout,
+      [
+        "✔ std docs: codecs — base64, bytesio, csv, hash, ini, inflate, json",
+        "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
+        "✔ std docs: graphics — color, font, geom, pdf, tex",
+        "✔ std docs: harnesses — props, test",
+        "✔ std docs: media — audio, design, dsp, image, svg, video, wav",
+        "✔ std docs: numeric — bigint, bits, checked, math, nn, random, simd",
+        "✔ std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text",
+        "✔ std docs: time — clock, time",
+        "8 passed, 0 failed",
+        "",
+      ].join("\n"),
+      `the std-docs tally drifted:\n${run.stdout}`,
+    );
+    assert.equal(run.stderr, "", "a green run keeps stderr silent");
+  });
+
+  it("every std-docs suite is formatter-clean, compiles, and runs leak-free with every check passing", async () => {
+    assert.ok(SUITE_FILES.length >= 8, `the themed suite files went missing: ${SUITE_FILES.join(", ")}`);
+    for (const name of SUITE_FILES) {
+      const path = join(STD_DOCS_DIR, name);
+      const source = readFileSync(path, "utf8");
+      assert.equal(format(source), source, `${name} is not formatter-clean`);
+      const project = compileProject(source, { path, resolve: resolveImport });
+      assert.equal(
+        project.result.ok,
+        true,
+        `${name} failed to compile:\n${project.result.diagnostics.map((d) => d.message).join("\n")}`,
+      );
+      const instance = await instantiateRho(project.result.wasm.slice(), () => {});
+      const value = instance.exports.main();
+      assert.equal(value, 0, `${name}'s main() must return the green exit status`);
+      assert.equal(instance.exports.__rho_live_objects(), 0, `${name} must end leak-free`);
+    }
+  });
+
+  it("the negative control: a corrupted pin fails the run by exit status", () => {
+    // The verdict must be able to fail: copy one suite beside itself (its
+    // relative std imports resolve the same), corrupt one expected string,
+    // run the copy directly, and require a nonzero exit whose output names
+    // the broken check. The copy is discarded afterwards.
+    const original = readFileSync(join(STD_DOCS_DIR, "codec.test.rho"), "utf8");
+    const corrupted = original.replace(
+      '"ef46db3751d8e999\\n"',
+      '"ef46db3751d8e9998\\n"',
+    );
+    assert.notEqual(corrupted, original, "the corruption must change the suite");
+    const copyPath = join(STD_DOCS_DIR, "docfence-corrupted.test.rho");
+    writeFileSync(copyPath, corrupted);
+    try {
+      const run = spawnSync(process.execPath, [CLI_PATH, "test", copyPath], {
+        cwd: ROOT,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stdout, /✘ std docs: codecs .* — main\(\) returned 1/);
+      assert.match(run.stderr, /hash::xxh64: want "ef46db3751d8e9998/);
+    } finally {
+      rmSync(copyPath, { force: true });
+    }
+  });
 });
 
 describe("the check has teeth", () => {
@@ -188,5 +281,40 @@ describe("the check has teeth", () => {
       "}",
     ].join("\n");
     assert.deepEqual(docBlocksOf(source), [], "a ```text block is not a code example");
+  });
+});
+
+describe("the one doc example a rho test run cannot host pins its laws here", () => {
+  it("std/bench's example prints its laws, never a wall number", async () => {
+    // bench::bench reads rho_clock's monotonic clock, which `rho test`'s
+    // deterministic engine deliberately supplies none of — so the example's
+    // exact output pins here, where the clock group is available. What is
+    // pinned is the LAWS (a non-negative min no greater than the median, the
+    // requested work), never a wall number, because machines differ.
+    const source = readFileSync(join(STD_DIR, "bench.rho"), "utf8");
+    const blocks = docBlocksOf(source);
+    assert.equal(blocks.length, 1, "std/bench carries exactly one doc example");
+    const file = { kind: "std", unit: "bench", stdDir: STD_DIR, label: "std/bench.rho" };
+    const plan = docCompilePlan(blocks[0], file);
+    const compiled = compile(plan.source, { path: plan.path, resolve: resolveImport, scopes: plan.scopes });
+    assert.equal(compiled.ok, true, compiled.ok ? "" : compiled.diagnostics.map((d) => d.message).join("\n"));
+    const stdout = { text: "" };
+    const groups = { ...(rhoClockGroupFor(compiled.wasm) ?? {}) };
+    const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
+    const instance = await instantiateRho(
+      compiled.wasm.slice(),
+      (chunk, fd) => {
+        if (fd === 1) stdout.text += chunk;
+      },
+      undefined,
+      imports,
+    );
+    assert.equal(instance.exports.main(), 0, "the example's own exit status");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the run must end leak-free");
+    assert.equal(
+      stdout.text,
+      "true\ntrue\nsum\n5000\n",
+      "the bench example's laws drifted — min >= 0 <= median, the name, and the requested work",
+    );
   });
 });

@@ -105,11 +105,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: #ff0000
-/// // expect-print: #ff00ff
-/// // expect-print: #7f0040
-/// // expect-print: 2100
-/// // expect-print: 9
 /// import "std/color";
 ///
 /// fn main() -> i32 {
@@ -135,6 +130,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `#ff0000`, `#ff00ff`, `#7f0040`, `2100` (the WCAG contrast of black against white, scaled by 100), then `9`.
 ///
 /// THE ERROR LAW. Every failure is `Result[_, ColorErr]`, the struct
 /// std/parse and std/hex carry: `msg` the exact voice (the three parse

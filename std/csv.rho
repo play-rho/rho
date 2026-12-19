@@ -122,8 +122,6 @@ fn closeUnquotedField(
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 records
-/// // expect-print: name=Ada lang=rho, "wasm"
 /// import "std/csv";
 ///
 /// fn show(b: Bytes) -> string {
@@ -144,6 +142,8 @@ fn closeUnquotedField(
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `2 records`, then `name=Ada lang=rho, "wasm"` — the quoted field's commas and doubled quotes ride as data.
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let segs: Array[i32] = Array.new();
   let fieldOff: Array[i32] = Array.new();
@@ -398,9 +398,6 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 records
-/// // expect-print: rho, "wasm"
-/// // expect-print: 0
 /// import "std/csv";
 ///
 /// fn show(b: Bytes) -> string {
@@ -423,6 +420,8 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `2 records`, `rho, "wasm"`, then `0` — a field outside the document is empty, never a trap.
 pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   let out = Bytes.new();
   if r < 0 || r + 1 >= p.rowField.len() {
@@ -567,7 +566,6 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: {"header":["n","lang"],"rows":[["1","rho"]]}
 /// import "std/csv";
 ///
 /// fn main() -> Result[i32, string] {
@@ -583,6 +581,8 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `{"header":["n","lang"],"rows":[["1","rho"]]}`.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
   let out = Bytes.new();
   let records = recordCount(p);
@@ -697,7 +697,6 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: x,"y,z","q""q"
 /// import "std/csv";
 ///
 /// fn main() -> Result[i32, string] {
@@ -714,6 +713,8 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `x,"y,z","q""q"` — quoted exactly where a quote, comma, LF or CR sits — plus the writer's trailing LF.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   let out = Bytes.new();
   let records = recordCount(p);

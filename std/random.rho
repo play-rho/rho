@@ -170,9 +170,6 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1546998764402558742
-/// // expect-print: 6990951692964543102
-/// // expect-print: 1546998764402558742
 /// import "std/random";
 ///
 /// fn main() -> i32 {
@@ -189,6 +186,8 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1546998764402558742`, `6990951692964543102`, then `1546998764402558742` again — the saved copy replays the continuation exactly.
 pub fn nextXo(state: Xo) -> (Xo, i64) {
   let cur = xoAbsorb(state);
   let out = cur.s1 * 5;
@@ -265,8 +264,6 @@ fn xoThreshold(r: i64) -> i64 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 5
-/// // expect-print: 7
 /// import "std/random";
 ///
 /// fn main() -> i32 {
@@ -280,6 +277,8 @@ fn xoThreshold(r: i64) -> i64 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `5`, then `7` — the inverted range answers `lo` with the state untouched.
 pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
   if lo > hi {
     return (state, lo);
@@ -395,8 +394,6 @@ pub struct Shuffled[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: b c d a
-/// // expect-print: a b c d
 /// import "std/random";
 ///
 /// fn main() -> i32 {
@@ -418,6 +415,8 @@ pub struct Shuffled[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `b c d a`, then `a b c d` — the input array is untouched.
 pub fn shuffle[T](state: Xo, items: Array[T]) -> Shuffled[T] {
   let a: Array[T] = Array.new();
   let mut i = 0;

@@ -151,9 +151,6 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1
-/// // expect-print: 536870912 -536870912
-/// // expect-print: 8192 -8192
 /// import "std/wav";
 ///
 /// fn main() -> Result[i32, string] {
@@ -170,6 +167,8 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `1`, `536870912 -536870912`, then `8192 -8192` — the left-aligned samples shift back down to the 16-bit view.
 pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   if data.len() < 12 || !fourCc(data, 0, "RIFF") {
     return fail("not a riff file", 0);

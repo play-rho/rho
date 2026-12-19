@@ -185,9 +185,6 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
 /// # Example
 ///
 /// ```rho
-/// // expect-print: -2147483648
-/// // expect-print: err at 10: integer out of range
-/// // expect-print: err at 0: invalid digit
 /// import "std/parse";
 ///
 /// fn main() -> i32 {
@@ -211,6 +208,8 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32, limit: i64) -> Result[i6
 ///   0
 /// }
 /// ```
+///
+/// Prints `-2147483648`, then `err at 10: integer out of range` and `err at 0: invalid digit` — the whitespace law refuses a leading space outright.
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
   Result::Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
 }
@@ -231,9 +230,6 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 255
-/// // expect-print: -9223372036854775808
-/// // expect-print: err at 0: unsupported radix (use 10 or 16)
 /// import "std/parse";
 ///
 /// fn main() -> i32 {
@@ -254,6 +250,8 @@ pub fn parseI64(s: string) -> Result[i64, ParseErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `255`, `-9223372036854775808`, then `err at 0: unsupported radix (use 10 or 16)`.
 pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
   parseIntIn(s, radix, -9223372036854775807i64, -9223372036854775807i64 - 1)
 }
@@ -684,9 +682,6 @@ fn pow2(k: i32) -> f64 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0.1
-/// // expect-print: 0.0025
-/// // expect-print: err at 0: no digits
 /// import "std/parse";
 ///
 /// fn main() -> i32 {
@@ -710,6 +705,8 @@ fn pow2(k: i32) -> f64 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0.1`, `0.0025`, then `err at 0: no digits` — `inf`/`nan` are not accepted.
 pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let sc = scanNumber(s)?;
   let neg = sc.neg;

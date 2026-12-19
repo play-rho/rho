@@ -355,9 +355,6 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: fail
-/// // expect-print: -487825820
-/// // expect-print: -1
 /// import "std/props";
 ///
 /// fn main() -> i32 {
@@ -379,6 +376,8 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
 ///   0
 /// }
 /// ```
+///
+/// Prints `fail`, the failing draw `-487825820`, and its shrink `-1` — same seed, same case, every run.
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
   let mut st = random::xoshiro256new(seed);
   let mut i = 0;

@@ -1250,8 +1250,6 @@ fn arcSegment(
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 3
-/// // expect-print: 255 0 0
 /// import "std/image";
 /// import "std/svg";
 /// import "std/geom";
@@ -1277,6 +1275,8 @@ fn arcSegment(
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `3` — the unit square's painted pixels — then `255 0 0`, pixel (1, 1)'s three bytes.
 pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
   if img.width < 1 || img.height < 1 {
     return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));

@@ -213,7 +213,6 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: {"a":1,"b":2,"n":2}
 /// import "std/json";
 /// import "std/text";
 ///
@@ -235,6 +234,8 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `{"a":1,"b":2,"n":2}` — sorted by key bytes, `2.0` riding as `2`.
 pub fn parse(text: Bytes) -> Result[Json, JErr] {
   let start = skipWs(text, 0);
   let p = parseValue(text, start)?;
@@ -1796,7 +1797,6 @@ struct EqTask {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
 /// import "std/json";
 ///
 /// fn main() -> i32 {
@@ -1808,6 +1808,8 @@ struct EqTask {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true` — the two spellings of three are one value.
 pub fn equal(a: Json, b: Json) -> bool {
   let mut work: Array[EqTask] = Array.new();
   work.push(EqTask { x: a, y: b });
@@ -2050,8 +2052,6 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: attic
-/// // expect-print: none
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
@@ -2069,6 +2069,8 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `attic`, then `none`.
 pub fn get(v: Json, key: string) -> Option[Json] {
   findMember(v, key.intoBytes())
 }
@@ -2106,7 +2108,6 @@ pub fn asBool(v: Json) -> Option[bool] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: exact: true, nearest: false
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
@@ -2126,6 +2127,8 @@ pub fn asBool(v: Json) -> Option[bool] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `exact: true, nearest: false`.
 pub fn asInt(v: Json) -> Option[i64] {
   match v {
     Json::Int(n) => Option::Some(n),
@@ -2161,8 +2164,6 @@ pub fn asStr(v: Json) -> Option[Bytes] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: attic
-/// // expect-print: true true
 /// import "std/json";
 ///
 /// fn main() -> Result[i32, string] {
@@ -2180,6 +2181,8 @@ pub fn asStr(v: Json) -> Option[Bytes] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `attic`, then `true true` — the one None law, two ways.
 pub fn asText(v: Json) -> Option[string] {
   match asStr(v) {
     Option::Some(b) => match string::from_bytes(b) {
