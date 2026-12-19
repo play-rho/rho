@@ -3110,6 +3110,67 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+  // std/random's Rng OBJECT: the equivalence law the object exists for —
+  // seeded alike, the mut-self methods and the pure functions answer the
+  // identical stream through every method (nextInt, nextF64, nextGauss over
+  // two thousand full steps), a mid-stream save carries the exact four
+  // words (restore's next draw equals both the object's and the pure
+  // path's), and the shuffle-through-the-object spelling (save, the free
+  // shuffle, restore) permutes identically to the pure carrier and lands
+  // the state where the pure path holds it — leak-checked at zero live
+  // objects like every probe.
+  ["random/rng-object-equivalence", "STDDEP " + `import "std/random";
+
+fn main() -> i32 {
+  let mut r = random::new(424242);
+  let mut x = random::xoshiro256new(424242);
+  let mut i = 0;
+  while i < 2000 {
+    let a = r.nextInt(0, 1000000);
+    let p = random::nextIntIn(x, 0, 1000000);
+    x = p.0;
+    if a != p.1 { return 1; }
+    let b = r.nextF64();
+    let q = random::nextF64(x);
+    x = q.0;
+    if b != q.1 { return 2; }
+    let g = r.nextGauss();
+    let gp = random::nextGauss(x);
+    x = gp.0;
+    if g != gp.1 { return 3; }
+    i += 1;
+  }
+  let snap = r.save();
+  let a = r.nextInt(0, 100);
+  let p4 = random::nextIntIn(x, 0, 100);
+  x = p4.0;
+  let mut r2 = random::restore(snap);
+  let b = r2.nextInt(0, 100);
+  let p = random::nextIntIn(snap, 0, 100);
+  if a != b || a != p.1 || a != p4.1 { return 4; }
+  let n = 5000;
+  let mut xs: Array[i32] = Array.new();
+  let mut ys: Array[i32] = Array.new();
+  i = 0;
+  while i < n {
+    xs.push(i);
+    ys.push(i);
+    i += 1;
+  }
+  let obj = random::shuffle(r.save(), xs);
+  r = random::restore(obj.state);
+  let pure = random::shuffle(x, ys);
+  i = 0;
+  while i < n {
+    if obj.items[i] != pure.items[i] { return 5; }
+    i += 1;
+  }
+  let on = r.nextInt(0, 1000000000);
+  let pn = random::nextIntIn(pure.state, 0, 1000000000);
+  if on != pn.1 { return 6; }
+  0
+}
+`, "", 0],
   ["dsp/fft-peak-bin", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/parseval-roundtrip", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/errors-no-leak", "PROJECT dsp", DSP_OUT, 0],

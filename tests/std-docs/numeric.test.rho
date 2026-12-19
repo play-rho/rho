@@ -310,6 +310,65 @@ fn exRandomShuffle() -> string {
   out
 }
 
+fn exRandomRngNew() -> string {
+  let mut out = "";
+  let mut r = random::new(42);
+  out += "${r.nextInt(1, 6)}\n";
+  out += "${r.nextInt(1, 6)}\n";
+  out += "${r.nextF64()}\n";
+  out
+}
+
+fn exRandomRngInt() -> string {
+  let mut out = "";
+  let mut r = random::new(7);
+  let mut heads = 0;
+  let mut i = 0;
+  while i < 10 {
+    if r.nextInt(0, 1) == 0 {
+      heads += 1;
+    }
+    i += 1;
+  }
+  out += "${heads}\n";
+  out
+}
+
+fn exRandomRngF64() -> string {
+  let mut out = "";
+  let mut r = random::new(9);
+  out += "${r.nextF64()}\n";
+  out += "${r.nextF64()}\n";
+  out += "${r.nextF64()}\n";
+  out
+}
+
+fn exRandomRngSave() -> string {
+  let mut out = "";
+  let mut r = random::new(31);
+  let _ = r.nextInt(0, 100);
+  let snap = r.save();
+  let fromObject = r.nextInt(0, 100);
+  let fromPure = random::nextIntIn(snap, 0, 100);
+  out += "${fromObject}\n";
+  out += "${fromPure.1}\n";
+  out
+}
+
+fn exRandomRngRestore() -> string {
+  let mut out = "";
+  let mut r = random::new(2026);
+  let a = r.nextInt(0, 1000);
+  let snap = r.save();
+  let b = r.nextInt(0, 1000);
+  let mut r2 = random::restore(snap);
+  let c = r2.nextInt(0, 1000);
+  out += "${a}\n";
+  out += "${b}\n";
+  out += "${c}\n";
+  out
+}
+
 fn exSimdSplat() -> string {
   let mut out = "";
   let twos = simd::f32x4Splat(2.0);
@@ -363,6 +422,16 @@ fn main() -> i32 {
   );
   let s = check(s, "random::nextIntIn", "5\n7\n", exRandomIntIn());
   let s = check(s, "random::shuffle", "b c d a\na b c d\n", exRandomShuffle());
+  let s = check(s, "random::new", "1\n3\n0.6800434110281394\n", exRandomRngNew());
+  let s = check(s, "random::Rng::nextInt", "5\n", exRandomRngInt());
+  let s = check(
+    s,
+    "random::Rng::nextF64",
+    "0.0025834396857136177\n0.25148937241585745\n0.13246225011289547\n",
+    exRandomRngF64(),
+  );
+  let s = check(s, "random::Rng::save", "52\n52\n", exRandomRngSave());
+  let s = check(s, "random::restore", "574\n283\n283\n", exRandomRngRestore());
   let s = check(s, "simd::f32x4Splat", "2 2 2 2\n1 4 9 16\n", exSimdSplat());
   let s = check(s, "simd::storeF32x4", "11 22 33 44\n", exSimdWindows());
   if test::failed(s) {

@@ -1,6 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, format, lowerModule, insertRc, verifyRcBalance, instantiateRho } from "../src/index.js";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { check, compile, compileProject, format, lowerModule, insertRc, verifyRcBalance, instantiateRho } from "../src/index.js";
 import type { IrModule } from "../src/ir.js";
 
 /**
@@ -518,4 +521,60 @@ describe("mut methods: the formatter and the E0218 refusal family", () => {
       `expected exactly one parser refusal '${text}', got: ${JSON.stringify(errs)}`,
     );
   }
+});
+
+/**
+ * The mut-self law against a REAL std unit: std/random's `Rng` object (the
+ * stateful surface the std library ships on `mut self` methods). Compiling
+ * through the toolchain's own std sources keeps the pin honest — the
+ * refusal below is the shipped unit's refusal, not a trimmed local copy.
+ */
+const STD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../std");
+
+const STD_SCOPES = [
+  { dir: "/proj", dependencies: [{ name: "std", root: STD_ROOT }] },
+  { dir: STD_ROOT, dependencies: [] },
+];
+
+describe("mut methods: the std/random Rng object (the law at a shipped unit)", () => {
+  /** Compile a std-importing project and return its error diagnostics. */
+  function stdErrors(source: string): { code: string; message: string }[] {
+    const project = compileProject(source, {
+      path: "/proj/src/main.rho",
+      resolve: (candidate, importingFile) => {
+        const rooted = candidate.startsWith("/")
+          ? candidate
+          : `${importingFile.slice(0, importingFile.lastIndexOf("/") + 1)}${candidate}`;
+        if (!rooted.startsWith(STD_ROOT + "/")) return null;
+        try {
+          return readFileSync(rooted, "utf8");
+        } catch {
+          return null;
+        }
+      },
+      scopes: STD_SCOPES,
+    });
+    assert.equal(project.result.ok, false, "expected a compile error");
+    return project.result.diagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => ({ code: d.code ?? "", message: d.message }));
+  }
+
+  it("a `let` (non-mut) Rng is refused at its first mutating call with the `let mut` fix (E0218)", () => {
+    const errs = stdErrors(`
+      import "std/random";
+      fn main() -> i32 {
+        let r = random::new(7);
+        r.nextInt(0, 9);
+        return 0;
+      }
+    `);
+    assert.ok(
+      errs.length === 1 &&
+        errs[0]!.code === "E0218" &&
+        errs[0]!.message ===
+          "receiver of a mut call must be a mutable place: 'r' is immutable, and the method writes through the caller's object — change its declaration to 'let mut r'",
+      `expected exactly one E0218 at the first mutating call, got: ${JSON.stringify(errs)}`,
+    );
+  });
 });

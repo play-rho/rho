@@ -1837,6 +1837,26 @@ describe("std/random", () => {
       assert.equal(lines[i], expected[i], `draw ${i} (range ${ranges[Math.floor(i / 3)]})`);
     }
   });
+
+  it("the Rng object and the pure functions are stream-identical, method for method", async () => {
+    // The equivalence law of the Rng object: seeded alike, the mut-self
+    // methods and the pure functions answer the same value sequence —
+    // the driver computes both sides in rho and counts mismatches, so the
+    // tallies below are the law's own verdict, asserted character-exactly.
+    const out = await driverLines("random_rng.rho");
+    assert.equal(
+      out,
+      [
+        "nextInt 750 draws mismatches 0",
+        "nextF64 1000 draws mismatches 0",
+        "nextGauss 1000 draws mismatches 0",
+        "save snapshot words equal true restore replay equal true",
+        "shuffle permutation equal true next draw equal true",
+        "",
+      ].join("\n"),
+      "the Rng/pure stream equivalence drifted",
+    );
+  });
 });
 
 // -------------------------------------------------------------- bigint --

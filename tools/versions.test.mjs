@@ -245,7 +245,7 @@ const STD_UNIT_VERSIONS = {
   pdf: ["1.0.0", "fresh unit; nothing after"],
   pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
-  random: ["1.1.0", "set by the distributions work (bfb40969); docs/exact spelling after"],
+  random: ["1.2.0", "minor: 1.1.0 was set by the distributions work (bfb40969); 1.2.0 added the Rng object beside the pure functions — random::new(seed) and random::restore(snap), the impl Rng mut-self surface (nextInt/nextF64/nextGauss advancing the four words in place, save answering the Xo snapshot), the object's stream identical to the pure path's from the same seed; shuffle keeps its free-function spelling (a method cannot carry its own type parameter), the pure functions stay, every existing pin unchanged"],
   regex: ["1.0.0", "added today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
   sort: ["1.5.0", "minor: byCmp added — the same stable merge sort over the Cmp SIGN closure (negative = a first), the survey's fix for the silent comparator-direction flip; sortBy's less convention and every existing pin unchanged"],

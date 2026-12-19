@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`std/random` grows the `Rng` object — the stateful surface beside the
+  pure functions** — `random::new(seed)` builds one, and the `impl Rng`
+  methods advance the four words in place under the mut-self law (the
+  receiver rooted in a `let mut` binding): `r.nextInt(lo, hi)`,
+  `r.nextF64()`, `r.nextGauss()`, with `r.save()` answering the `Xo`
+  snapshot and `random::restore(snap)` resuming it. THE WHY: the unit is
+  state-passing by design ("no global state exists"), and every draw was a
+  two-line state thread — `let p = random::nextIntIn(x, lo, hi); x = p.0;`
+  — whose forgotten second half repeats a draw silently, a real bug class
+  the spelling itself invites (the design predates `mut self`). Each method
+  is the same arithmetic wrapped, so zero drift by construction: the object
+  and the pure functions are STREAM-IDENTICAL from the same seed, draw for
+  draw, and the pure functions stay for replay and stateless callers.
+  `shuffle` keeps its free-function spelling — a method cannot carry its
+  own type parameter — driven through the object with
+  `random::shuffle(r.save(), xs)` and `r = random::restore(s.state)`. The
+  std suite's new driver counts the equivalence at zero mismatches over
+  every method (750 `nextInt` grid draws including the inverted range, a
+  thousand `nextF64` and a thousand `nextGauss`), pins `save` word-for-word
+  against the pure state, the restore replay, and the
+  shuffle-through-the-object spelling; the compiler suite pins the `let`
+  (non-`mut`) `Rng` refusal at its first mutating call (E0218) against the
+  shipped unit; the numeric std-docs suite pins the new doc examples'
+  exact lines; and the new claimcheck probe
+  (`random/rng-object-equivalence`) holds the whole equivalence law
+  leak-free through the real pipeline. The unit moves to 1.2.0; every
+  existing pin unchanged.
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.
