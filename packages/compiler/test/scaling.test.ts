@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
-import { churnReading, skipWallPin } from "./wall-pins.js";
+import { churnReading, skipOnLoadedMachine, skipWallPin } from "./wall-pins.js";
 
 /**
  * A cheap compile-time scaling guard, wired from `tools/compile-scaling.mjs`.
@@ -21,14 +21,18 @@ import { churnReading, skipWallPin } from "./wall-pins.js";
  * still folds a spike that lands on the deciding round — this failed once
  * that way on a concurrently loaded machine).
  *
- * The wall-pin law (wall-pins.ts) applies: the min estimator holds against
- * spikes, not against a machine that never has a free core, and the flat
- * ceilings (600ms over ~77ms of quiet work, 5s over ~1.2s) are ratio-free
- * and do drift under sustained parallel builds. So every wall-asserting
- * test here churn-probes FIRST with a cheap reference compile and, on a
- * churning machine, skips cleanly and returns before timing anything.
- * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the probe and always
- * asserts.
+ * The wall-pin law (wall-pins.ts) applies in both of its guards: the min
+ * estimator holds against spikes, not against a machine that never has a
+ * free core, and the flat ceilings (600ms over ~77ms of quiet work, 5s over
+ * ~1.2s) are ratio-free and do drift under sustained parallel builds. So
+ * every wall-asserting test here opens with the CALIBRATION gate — a
+ * fixed-instruction integer kernel timed against wall-pins.ts's quiet
+ * anchor, BEFORE any compile, catching the uniform slowdown a spread probe
+ * cannot see — then the churn probe (a cheap reference compile; on a
+ * churning machine it skips cleanly and returns before timing anything).
+ * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the churn probe and
+ * always asserts on a calibrated-healthy machine; the calibration skip is
+ * the one guard it cannot force past (see wall-pins.ts's header).
  */
 
 const ABSOLUTE_CEILING_MS = 5_000;
@@ -169,12 +173,16 @@ ${calls}
 const PROBE_SOURCE = wideStruct(4000);
 
 /**
- * The wall gate every wall-asserting test here opens with: one warm-up
- * compile (so the probe reps compare warm costs), then the churn reading.
- * Returns true when the machine is churning and the pin was skipped —
- * ALWAYS pair with an immediate return: `if (scalingWallGate(t)) return;`
+ * The wall gate every wall-asserting test here opens with, in order:
+ * calibration (the uniform-slowdown guard, timed on raw JS arithmetic
+ * before this process compiles anything, so a compile regression cannot
+ * reach it), then one warm-up compile (so the probe reps compare warm
+ * costs), then the churn reading (the spread guard). Returns true when the
+ * machine is loaded or churning and the pin was skipped — ALWAYS pair with
+ * an immediate return: `if (scalingWallGate(t)) return;`
  */
 function scalingWallGate(t: TestContext): boolean {
+  if (skipOnLoadedMachine(t)) return true;
   const probe = () => {
     const r = compile(PROBE_SOURCE);
     assert.equal(r.ok, true, JSON.stringify(r.diagnostics));

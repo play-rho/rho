@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../src/index.js";
 import { performance } from "node:perf_hooks";
-import { churnReading, skipWallPin, wallPinsForced } from "./wall-pins.js";
+import { churnReading, skipOnLoadedMachine, skipWallPin, wallPinsForced } from "./wall-pins.js";
 
 /**
  * Scalar constant folding/propagation + block-local GVN (constprop.ts). The
@@ -599,17 +599,25 @@ describe("constprop: the perf pin (the survey's t3/t4 law)", () => {
     // farm) inflate every round together and inflate the folded program's
     // more than the literal's (three functions to JIT, not one), so the
     // ratio drifts past the law without anything being wrong with the
-    // pass. So the wall law runs in two guarded stages. Stage one probes
-    // churn with three cheap reps of the literal program BEFORE anything
-    // expensive runs; on a churning machine the pin skips there and returns
-    // — no full timed run, no assertion (t.skip() does not stop a test
-    // body, so asserting after a skip would still throw and still red the
-    // suite while the summary counted a skip). Stage two keeps a spread
-    // guard over the measured rounds for load that arrives mid-run; it
-    // also skips-and-returns, never asserts. RHO_WALLPINS=1 (the explicit
-    // quiet leg) bypasses both guards and always asserts.
+    // pass. So the wall law runs in three guarded stages. Stage zero is
+    // the calibration gate — a fixed-instruction integer kernel timed
+    // against wall-pins.ts's quiet anchor BEFORE anything compiles,
+    // catching the machine that is uniformly slow right now, which the
+    // spread probes below cannot see (uniform slowdown has no spread); on
+    // a loaded machine the pin skips there and returns. Stage one probes
+    // churn with five cheap reps of the literal program; on a churning
+    // machine the pin skips there and returns — no full timed run, no
+    // assertion (t.skip() does not stop a test body, so asserting after a
+    // skip would still throw and still red the suite while the summary
+    // counted a skip). Stage two keeps a spread guard over the measured
+    // rounds for load that arrives mid-run; it also skips-and-returns,
+    // never asserts. RHO_WALLPINS=1 (the explicit quiet leg) bypasses the
+    // two spread guards and always asserts on a calibrated-healthy
+    // machine; the calibration skip is the one guard it cannot force past
+    // (see wall-pins.ts's header).
+    if (skipOnLoadedMachine(t)) return;
     const lit = await timedMain(literal);
-    // timedMain already ran main() once as a warm-up, so these three probe
+    // timedMain already ran main() once as a warm-up, so these five probe
     // reps compare warm costs (median-vs-min needs two warm reps to ignore
     // a cold first read).
     if (skipWallPin(t, churnReading(() => { lit(); }))) return;
