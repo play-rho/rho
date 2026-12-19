@@ -39,6 +39,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho build --report[=file]` and `rho run --report` — the build report
+  and the run report** — "why is my module slow or large" now has a
+  user-facing answer. `rho build --report` measures the emitted module
+  after the build: every code-section body's byte weight in section order
+  (`fn` lines for the kept user functions, `rt` lines for the
+  demand-included runtime helpers, the `_start` wrapper last), each user
+  function carrying the chain of reasons the tree-shaking kept it —
+  `main (program entry) -> checksum (called by main)`; a pub export roots
+  at `(export)`, a hoisted closure at `(closure in ...)` — plus the
+  tree-shaken names, the string pool's literal count and bytes, the
+  imports, and a per-unit split for a multi-file build (each source file's
+  own bodies and bytes, resolved from the declarations' composite-source
+  offsets). The weights are the code section's own entry sizes, so the
+  entries plus the one count prefix sum to the section payload and the
+  header line to the section's encoded size — the compiler pins the sums
+  against a plain decode of the module, and the mandel kernel's report is
+  the acceptance leg. `--report=<file>` writes the text to the file
+  (`-` and the bare flag mean stdout); `--compare <prev>` reads a previous
+  report and prints the per-function deltas over it — changed, new and
+  gone, totals on the header line. The report is measurement only: a
+  reported build emits bytes identical to an unreported one, and `--lib`
+  refuses the pair. `rho run --report` recompiles with the run
+  instrumentation on — a counter region of three i32 words per function
+  (allocations, dups, drops) between the static data and the bump heap,
+  one balanced increment per site — and prints, to stderr after the run,
+  the exit-time live-object count plus one `counters <fn> <allocs> <dups>
+  <drops>` line per function whose counters moved: allocations attributed
+  to the function whose code causes them (object constructions and calls
+  to allocating runtime helpers; a callee's traffic stays in the callee's
+  row), the inlined element-access sites' dup/drop included, the
+  runtime's own helper work unattributed. The acceptance run ends at zero
+  live objects with the allocating sites named; a run that traps ends
+  before any report; `--report` refuses beside a compiled module and
+  beside `--wasmtime` (the counter table is the in-process engine's to
+  read). Compiler surface: `EmitOptions.onReport` receives the whole
+  report as an `EmitReport` object and `EmitOptions.counters` turns the
+  instrumentation on — a host can consume the report directly.
+
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

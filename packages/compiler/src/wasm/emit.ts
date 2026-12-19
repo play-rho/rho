@@ -199,6 +199,99 @@ export interface EmitOptions {
    * and the leak counter alone. Default false (a program build).
    */
   library?: boolean;
+  /**
+   * Report sink: when set, `emitWasm` calls it once with the build report
+   * (see `EmitReport`) after the module's bytes are complete — per-function
+   * code-section sizes, the keep-reason chain behind every kept function,
+   * the string pool's weight, and what the tree-shaking dropped. The report
+   * is measurement only: setting it changes no emitted byte, so a reported
+   * module and an unreported one are byte-identical. The CLI's
+   * `rho build --report` renders the object as text; a host may as well
+   * consume it directly.
+   */
+  onReport?: (report: EmitReport) => void;
+  /**
+   * Emit the run-report instrumentation (default false): a counter region
+   * in linear memory — three i32 words (allocations, dups, drops) per kept
+   * user function, reserved just below the bump heap — and one balanced
+   * increment after every site the function's own code allocates through
+   * (object constructions, calls to allocating runtime helpers) or moves a
+   * reference through (`rho_dup`/`rho_drop` and their weak twins, the
+   * inlined element-access sites included). The host reads the table after
+   * a run through the exported memory — `rho run --report` prints it — so
+   * "why is my loop slow" answers with the RC traffic and allocation sites
+   * the loop actually executes. The instrumentation changes the module's
+   * bytes and adds per-site work; a release build never sets it.
+   */
+  counters?: boolean;
+}
+
+/** One code-section function's line of the build report (see `EmitReport`). */
+export interface ReportFunction {
+  /** The name the module's `name` section carries (runtime helpers included). */
+  name: string;
+  /**
+   * The function's weight in the code section: the body's LEB size prefix
+   * plus the encoded body bytes — exactly the bytes the section spends on
+   * this one entry, so the entries' sizes and the one count prefix sum to
+   * the section's payload.
+   */
+  bodyBytes: number;
+  /** User function, demand-included runtime helper, or the `_start` wrapper. */
+  kind: "user" | "runtime" | "start";
+  /**
+   * The chain of reasons the tree-shaking kept a user function, root first:
+   * the root step is `main (program entry)` or `<name> (export)`, every
+   * further step `<parent> (call)` / `(closure)` / `(vtable)` — the edge
+   * that first discovered the function, parent being the function whose
+   * body holds that discovering site. Absent for runtime helpers and the
+   * `_start` wrapper.
+   */
+  keptChain?: string[];
+  /**
+   * Source offset of the declaration's name in the source the compiler was
+   * given, when the function lowered from a checked declaration (closure
+   * bodies have none). A host maps the offset onto its units — the CLI's
+   * per-unit aggregation resolves it against the loaded modules.
+   */
+  declOffset?: number;
+}
+
+/**
+ * The build report `EmitOptions.onReport` receives: measurement over the
+ * finished module, byte-exact against the emitted section sizes.
+ */
+export interface EmitReport {
+  /**
+   * Every defined function, in code-section order: the demand-included
+   * runtime helpers first, then the kept user functions in IR declaration
+   * order, then the `_start` wrapper when the module has a `main`.
+   */
+  functions: ReportFunction[];
+  /** The code section's full encoded weight: id byte, size prefix, payload. */
+  codeSectionBytes: number;
+  /** The data section's full encoded weight (0 when the module has none). */
+  dataSectionBytes: number;
+  /** The whole module's byte length. */
+  moduleBytes: number;
+  /** Distinct string literals and their total weight in the static data. */
+  stringPoolEntries: number;
+  stringPoolBytes: number;
+  /** The module's imports, in section order, as `module.name`. */
+  imports: string[];
+  /** Reachable extern declarations that became imports (IR names, in order). */
+  externsKept: string[];
+  /** Extern declarations the tree-shaking dropped (IR names, sorted). */
+  externsDropped: string[];
+  /** User functions the tree-shaking dropped (sorted). */
+  dropped: string[];
+  /**
+   * The run-report counter table when `EmitOptions.counters` is on: its
+   * base address in linear memory and the per-function order — function at
+   * ordinal i owns the three words `base + 12*i .. base + 12*i + 8`
+   * (allocations, dups, drops, each one i32 little-endian).
+   */
+  counters?: { base: number; funcs: string[] };
 }
 
 // RHO_ABI_VERSION lives in host.ts: it is the host-side contract
@@ -769,6 +862,21 @@ function rt(ord: number): number {
     throw new Error(`internal: runtime helper ordinal ${ord} was excluded but is referenced`);
   }
   return idx;
+}
+
+/**
+ * Byte length of `n`'s unsigned LEB128 encoding (n in 0..2^31). The build
+ * report's per-function weight is the body's LEB size prefix plus the body
+ * bytes — exactly what the code section spends on the entry — so the
+ * prefix lengths and the section's own prefixes come from this one law.
+ */
+function u32LebLength(n: number): number {
+  let len = 1;
+  while (n >= 0x80) {
+    n >>>= 7;
+    len += 1;
+  }
+  return len;
 }
 
 /**
@@ -9070,13 +9178,28 @@ class FuncEmitter {
   readonly frameSlotUnits: number;
   /** Byte offsets of the frameBytes placeholders this emitter wrote. */
   private readonly frameBytePatchOffsets: number[] = [];
+  /**
+   * The run-report counter context (`EmitOptions.counters`): the table's
+   * base address, this function's ordinal in it, and the absolute indices
+   * of the allocating runtime helpers. Undefined in a build without the
+   * instrumentation, which is every build but an instrumented run.
+   */
+  private readonly counters: { base: number; ordinal: number; allocating: ReadonlySet<number> } | undefined;
 
-  constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan, resetTrapRecord = false) {
+  constructor(
+    fn: IrFunc,
+    funcIndices: Map<string, number>,
+    types: TypeTable,
+    plan: FnPlan,
+    resetTrapRecord = false,
+    counters?: { base: number; ordinal: number; allocating: ReadonlySet<number> },
+  ) {
     this.fn = fn;
     this.funcIndices = funcIndices;
     this.types = types;
     this.plan = plan;
     this.resetTrapRecord = resetTrapRecord;
+    this.counters = counters;
     this.resetStackBytes = stackEmit.on && (fn.name === "main" || fn.exported === true);
 
     // Assign Wasm local indices: params first (skipping unit params), then
@@ -9129,6 +9252,31 @@ class FuncEmitter {
 
   private isHeap(irLocalIndex: number): boolean {
     return this.fn.locals[irLocalIndex]?.heap === true;
+  }
+
+  /**
+   * One run-report counter increment (`EmitOptions.counters`): a balanced
+   * load-add-store over this function's word for `kind` — 0 allocations,
+   * 1 dups, 2 drops — leaving the operand stack exactly as it found it, so
+   * a bump can sit directly after any call site (a result the call left on
+   * the stack stays put underneath). No-op in a build without the
+   * instrumentation; the sites are the function's own RC traffic and
+   * allocations — the IR-level dup/drop instructions, the object
+   * constructions, the inlined element-access sites, and the calls to
+   * allocating runtime helpers (`allocatingHelpers`).
+   */
+  private bumpCounters(kind: 0 | 1 | 2): void {
+    if (this.counters === undefined) return;
+    const w = this.w;
+    const addr = this.counters.base + this.counters.ordinal * 12 + kind * 4;
+    // Address twice: the load consumes one copy, the store pops the other
+    // under the incremented value — net zero on the operand stack.
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_CONST).s32(addr);
+    w.byte(OP_I32_LOAD).u32(2).u32(0);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_ADD);
+    w.byte(OP_I32_STORE).u32(2).u32(0);
   }
 
   /**
@@ -9493,6 +9641,9 @@ class FuncEmitter {
           w.byte(OP_LOCAL_GET).u32(slot);
         }
         w.byte(OP_CALL).u32(this.concatNArity(instr));
+        // The concat helper allocates its result string — an allocation this
+        // function's code caused (its counter word records it).
+        this.bumpCounters(0);
         this.endDst(instr, dst);
         return;
       }
@@ -9503,6 +9654,7 @@ class FuncEmitter {
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
 
         for (const field of instr.fields) {
@@ -9542,6 +9694,7 @@ class FuncEmitter {
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32((instr.typeId & TYPE_TAG_LOW_MASK) | (instr.variantTag << 16));
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
 
         for (const payload of instr.payloads) {
@@ -9583,6 +9736,7 @@ class FuncEmitter {
         w.byte(OP_LOCAL_GET).u32(src);
         w.byte(OP_LOCAL_TEE).u32(dst);
         w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        this.bumpCounters(1);
         return;
       }
 
@@ -9592,6 +9746,7 @@ class FuncEmitter {
         const weak = isWeak(this.fn.locals[instr.reg]!.type);
         w.byte(OP_LOCAL_GET).u32(reg);
         w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DUP : FN_RHO_DUP));
+        this.bumpCounters(1);
         return;
       }
 
@@ -10089,6 +10244,7 @@ class FuncEmitter {
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_I32_LOAD).u32(2).u32(instr.offset);
         w.byte(OP_CALL).u32(rt(instr.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        this.bumpCounters(2);
         return;
       }
 
@@ -10098,6 +10254,7 @@ class FuncEmitter {
         const weak = isWeak(this.fn.locals[instr.local]!.type);
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_CALL).u32(rt(weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP));
+        this.bumpCounters(2);
         w.byte(OP_I32_CONST).s32(0);
         w.byte(OP_LOCAL_SET).u32(loc);
         return;
@@ -10177,6 +10334,14 @@ class FuncEmitter {
           }
         }
         w.byte(OP_CALL).u32(calleeIdx);
+        // A call to an allocating runtime helper (rho_array_push's growth,
+        // a map insert's slot, a constructor) is an allocation this
+        // function's code caused: the counter records it at the call site.
+        // A user callee's internal allocations count in the callee's own
+        // row, never twice.
+        if (this.counters !== undefined && this.counters.allocating.has(calleeIdx)) {
+          this.bumpCounters(0);
+        }
         if (instr.dst !== undefined) {
           const dst = this.wIdx(instr.dst);
           if (dst !== undefined) {
@@ -10232,6 +10397,7 @@ class FuncEmitter {
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
         // Funcref-table slot of the hoisted body at +12 (renumbered when the
         // reachability pass compacted the table).
@@ -10258,6 +10424,7 @@ class FuncEmitter {
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+        this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
         // Vtable base at +12 (renumbered when the reachability pass compacted
         // the table): the first of vtableCount consecutive trait-method slots.
@@ -10426,6 +10593,7 @@ class FuncEmitter {
       if (owned) {
         this.g(recv);
         w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
         this.zeroIfHeap(instr.args[0]!);
       }
     };
@@ -10490,6 +10658,7 @@ class FuncEmitter {
       if (owned) {
         this.g(recv);
         w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.bumpCounters(2);
         this.zeroIfHeap(instr.args[0]!);
       }
       return;
@@ -10582,6 +10751,7 @@ class FuncEmitter {
           w.byte(OP_LOCAL_SET).u32(dst!);
           this.g(dst!);
           w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+          this.bumpCounters(1);
         } else {
           deferOrSet();
         }
@@ -10595,6 +10765,7 @@ class FuncEmitter {
           addr();
           w.byte(OP_I32_LOAD).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
           w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+          this.bumpCounters(2);
         }
         addr();
         const valUse = this.constAt(instr, instr.args[2]!);
@@ -10638,6 +10809,9 @@ class FuncEmitter {
           w.byte(OP_I32_REINTERPRET_F32);
         }
         w.byte(OP_CALL).u32(this.funcIndices.get(instr.func) ?? fail("callee"));
+        // The slow path is rho_array_push: a growth allocation may happen in
+        // there, and the site is where this function caused it.
+        this.bumpCounters(0);
         w.byte(OP_ELSE);
         this.g(recv);
         w.byte(OP_I32_LOAD).u32(2).u32(20);
@@ -10968,19 +11142,30 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // where the bump allocator starts; a data segment reaching past the initial
   // memory makes instantiation fail before any code runs. Auto-fit default
   // builds up to the data's page count; an explicit initialPages that cannot
-  // hold the data is a compile-time error naming the required count.
-  const dataPages = Math.ceil(module.heapStart / 65536);
+  // hold the data is a compile-time error naming the required page count.
+  //
+  // The run-report counter region (`EmitOptions.counters`) sits between the
+  // two: three i32 words per defined function (allocations, dups, drops),
+  // 8-aligned over the static data's end. Reserving for module.funcs — an
+  // upper bound, since only the kept functions take ordinals — pins the
+  // layout before the reachability walk runs; the unused tail stays zero.
+  // Everything below reads `heapStart` (the effective bump-heap base), never
+  // `module.heapStart` again.
+  const countersOn = opts?.counters === true;
+  const counterBase = countersOn ? (module.heapStart + 7) & ~7 : module.heapStart;
+  const heapStart = countersOn ? counterBase + 12 * module.funcs.length : module.heapStart;
+  const dataPages = Math.ceil(heapStart / 65536);
   let initialPages: number;
   if (requestedPages === undefined) {
     initialPages = Math.max(1, dataPages);
     if (initialPages > 65536) {
       throw new Error(
-        `emitWasm: the module's static data ends at byte ${module.heapStart}, needing ${dataPages} pages — past the 65536-page wasm limit`,
+        `emitWasm: the module's static data ends at byte ${heapStart}, needing ${dataPages} pages — past the 65536-page wasm limit`,
       );
     }
   } else if (requestedPages < dataPages) {
     throw new Error(
-      `emitWasm: initialPages ${requestedPages} cannot hold this module's static data, which ends at byte ${module.heapStart} and needs ${dataPages} pages (64 KiB each); pass at least ${dataPages}, or drop initialPages to auto-fit`,
+      `emitWasm: initialPages ${requestedPages} cannot hold this module's static data, which ends at byte ${heapStart} and needs ${dataPages} pages (64 KiB each); pass at least ${dataPages}, or drop initialPages to auto-fit`,
     );
   } else {
     initialPages = requestedPages;
@@ -11562,18 +11747,27 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const rawTable: string[] = module.table ?? [];
   const reachable = new Set<string>();
   const reachWorklist: IrFunc[] = [];
+  // The keep-reason graph the build report renders: for each discovered
+  // function, the edge that FIRST discovered it — the root reason (the
+  // program entry or a pub export) or the discovering parent plus the edge
+  // kind. The chain follows parents to a root. First-discovery makes the
+  // chain deterministic (the walk's worklist order is deterministic), even
+  // where several callers could vouch for one function.
+  const keptVia = new Map<string, { parent: string | undefined; how: "program entry" | "export" | "call" | "closure" | "vtable" }>();
   const mainRoot = libraryBuild ? undefined : allFuncs.get("main");
   if (mainRoot !== undefined) {
     reachable.add("main");
+    keptVia.set("main", { parent: undefined, how: "program entry" });
     reachWorklist.push(mainRoot);
   }
   for (const fn of module.funcs) {
     if (fn.exported === true && !reachable.has(fn.name)) {
       reachable.add(fn.name);
+      keptVia.set(fn.name, { parent: undefined, how: "export" });
       reachWorklist.push(fn);
     }
   }
-  const scanReachability = (instrs: IrInstr[]): void => {
+  const scanReachability = (instrs: IrInstr[], from: string): void => {
     const stack: IrInstr[][] = [instrs];
     while (stack.length > 0) {
       for (const instr of stack.pop()!) {
@@ -11581,6 +11775,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           const callee = allFuncs.get(instr.func);
           if (callee !== undefined && !reachable.has(instr.func)) {
             reachable.add(instr.func);
+            keptVia.set(instr.func, { parent: from, how: "call" });
             reachWorklist.push(callee);
           }
         } else if (instr.k === "allocClosure") {
@@ -11588,6 +11783,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           const callee = name !== undefined ? allFuncs.get(name) : undefined;
           if (name !== undefined && callee !== undefined && !reachable.has(name)) {
             reachable.add(name);
+            keptVia.set(name, { parent: from, how: "closure" });
             reachWorklist.push(callee);
           }
         } else if (instr.k === "allocDyn") {
@@ -11597,6 +11793,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
             const callee = name !== undefined ? allFuncs.get(name) : undefined;
             if (name !== undefined && callee !== undefined && !reachable.has(name)) {
               reachable.add(name);
+              keptVia.set(name, { parent: from, how: "vtable" });
               reachWorklist.push(callee);
             }
           }
@@ -11611,8 +11808,36 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   };
   while (reachWorklist.length > 0) {
-    scanReachability(reachWorklist.pop()!.body);
+    const next = reachWorklist.pop()!;
+    scanReachability(next.body, next.name);
   }
+  /**
+   * The keep chain of one kept function, root first, ending at the
+   * function's own direct reason. Each step names the function it vouches
+   * for and how it entered: the root carries its own reason (`main
+   * (program entry)`, `foo (export)`), every further step names the
+   * discovering edge — `helper (called by main)`, `body (closure in
+   * helper)`, `impl (vtable in caller)` — so the last step restates the
+   * reported function's direct keep reason and every line reads whole on
+   * its own.
+   */
+  const keepChainOf = (name: string): string[] => {
+    const steps: { name: string; via: { parent: string | undefined; how: string } }[] = [];
+    const seen = new Set<string>();
+    let cur: string | undefined = name;
+    while (cur !== undefined && !seen.has(cur)) {
+      seen.add(cur);
+      const via = keptVia.get(cur);
+      if (via === undefined) break;
+      steps.push({ name: cur, via });
+      cur = via.parent;
+    }
+    return steps.reverse().map(({ name: n, via }) => {
+      if (via.parent === undefined) return `${n} (${via.how})`;
+      const how = via.how === "call" ? "called by" : via.how === "closure" ? "closure in" : "vtable in";
+      return `${n} (${how} ${via.parent})`;
+    });
+  };
   // Extern declarations are import entries, not defined functions: a
   // reachable one joins the import section (in declaration order), an
   // uncalled one contributes nothing — tree-shaking keeps the import section
@@ -12026,7 +12251,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // and names are unique per program, so there is nothing to dedupe — two
   // externs of one host module are two imports under distinct field names.
   // All imports come first in the function index space, in this order.
-  heapBase = module.heapStart;
+  heapBase = heapStart;
   // fd_write comes with the print helpers, direct twins included: a module
   // that only prints integers never carries the string-printing twin but still
   // needs the import.
@@ -12188,6 +12413,46 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     }
   }
 
+  // The run-report's allocation attribution (`EmitOptions.counters`): the
+  // absolute function indices of the runtime helpers whose bodies can reach
+  // an allocation primitive (rho_alloc / rho_raw_alloc). Computed from the
+  // included bodies themselves — the same mechanical scan the validation
+  // above runs — so the set cannot drift from the bytes: a helper that
+  // gains an allocating call joins the set on the next emission. A user
+  // function's `call` to one of these bumps its alloc counter at the call
+  // site; an object construction (allocStruct & co.) bumps its own.
+  const allocatingHelpers = new Set<number>();
+  if (countersOn) {
+    const posAllocates = new Array<boolean>(runtimeCount).fill(false);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < runtimeCount; i++) {
+        if (posAllocates[i]) continue;
+        const abs = importedFuncs + i;
+        // rt() would throw on an excluded helper — a module that cannot
+        // allocate includes neither primitive — so the map is read raw (an
+        // excluded ordinal reads -1 and matches no absolute index).
+        if (abs === rtMap[FN_RHO_ALLOC] || abs === rtMap[FN_RHO_RAW_ALLOC]) {
+          posAllocates[i] = true;
+          changed = true;
+          continue;
+        }
+        for (const target of scanBodyCalls(bodies[i]!)) {
+          const p = target - importedFuncs;
+          if (p >= 0 && p < runtimeCount && posAllocates[p]) {
+            posAllocates[i] = true;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < runtimeCount; i++) {
+      if (posAllocates[i]) allocatingHelpers.add(importedFuncs + i);
+    }
+  }
+
   // User function indices and signatures. Defined functions come after every
   // lazily included runtime group: the included fixed helpers, the wide-slot
   // variants, the borrowed-receiver variants, the text helpers, then the
@@ -12299,7 +12564,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     .byte(ValType.I32)
     .byte(0x01) // mutable
     .byte(OP_I32_CONST)
-    .s32(module.heapStart)
+    .s32(heapStart)
     .byte(OP_END);
   // Global 1: g_live_objects
   globalPayload
@@ -12451,8 +12716,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // prologue/epilogue placeholders are patched in place. The runtime helpers
   // carry no check of their own (they are leaf calls — the budget counts the
   // user frames, exactly what the old call counter counted).
-  for (const fn of keptFuncs) {
-    const emitter = new FuncEmitter(fn, funcIndices, types, plans.get(fn)!, fn.name === "main");
+  keptFuncs.forEach((fn, ordinal) => {
+    const emitter = new FuncEmitter(
+      fn,
+      funcIndices,
+      types,
+      plans.get(fn)!,
+      fn.name === "main",
+      countersOn ? { base: counterBase, ordinal, allocating: allocatingHelpers } : undefined,
+    );
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;
     emitter.concatNArities = concatNArities;
@@ -12487,7 +12759,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       emitter.patchFrameBytes(frameBytes);
     }
     bodies.push(body);
-  }
+  });
   if (mainFunc !== undefined) {
     bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));
   }
@@ -12495,6 +12767,39 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   codePayload.u32(bodies.length);
   for (const body of bodies) {
     codePayload.u32(body.length).raw(body);
+  }
+
+  // The build report (`EmitOptions.onReport`): one entry per code-section
+  // body, in section order, with the user functions' keep chains. The
+  // per-function weight is the encoded entry — LEB size prefix plus body —
+  // so the entries plus the one count prefix sum to the payload exactly.
+  // Measurement only: nothing here feeds back into the bytes.
+  const codeSectionBytes = 1 + u32LebLength(codePayload.bytes.length) + codePayload.bytes.length;
+  const reportFunctions: ReportFunction[] = [];
+  for (let i = 0; i < runtimeCount; i++) {
+    reportFunctions.push({
+      kind: "runtime",
+      name: runtimeNames[i]!,
+      bodyBytes: u32LebLength(bodies[i]!.length) + bodies[i]!.length,
+    });
+  }
+  keptFuncs.forEach((fn, i) => {
+    const body = bodies[runtimeCount + i]!;
+    reportFunctions.push({
+      kind: "user",
+      name: fn.name,
+      bodyBytes: u32LebLength(body.length) + body.length,
+      keptChain: keepChainOf(fn.name),
+      ...(fn.declSpan !== undefined ? { declOffset: fn.declSpan.start } : {}),
+    });
+  });
+  if (mainFunc !== undefined) {
+    const start = bodies[bodies.length - 1]!;
+    reportFunctions.push({
+      kind: "start",
+      name: "_start",
+      bodyBytes: u32LebLength(start.length) + start.length,
+    });
   }
 
   // Assemble module. Sections sit in the order the specification requires.
@@ -12523,6 +12828,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // region's capacity, or no path at all, emits no segment: the memory
   // zero-initializes, which reads as count 0 (unknown).
   const dataSegments: { addr: number; bytes: number[] }[] = [];
+  let dataSectionBytes = 0;
   if (module.stringPool.bytes.length > 0) {
     // The ASCII flag is a compile-time fact for every literal: scan each
     // pool object's bytes and set bit 31 of its capacity word (byte 3 of the
@@ -12570,6 +12876,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       dataPayload.u32(seg.bytes.length).raw(seg.bytes);
     }
     out.section(SectionId.Data, dataPayload.bytes);
+    dataSectionBytes = 1 + u32LebLength(dataPayload.bytes.length) + dataPayload.bytes.length;
   }
 
   // Custom section `name` — the standard name section's profiler subset:
@@ -12694,6 +13001,31 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
   out.section(SectionId.Custom, abiSection.bytes);
+
+  // The report leaves last, over finished bytes: every number in it was
+  // read off the section payloads above.
+  if (opts?.onReport !== undefined) {
+    const moduleBytes = out.bytes.length;
+    opts.onReport({
+      functions: reportFunctions,
+      codeSectionBytes,
+      dataSectionBytes,
+      moduleBytes,
+      stringPoolEntries: module.stringPool.entries.size,
+      stringPoolBytes: module.stringPool.bytes.length,
+      imports: imports.map((imp) => `${imp.module}.${imp.name}`),
+      externsKept: keptExterns.map((fn) => fn.name),
+      externsDropped: module.funcs
+        .filter((fn) => fn.extern !== undefined && !reachable.has(fn.name))
+        .map((fn) => fn.name)
+        .sort(),
+      dropped: module.funcs
+        .filter((fn) => fn.extern === undefined && !reachable.has(fn.name))
+        .map((fn) => fn.name)
+        .sort(),
+      ...(countersOn ? { counters: { base: counterBase, funcs: keptFuncs.map((fn) => fn.name) } } : {}),
+    });
+  }
 
   // Compact copy: releases the writer's over-allocated backing buffer and
   // hands the caller exactly the module's bytes.

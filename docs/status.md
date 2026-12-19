@@ -710,6 +710,11 @@ registry disagree, so the page cannot drift from the probes.
 
 - `clock/uncalled-extern-no-import`
 
+## report
+
+- `report/sums-and-keep-chain`
+- `report/counters-run`
+
 ## boundary
 
 - `boundary/string-echo`

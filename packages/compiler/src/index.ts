@@ -89,6 +89,7 @@ export type {
   ProjectScope,
 };
 export { locateDiagnostic, unitImportHints };
+export { moduleAtOffset } from "./project.js";
 
 /**
  * Type-check rho source code without emitting WebAssembly.
@@ -785,7 +786,7 @@ export { devirtualizeCalls } from "./devirt.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
-export type { EmitOptions } from "./wasm/emit.js";
+export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
 export { typedExternImports } from "./typedexterns.js";

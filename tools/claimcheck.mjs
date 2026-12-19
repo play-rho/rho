@@ -657,7 +657,8 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
-  // TRAP-KIND and EXTERN-RUN probes carry their own build options.
+  // TRAP-KIND and EXTERN-RUN probes carry their own build options (REPORT
+  // compiles itself inside its branch, with the report sink and counters).
   const c = compile(src, (wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
   // EXTERN-RUN: the module declares host functions with `extern`; the probe
   // supplies them through instantiateRho's `imports` option (under the
@@ -1637,6 +1638,80 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> " + r + ", leak-free, peak " + pages + " pages (cap " + wantRet.maxPages + ")");
+    }
+    continue;
+  }
+  // REPORT: the build report pinned against the emitted bytes, and — with
+  // `counters: true` — the run-report counters pinned over a real run.
+  // `wantRet` is { counters?, dropped?, kept?, run? } where `dropped` is
+  // the exact tree-shaken name list, `kept` names functions that must be
+  // in the section, and `run` = { fn, allocsGte, ret } instantiates the
+  // instrumented module, calls main, requires the exit-live count at 0 and
+  // the named function's allocation row at least `allocsGte`. The sums are
+  // the law the report exists on: per-function entry weights plus the one
+  // count prefix equal the code section's payload, read here from an
+  // independent section walk (codeBytes).
+  if (wantOut === "REPORT") {
+    const sink = { report: undefined };
+    const cc = compile(src, {
+      build: { counters: wantRet.counters === true, onReport: (r) => { sink.report = r; } },
+    });
+    if (!cc.ok || sink.report === undefined) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (cc.ok ? "no report was produced" : cc.diagnostics[0] ? cc.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const report = sink.report;
+    const lebLen = (n) => { let l = 1; while (n >= 128) { n = Math.floor(n / 128); l++; } return l; };
+    const why = [];
+    const sum = report.functions.reduce((acc, f) => acc + f.bodyBytes, 0);
+    const payload = codeBytes(cc.wasm);
+    if (sum + lebLen(report.functions.length) !== payload) {
+      why.push(`body sum ${sum} + count prefix != code payload ${payload}`);
+    }
+    if (report.moduleBytes !== cc.wasm.length) {
+      why.push(`moduleBytes ${report.moduleBytes} != ${cc.wasm.length}`);
+    }
+    if (Array.isArray(wantRet.dropped) && JSON.stringify(report.dropped) !== JSON.stringify([...wantRet.dropped].sort())) {
+      why.push(`dropped ${JSON.stringify(report.dropped)}, want ${JSON.stringify([...wantRet.dropped].sort())}`);
+    }
+    for (const kept of wantRet.kept ?? []) {
+      if (!report.functions.some((f) => f.name === kept)) why.push(`kept function '${kept}' is not in the section`);
+    }
+    for (const gone of wantRet.gone ?? []) {
+      if (report.functions.some((f) => f.name === gone)) why.push(`function '${gone}' must be tree-shaken away`);
+    }
+    if (wantRet.run !== undefined) {
+      if (report.counters === undefined) {
+        why.push("no counter table in a counters build");
+      } else {
+        let out = "";
+        const instance = await instantiateRho(cc.wasm.slice(), (t) => { out += t; });
+        const ret = instance.exports.main();
+        const live = instance.exports.__rho_live_objects();
+        if (ret !== wantRet.run.ret) why.push(`main()=${ret}, want ${wantRet.run.ret}`);
+        if (out !== "") why.push(`stdout=${JSON.stringify(out)}`);
+        if (live !== 0) why.push(`leaked ${live} objects`);
+        const i = report.counters.funcs.indexOf(wantRet.run.fn);
+        if (i === -1) {
+          why.push(`counter row for '${wantRet.run.fn}' is missing`);
+        } else {
+          const view = new DataView(instance.exports.memory.buffer);
+          const allocs = view.getInt32(report.counters.base + i * 12, true);
+          if (allocs < wantRet.run.allocsGte) {
+            why.push(`'${wantRet.run.fn}' allocs ${allocs}, want >= ${wantRet.run.allocsGte}`);
+          }
+        }
+      }
+    }
+    if (why.length > 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    } else {
+      green++;
+      console.log("OK  " + name + " -> bodies " + report.functions.length + ", code payload " + payload +
+        (wantRet.dropped !== undefined ? ", dropped " + report.dropped.join("/") : "") +
+        (wantRet.run !== undefined ? ", counters verified over a run, leak-free" : ", sums exact"));
     }
     continue;
   }

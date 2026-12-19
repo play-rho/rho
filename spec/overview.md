@@ -2404,6 +2404,75 @@ therefore not a plain WASI command — `wasmtime run module.wasm` refuses it
 machinery: any host that merges `{env: {scale: ...}}` into its import object
 (node:wasi, a browser shim, a custom embedder) gets the callback round trip.
 
+### The build report (`rho build --report`)
+
+`rho build --report` answers "why is my module this large, and what does it
+carry" with one measurement pass over the emitted module — never a model of
+it. A summary line carries the module's total bytes, the code section's
+total with its body count, and the data section's total; then the string
+pool's distinct literals and their bytes, the imports in section order, the
+reachable externs beside the dropped ones, and the names the tree-shaking
+removed. The body list follows the code section's own order — the
+demand-included runtime helpers first (`rt` lines), then the kept user
+functions in IR declaration order (`fn` lines), then the `_start` wrapper —
+and every `fn` line carries the chain of reasons the tree-shaking kept it:
+the root step is `main (program entry)` or `<name> (export)`, and each
+further step names the discovering edge — `helper (called by main)`,
+`body (closure in helper)`, `impl (vtable in caller)` — the reachability
+walk's first-discovery path, root first, ending at the function's own
+direct reason. A multi-file build closes with a per-unit split resolved
+from the declarations' composite-source offsets: each source file's own
+kept bodies and bytes (the root file's paths as given, the imports'
+lexically joined); runtime helpers are the runtime's own code and are not
+attributed to units.
+
+`--report=<file>` writes the same text to the file (`-` and the bare
+`--report` both mean stdout); the text is machine-stable — every fact sits
+on a line with a fixed prefix (`fn `, `rt `, `unit `), and the
+per-function weights are the code section's own entry sizes (the body's
+LEB size prefix plus the encoded body), so the entries plus the one count
+prefix sum to the section's payload and the header line's total to its
+encoded size — a property the compiler pins against a plain decode of the
+module. `rho build --report=<file> --compare <prev>` reads a previous
+report and prints the per-function byte deltas over it: changed functions
+first (`cmp <name> <old> -> <new> (<±delta>)`), then the added and removed
+names, with the totals on the header line; only movement is listed. The
+report is measurement only — a reported build emits bytes identical to an
+unreported one — and `--lib` refuses the pair: the artifact set is the
+shape.
+
+### The run report (`rho run --report`)
+
+`rho run --report` answers "why is my loop slow, and where do allocations
+happen" over a real run. The run recompiles the program with the run
+instrumentation on: a counter region in linear memory — three i32 words
+per kept user function (allocations, dups, drops), reserved between the
+static data and the bump heap — and one balanced increment after every
+site the function's own code allocates through (an object construction —
+struct, enum, closure, trait object, concat result — or a call to an
+allocating runtime helper: a constructor, a push growth, a hash-table
+insert) or moves a reference through (`rho_dup`/`rho_drop` and their weak
+twins, the inlined element-access sites included). Attribution follows the
+code: an allocation or RC op counts in the row of the function whose
+emitted code executes the site — a callee's internal traffic stays in the
+callee's row and a caller's `call` never double-counts it — and
+allocations inside the runtime's own helpers (a receiver drop inside
+`rho_str_len`, the disposal walk) stay unattributed: they are the
+runtime's work, and the counters measure user code.
+
+After a main call that returns, the host reads the counter table through
+the exported memory and prints the run report to stderr — never to the
+program's stdout, which stays byte-exact: the exit-time live-object count
+(the same `__rho_live_objects` the leak checks read), then one
+`counters <fn> <allocs> <dups> <drops>` line per function whose counters
+moved, in table order; functions whose whole row stayed zero fold into one
+`quiet N` line, and a run that moved nothing at all prints `counters
+none`. A run that traps ends before any report. `--report` shapes
+compilation, so it refuses beside a compiled module and beside
+`--wasmtime` — the counter table is the in-process engine's to read — and
+it is a debugging build: it pairs with the debug checks, it does not
+replace them, and a release build never sets it.
+
 ### The host clock
 
 rho's one blessed extern namespace is the clock. `std/time` stays pure

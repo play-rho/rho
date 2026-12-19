@@ -56,6 +56,8 @@ const FLAGS = [
   "--web",
   "--lib",
   "--out",
+  "--report",
+  "--compare",
   "--profile",
   "--initial-pages",
   "--max-pages",
