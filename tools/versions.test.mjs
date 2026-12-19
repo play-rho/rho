@@ -183,6 +183,12 @@ describe("release metadata", () => {
  * fmt 1.2.0 came out of survey row 8: `fixed(v, decimals)`, the
  * emitter's fixed-decimal form with the -0 snap, added over the exact
  * fixed path (additive; f64's toFixed bit-for-bit law untouched).
+ * iter 1.5.0 added the lazy view's producers (the exit-shaped terminals
+ * enumerate/chunks/windows/chain and the free lazyZip/lazyFlatten riding
+ * the lazyMap clause) — additive over 1.4.0's view, every existing pin
+ * unchanged. text 1.9.0 added the literal-seam fill-ins and one metric
+ * (replaceFirst/splitN/splitOnce/editDistance) — additive over 1.8.0's
+ * predicate split, the char-index law and every existing pin unchanged.
  * image 1.1.0 added the alpha toolkit: the RGBA surface, the Mask,
  * decodeRgba/encodePngRgba and the three moved alpha laws, all additive —
  * the RGB8 API untouched, its pins byte-identical. geom 1.2.0 added
@@ -230,7 +236,7 @@ const STD_UNIT_VERSIONS = {
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.3.0", "minor: fixed() added at 1.2.0, the emitter's fixed-decimal form with the -0 snap; 1.3.0 added text(), the no-truncation string twin (width and alignment, prec ignored — the shared default spec's prec 6 is a cut under str's positive-prec law); str's own law and every existing pin unchanged"],
   font: ["1.0.0", "fresh unit; nothing after"],
-  iter: ["1.4.0", "minor: the lazy view added after 1.3.0's find/flatMap — iter::lazy + the Lazy[T, U] struct (filter/map/take composing by wrap, the fused-loop terminals count/sum/sumI64/sumF64/collect/forEach/first/join) and the free lazyMap cross-type projection; the eager Array[T] combinators and every existing pin unchanged"],
+  iter: ["1.5.0", "minor: 1.4.0 was the lazy view (iter::lazy + the Lazy[T, U] struct, filter/map/take composing by wrap, the fused-loop terminals, the free lazyMap cross-type projection); 1.5.0 added the lazy producers — the exit-shaped terminals enumerate (survivor-indexed pairs), chunks/windows (runs and sliding windows of n survivors), chain (the survivors then a second array, the tail riding whole past the take bound) and the free lazyZip/lazyFlatten cross-type projections (the lazyMap clause: a method cannot carry its own type parameter); every walk the same fused loop with the product's own arrays the only allocation, the eager combinators and every existing pin unchanged"],
   geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, added after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the hard fill's bytes pinned unchanged)"],
   hash: ["1.2.0", "minor: 1.1.0 added crc64/siphash24 (79daf8bf); 1.2.0 re-expressed u32Hex/u64Hex as one-line wrappers over hex::encodeI32(v, 8, false)/encodeI64(v, 16, false) — one home for the fixed-width nibble loop (the clause sort 1.4.0/iter 1.1.0/color 1.1.0 rode, pre-publication), output byte-identical with the hash driver pinning both spellings agreeing on the corners, the pub doc runs stating the wrapper shape"],
   hex: ["1.2.0", "1.1.0 was docs + lint wiring only since bc6a6a14; 1.2.0 added encodeI32/encodeI64 (one integer's unsigned bit pattern as hexadecimal, zero-padded to a requested minimum width — the byte/unit/code-point spellings the encodings and bytesio examples, their pins and the digest pair kept spelling by hand) — additive, every existing pin unchanged"],
@@ -253,7 +259,7 @@ const STD_UNIT_VERSIONS = {
   test: ["1.0.0", "docs + output-identical dogfood only"],
   tex: ["1.0.0", "fresh unit: the typesetting kernel; nothing after"],
   hyphen: ["1.0.0", "fresh unit: Liang's en-US patterns + matcher; nothing after"],
-  text: ["1.8.0", "minor: the predicate split isAsciiUpper/isAsciiLower and the combined isAsciiAlnum added after 1.7.0's everyday parsing spellings (lastIndexOf, stripPrefix/stripSuffix, splitWhitespace, lines, eqIgnoreCase); the char signature law and every existing pin unchanged"],
+  text: ["1.9.0", "minor: 1.8.0 was the predicate split (isAsciiUpper/isAsciiLower/isAsciiAlnum); 1.9.0 added the literal-seam fill-ins and one metric — replaceFirst (the one-splice twin of replaceAll), splitN (the at-most-n-pieces cut: the first n - 1 separators cut, the remainder riding whole), splitOnce (the first cut as an Option pair, the empty separator cutting at position 0 under indexOf's law) and editDistance (Levenshtein under the unit cost law — a two-row DP over the characters, the rows min(na, nb) + 1 wide after the shorter string rides the columns); the char-index law and every existing pin unchanged"],
   time: ["1.2.1", "minor: 1.1.0 removed wholeSeconds (1201868f, break rides the minor pre-publication); 1.2.0 added the zero-padded civil spellings formatDate/formatTimeOfDay/formatCivil — the pieces stampBody already composed, now public with formatRfc3339 and parseRfc3339 unchanged; 1.2.1 patch: isNegative read every positive sub-second duration as negative (seconds == 0 && nanos > 0, the wrong sign against the canonical form — the loaded-machine clock-pin flake)"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
   wav: ["1.0.0", "output-identical dogfood + docs only"],

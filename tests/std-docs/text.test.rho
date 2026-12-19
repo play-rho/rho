@@ -339,6 +339,44 @@ fn exTextToUpper() -> string {
   out
 }
 
+fn exTextReplaceFirst() -> string {
+  let mut out = "";
+  out += text::replaceFirst("a,b,c", ",", ";") + "\n";
+  out += text::replaceFirst("aaa", "a", "ab") + "\n";
+  out += text::replaceFirst("rho", "x", "y") + "\n";
+  out += text::replaceFirst("rho", "", "-") + "\n";
+  out
+}
+
+fn exTextSplitN() -> string {
+  let mut out = "";
+  out += text::join(text::splitN("a,b,c,d", ",", 3), "|") + "\n";
+  out += text::join(text::splitN("a,b,c", ",", 2), "|") + "\n";
+  out += text::join(text::splitN("a,b,c", ",", 1), "|") + "\n";
+  out += text::join(text::splitN("a,b,c", ",", 9), "|") + "\n";
+  out
+}
+
+fn exTextSplitOnce() -> string {
+  let mut out = "";
+  if let Option::Some((key, value)) = text::splitOnce("k=v=w", "=") {
+    out += "${key}|${value}\n";
+  }
+  out += "${text::splitOnce("no-sep", "=").isNone()}\n";
+  if let Option::Some((before, after)) = text::splitOnce("plain", "") {
+    out += "[${before}][${after}]\n";
+  }
+  out
+}
+
+fn exTextEditDistance() -> string {
+  let mut out = "";
+  out += "${text::editDistance("kitten", "sitting")}\n";
+  out += "${text::editDistance("", "abc")}\n";
+  out += "${text::editDistance("héllo", "héllo")}\n";
+  out
+}
+
 fn exTextLineBreaks() -> string {
   let mut out = "";
   let lines = text::lineBreaks("The quick brown fox jumps", 10, fn(s) => s.charsCount());
@@ -393,6 +431,10 @@ fn main() -> i32 {
   let s = check(s, "text::splitWhitespace", "2\na|b\n0\n", exTextSplitWhitespace());
   let s = check(s, "text::lines", "2\na|b\n0\n", exTextLines());
   let s = check(s, "text::toUpper", "HÉLLO\nω ж\n", exTextToUpper());
+  let s = check(s, "text::replaceFirst", "a;b,c\nabaa\nrho\nrho\n", exTextReplaceFirst());
+  let s = check(s, "text::splitN", "a|b|c,d\na|b,c\na,b,c\na|b|c\n", exTextSplitN());
+  let s = check(s, "text::splitOnce", "k|v=w\ntrue\n[][plain]\n", exTextSplitOnce());
+  let s = check(s, "text::editDistance", "3\n3\n0\n", exTextEditDistance());
   let s = check(
     s,
     "text::lineBreaks",

@@ -41,6 +41,15 @@ fn flag01(v: bool) -> string {
   }
 }
 
+// Option[(string, string)] shower for splitOnce: the (before, after) pair
+// as [before|after], or "none" for the miss.
+fn showPair(v: Option[(string, string)]) -> string {
+  match v {
+    Some(p) => "[${p.0}|${p.1}]",
+    None => "none",
+  }
+}
+
 // "1"/"0" spelling of isValidUtf8, so the whole validation table prints one
 // compact line per crafted buffer. One helper per sequence width keeps every
 // case's bytes explicit; tools/std.test.mjs holds the mirrored byte list.
@@ -319,6 +328,69 @@ fn main() -> i32 {
   println(showArr(text::lines("x\n\ny")));
   println("${text::lines("a\rb\n").len()}");
   println("${text::lines("\r\n").len()}");
+
+  // replaceFirst: the first hit splices and the scan stops there — a `to`
+  // containing `from` changes nothing further — a miss answers s, an
+  // empty needle never splices (replaceAll's law), the empty string and
+  // multibyte content ride the char indices.
+  println(text::replaceFirst("a,b,c", ",", ";"));
+  println(text::replaceFirst("aaa", "a", "ab"));
+  println(text::replaceFirst("aaa", "aa", "b"));
+  println(text::replaceFirst("aaa", "aaa", "aaa"));
+  println(text::replaceFirst("héllo", "l", "L"));
+  println(text::replaceFirst("rho", "x", "y"));
+  println(text::replaceFirst("rho", "", "-"));
+  println(text::replaceFirst("", "a", "b"));
+
+  // splitN: the budget caps the CUTS, not the contents — the first n - 1
+  // separators cut (empty pieces included) and the remainder rides WHOLE
+  // as the final piece; the degenerate budgets answer no pieces / [s],
+  // an empty separator follows split's one-piece law, a too-long
+  // separator never matches, and multibyte separators cut by characters.
+  println(showArr(text::splitN("a,b,c,d", ",", 3)));
+  println(showArr(text::splitN("a,b,c", ",", 2)));
+  println(showArr(text::splitN("a,b,c", ",", 1)));
+  println(showArr(text::splitN("a,b,c", ",", 9)));
+  println(showArr(text::splitN("a,b,c", ",", 0)));
+  println(showArr(text::splitN("a,b,c", ",", 0 - 1)));
+  println(showArr(text::splitN("a,,b", ",", 3)));
+  println(showArr(text::splitN("a,", ",", 2)));
+  println(showArr(text::splitN("", ",", 2)));
+  println(showArr(text::splitN("abc", "", 2)));
+  println(showArr(text::splitN("abc", "abcd", 2)));
+  println(showArr(text::splitN("aØbØb", "Ø", 2)));
+
+  // splitOnce: the first cut as an Option pair — the second separator
+  // stays in the after half, a miss None, an empty separator cuts at
+  // position 0 (indexOf's empty-needle law), a trailing separator answers
+  // an empty after half, a leading one an empty before half, a too-long
+  // separator None.
+  println(showPair(text::splitOnce("k=v=w", "=")));
+  println(showPair(text::splitOnce("a,b", ",")));
+  println(showPair(text::splitOnce("a,", ",")));
+  println(showPair(text::splitOnce(",a", ",")));
+  println(showPair(text::splitOnce("plain", "")));
+  println(showPair(text::splitOnce("héllo wörld", " ")));
+  println(flag01(text::splitOnce("", ",").isSome()));
+  println(flag01(text::splitOnce("abc", "abcd").isSome()));
+
+  // editDistance: the Levenshtein unit costs — kitten/sitting's classic 3,
+  // an empty side answering the other's char count, symmetry, the
+  // transposition NOT one operation (ab->ba costs 2), equal strings 0,
+  // multibyte characters one unit each. tools/std.test.mjs recomputes
+  // every line against its JS reference implementation.
+  println("ed=${text::editDistance("kitten", "sitting")}");
+  println("ed=${text::editDistance("", "abc")}");
+  println("ed=${text::editDistance("abc", "")}");
+  println("ed=${text::editDistance("", "")}");
+  println("ed=${text::editDistance("héllo", "héllo")}");
+  println("ed=${text::editDistance("ab", "ba")}");
+  println("ed=${text::editDistance("sitting", "kitten")}");
+  println("ed=${text::editDistance("flaw", "lawn")}");
+  println("ed=${text::editDistance("abcdef", "azced")}");
+  println("ed=${text::editDistance("漢字テスト", "漢字トスト")}");
+  println("ed=${text::editDistance("abc", "abc")}");
+  println("ed=${text::editDistance("a", "ab")}");
 
   // eqIgnoreCase: the case rule answers without building two strings —
   // ASCII and the Latin-1 one-delta pairs fold, ÿ (0xFF, outside the
