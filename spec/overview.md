@@ -7,10 +7,11 @@
 
 ## 1. Design Principles
 
-1. **WebAssembly first, native later.** The compiler emits clean, standard WebAssembly
-   modules with linear memory. Output goes through WASI preview1 `fd_write`; input
-   through `fd_read`. The IR and the memory model stay portable to future native
-   backends.
+1. **WebAssembly is the target, not the first of several.** The compiler emits clean, standard
+   WebAssembly modules with linear memory. Output goes through WASI preview1 `fd_write`; input
+   through `fd_read`. The IR and the memory model stay portable, but no native backend is
+   planned — that is a separate decision for after the WebAssembly story meets the release
+   gates (the charter, `spec/charter.md`).
 2. **Deterministic memory management.** Reference counting (Perceus/ARC style), inserted
    and verified in a dedicated IR pass. Heap objects carry an 8-byte header
    (`strong_rc: u32`, `weak_rc: u32`), so `weak[T]` needs no layout of its own.
@@ -2109,8 +2110,12 @@ downstream)`).
   alike — the language grew indexing sugar, loop labels and `for` with an index, and
   the packages are prepared for npm (pack-level release gate; publishing
   awaits the owner's word).
-- **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
-  in rho and compiles itself to WebAssembly.
+- **Self-hosting is a long-term option, not the 0.2 goal.** The "compile rho with rho" plan
+  is retired: a self-hosted compiler is a wasm program with its own start-up, size and
+  iteration costs, traded against the property the toolchain is built on — the whole
+  toolchain runs anywhere JavaScript runs. The option is re-evaluated against the
+  browser-compiler property once the WebAssembly story meets the release gates
+  (`spec/charter.md`).
 
 ## 7. Modules and WASI
 

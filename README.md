@@ -10,7 +10,7 @@ few hundred bytes up — the emitted runtime is only what the program uses.
 
 **[Try it in your browser](https://play-rho.github.io/rho/playground/)** ·
 **[Website](https://play-rho.github.io/rho/)** ·
-[Language overview](spec/overview.md) · [Changelog](CHANGELOG.md)
+[Language overview](spec/overview.md) · [Charter](spec/charter.md) · [Changelog](CHANGELOG.md)
 
 > rho is early work: the language and the tools still change often.
 > [Status](#status) lists exactly what works today and what does not.
@@ -1523,8 +1523,11 @@ node packages/site/test/browser.mjs --out /tmp/rho-site   # screenshots for revi
    trait bounds, multi-file programs and the missing operators and patterns are in,
    each with its tests — the 0.1 pattern work is complete: `match` has or-patterns,
    guards, struct patterns with `..` rest, range patterns and float arms.
-2. **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
-   in rho and compiles itself to WebAssembly.
+2. **Self-hosting is a long-term option, not the 0.2 goal.** The "compile rho with rho" plan
+   is retired: a self-hosted compiler is a wasm program with its own start-up, size and
+   iteration costs, traded against the property the toolchain is built on — the whole
+   toolchain runs anywhere JavaScript runs. It is re-evaluated against the browser-compiler
+   property once the WebAssembly story meets the release gates ([the charter](spec/charter.md)).
 
 ## History
 
