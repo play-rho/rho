@@ -1,0 +1,196 @@
+// title: language — the fill constructors: Array.new(count, fill), the tabulate overload, Bytes.new(count, fill), and the [v; N] repeat literal
+//
+// In-code pins for the fill family's laws, in the std/test form whose exit
+// status is the verdict: the length-count fill (every slot holds one
+// evaluated-once value), the tabulate overload (the closure called per
+// index, each slot a fresh object proven by mutating one slot), the same
+// law at a byte for Bytes, the fixed-array repeat literal's count and type,
+// the zero-count and shared-immutable cases, and the one-argument capacity
+// forms keeping their clamp.
+
+import "std/test";
+
+struct P {
+  x: i32,
+}
+
+fn tabulated() -> i32 {
+  // The closure runs once per index; the counter capture proves the call
+  // count, the slots' values prove the indexes.
+  let mut c = 0;
+  let a: Array[P] = Array.new(4, fn(i: i32) -> P {
+    c += 1;
+    return P { x: i * 2 };
+  });
+  let mut s = 0;
+  for p in a {
+    s += p.x;
+  }
+  a.len() * 1000 + s * 10 + c
+}
+
+fn distinctObjects() -> i32 {
+  // Tabulate builds a FRESH object per slot: writing through one element's
+  // binding leaves the other slots exactly as they were.
+  let a: Array[P] = Array.new(3, fn(i) => P { x: i });
+  let mut p1 = a.get(1);
+  p1.x = 100;
+  let p0 = a.get(0);
+  let p2 = a.get(2);
+  let p1again = a.get(1);
+  p0.x * 10000 + p1again.x * 100 + p2.x
+}
+
+fn fillOnce() -> i32 {
+  // The fill evaluates ONCE: five slots, one call of the producer, every
+  // slot holding that one value.
+  let mut calls = 0;
+  let f = fn() -> i64 {
+    calls += 1;
+    return 42;
+  };
+  let a: Array[i64] = Array.new(5, f());
+  let mut s: i64 = 0;
+  for v in a {
+    s += v;
+  }
+  if s == 210 && calls == 1 {
+    return 1;
+  }
+  return 0;
+}
+
+fn sharedImmutable() -> i32 {
+  // string / enum / tuple fills share the one value across the slots (all
+  // immutable), and Option::None rides as the fill like any enum value.
+  let s: Array[string] = Array.new(2, "xy");
+  let mut lens = 0;
+  for v in s {
+    lens += v.len();
+  }
+  let o: Array[Option[i32]] = Array.new(3, Option::None);
+  let mut none = 0;
+  for v in o {
+    if v.isNone() {
+      none += 1;
+    }
+  }
+  lens * 100 + none
+}
+
+fn bytesFill() -> i32 {
+  let b = Bytes.new(4, 255);
+  let mut s: i32 = 0;
+  for v in b {
+    s += v as i32;
+  }
+  let empty = Bytes.new(0, 7);
+  b.len() * 1000 + s + empty.len()
+}
+
+fn repeatLaws() -> i32 {
+  // `[0.0; 16]` is a [f64; 16]; the count is part of the spelling; the
+  // value copies are independent members of one inline group.
+  let g: [f64; 16] = [0.0; 16];
+  let mut s: f64 = 0.0;
+  for v in g {
+    s += v;
+  }
+  let h = [5; 4];
+  let mut t = 0;
+  for v in h {
+    t += v;
+  }
+  let m: [i32; 3] = [7; 3];
+  let mut zero = 0;
+  if s == 0.0 {
+    zero = 1;
+  }
+  t * 100 + m[1] * 10 + zero
+}
+
+fn zeroAndClamp() -> i32 {
+  // A zero COUNT is empty; the one-argument CAPACITY form still clamps a
+  // negative hint instead of trapping — a length is data, a hint is not.
+  let empty: Array[i32] = Array.new(0, 5);
+  let hinted: Array[i32] = Array.new(0 - 5);
+  hinted.push(3);
+  let bempty = Bytes.new(0, 7);
+  let bhinted = Bytes.new(0 - 5);
+  bhinted.push(3);
+  (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len()
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let a: Array[i32] = Array.new(10, 0);
+  let mut sum = 0;
+  for v in a {
+    sum += v;
+  }
+  let b: Array[i32] = Array.new(3, 7);
+  let mut sevens = 0;
+  for v in b {
+    if v == 7 {
+      sevens += 1;
+    }
+  }
+  let s = test::eqI32(s, "the fill constructor's length is the count", 10, a.len());
+  let s = test::eqI32(s, "a zero fill paints every slot", 0, sum);
+  let s = test::eqI32(s, "every slot of a 7-filled array holds 7", 3, sevens);
+
+  let wide: Array[i64] = Array.new(3, 7);
+  let fs: Array[f64] = Array.new(3, 2.5);
+  let by: Array[byte] = Array.new(3, 200);
+  let mut ok = 0;
+  for v in wide {
+    if v == 7 {
+      ok += 1;
+    }
+  }
+  for v in fs {
+    if v == 2.5 {
+      ok += 1;
+    }
+  }
+  for v in by {
+    if v == 200 {
+      ok += 1;
+    }
+  }
+  let s = test::eqI32(s, "i64, f64 and byte slots take the fill at their own width", 9, ok);
+
+  let mixed: Array[i32] = Array.new(4, 16909060);
+  let mut exact = 0;
+  for v in mixed {
+    if v == 16909060 {
+      exact += 1;
+    }
+  }
+  let s = test::eqI32(s, "a non-uniform value lands intact in every slot", 4, exact);
+
+  let s = test::eqI32(s, "the tabulate overload calls the closure per index", 4124, tabulated());
+  let s = test::eqI32(s, "each tabulate slot is a distinct object", 10002, distinctObjects());
+  let s = test::eqI32(s, "the fill value evaluates exactly once", 1, fillOnce());
+  let s = test::eqI32(
+    s,
+    "immutable fills share one value; Option::None fills fine",
+    403,
+    sharedImmutable(),
+  );
+
+  let fns: Array[i32] = Array.new(4, fn(i) => i * 3);
+  let mut triple = 0;
+  for v in fns {
+    triple += v;
+  }
+  let s = test::eqI32(s, "the light closure infers i: i32 and the element type", 18, triple);
+
+  let s = test::eqI32(s, "Bytes.new(4, 255) paints every byte", 5020, bytesFill());
+  let s = test::eqI32(s, "[0.0; 16] is a [f64; 16] of zero copies' worth", 2071, repeatLaws());
+  let s = test::eqI32(s, "a zero count is empty; the capacity hint clamps", 2, zeroAndClamp());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

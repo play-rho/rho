@@ -1154,14 +1154,26 @@ export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
 export interface BuiltinConstructorSpec {
   /** The type name the sugar is written on (`Map.new` — `Map`). */
   type: string;
-  /** The bare builtin the sugar resolves to, for the shared documentation. */
-  builtin: string;
+  /**
+   * The bare builtin the sugar resolves to, for the shared documentation.
+   * Undefined only for a form with no bare spelling of its own (the
+   * two-argument fill/tabulate constructors) — those carry `builtinDetail`
+   * and `documentation` inline.
+   */
+  builtin?: string;
   /** What the picker lists (`new()`, `new(capacity)` — the arity is visible). */
   label: string;
   /** The signature line hover and completions show: `Map.new() -> Map[K, V]`. */
   detail: string;
   /** The snippet inserted after the typed `Type.` — the `new(...)` part. */
   snippet: string;
+  /**
+   * Inline signature line for a form with no bare builtin link (`builtin`
+   * undefined): hover shows this where the linked bare's `detail` would go.
+   */
+  builtinDetail?: string;
+  /** Inline documentation for a form with no bare builtin link. */
+  documentation?: string;
 }
 
 /**
@@ -1205,6 +1217,23 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     label: "new(capacity)",
     detail: "Array.new(capacity: i32) -> Array[T] — preallocates room for capacity appends (the array starts empty)",
     snippet: "new(${1:capacity})$0",
+  },
+  {
+    // The two-argument constructor: `fill` may be a value (evaluated ONCE;
+    // every slot holds it — value-semantic or immutable types only, a
+    // mutable reference refuses with this form's closure spelling as the
+    // fix) or a `fn(i) => …` closure / fn value (the tabulate overload,
+    // called per index, a fresh slot each). No bare spelling exists — the
+    // documentation rides inline. The first parameter is the LENGTH here,
+    // where the one-arg form's is the capacity hint.
+    type: "Array",
+    label: "new(count, fill)",
+    detail:
+      "Array.new(count: i32, fill: T or fn(i32) -> T) -> Array[T] — a length-count array whose every slot holds fill (a value evaluated once, or a fn called per index for fresh slots)",
+    snippet: "new(${1:count}, ${2:fill})$0",
+    builtinDetail: "fn Array.new(count: i32, fill) -> Array[T]",
+    documentation:
+      "Builds an Array[T] of exactly count elements in one allocation. With a value-semantic fill (scalars, byte, char, bool, string, tuples, enums) every slot holds THAT value, evaluated once — a mutable reference type (struct, Array, Map, Set, Bytes, dyn) is refused because every slot would alias one object. With a fn(i32) -> T (a 'fn(i) => …' closure or a fn value) the function is called once per index 0..count, so each slot is a fresh value. A negative count traps (a length is data, not a hint — only the one-argument capacity form clamps); a zero count is empty.",
   },
   {
     type: "Map",
@@ -1254,6 +1283,20 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     detail: "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends",
     snippet: "new(${1:capacity})$0",
   },
+  {
+    // The two-argument constructor: a length-`count` buffer whose every byte
+    // is `fill` (one `memory.fill` over the exact allocation). The same law
+    // as `Array.new(count, fill)` at a byte's width — and the count is the
+    // LENGTH here, where the one-arg form's is the capacity hint. No bare
+    // spelling exists; the documentation rides inline.
+    type: "Bytes",
+    label: "new(count, fill)",
+    detail: "Bytes.new(count: i32, fill: byte) -> Bytes — a length-count buffer whose every byte is fill",
+    snippet: "new(${1:count}, ${2:fill})$0",
+    builtinDetail: "fn Bytes.new(count: i32, fill: byte) -> Bytes",
+    documentation:
+      "Builds a Bytes of exactly count bytes, every one painted with fill (a byte, 0..255), in one allocation. A negative count traps (a length is data, not a hint — only the one-argument capacity form clamps); a zero count is empty.",
+  },
 ];
 
 /**
@@ -1263,6 +1306,23 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
  * shipping a bare signature.
  */
 function resolveConstructorDocs(spec: BuiltinConstructorSpec): ResolvedBuiltinConstructor {
+  if (spec.builtin === undefined) {
+    // A form with no bare spelling carries its own documentation inline; a
+    // spec that names neither a link nor inline text is a table bug.
+    if (spec.builtinDetail === undefined || spec.documentation === undefined) {
+      throw new Error(
+        `constructor sugar '${spec.type}.${spec.label}' names no bare builtin and no inline documentation`,
+      );
+    }
+    return {
+      type: spec.type,
+      label: spec.label,
+      detail: spec.detail,
+      snippet: spec.snippet,
+      builtinDetail: spec.builtinDetail,
+      documentation: spec.documentation,
+    };
+  }
   const bare = RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin);
   if (bare === undefined) {
     throw new Error(

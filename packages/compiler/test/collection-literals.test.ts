@@ -467,10 +467,12 @@ describe("constructor sugar: Type.new()", () => {
     );
   });
 
-  it("rejects extra arguments on the zero- and one-arg forms", () => {
+  it("rejects extra arguments past each type's surface", () => {
     // The one-arg form is the preallocating constructor (the Bytes.new(n)
-    // law); two arguments are rejected on every collection type.
-    reject(`fn main() -> i32 { let a: Array[i32] = Array.new(3, 4); return 0; }`, "Array.new expects 0 or 1 argument");
+    // law); Array's two-argument form is the fill/tabulate constructor, so
+    // the surface ends at two there — three refuse. Map and Set keep the
+    // capacity-hint-only surface: two arguments refuse.
+    reject(`fn main() -> i32 { let a: Array[i32] = Array.new(1, 2, 3); return 0; }`, "Array.new expects 0, 1 or 2 argument(s)");
     reject(`fn main() -> i32 { let m: Map[i32, i32] = Map.new(1, 2); return 0; }`, "Map.new expects 0 or 1 argument");
     reject(`fn main() -> i32 { let s: Set[i32] = Set.new(1, 2); return 0; }`, "Set.new expects 0 or 1 argument");
   });

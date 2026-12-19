@@ -31,6 +31,7 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_NEG_LEN,
 } from "@play-rho/compiler";
 
 /** One parameter or result at the boundary, as the `rho_abi` section spells it. */
@@ -109,6 +110,11 @@ function describeTrap(instance: WebAssembly.Instance, fallback: string, source?:
       what = `assertion failed: ${message}`;
       break;
     }
+    case TRAP_KIND_NEG_LEN:
+      // A negative constructor count (Array.new(count, fill) / Bytes.new
+      // (count, fill)): the record's index carries the count as computed.
+      what = `negative length (count ${index})`;
+      break;
     default:
       return fallback;
   }

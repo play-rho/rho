@@ -73,16 +73,23 @@ describe("deprecation lint W0202: the warning fires", () => {
 
   it("every documented constructor sugar form compiles warning-free", () => {
     // The sugar is what the warning points to; all of it must be silent.
-    // The table drives the spellings so the test cannot drift from the docs.
+    // The table drives the spellings so the test cannot drift from the docs:
+    // every snippet placeholder fills with a literal (the capacity/count
+    // slot 16, a second slot 0), so the zero-, one- and two-argument forms
+    // all render as real calls.
     const lines: string[] = ["fn main() -> i32 {"];
-    const names = ["aa", "mm", "ss", "b0", "b1"];
+    const names: string[] = [];
     let i = 0;
     for (const spec of RHO_BUILTIN_CONSTRUCTORS) {
-      const call = `${spec.type}.${spec.snippet.replace("$0", "").replace(/\$\{1:capacity\}/, "16")}`;
-      const name = names[i++]!;
+      const args = spec.snippet
+        .replace("$0", "")
+        .replace(/\$\{\d+:\w+\}/g, (placeholder) => (placeholder.endsWith(":count}") ? "16" : placeholder.endsWith(":fill}") ? "0" : "16"));
+      const call = `${spec.type}.${args}`;
+      const name = `v${i++}`;
+      names.push(name);
       lines.push(`  let ${name} = ${call};`);
     }
-    lines.push("  return aa.len() + mm.len() + ss.len() + b0.len() + b1.len();");
+    lines.push(`  return ${names.map((n) => `${n}.len()`).join(" + ")};`);
     lines.push("}");
     const result = check(lines.join("\n"));
     assert.deepEqual(deprecationWarnings(result.diagnostics), [], JSON.stringify(result.diagnostics));

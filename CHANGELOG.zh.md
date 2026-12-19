@@ -8,6 +8,34 @@
 
 ### 新增
 
+- **`Array.new(count, fill)` 与 tabulate 形式——填充家族** —— 十个零
+  组成的数组从前要付出一个循环的代价，如今有了日常构造器：
+  `Array.new(count, fill)` 是长度为 `count` 的数组，每个槽位都持有同一个
+  只求值一次的值，因此 `fill` 的类型必须是值语义或不可变的——标量、
+  `byte`、`char`、`bool`、`string`、元组与枚举（`Array.new(n,
+  Option::None)` 完全合法：各槽位共享同一个对象，而这些类型没有谁能被
+  就地修改）。可变引用类型——结构体、`Array`、`Map`、`Set`、`Bytes`、
+  `dyn`——会被拒绝，并点名修复写法：`'Point' is a mutable reference
+  type: every slot would alias one object; build the elements with
+  Array.new(n, fn(i) => …)`。这个 tabulate 形式就是第二个重载：
+  `Array.new(count, fn(i) => …)` 对 `0..count` 中每个索引调用一次闭包
+  （轻量闭包从期望的数组推断 `i: i32` 与 `T`；也接受带类型的闭包或
+  一等函数值），因此每个槽位都是崭新的对象。`Bytes.new(count, fill)`
+  是同一条法则作用在字节上，一次批量填充覆盖确切的分配。这里的 count
+  是长度，不是单实参形式的容量提示：负数 count 会以新的 kind-9 记录
+  陷入陷阱（携带程序算出的 count 与调用点作为报告位置），而
+  `Array.new(n)` / `Bytes.new(n)` 保持其收敛；`count == 0` 为空；填充
+  形式就是一次分配——没有逐元素 push（`rho_array_fill_val*` 运行时
+  家族，批量填充助手的逐槽存储孪生）。固定数组重复字面量 `[v; N]`
+  （`[0.0; 16]` 即 `[f64; 16]`）在同一共享规则下入列：一个值，`N` 份
+  复制，引用类型的 `v` 以同样点名构造器的诊断拒绝。`Type.new` 补全表
+  与签名帮助携带双实参形式（第一参数在单实参形式里名为 `capacity`，
+  在双实参形式里名为 `count`），`array/new-fill-law`、
+  `array/new-tabulate-distinct`、`array/new-fill-struct-reject`、
+  `array/new-negative-count-record`、`bytes/new-fill-law`、
+  `bytes/new-negative-count-record`、`fixarr/repeat-literal` 与
+  `array/new-fill-count-zero-and-clamp` 探针，连同新的
+  `tests/language/array-new.test.rho` 套件，一起钉住这个家族。
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——
   教学页新增三张可运行卡片，每张都与那里的所有卡片一样，由浏览器自测
   编译并运行。`window-stats.rho` 剪出 `84-load-report.rho` 确立典范的

@@ -136,6 +136,75 @@ describe("signature help over collection receivers (hole: only prim receivers we
   });
 });
 
+describe("signature help over the constructor sugar (the capacity/count parameter names)", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "fn main() -> i32 {",
+    "  let a: Array[i32] = Array.new(4, 0);",
+    "  let b: Bytes = Bytes.new(8);",
+    "  return a.len() + b.len();",
+    "}",
+  ].join("\n");
+  h.open(URI, SOURCE);
+
+  /** The full help at the caret just after `needle`. */
+  const helpAt = (needle: string): SignatureHelp => {
+    const help = h.request("textDocument/signatureHelp", {
+      textDocument: { uri: URI },
+      position: caretAfter(SOURCE, needle),
+    }) as SignatureHelp;
+    return help;
+  };
+
+  it("Array.new's forms list with capacity on the one-arg form and count on the two-arg form", () => {
+    // The caret after the FIRST argument: the one-argument form's arity fits,
+    // and its parameter is named `capacity`.
+    const first = helpAt("Array.new(4");
+    assert.ok(first !== null && first !== undefined, "the sugar answers signature help");
+    assert.deepEqual(
+      first.signatures.map((s) => s.label),
+      [
+        "Array.new() -> Array[T]",
+        "Array.new(capacity: i32) -> Array[T]",
+        "Array.new(count: i32, fill: T or fn(i32) -> T) -> Array[T]",
+      ],
+    );
+    assert.equal(first.activeSignature, 1);
+    assert.equal(first.activeParameter, 0);
+    // The caret after the second argument: the two-argument form's arity
+    // fits, `count` is its first parameter and `fill` highlights second.
+    const help = helpAt("Array.new(4, 0");
+    assert.equal(help.activeSignature, 2);
+    assert.equal(help.activeParameter, 1);
+    const fill = help.signatures[2]!;
+    assert.ok(Array.isArray(fill.parameters) && fill.parameters.length === 2, "both parameters highlight");
+  });
+
+  it("the one-argument Bytes form highlights its capacity parameter", () => {
+    const help = helpAt("Bytes.new(8");
+    assert.deepEqual(
+      help?.signatures.map((s) => s.label),
+      ["Bytes.new() -> Bytes", "Bytes.new(capacity: i32) -> Bytes", "Bytes.new(count: i32, fill: byte) -> Bytes"],
+    );
+    assert.equal(help?.activeSignature, 1);
+    assert.equal(help?.activeParameter, 0);
+  });
+
+  it("a local binding shadowing the type name keeps its meaning — no sugar help", () => {
+    const src = "fn main() -> i32 {\n  let Array = 7;\n  let x = Array.new();\n  return x;\n}";
+    const uri2 = "file:///workspace/gaps-shadowed-sugar.rho";
+    h.open(uri2, src);
+    const help = h.request("textDocument/signatureHelp", {
+      textDocument: { uri: uri2 },
+      position: caretAfter(src, "Array.new("),
+    }) as SignatureHelp | null;
+    assert.ok(
+      help === null || help === undefined || !help.signatures.some((s) => s.label.startsWith("Array.new")),
+      "the shadowed receiver gets no constructor-sugar help",
+    );
+  });
+});
+
 describe("signature help over impl methods (hole: impl-block methods never asked; class a)", () => {
   const h = createHarness();
   const uri = "file:///workspace/gaps-impl.rho";

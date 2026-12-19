@@ -323,6 +323,31 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   starter — including zero and negatives — clamp to it exactly as `Bytes.new(n)`
   clamps. Capacity is never observable from rho code; it shows in peak memory and
   time (see the `array/new-cap-page-claim` and `map/new-cap-hint-identity` probes).
+- The fill constructors give the family its two-argument forms, one sharing
+  law. `Array.new(count, fill)` is a length-`count` array whose every slot
+  holds `fill` — the value evaluates ONCE (in written order, after the
+  count), so `fill`'s type must be value-semantic or immutable: scalars,
+  `byte`, `char`, `bool`, `string`, tuples and enums (`Array.new(n,
+  Option::None)` is fine — the slots share the one enum object, and neither
+  a string, an enum nor a tuple exposes a way to mutate it in place). A
+  mutable reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` —
+  refuses with the fix named: `'Point' is a mutable reference type: every
+  slot would alias one object; build the elements with Array.new(n, fn(i) =>
+  …)`. That tabulate form is the second overload: `Array.new(count, fn(i) =>
+  …)` calls the function once per index `0..count` — a light closure (which
+  infers `i: i32` and the element type from the context's expected array), a
+  typed closure, or a first-class fn value — so each slot is a fresh value
+  and no slot aliases another. `Bytes.new(count, fill)` is the same law at a
+  byte: a length-`count` buffer painted with `fill` in one bulk fill. A
+  count here is a LENGTH, not the one-argument forms' capacity hint:
+  `count < 0` traps with the kind-9 record (the count as computed, the call
+  site as the reported position), `count == 0` is empty, and the lowering
+  allocates exactly the buffer the count names — the fill form is one
+  allocation, no per-element growth (the `array/new-fill-law`,
+  `array/new-tabulate-distinct`, `bytes/new-fill-law` and
+  `array/new-negative-count-record` probes hold all of it). Signature help
+  names the first parameter `capacity` in the one-argument forms and `count`
+  in the two-argument forms.
 
 ### Indexing sugar
 
@@ -491,7 +516,18 @@ array). A fixed-array literal is the array literal spelling under a
 `[T; N]` expectation: the element count must equal `N` exactly (the count
 is part of the type), and the element types unify the way array literals'
 do; without the expectation the same spelling stays the heap `Array[T]`
-literal. `arr.toArray()` is the one copying escape hatch to a heap
+literal. The repeat spelling `[v; N]` (`[0.0; 16]` is a `[f64; 16]`) builds
+the same inline group from ONE value expression evaluated once — `N` copies
+of `v`, under the sharing rule the `Array.new(count, fill)` constructor
+carries: a value-semantic `v` is the everyday case, a mutable reference
+type refuses with the same aliasing diagnostic naming the constructor as
+the fix, and a heap-typed `v` (a string, an enum) refuses with the
+non-heap element law, since a fixed array has no heap object to share. The
+count is a plain positive integer literal — exactly the `[T; N]` type
+syntax's law, zero refused — and under a `[T; N]` expectation the counts
+must agree; without one, `v`'s own type decides the element type, and an
+expectation naming a heap `Array[T]` fails the later unify honestly.
+`arr.toArray()` is the one copying escape hatch to a heap
 `Array[T]` — one allocation, then one `push` per element in order (the
 heap array literal's own shape, so RC-insert's borrowed-call rewrite
 recognizes it unchanged); the source keeps its elements. Whole-array
@@ -2072,7 +2108,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
-| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`); each diagnostic names its carrier and the workaround |
+| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
 | `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
