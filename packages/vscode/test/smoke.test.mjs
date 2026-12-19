@@ -336,6 +336,17 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           "editor.detectIndentation": false,
           "editor.insertSpaces": true,
           "editor.tabSize": 2,
+          // The same leg types through `default:type`, which is delivered to
+          // whatever code editor holds the DOM focus. VS Code 1.151 spawns an
+          // agent-host chat session input (a `chatSessionInput:` document)
+          // even with a fresh profile and --disable-extensions, and that
+          // input owns the keyboard: every keystroke lands in it and none in
+          // the fixture (verified on 1.151.0 and 1.151.1). Disabling the AI
+          // surfaces in the scratch workspace keeps the chat input out of
+          // the window, so the fixture editor can hold the focus; older
+          // hosts ignore the unknown keys harmlessly.
+          "chat.disableAIFeatures": true,
+          "chat.viewSessions.enabled": false,
         },
         null,
         2,
