@@ -7,7 +7,10 @@
   Every cell the markers expand to comes from that data; a stale or missing
   results file fails the build. The English text ships with data-i18n
   attributes so the language switch can translate it; the numbers,
-  the machine record and the recorded method have no language.
+  the machine record, the recorded method and the run's load note have no
+  language. The build checks every data-i18n element's inline English
+  against the copy layer (bench-copy.ts), so this fragment cannot drift
+  from it.
 -->
 
 <main>
@@ -175,9 +178,9 @@
       <section class="lab-block" id="kernels">
         <h2 data-i18n="lab.kernels.title">The kernel suite</h2>
         <p data-i18n-html="lab.kernels.lede">
-          Best-of-5 wall-clock times per implementation, exactly as the results file records
-          them. The ratio columns are rho's time divided by the other implementation's; the
-          bytes column is the compiled rho module's size.
+          Min-of-9 churn-guarded wall-clock times per implementation, exactly as the results
+          file records them. The ratio columns are rho's time divided by the other
+          implementation's; the bytes column is the compiled rho module's size.
         </p>
         <div class="table-scroll">
           <table class="lab-table">
@@ -216,6 +219,23 @@
           <span data-i18n="lab.asRecorded">The method, as recorded in the results file:</span>
         </p>
         <p class="lab-note muted bench-method"><!-- @bench-method --></p>
+        <p class="lab-note muted">
+          <span data-i18n="lab.asRecordedLoad">The load during the run, as recorded in the results file:</span>
+        </p>
+        <p class="lab-note muted bench-method"><!-- @bench-load-note --></p>
+        <p class="lab-note muted">
+          <!-- @bench-churn-verdict -->
+          <span data-i18n-html="lab.datedCopy">The full record of this measurement — the machine, the method, the
+          per-kernel and per-column churn guards — is the repository's dated copy</span>
+          <!-- @bench-dated-copy -->
+        </p>
+        <p class="lab-note muted" data-i18n-html="lab.machine.caveat">
+          The walls are only as quiet as the machine was: the load note above is part of the
+          record, so read it with the numbers. Where the machine carried parallel load, the
+          min-of-9 churn-guarded walls are upper bounds — mutually comparable column for column,
+          because all four implementations ran in one session — and a quiet-window re-take, per
+          the lab's wall-measurement recipe, refines them.
+        </p>
       </section>
 
       <section class="lab-block" id="engines">
