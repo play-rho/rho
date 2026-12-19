@@ -8,6 +8,52 @@
 
 ### 新增
 
+- **`bytesio::repeat(value, count)` —— n 个同一取值字节的构建器** ——
+  线格式反复手写的平面填充：一个全新的 `Bytes`，每个字节都持有
+  `value` 的低 8 位（`value & 0xFF`，与写入器同一掩码法则——
+  `writeU8(buf, v)` 就是 `repeat(v, 1)` 的单字节孪生），`count` 为零
+  或负数时回答空缓冲（`arrays::repeat` 声明的钳制法则，
+  `Bytes.new(count)` 的容量下限照常生效）。促成它的清点在
+  `42-video-motion.rho`、`63-video-write.rho` 和 video 单元自己的驱动
+  里数到了同一个 `fn fill(n, value) -> Bytes` push 循环——三者构建的
+  都是 Y4M 的色度平面——如今每个现场都是一次调用。单元升到 1.4.0，
+  模块头的 append-only 段落点名了这个新起点，bytesio 驱动钉住填充、
+  掩码（261 落成 5，-1 落成 255）与两个钳制分支。
+- **`hex::encodeI32` / `hex::encodeI64` —— 一个整数的无符号位型转十六
+  进制** —— 半字节循环反复重造的单字拼写：`v` 的无符号位型转十六
+  进制，最高半字节在前，左侧补零到至少 `digits` 位（下限而非上限——
+  正是 `text::padStart` 的法则；答案永不为空，零编码为 "0"），大小写
+  由 `upper` 选择，与本单元其余编码器一致。促成它的清点数到了
+  `70-text-encodings.rho`（UTF-16 单元四位数、码点最窄宽度）、
+  `73-bytesio-format.rho`（单字节两位数）、两个示例的测试钉，以及在
+  同一套算术上拼出的定宽摘要对 `std/hash::u32Hex`/`u64Hex`——一个
+  函数如今全部覆盖，使之成立的是无符号位型法则：负 i32 是它的补码位
+  （`encodeI32(0 - 1, 8, false)` 是 "ffffffff"），与 `bits::u32Decimal`
+  以十进制打印的是同一个视图，64 位孪生回答摘要宽度
+  （`encodeI64(0 - 1i64, 16, false)` 是 "ffffffffffffffff"）。单元升到
+  1.2.0；codec 驱动钉住单字拼写、两个下限分支、各种请求下的零、
+  `INT_MIN` 与 `i64::MIN` 的无符号视图，以及同一字的大小写。
+- **`omap::omapGetOr(m, k, fallback)` —— omap* 语感下的内建 Map
+  `getOr`** —— `k` 处的值，无等价键时回答 `fallback`，一次调用承载
+  计数读取反复逐行拼写的 `omapGet(m, k).unwrapOr(fb)` 法则（排行榜的
+  累计分就是那个形态）。与单元其余部分同一等价法则——恰当下界槽位
+  上的键既不小于 `k` 也不大于 `k` 时存在，以 `less` 为准，从不查
+  `==`，O(log n)——fallback 是普通实参，总是求值，命中时弃用（rho
+  没有惰性实参；文档如实说明）。单元升到 1.2.0，延续其头部自 1.1 起
+  记录的对齐计划；omap 驱动钉住计数循环、每个命中分支，以及未命中与
+  空映射的回退。
+- **`json::getOr` / `json::atOr` —— 树上的回退读取** —— 内建 Map 的
+  `getOr` 法则搬到 JSON：`getOr(doc, key, fallback)` 回答 `key` 下的
+  值（字符串键，`get` 自己的查找与重复键法则），`atOr(arr, i,
+  fallback)` 回答 `i` 处的元素（`at` 自己的边界法则），未命中时回答
+  调用者的值——`getOr(doc, "absent", json::Json::Null)` 把一次路径
+  读取变成一个值，其后的每个形态问题都以 None 作答，现场无需逐点
+  match。促成它的清点数到了文档遍历反复手写的同一个 Option 舞步助手
+  （`69-json.rho` 的 `value()` 与它的钉就是那个形态），与 `Map.getOr`
+  在内建表上退休的逐行税是同一笔账。fallback 是普通实参——总是求
+  值，命中时弃用。单元升到 1.3.0，头部沿革点名新拼写，json 驱动钉住
+  命中、键、下标、形态不符与空缺的未命中、Null 替身与可用的 Str
+  回退。
 - **`Map.getOr(key, fallback)` —— 一次调用完成的带存在性检查的读取** ——
   手写惯用的 `m.get(k).unwrapOr(fb)` 形态（各展示程序逐行拼出的计数写法）
   现在是一个回答 `V` 的内建方法：`key` 存在时回答该值，不存在时回答

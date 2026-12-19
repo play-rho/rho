@@ -403,6 +403,19 @@ fn exOmapHas() -> string {
   out
 }
 
+// The counting read the doc example spells: one call per sighting through
+// the insert-returns-the-map law, the fallback standing in for the miss.
+fn exOmapGetOr() -> string {
+  let mut out = "";
+  let mut m = omap::omapNew(0, lessInt);
+  for id in [7, 2, 7, 5, 7] {
+    m = omap::omapInsert(m, id, omap::omapGetOr(m, id, 0) + 1);
+  }
+  out += "${omap::omapGetOr(m, 7, 0 - 1)} ${omap::omapGetOr(m, 2, 0 - 1)}\n";
+  out += "${omap::omapGetOr(m, 9, 0 - 1)}\n";
+  out
+}
+
 fn exOmapAt() -> string {
   let mut out = "";
   let m = omap::omapInsert(
@@ -556,6 +569,7 @@ fn main() -> i32 {
   let s = check(s, "omap::omapPairs/omapMin", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
   let s = check(s, "omap::omapGet", "apple\nnone\n", exOmapGet());
   let s = check(s, "omap::omapHas", "true false\n", exOmapHas());
+  let s = check(s, "omap::omapGetOr", "3 1\n-1\n", exOmapGetOr());
   let s = check(s, "omap::omapAt", "5 e\n7 g\ntrue\n", exOmapAt());
   let s = check(s, "omap::omapRemove", "1\nnone\n", exOmapRemove());
   let s = check(s, "pqueue::new", "0\ntrue\n", exPqueueNew());

@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.2.0
 /// hex — hexadecimal encoding and decoding for `Bytes`, written in rho.
 ///
 /// ENCODING. Two digits per byte, most significant nibble first, no
@@ -6,7 +6,10 @@
 /// default) or "00FF" (upper, via the `upper` flag). `encodeStr` is the
 /// string flavor: it hexes the string's UTF-8 bytes, so the same text
 /// encodes identically through either entry point, like std/hash's digest
-/// pair.
+/// pair. The single-word flavor is `encodeI32`/`encodeI64`: one integer's
+/// unsigned bit pattern as hexadecimal, zero-padded to a requested minimum
+/// width — the byte/unit/code-point spellings and the digest-width pair
+/// std/hash rides, with the encoder's case selectable as everywhere else.
 ///
 /// DECODING IS STRICT — a failed decode is an expected outcome and comes
 /// back as `Result::Err(HexErr { msg, pos })`, following std/parse's
@@ -128,6 +131,115 @@ pub fn encodeStr(s: string, upper: bool) -> string {
     i += 1;
   }
   encode(b, upper)
+}
+
+// The number of significant hex digits of `v`'s unsigned 32-bit pattern:
+// 1..8, where 1 covers zero (zero encodes as one digit, "0", never "").
+fn width32(v: i32) -> i32 {
+  let mut w = v.shr_u(4);
+  let mut n = 1;
+  while w != 0 {
+    n += 1;
+    w = w.shr_u(4);
+  }
+  n
+}
+
+/// `v`'s unsigned 32-bit bit pattern as hexadecimal, most significant
+/// nibble first, zero-padded on the left to at least `digits` digits (the
+/// pattern's own width when wider — a floor, never a cap, exactly
+/// text::padStart's law), lower or upper case via `upper` (the encoder's
+/// selectable case; decode reads either). THE WHY: the single-word
+/// spellings — a UTF-16 unit as four digits, a byte as two, a code point
+/// at its minimal width — kept re-spelling the nibble loop by hand (the
+/// survey that landed this counted hand-rolled copies in the encodings
+/// and bytesio examples, their test pins, and the fixed-width digest
+/// pair std/hash spells on the same arithmetic). The UNSIGNED pattern is
+/// the law that makes one function serve them all: a negative i32 is its
+/// two's-complement bits (encodeI32(0 - 1, 8, false) is "ffffffff"), the
+/// same view bits::u32Decimal prints in decimal. `digits` of zero or less
+/// never pads; the answer is never empty (zero encodes as "0" or its pad).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // The word spellings: a UTF-16 unit as four digits, a byte as two,
+///   // a code point at its own width, and the unsigned view of -1.
+///   println(hex::encodeI32(0xDE00, 4, true));
+///   println(hex::encodeI32(0x02, 2, false));
+///   println(hex::encodeI32(0x1F600, 1, false));
+///   println(hex::encodeI32(0 - 1, 2, false));
+///   0
+/// }
+/// ```
+///
+/// Prints `DE00`, `02`, `1f600`, then `ffffffff` — the pattern is unsigned
+/// even where the value is negative.
+pub fn encodeI32(v: i32, digits: i32, upper: bool) -> string {
+  let sig = width32(v);
+  let mut k = if digits > sig {
+    digits
+  } else {
+    sig
+  };
+  let mut out = "";
+  while k > 0 {
+    out += "${digitChar(v.shr_u(k * 4 - 4) & 0xF, upper) as byte as char}";
+    k -= 1;
+  }
+  out
+}
+
+// The i64 twin of width32: 1..16 significant digits of the unsigned
+// 64-bit pattern.
+fn width64(v: i64) -> i32 {
+  let mut w = v.shr_u(4);
+  let mut n = 1;
+  while w != 0 {
+    n += 1;
+    w = w.shr_u(4);
+  }
+  n
+}
+
+/// `encodeI32` over the full 64-bit pattern: `v`'s unsigned 64-bit bit
+/// pattern as hexadecimal, zero-padded to at least `digits` digits, lower
+/// or upper case — up to sixteen digits wide, so
+/// encodeI64(0 - 1i64, 16, false) is "ffffffffffffffff", the spelling
+/// std/hash::u64Hex pins for digests. Same floor law for `digits` (the
+/// pattern's own width when wider), same never-empty law (zero is "0").
+///
+/// # Example
+///
+/// ```rho
+/// import "std/hex";
+///
+/// fn main() -> i32 {
+///   // The 64-bit pattern: a digest-shaped sixteen-digit view of all
+///   // ones, and the minimal spelling of a small value.
+///   println(hex::encodeI64(0 - 1i64, 16, false));
+///   println(hex::encodeI64(0x1234, 1, true));
+///   0
+/// }
+/// ```
+///
+/// Prints `ffffffffffffffff`, then `1234`.
+pub fn encodeI64(v: i64, digits: i32, upper: bool) -> string {
+  let sig = width64(v);
+  let mut k = if digits > sig {
+    digits
+  } else {
+    sig
+  };
+  let mut out = "";
+  while k > 0 {
+    out += "${digitChar((v.shr_u((k * 4 - 4) as i64) & 0xF) as i32, upper) as byte as char}";
+    k -= 1;
+  }
+  out
 }
 
 // ------------------------------------------------------------- decode --

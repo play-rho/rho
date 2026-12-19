@@ -136,5 +136,22 @@ fn main() -> i32 {
   println(
     "dcx=${hex::digitChar(16, false)} ${hex::digitChar(-1, false)} ${hex::digitChar(10, true)}",
   );
+
+  // --- encodeI32: the single-word spellings — a byte as two digits, a
+  // UTF-16 unit as four, a code point at its own width, zero at and
+  // beyond its width, the floor law (a wider request pads, a narrower
+  // one keeps the pattern's own width), the unsigned pattern of a
+  // negative value, and both cases of the same word.
+  println("ei=${hex::encodeI32(0xDE, 2, true)} ${hex::encodeI32(0xDE00, 4, true)} ${hex::encodeI32(0x1F600, 1, false)}");
+  println("ei0=${hex::encodeI32(0, 4, false)} ${hex::encodeI32(0, 1, false)} ${hex::encodeI32(0, 0, true)} ${hex::encodeI32(0, 0 - 3, false)}");
+  println("eifloor=${hex::encodeI32(0xABC, 2, false)} ${hex::encodeI32(0xABC, 8, false)}");
+  println("eineg=${hex::encodeI32(0 - 1, 2, false)} ${hex::encodeI32(0 - 1, 8, false)} ${hex::encodeI32(0x80000000, 1, true)}");
+  println("eicase=${hex::encodeI32(0xDEAD, 1, false)} ${hex::encodeI32(0xDEAD, 1, true)}");
+
+  // --- encodeI64: the 64-bit pattern — the digest-shaped sixteen-digit
+  // view of all ones, a small value's minimal and padded spellings, and
+  // the unsigned view of i64's most negative value.
+  println("e16=${hex::encodeI64(0 - 1i64, 16, false)} ${hex::encodeI64(0x1234, 1, true)} ${hex::encodeI64(0x1234, 8, false)}");
+  println("e16neg=${hex::encodeI64(0 - 9223372036854775807i64 - 1i64, 1, false)} ${hex::encodeI64(0 - 1i64, 2, true)}");
   0
 }

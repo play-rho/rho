@@ -1,8 +1,12 @@
-// version: 1.1.0
+// version: 1.2.0
 /// omap — an ordered map: a key-to-value table kept in key order, written in
 /// rho on top of std/sort's binary searches.
 ///
-/// SINCE 1.1 the surface carries the two members the builtin Map's
+/// SINCE 1.2 the surface carries the fallback read: `omapGetOr`, the
+/// builtin Map's `getOr` in the omap* voice — the value at a key, or the
+/// caller's fallback when no equivalent key is present, the counting
+/// read the showcases kept spelling `omapGet(m, k).unwrapOr(fb)` per
+/// line. SINCE 1.1 the surface carried the two members the builtin Map's
 /// vocabulary has and this unit lacked: `omapHas`, the presence test
 /// (the builtin tables' `has`, here in the omap* prefix voice —
 /// equivalence is the stored `less`, never `==`), and `omapAt`, the
@@ -256,6 +260,50 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   }
   let some: Option[V] = Option::Some(m.vs[idx]);
   some
+}
+
+/// The value at `k`, or `fallback` when no equivalent key is present —
+/// the builtin Map's `getOr`, spelled here in the unit's omap* voice. THE
+/// WHY: the counting read — the total a key already has, or zero — kept
+/// spelling `omapGet(m, k).unwrapOr(fb)` per line in the showcases (the
+/// leaderboard's totals are the shape); one call carries the fallback
+/// law. The same equivalence as everywhere else: present exactly when
+/// the lower-bound slot holds a key neither less than `k` nor greater
+/// (`less`-based, never `==`), O(log n) comparisons. The fallback is an
+/// ordinary argument — always evaluated, on a hit discarded — rho has no
+/// lazy arguments, and the doc says so.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The counting read: insert returns the updated map, so one call
+///   // per sighting files the score — the fallback stands in for the
+///   // miss the first sighting takes.
+///   let mut m = omap::omapNew(0, lessInt);
+///   for id in [7, 2, 7, 5, 7] {
+///     m = omap::omapInsert(m, id, omap::omapGetOr(m, id, 0) + 1);
+///   }
+///   println("${omap::omapGetOr(m, 7, 0 - 1)} ${omap::omapGetOr(m, 2, 0 - 1)}");
+///   println("${omap::omapGetOr(m, 9, 0 - 1)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `3 1`, then `-1` — the absent key reads as the fallback.
+pub fn omapGetOr[K, V](m: Omap[K, V], k: K, fallback: V) -> V {
+  let idx = sort::lowerBound(m.ks, k, m.less);
+  if slotHas(m, idx, k) {
+    m.vs[idx]
+  } else {
+    fallback
+  }
 }
 
 /// Is `k` present? The builtin hash tables' `has`, spelled here in the
