@@ -1,0 +1,98 @@
+// main — the logsum entry: stdin in (JSONL or CSV log), one report out
+// (human block, then the machine JSON under its sentinel), an exit code
+// a gate can read.
+//
+// THE RUN.
+//   rho run showcase/logsum < app.jsonl
+//   rho run showcase/logsum < app.csv
+//
+//   stdout   the human report (report.rho), then the sentinel line
+//            `%%json%%`, then one compact JSON summary line
+//            (summary.rho) — `tail -n 1` reads exactly the JSON
+//   stderr   one `logsum: ...` line on a refused input, nothing else
+//   exit     0  the run summarized and is healthy (no FATAL, error rate
+//               under the 5.0% budget)
+//            1  the input refused — stdout stays empty, stderr names the
+//               first offending line/row (complete-or-nothing: a
+//               caller never summarizes half an input)
+//            2  the run summarized but UNHEALTHY (a FATAL happened, or
+//               the error rate met or exceeded the budget)
+//
+// THE DETECTION. One peek at the first line: a first non-whitespace
+// byte of `{` reads the input as JSON lines, everything else reads it
+// as CSV (whose header then names the columns). A log shipped in the
+// wrong shape still refuses positioned through its own reader — the
+// detection only picks the law, it never bends one.
+//
+// THE READ. readin's blank-run law reads stdin to end of input (rho's
+// readLine spells "" for a blank line and for end of input alike; the
+// reader's look-ahead tells them apart). An empty input is a valid run:
+// the report says so and the run exits 0 — nothing failed, there is
+// nothing to fail.
+
+import "../../../std/json.rho";
+import "../../../std/text.rho";
+import "analyze.rho";
+import "csvlog.rho";
+import "jsonl.rho";
+import "model.rho";
+import "readin.rho";
+import "report.rho";
+import "summary.rho";
+
+fn main() -> i32 {
+  let lines = readin::readAllLines();
+
+  // The detection: JSONL when the first line opens an object, CSV
+  // otherwise (an empty input has nothing to detect and no events to
+  // read — straight to the empty report below).
+  let isJsonl = lines.len() > 0 && text::startsWith(text::trimStart(lines[0]), "{");
+
+  let parsed: Result[Array[model::Event], RenderErr] = parseEvents(lines, isJsonl);
+  match parsed {
+    Result::Err(e) => {
+      eprintln("logsum: ${e.msg}");
+      1
+    },
+    Result::Ok(events) => {
+      let st = analyze::analyze(events);
+      print(report::render(st));
+      println(summary::sentinel());
+      if let Option::Some(t) = string::from_bytes(json::serialize(summary::toJson(st))) {
+        println(t);
+      }
+      if st.healthy {
+        0
+      } else {
+        2
+      }
+    },
+  }
+}
+
+// The two readers behind one Result: the entry's only format branch.
+// RenderErr carries the reader's printed reason (the line/row numbers
+// are in it), so main's stderr line stays one interpolation.
+struct RenderErr {
+  msg: string,
+}
+
+fn parseEvents(lines: Array[string], isJsonl: bool) -> Result[Array[model::Event], RenderErr] {
+  // The empty run: no lines, no detection, no events — the valid
+  // nothing the report prints and the exit code calls healthy.
+  if lines.len() == 0 {
+    let none: Array[model::Event] = Array.new();
+    return Result::Ok(none);
+  }
+  if !isJsonl {
+    match csvlog::parseCsvLog(lines) {
+      Result::Ok(events) => Result::Ok(events),
+      Result::Err(e) => Result::Err(RenderErr { msg: csvlog::errText(e) }),
+    }
+  } else {
+    match jsonl::parseJsonl(lines) {
+      Result::Ok(events) => Result::Ok(events),
+      Result::Err(e) => Result::Err(RenderErr { msg: jsonl::lineErrMsg(e) }),
+    }
+  }
+}

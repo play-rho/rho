@@ -1,0 +1,13 @@
+ts,level,service,msg,dur_ms,region
+2026-12-19T09:00:04Z,info,web,"GET /health 200 in 4ms",4,eu
+2026-12-19T09:00:19Z,INFO,api,GET /v1/items 200 in 19ms,19,us
+2026-12-19T09:00:41.250Z,info,auth,login ok user=13,17,eu
+2026-12-19T09:01:03Z,info,web,"GET /pricing 200 in 12ms",12,us
+2026-12-19T09:01:30.100Z,warn,db,slow query 640ms on db replica,640,eu
+2026-12-19T09:01:58Z,info,edge,connection to 10.2.0.9:4100 timed out,5004,us
+2026-12-19T09:02:12Z,info,web,"GET / 200 in 7ms",7,eu
+2026-12-19T09:02:37.500Z,INFO,api,"order 771 created, queue 2",25,us
+2026-12-19T09:03:01Z,info,auth,token refresh user=13,5,eu
+2026-12-19T09:03:26.750Z,info,web,"GET /docs 200 in 10ms",10,us
+2026-12-19T09:03:59Z,info,api,GET /v1/items 200 in 24ms,,us
+2026-12-19T09:04:14.300Z,DEBUG,db,vacuum finished table=users,,eu

@@ -1,0 +1,5 @@
+ts,level,service,msg,dur_ms
+2026-12-19T09:00:04Z,info,web,GET /health 200 in 4ms,4
+2026-12-19T09:00:19Z,INFO,api,GET /v1/items 200 in 19ms,19
+2026-12-19T09:00:41Z,info,auth
+2026-12-19T09:01:03Z,info,web,GET /pricing 200 in 12ms,12

@@ -1,0 +1,419 @@
+// analyze — the aggregation engine of the logsum summarizer: one pass
+// over the normalized events, one Stats out.
+//
+// THE SHAPE OF A RUN. Every question the report and the JSON summary
+// answer is computed here, once, from the event array:
+//   - the ladder counts (six buckets, indexed by Level's declaration
+//     order);
+//   - the per-service totals and error totals (ERROR + FATAL), sorted by
+//     errors descending then name ascending — the "worst first" order a
+//     human reads;
+//   - the duration statistics over the events that carry one: min, max,
+//     mean, and the p50/p95/p99 nearest-rank percentiles (sorted
+//     ascending, 1-based rank ceil(p*n/100) — no interpolation, the rank
+//     IS the answer);
+//   - the per-minute histogram (the timestamp floored to the minute),
+//     bucket-ascending, with the peak bucket (the earliest bucket wins a
+//     tie);
+//   - the repeated-message patterns: each message normalized by
+//     collapsing every digit run to `#` (std/regex, so "connection to
+//     10.0.0.7:5231 timed out" and "connection to 10.0.0.8:5232 timed
+//     out" are one pattern), counted, the repeats (count >= 2) ranked by
+//     count then text, top five, each with an xxHash64 fingerprint as
+//     the stable short id a diff can key on;
+//   - the error codes: `[A-Z][A-Z0-9]+-[0-9][0-9]+` shapes (NET-1042)
+//     scanned out of ERROR and FATAL messages, counted, top five;
+//   - the window (first and last timestamp, span) and the health
+//     verdict.
+//
+// THE VERDICT. error rate = (ERROR + FATAL) / total, in percent; the
+// run is healthy when there is no FATAL and the rate is under
+// `budgetPct` (5.0). An empty input is healthy: nothing failed, there is
+// nothing to fail. The verdict is the program's exit code (2 when
+// unhealthy) — logsum doubles as a gate.
+//
+// Deterministic behavior: a pure function of the event array; the same
+// events always yield the same Stats, byte for byte.
+
+import "../../../std/hash.rho";
+import "../../../std/regex.rho";
+import "../../../std/sort.rho";
+import "../../../std/text.rho";
+import "model.rho";
+
+// The error-rate budget, in percent of all events; the verdict and both
+// renderers quote it from here so they cannot drift.
+pub fn budgetPct() -> f64 {
+  5.0
+}
+
+// How many entries the pattern and code tables render at most.
+pub fn topK() -> i32 {
+  5
+}
+
+// A duration's presence repeats the Optional law of the report: no
+// durations at all leaves every duration statistic "none", which the
+// renderers spell "-".
+pub struct DurStats {
+  n: i32,
+  min: i64,
+  max: i64,
+  mean: f64,
+  p50: i64,
+  p95: i64,
+  p99: i64,
+  any: bool,
+}
+
+// One service's totals during the walk.
+struct SvcStat {
+  total: i32,
+  errors: i32,
+}
+
+// One repeated-message pattern during the walk.
+struct PatStat {
+  count: i32,
+  sample: string,
+}
+
+// One row of the finished tables — the sort already applied, the
+// renderers read these straight.
+pub struct ServiceRow {
+  name: string,
+  total: i32,
+  errors: i32,
+}
+
+pub struct PatternRow {
+  norm: string,
+  count: i32,
+  sample: string,
+  fp: string,
+}
+
+pub struct CodeRow {
+  code: string,
+  count: i32,
+}
+
+pub struct MinuteRow {
+  bucket: i64,
+  count: i32,
+}
+
+// The whole run's numbers; see the module header. An empty run carries
+// zeros, empty tables, and healthy = true.
+pub struct Stats {
+  total: i32,
+  perLevel: Array[i32],
+  services: Array[ServiceRow],
+  durs: DurStats,
+  minutes: Array[MinuteRow],
+  peakBucket: i64,
+  peakCount: i32,
+  fromSecs: i64,
+  fromMillis: i32,
+  toSecs: i64,
+  toMillis: i32,
+  spanSecs: i64,
+  patterns: Array[PatternRow],
+  codes: Array[CodeRow],
+  errCount: i32,
+  fatalCount: i32,
+  errRate: f64,
+  healthy: bool,
+}
+
+// The run's one-pass aggregation.
+pub fn analyze(events: Array[model::Event]) -> Stats {
+  let perLevel: Array[i32] = [0, 0, 0, 0, 0, 0];
+  let services: Map[string, SvcStat] = Map.new();
+  let durs: Array[i64] = Array.new();
+  let minutes: Map[i64, i32] = Map.new();
+  let patCounts: Map[string, i32] = Map.new();
+  let patSamples: Map[string, string] = Map.new();
+  let codes: Map[string, i32] = Map.new();
+
+  // The two regexes of the run, compiled once: digit runs for the
+  // pattern normalization, the code shape for the error scan. Neither
+  // compile can fail on these constant patterns; the Option keeps the
+  // laws honest anyway (no normalization, no codes).
+  let digs = compileOrNone("[0-9]+");
+  let codeRe = compileOrNone("[A-Z][A-Z0-9]+-[0-9][0-9]+");
+
+  let mut total = 0;
+  let mut fromSecs: i64 = 0;
+  let mut fromMillis = 0;
+  let mut toSecs: i64 = 0;
+  let mut toMillis = 0;
+  let mut first = true;
+  for ev in events {
+    total += 1;
+    perLevel[levelRank(ev.level)] += 1;
+
+    // The window: the (seconds, millis) pair ordered lexicographically.
+    if first || ev.secs < fromSecs || ev.secs == fromSecs && ev.millis < fromMillis {
+      fromSecs = ev.secs;
+      fromMillis = ev.millis;
+    }
+    if first || ev.secs > toSecs || ev.secs == toSecs && ev.millis > toMillis {
+      toSecs = ev.secs;
+      toMillis = ev.millis;
+    }
+    first = false;
+
+    // The service table: totals and error totals per name.
+    let st = services.get(ev.svc).unwrapOr(SvcStat { total: 0, errors: 0 });
+    let mut add = 0;
+    if levelRank(ev.level) >= levelRank(model::Level::Error) {
+      add = 1;
+    }
+    services.set(ev.svc, SvcStat { total: st.total + 1, errors: st.errors + add });
+
+    // The durations and the per-minute histogram.
+    match ev.dur {
+      Option::Some(ms) => {
+        durs.push(ms);
+      },
+      Option::None => {},
+    }
+    let bucket = ev.secs - floorMod(ev.secs, 60);
+    minutes.set(bucket, minutes.get(bucket).unwrapOr(0) + 1);
+
+    // The pattern table: normalize, count, keep the first sample.
+    let norm = normalize(digs, ev.msg);
+    patCounts.set(norm, patCounts.get(norm).unwrapOr(0) + 1);
+    if !patSamples.has(norm) {
+      patSamples.set(norm, ev.msg);
+    }
+
+    // The code table: only ERROR and FATAL messages are scanned.
+    if levelRank(ev.level) >= levelRank(model::Level::Error) {
+      match codeRe {
+        Option::Some(re) => {
+          for m in regex::findAll(re, ev.msg) {
+            if let Option::Some(code) = regex::group(m, 0) {
+              codes.set(code, codes.get(code).unwrapOr(0) + 1);
+            }
+          }
+        },
+        Option::None => {},
+      }
+    }
+  }
+
+  let errCount = perLevel[levelRank(model::Level::Error)];
+  let fatalCount = perLevel[levelRank(model::Level::Fatal)];
+  let mut rate = 0.0;
+  if total > 0 {
+    rate = (errCount + fatalCount) as f64 * 100.0 / total as f64;
+  }
+
+  let peaks = minuteRows(minutes);
+
+  Stats {
+    total: total,
+    perLevel: perLevel,
+    services: serviceRows(services),
+    durs: durationStats(durs),
+    minutes: peaks.0,
+    peakBucket: peaks.1,
+    peakCount: peaks.2,
+    fromSecs: fromSecs,
+    fromMillis: fromMillis,
+    toSecs: toSecs,
+    toMillis: toMillis,
+    spanSecs: toSecs - fromSecs,
+    patterns: patternRows(patCounts, patSamples),
+    codes: codeRows(codes),
+    errCount: errCount,
+    fatalCount: fatalCount,
+    errRate: rate,
+    healthy: fatalCount == 0 && rate < budgetPct(),
+  }
+}
+
+// ------------------------------------------------------------ helpers --
+
+// The bucket law's floor: `%` follows the dividend's sign, so a
+// pre-1970 timestamp would round UP to the next minute without this;
+// the histogram floors in both directions (epoch -1 lands in the -60
+// bucket, the minute it belongs to).
+fn floorMod(a: i64, b: i64) -> i64 {
+  let r = a % b;
+  if r < 0 {
+    r + b
+  } else {
+    r
+  }
+}
+
+fn levelRank(l: model::Level) -> i32 {
+  match l {
+    model::Level::Trace => 0,
+    model::Level::Debug => 1,
+    model::Level::Info => 2,
+    model::Level::Warn => 3,
+    model::Level::Error => 4,
+    model::Level::Fatal => 5,
+  }
+}
+
+// A constant pattern compiled once; the Option keeps a (theoretical)
+// refusal from becoming a trap.
+fn compileOrNone(pat: string) -> Option[regex::Regex] {
+  match regex::compile(pat) {
+    Result::Ok(re) => Option::Some(re),
+    Result::Err(_) => Option::None,
+  }
+}
+
+// The pattern normalization: every digit run becomes one `#`; without a
+// compiled regex the message rides through unchanged.
+fn normalize(digs: Option[regex::Regex], msg: string) -> string {
+  match digs {
+    Option::Some(re) => match regex::replaceAll(re, msg, "#") {
+      Result::Ok(s) => s,
+      Result::Err(_) => msg,
+    },
+    Option::None => msg,
+  }
+}
+
+// The service rows, worst first: errors descending, then name ascending
+// so equal-error services read in dictionary order.
+fn serviceRows(m: Map[string, SvcStat]) -> Array[ServiceRow] {
+  let rows: Array[ServiceRow] = Array.new();
+  for k in m.keys() {
+    let st = m.get(k).unwrapOr(SvcStat { total: 0, errors: 0 });
+    rows.push(ServiceRow { name: k, total: st.total, errors: st.errors });
+  }
+  sort::sortBy(rows, svcLess)
+}
+
+fn svcLess(a: ServiceRow, b: ServiceRow) -> bool {
+  if a.errors != b.errors {
+    a.errors > b.errors
+  } else {
+    text::compare(a.name, b.name) < 0
+  }
+}
+
+// The duration statistics; the nearest-rank percentiles sort a copy and
+// index rank-1.
+fn durationStats(durs: Array[i64]) -> DurStats {
+  let mut ds = DurStats {
+    n: durs.len(),
+    min: 0,
+    max: 0,
+    mean: 0.0,
+    p50: 0,
+    p95: 0,
+    p99: 0,
+    any: durs.len() > 0,
+  };
+  if !ds.any {
+    return ds;
+  }
+  let mut sum: i64 = 0;
+  for d in durs {
+    sum += d;
+  }
+  ds.mean = sum as f64 / ds.n as f64;
+  let sorted = sort::sortBy(durs, fn(a, b) => a < b);
+  ds.min = sorted[0];
+  ds.max = sorted[sorted.len() - 1];
+  ds.p50 = atRank(sorted, 50);
+  ds.p95 = atRank(sorted, 95);
+  ds.p99 = atRank(sorted, 99);
+  ds
+}
+
+// The nearest-rank percentile: the 1-based rank ceil(p*n/100), so p50 of
+// four values is the second, p95 of twenty is the nineteenth.
+fn atRank(sorted: Array[i64], p: i32) -> i64 {
+  let n = sorted.len();
+  let rank = (p * n + 99) / 100;
+  sorted[rank - 1]
+}
+
+// The histogram rows, bucket-ascending, plus the peak (earliest bucket
+// wins a tie): the tuple keeps the Stats literal's shape flat.
+fn minuteRows(m: Map[i64, i32]) -> (Array[MinuteRow], i64, i32) {
+  let keys = sort::sortBy(m.keys(), fn(a, b) => a < b);
+  let rows: Array[MinuteRow] = Array.new();
+  let mut peakBucket: i64 = 0;
+  let mut peakCount = 0;
+  for k in keys {
+    let c = m.get(k).unwrapOr(0);
+    rows.push(MinuteRow { bucket: k, count: c });
+    if c > peakCount {
+      peakCount = c;
+      peakBucket = k;
+    }
+  }
+  (rows, peakBucket, peakCount)
+}
+
+// The pattern rows: repeats only (count >= 2), count descending then
+// normalized text ascending, top `topK`, each with the first eight hex
+// digits of the message's xxHash64 as the stable short id.
+fn patternRows(counts: Map[string, i32], samples: Map[string, string]) -> Array[PatternRow] {
+  let rows: Array[PatternRow] = Array.new();
+  for k in counts.keys() {
+    let c = counts.get(k).unwrapOr(0);
+    if c >= 2 {
+      let fp = hash::u64Hex(hash::xxh64Str(k));
+      rows.push(
+        PatternRow {
+          norm: k,
+          count: c,
+          sample: samples.get(k).unwrapOr(""),
+          fp: text::substring(fp, 0, 8),
+        },
+      );
+    }
+  }
+  let rows = sort::sortBy(rows, patLess);
+  let mut top: Array[PatternRow] = Array.new();
+  let mut i = 0;
+  while i < rows.len() && i < topK() {
+    top.push(rows[i]);
+    i += 1;
+  }
+  top
+}
+
+fn patLess(a: PatternRow, b: PatternRow) -> bool {
+  if a.count != b.count {
+    a.count > b.count
+  } else {
+    text::compare(a.norm, b.norm) < 0
+  }
+}
+
+// The code rows, count descending then code ascending, top `topK`.
+fn codeRows(m: Map[string, i32]) -> Array[CodeRow] {
+  let rows: Array[CodeRow] = Array.new();
+  for k in m.keys() {
+    rows.push(CodeRow { code: k, count: m.get(k).unwrapOr(0) });
+  }
+  let rows = sort::sortBy(rows, codeLess);
+  let mut top: Array[CodeRow] = Array.new();
+  let mut i = 0;
+  while i < rows.len() && i < topK() {
+    top.push(rows[i]);
+    i += 1;
+  }
+  top
+}
+
+fn codeLess(a: CodeRow, b: CodeRow) -> bool {
+  if a.count != b.count {
+    a.count > b.count
+  } else {
+    text::compare(a.code, b.code) < 0
+  }
+}
