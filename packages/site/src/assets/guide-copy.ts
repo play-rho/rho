@@ -75,7 +75,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.slices.title": "Slices",
     "guide.slices.body":
-      "A slice is a borrowing view over an <code>Array[T]</code> or <code>Bytes</code> region: <code>xs[start..end]</code> yields a <code>Slice[T]</code> — three scalar words (owner, start, len), no heap object, no reference counting. The view reads and writes live memory, so growth through another alias is visible, and <code>s[i]</code> honors the window — out of range it traps with a located record, never clamps. Safety is the move law, not a borrow checker: slicing a binding moves it, so one array yields one root view and every later view is a re-slice of it (<code>s[a..b]</code>); a view never outlives the owner's scope, while a parameter crossing is free — <code>fn sum(v: Slice[i32])</code> borrows without a copy.",
+      "A slice is a borrowing view over an <code>Array[T]</code> or <code>Bytes</code> region: <code>xs[start..end]</code> yields a <code>Slice[T]</code> — three scalar words (owner, start, len), no heap object, no reference counting. The view reads and writes live memory, so growth through another alias is visible, and <code>s[i]</code> honors the window — out of range it traps with a located record, never clamps. Safety is the move law, not a borrow checker: slicing a binding moves it against writes and reassignment — one array yields one root view, every later view is a re-slice of it (<code>s[a..b]</code>) — while the observing reads stay legal (<code>xs.len()</code>, <code>xs[i]</code>, <code>xs.get(i)</code>). A field path roots the view at the owner object instead — <code>img.data[a..b]</code> needs no owning snapshot — and the path freezes while the view lives: rewriting <code>img.data</code> refuses, reads and sibling writes stay legal, and the freeze is scoped, so a loop takes a fresh row view per iteration. Views compare with <code>==</code> / <code>!=</code> — a length gate, then the element walk — and a view never outlives the owner's scope, while a parameter crossing is free: <code>fn sum(v: Slice[i32])</code> borrows without a copy.",
 
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
@@ -93,7 +93,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
-      "<code>as</code> moves between numeric kinds, and the language's byte law is spelled out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in byte string, and <code>for b in bytes</code> walks it byte by byte. Comparison is the operator, not a hand-rolled walk: <code>==</code> on two <code>Bytes</code> gates on length and then compares bytewise — the same structural law walks two arrays element-wise — and <code>!=</code> is its negation.",
+      "<code>as</code> moves between numeric kinds, and the language's byte law is spelled out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in byte string, and <code>for b in bytes</code> walks it byte by byte. Comparison is the operator, not a hand-rolled walk: <code>==</code> on two <code>Bytes</code> gates on length and then compares bytewise — the same structural law walks two arrays element-wise — and <code>!=</code> is its negation. The orderings are operators too: <code>a < b</code>, <code>a <= b</code>, <code>a > b</code>, <code>a >= b</code> on two <code>Bytes</code> are the builtin lexicographic byte order — the first differing byte decides by its unsigned value, and a prefix tie orders the shorter buffer first.",
 
     "guide.memory.title": "Memory without a collector",
     "guide.memory.body":
@@ -251,7 +251,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.slices.title": "切片",
     "guide.slices.body":
-      "切片是对 <code>Array[T]</code> 或 <code>Bytes</code> 一段区域的借用视图：<code>xs[start..end]</code> 给出一个 <code>Slice[T]</code>——三个标量词（owner、start、len），没有堆对象，没有引用计数。视图读写的是活内存，因此经由另一个别名发生的增长同样可见，<code>s[i]</code> 遵守视图自己的窗口——越界即以一条带位置的记录陷入陷阱，绝不钳制。安全靠的是移动法则，而不是借用检查器：对绑定做切片即移动它，于是一个数组只给出一个根视图，之后的每个视图都是它的再切片（<code>s[a..b]</code>）；视图绝不活得比所有者的作用域更久，而以参数身份跨越是免费的——<code>fn sum(v: Slice[i32])</code> 不复制地借用。",
+      "切片是对 <code>Array[T]</code> 或 <code>Bytes</code> 一段区域的借用视图：<code>xs[start..end]</code> 给出一个 <code>Slice[T]</code>——三个标量词（owner、start、len），没有堆对象，没有引用计数。视图读写的是活内存，因此经由另一个别名发生的增长同样可见，<code>s[i]</code> 遵守视图自己的窗口——越界即以一条带位置的记录陷入陷阱，绝不钳制。安全靠的是移动法则，而不是借用检查器：对绑定做切片，会把它的写入与重新赋值一并封住——一个数组只给出一个根视图，之后的每个视图都是它的再切片（<code>s[a..b]</code>）——而观察性的读取依然合法（<code>xs.len()</code>、<code>xs[i]</code>、<code>xs.get(i)</code>）。字段路径则把视图根扎在所有者对象上——<code>img.data[a..b]</code> 无须先取一份快照——视图存活期间该路径被冻结：改写 <code>img.data</code> 会被拒绝，读取与兄弟字段的写入依然合法，而且冻结是有作用域的，循环里每一轮都能取一个全新的行视图。视图能用 <code>==</code> / <code>!=</code> 比较——先过长度门，再逐元素走——而视图绝不活得比所有者的作用域更久，以参数身份跨越是免费的：<code>fn sum(v: Slice[i32])</code> 不复制地借用。",
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
@@ -269,7 +269,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":
-      "<code>as</code> 在数值类型之间搬运，语言的 byte 法则写得明明白白：<code>byte</code> 运算掩码到低 8 位，每次转换都说明位往哪边移——没有任何静默的重新解释。<code>Bytes</code> 是内建的字节串，<code>for b in bytes</code> 一个字节一个字节地走。比较就是运算符，而不是手写的循环：两个 <code>Bytes</code> 的 <code>==</code> 先过长度门，再逐字节比较——同一结构法则也逐元素走过两个数组——<code>!=</code> 是它的否定。",
+      "<code>as</code> 在数值类型之间搬运，语言的 byte 法则写得明明白白：<code>byte</code> 运算掩码到低 8 位，每次转换都说明位往哪边移——没有任何静默的重新解释。<code>Bytes</code> 是内建的字节串，<code>for b in bytes</code> 一个字节一个字节地走。比较就是运算符，而不是手写的循环：两个 <code>Bytes</code> 的 <code>==</code> 先过长度门，再逐字节比较——同一结构法则也逐元素走过两个数组——<code>!=</code> 是它的否定。次序也是运算符：两个 <code>Bytes</code> 的 <code>a < b</code>、<code>a <= b</code>、<code>a > b</code>、<code>a >= b</code> 是内建的字典序字节比较——第一个不同的字节按无符号值分出高下，前缀打平时更短的在前。",
 
     "guide.memory.title": "没有回收器的内存管理",
     "guide.memory.body":
