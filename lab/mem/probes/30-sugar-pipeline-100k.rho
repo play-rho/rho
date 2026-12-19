@@ -1,0 +1,26 @@
+// expect: 2450000
+import "std/iter";
+
+// METHOD SUGAR OVER GENERIC RESULTS, the sugar-heavy spelling (round
+// three): an eager filter+map+sum pipeline written entirely through the
+// dot — `xs.filter(p)` (the receiver's own surface cannot answer, so the
+// call resolves to std/iter's free function), `.map(g)` ON THE GENERIC
+// RESULT of that sugar call, and `.sum()` likewise — every receiver
+// after the first is a call result, the shape the sugar law names as
+// handled directly. The law under measurement: the sugar spelling and
+// the qualified spelling (31) compile to BYTE-IDENTICAL modules (the
+// sugar is a resolution-time rewrite; nothing lowers differently) and
+// therefore identical pages — 30/31 are the audit's first probe pair
+// whose claim is equality of the module bytes themselves.
+fn main() -> i32 {
+  let mut xs: Array[i32] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    xs.push(i);
+    i += 1;
+  }
+  let out = xs
+    .filter(fn(v: i32) -> bool { v % 2 == 0 })
+    .map(fn(v: i32) -> i32 { v % 100 });
+  out.sum()
+}

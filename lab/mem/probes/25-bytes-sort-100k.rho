@@ -1,0 +1,27 @@
+// expect: 176
+import "std/sort";
+import "std/text";
+
+// BYTES ORDERING (round three): 100k distinct 8-byte keys ("k" + 7
+// zero-padded digits) sorted with the new total order — `a < b` on two
+// Bytes buffers (the first differing unsigned byte decides, prefix ties
+// order shorter first). The per-key law under measurement: 24 B Bytes
+// object + the 8-byte payload in the 16 B class + a 4 B slot = 44 B —
+// TWO heap objects per key (the object plus its data buffer), against
+// the string spelling's one block (26 sorts the same keys as
+// Array[string]: 32 B class + 4 B slot = 36 B). The 8-byte delta per key
+// is the boxing/representation difference made visible at 100k scale.
+// The return pins the sort's order: both lens, the first/last key's
+// deciding byte ('0' vs '9', a 9-byte spread) and the shared 'k' head.
+fn main() -> i32 {
+  let mut keys: Array[Bytes] = Array.new();
+  let mut i = 0;
+  while i < 100000 {
+    keys.push(("k" + text::padStart("${i}", 7, '0')).intoBytes());
+    i += 1;
+  }
+  let sorted = sort::sortBy(keys, fn(a, b) => a < b);
+  (sorted.get(0).len() + sorted.get(99999).len()) * 10
+    + (sorted.get(99999)[7] as i32 - sorted.get(0)[7] as i32)
+    + sorted.get(0)[0] as i32 % 100
+}

@@ -645,3 +645,111 @@ This section — the measurement documentation. Before/after bytes per object
 is identity (no compiler change): the table above is the record. Gates run
 green on the untouched tree: compiler fast suite, `tools/claimcheck.mjs`
 (581/0), full `pnpm test` — counts recorded in the round's report.
+
+## Round three — the new-surface probes (field-path views, region ==, ordering, lazy iter, sugar)
+
+- **Date / machine / method**: 2026-12-19, darwin arm64 Apple M4 Pro, Node
+  v26.15.0, compiler built at master `e89a684b`. Same readout as the audit:
+  pages and bytes exact and load-independent; wall ms load-caveated (the box
+  carried parallel lanes, load ~3-5 during these runs). Two full runs,
+  byte/page/live columns identical (`results/round3-run-1.json`,
+  `results/round3-run-2.json`); every probe returned its `// expect:` value
+  and ended leak-free (live 0).
+- **Probes**: `lab/mem/probes/21-*.rho` through `31-*.rho`; registered in
+  `run.mjs`'s `POPULATIONS` (the `lawBytes` comment block explains each
+  per-object law). The sort/iter/sugar probes import std, so the runner now
+  compiles probes with the resolver+scopes on (inert for probes without
+  imports).
+
+| Probe | Isolates | Module B | Peak pages | Peak MiB | Live | Wall ms |
+|---|---|---:|---:|---:|---:|---:|
+| 21-fieldpath-view-rows-100k | 1000 per-iteration field-path views over 100k field slots | 4366 | 10 | 0.63 | 0 | 1.5 |
+| 22-rows-owning-snapshot-100k | the owning twin: 1000 copied rows kept in Array[Array[i32]] | 4600 | 17 | 1.06 | 0 | 3.3 |
+| 23-region-eq-view-100k | slice `==` over two 100k regions (worst case: differ at last) | 4831 | 23 | 1.44 | 0 | 1.1 |
+| 24-region-eq-handloop-100k | the hand-rolled compare loop 23 replaces | 4080 | 23 | 1.44 | 0 | 0.8 |
+| 25-bytes-sort-100k | 100k 8-byte Bytes keys, `a < b` ordering | 8800 | 163 | 10.19 | 0 | 59.3 |
+| 26-string-sort-100k | the same keys as strings, `text::compare` | 9640 | 118 | 7.38 | 0 | 122 |
+| 27-lazy-fma-100k | fused lazy filter+map+sum over 100k | 5794 | 10 | 0.63 | 0 | 3.3 |
+| 28-handloop-fma-100k | the hand loop 27 must match page-for-page | 3652 | 10 | 0.63 | 0 | 1.3 |
+| 29-lazy-take-dropmost-100k | lazy take(50) early exit over 100k, 1-in-1000 filter | 6221 | 10 | 0.63 | 0 | 2.1 |
+| 30-sugar-pipeline-100k | eager filter+map+sum spelled through the dot | 4571 | 30 | 1.88 | 0 | 2.3 |
+| 31-qualified-pipeline-100k | the qualified spelling 30 must compile to | 4575 | 30 | 1.88 | 0 | 2.5 |
+
+### Verdicts, probe by probe
+
+- **21 vs 22 (field-path views vs owning snapshots)**: the view idiom's peak
+  is the owned data's own footprint (10p — the 100k-slot root array and its
+  push chain, nothing else); 1000 fresh views per walk cost ZERO bytes. The
+  owning twin pays 17p: 1000 rows x 540 B of row objects plus the root's
+  own footprint at peak. Views save 7 pages (~41%) at this scale, and the
+  per-iteration view churn is register-cheap by construction (three scalar
+  words). No RC-emission lever: the view lowering already allocates nothing
+  per iteration.
+- **23 vs 24 (slice `==` vs the hand loop)**: identical peaks (23p — the two
+  arrays, nothing added). The comparison spelling moves wall, not pages; at
+  100k the builtin walk and the user loop both touch every element (worst
+  case: differ at the last) and the walls sit within the load noise of each
+  other. No leak, no lever.
+- **25 vs 26 (Bytes ordering vs the string spelling)**: both leak-free with
+  the sort's order pinned by the return. The per-key layout law is 44 B
+  (24 B Bytes object + 8 B payload in the 16 B class + 4 B slot) vs 36 B
+  (32 B string block + 4 B slot); the measured per-key reads 106 vs 77 B —
+  the same law-to-measured amplification every push-built probe shows
+  (keep-array doubling chain + the grow policy's page slack), not a new
+  cost. Decomposition (phase markers via the fd_write callback): 25's peak
+  is after-build 105p, after-sort 105p, end 163p — the growth lands at
+  EXIT, not in the sort; 26's is after-build 73p, after-sort 118p, end
+  118p — there the sort's own scratch crossed the boundary first and the
+  exit stack rode the fresh slack (26 keys-only also ends 118p: the same
+  +45 fires at exit instead, see the walk-stack fact below). The honest
+  per-key layout delta is the law's 8 B/key (one extra 16 B class for the
+  Bytes data buffer); inlining small Bytes payloads would be a
+  representation/ABI lever, not an RC-emission one, and no probe here
+  makes it a beneficiary at workload scale.
+- **27 vs 28 (lazy iter vs the hand loop)**: identical peaks (10p) — the
+  fused pipeline never materializes an element array; its few wrap structs
+  and stage closures are sub-page. The std-iter-lazy landing's claim holds
+  page-for-page. The wall delta (3.3 vs 1.3 ms under load) is the
+  first-class-fn indirect-call gap the std-iter-lazy note attributes; walls
+  here are load-caveated and recorded for sanity only.
+- **29 (lazy take early exit)**: 10p — the dropped 99.9% never
+  materializes and the walk stops at the take bound. The eager collect/take
+  twin's pages were never paid.
+- **30 vs 31 (method sugar vs qualified calls)**: the audit's first
+  byte-identity pair. Compiled under a COMMON label the two spellings
+  produce byte-identical modules (4506 B each, verified directly); the 4 B
+  module difference in the records above is exactly the label-length
+  difference riding the embedded program name. Same pages (30p — the eager
+  filter phase materializes a 50k-slot intermediate: 6 B of slots per
+  input element law, 19 B measured with the usual chain+slack
+  amplification), same ret. The sugar rewrite lowers identically; the pair
+  is the tripwire against divergence, and it is quiet.
+- **New measured fact (exit-time disposal-walk stack), from the 25/26
+  decomposition**: dropping a 100k-element collection of refs pushes every
+  dying child onto the disposal walk's stack — 4 B per entry, doubling
+  bump reservations from 64 entries, region KEPT after the walk
+  (`emit.ts`'s `emitRhoDropPushBody`, the documented never-`rho_alloc`
+  law). At 100k dying children the stack needs ~400 KB; whether that moves
+  pages is decided by whether the bump has the room in-page: str keys-only
+  ended 73 -> 118p (+45: the crossing fired the grow policy's
+  `short + size/2 + 1`, ~36+ pages of slack at that size), sort twin 105 ->
+  163p (+58), while Bytes keys-only ended 105 -> 105p (+0: the same 400 KB
+  rode the existing in-page slack, no grow fired). At real-workload scale
+  (0-7 page peaks, collections far smaller) the stack stays sub-page and
+  never fires — the four workload rows above are unchanged.
+
+### The round-three lever question
+
+No RC-emission lever: every probe is leak-free, the view/`==`/lazy surfaces
+allocate nothing per element, and the one candidate the decomposition
+surfaced — disposing leaf-shaped children (strings, Bytes-with-raw-data)
+inline in `__rho_drop_child` instead of queueing them on the walk stack,
+capping the stack at nesting depth instead of element count — conflicts
+with the recorded one-classification-law design (the inline path would
+need a fourth copy of the size-class law) and pays only at 100k-element
+collection exits whose bump lacks slack; the page cost when it does fire
+is mostly the already-refused grow policy's slack, not the stack itself.
+Measured verdict stands: the new surfaces are page-free where their laws
+claim it, and the honest record is the table above plus the exit-stack
+fact.
+

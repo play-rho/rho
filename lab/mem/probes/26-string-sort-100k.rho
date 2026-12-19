@@ -1,0 +1,24 @@
+// expect: 168
+import "std/sort";
+import "std/text";
+
+// The string spelling of 25 (round three): the SAME 100k keys as
+// Array[string], sorted through text::compare (strings have no `<` —
+// ordering is the std call; Bytes is the type that gained the operator).
+// The per-key law under measurement: align8(20 + 8) = 28 -> the 32 B
+// class, ONE heap object per key, + 4 B slot = 36 B — 8 B/key under the
+// Bytes twin's 44 B (its separate data buffer rounds 8 bytes into a 16 B
+// class). The return pins the sorted order by identity: both lens, the
+// first key spelled equal ("k0000000") and the last ("k0099999").
+fn main() -> i32 {
+  let mut keys: Array[string] = Array.new();
+  let mut i = 0;
+  while i < 100000 {
+    keys.push("k" + text::padStart("${i}", 7, '0'));
+    i += 1;
+  }
+  let sorted = sort::sortBy(keys, fn(a, b) => text::compare(a, b) < 0);
+  (sorted.get(0).len() + sorted.get(99999).len()) * 10
+    + (if sorted.get(0) == "k0000000" { 5 } else { 0 })
+    + (if sorted.get(99999) == "k0099999" { 3 } else { 0 })
+}

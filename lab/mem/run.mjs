@@ -63,6 +63,28 @@ const POPULATIONS = {
   "18-particles-struct-100k": { count: 100000, lawBytes: 48 },
   "19-particles-prealloc-100k": { count: 100000, lawBytes: 48 },
   "20-option-struct-100k": { count: 100000, lawBytes: 40 },
+  // Round three: the new-surface probes. 21 walks 100k field slots — the
+  // per-iteration views are three words and law ZERO extra bytes (4 =
+  // the array slot the data itself pays). 22's population is the 1000
+  // kept snapshot rows (24 B object + 400 B payload in the 512 B class
+  // + 4 B slot in the rows array = 540 B/row). 23/24 own two 100k slot
+  // arrays; the compare adds nothing. 25's per-key law: 24 B Bytes
+  // object + 8 B payload in the 16 B class + 4 B slot = 44; 26's:
+  // align8(20+8) = 32 B string block + 4 B slot = 36. 27-29 hold the
+  // root array only (law = the 4 B slots); the lazy pipeline's few
+  // structs/closures are sub-page. 30/31 peak on root + one 50k
+  // intermediate (filter phase): 6 B of slots per input element.
+  "21-fieldpath-view-rows-100k": { count: 100000, lawBytes: 4 },
+  "22-rows-owning-snapshot-100k": { count: 1000, lawBytes: 540 },
+  "23-region-eq-view-100k": { count: 200000, lawBytes: 4 },
+  "24-region-eq-handloop-100k": { count: 200000, lawBytes: 4 },
+  "25-bytes-sort-100k": { count: 100000, lawBytes: 44 },
+  "26-string-sort-100k": { count: 100000, lawBytes: 36 },
+  "27-lazy-fma-100k": { count: 100000, lawBytes: 4 },
+  "28-handloop-fma-100k": { count: 100000, lawBytes: 4 },
+  "29-lazy-take-dropmost-100k": { count: 100000, lawBytes: 4 },
+  "30-sugar-pipeline-100k": { count: 100000, lawBytes: 6 },
+  "31-qualified-pipeline-100k": { count: 100000, lawBytes: 6 },
 };
 
 // The real-workload examples the audit re-baselines (mission list).
@@ -174,7 +196,9 @@ if (existsSync(probeDir)) {
       label,
       src: readFileSync(join(probeDir, f), "utf8"),
       displayPath: join(ROOT, "lab", "mem", "probes", f),
-      useResolver: false,
+      // Probes may import std (round three's sort/iter/sugar probes do);
+      // the resolver+scopes are inert for the probes without imports.
+      useResolver: true,
     });
   }
 }

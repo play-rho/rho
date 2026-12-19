@@ -1,0 +1,27 @@
+// expect: 2450000
+
+// The hand loop 27's lazy pipeline is measured against (round three):
+// the same 100k root, the same filter(even) + map(v % 100) + sum spelled
+// as one while loop. Identical root footprint, zero pipeline objects —
+// the page floor the lazy view must meet. The claim under measurement:
+// 27's peak pages equal this probe's exactly (the fused loop adds no
+// materialization); the wall delta is the first-class-fn indirect-call
+// gap the std-iter-lazy note attributes, not memory.
+fn main() -> i32 {
+  let mut xs: Array[i32] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    xs.push(i);
+    i += 1;
+  }
+  let mut total = 0;
+  let mut k = 0;
+  while k < xs.len() {
+    let x = xs.get(k);
+    if x % 2 == 0 {
+      total += x % 100;
+    }
+    k += 1;
+  }
+  total
+}
