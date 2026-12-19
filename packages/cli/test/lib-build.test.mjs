@@ -41,7 +41,8 @@ async function inScratch(body) {
   }
 }
 
-/** A library project: no `main` in the library source, a dead helper, a dead main. */
+/** A library project: no `main` in the library source, a dead helper, a dead main,
+ * plus pub type/const surface marks that must never become exports. */
 function makeLibProject(dir, name = "geomlib") {
   const project = join(dir, name);
   mkdirSync(join(project, "src"), { recursive: true });
@@ -52,12 +53,23 @@ function makeLibProject(dir, name = "geomlib") {
   writeFileSync(
     join(project, "src", "main.rho"),
     [
+      "pub struct Rect {",
+      "  w: i32,",
+      "  h: i32,",
+      "}",
+      "",
+      "pub const LABEL: string = \"geom\";",
+      "",
       "pub fn twice(x: i32) -> i32 {",
       "  x * 2",
       "}",
       "",
       "pub fn describe(name: string) -> string {",
-      '  "lib:${name}"',
+      "  \"lib:${name}\"",
+      "}",
+      "",
+      "pub fn area(r: Rect) -> i32 {",
+      "  r.w * r.h",
       "}",
       "",
       "fn deadHelper() -> i32 {",
@@ -113,9 +125,16 @@ describe("rho build --lib", () => {
       // The library API is exactly the pub fns (plus the module plumbing).
       assert.ok(exportNames.includes("twice"), "the pub export ships");
       assert.ok(exportNames.includes("describe"), "the pub export ships");
+      assert.ok(exportNames.includes("area"), "the pub export over the pub struct ships");
       assert.ok(!exportNames.includes("main"), "main is not a library export");
       assert.ok(!exportNames.includes("_start"), "no WASI command wrapper on a library");
       assert.ok(!exportNames.includes("deadHelper"), "unreachable code is tree-shaken");
+      // `pub` on a struct or a const marks the module's surface for importers
+      // and rho doc, never the host ABI: the root file's Rect and LABEL ride
+      // no export slot of their own — Rect reaches the host only inside the
+      // `area` export's rho_abi signature.
+      assert.ok(!exportNames.includes("Rect"), "a pub struct is not a wasm export");
+      assert.ok(!exportNames.includes("LABEL"), "a pub const is not a wasm export");
       const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
       assert.deepEqual(imports, [], "a non-printing library imports nothing");
       // The section the glue and declarations derive from: version 2.
@@ -152,6 +171,9 @@ describe("rho build --lib", () => {
       const lib = await mod.default();
       assert.equal(lib.twice(21), 42);
       assert.equal(lib.describe("geom"), "lib:geom");
+      // The root file's pub struct crosses inside the pub fn export's
+      // rho_abi signature: a plain object in, a plain i32 back.
+      assert.equal(lib.area({ w: 5, h: 6 }), 30);
       assert.equal(lib.liveObjects(), 0, "clean calls leave the heap empty");
     });
   });

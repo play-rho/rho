@@ -16136,26 +16136,14 @@ export function checkModule(
   const checker = new Checker(opts);
   checker.diagnostics.push(...parseDiagnostics);
 
-  // `pub` currently marks one thing: an exported top-level function. On any
-  // other root-module item it is a clear "not supported yet" — a diagnostic,
-  // not a parse error, so the rest of the module still checks. Imported
-  // modules (their names carry the `module::` prefix) keep `pub` inert: it is
-  // their public-surface notation and says nothing about this program's
-  // exports.
-  for (const item of module.items) {
-    if (item.kind === "FnDecl" || item.kind === "ImportDecl") continue;
-    // A constant's `pub` is inert everywhere: a constant is inlined at its
-    // use sites and never crosses the ABI, so there is no export for `pub`
-    // to mark — the same inert notation `pub` on types carries.
-    if (item.kind === "ConstDecl") continue;
-    if (!("isPub" in item) || !item.isPub) continue;
-    if (item.name.includes("::")) continue;
-    checker.error(
-      `'pub' on a ${item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait"} is not supported yet — 'pub' currently marks exported top-level functions only`,
-      item.nameSpan,
-      "E0201",
-    );
-  }
+  // `pub` has one meaning on every kind of item: it marks the item as its
+  // module's surface — visible to importers, listed by `rho doc`. It is
+  // accepted on a struct, an enum, a trait and a constant in every file.
+  // Only a root-module `pub fn` additionally exports to the host (the export
+  // law rides `collectFnSignatures` below); an imported module's items carry
+  // the `module::` prefix from the flattener, so their `pub fn` keeps only
+  // the surface role here and the importing program decides what is
+  // reachable.
 
   checker.collectTypeNames(module);
   checker.collectTypeBodies(module);

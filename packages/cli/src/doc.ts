@@ -5,10 +5,11 @@
  * timestamps, no environment-dependent output):
  *
  * - A module's own pub surface: `pub fn` signatures, `pub struct`/`enum`
- *   shapes, `pub trait` method sets, and the impl blocks — parsed from the
- *   source, not recovered from a compiled artifact, so a file documents the
- *   same surface a reader of it sees. Non-pub items are not listed: the pub
- *   surface is the API. The module itself documents through its own
+ *   shapes, `pub trait` method sets, `pub const` contract lines, and the impl
+ *   blocks — parsed from the source, not recovered from a compiled artifact,
+ *   so a file documents the same surface a reader of it sees. Non-pub items
+ *   are not listed: the pub surface is the API. The module itself documents
+ *   through its own
  *   doc-comment run: the contiguous `///` block that opens the file — before
  *   the first item, only blank lines and plain comments above it, separated
  *   from the first item (a run glued onto it is that item's doc) — is
@@ -42,6 +43,7 @@ import {
   pubOverloadMessage,
   tokenize,
   type CommentToken,
+  type ConstDecl,
   type Diagnostic,
   type ImplDecl,
   type Module,
@@ -275,6 +277,14 @@ export interface ApiTraitDoc {
   doc?: string;
 }
 
+export interface ApiConstDoc {
+  kind: "const";
+  name: string;
+  /** `pub const NAME: T` — the contract line; the literal initializer is the definition, not the surface. */
+  signature: string;
+  doc?: string;
+}
+
 export interface ApiImplDoc {
   kind: "impl";
   /** The impl heading as written: `impl Eq for Bitset`. */
@@ -311,6 +321,8 @@ export interface ApiModuleDoc {
   structs: ApiStructDoc[];
   enums: ApiEnumDoc[];
   traits: ApiTraitDoc[];
+  /** The pub constants, in declaration order. */
+  consts: ApiConstDoc[];
   /** Every impl block, in declaration order (impls have no visibility). */
   impls: ApiImplDoc[];
 }
@@ -324,11 +336,11 @@ export interface GenerateApiDocOptions {
 
 /**
  * Parse one module's source and collect its pub API: the pub fns, structs,
- * enums and traits, every impl block, and each item's `///` doc-comment run
- * (see the convention at the top of this file). Parsing is error-recovering,
- * so the document always comes back; the caller decides what its
- * `diagnostics` mean (`rho doc` refuses to print a document for a file that
- * carries any).
+ * enums, traits and constants, every impl block, and each item's `///`
+ * doc-comment run (see the convention at the top of this file). Parsing is
+ * error-recovering, so the document always comes back; the caller decides
+ * what its `diagnostics` mean (`rho doc` refuses to print a document for a
+ * file that carries any).
  */
 export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {}): ApiModuleDoc {
   // Comments are not tokens: collect them through the lexer's onComment hook
@@ -351,6 +363,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   const structs: ApiStructDoc[] = [];
   const enums: ApiEnumDoc[] = [];
   const traits: ApiTraitDoc[] = [];
+  const consts: ApiConstDoc[] = [];
   const impls: ApiImplDoc[] = [];
   // The pub surface is the export surface: one name per export. `rho doc`
   // renders from the AST without running the checker, so the same pub-overload
@@ -433,6 +446,20 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
         impls.push(withDoc(implDoc(item, doc), doc(item.span.start)));
         break;
       }
+      case "ConstDecl": {
+        if (!item.isPub) break;
+        consts.push(
+          withDoc(
+            {
+              kind: "const",
+              name: item.name,
+              signature: `pub const ${item.name}: ${typeText(item.type)}`,
+            },
+            doc(item.span.start),
+          ),
+        );
+        break;
+      }
       default:
         break; // imports and externs are not the documented surface
     }
@@ -448,6 +475,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
     structs,
     enums,
     traits,
+    consts,
     impls,
   };
 }
@@ -642,6 +670,10 @@ export function renderApiMarkdown(module: ApiModuleDoc): string {
     for (const t of module.traits) {
       item(t.name, t.signature, t.doc, methodBullets(t.methods));
     }
+  }
+  if (module.consts.length > 0) {
+    out.push("## Constants", "");
+    for (const c of module.consts) item(c.name, c.signature, c.doc);
   }
   if (module.impls.length > 0) {
     out.push("## Implementations", "");

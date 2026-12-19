@@ -1885,6 +1885,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`pub` has one meaning on every kind of item, in every file** — the
+  false refusal is gone. `pub` marks an item as its module's surface —
+  visible to importers, listed by `rho doc` — and is accepted on a struct,
+  an enum, a trait and a constant in every file; the old checker refused it
+  on those kinds in a root file with "'pub' on a struct is not supported
+  yet", a message that was wrong twice over (imported items were already
+  all visible, and `rho doc` already listed the pub surface). In the root
+  file of a program or library build, `pub fn` additionally exports to the
+  host — that law is unchanged, and `rho build --lib` still roots exactly
+  the root file's `pub fn`s. The rule is stated once in the overview's
+  Modules section (§7, en + zh twins); `rho doc` gains the pub-constant
+  listing (`## Constants`, the `pub const NAME: T` contract line) so every
+  pub kind renders; a std unit checked as a root file (`rho check
+  std/bits.rho`, the unit's pub fns taking the export roles) now checks
+  clean. The claimcheck registry pins the new behavior (`modsurf/
+  pub-surface-import` — a non-root file's pub struct, enum, trait and const
+  all usable through the import, leak-free — and `pub/root-surface-kinds` —
+  the same kinds accepted in the root file itself).
 - **the two fir transforms reverted for their byte cost re-land on the
   current pass architecture: the accumulator-chain fusion and the
   while-condition inversion** — the bundle-size pin that reverted them is

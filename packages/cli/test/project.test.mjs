@@ -718,7 +718,7 @@ describe("rho check's file-argument shapes", () => {
       assert.equal(fixed.stdout, `${join("src", "lonemod.rho")}: ok\n`);
     }));
 
-  it("a file outside any project keeps the root law: pub on a type refuses, export shapes refuse", () =>
+  it("a file outside any project keeps the root law: pub types pass, export shapes refuse", () =>
     inScratch((dir) => {
       scaffoldProject(dir);
       const lone = join(dir, "lone.rho");
@@ -726,9 +726,11 @@ describe("rho check's file-argument shapes", () => {
         lone,
         "pub struct Item {\n  n: i32,\n}\n\npub fn shout(lines: Array[string]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
       );
+      // `pub` on a type is the module-surface notation everywhere now; the
+      // root law's other half — the export ABI shapes on `pub fn` — holds.
       const result = rho("check", lone);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0201\]: 'pub' on a struct is not supported yet/);
+      assert.doesNotMatch(result.stderr, /'pub' on a/);
       assert.match(result.stderr, /error\[E0201\]: exported function 'shout' takes a 'Array\[string\]' parameter/);
     }));
 

@@ -1408,6 +1408,21 @@
 
 ### 变更
 
+- **`pub` 在每一种项上、每一个文件里都只有一个含义** —— 那条虚假的
+  拒绝已删除。`pub` 把一个项标记为其模块的表面——对导入者可见、由
+  `rho doc` 列出——并且在每个文件里都被接受于结构体、枚举、trait 与
+  常量之上；旧检查器曾在根文件里以 "'pub' on a struct is not supported
+  yet" 拒绝这些类别上的 `pub`，而这条消息错了两层（导入的项本就全部
+  可见，`rho doc` 本就只列 pub 表面）。在程序或库构建的根文件中，
+  `pub fn` 额外向宿主导出——这条法则不变，`rho build --lib` 依然只以
+  根文件的 `pub fn` 为根。法则在 overview 的模块一节陈述一次（§7，
+  英中双语文本同步）；`rho doc` 新增 pub 常量的列出（`## Constants`，
+  `pub const NAME: T` 契约行），每种 pub 类别都有渲染；以根文件身份
+  检查一个 std 单元（`rho check std/bits.rho`，单元的 pub fn 承担导出
+  角色）现在干净通过。claimcheck 注册表钉住新行为
+  （`modsurf/pub-surface-import`——非根文件的 pub 结构体、枚举、trait
+  与常量全部经导入可用且无泄漏——以及 `pub/root-surface-kinds`——
+  同样类别在根文件自身被接受）。
 - **当年因字节成本被回退的两个 fir 变换，在现在的 pass 架构上重新落地：
   累加链融合与 while 条件取反** —— 逼它们退场的站点包体上限已是废止的
   政策（模块大小只记录事实，从不是目标），两者带着回退信息里承诺的
