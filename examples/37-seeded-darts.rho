@@ -1,12 +1,4 @@
 // title: Seeded darts — a Monte Carlo estimate that repeats forever
-// expect: 78379
-// expect-print: seed   : 1
-// expect-print: darts     in-crop  pi
-// expect-print: 100            77  3.0800
-// expect-print: 1000          784  3.1360
-// expect-print: 10000        7869  3.1476
-// expect-print: 100000      78456  3.1382
-// expect-print: replay : the seed replays, 77 of 100 again
 
 import "std/fmt";
 import "std/random";

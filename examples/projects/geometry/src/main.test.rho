@@ -1,0 +1,55 @@
+// title: geometry — the entry's pinned area and translation, checked in code
+//
+// The project's own suite: the checks replicate the entry program's
+// computation through the real modules (the geom dependency and the local
+// path module — the entry file itself cannot be imported, it owns `main`)
+// and hold them to the exact values the program answers and prints.
+
+import "geom/vec.rho";
+import "path.rho";
+import "std/test";
+
+// The entry's exact printed lines, built the same way its main builds them.
+fn lines() -> string {
+  let square: Array[vec::Vec2] = [
+    vec::Vec2 { x: 0, y: 0 },
+    vec::Vec2 { x: 4, y: 0 },
+    vec::Vec2 { x: 4, y: 4 },
+    vec::Vec2 { x: 0, y: 4 },
+  ];
+  let firstLine = "square: twice the area ${path::twiceArea(square)}";
+  path::translate(square, vec::Vec2 { x: 1, y: 1 });
+  let first = square[0];
+  let secondLine = "translated first point: (${first.x}, ${first.y})";
+  let mut out = firstLine;
+  out += "\n${secondLine}";
+  out
+}
+
+// The entry's answer: the translation preserves the area, so it is 32 twice.
+fn twiceAreaAfterTranslate() -> i32 {
+  let square: Array[vec::Vec2] = [
+    vec::Vec2 { x: 0, y: 0 },
+    vec::Vec2 { x: 4, y: 0 },
+    vec::Vec2 { x: 4, y: 4 },
+    vec::Vec2 { x: 0, y: 4 },
+  ];
+  path::translate(square, vec::Vec2 { x: 1, y: 1 });
+  path::twiceArea(square)
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "the two lines (twice the area 32, the translated origin)",
+    "square: twice the area 32\ntranslated first point: (1, 1)",
+    lines(),
+  );
+
+  let s = test::eqI32(s, "the translation preserves the area", 32, twiceAreaAfterTranslate());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

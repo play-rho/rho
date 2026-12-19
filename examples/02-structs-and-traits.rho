@@ -1,5 +1,4 @@
 // title: Structs and traits
-// expect: 4200
 
 struct Order {
   id: i32,

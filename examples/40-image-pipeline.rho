@@ -1,8 +1,4 @@
 // title: Image pipeline — PNG encode, decode, resize, gray
-// expect: 384
-// expect-print: source  : 32x16, 1536 bytes
-// expect-print: png     : 1113 bytes, decode matches
-// expect-print: resized : 16x8, gray crc32 = f075426b
 
 // A small pipeline over std/image: build a gradient-plus-checker picture,
 // encode it as a PNG (the stored-block encoder), decode those bytes back

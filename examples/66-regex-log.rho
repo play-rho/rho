@@ -1,12 +1,4 @@
 // title: Log lines — parsing text with std/regex
-// expect: 6
-// expect-print: parsed 6 of 7 lines (1 malformed)
-// expect-print: levels INFO=4 WARN=1 ERROR=1
-// expect-print: slowest request 214ms /api/search by sue
-// expect-print: paths /api/items=4 /api/search=2
-// expect-print: 18 key=value pairs across the whole log
-// expect-print: a backreference is refused: backreferences are not supported: the engine is a linear-time NFA (no backtracking)
-// expect-print: the pathological (a+)+$ answers false in one linear pass
 
 // A small server log, parsed with std/regex: one anchored pattern per
 // line (timestamp, level, user, path, status, duration as capture

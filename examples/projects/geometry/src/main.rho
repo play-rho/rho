@@ -1,7 +1,4 @@
 // title: Geometry project
-// expect: 32
-// expect-print: square: twice the area 32
-// expect-print: translated first point: (1, 1)
 
 // A whole rho project: this entry file is the root, src/path.rho is a
 // local module, and vendor/geom is a dependency package with a

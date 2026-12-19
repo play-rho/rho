@@ -1,0 +1,418 @@
+// title: examples — structs, value types and slices
+//
+// In-code pins for the struct-shaped examples: each suite check replicates
+// the example's computation and holds it to the exact value the example
+// answers (and, where it prints, the exact lines it writes).
+
+import "std/test";
+
+// --- 02-structs-and-traits.rho: static and dyn dispatch on one trait ---
+
+struct OrderEx02 {
+  id: i32,
+  cents: i32,
+}
+
+trait PayableEx02 {
+  fn total(self) -> i32;
+}
+
+impl PayableEx02 for OrderEx02 {
+  fn total(self) -> i32 {
+    self.cents * 105 / 100
+  }
+}
+
+fn chargeEx02(p: dyn PayableEx02) -> i32 {
+  p.total()
+}
+
+fn structsAndTraitsEx02() -> i32 {
+  let order = OrderEx02 { id: 7, cents: 2000 };
+  order.total() + chargeEx02(order)
+}
+
+// --- 16-struct-patterns.rho: field patterns, guards, `..` rests ---
+
+struct ReadingEx16 {
+  sensor: string,
+  celsius: i32,
+  ok: bool,
+}
+
+fn classifyEx16(r: ReadingEx16) -> i32 {
+  match r {
+    ReadingEx16 { ok: false, .. } => 0,
+    ReadingEx16 { celsius: c, .. } if c >= 40 => 3,
+    ReadingEx16 { sensor: s, celsius: c, ok: true } if s == "core" => 2,
+    ReadingEx16 { .. } => 1,
+  }
+}
+
+fn structPatternsEx16() -> i32 {
+  let feed: Array[ReadingEx16] = Array.new();
+  feed.push(ReadingEx16 { sensor: "core", celsius: 55, ok: true });
+  feed.push(ReadingEx16 { sensor: "wing", celsius: 21, ok: true });
+  feed.push(ReadingEx16 { sensor: "core", celsius: 19, ok: false });
+  feed.push(ReadingEx16 { sensor: "bay", celsius: 41, ok: true });
+  let mut score = 0;
+  for r in feed {
+    score += classifyEx16(r);
+  }
+  score
+}
+
+// --- 30-collection-literals.rho: array/map/set literals, if let ---
+
+fn collectionLiteralsEx30() -> i32 {
+  let stops: Array[i32] = [3, 1, 4];
+  let scaled = [10, 20];
+  let names: Map[i32, string] = { 1: "one", 2: "two", 3: "three" };
+  let best: Map[string, i32] = { "k": 1, "k": 9 };
+  let seen: Set[i32] = { 1, 2, 2, 3, 3, 3 };
+  let unit: Set[string] = { "solo", };
+  let empty: Map[string, i32] = {};
+  let mut total = 0;
+  for s in stops {
+    total += s;
+  }
+  total += scaled[0] + scaled[1];
+  total += names.len() * 10;
+  if let Some(w) = names.get(3) {
+    total += w.len();
+  }
+  if let Some(v) = best.get("k") {
+    total += v;
+  }
+  total += seen.len();
+  total += unit.len();
+  total += empty.len();
+  total
+}
+
+// --- 32-constructor-sugar.rho: Array.new/Map.new/Set.new/Bytes.new ---
+
+fn constructorSugarEx32() -> i32 {
+  let a: Array[i32] = Array.new();
+  let m: Map[string, i32] = Map.new();
+  let s: Set[string] = Set.new();
+  a.push(2);
+  m.set("m", 3);
+  s.add("s");
+  let b: Bytes = Bytes.new(4096);
+  let mut i = 0;
+  while i < 4096 {
+    b.push(72);
+    i += 1;
+  }
+  a.len() * 1000 + m.len() * 100 + s.len() * 10 + b.len() / 1000
+}
+
+// --- 65-value-structs.rho: inline structs, field-wise copies ---
+
+value struct PointEx65 {
+  x: i32,
+  y: i32,
+}
+
+value struct SegEx65 {
+  a: PointEx65,
+  b: PointEx65,
+  w: i64,
+}
+
+struct LineEx65 {
+  name: string,
+  seg: SegEx65,
+}
+
+impl PointEx65 {
+  fn dot(self, o: PointEx65) -> i32 {
+    return self.x * o.x + self.y * o.y;
+  }
+
+  fn length2(self) -> i32 {
+    return self.dot(self);
+  }
+}
+
+value struct WrapEx65[T] {
+  v: T,
+}
+
+fn unwrapEx65(w: WrapEx65[i32]) -> i32 {
+  return w.v;
+}
+
+fn valueStructsEx65() -> i32 {
+  let a = PointEx65 { x: 10, y: 20 };
+  let mut b = a;
+  b.x = 100;
+  b.y = 140;
+  if a.x != 10 || a.y != 20 {
+    return -1;
+  }
+  b.x += 5;
+  let wrote = b.x * 10 + b.y;
+  {
+    let seg = SegEx65 { a: a, b: b, w: 7 };
+    if seg.a.dot(seg.b) != 3850 {
+      return -2;
+    }
+    if seg.w != 7 {
+      return -3;
+    }
+    let head = seg.a;
+    if head.length2() != a.length2() {
+      return -4;
+    }
+  }
+  let mut line = LineEx65 { name: "d", seg: SegEx65 { a: a, b: b, w: 1 } };
+  line.seg.b.x = 40;
+  if line.seg.b.x != 40 {
+    return -5;
+  }
+  let w = WrapEx65[i32] { v: 6 };
+  let nested = WrapEx65[WrapEx65[i32]] { v: w };
+  let answer = a.length2() + b.length2() + unwrapEx65(w) + nested.v.v + wrote;
+  println("${b.x} ${b.y}");
+  println("${line.seg.b.x} ${line.name.len()}");
+  answer
+}
+
+// --- 74-fixed-arrays.rho: [T; N] inline sequences ---
+
+value struct PixelEx74 {
+  r: i32,
+  g: i32,
+}
+
+fn brightenEx74(p: [PixelEx74; 2]) -> i32 {
+  let mut out: [PixelEx74; 2] = p;
+  out[0].r += 10;
+  out[1].g += 10;
+  if p[0].r != 1 || p[1].g != 4 {
+    return -1;
+  }
+  out[0].r + out[0].g + out[1].r + out[1].g
+}
+
+fn rowSumsEx74(grid: [[i32; 2]; 2]) -> i32 {
+  let mut t = 0;
+  for pair in grid {
+    t = t * 10 + pair[0] + pair[1];
+  }
+  t
+}
+
+struct StoreEx74 {
+  tag: i32,
+  cells: [i32; 3],
+}
+
+fn fixedArraysEx74() -> i32 {
+  let a: [i32; 3] = [1, 2, 3];
+  let mut b = a;
+  b[2] = 30;
+  if a[2] != 3 || b[2] != 30 {
+    return -1;
+  }
+  let mut t = 0;
+  for v in a {
+    if v == 2 {
+      continue;
+    }
+    if v == 3 {
+      break;
+    }
+    t = t * 10 + v;
+  }
+  if t != 1 {
+    return -2;
+  }
+  let mut seen = 0;
+  for i, v in b {
+    seen = seen * 10 + i;
+    t += v;
+  }
+  if seen != 12 {
+    return -3;
+  }
+  let mut px: [PixelEx74; 2] = [PixelEx74 { r: 1, g: 2 }, PixelEx74 { r: 3, g: 4 }];
+  px[1].r = 30;
+  if px[1].r != 30 || px[0].g != 2 {
+    return -4;
+  }
+  t += brightenEx74(px);
+  let mut grid: [[i32; 2]; 2] = [[1, 2], [3, 4]];
+  grid[1][0] = 30;
+  grid[0] = [8, 9];
+  if grid[0][1] != 9 || grid[1][1] != 4 {
+    return -5;
+  }
+  t += rowSumsEx74(grid);
+  let store = StoreEx74 { tag: 1, cells: a };
+  let snapshot = store.cells;
+  store.cells[0] = 100;
+  if snapshot[0] != 1 || store.cells[0] != 100 {
+    return -6;
+  }
+  let heap = a.toArray();
+  if heap.len() != 3 || heap.get(1) != 2 {
+    return -7;
+  }
+  println("${a[0]} ${a[1]} ${a[2]}");
+  println("${t} ${store.tag * 4}");
+  t
+}
+
+// --- 75-slices.rho: borrowing views over one owner ---
+
+fn sumSliceEx75(v: Slice[i32]) -> i32 {
+  let mut total = 0;
+  for x in v {
+    total += x;
+  }
+  return total;
+}
+
+fn windowSumEx75(v: Slice[i32], width: i32) -> i32 {
+  let mut best = -1;
+  let mut i = 0;
+  while i + width <= v.len() {
+    let w = v[i..i + width];
+    let mut t = 0;
+    for x in w {
+      t += x;
+    }
+    if best < 0 || t > best {
+      best = t;
+    }
+    i += 1;
+  }
+  return best;
+}
+
+fn slicesEx75() -> i32 {
+  let xs: Array[i32] = Array.new();
+  xs.push(3);
+  xs.push(1);
+  xs.push(4);
+  xs.push(1);
+  xs.push(5);
+  xs.push(9);
+  xs.push(2);
+  xs.push(6);
+  let ys = xs;
+  let s = xs[0..xs.len()];
+  let head = s[0..4];
+  let tail = s[4..8];
+  head[0] = 30;
+  let mut acc = sumSliceEx75(tail) * 10 + head[0] + s[0];
+  acc += windowSumEx75(s, 3);
+  ys.push(7);
+  acc += ys.get(8) * s.len();
+  let none = s[2..2];
+  acc += none.len();
+  let buf = Bytes.new();
+  buf.push(202);
+  buf.push(101);
+  let b = buf[0..2];
+  acc += b[0] as i32 - b[1] as i32 + b.len();
+  return acc;
+}
+
+// --- 79-struct-punning.rho: bare identifier fields in a literal ---
+
+struct Vec3Ex79 {
+  x: i32,
+  y: i32,
+  z: i32,
+}
+
+struct CellEx79 {
+  v: i32,
+  span: i32,
+  tag: string,
+}
+
+impl Vec3Ex79 {
+  fn show(self) -> string {
+    "Vec3(${self.x}, ${self.y}, ${self.z})"
+  }
+}
+
+impl CellEx79 {
+  fn show(self) -> string {
+    "Cell(v=${self.v}, span=${self.span}, tag=${self.tag})"
+  }
+}
+
+fn scaleEx79(v: Vec3Ex79, k: i32) -> Vec3Ex79 {
+  let x = v.x * k;
+  let y = v.y * k;
+  let z = v.z * k;
+  Vec3Ex79 { x, y, z }
+}
+
+// The example's exact printed lines, built the same way its main builds them.
+fn structPunningLinesEx79() -> string {
+  let x = 1;
+  let y = 2;
+  let z = 3;
+  let vec = Vec3Ex79 { x, y, z };
+  let d = scaleEx79(vec, 3);
+  let first = "${d.show()} span=${d.x + d.y + d.z} cells=${vec.z}";
+  let base = CellEx79 { v: 7, span: 4, tag: "seed" };
+  let v = 7;
+  let span = 6;
+  let cell = CellEx79 { v, span, ..base };
+  let second = cell.show();
+  let mut out = first;
+  out += "\n";
+  out += second;
+  out
+}
+
+fn structPunningEx79() -> i32 {
+  let x = 1;
+  let y = 2;
+  let z = 3;
+  let vec = Vec3Ex79 { x, y, z };
+  let d = scaleEx79(vec, 3);
+  d.x * 100 + d.y * 10 + d.z
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(
+    s,
+    "02-structs-and-traits: static 2100 + dyn 2100",
+    4200,
+    structsAndTraitsEx02(),
+  );
+
+  let s = test::eqI32(s, "16-struct-patterns: 3 + 1 + 0 + 3", 7, structPatternsEx16());
+
+  let s = test::eqI32(s, "30-collection-literals: main()", 86, collectionLiteralsEx30());
+
+  let s = test::eqI32(s, "32-constructor-sugar: 1000 + 100 + 10 + 4", 1114, constructorSugarEx32());
+
+  let s = test::eqI32(s, "65-value-structs: 500 + 30625 + 6 + 6 + 1190", 32327, valueStructsEx65());
+
+  let s = test::eqI32(s, "74-fixed-arrays: main()", 295, fixedArraysEx74());
+
+  let s = test::eqI32(s, "75-slices: main()", 474, slicesEx75());
+
+  let s = test::eqStr(
+    s,
+    "79-struct-punning: printed lines",
+    "Vec3(3, 6, 9) span=18 cells=3\nCell(v=7, span=6, tag=seed)",
+    structPunningLinesEx79(),
+  );
+  let s = test::eqI32(s, "79-struct-punning: main() (300 + 60 + 9)", 369, structPunningEx79());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

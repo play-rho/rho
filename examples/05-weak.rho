@@ -1,5 +1,4 @@
 // title: Deterministic lifetimes with weak[T]
-// expect: 2099
 
 struct Sensor {
   reading: i32,

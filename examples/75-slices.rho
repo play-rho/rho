@@ -1,5 +1,4 @@
 // title: Slices: borrowing views at no allocation
-// expect: 474
 
 // `xs[start..end]` is a borrowing view over an `Array[T]` or `Bytes` region:
 // three scalar words (owner, start, len) copied out of the source — no heap

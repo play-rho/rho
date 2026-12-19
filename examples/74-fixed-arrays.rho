@@ -1,7 +1,4 @@
 // title: Fixed arrays: counted sequences stored inline
-// expect: 295
-// expect-print: 1 2 3
-// expect-print: 295 4
 
 // A `[T; N]` is an inline, unboxed sequence of exactly N elements — the
 // value-struct law over same-typed members. No heap allocation, no reference

@@ -1,5 +1,4 @@
 // title: Match guards, or and range patterns
-// expect: 172
 
 enum Stroke {
   Dot,

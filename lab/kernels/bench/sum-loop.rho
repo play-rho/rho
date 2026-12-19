@@ -1,5 +1,4 @@
 // title: sumLoop(1_000_000)
-// expect: 500000500000
 
 fn sumLoop(n: i64) -> i64 {
   let mut sum: i64 = 0i64;

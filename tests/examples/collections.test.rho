@@ -1,0 +1,392 @@
+// title: examples — collections, bounds, indexing, queue and sorted index
+//
+// In-code pins for the collection examples: each suite check replicates the
+// example's computation and holds it to the exact value the example answers
+// (and, where it prints, the exact lines it writes).
+
+import "std/deque";
+import "std/fmt";
+import "std/iter";
+import "std/omap";
+import "std/pqueue";
+import "std/sort";
+import "std/test";
+import "std/text";
+
+// --- 04-collections.rho: map lookups through match ---
+
+fn collectionsEx04() -> i32 {
+  let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
+  let names: Array[string] = ["rho", "wasm"];
+  let mut total = 0;
+  for name in names {
+    let score = match scores.get(name) {
+      Some(value) => value,
+      None => 0,
+    };
+    total += score;
+  }
+  total
+}
+
+// --- 17-sets-bytes-maps.rho: set dedupe, byte walk, remove/keys ---
+
+fn setsBytesMapsEx17() -> i32 {
+  let seen: Set[string] = { "wasm", "rho", "wasm" };
+  let unique = seen.len();
+  let mut tag = 0;
+  for s in seen {
+    tag += s.len();
+  }
+  let header: Bytes = Bytes.new();
+  header.push(0x72);
+  header.push(0x68);
+  header.push(0x6F);
+  let mut bytes = 0;
+  for b in header {
+    bytes += b as i32;
+  }
+  let stock: Map[string, i32] = { "bolt": 5, "nut": 9 };
+  let had = stock.remove("bolt");
+  let missed = stock.remove("bolt");
+  let keys = stock.keys();
+  let mut count = 0;
+  for k in keys {
+    if let Some(v) = stock.get(k) {
+      count += v;
+    }
+  }
+  let label = "rho" + "+" + "wasm";
+  let inStock = if had && !missed {
+    count
+  } else {
+    0
+  };
+  unique * 1000 + tag + bytes + inStock + keys.len() * 100 + label.len()
+}
+
+// --- 26-bounds-and-unchecked.rho: proven loops skip the checks ---
+
+fn boundsAndUncheckedEx26() -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 8 {
+    a.push(i);
+    i += 1;
+  }
+  for j in 0..a.len() {
+    a[j] = a[j] * 2;
+  }
+  let n = a.len();
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += a[j];
+    j += 1;
+  }
+  let mut b: Array[i32] = Array.new();
+  let mut m = 0;
+  while m < 8 {
+    b.push(m);
+    m += 1;
+  }
+  s = 0;
+  let mut k = 0;
+  while k < a.len() {
+    s += a.get(k) + b.get(k);
+    k += 1;
+  }
+  s = 0;
+  let mut k2 = 0;
+  while k2 < a.len() {
+    s += a.get(k2) + b.getUnchecked(k2);
+    k2 += 1;
+  }
+  let mut d = a.len() - 1;
+  while d >= 0 {
+    s += a[d];
+    d -= 1;
+  }
+  s
+}
+
+// --- 27-indexing.rho: a[i] reads and writes ---
+
+fn indexingEx27() -> i32 {
+  let xs: Array[i32] = Array.new();
+  for n in 0..5 {
+    xs.push(n * n);
+  }
+  xs[0] = 10;
+  xs[4] += 5;
+  let mut total = 0;
+  for n in 0..xs.len() {
+    total += xs[n];
+  }
+  let header: Bytes = Bytes.new();
+  header.push(7);
+  header.push(30);
+  total + header[0] + header[1]
+}
+
+// --- 35-print-queue.rho: deque arrivals, heap drain, seq tie-break ---
+
+struct JobEx35 {
+  seq: i32,
+  prio: i32,
+  name: string,
+}
+
+fn beforeEx35(a: JobEx35, b: JobEx35) -> bool {
+  if a.prio != b.prio {
+    return a.prio > b.prio;
+  }
+  a.seq < b.seq
+}
+
+fn labelEx35(name: string) -> string {
+  name.padEnd(8, ' ')
+}
+
+// Files every arrival into the heap and logs each landing, exactly as the
+// example's fileAll does — the printed lines are part of the pin.
+fn fileAllEx35(line: deque::Deque[JobEx35], q: pqueue::Heap[JobEx35], log: Array[string]) {
+  let mut cur = line;
+  let mut h = q;
+  while let Some(j) = cur.popFront() {
+    h.push(j);
+    log.push("queued : ${labelEx35(j.name)}prio ${j.prio}");
+  }
+}
+
+fn printQueueRunsEx35() -> (i32, Array[string]) {
+  let mut line = deque::new(JobEx35 { seq: 0, prio: 0, name: "" });
+  let arrivals: Array[JobEx35] = [
+    JobEx35 { seq: 0, prio: 3, name: "backup" },
+    JobEx35 { seq: 1, prio: 7, name: "render" },
+    JobEx35 { seq: 2, prio: 3, name: "index" },
+    JobEx35 { seq: 3, prio: 9, name: "payroll" },
+    JobEx35 { seq: 4, prio: 5, name: "report" },
+  ];
+  for j in arrivals {
+    line.pushBack(j);
+  }
+  let mut q = pqueue::new(beforeEx35);
+  let log: Array[string] = Array.new();
+  fileAllEx35(line, q, log);
+  let lateTail = JobEx35 { seq: 5, prio: 2, name: "archive" };
+  let lateHead = JobEx35 { seq: 6, prio: 8, name: "hotfix" };
+  line.pushBack(lateTail);
+  line.pushFront(lateHead);
+  if let Some(head) = line.front() {
+    if let Some(tail) = line.back() {
+      log.push("late   : ${head.name} cuts ahead of ${tail.name}");
+    }
+  }
+  fileAllEx35(line, q, log);
+  let total = q.len();
+  let mut done = 0;
+  let mut prioSum = 0;
+  while let Some(j) = q.pop() {
+    done += 1;
+    prioSum += j.prio;
+    log.push("run ${done} of ${total} : ${labelEx35(j.name)}prio ${j.prio}");
+  }
+  (prioSum, log)
+}
+
+// --- 38-leaderboard.rho: an ordered map, in-place updates, one stable sort ---
+
+struct RowEx38 {
+  id: i32,
+  name: string,
+  pts: i32,
+}
+
+fn nameOfEx38(roster: Array[RowEx38], id: i32) -> string {
+  for r in roster {
+    if r.id == id {
+      return r.name;
+    }
+  }
+  ""
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn leaderboardEx38() -> (i32, string) {
+  let roster: Array[RowEx38] = [
+    RowEx38 { id: 7, name: "Mara", pts: 0 },
+    RowEx38 { id: 2, name: "Jules", pts: 0 },
+    RowEx38 { id: 11, name: "Tess", pts: 0 },
+    RowEx38 { id: 5, name: "Ansel", pts: 0 },
+    RowEx38 { id: 3, name: "Petr", pts: 0 },
+    RowEx38 { id: 9, name: "Lena", pts: 0 },
+  ];
+  let mut totals = omap::omapNew[i32, i32](0, fn(a, b) => a < b);
+  for r in roster {
+    totals = omap::omapInsert(totals, r.id, 0);
+  }
+  let results: Array[(i32, i32)] = [
+    (2, 10),
+    (7, 8),
+    (5, 6),
+    (11, 12),
+    (3, 4),
+    (9, 9),
+    (7, 10),
+    (11, 6),
+    (2, 8),
+    (9, 7),
+    (5, 9),
+    (3, 8),
+    (11, 9),
+    (5, 10),
+    (7, 7),
+    (3, 9),
+    (9, 5),
+    (2, 6),
+  ];
+  for rp in results {
+    if let Some(cur) = omap::omapGet(totals, rp.0) {
+      totals = omap::omapInsert(totals, rp.0, cur + rp.1);
+    }
+  }
+  let labels: Array[string] = Array.new();
+  for (id, pts) in omap::omapPairs(totals) {
+    labels.push("${id} ${nameOfEx38(roster, id)}");
+  }
+  let mut out = "roster  : ${labels.join(", ")}";
+  let mut table: Array[RowEx38] = Array.new();
+  for r in roster {
+    if let Some(pts) = omap::omapGet(totals, r.id) {
+      table.push(RowEx38 { id: r.id, name: r.name, pts: pts });
+    }
+  }
+  let ranked = sort::sortBy(table, fn(a, b) => a.pts > b.pts);
+  let posCol = fmt::Spec { width: 3, left: true, ..fmt::spec() };
+  let ptsCol = fmt::Spec { width: 3, ..fmt::spec() };
+  let nameCol = fmt::Spec { width: 9, left: true, ..fmt::spec() };
+  out += "\npos name       pts";
+  let top = 4;
+  let mut i = 0;
+  while i < top {
+    let r = ranked[i];
+    out += "\n${fmt::i32(i + 1, posCol)} ${fmt::str(r.name, nameCol)} ${fmt::i32(r.pts, ptsCol)}";
+    i += 1;
+  }
+  let mut tie = "";
+  i = 1;
+  while i < top && tie == "" {
+    let a = ranked[i - 1];
+    let b = ranked[i];
+    if a.pts == b.pts {
+      tie = "${a.name} stays ahead of ${b.name} (both ${a.pts})";
+    }
+    i += 1;
+  }
+  out += "\ntie    : ${tie}";
+  (ranked[0].pts, out)
+}
+
+// --- 72-sort-once.rho: one sort, then binary search over it ---
+
+fn sortOnceLinesEx72() -> (i32, string) {
+  let pings: Array[i32] = [45, 20, 45, 10, 45, 60, 20, 30];
+  let byTime = fn(a: i32, b: i32) -> bool {
+    a < b
+  };
+  let sorted = sort::sortBy(pings, byTime);
+  let line = text::join(iter::map(sorted, fn(t) => "${t}"), " ");
+  let first = "sorted: ${line}";
+  let hit = match sorted.binarySearch(30, byTime) {
+    Some(i) => "index ${i}",
+    None => "miss",
+  };
+  let miss = match sorted.binarySearch(35, byTime) {
+    Some(i) => "index ${i}",
+    None => "miss",
+  };
+  let second = "search 30 -> ${hit}, search 35 -> ${miss}";
+  let from = sorted.lowerBound(20, byTime);
+  let upto = sorted.lowerBound(45, byTime);
+  let third = "window [20, 45): indices [${from}, ${upto}), ${upto - from} pings";
+  let lo = sorted.lowerBound(45, byTime);
+  let hi = sorted.upperBound(45, byTime);
+  let fourth = "the 45 run: [${lo}, ${hi}), ${hi - lo} hits";
+  let unique = sorted.dedupAdjacent(fn(a, b) => a == b);
+  let fifth = "unique timestamps: ${unique.len()}";
+  let mut out = first;
+  for part in [second, third, fourth, fifth] {
+    out += "\n" + part;
+  }
+  (unique.len(), out)
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "04-collections: 42 + 100", 142, collectionsEx04());
+
+  let s = test::eqI32(
+    s,
+    "17-sets-bytes-maps: 2000 + 7 + 329 + 9 + 100 + 8",
+    2453,
+    setsBytesMapsEx17(),
+  );
+
+  let s = test::eqI32(
+    s,
+    "26-bounds-and-unchecked: three walks 84 + mirrored 56",
+    140,
+    boundsAndUncheckedEx26(),
+  );
+
+  let s = test::eqI32(s, "27-indexing: squares 45 + bytes 37", 82, indexingEx27());
+
+  let (prioSum, qlog) = printQueueRunsEx35();
+  let s = test::eqI32(s, "35-print-queue: priority sum of all 7 jobs", 37, prioSum);
+  let mut wantQ = "queued : backup  prio 3";
+  for line in [
+    "queued : render  prio 7",
+    "queued : index   prio 3",
+    "queued : payroll prio 9",
+    "queued : report  prio 5",
+    "late   : hotfix cuts ahead of archive",
+    "queued : hotfix  prio 8",
+    "queued : archive prio 2",
+    "run 1 of 7 : payroll prio 9",
+    "run 2 of 7 : hotfix  prio 8",
+    "run 3 of 7 : render  prio 7",
+    "run 4 of 7 : report  prio 5",
+    "run 5 of 7 : backup  prio 3",
+    "run 6 of 7 : index   prio 3",
+    "run 7 of 7 : archive prio 2",
+  ] {
+    wantQ += "\n" + line;
+  }
+  let mut gotQ = "";
+  let mut qi = 0;
+  while qi < qlog.len() {
+    if qi > 0 {
+      gotQ += "\n";
+    }
+    gotQ += qlog[qi];
+    qi += 1;
+  }
+  let s = test::eqStr(s, "35-print-queue: every logged line, in run order", wantQ, gotQ);
+  for line in qlog {
+    println(line);
+  }
+
+  let (uniqueCount, sortLines) = sortOnceLinesEx72();
+  let s = test::eqI32(s, "72-sort-once: five distinct timestamps", 5, uniqueCount);
+  let s = test::eqStr(s, "72-sort-once: printed lines", "sorted: 10 20 20 30 45 45 45 60\nsearch 30 -> index 3, search 35 -> miss\nwindow [20, 45): indices [1, 4), 3 pings\nthe 45 run: [4, 7), 3 hits\nunique timestamps: 5", sortLines);
+  println(sortLines);
+
+  let (lbValue, lbLines) = leaderboardEx38();
+  let s = test::eqI32(s, "38-leaderboard: the winner's total", 27, lbValue);
+  let s = test::eqStr(s, "38-leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)", lbLines);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

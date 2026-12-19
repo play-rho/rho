@@ -1,5 +1,4 @@
 // title: Loops
-// expect: 3012
 
 // Add the even numbers up to 10: 2 + 4 + 6 + 8 + 10 = 30.
 fn main() -> i32 {

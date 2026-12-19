@@ -1,11 +1,4 @@
 // title: INI — parse a config, read it back normalized
-// expect: 306
-// expect-print: sections: , server, cache
-// expect-print: server.timeout = 30
-// expect-print: json: {"":{"port":"8080"},"server":{"host":"127.0.0.1","timeout":"30"},"cache":{"kind":"lru","capacity":"1024","banner":"hit, run"}}
-// expect-print: normalized: port = 8080 / [server] / host = 127.0.0.1 / timeout = 30 / [cache] / kind = lru / capacity = 1024 / banner = hit, run
-// expect-print: writeIni is a fixed point: true
-// expect-print: rejected "[oops]" + bare key: expected '=' at line 2, column 4
 
 // An INI file is sections of key = value lines with ; or # comments.
 // std/ini parses once into a plan of byte offsets, hands out keys and

@@ -1,9 +1,4 @@
 // title: An audio chain — from one sine to a level, in std/audio calls
-// expect: 5200
-// expect-print: tone: 2000 frames at 8000 Hz, peak 1
-// expect-print: fade-in: frame 0 is 0, frame 400 rides the tone: true
-// expect-print: echo: 5200 frames (2000 + four taps of 800)
-// expect-print: normalized: peak 1, rms 0.48381278, level -6.306453 dBFS
 
 // One pass through the layer above std/wav and std/dsp: a 440 Hz tone,
 // a linear fade-in so it does not click, a feedback echo with clamped

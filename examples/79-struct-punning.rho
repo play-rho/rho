@@ -1,7 +1,4 @@
 // title: Field punning
-// expect: 369
-// expect-print: Vec3(3, 6, 9) span=18 cells=3
-// expect-print: Cell(v=7, span=6, tag=seed)
 
 // Inside a struct literal, a bare identifier field means `field: field` —
 // the field name stands for the in-scope value of the same name, so a

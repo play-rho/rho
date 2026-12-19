@@ -1,10 +1,4 @@
 // title: Numbers past 64 bits — exact counting in std/bigint
-// expect: 1
-// expect-print: 34! = 295232799039604140847618609643520000000
-// expect-print: 20! fits an i64: true, 21! fits: false
-// expect-print: 2^100 - 34! clamps to 0
-// expect-print: 34! is 5 limbs of 30 bits
-// expect-print: "0067" parses to 67, "6-7" is rejected: true
 
 // A bignum is a non-negative integer of unbounded size, held as an
 // Array[i64] of 30-bit LIMBS, least significant first — and zero is the

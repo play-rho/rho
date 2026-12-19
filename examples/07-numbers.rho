@@ -1,5 +1,4 @@
 // title: Numbers, characters and strings
-// expect: 1015
 
 fn geometry() -> i32 {
   let pi: f64 = 3.14159;

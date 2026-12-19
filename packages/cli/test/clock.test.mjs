@@ -7,9 +7,9 @@
  * number), the override swaps in a deterministic table, a `rho_clock` extern
  * the built-in pair does not cover is the named shortfall, `--wasmtime`
  * refuses a clock-reading module up front (it links no host functions), and
- * `rho test` — whose engine binds no clock — fails such a file with the
- * named missing-import reason. Non-clock programs are untouched: their
- * import section never names `rho_clock`.
+ * `rho test` binds the same built-in clock a `rho run` does — a
+ * clock-reading test file runs green with no flag. Non-clock programs are
+ * untouched: their import section never names `rho_clock`.
  */
 
 import { describe, it } from "node:test";
@@ -207,7 +207,7 @@ describe("rho run: the built-in host clock", () => {
       // No wasmtime required on PATH: the refusal precedes any spawn.
     }));
 
-  it("rho test binds no clock: a clock-reading test file fails with the named missing-import reason", () =>
+  it("rho test binds the built-in clock like rho run: a clock-reading test file runs green", () =>
     inScratch((dir) => {
       writeFileSync(
         join(dir, "clock.test.rho"),
@@ -223,10 +223,11 @@ describe("rho run: the built-in host clock", () => {
         ].join("\n"),
       );
       const result = rho("test", join(dir, "clock.test.rho"));
-      assert.equal(result.status, 1);
-      // The per-test failure line rides stdout (one line per test); the
-      // reason names the missing pair the host did not provide.
-      assert.match(result.stdout, /needs host imports \(rho_clock\.clock::monotonicMs\)/);
+      assert.equal(result.status, 0, result.stderr);
+      // The per-test pass line rides stdout (one line per test); the
+      // program's own output stays inside the runner.
+      assert.match(result.stdout, /✔ /);
+      assert.match(result.stdout, /1 passed, 0 failed/);
     }));
 
   it("the built-in clock composes with the build flags and project mode", () =>

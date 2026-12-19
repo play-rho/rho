@@ -1,5 +1,4 @@
 // title: Matching strings and character ranges
-// expect: 1435
 
 // `match` compares string literals arm by arm, and character range patterns
 // cover slices of the alphabet the way integer ranges do.

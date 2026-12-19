@@ -1,6 +1,4 @@
 // title: A sound from your file — load one, gain it, play it
-// expect: 0
-// expect-print: no file loaded: use the playground's Load file control to feed one
 
 // The audio twin of the picture example: your file reaches this program
 // as base64 text on stdin (76 columns per line — readLine() is a text

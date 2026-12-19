@@ -1,5 +1,4 @@
 // title: Labeled loops
-// expect: 37
 
 fn main() -> i32 {
   let a: Array[i32] = Array.new();

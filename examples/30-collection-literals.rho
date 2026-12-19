@@ -1,5 +1,4 @@
 // title: Collection literals
-// expect: 86
 
 fn main() -> i32 {
   // An array literal builds an Array[T]; the element type comes from

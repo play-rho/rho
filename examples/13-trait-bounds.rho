@@ -1,5 +1,4 @@
 // title: Trait bounds on generics
-// expect: 2144
 
 struct Circle {
   radius: i32,

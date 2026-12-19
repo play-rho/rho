@@ -1,5 +1,4 @@
 // title: SIMD — four lanes at once
-// expect: 90
 
 // A V128 carries four f32 lanes (or four i32 lanes) in one wasm vector
 // local, and every operation on it is one WebAssembly SIMD instruction.

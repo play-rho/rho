@@ -1,5 +1,4 @@
 // title: Generics
-// expect: 33
 
 struct Pair[T] {
   a: T,

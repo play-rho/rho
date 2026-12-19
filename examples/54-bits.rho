@@ -1,10 +1,4 @@
 // title: Bit-level writers — fields narrower than a byte
-// expect: 326
-// expect-print: msb wire: 162 89 (2 bytes)
-// expect-print: msb reads at 0, 3, 15: 5 300 1
-// expect-print: read past the end: -1, 8 bits left at position 8
-// expect-print: lsb wire: 101 137 (2 bytes)
-// expect-print: lsb reads at 0, 3, 15: 5 300 1
 
 // A wire format packs its fields tighter than whole bytes: here a 3-bit
 // opcode, a 12-bit length and a 1-bit flag share the same two bytes.

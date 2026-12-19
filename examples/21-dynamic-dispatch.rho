@@ -1,5 +1,4 @@
 // title: Dynamic dispatch with dyn Trait
-// expect: 125
 
 struct Circle {
   radius: i32,

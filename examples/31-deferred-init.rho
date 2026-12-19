@@ -1,5 +1,4 @@
 // title: Deferred initialization
-// expect: 11
 
 fn main() -> i32 {
   // `let x: T;` declares without a value; the first plain assignment

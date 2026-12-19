@@ -1,10 +1,4 @@
 // title: std/test — a suite that records, reports and exits
-// expect: 0
-// expect-print: green: checked=3 failed=false report empty=true
-// expect-print: a failing suite records instead of stopping:
-// expect-print: floor of 7/2: want 4, got 3
-// expect-print: greeting: want "hello", got "hullo"
-// expect-print: so its exit code would be 1
 
 // A Suite accumulates checks as an ordinary value: every eq* check
 // records a failure LINE and returns the suite, so a table of asserts

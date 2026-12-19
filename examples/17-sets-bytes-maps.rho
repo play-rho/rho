@@ -1,5 +1,4 @@
 // title: Sets, bytes and map snapshots
-// expect: 2453
 
 fn main() -> i32 {
   // A Set dedupes: "wasm" is stored once.

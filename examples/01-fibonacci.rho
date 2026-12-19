@@ -1,5 +1,4 @@
 // title: Fibonacci
-// expect: 55
 
 // `if` is an expression: the branch taken
 // is the value of the whole `if`.

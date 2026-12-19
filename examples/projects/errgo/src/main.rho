@@ -1,8 +1,4 @@
 // title: The error pipeline: From conversions, ? and light closures
-// expect: 104492
-// expect-print: ok=1290
-// expect-print: bad=offline
-// expect-print: bad=bad-at
 
 // The per-line burden of error plumbing, before the three sugars: every
 // cross-error-type call site needed a nested match ladder over the inner

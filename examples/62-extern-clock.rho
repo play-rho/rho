@@ -1,10 +1,4 @@
 // title: Externs — the imports a host must supply
-// expect: 4
-// externs: rho_clock
-// expect-print: monotonic moved forward: true
-// expect-print: span not negative: true
-// expect-print: wall reading is finite and past 2020: true
-// expect-print: laws held: 4 of 4
 
 // An extern declaration names a function the HOST supplies: the compiled
 // module carries a typed import under ("rho_clock", name), and a host

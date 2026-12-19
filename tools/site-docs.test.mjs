@@ -185,7 +185,9 @@ describe("site docs: the pages only show code that is real", () => {
         assert.equal(card.code, example.program, `${path}: '${file}' is not shown verbatim`);
         if (/data-badge/.test(card.body)) {
           const badge = /<span class="card-expect">→ (.+?)<\/span>/.exec(card.body)?.[1];
-          assert.equal(badge, example.expect, `${path}: '${file}' badge disagrees with its // expect:`);
+          const stated = /data-expect="([^"]+)"/.exec(card.head)?.[1];
+          assert.ok(stated !== undefined, `${path}: '${file}' badge card states no data-expect`);
+          assert.equal(badge, stated, `${path}: '${file}' badge disagrees with its data-expect`);
         }
         checked += 1;
       }

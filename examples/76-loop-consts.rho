@@ -1,9 +1,4 @@
 // title: Loops, constants and early exits
-// expect: 91
-// expect-print: digital root of 987654321 = 9
-// expect-print: classify(0) = zero
-// expect-print: classify(7) = prime-ish
-// expect-print: classify(200) = round
 
 // Three syntax surfaces in one small program:
 //

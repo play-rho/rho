@@ -1,9 +1,4 @@
 // title: A sine tone as a WAV file — wav and bytesio together
-// expect: 12000
-// expect-print: wrote 844 bytes for 400 frames
-// expect-print: header : rate=8000 channels=1 bits=16
-// expect-print: decoded: 400 frames, 16-bit mono
-// expect-print: peak amplitude: 12000 of 32768
 
 // Sound a 440 Hz tone for a twentieth of a second and write the PCM wave
 // bytes, then put the reader hat on: check the header fields with

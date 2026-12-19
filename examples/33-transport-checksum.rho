@@ -1,10 +1,4 @@
 // title: Transport checksum — base64 and CRC-32 together
-// expect: 18
-// expect-print: payload : hello, playground!
-// expect-print: encoded : aGVsbG8sIHBsYXlncm91bmQh
-// expect-print: crc32   : efe92de7
-// expect-print: decoded : 18 bytes, checksum matches
-// expect-print: tampered : checksum mismatch - rejected
 
 // A payload crossing a text-only channel: the bytes travel base64-encoded
 // beside a CRC-32 of the raw bytes, and the receive side decodes strictly,

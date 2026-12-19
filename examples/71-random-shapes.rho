@@ -1,11 +1,4 @@
 // title: Beyond uniform — one seed, the shapes a simulation asks for
-// expect: 2
-// expect-print: uniforms x1000: 286 98 119
-// expect-print: gauss pair x1000: -337 -272
-// expect-print: exponential x1000: 189 422
-// expect-print: bernoulli p=0.3, 10 trials: 2 heads
-// expect-print: deck shuffled: 1 4 3 6 2 1 9 5
-// expect-print: replay: the saved copy redraws its value: true
 
 // 37-seeded-darts shows the uniform stream. Real simulations ask for
 // more shapes than darts: bell curves for noise, waiting times, coin

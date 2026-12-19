@@ -1,5 +1,4 @@
 // title: Bounds checks and the unchecked hatch
-// expect: 140
 
 // Every a[i] read and a[i] = v write is bounds-checked — the same check
 // the .get(i) / .set(i, v) spellings carry: an index past the end, or

@@ -1,11 +1,4 @@
 // title: Checked arithmetic — overflow becomes a value
-// expect: 8
-// expect-print: 2147483647 + 1 = None (the raw + wraps to -2147483648)
-// expect-print: 13^8 = 815730721 fits; one more multiply is None
-// expect-print: same product, wrapping: 2014564781, saturating: 2147483647
-// expect-print: MIN / -1 answered None: true (the raw / would trap)
-// expect-print: MIN % -1 answered 0: true, the wasm rem_s answer
-// expect-print: i64 MAX + 1 = None
 
 // The language's own + - * wrap silently in two's complement, and /
 // traps on one single case. The std/checked forms turn both behaviors

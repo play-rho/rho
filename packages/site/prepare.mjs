@@ -391,7 +391,8 @@ function addPlaygroundLinks(html, base, zh = false) {
  * - `data-example` cards: the example's highlighted source in place of the
  *   `<!-- @code -->` marker;
  * - `data-badge` cards: the documented result badge (`→ N`), from the
- *   example's `// expect:` header or the card's own `data-expect`;
+ *   card's own `data-expect` attribute — the page states the value it
+ *   advertises, never a convention read out of the example's comments;
  * - `data-inline` cards: their own source, highlighted in place;
  * and give every runnable card its build-time playground link
  * (addPlaygroundLinks; `base` is the page's relative depth to /playground/,
@@ -415,9 +416,7 @@ function decorate(html, inlineSources, base, zh = false) {
     if (!head.includes("data-badge") && !figure.includes('class="card-expect" data-badge')) {
       return figure;
     }
-    const expect = head.match(/data-example="([^"]+)"/)
-      ? examples.get(head.match(/data-example="([^"]+)"/)[1])?.expect
-      : head.match(/data-expect="([^"]+)"/)?.[1];
+    const expect = head.match(/data-expect="([^"]+)"/)?.[1];
     if (expect === undefined) {
       throw new Error(`a badge card documents no result:\n${figure.slice(0, 200)}`);
     }

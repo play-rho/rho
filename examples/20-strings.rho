@@ -1,5 +1,4 @@
 // title: Strings, character by character
-// expect: 660
 
 // A string is UTF-8 bytes, so byte length and character count disagree
 // as soon as a character leaves ASCII: "héllo 😀" is 11 bytes but 7

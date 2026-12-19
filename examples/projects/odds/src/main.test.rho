@@ -1,0 +1,38 @@
+// title: odds — the odds card's pinned coefficients, checked in code
+//
+// The project's own suite: the checks replicate the entry program's calls
+// through the real comb module (the entry file itself cannot be imported,
+// it owns `main`) and hold them to the exact values the program answers
+// and prints.
+
+import "comb.rho";
+import "std/bigint";
+import "std/test";
+
+// The entry's exact printed lines, built the same way its main builds them.
+fn lines() -> string {
+  let mut out = "pick 6 of 49  : ${comb::text(49, 6)} ways, 1 in ${comb::text(49, 6)}";
+  out += "\npick 5 of 90  : ${comb::text(90, 5)} ways, 1 in ${comb::text(90, 5)}";
+  out += "\npick 33 of 67 : ${comb::text(67, 33)} ways - past any machine word";
+  out
+}
+
+// The entry's answer: C(49, 6) fits an i64, and the unit says so itself.
+fn classicAsI32() -> i32 {
+  let classic = comb::binom(49, 6);
+  match bigint::toI64(classic) {
+    Option::Some(exact) => exact as i32,
+    Option::None => -1,
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(s, "the three odds lines (C(49,6), C(90,5), C(67,33))", "pick 6 of 49  : 13983816 ways, 1 in 13983816\npick 5 of 90  : 43949268 ways, 1 in 43949268\npick 33 of 67 : 14226520737620288370 ways - past any machine word", lines());
+
+  let s = test::eqI32(s, "C(49, 6) rides home through toI64", 13983816, classicAsI32());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

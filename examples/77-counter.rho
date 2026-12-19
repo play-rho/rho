@@ -1,5 +1,4 @@
 // title: Mutating methods: fn bump(mut self)
-// expect: 101
 
 // A `mut self` receiver hands the method a BORROWED view of the caller's
 // object: the call copies no reference and drops nothing — the caller keeps

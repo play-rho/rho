@@ -1,9 +1,4 @@
 // title: Format specs in string interpolation
-// expect: 0
-// expect-print: | 3.14|ff|     +42|
-// expect-print: |0.00|FF|00000042|
-// expect-print: |hél  |377|11111111|
-// expect-print: telemetry ok
 
 fn main() -> i32 {
   // One colon after the expression starts a format spec: `<` (left-align),

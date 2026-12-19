@@ -58,10 +58,9 @@ export function rhoExamplesPlugin() {
         const examples =
           args.path === "examples:landing" ? landingTour() : listExamples(join(ROOT, SETS[args.path]));
         // The pages use the file's name, its title (when the titles map
-        // lacks it) and the shown program; the rest of the parsed record
-        // (the whole text duplicating the program, the expected result and
-        // print lines) is the test suite's business and stays out of the
-        // bundles.
+        // lacks it) and the shown program; the parsed record's whole `text`
+        // (duplicating the program) stays out of the bundles — what a
+        // program computes is pinned by the test suites, not shipped data.
         const titles = mappedTitles();
         const shipped = examples.map(({ file, title, program }) =>
           titles.has(file) ? { file, program } : { file, title, program },
