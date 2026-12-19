@@ -8,6 +8,21 @@
 
 ### 新增
 
+- **`Map.getOr(key, fallback)` —— 一次调用完成的带存在性检查的读取** ——
+  手写惯用的 `m.get(k).unwrapOr(fb)` 形态（各展示程序逐行拼出的计数写法）
+  现在是一个回答 `V` 的内建方法：`key` 存在时回答该值，不存在时回答
+  `fallback`，接收者的值保持不变，与 `get` 一致。命名沿用 Option/Result
+  的 `unwrapOr` 语感——`...Or` 后缀就是这门语言"或者用回退值"的法则——
+  裸拼写 `map_get_or(m, k, fb)` 也能一并解析，接线走同一批表（
+  `RHO_BUILTIN_FUNCTIONS`、`MAP_METHODS`），所以 `rho doc --builtins`、
+  网站的 API 参考和编辑器天然都会显示它。fallback 是普通实参——总是求
+  值，命中时也不例外（rho 没有惰性实参；文档如实说明）——lowering 组合
+  两个已被验证的形态（map_get 的查找加 unwrapOr 的分支），rc-insert 的
+  借用接收者改写与 RC 平衡原样适用。Set 一无所获：`has` 本就是它的存在
+  性测试，集合也没有可被默认的值。钉住：`packages/compiler/test/
+  map-get-or.test.ts` 的 14 个用例（命中/未命中、即时求值法则、每种槽
+  位宽度、泛型用户结构体映射、裸拼写、内建优先于导入单元的同名函数、
+  泄漏计数），`tools/claimcheck.mjs` 的三个探针，以及规范中的 Map 段落。
 - **`run(source, { stdin })` —— 编译器的一次调用运行助手** —— JS API 的
   全托管路径：`@play-rho/compiler` 现在能用一次调用回答"编译这段源码并
   告诉我程序做了什么"——`await run(source)` 返回 `{ ok, exit, value,
