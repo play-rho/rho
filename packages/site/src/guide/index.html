@@ -40,8 +40,8 @@
             are a compile error, not a surprise at run time. A top-level <code>const</code> names
             one compile-time value: the annotation is part of the grammar — no inference — and the
             initializer must be a scalar literal, so anything computed is refused; every use site
-            inlines the literal it names, and <code>pub const</code> lets another file read it
-            qualified (<code>lib::SCALE</code>).
+            inlines the literal it names, and another file reads it qualified
+            (<code>lib::SCALE</code>) — <code>pub</code> on a constant is inert notation.
           </p>
           <p data-i18n-html="guide.vars.body2">
             The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>,
@@ -292,12 +292,17 @@ fn main() -> i32 {
 
   // Option and Result are the two enums the language predefines;
   // `?` hands the failure back to the caller — on a Result, or on
-  // an Option in an Option-returning function.
-  let maybe: Option[i32] = Option::Some(7);
+  // an Option in an Option-returning function. Option's Some and
+  // None answer bare: no qualification, no annotation needed.
+  let maybe = Some(7);
   let mut seven = 0;
   match maybe {
-    Option::Some(v) => { seven = v; }
-    Option::None => { seven = 0; }
+    Some(v) => {
+      seven = v;
+    },
+    None => {
+      seven = 0;
+    },
   }
   total * 10 + seven
 }
@@ -1077,7 +1082,7 @@ version = "0.1.0"
 // judges it by its exit status. The expectations live in code — the
 // std/test checks below — never in comment headers.
 
-import "test.rho";
+import "std/test";
 
 fn digit(c: char) -> i32 {
   let n = c as i32 - '0' as i32;

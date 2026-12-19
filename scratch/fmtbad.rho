@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let s = "x";
+  println("${s:5.2}");
+  0
+}

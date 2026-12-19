@@ -1,0 +1,2 @@
+pub fn pubfn() -> i32 { 1 }
+fn privfn() -> i32 { 2 }

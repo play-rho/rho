@@ -18,8 +18,8 @@ export const GUIDE_COPY: Copy = {
     "guide.spec": "The full language overview →",
 
     "guide.vars.title": "Variables and types",
-    "guide.vars.body":
-      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and <code>pub const</code> lets another file read it qualified (<code>lib::SCALE</code>).",
+      "guide.vars.body":
+      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time. A top-level <code>const</code> names one compile-time value: the annotation is part of the grammar — no inference — and the initializer must be a scalar literal, so anything computed is refused; every use site inlines the literal it names, and another file reads it qualified (<code>lib::SCALE</code>) — <code>pub</code> on a constant is inert notation.",
     "guide.vars.body2":
       "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code> — with <code>unit</code> and the SIMD <code>V128</code> completing the set. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
 
@@ -195,7 +195,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.vars.title": "变量与类型",
     "guide.vars.body":
-      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，而 <code>pub const</code> 让别的文件以限定名读到它（<code>lib::SCALE</code>）。",
+      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。顶层的 <code>const</code> 给一个编译期值命名：注解是语法的一部分——没有推断——初值必须是标量字面量，任何算出来的都拒绝；每个使用点内联它所指名的字面量，别的文件以限定名就能读到它（<code>lib::SCALE</code>）——常量上的 <code>pub</code> 只是记法，不带任何导出含义。",
     "guide.vars.body2":
       "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>——<code>unit</code> 与 SIMD 的 <code>V128</code> 补全这张清单。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
 
@@ -340,7 +340,7 @@ export const GUIDE_COPY: Copy = {
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
     "tooling.cli.body":
-      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。每条源码命令也接受项目目录顶替文件，清单在命名目录或其上层找到（见上方的<a href=\"#projects\">一个目录，一个项目</a>）。<code>rho run</code> 也接受 <code>rho build</code> 写出的模块：<code>rho run app.wasm</code> 把编译好的模块原样运行——playground 的 Download 按钮给你的就是同一个文件——同一个引擎、同一套宿主法则，无需重新编译。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho watch</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。每条源码命令也接受项目目录顶替文件，清单在命名目录或其上层找到（见上方的<a href=\"#projects\">一个目录，一个项目</a>）。<code>rho run</code> 也接受 <code>rho build</code> 写出的模块：<code>rho run app.wasm</code> 把编译好的模块原样运行——playground 的 Download 按钮给你的就是同一个文件——同一个引擎、同一套宿主法则，无需重新编译。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
     "tooling.lsp.title": "语言服务器",
     "tooling.lsp.body": "输入时即时诊断、悬停提示——std 函数的悬停把所属单元的文档注释放在签名之上——跳转定义、补全和文档符号：点号之后的补全会列出首参数接受该接收者的被导入单元函数，与方法调用糖解析的是同一批表面。它经 stdio 走 JSON-RPC，没有任何运行时依赖。",
     "tooling.recover.title": "能从错误中恢复的解析器",

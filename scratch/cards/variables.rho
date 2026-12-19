@@ -1,0 +1,13 @@
+fn main() -> i32 {
+  let count = 3;              // inferred i32
+  let mut total = 0;          // `mut` allows assignment
+  let label: string = "boxes";
+  let scale: f64 = 2.5;
+  let initial: char = 'A';
+  let flag: bool = true;
+  total += count;
+  if flag && scale > 1.0 {
+    total += label.len();
+  }
+  total + initial as i32      // `as` is the only conversion
+}

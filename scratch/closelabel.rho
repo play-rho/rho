@@ -1,0 +1,10 @@
+fn main() -> i32 {
+  outer: for i in 0..3 {
+    let f = fn() -> i32 {
+      break outer;
+      0
+    };
+    f();
+  }
+  0
+}

@@ -1,0 +1,39 @@
+fn countTo(n: i32) -> i32 {
+  let mut c = 0;
+  loop {
+    c += 1;
+    if c == n { break; }
+  }
+  c
+}
+
+fn labels() -> i32 {
+  let mut hits = 0;
+  outer: for i in 0..3 {
+    for j in 0..3 {
+      if j == 1 { continue outer; }
+      if i == 2 { break outer; }
+      hits += 1;
+    }
+  }
+  hits
+}
+
+fn main() -> i32 {
+  let m = Map.new[string, i32]();
+  m.set("k", 5);
+  let mut found = 0;
+  if let Some(v) = m.get("k") {
+    found = v;
+  } else if let Some(v) = m.get("z") {
+    found = v;
+  }
+  let mut mapsum = 0;
+  let table = Map.new[string, i32]();
+  table.set("a", 1);
+  table.set("b", 2);
+  for (k, v) in table {
+    mapsum += v;
+  }
+  countTo(3) + labels() * 10 + found * 100 + mapsum * 1000
+}

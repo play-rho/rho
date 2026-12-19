@@ -1,0 +1,18 @@
+fn apply(f: (i32, i32) -> i32) -> i32 {
+  f(3, 4)
+}
+
+fn maker() -> (i32) -> i32 {
+  fn(x: i32) -> i32 { x * 2 }
+}
+
+fn main() -> i32 {
+  let named = apply(fn(a, b) => a * b);
+  let light: (i32, i32) -> i32 = fn(a, b) => a + b;
+  let mut cell = 1;
+  let bump = fn() -> unit { cell += 10; };
+  bump();
+  bump();
+  let f = maker();
+  named + light(1, 2) * 100 + cell * 10000 + f(5)
+}

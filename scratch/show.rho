@@ -1,0 +1,20 @@
+struct P { x: i32, y: i32 }
+enum Fork { A(i32), B(i32, i32) }
+
+impl Show for P {
+  fn show(self) -> string { "P<x=${self.x}>" }
+}
+
+fn main() -> i32 {
+  let p = P { x: 1, y: 2 };
+  println(p);
+  let f = Fork::B(3, 4);
+  println(f);
+  let arr = [1, 2, 3];
+  println(arr);
+  let raw = "hi";
+  println(raw);
+  let nested = [raw];
+  println(nested);
+  0
+}

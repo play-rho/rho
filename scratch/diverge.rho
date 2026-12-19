@@ -1,0 +1,8 @@
+fn diverge() -> i32 {
+  loop {}
+}
+
+fn after() -> i32 {
+  loop {}
+  42
+}

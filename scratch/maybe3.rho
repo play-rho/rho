@@ -1,0 +1,9 @@
+fn main() -> i32 {
+  let maybe = Some(7);
+  let mut seven = 0;
+  match maybe {
+    Some(v) => { seven = v; }
+    None => { seven = 0; }
+  }
+  seven
+}

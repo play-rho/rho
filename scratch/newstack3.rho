@@ -1,0 +1,11 @@
+struct Stack[T] { items: Array[T] }
+
+fn newStack[T]() -> Stack[T] {
+  Stack[T] { items: [] }
+}
+
+fn main() -> i32 {
+  let s = newStack[i32]();
+  let t: Stack[string] = newStack();
+  s.items.len() + t.items.len()
+}

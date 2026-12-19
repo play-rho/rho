@@ -1,0 +1,17 @@
+struct Box2[T] { v: T }
+trait Tag {}
+struct T1 {}
+impl Tag for T1 {}
+struct T2 {}
+
+fn deep[T](v: T, n: i32) -> T {
+  if n == 0 { v } else { deep(v, n - 1) }
+}
+
+fn tagged[T: Tag](v: T) -> i32 { 1 }
+
+fn main() -> i32 {
+  let a = deep(3, 1_000_000);
+  let b = deep("s", 5);
+  tagged(T1 {})
+}

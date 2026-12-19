@@ -1,0 +1,22 @@
+import "std/text";
+
+fn main() -> i32 {
+  let s = "cargo, crate, crew";
+  let mut chars = 0;
+  for c in s { chars += 1; }
+  let mut score = chars;
+  let opt = s.charAt(1);
+  score += match opt {
+    Some(ch) => if ch == 'a' { 10 } else { 0 },
+    None => 0,
+  };
+  let mut t = "x";
+  let ch = '!';
+  t += ch;
+  score += if t == "x!" { 100 } else { 0 };
+  score += if ch as string == "!" { 1000 } else { 0 };
+  let needle = "crate";
+  score += if s.contains(needle) { 10000 } else { 0 };
+  if "${score}".len() > 0 { score += 100000; }
+  score
+}

@@ -1,0 +1,30 @@
+// std/text's functions answer to a dot: a call the receiver's own
+// surface cannot resolve falls to an imported unit's free fn whose
+// first parameter takes the receiver — s.contains(n) here calls
+// text::contains(s, n). The receiver's own surface always wins.
+import "std/text.rho";
+import "std/iter.rho";
+
+fn main() -> i32 {
+  let s = "cargo, crate, crew";
+
+  // contains answers bool; indexOf answers Option[i32].
+  let hasCrew = s.contains("crew");
+  let at = match s.indexOf("crate") {
+    Some(i) => i,
+    None => -1,
+  };
+
+  // The qualified spelling stays available beside the sugar.
+  let same = text::contains(s, "cargo");
+
+  // split resolves the same way and hands back an Array[string];
+  // the sugar answers on an index chain, and on another call's
+  // result — iter::map(parts, f).sum() below resolves .sum over
+  // the imported units onto the mapped array, no temp named.
+  let parts = s.split(", ");
+  let count = parts.len();
+  let letters = iter::map(parts, fn(w) => w.len()).sum();
+
+  if same && hasCrew && letters == 14 && parts[0].startsWith("cargo") { at + count } else { -1 }
+}

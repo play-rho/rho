@@ -1,0 +1,24 @@
+{
+  "name": "jsrun",
+  "version": "0.0.0",
+  "description": "rho library jsrun — fill in the real name, version and description before publishing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./jsrun.d.ts",
+      "default": "./jsrun.js"
+    }
+  },
+  "types": "./jsrun.d.ts",
+  "files": [
+    "jsrun.wasm",
+    "jsrun.js",
+    "jsrun.d.ts"
+  ],
+  "sideEffects": false,
+  "license": "MIT",
+  "rho": {
+    "abi": 3,
+    "module": "./jsrun.wasm"
+  }
+}

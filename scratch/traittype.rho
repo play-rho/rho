@@ -1,0 +1,3 @@
+trait Speak { fn word(self) -> string; }
+fn f(s: Speak) -> string { s.word() }
+fn main() -> i32 { 0 }

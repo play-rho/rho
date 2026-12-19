@@ -1,0 +1,4 @@
+value struct Point2 { x: i32, y: i32 }
+trait T { fn go(self) -> i32; }
+fn take(t: dyn T) -> i32 { t.go() }
+fn main() -> i32 { 0 }

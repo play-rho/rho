@@ -1,0 +1,45 @@
+struct Vec3 { x: i32, y: i32, z: i32 }
+struct P { x: i32, y: i32 }
+
+impl Add for Vec3 {
+  fn add(self, other: Vec3) -> Vec3 {
+    Vec3 { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z }
+  }
+}
+
+struct Counter { n: i32 }
+impl Counter {
+  fn bump(mut self) -> i32 {
+    self.n += 1;
+    self.n
+  }
+}
+
+trait Speak {
+  fn word(self) -> string;
+}
+struct Dog {}
+impl Speak for Dog {
+  fn word(self) -> string { "woof" }
+}
+struct Cat {}
+impl Speak for Cat {
+  fn word(self) -> string { "meow" }
+}
+fn shout(s: dyn Speak) -> string {
+  s.word()
+}
+
+fn main() -> i32 {
+  let base = P { x: 1, y: 2 };
+  let x = 7;
+  let p = P { x, y: 3, ..base };
+  let a = Vec3 { x: 1, y: 0, z: 0 };
+  let b = Vec3 { x: 0, y: 2, z: 0 };
+  let c = a + b;
+  let mut counter = Counter { n: 9 };
+  counter.bump();
+  let pet = shout(Dog {}) + shout(Cat {});
+  let pets = pet == "woofmeow";
+  p.x + p.y * 10 + c.x + c.y * 100 + c.z * 1000 + counter.n * 10000 + (if pets { 100000 } else { 0 })
+}

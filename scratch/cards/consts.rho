@@ -1,0 +1,16 @@
+// A top-level `const` names one compile-time value: the annotation is
+// part of the grammar — no inference — and the initializer must be a
+// scalar literal; anything computed is refused. Every use site inlines
+// the literal it names: the module carries no export, nothing at run time.
+const VERSION: i32 = 3;
+const LABEL: string = "crates";
+
+fn main() -> i32 {
+  let mut total = 0;
+  for i in 0..VERSION {
+    total += i;
+  }
+  // The const reads like the literal it names, interpolation included.
+  println("${LABEL}: ${total}");
+  total * 10 + LABEL.len()
+}

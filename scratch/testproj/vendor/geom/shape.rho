@@ -1,0 +1,7 @@
+pub struct Thing {
+  x: i32,
+}
+
+pub fn make() -> Thing {
+  Thing { x: 1 }
+}

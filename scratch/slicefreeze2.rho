@@ -1,0 +1,7 @@
+struct Image { w: i32, h: i32, data: Array[i32] }
+fn main() -> i32 {
+  let mut img = Image { w: 2, h: 1, data: [1, 2] };
+  let row = img.data[0..2];
+  img.w = 9;
+  row[0] + img.w
+}

@@ -1,0 +1,17 @@
+// == is the comparison: Bytes compare bytewise after a length
+// gate, arrays element-wise — and the orderings are operators
+// too: <, <=, >, >= order Bytes lexicographically, the first
+// differing byte by its unsigned value, a prefix tie orders the
+// shorter first. No hand-rolled walk anywhere.
+fn main() -> i32 {
+  let tag = "RHO".intoBytes();
+  let sent = "RHO".intoBytes();
+  let flipped = "RXO".intoBytes();
+  let mut score = 0;
+  if tag == sent { score += 1; }
+  if tag != flipped { score += 1; }
+  if [1, 2, 3] == [1, 2, 3] { score += 2; }
+  if tag < flipped { score += 1; }
+  if sent >= tag { score += 1; }
+  score
+}

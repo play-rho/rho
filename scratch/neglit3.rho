@@ -1,0 +1,4 @@
+fn main() -> i32 {
+  let b: byte = -1;
+  b as i32
+}
