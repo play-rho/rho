@@ -255,7 +255,7 @@ describe("export restrictions (E0201)", () => {
   it("rejects a generic export", () => {
     expectExportError(
       "pub fn pick[T](x: T) -> T { x }",
-      "exported function 'pick' must not be generic — monomorphization happens per call site, and an export has none",
+      "exported function 'pick' must not be generic — each call site compiles its own specialized copy, and an export has none",
       7,
       11,
     );

@@ -968,6 +968,33 @@ export class TypeContext {
   }
 
   /**
+   * The registered type names (primitives, user structs and enums, built-in
+   * instantiations) — the candidate pool behind an "unknown type" did-you-mean.
+   * Error-path only; the map can be large, so nothing calls this on the hot path.
+   */
+  typeNames(): string[] {
+    return [...this.named.keys()];
+  }
+
+  /** The registered struct type names — the pool behind an unknown-struct suggestion. */
+  structNames(): string[] {
+    const names: string[] = [];
+    for (const [name, t] of this.named) {
+      if (t.kind === "struct") names.push(name);
+    }
+    return names;
+  }
+
+  /** The registered enum type names — the pool behind an unknown-enum suggestion. */
+  enumNames(): string[] {
+    const names: string[] = [];
+    for (const [name, t] of this.named) {
+      if (t.kind === "enum") names.push(name);
+    }
+    return names;
+  }
+
+  /**
    * Mint the next runtime type id. Ids ride the type-tag word's low half
    * (enums pack their variant into the high half — see ENUM_VARIANT_SHIFT),
    * so the supply is capped at 65536 registered layouts; exceeding it is a

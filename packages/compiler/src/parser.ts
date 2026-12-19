@@ -56,6 +56,7 @@ import {
   TypeExpr,
   TypeParamBound,
   WhileStmt,
+  RECOVERY_NAME,
 } from "./ast.js";
 import {
   Token,
@@ -257,10 +258,24 @@ class Parser {
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS. */
   private truncated = false;
 
+  /**
+   * Set when the lexer truncated the token stream (an unterminated block
+   * comment, E0001, or an unterminated string literal, E0006): every token
+   * past the truncation is inside the construct the user never closed, so
+   * any syntax expectation beyond it names a spot that one mistake caused.
+   * Each such parse diagnostic reports `downstream` — the tally reads one
+   * root, not a wall — while checker diagnostics on the recovered tree stay
+   * unmarked (they may be independent judgments).
+   */
+  private afterLexerTruncation = false;
+
   constructor(tokens: Token[], initialDiagnostics: Diagnostic[], startDepth = 0) {
     this.tokens = tokens;
     this.diagnostics = [...initialDiagnostics];
     this.depth = startDepth;
+    this.afterLexerTruncation = initialDiagnostics.some(
+      (d) => d.code === "E0001" || d.code === "E0006",
+    );
   }
 
   private peek(offset = 0): Token {
@@ -306,7 +321,9 @@ class Parser {
       this.truncated = true;
       return;
     }
-    this.diagnostics.push(makeError(message, span ?? this.peek().span, code));
+    const diag = makeError(message, span ?? this.peek().span, code);
+    if (this.afterLexerTruncation) diag.downstream = true;
+    this.diagnostics.push(diag);
   }
 
   private expect(kind: TokenKind, expectedLabel: string): Token | undefined {
@@ -523,7 +540,7 @@ class Parser {
   private parseConstDecl(isPub: boolean, startSpan: Span): ConstDecl {
     this.advance(); // 'const'
     const nameTok = this.expect("Ident", "constant name after 'const'");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.prev().span;
     const hasColon = this.expect(
       "Colon",
@@ -602,7 +619,7 @@ class Parser {
 
     this.expect("Fn", "'fn' after the extern's module name");
     const nameTok = this.expect("Ident", "function name");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
     // Type parameters are parsed for a clean `]` recovery but always rejected
     // by the checker: monomorphization has no host function to instantiate.
@@ -751,7 +768,7 @@ class Parser {
   private parseTraitDecl(isPub: boolean, startSpan: Span): TraitDecl {
     this.expect("Trait", "'trait'");
     const nameTok = this.expect("Ident", "trait name");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
     this.expect("LBrace", "'{'");
 
@@ -764,7 +781,7 @@ class Parser {
         continue;
       }
       const mNameTok = this.expect("Ident", "method name");
-      const mName = mNameTok?.text ?? "<error>";
+      const mName = mNameTok?.text ?? RECOVERY_NAME;
       const mNameSpan = mNameTok?.span ?? this.peek().span;
       const params = this.parseParamList();
       let returnType: TypeExpr | undefined;
@@ -824,6 +841,27 @@ class Parser {
       const isPub = this.eat("Pub") !== undefined;
       if (this.at("Fn")) {
         methods.push(this.parseFnDecl(isPub, mStart));
+      } else if (this.at("Mut")) {
+        // The one near-miss worth teaching: `mut fn f(...)` reads as intent to
+        // write a mutating method, and the language spells the mutability on
+        // the receiver — 'fn f(mut self)'. Name the fix, not just the miss.
+        const methodName = this.peek(2);
+        this.error(
+          `expected 'fn' in impl block, found 'mut' — a mutating method is spelled on its receiver: write 'fn ${methodName.kind === "Ident" ? methodName.text : "name"}(mut self)'`,
+          this.peek().span,
+        );
+        this.advance();
+        if (this.at("Fn")) {
+          // Recover by the written intent: the `mut` before `fn` says the
+          // method mutates, so the parsed method's plain `self` receiver
+          // reads as the `mut self` the user meant. Without this the body's
+          // every write through `self` re-reported as an immutable-field
+          // error — a cascade the spelling fix above already explained.
+          const method = this.parseFnDecl(isPub, mStart);
+          const receiver = method.params.find((p) => p.isSelf && p.mutSelf !== true);
+          if (receiver !== undefined) receiver.mutSelf = true;
+          methods.push(method);
+        }
       } else {
         this.error(`expected 'fn' in impl block, found ${this.tokenDesc(this.peek())}`, this.peek().span);
         this.advance();
@@ -850,7 +888,7 @@ class Parser {
   private parseFnDecl(isPub: boolean, startSpan: Span): FnDecl {
     this.expect("Fn", "'fn'");
     const nameTok = this.expect("Ident", "function name");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
     const typeParams = this.parseTypeParams();
     const params = this.parseParamList();
@@ -874,7 +912,7 @@ class Parser {
   private parseStructDecl(isPub: boolean, startSpan: Span, isValue: boolean): StructDecl {
     this.expect("Struct", "'struct'");
     const nameTok = this.expect("Ident", "struct name");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
     const typeParams = this.parseTypeParams();
 
@@ -929,7 +967,7 @@ class Parser {
   private parseEnumDecl(isPub: boolean, startSpan: Span): EnumDecl {
     this.expect("Enum", "'enum'");
     const nameTok = this.expect("Ident", "enum name");
-    const name = nameTok?.text ?? "<error>";
+    const name = nameTok?.text ?? RECOVERY_NAME;
     const nameSpan = nameTok?.span ?? this.peek().span;
     const typeParams = this.parseTypeParams();
 
@@ -1079,7 +1117,7 @@ class Parser {
       if (this.at("Dyn")) {
         const start = this.advance().span;
         const nameTok = this.expect("Ident", "trait name after 'dyn'");
-        let name = nameTok?.text ?? "<error>";
+        let name = nameTok?.text ?? RECOVERY_NAME;
         let endSpan = nameTok?.span ?? start;
         if (this.at("ColonColon")) {
           const segments = [name];
@@ -1563,6 +1601,26 @@ class Parser {
     }
 
     const nameTok = destructure !== undefined ? undefined : this.expect("Ident", "variable name");
+    if (nameTok === undefined && destructure === undefined) {
+      // One report for one root cause: the missing binding name is the whole
+      // mistake, so the statement's unreadable remainder is skipped (to the
+      // ';', a statement keyword, or the block's '}') rather than re-read as
+      // more syntax — without this, one typo avalanched into an '=' error, an
+      // expression error and a ';' error at the same tokens. The placeholder
+      // let carries an ErrorExpr initializer (nothing downstream reports on
+      // it) and the block resumes after the ';'.
+      this.synchronizeStmt();
+      const endSpan = this.prev().span;
+      const stmt: LetStmt = {
+        kind: "LetStmt",
+        isMut: false,
+        name: "_",
+        nameSpan: endSpan,
+        init: { kind: "ErrorExpr", span: endSpan },
+        span: mergeSpans(letTok.span, endSpan),
+      };
+      return stmt;
+    }
     const name = nameTok?.text ?? "_";
     const nameSpan = nameTok?.span ?? this.peek().span;
 
@@ -2215,7 +2273,7 @@ class Parser {
           continue;
         }
         const fieldTok = this.expect("Ident", "field name");
-        const field = fieldTok?.text ?? "<error>";
+        const field = fieldTok?.text ?? RECOVERY_NAME;
         const fieldSpan = fieldTok?.span ?? this.prev().span;
         expr = {
           kind: "FieldExpr",
@@ -3300,7 +3358,7 @@ class Parser {
           variantTok = this.expect("Ident", "variant name after '::'");
           if (variantTok === undefined) break;
         }
-        const variantName = variantTok?.text ?? "<error>";
+        const variantName = variantTok?.text ?? RECOVERY_NAME;
         const enumName = segments.join("::");
         const fields: Pattern[] = [];
         let endSpan = variantTok?.span ?? this.prev().span;

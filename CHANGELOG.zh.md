@@ -1756,6 +1756,50 @@
   trait 形状、impl 块，以及封顶折叠面板里的单元完整源码。GitHub 源链接
   从 std 与 api 生成器自身移除，因此不可能回来；每单元页乘自己的惰性
   路由块。
+- **拼写错误配得上一句建议：检查器拒绝的每个名字表面都有 did-you-mean**
+  —— 当拼错的标识符就落在程序声明过的名字旁边时，诊断现在会说出用户想
+  写的大概率是什么，而且每个表面都是同一副嗓音：`undefined variable
+  'coutn' — did you mean 'count'?`、`undefined function 'computeTotl' —
+  did you mean 'computeTotal'?`、`struct 'Point' has no field 'xx' — did
+  you mean 'x'?`（字段读、字段写、结构体字面量）、`type 'Array[i32]' has
+  no method 'pushh' — did you mean 'push'?`（用户 impl 表面加上
+  `rho doc --builtins` 渲染的内建方法表）、`enum 'Color' has no variant
+  'Reed' — did you mean 'Red'?`（值与模式两个位置）、`unknown type
+  'String' — did you mean 'string'?`，同样的从句也落在 unknown enum、
+  unknown struct 和赋值目标行走的 undefined variable 上。法则是同一个
+  辅助函数（`closestName`，受限 Damerau-Levenshtein——一次换位算一编辑，
+  `coutn` 距 `count` 一编辑）：一编辑永远足够近，两编辑只给六字母及以上的
+  名字（`make` 不得读成 `main`），距离永远不超过写出的名字自身的长度，
+  且胜者必须唯一——平手或远距的错字保留原样消息，建议说出的是治法，
+  绝不是猜测。LSP 的重命名 quickfix 在自己的候选计算旁接受编译器的从句
+  （两条法则对修复的看法一致），因此编辑器的修复在消息带上从句之后照常
+  触发。钉子：`packages/compiler/test/diagnostics-quality.test.ts` 的
+  did-you-mean 一节（每个表面、无误提示对照组——`total`、`bogus`、
+  `zed`、`fibbonacci`——以及短名法则：`xx` 建议 `x`，单字母错字什么也
+  不建议）。
+- **一个根因一份报告：读起来像一堵墙的级联如今各自归因** —— 五种把一个
+  错误雪崩成多条诊断的形状，如今报出根因，对跟随者保持沉默（或诚实）。
+  `let` 后面跟了非名字（`let 5 = 3;`）曾在同一批 token 上报四条解析
+  错误；缺失的名字就是全部错误，解析器把读不下去的余部跳到 `;` 为止，
+  只剩一份报告。字段访问的名字解析器读不出来（`p.` 后跟 `}`）曾在其
+  期望错误之后跟上 `struct 'S' has no field '<error>'`——恢复占位符如今
+  是共享的 `RECOVERY_NAME`，检查器静默解析它，绝不出现在面向用户的
+  消息里（字段读、字段写、变体模式）。impl 里的 `mut fn bump(self)` 曾
+  雪崩成体内每次写操作的 `cannot assign to field of immutable variable
+  'self'`——恢复如今尊重写下的意图（接收器按 `fn` 前那个 `mut` 声明的
+  `mut self` 解析），唯一的一条错误教拼法：`a mutating method is
+  spelled on its receiver: write 'fn bump(mut self)'`。穿过失败导入的
+  使用（`import "vec.rho";` 未解析后的 `vec::sum(...)`）曾在点名该导入
+  的 E0211 之后再报一次 `unknown enum 'vec'`——驱动器记下失败导入的
+  模块名并将其限定使用置空（E0212 的歧义导入同样）。同一次审计还带来
+  两个诚实报告的修复：拼错的 match 臂变体（`Reed` 误作 `Red`）曾把其后
+  的臂警告为不可达，还把 match 伪造成已穷尽（恢复通配符被读作全覆盖）
+  ——它如今什么也不断言，穷尽性错误说出真正缺失的变体，虚假的不可达
+  警告不再触发；未终止的块注释或字符串把其解析跟随者标记为
+  `downstream`（截断之后的每个 token 都在用户没闭合的构造里——因果
+  已证），因此 `rho check` 的计数读作 `3 errors in 1 file (2 roots,
+  1 downstream)` 而不是三堵墙。钉子遍布质量语料的单根因用例与级联归因
+  describe。
 
 ### 修复
 
