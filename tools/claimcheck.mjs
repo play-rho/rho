@@ -10353,5 +10353,91 @@ for (const [name, src, wantOut, wantRet] of P) {
 }
 
 
+// POST-INLINE CLOSURE DEVIRTUALIZATION: a closure value passed as an argument
+// kills the lowerer's devirt fact, but when the argument-receiving function
+// inlines, its parameter becomes a plain local of the caller's frame holding
+// the caller's closure object — and the inlined body's dispatch is statically
+// known again (src/devirt.ts, immediately after the inliner). The probe runs
+// the shape in a loop (checksum, leak-free) and white-boxes the module: zero
+// `callIndirect` instructions anywhere, and main carries exactly one direct
+// call to the hoisted body (one loop-body site). A red means the pass stopped
+// firing on this shape (silent perf rot the timing-free suites cannot see)
+// or rewrote a site it should not have (the loop-carried-reassignment shapes
+// in packages/compiler/test/devirt.test.ts pin the refusals).
+{
+  const name = "devirt/post-inline-inlined-caller";
+  const src = [
+    "fn twice(x: i32) -> i32 { return x * 2; }",
+    "",
+    "fn apply(f: (i32) -> i32, v: i32) -> i32 {",
+    "  return f(v);",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut acc = 0;",
+    "  let mut i = 0;",
+    "  while i < 5 {",
+    "    acc = acc + apply(twice, i);",
+    "    i += 1;",
+    "  }",
+    "  acc",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-devirt.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].code + " " + c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 2*(0+1+2+3+4): every iteration dispatches through the inlined apply's
+    // parameter, each to twice's own hoisted body.
+    if (instance.exports.main() !== 20) {
+      why.push("main()=" + instance.exports.main() + ", want 20");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+    const main = c.ir.funcs.find((f) => f.name === "main");
+    const indirect = [];
+    let directFnref = 0;
+    // main is the reachable root here (apply's pre-inline copy stays in the
+    // IR but the emitter's reachability walk drops it from the module).
+    const stack = [main.body];
+    while (stack.length > 0) {
+      for (const ins of stack.pop()) {
+        if (ins.k === "callIndirect") indirect.push("main");
+        else if (ins.k === "call" && ins.func.startsWith("fnref$twice$")) directFnref += 1;
+        else if (ins.k === "if") stack.push(ins.then, ins.else);
+        else if (ins.k === "while") stack.push(ins.condInstrs, ins.body);
+        else if (ins.k === "blockScope") stack.push(ins.body);
+      }
+    }
+    if (indirect.length > 0) why.push("callIndirect survived in " + indirect.join(", "));
+    if (directFnref !== 1) why.push("direct fnref$twice$ sites " + directFnref + ", want exactly 1");
+  }
+  // The refusal twin: the same shape with the callee reassigned inside the
+  // loop keeps its dispatch indirect (the back-edge can put a different
+  // object in the slot) and still answers its own value.
+  const reassigned = compile(src.replace(
+    "    i += 1;",
+    "    if i == 0 { acc = acc + apply(fn(x: i32) -> i32 { return x * 3; }, 1); }\n    i += 1;",
+  ), { path: "probe-devirt-mixed.rho" });
+  if (!reassigned.ok) {
+    why.push("mixed compile: " + (reassigned.diagnostics[0] ? reassigned.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(reassigned.wasm.slice());
+    if (instance.exports.main() !== 23) {
+      why.push("mixed main()=" + instance.exports.main() + ", want 23");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the closure passed through an inlined caller dispatches direct inside the loop (20, one fnref$twice$ site, zero callIndirect in the module), leak counter 0; the mixed-reassignment twin stays correct (23)");
+  }
+}
+
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

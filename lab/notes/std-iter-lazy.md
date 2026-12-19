@@ -94,6 +94,24 @@ And the one that shapes the measured numbers, not the API:
    fields. Compiler lever, precisely: field-respecting devirtualization (or
    closure-constant propagation) would collapse the view's fused loop toward
    the direct-call loop. Nothing in the std design can do this from inside.
+   UPDATE (devirt lane, 2026-12-19): the lever's SAME-FRAME half landed —
+   `src/devirt.ts` (right after the inliner) rewrites a `callIndirect` whose
+   callee is provably a same-frame `allocClosure` object into a direct call
+   of the hoisted body (loop-stability fixpoint, +12 written-once soundness
+   law, CHANGELOG under Changed). It fires on the eager spelling's inlined
+   loops (its two per-element indirect calls become direct calls the engine
+   inlines; eager wall -40% on the interleaved A/B, eager/loop 2.85 ->
+   1.78, record `lab/results/lane-devirt-trio.json`) and on every
+   create-and-call shape a call boundary had hidden; it does NOT touch this
+   note's measured gap — the view's fused loop reads its stages from struct
+   FIELDS of a parameter inside the terminal, so the callee's identity is
+   interprocedural and stays indirect (lazy/loop 2.25 -> 2.14, the residue
+   being load noise, module bytes identical). Closing the lazy gap still
+   needs the interprocedural half: per-call-site specialization of the
+   terminal on a constant-fields struct argument (thread the known field
+   values as hidden parameters, then this pass's same-frame machinery
+   devirts the clone's loop), with a clone+RC risk register — deliberately
+   not this round.
 
 ## Measurement
 

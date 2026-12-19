@@ -1,0 +1,248 @@
+{
+  "date": "2026-12-19",
+  "machine": {
+    "node": "v26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0",
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
+    "load_1m": "18.02",
+    "load_15m": "34.92"
+  },
+  "method": "min-of-9 timed runs (performance.now) after 3 warm-ups per implementation, churn-guarded (see churn_guard); the timed unit is deterministic input generation + kernel + exact checksum (rho prints the checksum line inside the timed main, js/rust return it to the host). rho modules are compiled by @play-rho/compiler and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, min of 9) and include process start and engine compile. Rust is built with cargo --release --offline for wasm32-unknown-unknown and instantiated with empty imports on V8. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
+  "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel lanes — medians lie, the min with a re-check does not",
+  "kernels": {
+    "mandel": {
+      "description": "Mandelbrot escape counts, f64",
+      "params": "1600x1000 grid, up to 255 iterations per pixel",
+      "small_params": "200x125 grid, up to 255 iterations per pixel",
+      "checksum_definition": "sum of escape iteration counts (exact integer)",
+      "checksums": {
+        "default": "99989452",
+        "small": "1562711",
+        "rust_default": "99989452",
+        "rust_small": "1562711",
+        "js_default": "99989452",
+        "js_small": "1562711"
+      },
+      "rho_ms": 211.67,
+      "rust_ms": 196.17,
+      "js_ms": 222.2,
+      "wasmtime_ms": 215.01,
+      "ratio_rust": 1.08,
+      "ratio_js": 0.95,
+      "bytes": 3885,
+      "churn_guard": {
+        "min": 211.67220900000007,
+        "reMin": 214.03620899999987,
+        "ok": true,
+        "max": 214.72266600000012
+      },
+      "startup": {
+        "compile_ms": 3.75,
+        "instantiate_ms": 0.25,
+        "first_call_ms": 212.15
+      },
+      "memory_growth_pages": 0
+    },
+    "fir": {
+      "description": "32-tap FIR filter, f32",
+      "params": "2^21 f32 samples, 32 fixed taps",
+      "small_params": "2^16 f32 samples, 32 fixed taps",
+      "checksum_definition": "sum of the raw f32 bit patterns of the outputs (bit-exact)",
+      "checksums": {
+        "default": "4483884111405158",
+        "small": "140155835816922",
+        "rust_default": "4483884111405158",
+        "rust_small": "140155835816922",
+        "js_default": "4483884111405158",
+        "js_small": "140155835816922"
+      },
+      "rho_ms": 12.23,
+      "rust_ms": 20.78,
+      "js_ms": 69.35,
+      "wasmtime_ms": 25.02,
+      "ratio_rust": 0.59,
+      "ratio_js": 0.18,
+      "bytes": 5877,
+      "churn_guard": {
+        "min": 12.234707999999955,
+        "reMin": 12.307749999999942,
+        "ok": true,
+        "max": 12.513584000000264
+      },
+      "startup": {
+        "compile_ms": 6.11,
+        "instantiate_ms": 0.23,
+        "first_call_ms": 13.07
+      },
+      "memory_growth_pages": 257
+    },
+    "luma": {
+      "description": "luma reduce over RGBA8, integer weights",
+      "params": "1920x1080, 20 frames",
+      "small_params": "480x270, 2 frames",
+      "checksum_definition": "sum of luma bytes (exact integer)",
+      "checksums": {
+        "default": "5266964821",
+        "small": "32895964",
+        "rust_default": "5266964821",
+        "rust_small": "32895964",
+        "js_default": "5266964821",
+        "js_small": "32895964"
+      },
+      "rho_ms": 76.9,
+      "rust_ms": 72.65,
+      "js_ms": 210.32,
+      "wasmtime_ms": 91.16,
+      "ratio_rust": 1.06,
+      "ratio_js": 0.37,
+      "bytes": 4754,
+      "churn_guard": {
+        "min": 76.90433399999893,
+        "reMin": 76.2285410000004,
+        "ok": true,
+        "max": 77.83670799999891
+      },
+      "startup": {
+        "compile_ms": 3.71,
+        "instantiate_ms": 0.19,
+        "first_call_ms": 77.63
+      },
+      "memory_growth_pages": 129
+    },
+    "fnv": {
+      "description": "FNV-1a 64 over a pseudo-random byte buffer",
+      "params": "1 MiB of pseudo-random bytes",
+      "small_params": "64 KiB of pseudo-random bytes",
+      "checksum_definition": "the FNV-1a 64 digest (exact integer, printed as the signed i64 reading)",
+      "checksums": {
+        "default": "4282374358021653509",
+        "small": "4579857950290183545",
+        "rust_default": "4282374358021653509",
+        "rust_small": "4579857950290183545",
+        "js_default": "4282374358021653509",
+        "js_small": "4579857950290183545"
+      },
+      "rho_ms": 1.32,
+      "rust_ms": 2.11,
+      "js_ms": 40.65,
+      "wasmtime_ms": 6.58,
+      "ratio_rust": 0.62,
+      "ratio_js": 0.03,
+      "bytes": 4500,
+      "churn_guard": {
+        "min": 1.3180829999982961,
+        "reMin": 1.3337910000009288,
+        "ok": true,
+        "max": 1.383084000000963
+      },
+      "startup": {
+        "compile_ms": 2.22,
+        "instantiate_ms": 0.13,
+        "first_call_ms": 1.42
+      },
+      "memory_growth_pages": 17
+    }
+  },
+  "churn_guard": {
+    "mandel:rho": {
+      "min": 211.67220900000007,
+      "reMin": 214.03620899999987,
+      "ok": true,
+      "max": 214.72266600000012
+    },
+    "mandel:rust": {
+      "min": 196.1699580000004,
+      "reMin": 195.48825000000033,
+      "ok": true,
+      "max": 199.77420899999925
+    },
+    "mandel:js": {
+      "min": 222.19583299999977,
+      "reMin": 222.30199999999968,
+      "ok": true,
+      "max": 224.57558299999982
+    },
+    "mandel:wasmtime": {
+      "min": 215.0120420000003,
+      "reMin": 214.50287500000013,
+      "ok": true,
+      "max": 216.89883299999929
+    },
+    "fir:rho": {
+      "min": 12.234707999999955,
+      "reMin": 12.307749999999942,
+      "ok": true,
+      "max": 12.513584000000264
+    },
+    "fir:rust": {
+      "min": 20.78425000000061,
+      "reMin": 20.86187500000051,
+      "ok": true,
+      "max": 21.10020799999984
+    },
+    "fir:js": {
+      "min": 69.35437499999898,
+      "reMin": 69.35908300000301,
+      "ok": true,
+      "max": 70.69012499999735
+    },
+    "fir:wasmtime": {
+      "min": 25.02191600000151,
+      "reMin": 25.417249999998603,
+      "ok": true,
+      "max": 26.122832999999446
+    },
+    "luma:rho": {
+      "min": 76.90433399999893,
+      "reMin": 76.2285410000004,
+      "ok": true,
+      "max": 77.83670799999891
+    },
+    "luma:rust": {
+      "min": 72.65245800000048,
+      "reMin": 72.66470800000025,
+      "ok": true,
+      "max": 73.23066699999981
+    },
+    "luma:js": {
+      "min": 210.32095800000025,
+      "reMin": 214.92562499999985,
+      "ok": true,
+      "max": 216.80679200000304
+    },
+    "luma:wasmtime": {
+      "min": 91.16337500000009,
+      "reMin": 91.31520900000032,
+      "ok": true,
+      "max": 93.56620800000019
+    },
+    "fnv:rho": {
+      "min": 1.3180829999982961,
+      "reMin": 1.3337910000009288,
+      "ok": true,
+      "max": 1.383084000000963
+    },
+    "fnv:rust": {
+      "min": 2.1149999999979627,
+      "reMin": 2.1080000000001746,
+      "ok": true,
+      "max": 2.1660420000007434
+    },
+    "fnv:js": {
+      "min": 40.645165999998426,
+      "reMin": 40.78562500000044,
+      "ok": true,
+      "max": 41.27583300000333
+    },
+    "fnv:wasmtime": {
+      "min": 6.577999999997701,
+      "reMin": 6.579624999998487,
+      "ok": true,
+      "max": 6.980875000001106
+    }
+  }
+}

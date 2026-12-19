@@ -8,6 +8,7 @@ import { checkModule, CheckResult } from "./checker.js";
 import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
+import { devirtualizeCalls } from "./devirt.js";
 import { propagateConstants } from "./constprop.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
@@ -158,6 +159,11 @@ function compileChecked(
   // User-function inlining: see inline.ts for the pipeline-position argument
   // and the eligibility/budget laws.
   inlineFunctions(ir);
+  // Closure devirtualization: see devirt.ts for the position argument (the
+  // inliner's argument transfers expose caller-created closure objects as the
+  // inlined bodies' plain locals, whose indirect calls are then statically
+  // dispatchable) and the loop-stability/slot-shape laws.
+  devirtualizeCalls(ir);
   // Scalar constant folding/propagation + block-local GVN: see constprop.ts
   // for the position argument (after inlining exposed the constants, before
   // the range analysis that reads folded producers) and the safety laws
@@ -303,6 +309,7 @@ export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";
 export { inlineFunctions } from "./inline.js";
 export type { InlineResult } from "./inline.js";
+export { devirtualizeCalls } from "./devirt.js";
 export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";

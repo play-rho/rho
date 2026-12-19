@@ -1613,6 +1613,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the compiler devirtualizes the closure calls the inliner re-opens** —
+  a fn value passed as an argument kills the lowerer's same-frame devirt
+  fact (`lower.ts`'s `devirtFacts`), but when the argument-receiving
+  function inlines, its parameter becomes a plain local of the caller's
+  frame holding the caller's closure object, and a new post-inline pass
+  (`devirt.ts`, immediately after the inliner, before constant folding)
+  rewrites the inlined body's `call_indirect` into a direct `call` of the
+  hoisted body whenever the callee is provably the object of a same-frame
+  `allocClosure`. The facts track the object, not the variable's
+  exclusivity: copies, moves, `let` inits and dups carry them; every other
+  redefinition, a `drop`, and a branch merge whose arms disagree kill them;
+  escapes (argument, store, capture) never do, because a closure object's
+  funcref slot (+12) is written exactly once at creation. Each `while` runs
+  a recording pass whose fixpoint admits only locals whose entry fact and
+  every in-cycle assignment agree on one closure site — a per-iteration
+  copy chain off a stable parameter qualifies, a chain off a loop-reassigned
+  local does not — and rewrites inside nested loops gate on the outermost
+  loop's map. The rewrite is ABI-identical (the callee keeps its
+  env-argument consumption; RC insert and the balance verifier see an
+  ordinary call), the dead slot load is deleted with it, and the resulting
+  direct calls are ordinary inlining fuel for the wasm engine. Measured on
+  the lab trio (interleaved A/B, same session): the eager `map`/`filter`
+  pipeline's two per-element indirect calls become direct calls its loops
+  run 40% faster (eager/loop 2.85 -> 1.78, wall best-of interleaved
+  passes), eager module bytes 4648 -> 4600; the lazy view's fused loop and
+  the hand-rolled loop are untouched, and the four lab kernels compile
+  byte-identical with bit-identical checksums (no fn values, no rewrite
+  surface). The refusals are the soundness: loop-carried reassignment,
+  array- and field-fed callees, and trait-object dispatch (`allocDyn`'s
+  vtable base is deliberately untracked) stay indirect — pinned by the
+  `devirt: post-inline pass` suite and claimcheck's
+  `devirt/post-inline-inlined-caller` probe.
 - **slice indexing sheds its bounds check where the length is known** — the
   compiler's counting proof now admits a slice view's length word as a
   bound and deletes the inline check group at bare-counter pre-step sites:
