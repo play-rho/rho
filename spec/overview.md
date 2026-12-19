@@ -534,7 +534,10 @@ prerequisite) and `[T; 0]`.
 
 *Landed 2026-12-18 (the data-layout trio's third ship; the compiler suite's
 slice pins and the claimcheck probe `slices/view-no-alloc-outlives` hold the
-laws below, example `75-slices` runs the surface end to end).*
+laws below, example `75-slices` runs the surface end to end). The
+field-path views, the root's observing reads and the builtin slice `==`
+landed 2026-12-19 — the slice-usability round; the compiler suite's
+field-path pins and the `slice/*` claimcheck probes hold those laws.*
 
 A slice is a borrowing view over an `Array[T]` or `Bytes` region:
 `xs[start..end]` yields a `Slice[T]` (a slice of `Bytes` is `Slice[byte]`) at
@@ -551,37 +554,80 @@ The surface is the minimum the representation supports: creation, `len()`
 (the view's own word — a group read, no call), element access `s[i]` /
 `s[i] = v`, re-slicing `s[a..b]`, `for v in s` (and `for i, v in s`), and
 the `getUnchecked`/`setUnchecked` spellings with their present meaning
-(they skip the slice's own check and nothing else). Slices expose no
-fields, take no user impls, and have no literal: `Slice[i32] { ... }`,
-`Slice.new()` and `impl Slice[i32]` are refused (E0216) — the view's
-spellings are the compiler's own.
+(they skip the slice's own check and nothing else). Equality is builtin:
+`==` / `!=` on `Slice[T]` compares the two WINDOWS structurally — a length
+gate (unequal lengths answer false without touching an element), then the
+element walk through each view's own bounds check — under the same
+element law the `Array[T]`/`Bytes` comparisons spell (an element without
+`==` refuses with that family's voice; a user impl on the slice type
+itself stays refused, the view's surface is the compiler's own). Slices
+expose no further fields, take no user impls, and have no literal:
+`Slice[i32] { ... }`, `Slice.new()` and `impl Slice[i32]` are refused
+(E0216) — the view's spellings are the compiler's own.
 
 The source law: `xs` must name a BINDING of `Array[T]`, `Bytes` or
-`Slice[T]` — a view holds no reference of its own, so the owner must be a
-named binding whose scope the view lives inside. A call result, a field
-path (`self.data[a..b]`) or a literal has no such owner and is refused
-(E0216), the message naming the owning-snapshot workaround (`let xs =
-self.data;` takes a second owning reference and the view moves THAT
-binding); a binding captured by an enclosing closure or boxed (`let mut`
-shared with a closure) is refused the same way, for the same reason. The
-bounds evaluate first, in written order (`xs[xs.len() - 2..xs.len()]`
-reads `xs` before the move), then the source's words are taken.
+`Slice[T]` — or a FIELD PATH rooted at one (`img.data[a..b]`,
+`self.rows[i..j]`, any depth of heap-struct hops; the field-path law
+below). A view holds no reference of its own, so the owner must be a
+named binding — or a named binding's field chain — whose scope the view
+lives inside. A call result (`make().data[a..b]`), an index result or a
+literal has no such owner and is refused (E0216), the message naming the
+owning-snapshot workaround (`let xs = f();` takes an owning reference and
+the view moves THAT binding); a binding captured by an enclosing closure
+or boxed (`let mut` shared with a closure) is refused the same way, for
+the same reason. The bounds evaluate first, in written order
+(`xs[xs.len() - 2..xs.len()]` reads `xs` before the move), then the
+source's words are taken.
 
 Safety is move-based, per the recorded decision "Move-based, using the
 existing move rules" — not a borrow checker. Slicing an `Array`/`Bytes`
-binding moves it: `let s = xs[a..b];` silences `xs` for every later use
-(reads included — `xs.push`, reassignment and a second slice through `xs`
-are compile errors; the moved-binding machinery reused, with the message
-naming the slice law and the re-slice spelling as the way back), while the
-binding keeps holding its owned reference: rc-insert still sees an
-ordinary owned slot and drops it exactly once at scope end, so the
-reference count cannot reach zero while `s` lives and the balance checker
-needs zero changes. Re-slicing a slice moves nothing — the view is three
-scalar words, freely copied. The move law's iteration half is the loop
-rule: a fresh view of a binding declared outside the loop body is refused
-(the next iteration would read a moved binding), and the kernel idiom is
-the named workaround — one root slice before the loop, slice-of-slice per
-row, which the outlives law makes legal for an outer slice.
+binding moves it: `let s = xs[a..b];` silences `xs` against every
+mutating or moving use — `xs.push`, `xs.set`, element writes,
+reassignment and a second root view through `xs` are compile errors (the
+moved-binding machinery reused, with the message naming the slice law and
+the re-slice spelling as the way back) — while the binding keeps holding
+its owned reference: rc-insert still sees an ordinary owned slot and
+drops it exactly once at scope end, so the reference count cannot reach
+zero while `s` lives and the balance checker needs zero changes. The
+observing reads stay legal: `xs.len()`, `xs[i]`, `xs.get(i)` read the
+header or one element through the binding's own slot — they extend
+nothing, move nothing, and neither the leak check nor the balance checker
+changes (a read inside a closure body still refuses: the closure object
+may outlive the view's scope). Re-slicing a slice moves nothing — the
+view is three scalar words, freely copied. The move law's iteration half
+is the loop rule: a fresh view of a binding declared outside the loop
+body is refused (the next iteration would take a second root view of a
+moved binding), and the kernel idiom is the named workaround — one root
+slice before the loop, slice-of-slice per row, which the outlives law
+makes legal for an outer slice.
+
+The field-path law: `root.f1...fn[a..b]` roots the view at the OWNER
+OBJECT. The view's owner word is a borrowed read of the field's reference
+(the same borrowed chain a mut call's receiver walks — no dup, no
+retain), so the region's lifetime is the field slot's, and the path
+FREEZES while a view over it is live: the root binding cannot be
+reassigned, the viewed chain cannot be rewritten (`img.data = other`), an
+element cannot be written through it, a mutating call cannot run through
+it (`img.data.push(x)` — growth could reallocate the viewed buffer), and
+its owning reference cannot leave the field (`let xs = img.data;`,
+`f(img.data)`) — each could release or replace the region under the
+view. Reads observe in place (`img.data.len()`, `img.data[i]`, sibling
+slots stay writable), exactly like the binding view's reads. The freeze
+is SCOPED: it ends when the view's scope ends, so a loop body can take a
+fresh per-iteration view of an outer root
+(`for row in 0..img.h { let v = img.data[row * img.w..row * img.w + img.w]; }`)
+with no loop rule of its own — the binding loop rule exists because the
+binding's silence is permanent; the field-path freeze is not. One field
+path yields one root view (a second live view over the SAME path refuses;
+re-slice the view instead); sibling fields can hold views at the same
+time. The outlives law rides the shared machinery, with the field-path view's
+owner scope being its CREATING scope (the freeze's honest life — never
+shallower than the root's, which name visibility guarantees), so binding
+the view further out — `let t: Slice[i32];` outside a block, `t =
+img.data[a..b];` inside it — refuses: the freeze would end at the block's
+pop while `t` kept the view, and rewriting `img.data` afterwards would
+release the region under it. Re-slices and copies inherit the creating
+scope through `sliceOwnerScope`, so the law holds through the chain.
 
 The outlives law is one scope comparison: the source's owner scope must
 contain the slice's. Every view records the ROOT owner's scope index (a

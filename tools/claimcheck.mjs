@@ -1875,6 +1875,50 @@ fn main() -> i32 {
   // counting proof elides both in-loop checks. Root and re-slice legs, the
   // leak counter stays at zero (the read dups, the write releases the slot).
   ["bounds/slice-compound-assign", 'fn bump(v: Slice[i32], by: i32) -> i32 {\n  let mut i = 0;\n  while i < v.len() {\n    v[i] += by;\n    i += 1;\n  }\n  let mut total = 0;\n  for x in v { total += x; }\n  total\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 6 { a.push(k * k); k += 1; }\n  let s = a[1..5];\n  let mut j = 0;\n  while j < s.len() {\n    s[j] *= 2;\n    j += 1;\n  }\n  let t = s[1..4];\n  bump(t, 3) + s[0]\n}\n', "", 69],
+
+  // ---- slice usability: field-path views, root reads, builtin == ----
+  // The field-path view: `img.data[a..b]` roots at the OWNER object — the
+  // view's owner word is a borrowed read of the field's reference, the path
+  // freezes against writes while the view lives, and the region dies with
+  // the binding's scope. The pixel-walk shape (image rows over a struct
+  // field), leak-checked.
+  ["slice/fieldpath-view", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  let mut sum = 0;\n  for v in view { sum += v; }\n  return sum;\n}\n', "", 50],
+  // The freeze is scoped: a per-iteration view of an outer root is legal
+  // (the loop rule belongs to the binding move, whose silence is permanent;
+  // the field-path freeze ends at the view's scope). The row-walk idiom.
+  ["slice/fieldpath-per-iteration", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 4, h: 2, data: [1, 2, 3, 4, 5, 6, 7, 8] };\n  let mut total = 0;\n  for row in 0..img.h {\n    let v = img.data[row * img.w..row * img.w + img.w];\n    for px in v { total += px; }\n  }\n  return total;\n}\n', "", 36],
+  // Reads observe under a live view: `img.data.len()`, `img.data[i]`, and
+  // sibling-slot writes pass; the leak counter stays at zero.
+  ["slice/fieldpath-reads-under-view", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  img.w = 3;\n  img.h = img.data.len() + view.len();\n  return img.w + img.h + img.data[0] / 10 + view[0];\n}\n', "", 30],
+  // A view through `self.glyphs` in a const method and a mut method; the
+  // sibling field write under the view is the freeze's precision.
+  ["slice/fieldpath-self-view", 'struct Font { size: i32, glyphs: Array[i32] }\nimpl Font {\n  fn glyphSum(self) -> i32 {\n    let g = self.glyphs[1..3];\n    let mut s = 0;\n    for v in g { s += v; }\n    return s * self.size;\n  }\n  fn bumpSize(mut self) -> i32 {\n    let view = self.glyphs[0..2];\n    self.size = self.size + view.len();\n    return self.size + view[0];\n  }\n}\nfn main() -> i32 {\n  let f = Font { size: 5, glyphs: [10, 20, 30, 40] };\n  let mut f2 = Font { size: 100, glyphs: [11, 22, 33] };\n  return f.glyphSum() + f2.bumpSize();\n}\n', "", 363],
+  // The freeze ends at the view's scope: rewriting the struct after the
+  // view's block passes, and the new object hosts a fresh view.
+  ["slice/fieldpath-scope-pop", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let mut n = 0;\n  if true {\n    let view = img.data[1..3];\n    n = view.len();\n  }\n  img = Image { w: 1, h: 1, data: [7, 8, 9] };\n  let v2 = img.data[0..3];\n  return n * 10 + v2.len();\n}\n', "", 23],
+  // The root's observing reads: after `let s = xs[a..b]`, `xs.len()` and
+  // `xs[i]` read the header and one element through the binding's own slot
+  // (they extend nothing); push, set and reassignment still refuse (the
+  // refusal probes pin those below, at the checker law section).
+  ["slice/root-reads-after-slice", 'fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2); xs.push(3);\n  let s = xs[0..2];\n  return xs.len() * 100 + xs[2] * 10 + s.len();\n}\n', "", 332],
+  // Builtin `==` on Slice[T] over an Eq element: length gate, then the
+  // element walk through each view's own bounds check; `!=` negates the
+  // shared expansion. Leak-checked (the views hold no reference).
+  // One binding yields one root view, so each comparison pairs fresh roots
+  // (or re-slices one root view — `sa[2..4] == sb[2..4]` — the idiom the
+  // probe pins at slice/eq-regions-roots).
+  ["slice/eq-regions", 'fn main() -> i32 {\n  let a1 = [1, 2, 3, 4, 5]; let b1 = [7, 8, 3, 4, 5];\n  let a2 = [1, 2, 3, 4, 5]; let b2 = [7, 8, 3, 4, 9];\n  let a3 = [1, 2, 3, 4, 5]; let b3 = [7, 8, 3, 4, 9];\n  let mut n = 0;\n  if a1[2..4] == b1[2..4] { n += 1; }\n  if a2[2..5] != b2[2..5] { n += 1; }\n  if a3[3..4] == b3[3..4] { n += 1; }\n  return n;\n}\n', "", 3],
+  ["slice/eq-regions-roots", 'fn main() -> i32 {\n  let a = [1, 2, 3, 4, 5];\n  let b = [7, 8, 3, 4, 9];\n  let sa = a[0..a.len()];\n  let sb = b[0..b.len()];\n  let mut n = 0;\n  if sa[2..4] == sb[2..4] { n += 1; }\n  if sa[2..5] != sb[2..5] { n += 1; }\n  return n;\n}\n', "", 2],
+  // Byte views compare bytewise through the bytes helper; slice parameters
+  // compare at the call (the view is a plain three-word value).
+  ["slice/eq-bytes-and-params", 'fn sameRegion(a: Slice[i32], b: Slice[i32]) -> bool {\n  a == b\n}\nfn main() -> i32 {\n  let x = Bytes.new();\n  x.push(65); x.push(66); x.push(67);\n  let y = Bytes.new();\n  y.push(88); y.push(66); y.push(67);\n  let mut n = 0;\n  if x[1..3] == y[1..3] { n += 1; }\n  let p = [1, 2, 3];\n  let q = [9, 2, 3];\n  if sameRegion(p[1..3], q[1..3]) { n += 1; }\n  return n;\n}\n', "", 2],
+  // The refusals stay: a slice creation over a literal, a second root view
+  // over the same field path, an element write through the viewed chain
+  // while a view is live, and `==` over a slice of non-Eq elements.
+  ["slice/literal-reject", 'fn main() -> i32 {\n  let s = [1, 2][0..1];\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["slice/fieldpath-secondview-reject", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let v1 = img.data[0..2];\n  let v2 = img.data[2..4];\n  return v1.len() + v2.len();\n}\n', "COMPILE-REJECT", 0],
+  ["slice/fieldpath-write-reject", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  img.data = [0, 0, 0, 0];\n  return view.len();\n}\n', "COMPILE-REJECT", 0],
+  ["slice/eq-noneq-elem-reject", 'struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let a = [Point { x: 1, y: 2 }];\n  let b = [Point { x: 1, y: 2 }];\n  if a[0..1] == b[0..1] { return 1; }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   // The counting law's own post-step twin (the gap-spelled bound): the law
   // used to rename by index identity alone and read a[n] unchecked where the
   // contract — and the interval path's twin above in this file — traps. The
