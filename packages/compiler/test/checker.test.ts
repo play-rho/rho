@@ -319,8 +319,8 @@ describe("checker: modules", () => {
     assert.equal(result.ok, false);
     const messages = result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
     assert.deepEqual(messages, [
-      "import declarations are not supported yet: a program is a single file",
-      "import declarations are not supported yet: a program is a single file",
+      "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
+      "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
     ]);
   });
 });

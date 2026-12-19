@@ -884,19 +884,19 @@ describe("multi-file: the resolver seam", () => {
     ]);
   });
 
-  it("keeps single-file compile(source) rejecting imports with today's message", () => {
+  it("keeps single-file compile(source) rejecting imports, naming the project path", () => {
     const result = compile('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
     assert.equal(result.ok, false);
     assert.deepEqual(
       result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message),
-      ["import declarations are not supported yet: a program is a single file"],
+      ["imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import"],
     );
     // check() behaves the same.
     const checked = check('import "vector.rho";\nfn main() -> i32 { return 0; }\n');
     assert.equal(checked.ok, false);
     assert.ok(
       checked.diagnostics.some((d) =>
-        d.message.includes("import declarations are not supported yet"),
+        d.message.includes("imports resolve in a multi-file project"),
       ),
     );
   });

@@ -3130,11 +3130,13 @@ class Checker {
     // Single-file mode (`compile(source)` without a resolver). An import is
     // parsed, but accepting it silently would let a program depend on a
     // module that does not exist. Multi-file programs never reach this: the
-    // project driver consumes the imports before checking.
+    // project driver consumes the imports before checking. The message names
+    // the project path because imports ARE supported — by the project
+    // driver, which this entry point does not run.
     for (const item of module.items) {
       if (item.kind === "ImportDecl") {
         this.error(
-          "import declarations are not supported yet: a program is a single file",
+          "imports resolve in a multi-file project (a rho.toml naming the files) — a single-file program cannot resolve them; move the sources into a project or drop the import",
           item.span,
           "E0209",
         );
@@ -4266,7 +4268,7 @@ class Checker {
         // depends on its type arguments).
         if (instance.kind === "enum") {
           this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${typeName(instance)}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${typeName(instance)}' and rebuild the variant instead`,
+            `method '${method.name}' cannot declare 'mut self' on enum '${typeName(instance)}': an enum's payload cannot be rewritten in place — match on '${typeName(instance)}' and rebuild the variant instead`,
             method.nameSpan,
             "E0218",
           );
@@ -5522,7 +5524,7 @@ class Checker {
         }
         if (genericTargetIsEnum) {
           this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${baseName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${baseName}' and rebuild the variant instead`,
+            `method '${method.name}' cannot declare 'mut self' on enum '${baseName}': an enum's payload cannot be rewritten in place — match on '${baseName}' and rebuild the variant instead`,
             method.nameSpan,
             "E0218",
           );
@@ -5712,7 +5714,7 @@ class Checker {
         }
         if (targetType.kind === "enum") {
           this.error(
-            `method '${method.name}' cannot declare 'mut self' on enum '${tName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${tName}' and rebuild the variant instead`,
+            `method '${method.name}' cannot declare 'mut self' on enum '${tName}': an enum's payload cannot be rewritten in place — match on '${tName}' and rebuild the variant instead`,
             method.nameSpan,
             "E0218",
           );
@@ -8244,7 +8246,11 @@ class Checker {
    * can re-infer under the parameter. The literal rules mirror the ordinary
    * expectation-driven checks (`checkIntLiteral` and the literal checkers):
    * an unsuffixed integer takes i32/i64/byte/f32/f64 within that target's
-   * range, an unsuffixed float takes f32/f64, collection literals re-infer
+   * range — except a negated literal, which takes every target but byte,
+   * because byte's domain holds no negative value and re-inference must
+   * name what the literal spells (an explicit byte annotation's wrap law
+   * is the user's demand, not the literal's name). An unsuffixed float
+   * takes f32/f64, collection literals re-infer
    * their element/key/value types from the parameter, a tuple re-infers per
    * position, and `None` takes any `Option[_]`.
    */
@@ -8258,10 +8264,14 @@ class Checker {
         if (arg.op !== "-" || arg.operand.kind !== "IntLitExpr" || arg.operand.suffix !== undefined) {
           return false;
         }
-        // A negated literal never spells a byte (its value would have to be
-        // negative); the other integer targets take it within their range.
+        // A negated literal never spells a byte: byte's domain holds no
+        // negative value, so the unsigned-only target (`byte` is the only
+        // one) refuses the form outright — the operand's magnitude cannot
+        // change that. The other integer targets take it within their
+        // range; the float targets take any integer spelling.
         return (
           param.kind === "prim" &&
+          param.name !== "byte" &&
           (param.name === "f32" || param.name === "f64" || this.intLiteralFits(arg.operand.value, param.name))
         );
       case "FloatLitExpr":
