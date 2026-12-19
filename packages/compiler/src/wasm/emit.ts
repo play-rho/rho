@@ -10343,6 +10343,7 @@ class FuncEmitter {
         // row, never twice.
         if (this.counters !== undefined && this.counters.allocating.has(calleeIdx)) {
           this.bumpCounters(0);
+        }
         // A value-struct result collects member-wise: the call answers N wasm
         // values laid on the operand stack FIRST member at the BOTTOM (the
         // flattened order the callee's signature spelled), so the sets pop
