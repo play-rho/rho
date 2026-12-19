@@ -1,0 +1,80 @@
+// title: language — the bare Option::None literal's laws through the real pipeline
+//
+// In-code pins for the empty-variant literal, in the std/test form whose exit
+// status is the verdict: the sibling branch fixes its payload (leading arm
+// included), an annotated site keeps its annotation, all-bare joins keep the
+// default instantiation, and a bare None inside a generic body re-resolves
+// per instantiation under churn.
+
+import "std/test";
+
+fn pick[T](o: Option[T], fb: T) -> T {
+  match o {
+    Option::Some(v) => v,
+    Option::None => fb,
+  }
+}
+
+fn genericReplayTotal() -> i32 {
+  let mut acc = 0;
+  let mut i = 0;
+  while i < 100 {
+    acc += pick(Option::Some(i), -1);
+    acc += pick(Option::None, 1);
+    let s: Option[string] = Option::None;
+    acc += pick(s, "ab").len();
+    acc += pick(if i % 2 == 0 { Option::Some("abc") } else { Option::None }, "zz").len();
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let on = 1 == 2;
+  let lead = match on {
+    true => Option::None,
+    false => Option::Some("led"),
+  };
+  let s = test::eqStr(
+    s,
+    "a leading bare None follows the later arm's payload",
+    "led",
+    lead.unwrapOr("no"),
+  );
+
+  let ann: Option[string] = Option::None;
+  let s = test::eqI32(
+    s,
+    "an annotated bare None keeps the annotation",
+    3,
+    ann.unwrapOr("abc").len(),
+  );
+
+  let allBare = if on { Option::None } else { Option::None };
+  let s = test::eqI32(
+    s,
+    "all-bare branches keep the Option[i32] default",
+    42,
+    allBare.unwrapOr(42),
+  );
+
+  let chained = if on { Option::None } else if !on { Option::Some("mid") } else { Option::None };
+  let s = test::eqI32(
+    s,
+    "a bare None in an else-if chain joins the chain's payload",
+    3,
+    chained.unwrapOr("zzz").len(),
+  );
+
+  let s = test::eqI32(
+    s,
+    "the generic body's None arm re-resolves per instantiation",
+    5500,
+    genericReplayTotal(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

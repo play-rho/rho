@@ -1,0 +1,93 @@
+// title: language — Map.getOr's laws through the real pipeline
+//
+// In-code pins for the presence-tested read, in the std/test form whose exit
+// status is the verdict: hit and miss answers, the receiver keeping its
+// value, the fallback evaluated eagerly, a miss inserting nothing (the empty
+// map included), the wide and narrow slots, and the Bytes content-key law.
+
+import "std/test";
+
+fn counterMain() -> i32 {
+  let lines = ["alpha", "beta", "alpha"];
+  let counts: Map[string, i32] = Map.new();
+  for w in lines {
+    counts.set(w, counts.getOr(w, 0) + 1);
+  }
+  counts.getOr("alpha", -1) * 100 + counts.getOr("beta", -1) * 10 + counts.getOr("gamma", -1)
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let m: Map[string, i32] = Map.new();
+  m.set("a", 1);
+  let hit = m.getOr("a", 99);
+  let miss = m.getOr("z", 42);
+  let again = m.getOr("a", -1);
+  let s = test::eqI32(s, "a hit answers the stored value", 1, hit);
+  let s = test::eqI32(s, "a miss answers the fallback", 42, miss);
+  let s = test::eqI32(s, "the receiver keeps its value: a second ask still hits", 1, again);
+
+  let e: Map[string, i32] = Map.new();
+  let f1 = e.getOr("gone", 41);
+  let size = e.len();
+  let f2 = e.getOr("gone", 7);
+  let s = test::eqI32(s, "an empty map's miss answers the fallback", 41, f1);
+  let s = test::eqI32(s, "the miss inserted nothing: the map is still empty", 0, size);
+  let s = test::eqI32(
+    s,
+    "the same absent key misses again, to the new fallback",
+    4107,
+    f1 * 100 + size * 10 + f2,
+  );
+
+  let mut count = 0;
+  let bump = fn() -> i32 {
+    count += 1;
+    return count;
+  };
+  let m2: Map[string, i32] = Map.new();
+  m2.set("k", 5);
+  let eagerHit = m2.getOr("k", bump());
+  let eagerMiss = m2.getOr("nope", bump());
+  let s = test::eqI32(s, "the fallback is an ordinary argument: it ran on the hit too", 2, count);
+  let s = test::eqI32(s, "the hit keeps the stored value beside the eager fallback", 5, eagerHit);
+  let s = test::eqI32(s, "the miss answers the eagerly computed fallback", 2, eagerMiss);
+
+  let wide: Map[i64, i64] = Map.new();
+  wide.set(4294967297i64, 7i64);
+  let s = test::eqI64(
+    s,
+    "an i64 key and value answer whole",
+    7i64,
+    wide.getOr(4294967297i64, 0i64),
+  );
+  let s = test::eqI64(
+    s,
+    "an i64 miss answers the fallback whole",
+    5000000000i64,
+    wide.getOr(1i64, 5000000000i64),
+  );
+  let fr: Map[string, f64] = Map.new();
+  fr.set("x", 2.5);
+  let s = test::approx(s, "an f64 value answers exact", 2.5, fr.getOr("x", 0.0), 4, 0.0);
+  let s = test::approx(s, "an f64 miss answers the fallback", 0.25, fr.getOr("y", 0.25), 4, 0.0);
+
+  let bm: Map[Bytes, i32] = Map.new();
+  let k = Bytes.new();
+  k.push(1);
+  k.push(2);
+  bm.set(k, 9);
+  let probe = Bytes.new();
+  probe.push(1);
+  probe.push(2);
+  let bytesHit = bm.getOr(probe, 0);
+  let bytesMiss = bm.getOr(Bytes.new(), 3);
+  let s = test::eqI32(s, "a content-equal Bytes key hits", 9, bytesHit);
+  let s = test::eqI32(s, "distinct Bytes content misses", 3, bytesMiss);
+
+  let s = test::eqI32(s, "the counting idiom collapses to getOr", 209, counterMain());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

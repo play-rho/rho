@@ -183,6 +183,41 @@ describe("bare empty-variant literals unify with sibling branches", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("a bare None arm inside a generic body re-resolves per instantiation", async () => {
+    // The sibling-arm law holds inside a generic body too: the None arm is
+    // checked once against the body's own type parameter, and every
+    // instantiation (i32, string, and the if-join's string) must answer with
+    // ITS payload — the default Option[i32] must not leak from one
+    // instantiation into another's check, and the string instantiation's
+    // None path must move no payload it never had (RC stays balanced under
+    // the churn).
+    const { value, liveObjects } = await runMain(`
+      fn pick[T](o: Option[T], fb: T) -> T {
+        match o {
+          Option::Some(v) => v,
+          Option::None => fb,
+        }
+      }
+
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 100 {
+          acc += pick(Option::Some(i), -1);
+          acc += pick(Option::None, 1);
+          let s: Option[string] = Option::None;
+          acc += pick(s, "ab").len();
+          acc += pick(if i % 2 == 0 { Option::Some("abc") } else { Option::None }, "zz").len();
+          i += 1;
+        }
+        acc
+      }
+    `);
+    // Per iteration: i + 1 + 2 + (3 on even i, 2 on odd) — i + 6 or i + 5.
+    assert.equal(value, 5500);
+    assert.equal(liveObjects, 0);
+  });
+
   it("an annotated site keeps taking the annotation, not a sibling default", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
