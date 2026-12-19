@@ -1,8 +1,4 @@
 // title: Compression — one corpus through std/inflate's DEFLATE, both ways
-// expect: 460
-// expect-print: raw=5050 stored=5055 fixed=608 dynamic=460 best=460
-// expect-print: round-trip=true law=true gzip=true
-// expect-print: ratio=10.9x smaller
 
 // The compressor half of std/inflate, end to end: a synthetic log corpus
 // (eight worker lines cycling with their batch numbers — repetitive

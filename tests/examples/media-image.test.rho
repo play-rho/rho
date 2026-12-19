@@ -1,0 +1,649 @@
+// title: examples — PNG pipeline, y4m streams, PPM canvas and SVG shapes
+//
+// In-code pins for the image/video/SVG examples: each suite check replicates
+// the example's computation and holds it to the exact value the example
+// answers (and, where it prints, the exact lines it writes — the rendered
+// masks included, character for character).
+
+import "std/bytesio";
+import "std/geom";
+import "std/hash";
+import "std/image";
+import "std/math";
+import "std/svg";
+import "std/test";
+import "std/video";
+
+// --- 40-image-pipeline.rho: encode, decode, downscale, gray, checksum ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn imagePipelineEx40() -> (i32, string) {
+  let img = image::newImage(32, 16);
+  let mut y = 0;
+  while y < 16 {
+    let mut x = 0;
+    while x < 32 {
+      let at = (y * 32 + x) * 3;
+      let checker = if (x / 4 + y / 4) % 2 == 0 {
+        0
+      } else {
+        60
+      };
+      img.pixels[at] = x * 8 + checker;
+      img.pixels[at + 1] = y * 16 + checker;
+      img.pixels[at + 2] = 128 + checker;
+      x += 1;
+    }
+    y += 1;
+  }
+  let mut out = "source  : ${img.width}x${img.height}, ${img.pixels.len()} bytes";
+  let png = image::encodePng(img);
+  match image::decodePng(png) {
+    Result::Ok(back) => {
+      if !image::pixelsEqual(img, back) {
+        out += "\npng     : ${png.len()} bytes, pixels differ!";
+        return (-1, out);
+      }
+      out += "\npng     : ${png.len()} bytes, decode matches";
+    },
+    Result::Err(e) => {
+      out += "\npng     : rejected (${image::errMsg(e)} at ${image::errPos(e)})";
+      return (-1, out);
+    },
+  }
+  match image::resizeBilinear(img, 16, 8) {
+    Result::Ok(small) => {
+      let gray = image::toGray(small);
+      let tag = hash::u32Hex(hash::crc32Bytes(gray.pixels));
+      out += "\nresized : ${gray.width}x${gray.height}, gray crc32 = ${tag}";
+      (gray.pixels.len(), out)
+    },
+    Result::Err(e) => {
+      out += "\nresized : rejected (${image::errMsg(e)} at ${image::errPos(e)})";
+      (-1, out)
+    },
+  }
+}
+
+// --- 42-video-motion.rho: the hand-built stream and the writer agree ---
+
+fn planeEx42(
+  w: i32,
+  h: i32,
+  base: i32,
+  bright: i32,
+  barCol: i32,
+  barWidth: i32,
+  barHeight: i32,
+) -> Bytes {
+  let out = Bytes.new();
+  for y in 0..h {
+    for x in 0..w {
+      if x >= barCol && x < barCol + barWidth && y < barHeight {
+        out.push(bright);
+      } else {
+        out.push(base);
+      }
+    }
+  }
+  out
+}
+
+fn fillEx42(n: i32, value: i32) -> Bytes {
+  let out = Bytes.new();
+  for _ in 0..n {
+    out.push(value);
+  }
+  out
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn videoMotionEx42() -> (i32, string) {
+  let w = 12;
+  let h = 8;
+  let frames = 3;
+  let base = 16;
+  let bright = 235;
+  let mut clip: Array[video::Y4mFrame] = Array.new();
+  for k in 0..frames {
+    clip.push(
+      video::Y4mFrame {
+        y: planeEx42(w, h, base, bright, k * 3, 3, 4),
+        u: fillEx42(24, 128),
+        v: fillEx42(24, 128),
+      },
+    );
+  }
+  let mut hand = "YUV4MPEG2 W12 H8 F25:1 Ip C420mpeg2\n".intoBytes();
+  for f in clip {
+    hand.extendFrom("FRAME\n".intoBytes());
+    hand.extendFrom(f.y);
+    hand.extendFrom(f.u);
+    hand.extendFrom(f.v);
+  }
+  let mut out = "";
+  match video::write(
+    video::Y4mSpec { width: w, height: h, rateNum: 25, rateDen: 1, mono: false, progressive: true },
+    clip,
+  ) {
+    Result::Ok(written) => {
+      out += "the writer agrees byte for byte: ${hand == written}";
+    },
+    Result::Err(e) => {
+      out += "write failed: ${e.msg}";
+      return (-1, out);
+    },
+  }
+  match video::read(hand) {
+    Result::Ok(clipIn) => {
+      out += "\nstream: ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${clipIn.frameCount()} frames, ${if clipIn.mono {
+        "mono"
+      } else {
+        "4:2:0"
+      }}";
+      for f in 0..clipIn.frameCount() {
+        match clipIn.yPlane(f) {
+          Result::Ok(p) => {
+            out += "\nframe ${f} mean luma ${p.meanLuma()}";
+          },
+          Result::Err(e) => {
+            out += "\nplane read failed: ${e.msg}";
+            return (-1, out);
+          },
+        }
+      }
+      out += "\nmotion score ${clipIn.motionScore()}";
+      (clipIn.frameCount(), out)
+    },
+    Result::Err(e) => {
+      out += "\nread failed: ${e.msg} at ${e.pos}";
+      (-1, out)
+    },
+  }
+}
+
+// --- 46-picture-ppm.rho: a PPM written to stdout, one cast per byte ---
+
+fn picturePpmEx46() -> (i32, string) {
+  let img = image::newImage(8, 8);
+  let mut y = 0;
+  while y < 8 {
+    let mut x = 0;
+    while x < 8 {
+      let at = (y * 8 + x) * 3;
+      img.pixels[at] = 33 + x * 11 % 94;
+      img.pixels[at + 1] = 33 + y * 11 % 94;
+      img.pixels[at + 2] = 33 + (x + y) * 6 % 94;
+      x += 1;
+    }
+    y += 1;
+  }
+  let ppm = image::writePpm(img);
+  let mut raster = "";
+  let mut i = 0;
+  while i < ppm.len() {
+    raster += "${ppm[i] as byte as char}";
+    i += 1;
+  }
+  let mut out = raster;
+  out += "\nwrote 8x8 as a PPM: ${ppm.len()} bytes for the playground's canvas";
+  (ppm.len(), out)
+}
+
+// --- 63-video-write.rho: a generated animation into a y4m stream ---
+
+fn fillEx63(n: i32, value: i32) -> Bytes {
+  let out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(value);
+    i += 1;
+  }
+  out
+}
+
+fn headerOfEx63(stream: Bytes) -> string {
+  let mut nl = 0;
+  while nl < stream.len() && stream[nl] != 10 {
+    nl += 1;
+  }
+  let head = Bytes.new(nl);
+  let mut i = 0;
+  while i < nl {
+    head.push(stream[i]);
+    i += 1;
+  }
+  match string::from_bytes(head) {
+    Some(s) => s,
+    None => "?",
+  }
+}
+
+fn checksumEx63(stream: Bytes) -> i32 {
+  hash::fnv1a32Bytes(stream) & 2147483647
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn videoWriteEx63() -> (i32, string) {
+  let w = 24;
+  let h = 18;
+  let frames = 6;
+  let base = 40;
+  let bright = 220;
+  let mut clip: Array[video::Y4mFrame] = Array.new();
+  let mut k = 0;
+  while k < frames {
+    let bx = k * 2;
+    let y = Bytes.new(w * h);
+    let mut r = 0;
+    while r < h {
+      let mut c = 0;
+      while c < w {
+        if r >= 6 && r < 12 && c >= bx && c < bx + 6 {
+          y.push(bright);
+        } else {
+          y.push(base);
+        }
+        c += 1;
+      }
+      r += 1;
+    }
+    clip.push(
+      video::Y4mFrame {
+        y: y,
+        u: fillEx63(video::chromaSize(w, h), 128),
+        v: fillEx63(video::chromaSize(w, h), 128),
+      },
+    );
+    k += 1;
+  }
+  let mut out = "";
+  match video::write(
+    video::Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
+    clip,
+  ) {
+    Result::Ok(stream) => {
+      out += "wrote ${frames} frames into ${stream.len()} bytes";
+      out += "\nheader ${headerOfEx63(stream)}";
+      match video::read(stream) {
+        Result::Ok(clipIn) => {
+          out += "\nread back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video::frameCount(clipIn)} frames, ${if clipIn.mono {
+            "mono"
+          } else {
+            "4:2:0"
+          }}";
+          match video::yPlane(clipIn, 3) {
+            Result::Ok(plane) => {
+              out += "\nframe 3 mean luma ${video::meanLuma(plane)}";
+            },
+            Result::Err(e) => {
+              out += "\nplane read failed: ${e.msg}";
+              return (-1, out);
+            },
+          }
+          out += "\nmotion score ${video::motionScore(clipIn)}";
+          out += "\nchecksum ${checksumEx63(stream)}";
+          (video::frameCount(clipIn), out)
+        },
+        Result::Err(e) => {
+          out += "\nread failed: ${e.msg} at ${e.pos}";
+          (-1, out)
+        },
+      }
+    },
+    Result::Err(e) => {
+      out += "\nwrite failed: ${e.msg} at ${e.pos}";
+      (-1, out)
+    },
+  }
+}
+
+// --- 64-heart-svg.rho: a bezier heart rendered and pinned byte for byte ---
+
+fn imgSumEx64(img: image::Image) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < img.pixels.len() {
+    s += img.pixels[i] as i64;
+    i += 1;
+  }
+  s
+}
+
+fn checksumEx64(png: Bytes) -> i64 {
+  let mut h: i64 = 2166136261;
+  let mut i = 0;
+  while i < png.len() {
+    h = (h ^ png[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
+    i += 1;
+  }
+  h & 2147483647
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn heartSvgEx64() -> (i32, string) {
+  let w = 56;
+  let h = 50;
+  let canvas = image::newImage(w, h);
+  match geom::fillPolygon(
+    canvas,
+    [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
+    geom::FillRule::Nonzero,
+    18,
+    24,
+    48,
+  ) {
+    Result::Ok(n) => {
+      if n != w * h {
+        return (-1, "field refused to paint the whole canvas: ${n}");
+      }
+    },
+    Result::Err(e) => {
+      return (-1, "field fill failed: ${geom::errMsg(e)}");
+    },
+  }
+  let pen = svg::SvgFill {
+    transform: geom::matCompose(geom::matTranslate(3.0, 4.0), geom::matScale(2.0, 2.0)),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 215,
+    g: 25,
+    b: 55,
+  };
+  let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
+  match svg::fillPath(canvas, heart, pen) {
+    Result::Ok(n) => {
+      let mut out = "heart fill covered ${n} pixels";
+      out += "\ncanvas ${w}x${h}, image sum ${imgSumEx64(canvas)}";
+      let png = image::encodePng(canvas);
+      let mut same = false;
+      match image::decodePng(png) {
+        Result::Ok(back) => {
+          same = image::pixelsEqual(back, canvas);
+          out += "\npng ${png.len()} bytes, decode round trip ${same}, checksum ${checksumEx64(png)}";
+        },
+        Result::Err(e) => {
+          out += "\ndecode failed: ${image::errMsg(e)}";
+          return (-1, out);
+        },
+      }
+      let ppm = image::writePpm(canvas);
+      let mut yy = 1;
+      while yy < h {
+        let mut line = "";
+        let mut xx = 0;
+        while xx < w {
+          let at = (yy * w + xx) * 3;
+          if canvas.pixels[at] == 215 {
+            line = "${line}#";
+          } else {
+            line = "${line}.";
+          }
+          xx += 2;
+        }
+        out += "\n${line}";
+        yy += 4;
+      }
+      let mut red = 0;
+      let mut p = 0;
+      while p < w * h {
+        let at = p * 3;
+        if canvas.pixels[at] == 215 && canvas.pixels[at + 1] == 25 && canvas.pixels[at + 2] == 55 {
+          red += 1;
+        }
+        p += 1;
+      }
+      out += "\nred pixels match the fill count: ${red == n} (ppm ${ppm.len()} bytes)";
+      if !same || red != n {
+        return (-1, out);
+      }
+      let answer = (n, out);
+      answer
+    },
+    Result::Err(e) => {
+      (-1, "heart path refused: ${svg::errMsg(e)} at ${svg::errPos(e)}")
+    },
+  }
+}
+
+// --- 67-arc-dial.rho: arc strokes, recounted pixels and the rendered mask ---
+
+fn imgSumEx67(img: image::Image) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < img.pixels.len() {
+    s += img.pixels[i] as i64;
+    i += 1;
+  }
+  s
+}
+
+fn checksumEx67(png: Bytes) -> i64 {
+  let mut h: i64 = 2166136261;
+  let mut i = 0;
+  while i < png.len() {
+    h = (h ^ png[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
+    i += 1;
+  }
+  h & 2147483647
+}
+
+// The example's exact printed lines and main's answer, built the same way.
+fn arcDialEx67() -> (i32, string) {
+  let w = 64;
+  let h = 64;
+  let canvas = image::newImage(w, h);
+  match geom::fillPolygon(
+    canvas,
+    [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
+    geom::FillRule::Nonzero,
+    18,
+    24,
+    48,
+  ) {
+    Result::Ok(n) => {
+      if n != w * h {
+        return (-1, "field refused to paint the whole canvas: ${n}");
+      }
+    },
+    Result::Err(e) => {
+      return (-1, "field fill failed: ${geom::errMsg(e)}");
+    },
+  }
+  let mut tickPixels = 0;
+  let mut k = 0;
+  while k < 12 {
+    let a = math::pi() / 2.0 + k as f64 * math::pi() / 6.0;
+    let xa = 32.0 + 19.0 * math::cos(a);
+    let ya = 32.0 + 19.0 * math::sin(a);
+    let xb = 32.0 + 23.5 * math::cos(a);
+    let yb = 32.0 + 23.5 * math::sin(a);
+    let d = "M ${xa} ${ya} L ${xb} ${yb}";
+    match svg::strokePath(
+      canvas,
+      d,
+      svg::SvgStroke {
+        transform: geom::matIdentity(),
+        tol: 0.25,
+        width: 1.5,
+        cap: geom::LineCap::Butt,
+        join: geom::LineJoin::Miter,
+        miterLimit: 4.0,
+        r: 214,
+        g: 168,
+        b: 44,
+      },
+    ) {
+      Result::Ok(n) => {
+        tickPixels += n;
+      },
+      Result::Err(e) => {
+        return (-1, "tick stroke refused: ${svg::errMsg(e)}");
+      },
+    }
+    k += 1;
+  }
+  let a0 = 210.0 * math::pi() / 180.0;
+  let a1 = 330.0 * math::pi() / 180.0;
+  let gx0 = 32.0 + 15.0 * math::cos(a0);
+  let gy0 = 32.0 + 15.0 * math::sin(a0);
+  let gx1 = 32.0 + 15.0 * math::cos(a1);
+  let gy1 = 32.0 + 15.0 * math::sin(a1);
+  let gauge = "M ${gx0} ${gy0} A 15 15 0 0 1 ${gx1} ${gy1}";
+  let gaugePixels = match svg::strokePath(
+    canvas,
+    gauge,
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 3.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Round,
+      miterLimit: 4.0,
+      r: 74,
+      g: 168,
+      b: 110,
+    },
+  ) {
+    Result::Ok(n) => n,
+    Result::Err(e) => {
+      return (-1, "gauge stroke refused: ${svg::errMsg(e)}");
+    },
+  };
+  let mut endpointsExact = false;
+  match svg::pathPoly(gauge, geom::matIdentity(), 0.25) {
+    Result::Ok(poly) => {
+      let n = poly.xy.len() / 2;
+      endpointsExact = poly.xy[0] == gx0 && poly.xy[1] == gy0 && poly.xy[n * 2 - 2] == gx1 &&
+        poly.xy[n * 2 - 1] == gy1;
+    },
+    Result::Err(_) => {},
+  }
+  if !endpointsExact {
+    return (-1, "the gauge arc's endpoints drifted off their declared points");
+  }
+  let ringPixels = match svg::strokePath(
+    canvas,
+    "M 8 32 A 24 24 0 1 1 56 32 A 24 24 0 1 1 8 32 Z",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 2.0,
+      cap: geom::LineCap::Round,
+      join: geom::LineJoin::Round,
+      miterLimit: 4.0,
+      r: 188,
+      g: 62,
+      b: 58,
+    },
+  ) {
+    Result::Ok(n) => n,
+    Result::Err(e) => {
+      return (-1, "ring stroke refused: ${svg::errMsg(e)}");
+    },
+  };
+  let needleEndX = 32.0 + 18.0 * math::cos(300.0 * math::pi() / 180.0);
+  let needleEndY = 32.0 + 18.0 * math::sin(300.0 * math::pi() / 180.0);
+  let needlePixels = match svg::strokePath(
+    canvas,
+    "M 32 32 L ${needleEndX} ${needleEndY}",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 3.0,
+      cap: geom::LineCap::Square,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 236,
+      g: 236,
+      b: 236,
+    },
+  ) {
+    Result::Ok(n) => n,
+    Result::Err(e) => {
+      return (-1, "needle stroke refused: ${svg::errMsg(e)}");
+    },
+  };
+  let mut out = "dial ring covered ${ringPixels} pixels";
+  out += "\n12 ticks ${tickPixels} pixels, gauge sweep ${gaugePixels} pixels, needle ${needlePixels} pixels";
+  out += "\narc endpoints land exactly on their declared points: ${endpointsExact}";
+  let mut row = 0;
+  while row < 16 {
+    let mut line = "";
+    let mut col = 0;
+    while col < 32 {
+      let mut ch = ".";
+      let mut px = 0;
+      while px < 2 && ch == "." {
+        let mut py = 0;
+        while py < 4 && ch == "." {
+          let at = ((row * 4 + py) * w + (col * 2 + px)) * 3;
+          let r = canvas.pixels[at];
+          let g = canvas.pixels[at + 1];
+          let b = canvas.pixels[at + 2];
+          if r == 188 && g == 62 && b == 58 {
+            ch = "#";
+          } else {
+            if r == 214 && g == 168 && b == 44 {
+              ch = "|";
+            } else {
+              if r == 74 && g == 168 && b == 110 {
+                ch = "+";
+              } else {
+                if r == 236 && g == 236 && b == 236 {
+                  ch = "@";
+                }
+              }
+            }
+          }
+          py += 1;
+        }
+        px += 1;
+      }
+      line = line + ch;
+      col += 1;
+    }
+    out += "\n${line}";
+    row += 1;
+  }
+  let sum = imgSumEx67(canvas);
+  out += "\ncanvas ${w}x${h}, image sum ${sum}";
+  let png = image::encodePng(canvas);
+  let round = match image::decodePng(png) {
+    Result::Ok(back) => image::pixelsEqual(back, canvas),
+    Result::Err(_) => false,
+  };
+  out += "\npng ${png.len()} bytes, decode round trip ${round}, checksum ${checksumEx67(png)}";
+  (ringPixels, out)
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let (ipValue, ipLines) = imagePipelineEx40();
+  let s = test::eqI32(s, "40-image-pipeline: the gray 16x8 plane is 384 bytes", 384, ipValue);
+  let s = test::eqStr(s, "40-image-pipeline: printed lines", "source  : 32x16, 1536 bytes\npng     : 1113 bytes, decode matches\nresized : 16x8, gray crc32 = f075426b", ipLines);
+
+  let (vmValue, vmLines) = videoMotionEx42();
+  let s = test::eqI32(s, "42-video-motion: three frames of a walking bar", 3, vmValue);
+  let s = test::eqStr(s, "42-video-motion: printed lines", "the writer agrees byte for byte: true\nstream: 12x8 at 25:1 fps, 3 frames, 4:2:0\nframe 0 mean luma 43.375\nframe 1 mean luma 43.375\nframe 2 mean luma 43.375\nmotion score 54.75", vmLines);
+
+  let (ppValue, ppLines) = picturePpmEx46();
+  let s = test::eqI32(s, "46-picture-ppm: the PPM is 203 bytes", 203, ppValue);
+  let s = test::eqStr(s, "46-picture-ppm: the raster and the summary line", "P6\n8 8\n255\n!!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu\nwrote 8x8 as a PPM: 203 bytes for the playground's canvas", ppLines);
+
+  let (vwValue, vwLines) = videoWriteEx63();
+  let s = test::eqI32(s, "63-video-write: six frames read back", 6, vwValue);
+  let s = test::eqStr(s, "63-video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55\nmotion score 10\nchecksum 966379983", vwLines);
+
+  let (hsValue, hsLines) = heartSvgEx64();
+  let s = test::eqI32(s, "64-heart-svg: the fill covered 1360 pixels", 1360, hsValue);
+  let s = test::eqStr(s, "64-heart-svg: printed lines", "heart fill covered 1360 pixels\ncanvas 56x50, image sum 530800\npng 293 bytes, decode round trip true, checksum 6925742\n............................\n.....######......######.....\n...##########.###########...\n..########################..\n..########################..\n..#######################...\n...#####################....\n.....##################.....\n.......##############.......\n.........##########.........\n...........#####............\n.............#..............\n............................\nred pixels match the fill count: true (ppm 8413 bytes)", hsLines);
+
+  let (adValue, adLines) = arcDialEx67();
+  let s = test::eqI32(s, "67-arc-dial: the ring covered 296 pixels", 296, adValue);
+  let s = test::eqStr(s, "67-arc-dial: printed lines", "dial ring covered 296 pixels\n12 ticks 92 pixels, gauge sweep 94 pixels, needle 63 pixels\narc endpoints land exactly on their declared points: true\n................................\n.............######.............\n.........##############.........\n......####||...||...@|####......\n.....###..++++++++++@@..###.....\n....##||.++++....@@@+++.||##....\n...##....++.....@@@..++....##...\n...##||........@@@.......|||#...\n...##||........@@........|||#...\n...##......................##...\n....##||................||##....\n.....###................###.....\n......####||...||...||####......\n.........#######|######.........\n.............######.............\n................................\ncanvas 64x64, image sum 523604\npng 488 bytes, decode round trip true, checksum 704264240", adLines);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

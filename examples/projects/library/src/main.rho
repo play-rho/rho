@@ -1,6 +1,4 @@
 // title: Library packaging — a vendored library, its lib build an installable package
-// expect: 30
-// expect-print: rect 5x6 area 30
 
 // A library + consumer pair. vendor/geomlib is a dependency package with
 // no main: `rho build --lib --out dist` run inside it writes the

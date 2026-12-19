@@ -1,12 +1,4 @@
 // title: The other half of JSON — parse a document, walk it, compare it
-// expect: 3
-// expect-print: keys come back sorted: readings, retry, v, zone
-// expect-print: readings[1] = 22 (Int: true), readings[0] = 21.5 (Int: false)
-// expect-print: retry=3 (Int: true), v=2.0 (Int: false)
-// expect-print: Int(3) = Float(3.0): true
-// expect-print: zone = attic, depth 3 (missing key is Int: false)
-// expect-print: canonical: {"readings":[21.5,22,20],"retry":3,"v":2,"zone":"attic"}
-// expect-print: bad doc: unexpected character at 8
 
 // 39 shows the writing half: rows become a document. This is the other
 // half — the bytes arrive, `parse` checks them strictly, and the walk

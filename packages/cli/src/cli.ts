@@ -38,6 +38,7 @@ import {
   RhoOOM,
   RHO_ABI_VERSION,
   RHO_CLOCK_NAMESPACE,
+  rhoClockGroupFor,
   rhoClockImports,
   readRhoAbiVersion,
   rhoTsNames,
@@ -1599,6 +1600,18 @@ async function runMainText(
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
+  // The built-in rho_clock clock binds under a test run exactly as it does
+  // under `rho run`: the pair std/clock wraps is the host's own performance
+  // and epoch clocks, bound under every spelling the wasm declares (a
+  // std/clock extern arrives qualified — `clock::monotonicMs` — and the
+  // plain spelling is a program's own declaration), so a clock-reading
+  // suite runs with no flag. Anything past the covered names still refuses
+  // with the missing-import line.
+  const clock = rhoClockGroupFor(wasm);
+  const host = {
+    ...(oomHook ? { oomHook: true as const } : {}),
+    ...(clock !== undefined ? { imports: clock } : {}),
+  };
   try {
     instance = await instantiateRho(
       wasm,
@@ -1607,7 +1620,7 @@ async function runMainText(
         write(text, fd);
       },
       read,
-      oomHook ? { oomHook: true } : undefined,
+      host,
     );
   } catch (err) {
     const needs = missingExternImports(err, wasm);

@@ -1,0 +1,148 @@
+// title: examples — Result, match guards, tuples and string patterns
+//
+// In-code pins for the error-handling and pattern-matching examples: each
+// suite check replicates the example's computation and holds it to the
+// exact value the example answers.
+
+import "std/test";
+
+// --- 03-result.rho: `?` returns early with the Err value ---
+
+fn divideEx03(a: i32, b: i32) -> Result[i32, string] {
+  if b == 0 {
+    return Result::Err("division by zero");
+  }
+  Result::Ok(a / b)
+}
+
+fn quarterEx03(a: i32, b: i32) -> Result[i32, string] {
+  let half = divideEx03(a, 2)?;
+  divideEx03(half, b)
+}
+
+// --- 14-match-guards.rho: literal, or, range and guarded arms ---
+
+enum StrokeEx14 {
+  Dot,
+  Line(i32, i32),
+}
+
+fn bucketEx14(n: i32) -> i32 {
+  match n {
+    0 => 0,
+    1 | 2 | 3 => 1,
+    4..=9 => 2,
+    x if x % 2 == 0 => 3,
+    _ => 4,
+  }
+}
+
+fn strengthEx14(line: StrokeEx14) -> i32 {
+  match line {
+    StrokeEx14::Line(a, b) if a == b => 100,
+    StrokeEx14::Line(a, _) if a > 0 => a,
+    StrokeEx14::Line(_, b) => b,
+    StrokeEx14::Dot => 0,
+  }
+}
+
+fn matchGuardsEx14() -> i32 {
+  let mut total = 0;
+  for n in 0..6 {
+    total += bucketEx14(n);
+  }
+  total * 10 + strengthEx14(StrokeEx14::Line(4, 4)) + strengthEx14(StrokeEx14::Line(2, 9)) +
+    strengthEx14(StrokeEx14::Dot)
+}
+
+// --- 22-tuples-and-operators.rho: positional tuples, + and == impls ---
+
+struct Vec2Ex22 {
+  x: i32,
+  y: i32,
+}
+
+impl Add for Vec2Ex22 {
+  fn add(self, other: Vec2Ex22) -> Vec2Ex22 {
+    return Vec2Ex22 { x: self.x + other.x, y: self.y + other.y };
+  }
+}
+
+impl Eq for Vec2Ex22 {
+  fn eq(self, other: Vec2Ex22) -> bool {
+    return self.x == other.x && self.y == other.y;
+  }
+}
+
+fn tuplesAndOperatorsEx22() -> i32 {
+  let point = (3, "wasm");
+  let (units, label) = point;
+  let prices: Map[string, i32] = { "rho": 4, "wasm": 9 };
+  let mut total = 0;
+  for (name, price) in prices {
+    total += price * name.len();
+  }
+  let moved = Vec2Ex22 { x: 1, y: 2 } + Vec2Ex22 { x: 10, y: 20 };
+  let same = moved == Vec2Ex22 { x: 11, y: 22 };
+  if !same {
+    return 0;
+  }
+  return units * 100 + label.len() + total + moved.x + moved.y;
+}
+
+// --- 23-patterns-strings.rho: string literals and char ranges in match ---
+
+fn classifyTokenEx23(tok: string) -> i32 {
+  match tok {
+    "let" => 1,
+    "fn" => 2,
+    "return" => 3,
+    _ => 0,
+  }
+}
+
+fn glyphClassEx23(c: char) -> i32 {
+  match c {
+    'a'..='z' => 1,
+    'A'..='Z' => 2,
+    '0'..='9' => 3,
+    ' ' | '\t' | '\n' => 4,
+    _ => 5,
+  }
+}
+
+fn patternsStringsEx23() -> i32 {
+  let kw = classifyTokenEx23("fn") * 100 + classifyTokenEx23("let") +
+    classifyTokenEx23("whitespace");
+  let ch = glyphClassEx23('q') * 1000 + glyphClassEx23('R') * 100 + glyphClassEx23('7') * 10 +
+    glyphClassEx23(' ');
+  kw + ch
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "03-result: quarter(80, 2) -> Ok(20)", 20, match quarterEx03(80, 2) {
+    Result::Ok(v) => v,
+    Result::Err(_) => -1,
+  });
+
+  let s = test::eqI32(
+    s,
+    "14-match-guards: buckets 0+1+1+1+2+3=8, strengths 100+2",
+    172,
+    matchGuardsEx14(),
+  );
+
+  let s = test::eqI32(
+    s,
+    "22-tuples-and-operators: 300 + 4 + 48 + 11 + 22",
+    385,
+    tuplesAndOperatorsEx22(),
+  );
+
+  let s = test::eqI32(s, "23-patterns-strings: kw 201 + ch 1234", 1435, patternsStringsEx23());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,0 +1,109 @@
+// title: errgo — the entry pipeline's pinned score, checked in code
+//
+// The project's own suite: every check replicates the entry program's
+// computation through the real modules (net, parse — the entry file itself
+// cannot be imported, it owns `main`) and holds it to the exact value the
+// program answers and the exact lines it prints.
+
+import "net.rho";
+import "parse.rho";
+import "std/test";
+
+// The entry's score(): Ok counts as itself, transport failures count by
+// host length, parse failures count as stage*100 plus the offending code.
+fn score(v: Result[i32, net::NetErr]) -> i32 {
+  return match v {
+    Ok(n) => n,
+    Err(e) => match e {
+      net::NetErr::Offline(h) => h.len(),
+      net::NetErr::BadAt(p, at) => match p {
+        parse::ParseErr::BadStart(c) => at * 100 + c as i32,
+        parse::ParseErr::TooLong => at * 100 + 9,
+      },
+    },
+  };
+}
+
+fn collect(first: string) -> Result[i32, net::NetErr] {
+  let a = net::fetch(first)?;
+  let b = net::fetch("56")?;
+  return Result::Ok(a + b);
+}
+
+fn summarize(r: Result[i32, net::NetErr]) -> string {
+  return match r {
+    Ok(n) => "ok=${n}",
+    Err(e) => match e {
+      net::NetErr::Offline(_) => "bad=offline",
+      net::NetErr::BadAt(_, _) => "bad=bad-at",
+    },
+  };
+}
+
+fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let mut i = 0;
+  while i < xs.len() {
+    out.push(xs.get(i));
+    i += 1;
+  }
+  let mut k = 1;
+  while k < out.len() {
+    let mut j = k;
+    while j > 0 && cmp(out.get(j - 1), out.get(j)) > 0 {
+      let tmp = out.get(j - 1);
+      out.set(j - 1, out.get(j));
+      out.set(j, tmp);
+      j -= 1;
+    }
+    k += 1;
+  }
+  return out;
+}
+
+// The entry's exact printed lines, built the same way its main builds them.
+fn lines() -> string {
+  let mut out = summarize(collect("1234"));
+  out += "\n${summarize(net::fetch("down"))}";
+  out += "\n${summarize(net::fetch("x9"))}";
+  out
+}
+
+// The entry's pinned total: the five scored pieces plus the sorted host.
+fn total() -> i32 {
+  let builders: Array[(string) -> net::NetErr] = [net::NetErr::Offline, net::NetErr::Offline];
+  let fallback = builders.get(0)("offline-host");
+  let hosts: Array[string] = Array.new();
+  hosts.push("ccc");
+  hosts.push("a");
+  hosts.push("dd");
+  let sorted = sortWith(hosts, fn(a, b) => a.len() - b.len());
+  let a = score(net::fetch("42"));
+  let b = score(net::fetch("down"));
+  let c = score(net::fetch("x9"));
+  let d = score(Result::Err(fallback));
+  let e = score(collect("99999"));
+  let f = sorted.get(0).len();
+  return a * 100 + b + c + d + e + f;
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "the three outcome lines (ok, transport, converted parse)",
+    "ok=1290\nbad=offline\nbad=bad-at",
+    lines(),
+  );
+
+  let s = test::eqI32(
+    s,
+    "4200 (42 x100) + 4 + 220 (x9 at stage 1) + 12 + 100055 (99999 + 56) + 1",
+    104492,
+    total(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

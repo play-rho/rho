@@ -1,8 +1,4 @@
 // title: Lottery odds — exact big-integer combinatorics
-// expect: 13983816
-// expect-print: pick 6 of 49  : 13983816 ways, 1 in 13983816
-// expect-print: pick 5 of 90  : 43949268 ways, 1 in 43949268
-// expect-print: pick 33 of 67 : 14226520737620288370 ways - past any machine word
 
 // A lottery odds card. The counts are binomial coefficients, and the
 // honest arithmetic needs the big ones: a 6/49 ticket fits an i64, but

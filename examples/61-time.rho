@@ -1,11 +1,4 @@
 // title: std/time — civil dates and durations with no host clock
-// expect: 1221
-// expect-print: leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28
-// expect-print: 2026-12-17 is day 20804 since the epoch, and back again: true
-// expect-print: noon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z
-// expect-print: parsed back: instant matches, 250 ms: true
-// expect-print: a 90500 ms lesson: 1 min + a 30 s remainder
-// expect-print: negative durations are values: true for -5s, MAX+1s None is true
 
 // std/time never reads a host clock — it is calendar and duration
 // arithmetic, pure and total: civil dates to epoch days and back

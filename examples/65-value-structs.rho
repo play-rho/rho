@@ -1,7 +1,4 @@
 // title: Value structs: small values stored inline
-// expect: 32327
-// expect-print: 105 140
-// expect-print: 40 1
 
 // A `value struct` is a user struct stored inline: no heap allocation, no
 // reference counting, nothing for the leak counter to see. A value rides one

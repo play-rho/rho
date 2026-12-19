@@ -1,0 +1,380 @@
+// title: examples — closures, generics, traits, overloads and Show
+//
+// In-code pins for the function-shaped examples: each suite check replicates
+// the example's computation and holds it to the exact value the example
+// answers (and, where it prints, the exact lines it writes).
+
+import "std/test";
+
+// --- 09-closures.rho: function values, both closure spellings ---
+
+fn combineEx09(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {
+  op(a, b)
+}
+
+fn addEx09(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+fn adderEx09(n: i32) -> (i32) -> i32 {
+  fn(x: i32) -> i32 {
+    n + x
+  }
+}
+
+fn closuresEx09() -> i32 {
+  let direct = combineEx09(10, 5, addEx09);
+  let mul = fn(a: i32, b: i32) -> i32 {
+    a * b
+  };
+  let viaTyped = combineEx09(10, 5, mul);
+  let viaLight = combineEx09(10, 5, fn(a, b) => a * b);
+  let base = 50;
+  let offset = fn(x: i32) -> i32 {
+    base + x
+  };
+  direct + viaTyped + viaLight + offset(0) + adderEx09(5)(3)
+}
+
+// --- 10-generics.rho: generic struct, enum, inferred calls ---
+
+struct PairEx10[T] {
+  a: T,
+  b: T,
+}
+
+impl PairEx10[T] {
+  fn swapped(self) -> PairEx10[T] {
+    PairEx10 { a: self.b, b: self.a }
+  }
+}
+
+enum TreeEx10[T] {
+  Leaf(T),
+  Fork(TreeEx10[T], TreeEx10[T]),
+}
+
+fn depthEx10[T](t: TreeEx10[T]) -> i32 {
+  match t {
+    TreeEx10::Leaf(_) => 1,
+    TreeEx10::Fork(l, r) => {
+      let dl = depthEx10(l);
+      let dr = depthEx10(r);
+      if dl > dr {
+        dl + 1
+      } else {
+        dr + 1
+      }
+    },
+  }
+}
+
+fn genericsEx10() -> i32 {
+  let p = PairEx10 { a: 10, b: 20 };
+  let q = p.swapped();
+  let t: TreeEx10[i32] = TreeEx10::Fork(
+    TreeEx10::Leaf(1),
+    TreeEx10::Fork(TreeEx10::Leaf(2), TreeEx10::Leaf(3)),
+  );
+  p.b + q.b + depthEx10(t)
+}
+
+// --- 13-trait-bounds.rho: bounded generics, two traits at once ---
+
+struct CircleEx13 {
+  radius: i32,
+}
+
+struct SquareEx13 {
+  side: i32,
+}
+
+trait AreaEx13 {
+  fn area(self) -> i32;
+}
+
+impl AreaEx13 for CircleEx13 {
+  fn area(self) -> i32 {
+    3 * self.radius * self.radius
+  }
+}
+
+impl AreaEx13 for SquareEx13 {
+  fn area(self) -> i32 {
+    self.side * self.side
+  }
+}
+
+trait DescribedEx13 {
+  fn describe(self) -> string;
+}
+
+impl DescribedEx13 for CircleEx13 {
+  fn describe(self) -> string {
+    "circle"
+  }
+}
+
+impl DescribedEx13 for SquareEx13 {
+  fn describe(self) -> string {
+    "square"
+  }
+}
+
+fn scoreEx13[T: AreaEx13 + DescribedEx13](shape: T) -> i32 {
+  shape.area() + shape.describe().len()
+}
+
+struct TaggedEx13[T: AreaEx13] {
+  shape: T,
+  weight: i32,
+}
+
+impl TaggedEx13[T] {
+  fn total(self) -> i32 {
+    self.shape.area() + self.weight
+  }
+}
+
+fn traitBoundsEx13() -> i32 {
+  let c = scoreEx13(CircleEx13 { radius: 2 });
+  let s = scoreEx13(SquareEx13 { side: 5 });
+  let tagged = TaggedEx13[CircleEx13] { shape: CircleEx13 { radius: 3 }, weight: 7 };
+  c * 100 + s * 10 + tagged.total()
+}
+
+// --- 15-shared-captures.rho: one shared cell, method values ---
+
+struct MeterEx15 {
+  base: i32,
+}
+
+impl MeterEx15 {
+  fn reading(self, offset: i32) -> i32 {
+    self.base + offset
+  }
+}
+
+fn payrollEx15(hours: Array[i32], rate: i32) -> i32 {
+  let mut total = 0;
+  let earn = fn(worked: i32) -> unit {
+    total += worked * rate;
+  };
+  let balance = fn() -> i32 {
+    total
+  };
+  for h in hours {
+    earn(h);
+  }
+  balance()
+}
+
+fn sharedCapturesEx15() -> i32 {
+  let hours: Array[i32] = [8, 6, 7];
+  let paid = payrollEx15(hours, 10);
+  let m = MeterEx15 { base: 30 };
+  let reading = m.reading;
+  let probe = reading(4) + reading(2);
+  paid + probe
+}
+
+// --- 21-dynamic-dispatch.rho: vtable calls through dyn boxes ---
+
+struct CircleEx21 {
+  radius: i32,
+}
+
+struct SquareEx21 {
+  side: i32,
+}
+
+trait AreaEx21 {
+  fn area(self) -> i32;
+}
+
+impl AreaEx21 for CircleEx21 {
+  fn area(self) -> i32 {
+    3 * self.radius * self.radius
+  }
+}
+
+impl AreaEx21 for SquareEx21 {
+  fn area(self) -> i32 {
+    self.side * self.side
+  }
+}
+
+trait PaintEx21 {
+  fn shade(self, coats: i32) -> i32;
+}
+
+impl PaintEx21 for CircleEx21 {
+  fn shade(self, coats: i32) -> i32 {
+    self.area() * coats
+  }
+}
+
+impl PaintEx21 for SquareEx21 {
+  fn shade(self, coats: i32) -> i32 {
+    self.area() * coats + 1
+  }
+}
+
+fn setupEx21() -> Array[dyn AreaEx21] {
+  [CircleEx21 { radius: 2 } as dyn AreaEx21, SquareEx21 { side: 5 }]
+}
+
+fn paintedEx21[T: AreaEx21](shape: T) -> i32 {
+  shape.area() + 1
+}
+
+fn dynamicDispatchEx21() -> i32 {
+  let shapes = setupEx21();
+  let mut total = 0;
+  for s in shapes {
+    total += s.area();
+  }
+  total += CircleEx21 { radius: 2 }.shade(2);
+  let square: dyn PaintEx21 = SquareEx21 { side: 5 };
+  total += square.shade(2);
+  let boxed: dyn AreaEx21 = CircleEx21 { radius: 2 };
+  total += paintedEx21(boxed);
+  total
+}
+
+// --- 52-function-overloads.rho: one name, compile-time members ---
+
+fn volumeEx52(side: i32) -> i32 {
+  side * side * side
+}
+
+fn volumeEx52(w: i32, h: i32, d: i32) -> i32 {
+  w * h * d
+}
+
+fn volumeEx52(side: i64) -> i64 {
+  side * side * side
+}
+
+fn labelEx52(cents: i32) -> string {
+  "${cents}c"
+}
+
+fn labelEx52(cents: i32, detailed: bool) -> string {
+  if detailed {
+    "total ${cents} cents"
+  } else {
+    labelEx52(cents)
+  }
+}
+
+fn twiceEx52(f: (i32) -> i32, v: i32) -> i32 {
+  f(f(v))
+}
+
+fn twiceEx52(f: (i64) -> i64, v: i64) -> i64 {
+  f(v)
+}
+
+fn overloadsEx52() -> i32 {
+  let cube = volumeEx52(3i32) + volumeEx52(4i64) as i32;
+  let pack = volumeEx52(2, 3, 4);
+  let short = labelEx52(45);
+  let long = labelEx52(45, true);
+  let applied = twiceEx52(fn(x) => x + 1, 5i32) + twiceEx52(fn(x) => x * 10, 3i64) as i32;
+  cube * 100 + pack * 10 + short.len() * 2 + long.len() + applied * 1000
+}
+
+// --- 60-test.rho: a green suite and a deliberately broken one ---
+
+// The example's exact printed lines, built the same way its main builds them.
+fn testDemoLinesEx60() -> string {
+  let mut good = test::suiteNew();
+  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  let mut out = "green: checked=${test::checked(good)} failed=${test::failed(good)} report empty=${test::report(good) == ""}";
+  let mut bad = test::suiteNew();
+  bad = test::eqI32(bad, "floor of 7/2", 4, 7 / 2);
+  bad = test::eqStr(bad, "greeting", "hello", "hullo");
+  out += "\na failing suite records instead of stopping:";
+  out += "\n${test::report(bad)}";
+  out += "\nso its exit code would be ${test::exitCode(bad)}";
+  out
+}
+
+fn testDemoExitEx60() -> i32 {
+  let mut good = test::suiteNew();
+  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  test::exitCode(good)
+}
+
+// --- 80-show-trait.rho: user Show impls and the default printer ---
+
+struct Tree {
+  label: string,
+  kids: Array[Tree],
+}
+
+struct Temp {
+  c: f64,
+}
+
+impl Show for Temp {
+  fn show(self) -> string {
+    return "${self.c * 9.0 / 5.0 + 32.0}F";
+  }
+}
+
+fn leaf(label: string) -> Tree {
+  return Tree { label: label, kids: [] };
+}
+
+// The example's exact printed lines, built the same way its main builds them.
+fn showLinesEx80() -> string {
+  let tree = Tree { label: "root", kids: [leaf("in"), Tree { label: "out", kids: [leaf("end")] }] };
+  let mut out = "${tree}";
+  out += "\n${tree.label}";
+  out += "\n${["in", "out"]}";
+  out += "\n${Temp { c: 2.5 }}";
+  let cold = Temp { c: -40.0 } as dyn Show;
+  out += "\n${cold}";
+  out
+}
+
+fn showTraitEx80() -> i32 {
+  let tree = Tree { label: "root", kids: [leaf("in"), Tree { label: "out", kids: [leaf("end")] }] };
+  tree.kids.len()
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "09-closures: 15 + 50 + 50 + 50 + 8", 173, closuresEx09());
+
+  let s = test::eqI32(s, "10-generics: 20 + 10 + depth 3", 33, genericsEx10());
+
+  let s = test::eqI32(s, "13-trait-bounds: 1800 + 310 + 34", 2144, traitBoundsEx13());
+
+  let s = test::eqI32(s, "15-shared-captures: paid 210 + probe 66", 276, sharedCapturesEx15());
+
+  let s = test::eqI32(s, "21-dynamic-dispatch: 37 + 24 + 51 + 13", 125, dynamicDispatchEx21());
+
+  let s = test::eqI32(
+    s,
+    "52-function-overloads: 9100 + 240 + 6 + 14 + 37000",
+    46360,
+    overloadsEx52(),
+  );
+
+  let s = test::eqStr(s, "60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
+  let s = test::eqI32(s, "60-test: the green suite exits 0", 0, testDemoExitEx60());
+
+  let s = test::eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40F", showLinesEx80());
+  let s = test::eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

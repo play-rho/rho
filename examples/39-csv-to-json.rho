@@ -1,7 +1,4 @@
 // title: Weather table — CSV in, JSON out
-// expect: 150
-// expect-print: rows  : 3 records, 2 stations
-// expect-print: json  : [{"time":"0900","station":"alpha","temp_c":20.3},{"time":"0905","station":"beta, east","temp_c":25.1},{"time":"0910","station":"alpha","temp_c":17.8}]
 
 // The data-plumbing job the std was built for: a small CSV table comes in
 // (one station name carrying a comma, quoted the RFC 4180 way), the

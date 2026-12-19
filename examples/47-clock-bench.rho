@@ -1,8 +1,4 @@
 // title: Bench a busy loop — clock and bench together
-// expect: 1999000
-// expect-print: bench hotLoop: 5 batches of 2000
-// expect-print: stats min<=median: true
-// expect-print: ns/op positive: true
 import "std/bench";
 import "std/clock";
 

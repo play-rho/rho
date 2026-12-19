@@ -1,9 +1,4 @@
 // title: Property-based testing — seeded draws, shrinking to the case
-// expect: 1
-// expect-print: add commutes: pass=true in 200 draws
-// expect-print: every draw is big: pass=false at draw 1
-// expect-print: first failure: 1965, shrunk to: 100
-// expect-print: the shrunk case still fails: true
 
 // A property runs against generated cases, not the three the author
 // thought of. std/props pairs a DRAW closure with a SHRINK closure in

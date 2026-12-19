@@ -1,0 +1,348 @@
+// title: examples — weak refs, casts, SIMD, bit writers, bitset, checked, bigint
+//
+// In-code pins for the numeric and bit-level examples: each suite check
+// replicates the example's computation and holds it to the exact value the
+// example answers (and, where it prints, the exact lines it writes).
+
+import "std/bigint";
+import "std/bits";
+import "std/bitset";
+import "std/checked";
+import "std/iter";
+import "std/simd";
+import "std/test";
+import "std/text";
+
+// --- 05-weak.rho: a weak observer dies with its last strong reference ---
+
+struct SensorEx05 {
+  reading: i32,
+}
+
+fn readEx05(observer: weak[SensorEx05]) -> i32 {
+  if let Some(sensor) = weak_upgrade(observer) {
+    sensor.reading
+  } else {
+    -1
+  }
+}
+
+fn weakEx05() -> i32 {
+  let mut sensor = SensorEx05 { reading: 21 };
+  let observer = weak_new(sensor);
+  let before = readEx05(observer);
+  sensor = SensorEx05 { reading: 99 };
+  let after = readEx05(observer);
+  before * 100 + after
+}
+
+// --- 12-casts-and-bytes.rho: byte wrap law, `as` saturation law ---
+
+fn byteLawEx12() -> i32 {
+  let a: byte = 200;
+  let b: byte = 100;
+  let mut score = 0;
+  if a + b == 44 {
+    score += 1;
+  }
+  if b - a == 156 {
+    score += 1;
+  }
+  if a << 1 == 144 {
+    score += 1;
+  }
+  if a >> 3 == 25 {
+    score += 1;
+  }
+  score
+}
+
+fn castLawEx12() -> i32 {
+  let mut score = 0;
+  if 3.9 as i32 == 3 {
+    score += 10;
+  }
+  if 1.5e20 as i32 == 2147483647 {
+    score += 20;
+  }
+  if (0.0 - 1.5e20) as i32 == -2147483648 {
+    score += 40;
+  }
+  if 300.9 as byte == 255 {
+    score += 80;
+  }
+  if 5i32 as i64 == 5 {
+    score += 160;
+  }
+  score
+}
+
+fn castsEx12() -> i32 {
+  byteLawEx12() * 10 + castLawEx12()
+}
+
+// --- 53-simd.rho: splat, four-lane multiply, lane extracts ---
+
+fn simdEx53() -> i32 {
+  let two: f32 = 2.0;
+  let scale = simd::f32x4Splat(two);
+  let fromScale = scale.f32x4ExtractLane(2);
+  let xs: Array[f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+  let n = xs.len();
+  let mut p = 0;
+  while p < n {
+    xs.storeF32x4(p, xs.loadF32x4(p).f32x4Mul(scale));
+    p += 4;
+  }
+  let last = xs.loadF32x4(4).f32x4ExtractLane(3);
+  let mut total: i32 = 0;
+  for x in xs {
+    total += x as i32;
+  }
+  total + last as i32 + fromScale as i32
+}
+
+// --- 54-bits.rho: 3+12+1 bit fields, both bit orders ---
+
+fn msbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
+  match bits::readBitsMSB(b, pos, n) {
+    Result::Ok((v, _)) => v,
+    Result::Err(_) => -1,
+  }
+}
+
+fn lsbAtEx54(b: Bytes, pos: i32, n: i32) -> i32 {
+  match bits::readBitsLSB(b, pos, n) {
+    Result::Ok((v, _)) => v,
+    Result::Err(_) => -1,
+  }
+}
+
+// The example's exact printed lines, built the same way its main builds them.
+fn bitsLinesEx54() -> string {
+  let mut w = bits::writerMSB();
+  w = bits::putBitsMSB(w, 5, 3);
+  w = bits::putBitsMSB(w, 300, 12);
+  w = bits::putBitsMSB(w, 1, 1);
+  let msb = bits::flushBits(w);
+  let mut out = "msb wire: ${msb[0] as i32} ${msb[1] as i32} (${msb.len()} bytes)";
+  out += "\nmsb reads at 0, 3, 15: ${msbAtEx54(msb, 0, 3)} ${msbAtEx54(msb, 3, 12)} ${msbAtEx54(msb, 15, 1)}";
+  let gone = msbAtEx54(msb, 16, 1);
+  out += "\nread past the end: ${gone}, ${bits::bitRemaining(msb, 8)} bits left at position 8";
+  let mut l = bits::writerLSB();
+  l = bits::putBitsLSB(l, 5, 3);
+  l = bits::putBitsLSB(l, 300, 12);
+  l = bits::putBitsLSB(l, 1, 1);
+  let lsb = bits::flushBits(l);
+  out += "\nlsb wire: ${lsb[0] as i32} ${lsb[1] as i32} (${lsb.len()} bytes)";
+  out += "\nlsb reads at 0, 3, 15: ${lsbAtEx54(lsb, 0, 3)} ${lsbAtEx54(lsb, 3, 12)} ${lsbAtEx54(lsb, 15, 1)}";
+  out
+}
+
+fn bitsEx54() -> i32 {
+  let mut w = bits::writerMSB();
+  w = bits::putBitsMSB(w, 5, 3);
+  w = bits::putBitsMSB(w, 300, 12);
+  w = bits::putBitsMSB(w, 1, 1);
+  let msb = bits::flushBits(w);
+  let gone = msbAtEx54(msb, 16, 1);
+  let ok = gone == -1 && msbAtEx54(msb, 0, 3) == 5 && msbAtEx54(msb, 3, 12) == 300 &&
+    msbAtEx54(msb, 15, 1) == 1 &&
+    msb.len() == 2;
+  if ok {
+    5 + 300 + 1 + msb.len() as i32 * 10
+  } else {
+    -1
+  }
+}
+
+// --- 55-bitset.rho: the sieve and its set algebra ---
+
+// The example's exact printed lines, built the same way its main builds them.
+fn bitsetLinesEx55() -> string {
+  let mut comp = bitset::new();
+  comp = bitset::set(comp, 0);
+  comp = bitset::set(comp, 1);
+  let mut d = 2;
+  while d * d < 50 {
+    if !bitset::test(comp, d) {
+      let mut m = d * d;
+      while m < 50 {
+        comp = bitset::set(comp, m);
+        m += d;
+      }
+    }
+    d += 1;
+  }
+  let wide = bitset::complement(comp);
+  let primes = bitset::intersection(wide, bitset::setRange(bitset::new(), 0, 50));
+  let listed = bitset::bits(primes);
+  let line = text::join(iter::map(listed, fn(p) => "${p}"), " ");
+  let all = bitset::union(comp, primes);
+  let again = bitset::difference(bitset::setRange(bitset::new(), 0, 50), comp);
+  let mut out = "composites below 50: ${bitset::count(comp)}";
+  out += "\ncomplement over the allocated span: ${bitset::count(wide)} bits";
+  out += "\nprimes below 50: ${bitset::count(primes)}";
+  out += "\nprimes: ${line}";
+  out += "\nunion covers 0..49 and == is structural: ${bitset::count(all) == 50} ${again == primes}";
+  out
+}
+
+fn bitsetEx55() -> i32 {
+  let mut comp = bitset::new();
+  comp = bitset::set(comp, 0);
+  comp = bitset::set(comp, 1);
+  let mut d = 2;
+  while d * d < 50 {
+    if !bitset::test(comp, d) {
+      let mut m = d * d;
+      while m < 50 {
+        comp = bitset::set(comp, m);
+        m += d;
+      }
+    }
+    d += 1;
+  }
+  let wide = bitset::complement(comp);
+  let primes = bitset::intersection(wide, bitset::setRange(bitset::new(), 0, 50));
+  let listed = bitset::bits(primes);
+  bitset::count(primes) * 10 + listed[1]
+}
+
+// --- 56-checked.rho: overflow as a value, wrap and saturate twins ---
+
+// The example's exact printed lines, built the same way its main builds them.
+fn checkedLinesEx56() -> string {
+  let min = -2147483647 - 1;
+  let mut out = "";
+  if checked::add(2147483647, 1).isSome() {
+    out += "MAX + 1 came back Some?!";
+    return out;
+  }
+  out += "2147483647 + 1 = None (the raw + wraps to -2147483648)";
+  let mut p = 1;
+  let mut steps = 0;
+  while steps < 64 {
+    match checked::mul(p, 13) {
+      Some(next) => {
+        p = next;
+        steps += 1;
+      },
+      None => {
+        break;
+      },
+    }
+  }
+  out += "\n13^${steps} = ${p} fits; one more multiply is None";
+  let wrapped = checked::wrappingMul(p, 13);
+  let clamped = checked::saturatingMul(p, 13);
+  out += "\nsame product, wrapping: ${wrapped}, saturating: ${clamped}";
+  let divOk = checked::div(min, -1).isNone();
+  let remOk = match checked::rem(min, -1) {
+    Some(r) => r == 0,
+    None => false,
+  };
+  out += "\nMIN / -1 answered None: ${divOk} (the raw / would trap)";
+  out += "\nMIN % -1 answered 0: ${remOk}, the wasm rem_s answer";
+  out += "\ni64 MAX + 1 = None";
+  out
+}
+
+fn checkedEx56() -> i32 {
+  let min = -2147483647 - 1;
+  let mut p = 1;
+  let mut steps = 0;
+  while steps < 64 {
+    match checked::mul(p, 13) {
+      Some(next) => {
+        p = next;
+        steps += 1;
+      },
+      None => {
+        break;
+      },
+    }
+  }
+  let wrapped = checked::wrappingMul(p, 13);
+  let clamped = checked::saturatingMul(p, 13);
+  let divOk = checked::div(min, -1).isNone();
+  let remOk = match checked::rem(min, -1) {
+    Some(r) => r == 0,
+    None => false,
+  };
+  if wrapped == 2014564781 && clamped == 2147483647 && divOk && remOk {
+    steps
+  } else {
+    -1
+  }
+}
+
+// --- 68-bigint.rho: exact counting past 64 bits ---
+
+fn factorialEx68(n: i32) -> Array[i64] {
+  let mut acc = bigint::fromI64(1);
+  let mut k = 2;
+  while k <= n {
+    acc = acc.mul(bigint::fromI64(k as i64));
+    k += 1;
+  }
+  acc
+}
+
+// The example's exact printed lines, built the same way its main builds them.
+fn bigintLinesEx68() -> string {
+  let f34 = factorialEx68(34);
+  let mut out = "34! = ${f34.toDecimalString()}";
+  let f20 = factorialEx68(20);
+  let f21 = factorialEx68(21);
+  out += "\n20! fits an i64: ${f20.toI64().isSome()}, 21! fits: ${f21.toI64().isSome()}";
+  let below = bigint::sub(bigint::pow2(100), f34);
+  out += "\n2^100 - 34! clamps to ${below.toDecimalString()}";
+  out += "\n34! is ${f34.len()} limbs of 30 bits";
+  let good = bigint::fromDecimalString("0067");
+  let mut sixtySeven = "";
+  if let Some(v) = good {
+    sixtySeven = v.toDecimalString();
+  }
+  let rejected = match bigint::fromDecimalString("6-7") {
+    None => true,
+    Some(_) => false,
+  };
+  out += "\n\"0067\" parses to ${sixtySeven}, \"6-7\" is rejected: ${rejected}";
+  out
+}
+
+fn bigintEx68() -> i32 {
+  let f34 = factorialEx68(34);
+  bigint::compare(f34, bigint::pow2(100))
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "05-weak: 21 while alive, -1 after the rebinding", 2099, weakEx05());
+
+  let s = test::eqI32(s, "12-casts-and-bytes: byte law 4 x10 + cast law 310", 350, castsEx12());
+
+  let s = test::eqI32(s, "53-simd: 2+4+...+16 = 72, lanes 16 + 2", 90, simdEx53());
+
+  let s = test::eqI32(s, "54-bits: 5 + 300 + 1 + 2 bytes x10", 326, bitsEx54());
+  let s = test::eqStr(s, "54-bits: printed lines", "msb wire: 162 89 (2 bytes)\nmsb reads at 0, 3, 15: 5 300 1\nread past the end: -1, 8 bits left at position 8\nlsb wire: 101 137 (2 bytes)\nlsb reads at 0, 3, 15: 5 300 1", bitsLinesEx54());
+
+  let s = test::eqI32(s, "55-bitset: 15 primes x10 + second smallest 3", 153, bitsetEx55());
+  let s = test::eqStr(s, "55-bitset: printed lines", "composites below 50: 35\ncomplement over the allocated span: 29 bits\nprimes below 50: 15\nprimes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47\nunion covers 0..49 and == is structural: true true", bitsetLinesEx55());
+
+  let s = test::eqI32(
+    s,
+    "56-checked: eight multiplies survive, the ninth is None",
+    8,
+    checkedEx56(),
+  );
+  let s = test::eqStr(s, "56-checked: printed lines", "2147483647 + 1 = None (the raw + wraps to -2147483648)\n13^8 = 815730721 fits; one more multiply is None\nsame product, wrapping: 2014564781, saturating: 2147483647\nMIN / -1 answered None: true (the raw / would trap)\nMIN % -1 answered 0: true, the wasm rem_s answer\ni64 MAX + 1 = None", checkedLinesEx56());
+
+  let s = test::eqI32(s, "68-bigint: 34! stands above 2^100", 1, bigintEx68());
+  let s = test::eqStr(s, "68-bigint: printed lines", "34! = 295232799039604140847618609643520000000\n20! fits an i64: true, 21! fits: false\n2^100 - 34! clamps to 0\n34! is 5 limbs of 30 bits\n\"0067\" parses to 67, \"6-7\" is rejected: true", bigintLinesEx68());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

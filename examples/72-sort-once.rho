@@ -1,10 +1,4 @@
 // title: Sort once, search many times — the sorted array as an index
-// expect: 5
-// expect-print: sorted: 10 20 20 30 45 45 45 60
-// expect-print: search 30 -> index 3, search 35 -> miss
-// expect-print: window [20, 45): indices [1, 4), 3 pings
-// expect-print: the 45 run: [4, 7), 3 hits
-// expect-print: unique timestamps: 5
 
 // 38-leaderboard sorts records for a ranking. This is the other half of
 // the unit: one O(n log n) sort buys an INDEX — every later question is

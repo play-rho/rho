@@ -1,9 +1,4 @@
 // title: An audio spectrum — wav and dsp together
-// expect: 32
-// expect-print: wrote 1068 bytes for 512 frames
-// expect-print: decoded 512 frames, fft size 512
-// expect-print: peak bin 32 at 500 Hz, mirror bin 480
-// expect-print: peak magnitude 63 for the half-scale tone
 
 // Sound a 500 Hz tone for a sixteenth of a second and encode it as a PCM
 // wave, then put the analysis hat on: std/wav decodes the bytes back,

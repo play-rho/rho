@@ -1,5 +1,4 @@
 // title: Constructor sugar
-// expect: 1114
 
 fn main() -> i32 {
   // Array.new(), Map.new(), Set.new() and Bytes.new() are the same

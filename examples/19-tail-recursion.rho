@@ -1,5 +1,4 @@
 // title: Deep tail recursion
-// expect: 500000500000
 
 // The self call is the whole result of its `else` arm, so the compiler
 // turns the recursion into a loop: one Wasm stack frame serves all

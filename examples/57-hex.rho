@@ -1,10 +1,4 @@
 // title: Hex — encode bytes, decode strictly
-// expect: 139
-// expect-print: lower 72686f upper 72686F
-// expect-print: round trip: 3 bytes back, byte for byte: true
-// expect-print: digitVal('a')=10 digitVal('G')=-1 digitChar(10,upper)=65 ('A')
-// expect-print: rejected "7r68": invalid hex digit at 1
-// expect-print: rejected "726": odd length at 3
 
 // Two hex digits per byte, most significant nibble first: the wire text
 // any log or protocol dump speaks. Encoding is total; decoding is the

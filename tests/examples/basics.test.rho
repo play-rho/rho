@@ -1,0 +1,328 @@
+// title: examples — control flow and numbers
+//
+// In-code pins for the control-flow and number examples: each suite check
+// replicates the example's computation and holds it to the exact value the
+// example answers (and, where it prints, the exact lines it writes).
+
+import "std/test";
+
+// --- 01-fibonacci.rho: `if` as an expression, plain recursion ---
+
+fn fibEx01(n: i32) -> i32 {
+  if n <= 1 {
+    n
+  } else {
+    fibEx01(n - 1) + fibEx01(n - 2)
+  }
+}
+
+// --- 06-loops.rho: while, continue, break ---
+
+fn loopsEx06() -> i32 {
+  let mut sum = 0;
+  let mut n = 0;
+  while n < 100 {
+    n += 1;
+    if n % 2 == 1 {
+      continue;
+    }
+    if n > 10 {
+      break;
+    }
+    sum += n;
+  }
+  sum * 100 + n
+}
+
+// --- 07-numbers.rho: f64, char, i64, string len ---
+
+fn geometryEx07() -> i32 {
+  let pi: f64 = 3.14159;
+  let circumference = 2.0 * pi * 2.0;
+  if circumference > 12.0 {
+    2
+  } else {
+    0
+  }
+}
+
+fn gradingEx07() -> i32 {
+  let grade: char = 'A';
+  if grade == 'A' {
+    10
+  } else {
+    0
+  }
+}
+
+fn demographicsEx07() -> i32 {
+  let population: i64 = 8_000_000_000;
+  if population > 7_000_000_000i64 {
+    1000
+  } else {
+    0
+  }
+}
+
+fn numbersEx07() -> i32 {
+  let name = "rho";
+  geometryEx07() + gradingEx07() + demographicsEx07() + name.len()
+}
+
+// --- 08-for-and-patterns.rho: enum match, ranges, while let ---
+
+enum TreeEx08 {
+  Tip,
+  Fork(TreeEx08, i32, TreeEx08),
+}
+
+fn sumEx08(t: TreeEx08) -> i32 {
+  match t {
+    TreeEx08::Tip => 0,
+    TreeEx08::Fork(left, value, right) => sumEx08(left) + value + sumEx08(right),
+  }
+}
+
+fn forAndPatternsEx08() -> i32 {
+  let left: TreeEx08 = TreeEx08::Fork(TreeEx08::Tip, 2, TreeEx08::Tip);
+  let right: TreeEx08 = TreeEx08::Fork(TreeEx08::Tip, 4, TreeEx08::Tip);
+  let tree: TreeEx08 = TreeEx08::Fork(left, 3, right);
+  let mut total = sumEx08(tree);
+  for n in 1..5 {
+    total += n;
+  }
+  let words: Array[string] = ["ab", "cdef"];
+  for w in words {
+    total += w.len();
+  }
+  total += match words.len() {
+    1 => 10,
+    2 => 5,
+    _ => 0,
+  };
+  let mut i = 0;
+  while let Some(c) = "rho".charAt(i) {
+    total += c as i32;
+    i += 1;
+  }
+  total
+}
+
+// --- 19-tail-recursion.rho: a million-deep self call in one frame ---
+
+fn sumUpToEx19(n: i64, acc: i64) -> i64 {
+  if n == 0i64 {
+    acc
+  } else {
+    sumUpToEx19(n - 1i64, acc + n)
+  }
+}
+
+// --- 28-loop-labels.rho: break/continue targeting an outer loop ---
+
+fn loopLabelsEx28() -> i32 {
+  let a: Array[i32] = Array.new();
+  let b: Array[i32] = Array.new();
+  for n in 1..6 {
+    a.push(n * 3);
+    b.push(n * 5);
+  }
+  let mut hit = -1;
+  outer: for i in 0..a.len() {
+    for j in 0..b.len() {
+      if a[i] == b[j] {
+        hit = a[i];
+        break outer;
+      }
+    }
+  }
+  let mut picked = 0;
+  rows: for i in 0..4 {
+    if i % 2 == 1 {
+      continue rows;
+    }
+    picked += i * 10 + i;
+  }
+  hit + picked
+}
+
+// --- 29-for-with-index.rho: the index binds beside the element ---
+
+fn forWithIndexEx29() -> i32 {
+  let words: Array[string] = ["rho", "to", "wasm"];
+  let mut chars = 0;
+  for i, w in words {
+    chars += i + w.len();
+  }
+  let prices: Map[string, i32] = { "a": 1, "b": 2 };
+  let mut pairs = 0;
+  for i, (k, v) in prices {
+    pairs += i * k.len() + v;
+  }
+  chars + pairs
+}
+
+// --- 31-deferred-init.rho: `let x: T;` then one plain assignment ---
+
+fn deferredInitEx31() -> i32 {
+  let greeting: Array[string];
+  let lateNight = false;
+  if lateNight {
+    greeting = ["hi", "there"];
+  } else {
+    greeting = ["hello", "wasm"];
+  }
+  let mut total = 0;
+  for w in greeting {
+    total += w.len();
+  }
+  let answer: i32;
+  answer = total + 2;
+  answer
+}
+
+// --- 76-loop-consts.rho: const, loop, bare-return match arms ---
+
+const BASE_EX76: i32 = 10;
+
+const BIG_EX76: i64 = 987654321;
+
+fn digitalRootEx76(n0: i64) -> i64 {
+  let mut n = n0;
+  loop {
+    if n < BASE_EX76 as i64 {
+      return n;
+    }
+    let mut sum: i64 = 0;
+    let mut rest = n;
+    while rest > 0 {
+      sum += rest % BASE_EX76 as i64;
+      rest /= BASE_EX76 as i64;
+    }
+    n = sum;
+  }
+}
+
+fn classifyEx76(n: i32) -> string {
+  match n {
+    0 => return "zero",
+    2 | 3 | 5 | 7 => return "prime-ish",
+    _ => {},
+  }
+  if n % BASE_EX76 == 0 {
+    return "round";
+  }
+  if n < BASE_EX76 {
+    return "small";
+  }
+  "composite"
+}
+
+// The example's exact printed lines, built the same way its main builds them.
+fn loopConstsLinesEx76() -> string {
+  let root = digitalRootEx76(BIG_EX76);
+  let mut out = "digital root of ${BIG_EX76} = ${root}";
+  for c in [0, 7, 200] {
+    out += "\nclassify(${c}) = ${classifyEx76(c)}";
+  }
+  out
+}
+
+// --- 77-counter.rho: mut self methods mutate the one shared object ---
+
+struct StatsEx77 {
+  total: i64,
+  samples: i32,
+}
+
+struct MeterEx77 {
+  name: string,
+  stats: StatsEx77,
+}
+
+impl StatsEx77 {
+  fn add(mut self, v: i64) {
+    self.total = self.total + v;
+    self.samples = self.samples + 1;
+  }
+}
+
+impl MeterEx77 {
+  fn record(mut self, v: i64) -> i64 {
+    self.stats.add(v);
+    return self.stats.total;
+  }
+
+  fn observe(mut self) -> i64 {
+    let mut i = 0;
+    while i < 4 {
+      let _ = self.record(i as i64 + 1i64);
+      i += 1;
+    }
+    return self.stats.total;
+  }
+}
+
+fn counterEx77() -> i64 {
+  let mut m = MeterEx77 { name: "kern", stats: StatsEx77 { total: 0, samples: 0 } };
+  let alias = m;
+  m.record(10);
+  m.stats.add(32);
+  m.stats.samples = m.stats.samples + 1;
+  let throughAlias = alias.stats.total;
+  let observed = m.observe();
+  return throughAlias + observed + m.stats.samples as i64;
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "01-fibonacci: fib(10)", 55, fibEx01(10));
+
+  let s = test::eqI32(s, "06-loops: main() (evens to 10, n stops at 12)", 3012, loopsEx06());
+
+  let s = test::eqI32(
+    s,
+    "07-numbers: main() (geometry + grading + people + len)",
+    1015,
+    numbersEx07(),
+  );
+
+  let s = test::eqI32(
+    s,
+    "08-for-and-patterns: main() (tree 9 + range 10 + lens 6 + match 5 + rho 329)",
+    359,
+    forAndPatternsEx08(),
+  );
+
+  let s = test::eqI64(
+    s,
+    "19-tail-recursion: sumUpTo(1_000_000)",
+    500000500000i64,
+    sumUpToEx19(1_000_000i64, 0i64),
+  );
+
+  let s = test::eqI32(s, "28-loop-labels: first cross match 15, evens 22", 37, loopLabelsEx28());
+
+  let s = test::eqI32(s, "29-for-with-index: main() (chars 12 + pairs 4)", 16, forWithIndexEx29());
+
+  let s = test::eqI32(
+    s,
+    "31-deferred-init: greeting lens 9, answer +2, +branch",
+    11,
+    deferredInitEx31(),
+  );
+
+  let s = test::eqStr(s, "76-loop-consts: printed lines", "digital root of 987654321 = 9\nclassify(0) = zero\nclassify(7) = prime-ish\nclassify(200) = round", loopConstsLinesEx76());
+  let s = test::eqI32(
+    s,
+    "76-loop-consts: main() (root 9 -> 91)",
+    91,
+    (digitalRootEx76(BIG_EX76) * 10 + 1) as i32,
+  );
+
+  let s = test::eqI64(s, "77-counter: alias 42 + observed 52 + samples 7", 101i64, counterEx77());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,6 +1,4 @@
 // title: A picture from your file — load one, gray it, show it
-// expect: 0
-// expect-print: no file loaded: use the playground's Load file control to feed one
 
 // The input half of the playground's media loop: the page hands your file
 // to this program as stdin — base64 text, 76 columns per line. The base64

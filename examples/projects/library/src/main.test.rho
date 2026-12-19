@@ -1,0 +1,19 @@
+// title: library — the consumer entry's pinned description and area
+//
+// The project's own suite: the check replicates the entry program's calls
+// through the real vendored module (geomlib/shape — the entry file itself
+// cannot be imported, it owns `main`) and holds them to the exact values
+// the program answers and prints.
+
+import "geomlib/shape.rho";
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(s, "shape::describe(5, 6)", "rect 5x6 area 30", shape::describe(5, 6));
+  let s = test::eqI32(s, "shape::area(5, 6)", 30, shape::area(5, 6));
+
+  println(test::report(s));
+  test::exitCode(s)
+}

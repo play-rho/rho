@@ -1,5 +1,4 @@
 // title: Indexing sugar
-// expect: 82
 
 fn main() -> i32 {
   let xs: Array[i32] = Array.new();

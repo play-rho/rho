@@ -23,14 +23,15 @@ const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../lab/kernels/bench/", import.meta.url)));
 
 /**
- * The host-side extern tables: one function group per namespace an example
- * may declare itself (`// externs: rho_clock`). The rho_clock pair is the
- * same table the compiler ships as the default host clock — `performance`
- * and `Date` are web standards Node also exposes — so a designated example
- * instantiates exactly the way `rho run` would bind it. A namespace named
- * in a header but missing here is a test-authoring error, not a silent
- * zero: the engine's own missing-import refusal is the honest answer, and
- * the loud error below points at the table instead.
+ * The host-side extern tables, one function group per namespace, and the
+ * per-file registry naming which showcased program declares which namespace
+ * itself (rather than through a std unit). The registry is explicit harness
+ * code — never a convention inside the example's comments. The rho_clock
+ * pair is the same table the compiler ships as the default host clock —
+ * `performance` and `Date` are web standards Node also exposes — so the
+ * designated example instantiates exactly the way `rho run` would bind it.
+ * A file named here whose wasm declares no import from the namespace fails
+ * the run loudly, as does a namespace with no table below.
  */
 const HOST_EXTERN_TABLES = {
   rho_clock: {
@@ -39,10 +40,12 @@ const HOST_EXTERN_TABLES = {
   },
 };
 
+const FILE_EXTERNS = new Map([["62-extern-clock.rho", ["rho_clock"]]]);
+
 /**
  * The harness plays the host: the built-in clock group binds exactly when a
- * program's wasm declares `rho_clock` (the pair std/clock wraps), a header
- * that names namespaces adds those groups from the tables above, and every
+ * program's wasm declares `rho_clock` (the pair std/clock wraps), the
+ * per-file registry adds those groups from the tables above, and every
  * other program instantiates exactly as before.
  */
 async function instantiate(wasm, externs = undefined) {
@@ -91,7 +94,7 @@ function builtinStdScopes(projectDir) {
   return [{ dir: projectDir, dependencies: [{ name: "std", root: STD_DIR }] }];
 }
 
-async function run(text, file, externs) {
+async function run(text, file) {
   const compiled = compile(text, {
     path: join(EXAMPLES_DIR, file),
     resolve: resolveExampleImport,
@@ -103,7 +106,7 @@ async function run(text, file, externs) {
     `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
-  return { ...(await instantiate(compiled.wasm, externs)), wasmBytes: compiled.wasm.length };
+  return { ...(await instantiate(compiled.wasm, FILE_EXTERNS.get(file))), wasmBytes: compiled.wasm.length };
 }
 
 describe("showcased examples (examples/)", () => {
@@ -113,9 +116,8 @@ describe("showcased examples (examples/)", () => {
   });
 
   for (const example of [...playground, ...bench]) {
-    it(`${example.file}: compiles, returns the documented value, leaks nothing, is formatter-clean`, async () => {
-      const { result, live } = await run(example.text, example.file, example.externs);
-      assert.equal(String(result), example.expect);
+    it(`${example.file}: compiles, runs cleanly, leaks nothing, is formatter-clean`, async () => {
+      const { live } = await run(example.text, example.file);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(
         format(example.text),
@@ -123,13 +125,18 @@ describe("showcased examples (examples/)", () => {
         "showcased programs must already be in canonical format",
       );
     });
-    if (example.expectPrint !== undefined) {
-      it(`${example.file}: prints exactly the lines in its // expect-print: header`, async () => {
-        const { stdout } = await run(example.text, example.file, example.externs);
-        assert.equal(stdout, example.expectPrint.join("\n") + "\n");
-      });
-    }
   }
+
+  it("every example carries exactly the one `// title:` metadata line", () => {
+    for (const example of [...playground, ...bench]) {
+      const rest = example.text.slice(example.text.indexOf("\n") + 1);
+      assert.doesNotMatch(
+        rest,
+        /^\/\/ (title|expect|expect-print|externs): /,
+        `${example.file}: machine expectations belong in tests/examples/, not in the shown program's comments`,
+      );
+    }
+  });
 });
 
 /**
@@ -208,6 +215,11 @@ function rhoFiles(root) {
   return found.sort();
 }
 
+/** Every `*.test.rho` under `root`, recursively, sorted. */
+function projectTestFiles(root) {
+  return rhoFiles(root).filter((file) => file.endsWith(".test.rho"));
+}
+
 describe("showcased example projects (examples/projects/*/rho.toml)", () => {
   const projects = listProjects(fileURLToPath(new URL("../examples/projects/", import.meta.url)));
 
@@ -218,7 +230,7 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
   for (const project of projects) {
     const label = `${project.name} (${project.entryLabel} and its imports)`;
 
-    it(`${label}: builds through the manifest, returns the documented value, leaks nothing`, async () => {
+    it(`${label}: builds through the manifest, runs cleanly, leaks nothing`, async () => {
       const source = readFileSync(project.entry, "utf8");
       const compiled = compileProject(source, {
         path: project.entry,
@@ -233,12 +245,8 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
           .join("\n")}`,
       );
       assert.equal(compiled.result.rcVerify?.ok, true, "RC balance verification failed");
-      const { result, live } = await instantiate(compiled.result.wasm);
+      const { live } = await instantiate(compiled.result.wasm);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
-      // The documented value lives in the entry file's header, read with
-      // the same parser the single-file examples use.
-      const example = parseExample(project.entry, source);
-      assert.equal(String(result), example.expect);
     });
 
     it(`${label}: is formatter-clean in every source file`, () => {
@@ -252,18 +260,37 @@ describe("showcased example projects (examples/projects/*/rho.toml)", () => {
       }
     });
 
-    it(`${label}: prints exactly the // expect-print: lines of its entry file`, async () => {
-      const source = readFileSync(project.entry, "utf8");
-      const example = parseExample(project.entry, source);
-      if (example.expectPrint === undefined) return;
-      const compiled = compileProject(source, {
-        path: project.entry,
-        resolve: diskResolver(),
-        scopes: project.scopes,
+    // The project's in-code test suites (its own `src/*.test.rho`), built
+    // with the project's manifest exactly the way `rho test` inside the
+    // project directory builds them. A suite's `main` answers
+    // `test::exitCode`: 0 when every check passed — the only green this
+    // harness accepts.
+    for (const testFile of projectTestFiles(project.dir)) {
+      const label = `${project.name} ${relative(project.dir, testFile).split(sep).join("/")}`;
+      it(`${label}: every check passes, leaks nothing`, async () => {
+        const source = readFileSync(testFile, "utf8");
+        const compiled = compileProject(source, {
+          path: testFile,
+          resolve: diskResolver(),
+          scopes: project.scopes,
+        });
+        assert.equal(
+          compiled.result.ok,
+          true,
+          `compile failed:\n${compiled.result.diagnostics
+            .map((d) => `${d.severity}: ${d.message}`)
+            .join("\n")}`,
+        );
+        const { result, live } = await instantiate(compiled.result.wasm);
+        assert.equal(result, 0, `${label}: test::exitCode must be 0 — a check failed`);
+        assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       });
-      assert.equal(compiled.result.ok, true, "compile failed");
-      const { stdout } = await instantiate(compiled.result.wasm);
-      assert.equal(stdout, example.expectPrint.join("\n") + "\n");
+    }
+    it(`${project.name}: carries at least one in-code test suite`, () => {
+      assert.ok(
+        projectTestFiles(project.dir).length >= 1,
+        `${project.dir}: an example project pins its behavior with src/*.test.rho suites`,
+      );
     });
   }
 });

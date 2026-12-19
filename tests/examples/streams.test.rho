@@ -1,0 +1,203 @@
+// title: examples — DEFLATE compression, the bytesio wire format, bench kernels
+//
+// In-code pins for the byte-stream examples and the benchmark kernels: each
+// suite check replicates the example's (or kernel's) computation and holds
+// it to the exact value it answers (and, where it prints, the exact lines).
+
+import "std/bytesio";
+import "std/inflate";
+import "std/test";
+
+// --- 48-compress.rho: one corpus through DEFLATE, both ways ---
+
+// The example's exact printed lines and main's answer, built the same way.
+fn compressEx48() -> (i32, string) {
+  let data: Bytes = Bytes.new();
+  for i in 0..120 {
+    data.extendFrom("2026-12-16 12:00 INFO w${i % 8} batch ${i} done ok\n".intoBytes());
+  }
+  let stored = inflate::deflateStoreRaw(data);
+  let fixed = inflate::deflateFixedRaw(data);
+  let dynamic = inflate::deflateDynamicRaw(data);
+  let best = inflate::deflateRaw(data);
+  let mut out = "raw=${data.len()} stored=${stored.len()} fixed=${fixed.len()} dynamic=${dynamic.len()} best=${best.len()}";
+  let lawOk = best.len() <= fixed.len() && best.len() <= dynamic.len() &&
+    inflate::zlibCompress(data).len() == best.len() + 6;
+  let rt = match inflate::inflateZlib(inflate::zlibCompress(data)) {
+    Result::Ok(back) => back.len() == data.len(),
+    Result::Err(_) => false,
+  };
+  let gz = match inflate::inflateGzip(inflate::gzipCompress(data)) {
+    Result::Ok(back) => back.len() == data.len(),
+    Result::Err(_) => false,
+  };
+  out += "\nround-trip=${rt} law=${lawOk} gzip=${gz}";
+  let ratio = data.len() * 10 / best.len();
+  out += "\nratio=${ratio / 10}.${ratio % 10}x smaller";
+  (best.len(), out)
+}
+
+// --- 73-bytesio-format.rho: the append-only writer and the checked cursor ---
+
+fn hex2Ex73(v: i32) -> string {
+  let hi = v >> 4 & 0xF;
+  let lo = v & 0xF;
+  let h = if hi < 10 {
+    0x30 + hi
+  } else {
+    0x41 + hi - 10
+  };
+  let l = if lo < 10 {
+    0x30 + lo
+  } else {
+    0x41 + lo - 10
+  };
+  "${h as byte as char}${l as byte as char}"
+}
+
+fn bioMapEx73(e: bytesio::BioErr) -> string {
+  "${e.msg} at ${e.pos}"
+}
+
+// The example's exact printed lines and main's Ok value, built the same way.
+fn bytesioFormatEx73() -> (i32, string) {
+  let scratch = Bytes.new();
+  scratch.writeU16LE(0x0102);
+  scratch.writeU16BE(0x0102);
+  let mut out = "0x0102 stored LE then BE: ${hex2Ex73(scratch[0])} ${hex2Ex73(scratch[1])} ${hex2Ex73(scratch[2])} ${hex2Ex73(scratch[3])}";
+  let le = scratch.loadLE(0, 2);
+  let be = scratch.loadBE(2, 2);
+  out += "\nloadLE at 0 = ${le}, loadBE at 2 = ${be}";
+  let body = Bytes.new();
+  let ping = "ping:ok".intoBytes();
+  let pong = "pong:ok".intoBytes();
+  body.writeU16BE(ping.len());
+  body.extendFrom(ping);
+  body.writeU16BE(pong.len());
+  body.extendFrom(pong);
+  let outBytes = Bytes.new();
+  outBytes.extendFrom("RSQ1".intoBytes());
+  outBytes.writeU8(1);
+  outBytes.writeU16BE(2);
+  outBytes.extendFrom(body);
+  out += "\nencoded ${outBytes.len()} bytes: magic RSQ1, version 1, 2 records";
+  let buf = outBytes;
+  let mp = buf.readBytes(0, 4).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
+  let magic = mp.0;
+  let mut pos = mp.1;
+  if magic != "RSQ1".intoBytes() {
+    return (-1, out);
+  }
+  let vp = buf.readU8(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
+  pos = vp.1;
+  let cp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
+  let count = cp.0;
+  pos = cp.1;
+  let mut records = "";
+  let mut r = 0;
+  while r < count {
+    let lp = buf.readU16BE(pos).mapErr(bioMapEx73).unwrapOr((0, 0));
+    let bp = buf.readBytes(lp.1, lp.0).mapErr(bioMapEx73).unwrapOr(("".intoBytes(), 0));
+    let payload = string::from_bytes(bp.0);
+    if let Option::Some(s) = payload {
+      if r > 0 {
+        records += ", ";
+      }
+      records += s;
+    }
+    pos = bp.1;
+    r += 1;
+  }
+  out += "\nrecords: ${records}";
+  let atEnd = buf.exhausted(pos);
+  out += "\ncursor at ${pos}: exhausted ${atEnd}";
+  let back = buf.seek(pos, 5).mapErr(bioMapEx73).unwrapOr(0);
+  let again = buf.readU16BE(back).mapErr(bioMapEx73).unwrapOr((0, 0));
+  pos = again.1;
+  out += "\nseek back to 5: count is ${again.0} again, cursor at ${pos}";
+  let ended = buf.seek(pos, buf.len()).mapErr(bioMapEx73).unwrapOr(0);
+  pos = ended;
+  out += "\nseek to the end is legal: cursor at ${pos}";
+  let mut failLine = "none";
+  if let Result::Err(e) = buf.readU16BE(pos) {
+    failLine = "${e.msg} at ${e.pos}";
+  }
+  out += "\nread past the end: ${failLine}";
+  let bomd = Bytes.new();
+  bomd.push(0xEF);
+  bomd.push(0xBB);
+  bomd.push(0xBF);
+  bomd.push(0x61);
+  let mark = bomd.bomSkip();
+  let at0 = bomd.peek(0);
+  out += "\nbom: mark ends at ${mark}, peek at 0 sees ${at0}";
+  (outBytes.len(), out)
+}
+
+// --- the benchmark kernels (lab/kernels/bench) ---
+
+// fib30.rho: plain recursion at the top of its comfortable range.
+fn fibK(n: i32) -> i32 {
+  if n <= 1 {
+    return n;
+  }
+  fibK(n - 1) + fibK(n - 2)
+}
+
+// sum-loop.rho: the counting loop the provable-bounds pass elides.
+fn sumLoopK(n: i64) -> i64 {
+  let mut sum: i64 = 0i64;
+  let mut i: i64 = 1i64;
+  while i <= n {
+    sum += i;
+    i += 1i64;
+  }
+  sum
+}
+
+// struct-churn.rho: allocation rate per second, one Node per step.
+struct NodeK {
+  id: i32,
+  weight: i32,
+}
+
+fn structChurnK(n: i32) -> i32 {
+  let mut acc = 0;
+  let mut current = NodeK { id: 0, weight: 0 };
+  let mut i = 1;
+  while i <= n {
+    current = NodeK { id: i, weight: i * 2 };
+    acc += current.id;
+    i += 1;
+  }
+  acc + current.weight
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let (cValue, cLines) = compressEx48();
+  let s = test::eqI32(s, "48-compress: the dynamic block is 460 bytes", 460, cValue);
+  let s = test::eqStr(s, "48-compress: printed lines", "raw=5050 stored=5055 fixed=608 dynamic=460 best=460\nround-trip=true law=true gzip=true\nratio=10.9x smaller", cLines);
+
+  let (bValue, bLines) = bytesioFormatEx73();
+  let s = test::eqI32(s, "73-bytesio-format: the container is 25 bytes", 25, bValue);
+  let s = test::eqStr(s, "73-bytesio-format: printed lines", "0x0102 stored LE then BE: 02 01 01 02\nloadLE at 0 = 258, loadBE at 2 = 258\nencoded 25 bytes: magic RSQ1, version 1, 2 records\nrecords: ping:ok, pong:ok\ncursor at 25: exhausted true\nseek back to 5: count is 2 again, cursor at 7\nseek to the end is legal: cursor at 25\nread past the end: exhausted at 25\nbom: mark ends at 3, peek at 0 sees 239", bLines);
+
+  let s = test::eqI32(s, "bench fib30.rho: fib(30)", 832040, fibK(30));
+  let s = test::eqI64(
+    s,
+    "bench sum-loop.rho: sumLoop(1_000_000)",
+    500000500000i64,
+    sumLoopK(1_000_000i64),
+  );
+  let s = test::eqI32(
+    s,
+    "bench struct-churn.rho: structChurn(50_000)",
+    1250125000,
+    structChurnK(50_000),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

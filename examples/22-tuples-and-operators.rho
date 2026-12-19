@@ -1,5 +1,4 @@
 // title: Tuples and operators
-// expect: 385
 
 struct Vec2 {
   x: i32,

@@ -50,7 +50,8 @@ fn main() -> i32 {
   fib(10)
 }
 ```
-<!-- result: 55 -->
+
+`fib(10)` answers `55`.
 
 Errors are values. `?` leaves the enclosing function early with the `Err`, so the happy
 path stays flat:
@@ -70,7 +71,8 @@ fn main() -> i32 {
   }
 }
 ```
-<!-- result: 42 -->
+
+`divide(84, 2)` answers `42`.
 
 Control flow reads the same way. `for` walks exclusive and inclusive ranges and arrays,
 loop variables are immutable, and `match` takes variants apart or compares literals,
@@ -98,7 +100,8 @@ fn main() -> i32 {
   total + sum(Tree::Fork(Tree::Tip, 20, Tree::Tip))
 }
 ```
-<!-- result: 30 -->
+
+The loop sums 1 through 4 and the tree folds to `20`, so `main` answers `30`.
 
 Closures and function types work anywhere a type does, and generic types and functions
 infer their type arguments from use — or a call site can pin them explicitly
@@ -120,7 +123,8 @@ fn main() -> i32 {
   twice(19, inc.apply)
 }
 ```
-<!-- result: 21 -->
+
+`twice(19, …)` increments twice and answers `21`.
 
 A trait bound states what a generic function needs from its type parameter:
 `T: Shape` promises that every instantiation passes a type with an
@@ -161,7 +165,8 @@ fn main() -> i32 {
   draw(Circle { r: 2 }) + draw(Square { w: 5 })
 }
 ```
-<!-- result: 37 -->
+
+The circle and the square answer `12` and `25`, so `draw` totals `37`.
 
 A trait's name alone is not a type: `fn area(s: Shape)` is an error whose message points to
 these two spellings.
@@ -207,7 +212,8 @@ fn main() -> i32 {
   total
 }
 ```
-<!-- result: 37 -->
+
+The same two impls, boxed behind `dyn Shape`: the loop totals `37` again.
 
 Tuples are fixed-size products with positional elements, and the predefined operator
 traits let `+` and `==` work on your own types — dispatched at compile time like any
@@ -245,7 +251,9 @@ fn main() -> i32 {
   units * 100 + label.len() + total + moved.x + moved.y
 }
 ```
-<!-- result: 385 -->
+
+`main` answers `385`: `300` from the tuple, `4` from the label, `4 * 3 + 9 * 4 = 48`
+from the map, and `11 + 22` from the operator.
 
 A program can also write while it runs. `println` and its siblings go out over WASI
 `fd_write`, in `rho run` as well as in the playground:
@@ -258,14 +266,12 @@ fn main() -> i32 {
   25
 }
 ```
-<!-- result: 25 -->
-<!-- prints: 1 x 1 = 1 -->
-<!-- prints: 2 x 2 = 4 -->
-<!-- prints: 3 x 3 = 9 -->
-<!-- prints: 4 x 4 = 16 -->
 
-Every fenced program in this file is compiled and run by the test suite, straight from
-this file, checked against its `<!-- result: -->` and `<!-- prints: -->` annotations.
+The loop prints `1 x 1 = 1` through `4 x 4 = 16`, and `main` answers `25`.
+
+Every fenced `rho` program in this file is compiled — and run, when it has a `main` —
+by the test suite, straight from this file; the results live in the prose, never in
+machine-read comments.
 
 A program can also span several files. An `import` resolves against the importing
 file's directory — `import "vector.rho";` and the extension-less `import "vector";`
@@ -402,7 +408,7 @@ fn main() -> i32 {
 }
 ```
 
-<!-- result: 842 -->
+The parsed array holds `2`, `40` and `800`, so the total is `842`.
 
 The law:
 
@@ -998,8 +1004,9 @@ functions. One namespace needs no flag at all: `rho run` provides the built-in
 The rest of the tool serves the same loop: `rho build` writes the module, `rho check`
 type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
 writes nothing; the formatter never drops a comment — a comment it cannot place leaves
-the file untouched), `rho test` runs every `*.test.rho` under the project or the paths
-you name, checking each file's `// expect:` and `// expect-print:` headers, and
+the file untouched), `rho test` compiles and runs every `*.test.rho` under the project or
+the paths you name — a suite carries its checks in code, through `std/test`, and `main`
+returns `test::exitCode(s)`, `0` when every check passed — and
 `rho package` zips a project for distribution. `rho doc` prints a module's or a
 project's public API as markdown — `///` comment lines directly above a declaration
 become its description, `--builtins` documents the builtin types' methods — which is
@@ -1138,33 +1145,35 @@ run ends with a summary. `--check` writes nothing: each file that is not formatt
 comment the formatter cannot place — is named with a one-line reason, and the exit status is 1
 when any file fails the check.
 
-`rho test` is the test runner for the header convention the files in `examples/` already use.
-With no paths it walks the current directory for `*.test.rho` files — skipping `node_modules`,
+`rho test` is the test runner for real test programs: a `*.test.rho` file carries its
+checks in code, through `std/test`, and never in comment conventions. With no paths it
+walks the current directory for `*.test.rho` files — skipping `node_modules`,
 `build`, `dist`, `target` and hidden directories — and each path argument is one file to run as given or
 a directory to search the same way (`--list` only names what was found). Inside a project the
 search is rooted at the `rho.toml` manifest instead of the current directory. Every file must
-compile and run without trapping; a `// expect:` header states what `main()` must return, and
-repeated `// expect-print:` lines state the program's whole stdout:
+compile and run without trapping; a suite's `main` returns `test::exitCode(s)` — `0` when
+every check passed, `1` otherwise:
 
 ```rho
 // title: Arithmetic holds
-// expect: 5
-// expect-print: 2 + 3 = 5
+import "std/test";
 
 fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = test::eqI32(s, "2 + 3", 5, 2 + 3);
   println("2 + 3 = ${2 + 3}");
-  2 + 3
+  test::exitCode(s)
 }
 ```
-<!-- result: 5 -->
-<!-- prints: 2 + 3 = 5 -->
+
+The suite prints `2 + 3 = 5` and `main` returns `0` — every check passed.
 
 Each file reports one line — `✔ name` when it passes, `✘ name — reason` when it does not —
 followed by an `N passed, M failed` summary; the exit status is 0 only when everything
 passed, and 1 when nothing was found at all. `name` is the file's `// title:`, or its path
 relative to the current directory. `--wasmtime` runs the same checks through an external
-wasmtime, where the only relayed value of `main()` is the exit status it handed to
-`proc_exit`, so only values in the low byte can be checked there.
+wasmtime, where a suite's verdict reaches the runner as the exit status `main` handed to
+`proc_exit` — `0` pass, `1` any failing check.
 
 `@play-rho/lsp` is a language server (`rho-lsp`) with diagnostics, hover, go to definition,
 completion that answers for the position (after a dot: impl methods, built-in collection
@@ -1414,13 +1423,14 @@ RHO_SOAK_LONG=1 node --test tools/reliability.test.mjs
 A few rules the repository keeps:
 
 - **`examples/*.rho` are the only place showcased programs are written.** The README's first
-  program, the playground, the website and the benchmarks all read them, and
-  `tools/examples.test.mjs` compiles and runs every one, checks the value in its
-  `// expect:` header, checks the stdout lines in its `// expect-print:` header when it has
-  one, and checks that it is already in formatted form.
-- **Every fenced `rho` block in this README is compiled**, and run when it has a `main`. A
-  `<!-- result: N -->` comment after a block states what `main()` must return, and
-  `<!-- prints: ... -->` comments state what it writes to stdout.
+  program, the playground, the website and the benchmarks all read them. A showcased
+  program's comments are only comments: it carries a `// title:` line and prose, never
+  machine-read expectations. `tools/examples.test.mjs` compiles and runs every one and
+  checks that it is already in formatted form; what a program computes is pinned by the
+  real test suites under `tests/examples/*.test.rho`, and an example project pins its own
+  behavior with `src/*.test.rho` suites — both run by `rho test`.
+- **Every fenced `rho` block in this README is compiled**, and run when it has a `main`.
+  A block's stated results live in the surrounding prose, not in machine-read comments.
 - **The website only uses relative URLs**, so it works from GitHub Pages' `/rho/` sub-path
   as well as from a local preview. Page scripts load the compiler lazily from
   `assets/compiler.js`.

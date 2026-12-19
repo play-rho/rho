@@ -1,12 +1,4 @@
 // title: One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1
-// expect: 128512
-// expect-print: 9 chars, 14 utf-8 bytes, 10 utf-16 units
-// expect-print: split feed: 3 + 6 code points, clean finish
-// expect-print: a lone 0xC0: invalid lead byte at 0
-// expect-print: unit 6 = D83D, unit 7 = DE00
-// expect-print: one code point 1F600 from the pair
-// expect-print: latin-1: "Café" encodes 4 bytes, decodes to "Café"
-// expect-print: the full line rejects at char 5: code point above U+00FF
 
 // The same sentence measured in the three encodings a program actually
 // meets. Every length is a law, not an accident: rho's charsCount() is

@@ -1,10 +1,4 @@
 // title: A picture for the canvas — a PPM written straight to stdout
-// expect: 203
-// expect-print: P6
-// expect-print: 8 8
-// expect-print: 255
-// expect-print: !!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu
-// expect-print: wrote 8x8 as a PPM: 203 bytes for the playground's canvas
 
 // A program's stdout can be more than text: this one writes a real PPM
 // (P6) onto standard output byte for byte, and the playground recognizes
@@ -15,8 +9,7 @@
 // a char may hold. The page's side of the wire decodes those characters
 // one to one back into bytes (the UTF-8 round trip preserves them), so
 // the canvas receives exactly the buffer writePpm built. The channels sit
-// in the printable range 33..126, so the picture is also valid text: the
-// expected stdout above can pin it line by line.
+// in the printable range 33..126, so the picture is also valid text.
 import "std/image";
 
 fn main() -> i32 {

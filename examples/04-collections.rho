@@ -1,5 +1,4 @@
 // title: Collections
-// expect: 142
 
 fn main() -> i32 {
   let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };

@@ -1,14 +1,4 @@
 // title: A tiny binary format — bytesio's append-only writer, checked cursor
-// expect: 25
-// expect-print: 0x0102 stored LE then BE: 02 01 01 02
-// expect-print: loadLE at 0 = 258, loadBE at 2 = 258
-// expect-print: encoded 25 bytes: magic RSQ1, version 1, 2 records
-// expect-print: records: ping:ok, pong:ok
-// expect-print: cursor at 25: exhausted true
-// expect-print: seek back to 5: count is 2 again, cursor at 7
-// expect-print: seek to the end is legal: cursor at 25
-// expect-print: read past the end: exhausted at 25
-// expect-print: bom: mark ends at 3, peek at 0 sees 239
 
 // The unit every wire format in std stands on. Three laws shape the
 // whole thing: WRITERS ARE APPEND-ONLY (`Bytes` has push but no

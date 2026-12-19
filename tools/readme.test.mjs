@@ -21,16 +21,6 @@ function fencedBlocks() {
   return blocks;
 }
 
-/** The `<!-- result: N -->` annotation that follows a block, if any. */
-function statedResult(after) {
-  return /<!-- result: (.+?) -->/.exec(after)?.[1];
-}
-
-/** Every `<!-- prints: X -->` annotation that follows a block, in order. */
-function statedPrints(after) {
-  return [...after.matchAll(/<!-- prints: (.+?) -->/g)].map((match) => match[1]);
-}
-
 /** The markdown with fenced blocks and inline code removed, for prose-only scans. */
 function proseOnly() {
   return markdown
@@ -96,20 +86,17 @@ describe("README", () => {
     assert.ok(blocks.filter((block) => block.language === "rho").length >= 2);
   });
 
+  // Comments are only comments: the README states every program's outcome
+  // in its prose, so no machine-read annotation may ride after a fence.
+  it("carries no machine-read result or prints annotations", () => {
+    assert.ok(!/<!-- (result|prints):/.test(markdown), "a `<!-- result: -->` or `<!-- prints: -->` annotation is a machine expectation in a comment — state the value in the prose instead");
+  });
+
   for (const [index, block] of blocks.entries()) {
     if (block.language !== "rho") continue;
-    it(`rho block ${index + 1}: compiles, runs cleanly and returns the stated result`, async () => {
-      const { value, liveObjects, stdout } = await run(block.code);
+    it(`rho block ${index + 1}: compiles, runs cleanly and leaks nothing`, async () => {
+      const { liveObjects } = await run(block.code);
       assert.equal(liveObjects, 0, "the program left heap objects alive");
-      const stated = statedResult(block.after);
-      if (stated !== undefined) {
-        assert.ok(value !== undefined, "a stated result needs a main function");
-        assert.equal(value, stated, "the README claims a different result than the program returns");
-      }
-      const prints = statedPrints(block.after);
-      if (prints.length > 0) {
-        assert.equal(stdout, prints.join("\n") + "\n", "the README claims different printed lines");
-      }
     });
   }
 

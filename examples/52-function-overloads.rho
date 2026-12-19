@@ -1,5 +1,4 @@
 // title: Function overloads
-// expect: 46360
 
 // Several `fn` declarations sharing a name in one module form an
 // overload set. A call resolves at compile time: candidates with the

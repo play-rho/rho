@@ -1,5 +1,4 @@
 // title: For loops and match patterns
-// expect: 359
 
 enum Tree {
   Tip,

@@ -1,9 +1,4 @@
 // title: Case mapping — one sentence from Latin-1 accents to Cyrillic
-// expect: 13
-// expect-print: upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.
-// expect-print: lower: héllo wörld — ο ω я ж ü 42.
-// expect-print: text::toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.
-// expect-print: lower(upper(s)) == case::lower(s): true fixed=true
 
 // The two case layers of the standard library, over one mixed-script
 // sentence: std/case carries Unicode's simple one-to-one mappings (the

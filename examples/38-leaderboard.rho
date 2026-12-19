@@ -1,12 +1,4 @@
 // title: The club leaderboard — stable sort over an ordered map
-// expect: 27
-// expect-print: roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess
-// expect-print: pos name       pts
-// expect-print: 1   Tess       27
-// expect-print: 2   Mara       25
-// expect-print: 3   Ansel      25
-// expect-print: 4   Jules      24
-// expect-print: tie    : Mara stays ahead of Ansel (both 25)
 
 // A club championship: the roster lives in an ordered map keyed by member
 // number (kept in key order however the members joined), round results

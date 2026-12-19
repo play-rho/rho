@@ -1,5 +1,4 @@
 // title: Closures and function values
-// expect: 173
 
 // A function type in a parameter: (i32, i32) -> i32.
 fn combine(a: i32, b: i32, op: (i32, i32) -> i32) -> i32 {

@@ -1,5 +1,4 @@
 // title: structChurn(50_000)
-// expect: 1250125000
 
 struct Node {
   id: i32,

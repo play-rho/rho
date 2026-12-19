@@ -1,7 +1,4 @@
 // title: Explicit type arguments
-// expect: 44
-// expect-print: [n=1, w=2]
-// expect-print: cache depth=2
 
 // A named callee can carry its type arguments before the call's `(`:
 // `f[T](x)`, a module path `mod::f[T](x)`, a variant constructor

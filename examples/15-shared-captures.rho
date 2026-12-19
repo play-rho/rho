@@ -1,5 +1,4 @@
 // title: Shared captures and method values
-// expect: 276
 
 struct Meter {
   base: i32,

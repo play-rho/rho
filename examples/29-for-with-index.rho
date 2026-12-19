@@ -1,5 +1,4 @@
 // title: For with index
-// expect: 16
 
 fn main() -> i32 {
   let words: Array[string] = ["rho", "to", "wasm"];

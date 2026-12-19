@@ -1,10 +1,4 @@
 // title: Show: printing user types
-// expect: 2
-// expect-print: Tree { label: "root", kids: [Tree { label: "in", kids: [] }, Tree { label: "out", kids: [Tree { label: "end", kids: [] }] }] }
-// expect-print: root
-// expect-print: ["in", "out"]
-// expect-print: 36.5F
-// expect-print: -40F
 
 // `Show` is the language's one printing contract: `trait Show { fn show(self)
 // -> string; }`, declared by the compiler like the operator traits, so an

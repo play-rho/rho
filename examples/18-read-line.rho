@@ -1,6 +1,4 @@
 // title: Reading standard input
-// expect: 0
-// expect-print: 0 lines, 0 bytes
 
 // `readLine()` returns one line of stdin without its newline, and the
 // empty string at end of input. This run had no input piped in, so the

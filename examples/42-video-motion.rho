@@ -1,11 +1,4 @@
 // title: Video motion — a y4m stream built and analyzed in memory
-// expect: 3
-// expect-print: the writer agrees byte for byte: true
-// expect-print: stream: 12x8 at 25:1 fps, 3 frames, 4:2:0
-// expect-print: frame 0 mean luma 43.375
-// expect-print: frame 1 mean luma 43.375
-// expect-print: frame 2 mean luma 43.375
-// expect-print: motion score 54.75
 
 // A bright 3x4 bar walks across a 12x8 luma plane, three frames of it, and
 // the whole y4m stream is built twice: once by hand in a byte buffer — the
