@@ -20,7 +20,7 @@ export const DOCS_COPY: Copy = {
       "Five pages teach and specify the language: a runnable guide, the rule-by-rule overview, the style conventions, the JavaScript boundary and the whole example gallery — every card on every page compiles right here in your browser.",
     "docs.group.label": "The five docs pages",
     "docs.card.guide":
-      "The language, one runnable step at a time — twenty short sections, every card live.",
+      "The language, one runnable step at a time — twenty-two short sections, every card live.",
     "docs.card.spec":
       "The complete overview of what rho implements today, ported rule by rule from the spec.",
     "docs.card.style":
@@ -40,7 +40,7 @@ export const DOCS_COPY: Copy = {
     "docs.lede":
       "五个页面讲授并规范这门语言：可运行的指南、逐条规则的总览、风格约定、JavaScript 边界与完整的示例画廊——每个页面上的每张卡片都在你的浏览器里编译。",
     "docs.group.label": "五个文档页",
-    "docs.card.guide": "这门语言，一次一步、步步可运行——二十个小节，每张卡片都是活的。",
+    "docs.card.guide": "这门语言，一次一步、步步可运行——二十二个小节，每张卡片都是活的。",
     "docs.card.spec": "rho 今天实现了什么的完整总览，从语言规范逐条规则移植而来。",
     "docs.card.style": "项目的同一种声音——命名、文件、错误、文档、测试、格式化。",
     "docs.card.interop": "有类型的 JavaScript 边界：rho_abi、生成的胶水代码，以及可编辑的实时演示。",

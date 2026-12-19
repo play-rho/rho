@@ -1,5 +1,5 @@
 /**
- * The language guide: seventeen short sections, every card runnable in the
+ * The language guide: twenty-two short sections, every card runnable in the
  * browser.
  */
 

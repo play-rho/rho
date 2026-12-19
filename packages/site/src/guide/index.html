@@ -633,7 +633,10 @@ fn main() -> i32 {
             <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a
             dot-call the receiver's own surface cannot answer resolves over the imported units,
             whose functions take the receiver as their first parameter — and the qualified
-            spelling stays the disambiguator when two units would both fit.
+            spelling stays the disambiguator when two units would both fit. The receiver
+            itself may be another call's result: with <code>std/iter</code> in scope,
+            <code>iter::map(parts, f).sum()</code> resolves <code>.sum</code> onto the
+            mapped array — no temporary named.
           </p>
           <p data-i18n-html="guide.strings.body2">
             Printing goes through <code>Show</code>, the language's one printing contract:
@@ -665,7 +668,7 @@ fn main() -> i32 {
             <pre class="code"><code><!-- @code --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
-          <figure class="code-card" data-inline data-needs="std/text" data-expect="10" data-name="text-sugar.rho">
+          <figure class="code-card" data-inline data-needs="std/text std/iter" data-expect="10" data-name="text-sugar.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">text-sugar.rho</span>
@@ -678,6 +681,7 @@ fn main() -> i32 {
 // first parameter takes the receiver — s.contains(n) here calls
 // text::contains(s, n). The receiver's own surface always wins.
 import "std/text.rho";
+import "std/iter.rho";
 
 fn main() -> i32 {
   let s = "cargo, crate, crew";
@@ -693,11 +697,14 @@ fn main() -> i32 {
   let same = text::contains(s, "cargo");
 
   // split resolves the same way and hands back an Array[string];
-  // the sugar also answers on an index chain.
+  // the sugar answers on an index chain, and on another call's
+  // result — iter::map(parts, f).sum() below resolves .sum over
+  // the imported units onto the mapped array, no temp named.
   let parts = s.split(", ");
   let count = parts.len();
+  let letters = iter::map(parts, fn(w) => w.len()).sum();
 
-  if same && hasCrew && parts[0].startsWith("cargo") { at + count } else { -1 }
+  if same && hasCrew && letters == 14 && parts[0].startsWith("cargo") { at + count } else { -1 }
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
@@ -742,7 +749,10 @@ fn main() -> i32 {
             <code>as</code> moves between numeric kinds, and the language's byte law is spelled
             out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which
             way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in
-            byte string, and <code>for b in bytes</code> walks it byte by byte.
+            byte string, and <code>for b in bytes</code> walks it byte by byte. Comparison is the
+            operator, not a hand-rolled walk: <code>==</code> on two <code>Bytes</code> gates on
+            length and then compares bytewise — the same structural law walks two arrays
+            element-wise — and <code>!=</code> is its negation.
           </p>
         </div>
         <div class="guide-cards">
@@ -754,6 +764,29 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="4" data-name="bytes-eq.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">bytes-eq.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// == is the comparison: Bytes compare bytewise after a length
+// gate, arrays element-wise — no hand-rolled walk anywhere.
+fn main() -> i32 {
+  let tag = "RHO".intoBytes();
+  let sent = "RHO".intoBytes();
+  let flipped = "RXO".intoBytes();
+  let mut score = 0;
+  if tag == sent { score += 1; }
+  if tag != flipped { score += 1; }
+  if [1, 2, 3] == [1, 2, 3] { score += 2; }
+  score
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
@@ -911,6 +944,50 @@ pub fn scaled(area: i32, k: i32) -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="projects">
+        <div>
+          <h2 data-i18n="guide.projects.title">One directory, one project</h2>
+          <p data-i18n-html="guide.projects.body">
+            A directory with a <code>rho.toml</code> manifest is a project, and the
+            manifest-aware commands — <code>rho run</code>, <code>rho build</code>,
+            <code>rho check</code>, <code>rho doc</code>, <code>rho test</code>,
+            <code>rho package</code> — take the directory in place of the working directory:
+            <code>rho run examples/projects/geometry</code> finds the manifest at or above the
+            named directory and acts on that project, no <code>cd</code> needed. The search
+            walks upward, so any subdirectory of the project works, and a directory with no
+            manifest at or above it is refused, naming the directory and
+            <code>rho init</code>, which scaffolds one. Inside a project <code>rho run</code>
+            builds the entry — <code>src/main.rho</code> by default — and runs the built
+            module, <code>rho build</code> writes it under <code>target/</code> —
+            <code>target/hello/hello.wasm</code> for a project named hello — and
+            <code>rho check</code> type-checks the entry without emitting one.
+          </p>
+          <p data-i18n-html="guide.projects.body2">
+            Named a directory, <code>rho test</code> searches the whole project for
+            <code>*.test.rho</code> files — rooted at the manifest — and compiles them with
+            the project's <code>[build]</code> options and <code>[dependencies]</code> graph,
+            so a test sees what the program sees; a test file named directly stays
+            single-file. <code>rho doc</code> prints the project's public API as markdown, and
+            <code>rho package</code> zips the built module with exactly the sources that
+            produced it. The boundary points both ways: a compiled module named to a
+            source-only command (<code>rho build</code>, <code>rho check</code>,
+            <code>rho doc</code>, <code>rho fmt</code>) is refused with the pointed cure —
+            <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.
+          </p>
+        </div>
+        <div>
+          <pre class="code"><code>[package]
+name = "hello"
+version = "0.1.0"
+# entry = "src/main.rho"  # the default</code></pre>
+          <p class="muted" data-i18n-html="guide.projects.readme">
+            The full project reference — the manifest's tables, the dependencies law — lives in
+            the repository README's
+            <a href="https://github.com/play-rho/rho#projects" rel="noopener noreferrer">Projects</a> section.
+          </p>
+        </div>
+      </section>
+
       <section class="guide-stop" id="testing">
         <div>
           <h2 data-i18n="guide.testing.title">Tests</h2>
@@ -919,9 +996,11 @@ pub fn scaled(area: i32, k: i32) -> i32 {
             machine-checkable: an optional <code>// title:</code>, an optional
             <code>// expect:</code> stating what <code>main()</code> must return — the process
             exit status — and repeated <code>// expect-print:</code> lines for the whole stdout.
-            <code>rho test</code> discovers those files under the current directory; a compile
-            error or a trap is a failed test rather than a crashed runner, and the exit status is
-            0 only when every test passed.
+            <code>rho test</code> discovers those files — under the current directory, or across
+            the project a directory argument names, compiled with that project's
+            <code>[build]</code> options and <code>[dependencies]</code> (a test file named
+            directly stays single-file); a compile error or a trap is a failed test rather than a
+            crashed runner, and the exit status is 0 only when every test passed.
           </p>
           <p data-i18n-html="guide.testing.body2">
             For suites that must continue past a failure and report every one,
@@ -1044,7 +1123,7 @@ simd = false</code></pre>
           </p>
           <p class="muted" data-i18n-html="guide.profiles.readme">
             The full key reference lives in the repository README's
-            <a href="https://github.com/play-rho/rho#build-profiles">Build profiles</a> section.
+            <a href="https://github.com/play-rho/rho#build-profiles" rel="noopener noreferrer">Build profiles</a> section.
           </p>
         </div>
       </section>
@@ -1068,7 +1147,9 @@ simd = false</code></pre>
               <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
               <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>,
               <code>rho init</code> and <code>rho package</code> — and every command answers
-              <code>--help</code> (or <code>rho help</code>) with its own manual.
+              <code>--help</code> (or <code>rho help</code>) with its own manual. Each source
+              command also takes a project directory in place of a file, its manifest found at
+              or above the named directory (see <a href="#projects">Projects</a>, above).
               <code>rho run</code> also takes a module <code>rho build</code> wrote:
               <code>rho run app.wasm</code> runs a compiled module as it stands — the
               playground's Download button hands you the same file — with the same engine and
