@@ -7480,4 +7480,51 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 9, index: -1, build: { debug: true } }],
   ["op/i32-add-release-wraps", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n', "", -2147483648],
   ["op/i64-mul-release-wraps", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n', "", -9223372036854775807n - 1n],
+
+  // ---- Array.new(count, fill), the tabulate overload, Bytes.new(count, fill),
+  // the [v; N] repeat literal: the fill family. The count is a LENGTH here
+  // (a negative traps with the kind-9 located record); only the one-argument
+  // capacity forms clamp. The default probe path checks stdout, main()'s
+  // value AND the leak law (zero live objects) on every probe below. ----
+  // The fill law: a length-count array whose every slot holds ONE value
+  // evaluated once — zero, a non-uniform 32-bit pattern, a wide slot.
+  ["array/new-fill-law",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(10, 0);\n  let mut s = 0;\n  for v in a { s += v; }\n  let b: Array[i32] = Array.new(4, 16909060);\n  let mut ok = 0;\n  for v in b { if v == 16909060 { ok += 1; } }\n  let c: Array[i64] = Array.new(3, 7);\n  let mut w: i32 = 0;\n  for v in c { w += v as i32; }\n  return a.len() * 1000000 + ok * 10000 + w * 100 + s;\n}\n',
+    "", 10042100],
+  // The tabulate overload: the closure called per index (the capture counter
+  // proves 4 calls), each slot a FRESH object — writing through one element
+  // leaves its neighbors exactly as tabulated.
+  ["array/new-tabulate-distinct",
+    'struct P { x: i32 }\nfn main() -> i32 {\n  let mut c = 0;\n  let a: Array[P] = Array.new(4, fn(i: i32) -> P { c += 1; return P { x: i * 2 }; });\n  let mut p1 = a.get(1);\n  p1.x = 100;\n  let p0 = a.get(0);\n  let p2 = a.get(2);\n  let p1again = a.get(1);\n  let mut s = 0;\n  for p in a { s += p.x; }\n  if c != 4 { return 1; }\n  if p0.x != 0 { return 2; }\n  if p2.x != 4 { return 3; }\n  if p1again.x != 100 { return 4; }\n  if s != 110 { return 5; }\n  return a.len() * 100 + c;\n}\n',
+    "", 404],
+  // The sharing law: a mutable reference fill refuses with the type named
+  // and the tabulate spelling as the fix (the exact wording the docs and
+  // the LSP carry).
+  ["array/new-fill-struct-reject",
+    'struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let a: Array[Point] = Array.new(3, p);\n  return 0;\n}\n',
+    "DIAG",
+    { message: "'Point' is a mutable reference type: every slot would alias one object; build the elements with Array.new(n, fn(i) => …)" }],
+  // A negative count traps: the located record carries the count as the
+  // program computed it and the call site's offset (kind 9).
+  ["array/new-negative-count-record",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(0 - 3, 9);\n  return 0;\n}\n',
+    "TRAP-KIND", { kind: 10, index: -3 }],
+  ["bytes/new-negative-count-record",
+    'fn main() -> i32 {\n  let b = Bytes.new(0 - 7, 255);\n  return 0;\n}\n',
+    "TRAP-KIND", { kind: 10, index: -7 }],
+  // Bytes.new(count, fill): the same law at a byte — one bulk fill over the
+  // exact allocation; a zero count is empty.
+  ["bytes/new-fill-law",
+    'fn main() -> i32 {\n  let b = Bytes.new(4, 255);\n  let mut s: i32 = 0;\n  for v in b { s += v as i32; }\n  let empty = Bytes.new(0, 7);\n  return b.len() * 1000 + s + empty.len();\n}\n',
+    "", 5020],
+  // The fixed-array repeat literal: `[0.0; 16]` is a [f64; 16] whose value
+  // copies are independent members of one inline group.
+  ["fixarr/repeat-literal",
+    'fn main() -> i32 {\n  let g: [f64; 16] = [0.0; 16];\n  let mut s: f64 = 0.0;\n  for v in g { s += v; }\n  let h = [5; 4];\n  let mut t = 0;\n  for v in h { t += v; }\n  let m: [i32; 3] = [7; 3];\n  let mut zero = 0;\n  if s == 0.0 { zero = 1; }\n  return t * 100 + m[1] * 10 + zero;\n}\n',
+    "", 2071],
+  // A zero COUNT is empty; the one-argument CAPACITY forms keep their clamp
+  // (a hint clamps, a length traps) — both laws side by side.
+  ["array/new-fill-count-zero-and-clamp",
+    'fn main() -> i32 {\n  let empty: Array[i32] = Array.new(0, 5);\n  let hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let bempty = Bytes.new(0, 7);\n  let bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
+    "", 2],
 ];

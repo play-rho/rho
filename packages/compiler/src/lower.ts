@@ -86,6 +86,7 @@ import {
   STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_NEG_LEN,
   TRAP_KIND_OPTION_NONE,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_RESULT_ERR,
@@ -5543,6 +5544,38 @@ class Lowerer {
   }
 
   /**
+   * The negative-count guard of the fill/tabulate constructors
+   * (`Array.new(count, fill)` / `Array.new(count, fn(i) => …)` /
+   * `Bytes.new(count, fill)`): a signed `count < 0` compare branches to the
+   * kind-9 trap record with the count as computed and the call site as the
+   * reported position — a length is data, not the capacity forms' clampable
+   * hint. Emitted BEFORE the fill argument evaluates, so a negative count
+   * runs nothing else of the call.
+   */
+  private emitNegativeCountGuard(count: IrLocal, span: Span): void {
+    const zero = this.emitConstI32(0, "neglen.zero");
+    const cond = this.newTemp(BOOL_TYPE, "neglen.cond");
+    this.emit({ k: "binop", dst: cond.index, op: "lt", wasm: "i32", lhs: count.index, rhs: zero.index });
+    const kind = this.emitConstI32(TRAP_KIND_NEG_LEN, "neglen.kind");
+    const zeroLength = this.emitConstI32(0, "neglen.zeroLength");
+    const offset = this.emitConstI32(span.start, "neglen.offset");
+    const msgPtr = this.emitConstI32(0, "neglen.msgPtr");
+    const msgLen = this.emitConstI32(0, "neglen.msgLen");
+    this.emit({
+      k: "if",
+      cond: cond.index,
+      then: [
+        {
+          k: "call",
+          func: "__rho_trap",
+          args: [kind.index, count.index, zeroLength.index, offset.index, msgPtr.index, msgLen.index],
+        },
+      ],
+      else: [],
+    });
+  }
+
+  /**
    * The effective signed divisor of an integer literal (optionally written
    * behind a unary `-`), when division by it may be strength-reduced: the
    * left operand's type must be i32 or i64, the literal must be suffix-free
@@ -6365,6 +6398,102 @@ class Lowerer {
         emitCall(`rho_array_new_cap${slotSuffix(elem)}`, [tag.index, args[0]!.index]);
         return;
       }
+      case "array_new_fill": {
+        // Array.new(count, fill): the value evaluates ONCE (written order —
+        // the count first) and every slot holds it. The helper is the
+        // bulk-fill object law with one full-slot store loop; a heap-typed
+        // fill (string/enum/tuple slots sharing one object) rides the `_h`
+        // twin, which turns the caller's one transferred reference into one
+        // per slot. A negative count is a LENGTH, not the one-argument
+        // form's capacity hint: the guard traps with the located record
+        // before the fill evaluates. Scalar fills need no mut on anything —
+        // the checker refused every mutable-reference fill already.
+        const elem = info.typeArgs?.[0];
+        const count = this.evalToTemp(expr.args[0]!, "fill.count");
+        if (count === undefined) return;
+        this.emitNegativeCountGuard(count, expr.span);
+        const value = this.evalToTemp(expr.args[1]!, "fill.value");
+        const tag = this.emitConstI32(
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          "arrTag",
+        );
+        const heapFill = elem !== undefined && isHeap(elem);
+        const zero = value !== undefined ? value.index : this.emitZeroOf("i32", "fill.zero").index;
+        emitCall(
+          heapFill ? "rho_array_fill_val_h" : `rho_array_fill_val${slotSuffix(elem)}`,
+          [tag.index, zero, count.index],
+          [undefined, this.f32ArgConv(elem), undefined],
+        );
+        return;
+      }
+      case "array_new_tabulate": {
+        // Array.new(count, fn(i) => …): the closure (evaluated once — it is
+        // one object) allocates into a `count`-sized EMPTY array, then the
+        // counting loop appends one call result per index, so each slot is a
+        // fresh value and no slot aliases another. The shape is the array
+        // literal's own (allocate empty, then one append per element through
+        // the receiver's read), so rc-insert's borrowed-call rewrite sees
+        // the identical pair per iteration; the preallocated cap (the
+        // count, floored at the 4-slot starter) means the pushes never
+        // grow — one object, one data buffer, the loop's own per-slot
+        // allocation aside. The negative-count guard runs before anything.
+        const elem = info.typeArgs?.[0];
+        const arrType = { kind: "array", elem: elem ?? I32_TYPE } as RhoType;
+        const count = this.evalToTemp(expr.args[0]!, "tab.count");
+        if (count === undefined) {
+          this.evalExpr(expr.args[1]!, undefined);
+          return;
+        }
+        this.emitNegativeCountGuard(count, expr.span);
+        const closure = this.evalToTemp(expr.args[1]!, "tab.fn");
+        if (closure === undefined || dst === undefined || dst.wasm === "none") {
+          return;
+        }
+        const tag = this.emitConstI32(
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          "arrTag",
+        );
+        emitCall(`rho_array_new_cap${slotSuffix(elem)}`, [tag.index, count.index]);
+        const counter = this.newTemp(I32_TYPE, "tab.i");
+        const zero = this.emitConstI32(0, "tab.zero");
+        this.emit({ k: "storeLocal", dst: counter.index, src: zero.index, wasm: "i32" });
+        const condInstrs: IrInstr[] = [];
+        const condTemp = this.newTemp(BOOL_TYPE, "tab.cond");
+        this.intoList(condInstrs, () => {
+          const left = this.newTemp(I32_TYPE, "tab.left");
+          this.emit({ k: "loadLocal", dst: left.index, src: counter.index, wasm: "i32" });
+          const right = this.newTemp(I32_TYPE, "tab.right");
+          this.emit({ k: "loadLocal", dst: right.index, src: count.index, wasm: "i32" });
+          this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: left.index, rhs: right.index });
+        });
+        const bodyInstrs: IrInstr[] = [];
+        this.intoList(bodyInstrs, () => {
+          // The receiver read rides the array literal's own shape
+          // (loadLocal feeding a collection builtin), and the closure reads
+          // through a fresh per-iteration temp the same way a plain `f(i)`
+          // call in a loop does — rc-insert dup's the heap local per read
+          // and the indirect call consumes the temp, never the closure's
+          // own slot.
+          const recv = this.newTemp(arrType, "tab.recv");
+          this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(arrType) as WasmVal });
+          const env = this.newTemp(this.typeOf(expr.args[1]!), "tab.env");
+          this.emit({ k: "loadLocal", dst: env.index, src: closure.index, wasm: "i32" });
+          const item = this.newTemp(elem ?? I32_TYPE, "tab.item");
+          this.emitCallIndirect(env, [counter.index], [I32_TYPE], elem ?? I32_TYPE, item);
+          this.emitLiteralCall(
+            undefined,
+            `rho_array_push${slotSuffix(elem)}`,
+            [recv.index, item.index],
+            [undefined, this.f32ArgConv(elem)],
+          );
+          const step = this.newTemp(I32_TYPE, "tab.step");
+          const one = this.emitConstI32(1, "tab.one");
+          this.emit({ k: "binop", dst: step.index, op: "add", wasm: "i32", lhs: counter.index, rhs: one.index });
+          this.emit({ k: "storeLocal", dst: counter.index, src: step.index, wasm: "i32" });
+        });
+        this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+        return;
+      }
       case "array_push": {
         const args = evalArgs();
         emitCall(
@@ -6898,6 +7027,19 @@ class Lowerer {
         // plain form's own).
         const args = evalArgs();
         emitCall("rho_bytes_new_cap", [args[0]!.index]);
+        return;
+      }
+      case "bytes_new_fill": {
+        // Bytes.new(count, fill): a length-`count` buffer whose every byte
+        // is `fill` — the bulk-fill helper's one `memory.fill` over the
+        // exact allocation. A negative count is a LENGTH (not the one-arg
+        // form's capacity hint): the guard traps with the located record
+        // before the fill evaluates. Written-order evaluation, count first.
+        const count = this.evalToTemp(expr.args[0]!, "bfill.count");
+        if (count === undefined) return;
+        this.emitNegativeCountGuard(count, expr.span);
+        const value = this.evalToTemp(expr.args[1]!, "bfill.value");
+        emitCall("__rho_bytes_fill_new", [value?.index ?? this.emitZeroOf("i32", "bfill.zero").index, count.index]);
         return;
       }
       case "bytes_push": {
@@ -9341,6 +9483,33 @@ class Lowerer {
     if (isFixArray(type)) {
       if (dst === undefined) {
         for (const e of expr.elems) this.evalExpr(e, undefined);
+        return;
+      }
+      // The repeat spelling `[v; N]`: the ONE value evaluates once into its
+      // temps, and the member list assembles N copies of it — the same
+      // written-order law with the sharing rule the literal spells: N slots,
+      // one evaluation, N value copies.
+      if (expr.repeat !== undefined) {
+        const def = type.def;
+        const members: { src: number; wasm: WasmVal }[] = [];
+        const elemType = def.fields[0]?.type ?? ({ kind: "error" } as RhoType);
+        const temp = this.evalToTemp(expr.elems[0]!, "arr.rep");
+        if (temp === undefined) {
+          // Error recovery: zero every member so the module stays valid.
+          const all = valueStructMembers(def);
+          for (let i = 0; i < expr.repeat.count; i++) {
+            for (const m of all) {
+              members.push({ src: this.emitZeroOf(m.wasm, "arr.zero.rep").index, wasm: m.wasm });
+            }
+          }
+        } else {
+          const perElem: { src: number; wasm: WasmVal }[] = [];
+          this.pushGroupMembers(temp, elemType, perElem, "arr.rep");
+          for (let i = 0; i < expr.repeat.count; i++) {
+            members.push(...perElem);
+          }
+        }
+        this.emit({ k: "groupInit", dst: dst.index, fields: members });
         return;
       }
       const def = type.def;

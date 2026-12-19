@@ -4907,15 +4907,16 @@ describe("LSP constructor sugar completions", () => {
     );
   });
 
-  it("ranks Bytes.new()'s two arity forms as separate items, zero-arg first", () => {
+  it("ranks Bytes.new()'s arity forms as separate items, zero-arg first", () => {
     const items = itemsAfter(
       "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",
       "= Bytes.",
     );
-    assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"]);
+    assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)", "new(count, fill)"]);
     assert.equal(items[0]!.insertText, "new()$0");
     assert.equal(items[1]!.insertText, "new(${1:capacity})$0");
     assert.equal(items[1]!.detail, "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends");
+    assert.equal(items[2]!.insertText, "new(${1:count}, ${2:fill})$0");
   });
 
   it("offers the constructor after Array. and Set. too, on the tokens alone mid-edit", () => {
@@ -4927,9 +4928,36 @@ describe("LSP constructor sugar completions", () => {
         `fn main() -> i32 {\n  let s: ${type}[i32] = ${type}.\n  0\n}`,
         `= ${type}.`,
       );
-      assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"], `${type}. offers the constructor`);
+      // Array's two-argument fill/tabulate constructor rides beside the
+      // zero- and one-argument forms; Set keeps the capacity-hint surface.
+      const want = type === "Array" ? ["new()", "new(capacity)", "new(count, fill)"] : ["new()", "new(capacity)"];
+      assert.deepEqual(items.map((item) => item.label), want, `${type}. offers the constructor`);
       assert.equal(items[0]!.detail, detail);
     }
+  });
+
+  it("the fill constructor's item carries its own law, not a bare builtin's", () => {
+    const items = itemsAfter(
+      "fn main() -> i32 {\n  let a: Array[i32] = Array.\n  0\n}",
+      "= Array.",
+    );
+    const fill = items.find((item) => item.label === "new(count, fill)");
+    assert.ok(fill !== undefined, "the two-argument form completes");
+    assert.equal(fill.insertText, "new(${1:count}, ${2:fill})$0");
+    assert.match(fill.detail as string, /count: i32, fill/);
+    assert.match(fill.documentation as string, /fn\(i\) =>/);
+    assert.match(fill.documentation as string, /every slot holds THAT value/);
+    assert.ok(
+      !(fill.documentation as string).includes("array_new"),
+      "no bare spelling exists for the fill form — its documentation is its own",
+    );
+    const bytes = itemsAfter(
+      "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",
+      "= Bytes.",
+    );
+    const bfill = bytes.find((item) => item.label === "new(count, fill)");
+    assert.ok(bfill !== undefined, "Bytes' two-argument form completes");
+    assert.equal(bfill.detail, "Bytes.new(count: i32, fill: byte) -> Bytes — a length-count buffer whose every byte is fill");
   });
 
   it("a local binding shadowing the type name keeps its meaning — no constructor offer", () => {

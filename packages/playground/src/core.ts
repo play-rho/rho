@@ -13,6 +13,7 @@ import {
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_NEG_LEN,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
 
@@ -164,6 +165,11 @@ function describeTrap(
       // unwrap() on None: the record's pool words carry the fixed message;
       // there is no payload to interpolate.
       what = "unwrap on None";
+      break;
+    case TRAP_KIND_NEG_LEN:
+      // A negative constructor count (Array.new(count, fill) / Bytes.new
+      // (count, fill)): the record's index carries the count as computed.
+      what = `negative length (count ${index})`;
       break;
     case TRAP_KIND_RESULT_ERR:
       // A Result main's Err: the module printed the pointed diagnostic line

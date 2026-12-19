@@ -6683,6 +6683,77 @@ export function calleeBeforeParen(text: string, paren: number): string {
  * (`text.split(`) resolve through `signatureHelpAtWithMethods` in the
  * server's `./signature.js`, layered on top of this base.
  */
+/**
+ * The signature list of the constructor sugar (`Array.new(`, `Bytes.new(`):
+ * one entry per arity form of the builtin type — the capacity form's
+ * parameter is named `capacity`, the two-argument forms' `count`. Undefined
+ * when the callee is not `Type.new` over a sugar-bearing type name, or when
+ * a local binding shadows the type name (then `x.new` is that value's own
+ * field access and the method layer answers).
+ */
+function signaturesOfConstructorSugar(
+  doc: AnalysisDoc,
+  callee: string,
+  offset: number,
+): SignatureInformation[] | undefined {
+  if (callee.includes("::") || !callee.includes(".")) return undefined;
+  const dot = callee.lastIndexOf(".");
+  const objectName = callee.slice(0, dot);
+  if (callee.slice(dot + 1) !== "new") return undefined;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(objectName)) return undefined;
+  if (!hasConstructorSugar(objectName)) return undefined;
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (
+    enclosingFn !== undefined &&
+    visibleLocalAt(enclosingFn, offset, objectName, doc.analysis) !== undefined
+  ) {
+    return undefined;
+  }
+  // The detail's signature is everything before the " — " note; the
+  // parameter spans read back out of it, so the editor can highlight the
+  // slot the caret sits in.
+  return builtinConstructorsOf(objectName).map((spec) => {
+    const signature = spec.detail.split(" — ")[0] ?? spec.detail;
+    return signatureOf(signature, paramsOfLabel(signature), spec.documentation);
+  });
+}
+
+/**
+ * The help for a listed signature set with no checker-resolved overload
+ * table to consult (the constructor sugar's forms): the arity heuristics
+ * alone — the form whose parameter count fits the caret's argument slot,
+ * then the smallest form that reaches the slot, then the widest, then the
+ * first — with `activeParameter` capped at the chosen form's last slot.
+ */
+function helpWithActiveOverload(signatures: SignatureInformation[], argIndex: number): SignatureHelp | null {
+  if (signatures.length === 0) return null;
+  const arityOf = (info: SignatureInformation): number => info.parameters?.length ?? 0;
+  const argCount = argIndex + 1;
+  let activeSignature = signatures.findIndex((info) => arityOf(info) === argCount);
+  if (activeSignature === -1) {
+    for (let i = 0; i < signatures.length; i++) {
+      const arity = arityOf(signatures[i]!);
+      if (arity > argIndex && (activeSignature === -1 || arity < arityOf(signatures[activeSignature]!))) {
+        activeSignature = i;
+      }
+    }
+  }
+  if (activeSignature === -1) {
+    let widest = -1;
+    for (const info of signatures) {
+      if (arityOf(info) > widest) widest = arityOf(info);
+    }
+    activeSignature = signatures.findIndex((info) => arityOf(info) === widest);
+  }
+  if (activeSignature === -1) activeSignature = 0;
+  const help: SignatureHelp = { signatures, activeSignature };
+  const parameterCount = arityOf(signatures[activeSignature]!);
+  if (parameterCount > 0) {
+    help.activeParameter = Math.min(argIndex, parameterCount - 1);
+  }
+  return help;
+}
+
 export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): SignatureHelp | null {
   const offset = positionToOffset(doc.text, position);
   const call = enclosingCallArg(doc.text, offset);
@@ -6690,6 +6761,16 @@ export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): Signat
   const argIndex = call.argIndex;
   const callee = calleeBeforeParen(doc.text, call.paren);
   if (callee === "") return null;
+
+  // The constructor sugar's own help (`Array.new(`, `Bytes.new(`): the
+  // builtin type's arity forms, every one listed — `capacity` names the
+  // one-argument form's parameter, `count` the two-argument forms'. A local
+  // binding shadowing the type name keeps its meaning (no sugar help), the
+  // same guard the completions and the hover carry.
+  const sugarSignatures = signaturesOfConstructorSugar(doc, callee, offset);
+  if (sugarSignatures !== undefined) {
+    return helpWithActiveOverload(sugarSignatures, argIndex);
+  }
 
   const signatures = callee.includes("::")
     ? signaturesOfQualified(doc, callee)

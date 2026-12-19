@@ -868,7 +868,11 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     case "ArrayLitExpr":
       // Printed on one line like every other non-block composite; a comment
       // inside stays unplaced and the whole source comes back unchanged (the
-      // never-lose-a-comment law).
+      // never-lose-a-comment law). The repeat spelling `[v; N]` keeps its
+      // one value and the count after the semicolon.
+      if (expr.repeat !== undefined) {
+        return `[${formatExpr(ctx, expr.elems[0]!, level)}; ${expr.repeat.count}]`;
+      }
       return `[${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")}]`;
     case "MapLitExpr":
       if (expr.entries.length === 0) return "{}";
@@ -975,6 +979,13 @@ function fmtW(
       break;
     }
     case "ArrayLitExpr":
+      // The repeat spelling `[v; N]` has one value and a count — nothing to
+      // break, so it prints flat even on the breaking path.
+      if (expr.repeat !== undefined) {
+        out = `[${formatExpr(ctx, expr.elems[0]!, level)}; ${expr.repeat.count}]`;
+        break;
+      }
+      // falls through: the ordinary element list
     case "SetLitExpr":
     case "TupleExpr": {
       // A set keeps its trailing comma per element: the comma is what keeps

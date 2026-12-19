@@ -733,6 +733,9 @@ const FN_RHO_SET_NEW_CAP = 55;
  * against zero. Appended so the existing ordinals never move.
  */
 const FN_RHO_BYTES_CMP_BORROW = 56;
+// The `Array.new(count, fill)` constructor and its heap-element twin.
+const FN_RHO_ARRAY_FILL_VAL = 57;
+const FN_RHO_ARRAY_FILL_VAL_H = 58;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -5327,6 +5330,101 @@ function emitRhoFillNewBody(stride: number, withTag: boolean, initCap: number): 
   w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(capL).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(dataL).byte(OP_I32_STORE).u32(2).u32(20);
   w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_array_fill_val{1,8,8f}(tag: i32, value, n: i32) -> i32`: the
+ * `Array.new(count, fill)` constructor — the bulk-fill twin's object law
+ * (`rho_alloc(24, tag)`, `cap = max(len, 4)`, `data = rho_raw_alloc(cap *
+ * stride)`, `len = max(0, n)`) with a slot-store loop instead of one
+ * `memory.fill`: `fill` may be ANY value (a non-uniform bit pattern is not
+ * expressible as a fill byte), so each slot takes a full-width store of the
+ * same value. The lowerer traps a negative count at the call site (the
+ * located record — a length is not a hint), so `n` arrives non-negative and
+ * the `max(0, n)` guard is dead code kept for the object law's shape. Value
+ * elements only: the heap-typed fill (string/enum/tuple slots sharing one
+ * object) rides `rho_array_fill_val_h`, whose loop takes a reference per
+ * slot.
+ */
+function emitRhoFillValBody(slot: SlotWidth): Uint8Array {
+  // params: 0 = tag, 1 = value (slot.wasm), 2 = n; locals: 3 = ptr, 4 = len,
+  // 5 = cap, 6 = data, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // len = n > 0 ? n : 0
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(4);
+  // cap = len < 4 ? 4 : len
+  w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(5);
+  // ptr = rho_alloc(24, tag); data = rho_raw_alloc(cap * slot.size)
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  // len / cap / data into the object header.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
+  // data[i * slot.size] = value for i in 0..len.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1);
+  emitSlotStore(w, slot);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_array_fill_val_h(tag: i32, value: i32, n: i32) -> i32`: the
+ * word-slot fill for HEAP-typed fill values (string, enum, tuple). Every slot
+ * holds the SAME object, so the ownership the caller transferred (one strong
+ * reference) becomes one strong reference per slot: slot 0 takes the
+ * caller's, every later slot takes a `rho_dup`. A zero length leaves nothing
+ * to hold the caller's reference, so the helper drops it — the balanced law
+ * the disposal walk reads back when it drops each slot. Only word slots can
+ * be heap-typed, so this helper has no `1`/`8`/`8f` twins.
+ */
+function emitRhoFillValHeapBody(): Uint8Array {
+  // params: 0 = tag, 1 = value, 2 = n; locals: 3 = ptr, 4 = len, 5 = cap,
+  // 6 = data, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // len = n > 0 ? n : 0
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(4);
+  // cap = len < 4 ? 4 : len
+  w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(5);
+  // ptr = rho_alloc(24, tag); data = rho_raw_alloc(cap * 4)
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
+  // len / cap / data into the object header.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(12);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
+  // len == 0: nothing owns the caller's reference — drop it here.
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  w.byte(OP_END);
+  // data[i * 4] = (i == 0 ? value : dup(value)) for i in 0..len.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_DUP));
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_END);
   return w.bytes;
 }
@@ -10687,6 +10785,8 @@ const RUNTIME_DEPS: number[][] = [
   /* 54 rho_map_new_cap */ [0, 5],
   /* 55 rho_set_new_cap */ [0, 5],
   /* 56 rho_bytes_cmp_borrow */ [], // pure buffer reads, calls nothing
+  /* 57 rho_array_fill_val */ [0, 5],
+  /* 58 rho_array_fill_val_h */ [0, 5, 1, 2], // + rho_dup (slots past 0) and rho_drop (the zero-length transfer)
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -11048,6 +11148,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // indirect-buffer reads (a Bytes buffer pointer sits at +20), operands
     // borrowed.
     ["rho_bytes_cmp_borrow", [I, I], [I], true],
+    // Array.new(count, fill): the bulk-fill object law with one full-slot
+    // store loop (any value, uniform pattern or not). The `_h` twin serves
+    // heap-typed fills (string/enum/tuple slots): it turns the caller's one
+    // transferred reference into one per slot (dup past slot 0; a zero
+    // length drops the caller's). The lowerer traps the negative count at
+    // the call site with the located record, so `n` arrives non-negative.
+    ["rho_array_fill_val", [I, I, I], [I], true],
+    ["rho_array_fill_val_h", [I, I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -11192,6 +11300,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_array_new_cap1", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(BYTE_SLOT) },
     { name: "rho_array_new_cap8", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(WIDE_SLOT) },
     { name: "rho_array_new_cap8f", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(F64_SLOT) },
+    // The `Array.new(count, fill)` constructor's width twins: byte-packed
+    // and wide-slot fills (scalar elements only — a heap-typed fill is a
+    // word-slot concern and rides the fixed `rho_array_fill_val_h`).
+    { name: "rho_array_fill_val1", params: [I, I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(BYTE_SLOT) },
+    { name: "rho_array_fill_val8", params: [I, J, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(WIDE_SLOT) },
+    { name: "rho_array_fill_val8f", params: [I, F, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoFillValBody(F64_SLOT) },
     // Like the word-slot access, every wide get/set expands in place (the
     // ELEMENT_ACCESS table routes the call to the expander), so no wide
     // get/set runtime body exists to include.
@@ -11858,6 +11972,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitHashTableNewCapBody(false), // rho_map_new_cap: hint-sized slot table
     () => emitHashTableNewCapBody(false), // rho_set_new_cap: same object layout as a map
     emitRhoBytesCmpBorrowBody,
+    () => emitRhoFillValBody(WORD_SLOT), // rho_array_fill_val (word slots)
+    emitRhoFillValHeapBody, // rho_array_fill_val_h (heap-typed word-slot fills)
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

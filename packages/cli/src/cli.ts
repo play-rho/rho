@@ -46,6 +46,7 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_STACK,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_NEG_LEN,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
   TRAP_KIND_OPTION_NONE,
@@ -1620,6 +1621,11 @@ function trapWhat(trap: TrapRecord): string {
       // The fixed pool message names the operation; there is no payload to
       // interpolate (the trap abandons an arbitrary Option).
       return `unwrap on None`;
+    case TRAP_KIND_NEG_LEN:
+      // A negative constructor count (`Array.new(count, fill)` /
+      // `Bytes.new(count, fill)`): a length is data, not a hint, so the
+      // record carries the count as computed instead of clamping.
+      return `negative length (count ${trap.index})`;
     case TRAP_KIND_RESULT_ERR:
       // A Result main's Err: the module printed the diagnostic line itself,
       // so a host that reaches the generic path still names the family.

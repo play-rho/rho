@@ -992,9 +992,12 @@ describe("createLanguageService constructor sugar and literals", () => {
       2,
       "  let b: Bytes = Bytes.".length + 1,
     );
-    assert.deepEqual(bytes.map((item) => item.label), ["new()", "new(capacity)"]);
+    // The two-argument fill constructor rides beside the zero- and
+    // one-argument forms.
+    assert.deepEqual(bytes.map((item) => item.label), ["new()", "new(capacity)", "new(count, fill)"]);
     assert.equal(bytes[1]!.snippet, "new(${1:capacity})$0");
     assert.equal(bytes[1]!.detail, "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends");
+    assert.equal(bytes[2]!.snippet, "new(${1:count}, ${2:fill})$0");
   });
 
   it("a local binding shadowing the type name keeps its meaning", () => {

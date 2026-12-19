@@ -734,9 +734,15 @@ describe("fixed arrays: the parser", () => {
     );
   });
 
-  it("reports the ';'-in-literal spelling reaching an expression position", () => {
+  it("a repeat literal takes a VALUE, so a type name in the value slot refuses", () => {
+    // `[i32; 3]` in an expression position parses as the repeat spelling —
+    // the same words the type syntax spells — and the checker refuses the
+    // value slot honestly: a type name is not a binding to copy.
+    expectError("fn main() -> i32 { let a = [i32; 3]; a[0] }", "undefined variable 'i32'");
+    // With more than one element before the `;` the spelling cannot be a
+    // repeat, and the parser's own diagnostic names the law.
     expectError(
-      "fn main() -> i32 { let a = [i32; 3]; a[0] }",
+      "fn main() -> i32 { let a = [1, 2; 3]; return 0; }",
       "cannot appear in an array literal",
     );
   });
@@ -798,9 +804,12 @@ describe("fixed arrays: identity and spelling", () => {
   });
 
   it("the printed name is not a spellable constructor: no struct-literal route exists", () => {
+    // The repeat spelling `[v; N]` is a literal, not a constructor name: a
+    // struct-literal suffix after one is plain syntax noise, refused by the
+    // parser the way any expression followed by `{` is.
     expectError(
       "fn main() -> i32 { let a = [i32; 2] { 0: 1, 1: 2 }; a[0] }",
-      "cannot",
+      "expected ';' after let statement",
     );
   });
 });

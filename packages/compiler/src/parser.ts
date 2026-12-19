@@ -2774,25 +2774,44 @@ class Parser {
   private parseArrayLitExpr(): Expr {
     const start = this.advance().span; // '['
     const elems: Expr[] = [];
+    let repeat: { count: number } | undefined;
     while (!this.at("RBracket") && !this.atEof()) {
       elems.push(this.parseExpr(true));
       if (!this.eat("Comma")) break;
     }
-    // A `;` here is almost always the fixed-array TYPE spelling `[T; N]`
-    // reaching an expression position: types disambiguate by position, and
-    // this one is an expression, so the spelling stays an error — point at
-    // the annotation that makes it a type.
+    // `;` after exactly one element is the fixed-array REPEAT spelling
+    // `[v; N]` — the value expression followed by the count, the same
+    // grammar the `[T; N]` type spelling carries. Any other element count
+    // before the `;` stays the old diagnostic: the spelling is almost
+    // always the fixed-array TYPE reaching an expression position, and
+    // types disambiguate by position.
     if (this.at("Semi")) {
-      this.error(
-        "';' cannot appear in an array literal — a fixed-array type '[T; N]' exists only in type positions (annotations, parameters, fields); write 'let a: [i32; 3] = ...' to build one",
-        this.peek().span,
-      );
-      while (!this.at("RBracket") && !this.atEof()) this.advance();
+      if (elems.length === 1) {
+        this.advance(); // ';'
+        const lenTok = this.peek();
+        if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
+          this.error(
+            "the repeat count of a '[v; N]' literal must be a plain positive integer literal: write '[0.0; 16]', e.g. sixteen slots of 0.0",
+            lenTok.span,
+          );
+          while (!this.at("RBracket") && !this.atEof()) this.advance();
+        } else {
+          this.advance();
+          repeat = { count: Number(lenTok.text) };
+        }
+      } else {
+        this.error(
+          "';' cannot appear in an array literal — the repeat spelling '[v; N]' takes exactly one element before the semicolon, and a fixed-array TYPE '[T; N]' exists only in type positions (annotations, parameters, fields); write 'let a: [i32; 3] = [0; 3]' to build one",
+          this.peek().span,
+        );
+        while (!this.at("RBracket") && !this.atEof()) this.advance();
+      }
     }
     const rBracket = this.expect("RBracket", "']' after the array literal");
     return {
       kind: "ArrayLitExpr",
       elems,
+      ...(repeat !== undefined ? { repeat } : {}),
       span: mergeSpans(start, rBracket?.span ?? this.prev().span),
     };
   }

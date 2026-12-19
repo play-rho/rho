@@ -184,6 +184,8 @@ registry disagree, so the page cannot drift from the probes.
 - `bytes/new-cap-page-claim`
 - `bytes/deflate-storeraw-page-claim`
 - `bytes/literal-get-255`
+- `bytes/new-negative-count-record`
+- `bytes/new-fill-law`
 
 ## mval
 
@@ -761,6 +763,11 @@ registry disagree, so the page cannot drift from the probes.
 
 - `array/new-cap-reserves`
 - `array/new-cap-page-claim`
+- `array/new-fill-law`
+- `array/new-tabulate-distinct`
+- `array/new-fill-struct-reject`
+- `array/new-negative-count-record`
+- `array/new-fill-count-zero-and-clamp`
 
 ## lint
 
@@ -932,3 +939,7 @@ registry disagree, so the page cannot drift from the probes.
 
 - `alias/two-same-stem-run`
 - `alias/collision-reject`
+
+## fixarr
+
+- `fixarr/repeat-literal`

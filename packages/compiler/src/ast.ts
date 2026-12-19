@@ -819,10 +819,18 @@ export interface TupleExpr {
  * context when one is written (an annotation, a parameter, a return
  * position), and otherwise from the first element; every other element must
  * have that same type — there is no heterogeneous fallback.
+ *
+ * The repeat spelling `[v; N]` (`[0.0; 16]`) carries `repeat` with the
+ * literal count and holds the ONE value expression in `elems[0]`: a
+ * fixed-array literal whose every slot is a copy of `v` (the sharing law the
+ * `Array.new(count, fill)` constructor carries — `v` must be
+ * value-semantic).
  */
 export interface ArrayLitExpr {
   kind: "ArrayLitExpr";
   elems: Expr[];
+  /** Present only on the repeat spelling `[v; N]`: the element count. */
+  repeat?: { count: number };
   span: Span;
 }
 

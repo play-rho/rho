@@ -35,6 +35,7 @@ import {
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_NEG_LEN,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import { typedExternImports } from "./typedexterns.js";
@@ -606,6 +607,11 @@ function runFailureReason(
         case TRAP_KIND_OPTION_NONE:
           what = "unwrap on None";
           break;
+        case TRAP_KIND_NEG_LEN:
+          // A negative constructor count (Array.new(count, fill) / Bytes.new
+          // (count, fill)): the length the program computed rides `index`.
+          what = `negative length (count ${index})`;
+          break;
         case TRAP_KIND_RESULT_ERR: {
           const payload = runResultErrPayload(instance, index);
           what = payload !== undefined ? `main returned Err('${payload}')` : "main returned Err";
@@ -855,6 +861,7 @@ export {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_NEG_LEN,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,

@@ -168,6 +168,8 @@ export interface BuiltinCallInfo {
     | "weak_upgrade"
     | "array_new"
     | "array_new_cap"
+    | "array_new_fill"
+    | "array_new_tabulate"
     | "array_push"
     | "array_pop"
     | "array_get"
@@ -187,6 +189,7 @@ export interface BuiltinCallInfo {
     | "fixarr_toArray"
     | "bytes_new"
     | "bytes_new_cap"
+    | "bytes_new_fill"
     | "bytes_push"
     | "bytes_get"
     | "bytes_get_unchecked"
@@ -10861,6 +10864,144 @@ class Checker {
   }
 
   /**
+   * The sharing law behind `Array.new(count, fill)` and the `[v; N]` repeat
+   * literal: `fill` evaluates ONCE and every slot holds THAT value, so its
+   * type must be value-semantic or immutable. Scalars, `byte`, `char`,
+   * `bool`, `string`, tuples and enums pass (a string, an enum object or a
+   * tuple is shared, and none exposes a way to mutate it in place — tuple
+   * fields are immutable, "bind a new tuple instead"). Mutable reference
+   * types — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` — are refused with
+   * the tabulate spelling named as the fix: every slot would alias one
+   * object. A fn value never reaches this law: a fn-typed second argument IS
+   * the tabulate overload (called per index), so there is no fn fill to
+   * refuse.
+   */
+  private refuseMutableFillValue(t: RhoType, span: Span): boolean {
+    const mutableRef =
+      (t.kind === "struct" && t.def.value !== true && t.def.isTuple !== true) ||
+      t.kind === "array" ||
+      t.kind === "map" ||
+      t.kind === "set" ||
+      t.kind === "bytes" ||
+      t.kind === "dyn";
+    if (!mutableRef) return true;
+    this.error(
+      `'${typeName(t)}' is a mutable reference type: every slot would alias one object; build the elements with Array.new(n, fn(i) => …)`,
+      span,
+      "E0214",
+    );
+    return false;
+  }
+
+  /**
+   * The element laws a derived element type must pass before an array of it
+   * can exist — the ordinary collection-element family (V128's heap-value
+   * refusal, then the value-struct E0214 carrier). Returns the element type
+   * unchanged when legal, the error type when refused (the diagnostic is
+   * already on the tape).
+   */
+  private checkArrayElemLaws(elem: RhoType, span: Span): RhoType {
+    if (!this.refuseHeapValue(elem, span, `array of '${typeName(elem)}' elements`)) {
+      return { kind: "error" };
+    }
+    if (!this.refuseValueStructPlacement(elem, span, "collection element")) {
+      return { kind: "error" };
+    }
+    return elem;
+  }
+
+  /**
+   * The two-argument constructor forms `Array.new(count, fill)` and
+   * `Array.new(count, fn(i) => …)`. `count` unifies with i32 in both. The
+   * second argument's shape picks the overload: a closure expression (either
+   * spelling) or any fn-typed value is the TABULATE overload — the function
+   * is called once per index `0..count`, so each slot is a fresh value and
+   * the element type is the function's return; anything else is the FILL
+   * overload — the value evaluates once and every slot holds it, so the
+   * value's type must pass `refuseMutableFillValue` and the ordinary
+   * collection-element laws. With an expected element type (the context's
+   * `Array[T]`) the fill checks against it; without one the fill's own type
+   * decides (the same inference the array literal's first element carries).
+   * The answer names the overload so the lowerer emits the matching shape.
+   */
+  private checkArrayNewFilled(
+    expr: CallExpr,
+    countArg: Expr,
+    fillArg: Expr,
+    elemExpected: RhoType | undefined,
+  ): { elem: RhoType; tabulate: boolean } | undefined {
+    const countType = this.checkExpr(countArg, this.ctx.i32);
+    this.unify(countType, this.ctx.i32, countArg.span, "Array.new count");
+    // A closure argument is the tabulate spelling by shape; a fn-typed value
+    // (a local holding a closure or a first-class fn) tabulates the same way,
+    // so both overloads share the "call it per index" reading and no fill of
+    // function values exists to alias.
+    if (fillArg.kind === "ClosureExpr") {
+      const expected =
+        fillArg.light !== undefined
+          ? this.lightClosureFnExpected(fillArg, [this.ctx.i32])
+          : undefined;
+      const ft = this.checkExpr(fillArg, expected);
+      if (ft.kind === "error") return undefined;
+      if (ft.kind !== "fn") {
+        this.error(
+          `Array.new's closure form takes a one-parameter function '(i32) -> T', found '${typeName(ft)}'`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      if (ft.params.length !== 1) {
+        this.error(
+          `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${ft.params.length} parameter(s)`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      this.unify(ft.params[0]!, this.ctx.i32, fillArg.span, "Array.new closure index");
+      if (ft.ret.kind === "error") return undefined;
+      const elem = this.checkArrayElemLaws(ft.ret, fillArg.span);
+      if (elem.kind === "error") return undefined;
+      this.builtinCalls.set(expr, { kind: "array_new_tabulate", isMethod: false, typeArgs: [elem] });
+      return { elem, tabulate: true };
+    }
+    const fillType = this.checkExpr(fillArg, elemExpected);
+    if (fillType.kind === "error") return undefined;
+    if (fillType.kind === "fn") {
+      // A fn-typed non-closure (a local, a parameter) tabulates like the
+      // closure spelling: the expected element, when written, pins the
+      // return; otherwise the fn's own return decides.
+      if (fillType.params.length !== 1) {
+        this.error(
+          `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${fillType.params.length} parameter(s)`,
+          fillArg.span,
+          "E0205",
+        );
+        return undefined;
+      }
+      this.unify(fillType.params[0]!, this.ctx.i32, fillArg.span, "Array.new closure index");
+      if (elemExpected !== undefined) {
+        this.unify(fillType.ret, elemExpected, fillArg.span, "Array.new tabulate element");
+      }
+      if (fillType.ret.kind === "error") return undefined;
+      const elem = this.checkArrayElemLaws(fillType.ret, fillArg.span);
+      if (elem.kind === "error") return undefined;
+      this.builtinCalls.set(expr, { kind: "array_new_tabulate", isMethod: false, typeArgs: [elem] });
+      return { elem, tabulate: true };
+    }
+    const elem = elemExpected ?? fillType;
+    if (elemExpected !== undefined) {
+      this.unify(fillType, elemExpected, fillArg.span, "Array.new fill");
+    }
+    const lawful = this.checkArrayElemLaws(elem, fillArg.span);
+    if (lawful.kind === "error") return undefined;
+    if (!this.refuseMutableFillValue(fillType, fillArg.span)) return undefined;
+    this.builtinCalls.set(expr, { kind: "array_new_fill", isMethod: false, typeArgs: [lawful] });
+    return { elem: lawful, tabulate: false };
+  }
+
+  /**
    * The `Type.new()` constructor sugar on the four builtin collection type
    * names. Returns the checked type and registers the lowering exactly as
    * the bare builtin spelling does, or undefined when the receiver is not a
@@ -10899,8 +11040,18 @@ class Checker {
         for (const a of expr.args) this.checkExpr(a, undefined);
         return pinned;
       }
+      // Array's two-argument forms ride the explicit-type-args spelling too:
+      // `Array.new[T](count, fill)` / `Array.new[T](count, fn(i) => …)` — the
+      // pinned element replaces the inference the annotation would carry.
+      // Map and Set keep the 0-or-1 capacity-hint surface.
+      if (pinned.kind === "array" && expr.args.length === 2) {
+        const filled = this.checkArrayNewFilled(expr, expr.args[0]!, expr.args[1]!, pinned.elem);
+        if (filled === undefined) return { kind: "error" };
+        this.unify(filled.elem, pinned.elem, expr.span, `${typeName}.new element`);
+        return pinned;
+      }
       if (expr.args.length > 1) {
-        this.error(`${typeName}.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        this.error(`${typeName}.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -10951,7 +11102,8 @@ class Checker {
         // value for a generic T to fill it with) whose buffer is sized for `n`
         // appends before the next growth, exactly the `Bytes.new(n)` law. The
         // runtime clamps small and negative counts to the same 4-slot starter
-        // buffer the plain form allocates.
+        // buffer the plain form allocates (a capacity HINT clamps; the
+        // two-argument forms below take a LENGTH, which traps on a negative).
         if (expr.args.length === 0) {
           const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
           this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
@@ -10964,7 +11116,16 @@ class Checker {
           this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
           return { kind: "array", elem };
         }
-        this.error(`Array.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        if (expr.args.length === 2) {
+          // The fill / tabulate overloads: `Array.new(count, fill)` paints
+          // every slot with one value evaluated once; `Array.new(count,
+          // fn(i) => …)` calls the closure per index so each slot is fresh.
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : undefined;
+          const filled = this.checkArrayNewFilled(expr, expr.args[0]!, expr.args[1]!, elem);
+          if (filled === undefined) return { kind: "error" };
+          return { kind: "array", elem: filled.elem };
+        }
+        this.error(`Array.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -11017,7 +11178,11 @@ class Checker {
         // The zero-arg form is the bare bytes_new(); the one-arg form
         // preallocates capacity for `n` appends before the next growth (the
         // runtime clamps small and negative values to the same 8-byte
-        // starter buffer the plain form allocates).
+        // starter buffer the plain form allocates). The two-argument form is
+        // the fill constructor: a length-`count` buffer whose every byte is
+        // `fill` — a LENGTH, not the one-arg form's capacity hint, so a
+        // negative count traps instead of clamping (the same law
+        // `Array.new(count, fill)` carries).
         if (expr.args.length === 0) {
           this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
           return this.ctx.bytes;
@@ -11028,7 +11193,15 @@ class Checker {
           this.builtinCalls.set(expr, { kind: "bytes_new_cap", isMethod: false });
           return this.ctx.bytes;
         }
-        this.error(`Bytes.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        if (expr.args.length === 2) {
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new count");
+          const ft = this.checkExpr(expr.args[1]!, this.ctx.byte);
+          this.unify(ft, this.ctx.byte, expr.args[1]!.span, "Bytes.new fill");
+          this.builtinCalls.set(expr, { kind: "bytes_new_fill", isMethod: false });
+          return this.ctx.bytes;
+        }
+        this.error(`Bytes.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0205");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -12213,6 +12386,66 @@ class Checker {
    * `array_new()` (Array[i32]) so the two spellings stay interchangeable.
    */
   private checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
+    // The repeat spelling `[v; N]`: a fixed-array literal whose every slot
+    // is a copy of the ONE value expression, evaluated once. The count is
+    // part of the spelling (a plain positive integer literal — the parser
+    // enforces the shape, the checker refuses 0 like the type law does).
+    // Under a `[T; N]` expectation the count must equal N and `v` checks
+    // against T; without one, `v`'s own type decides the element type and
+    // the literal builds `[typeof(v); N]` — an expectation that names a
+    // heap `Array[T]` simply fails the later unify, honestly. The sharing
+    // law is the `Array.new(count, fill)` constructor's: a fixed array's
+    // elements are non-heap by the element-type law (so a string/enum `v`
+    // refuses with that law's wording), and a mutable reference type refuses
+    // with the aliasing diagnostic naming the constructor as the fix.
+    if (expr.repeat !== undefined) {
+      const count = expr.repeat.count;
+      if (count === 0 || !Number.isSafeInteger(count)) {
+        this.error(
+          `'[v; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or repeat at least once`,
+          expr.span,
+          "E0214",
+        );
+        this.checkExpr(expr.elems[0]!, undefined);
+        return { kind: "error" };
+      }
+      const value = expr.elems[0]!;
+      if (expected !== undefined && isFixArray(expected)) {
+        const fa = expected.def.fixArray!;
+        if (count !== fa.n) {
+          this.error(
+            `a '[v; ${count}]' literal for '[${typeName(fa.elem)}; ${fa.n}]' repeats the wrong count: the element count is part of the type — write '[v; ${fa.n}]'`,
+            expr.span,
+          );
+          this.checkExpr(value, fa.elem);
+          return expected;
+        }
+        const t = this.checkExpr(value, fa.elem);
+        if (t.kind !== "error") {
+          this.unify(t, fa.elem, value.span, "fixed-array literal element");
+        }
+        return expected;
+      }
+      const firstType = this.checkExpr(value, undefined);
+      if (firstType.kind === "error") return { kind: "error" };
+      // The element-type law first (a heap-typed or value-struct element has
+      // no fixed array to live in), then the sharing law for the reference
+      // families the fixed-array law does not already name.
+      if (isHeap(firstType)) {
+        if (!this.refuseMutableFillValue(firstType, value.span)) {
+          return { kind: "error" };
+        }
+        this.error(
+          `'[${typeName(firstType)}; ${count}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array.new(${count}, v)' for heap-typed fills`,
+          value.span,
+          "E0214",
+        );
+        return { kind: "error" };
+      }
+      const lawful = this.checkArrayElemLaws(firstType, value.span);
+      if (lawful.kind === "error") return { kind: "error" };
+      return this.ctx.fixArrayType(lawful, count);
+    }
     // A fixed-array EXPECTATION turns the written literal into the fixed
     // array's only construction form — the array literal's spelling is
     // unchanged, but the element count must equal N exactly and every

@@ -844,6 +844,16 @@ export const TRAP_KIND_OPTION_NONE = 8;
  * `offset` the operator's source site; `msgPtr`/`msgLen` stay 0.
  */
 export const TRAP_KIND_INT_OVERFLOW = 9;
+ * Negative constructor count: `Array.new(count, fill)` / `Array.new(count,
+ * fn(i) => …)` or `Bytes.new(count, fill)` saw a negative count. A length is
+ * data, not a hint — unlike the one-argument capacity forms, whose counts
+ * clamp to the starter buffer, a negative length traps. `index` carries the
+ * count exactly as the program computed it (a negative read through Int32),
+ * `length` stays 0, and `offset` names the call site — the record is the
+ * located kind, resolved to file:line:col the way a bounds record is.
+ * `msgPtr`/`msgLen` stay 0.
+ */
+export const TRAP_KIND_NEG_LEN = 10;
 /** The fixed message an `unwrap()` on None puts in the trap record's pool words. */
 export const OPTION_NONE_TRAP_MESSAGE = "unwrap on None";
 /**

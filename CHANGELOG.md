@@ -124,6 +124,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   traps suite, and the claimcheck registry gains the debug-trap and
   release-wrap probes. The spec overview gains the Debug builds section
   (en + zh).
+- **`Array.new(count, fill)` and the tabulate form — the fill family** —
+  the everyday constructors a ten-element array of zeros kept costing a
+  loop: `Array.new(count, fill)` is a length-`count` array whose every slot
+  holds one value evaluated ONCE, so `fill`'s type must be value-semantic
+  or immutable — scalars, `byte`, `char`, `bool`, `string`, tuples and
+  enums (`Array.new(n, Option::None)` is fine: the slots share the one
+  object, and none of those types can be mutated in place). A mutable
+  reference type — struct, `Array`, `Map`, `Set`, `Bytes`, `dyn` — refuses
+  with the fix named: `'Point' is a mutable reference type: every slot
+  would alias one object; build the elements with Array.new(n, fn(i) =>
+  …)`. That tabulate form is the second overload: `Array.new(count, fn(i)
+  => …)` calls the closure once per index `0..count` (a light closure
+  inferring `i: i32` and `T` from the expected array, a typed closure, or a
+  first-class fn value), so each slot is a fresh object. `Bytes.new(count,
+  fill)` is the same law at a byte, one bulk fill over the exact
+  allocation. A count here is a LENGTH, not the one-argument forms'
+  capacity hint: a negative count traps with the new kind-9 record (the
+  count as computed, the call site as the reported position) while
+  `Array.new(n)` / `Bytes.new(n)` keep their clamp, `count == 0` is empty,
+  and the fill form is one allocation — no per-element pushes (the
+  `rho_array_fill_val*` runtime family, the store-loop twin of the
+  bulk-fill helpers). The fixed-array repeat literal `[v; N]` (`[0.0; 16]`
+  is a `[f64; 16]`) joins under the same sharing rule: one value, `N`
+  copies, the same refusal naming the constructor for a reference-typed
+  `v`. The `Type.new` completion table and signature help carry the
+  two-argument forms (the first parameter named `capacity` in the
+  one-argument form, `count` in the two-argument forms), and the
+  `array/new-fill-law`, `array/new-tabulate-distinct`,
+  `array/new-fill-struct-reject`, `array/new-negative-count-record`,
+  `bytes/new-fill-law`, `bytes/new-negative-count-record`,
+  `fixarr/repeat-literal` and `array/new-fill-count-zero-and-clamp` probes
+  hold the family alongside the new `tests/language/array-new.test.rho`
+  suite.
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.
