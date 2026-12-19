@@ -534,4 +534,118 @@ describe("corpus: one diagnostic per root cause", () => {
       `the fn keeps the name: ${JSON.stringify(result.diagnostics)}`,
     );
   });
+
+  // The open-expectation carrier: a light `=>` closure argument whose
+  // parameter types cannot be derived BECAUSE the call carrying it was
+  // already refused registers its parameter sites as open expectations keyed
+  // to the primary diagnostic instead of firing the E0207 wall — the user
+  // fixes the real problem and the closure infers on the retry, so the wall
+  // there would be a second diagnostic for one root cause. A call whose
+  // frame holds no error keeps the pointed wall exactly as always: the
+  // honest no-witness law (the pinned `both[T]` pins live in
+  // closure-inference.test.ts and are untouched).
+  it("a method call refused for an unrelated reason keeps its light closure quiet", () => {
+    // The no-method refusal is the real diagnostic; the closure would have
+    // taken its parameter types from the method's fn parameter, which the
+    // refusal erased.
+    const source = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.sortWithh(fn(a, b) => a - b);\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0206");
+    assert.ok(errors[0]!.message.includes("has no method 'sortWithh'"), errors[0]!.message);
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0207"),
+      `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("an unknown function keeps its light closure quiet the same way", () => {
+    const source = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  sortWithh(xs, fn(a, b) => a - b);\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0205");
+    assert.ok(errors[0]!.message.includes("undefined function 'sortWithh'"), errors[0]!.message);
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0207"),
+      `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("calling a non-function value keeps its light closure quiet", () => {
+    const source = "fn main() -> i32 {\n  let x = 5;\n  x(fn(a) => a);\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0205");
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0207"),
+      `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a wrong-arity call's surplus light closure stays quiet behind the arity voice", () => {
+    // The first closure sits at a real parameter and infers from it; the
+    // surplus one has no parameter to derive from — the arity error is the
+    // whole root cause.
+    const source = "fn f(cb: (i32) -> i32) -> i32 { cb(1) }\nfn main() -> i32 { f(fn(a) => a, fn(b) => b); 0 }";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0205");
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0207"),
+      `no follow-on wall: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("an overload and a typed call refused with a closure argument each report once", () => {
+    const overload = "fn g(a: i32) -> i32 { a }\nfn g(a: i32, b: i32) -> i32 { b }\nfn main() -> i32 { g(1, 2, fn(c) => c); 0 }";
+    const overloadResult = compile(overload);
+    assert.equal(overloadResult.ok, false);
+    const overloadErrors = overloadResult.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(overloadErrors.length, 1, `one error only: ${JSON.stringify(overloadResult.diagnostics)}`);
+    assert.equal(overloadErrors[0]!.code, "E0205");
+
+    const typed = "fn id[T](x: T) -> T { x }\nfn main() -> i32 { id[i32, i32](fn(a) => a); 0 }";
+    const typedResult = compile(typed);
+    assert.equal(typedResult.ok, false);
+    const typedErrors = typedResult.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(typedErrors.length, 1, `one error only: ${JSON.stringify(typedResult.diagnostics)}`);
+    assert.equal(typedErrors[0]!.code, "E0220");
+    assert.ok(
+      !typedResult.diagnostics.some((d) => d.code === "E0207"),
+      `no follow-on wall: ${JSON.stringify(typedResult.diagnostics)}`,
+    );
+  });
+
+  it("a healthy call inside a refused call keeps its own pointed closure voice", () => {
+    // The inner call is not refused: `wraps` takes an i32, and the closure
+    // against it is a real, persistent mismatch — the carrier must never
+    // bleed the outer refusal into a healthy inner frame.
+    const source =
+      "fn wraps(x: i32) -> i32 { x }\nfn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.sortWithh(wraps(fn(a) => a));\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    assert.equal(findDiag(result.diagnostics, ["type 'Array[i32]' has no method 'sortWithh'"]).code, "E0206");
+    assert.equal(findDiag(result.diagnostics, ["expected 'i32', found a '=>' closure"]).code, "E0207");
+  });
+
+  it("a closure with no fn type at all keeps the honest wall", () => {
+    // No call frame at all: the no-witness law, untouched by the carrier.
+    const source = "fn main() -> i32 {\n  let f = fn(a, b) => a - b;\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const walls = result.diagnostics.filter((d) => d.code === "E0207");
+    assert.equal(walls.length, 1, `the wall fires: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(
+      walls[0]!.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
+      walls[0]!.message,
+    );
+  });
 });
