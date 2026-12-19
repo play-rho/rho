@@ -2010,6 +2010,40 @@ count. The stack budget charges the shadow words (12 bytes per frame) with
 the frame, so a depth the budget admits has exactly the memory its shadow
 stack needs. Release builds push nothing — no entries, no reservation, no
 helper — and stay byte-identical to the unchecked shape.
+### The leak report and the cycle lint
+
+Reference counting frees an object exactly when its strong count reaches zero, so
+objects that reference one another in a cycle never die — the exit-time leak check
+(`__rho_live_objects`) says how many objects are stranded but nothing about which.
+The tooling half of the answer is two-fold.
+
+The **leak report** names the stranded objects. Under a build with the allocation
+log on — `alloc-log = true` in `[build]`, or `debug = true`, which implies it —
+every heap allocation records `(type tag, allocation-site offset)` in a side table
+keyed by the block's address, and the disposal walk removes the entry when the
+block dies, so the table holds exactly the objects the leak counter counts. The
+table costs nothing when off: a build without it is byte-identical to the plain
+shape. `rho run --leak-report` (which also turns the log on for the runs it
+compiles itself) walks the table after `main` returns and prints one line per
+leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` — the sites
+resolved against the composite source the same way a trap record's location is.
+A run that ends clean prints nothing; allocations inside shared runtime helpers
+record no site and report as `runtime helpers`; a prebuilt module without the log
+reports the live count and names the build flags. Types resolve by name for the
+modules the run compiled; `--wasmtime` cannot read the table, so the pair refuses.
+
+The **cycle lint** (W0207) catches the shape at the declaration. The checker
+builds the struct field-type graph — an edge from struct `S` to struct `T` when
+`S` declares a field whose type is the heap struct `T` — and a strongly connected
+component of size > 1 whose every edge is a strong field is a possible leak: the
+diagnostic names the back edge and the `weak[T]` spelling that breaks it. The
+exempt shapes stay quiet: a `weak[T]` back edge (the fix itself), enum payload
+references (the payload spine is the data shape — the standard `List` enum
+self-references), a struct whose field is its own type (a size-1 component can
+still build acyclic chains, and the write-site lint W0206 catches the actual
+self-store), collections (an `Array[T]` field's element type is not a field
+edge), tuples, fixed arrays, and generic instantiations. A lint, never an error:
+the shape permits leaks, it does not force them.
 
 ### Documentation
 
@@ -2357,6 +2391,7 @@ The allocation policy:
 | `W0204` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
 | `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
 | `W0206` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
+| `W0207` | type checker | struct reference cycles | the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field — instances linked through mutual strong fields can form a cycle reference counting cannot free; the diagnostic names the back edge to make `Weak[B]` |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

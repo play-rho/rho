@@ -1492,6 +1492,28 @@ const NAMING_LINT_CODE = "W0201";
 const DEPRECATION_LINT_CODE = "W0202";
 
 /**
+ * The struct-reference-cycle lint (W0207), the checker's voice for the type
+ * graph's leak shape: a strongly connected component of size > 1 in the
+ * struct field-type graph whose every edge is a strong field. Reference
+ * counting frees an object exactly when its strong count reaches zero, so
+ * instances linked through mutual strong fields can strand each other forever
+ * — the leak `rho run --leak-report` names at exit, caught here at the
+ * declaration. The law (see the W0207 registry row for the full exemptions):
+ * edges run from struct S to struct T when S declares a field whose type is
+ * the heap struct T; `weak[T]` fields are the fix and never edges; enum
+ * payload references are the data shape (rho's List enum self-references) and
+ * never edges; a struct field of its own type is a size-1 component — still
+ * able to build acyclic chains, and the write-site lint W0206 catches the
+ * actual self-store — so it stays silent; collections, tuples, fixed arrays
+ * and generic instantiations are not graph nodes. The diagnostic names the
+ * back edge — the first-declared member's first field pointing inside the
+ * component — and the `weak[T]` spelling that breaks the cycle. A WARNING,
+ * like every checker lint: the shape permits leaks, it does not force them
+ * (a null field breaks any instance graph at runtime).
+ */
+const CYCLE_LINT_CODE = "W0207";
+
+/**
  * The legacy bare constructor builtins this lint warns on, each mapped to
  * the `Type.new()` spelling that replaces it. The bare spellings' own
  * methods (`a.push(v)` and friends) are the current surface and stay
@@ -2852,6 +2874,137 @@ class Checker {
     if (violation !== undefined) {
       this.namingWarned.add(key);
       this.warning(violation, nameSpan, NAMING_LINT_CODE);
+    }
+  }
+
+  /**
+   * The struct-reference-cycle lint (W0207, see CYCLE_LINT_CODE above): the
+   * struct field-type graph's SCC check. The graph's nodes are the program's
+   * concrete struct declarations (a merged project contributes every file's,
+   * module-qualified names included); S has a strong edge to T when one of
+   * S's resolved fields is a strong reference to the heap struct T — the
+   * resolved layout already carries `heap`/`weak` per field, so the edge law
+   * is `heap && !weak && target is a declared struct`. Enum payload slots are
+   * deliberately out of the graph (they are the data shape — the standard
+   * `List` enum references itself through its cons payload), and every other
+   * exemption falls out of the same field law: weak fields are the fix,
+   * tuples/fixed arrays/value structs are not user struct declarations, and a
+   * generic instantiation's fields have no declaration to walk. Components of
+   * size > 1 whose every edge is strong warn once, naming the back edge (the
+   * first-declared member's first field into the component) with the
+   * `weak[T]` spelling that breaks the cycle; a struct whose field is its own
+   * type is a size-1 component and stays silent (see CYCLE_LINT_CODE).
+   * Runs after every body check (the resolved layouts are final) and costs
+   * one pass over the declarations plus Tarjan's SCC — nothing a program
+   * scales against.
+   */
+  lintStructReferenceCycles(module: Module): void {
+    // One node per concrete declared struct, in declaration order; a name
+    // whose registration failed (a duplicate refused earlier) has no type to
+    // read and contributes nothing.
+    const decls: StructDecl[] = [];
+    for (const item of module.items) {
+      if (item.kind === "StructDecl" && !this.isGenericDecl(item.typeParams) && item.isValue !== true) {
+        const t = this.ctx.lookup(item.name);
+        if (t !== undefined && t.kind === "struct") decls.push(item);
+      }
+    }
+    if (decls.length === 0) return;
+    const nodeOf = new Map<string, number>();
+    decls.forEach((decl, i) => nodeOf.set(decl.name, i));
+    const resolved = decls.map((decl) => {
+      const t = this.ctx.lookup(decl.name)!;
+      return t.kind === "struct" ? t.def : undefined;
+    });
+    // Edges: only strong fields naming another (or the same) declared struct.
+    const edges: number[][] = decls.map(() => []);
+    // Per node, its strong fields into declared structs, in declaration
+    // order — the back-edge picker reads them so the message names the field
+    // the source actually wrote.
+    const strongFields: { field: string; target: number }[][] = decls.map(() => []);
+    for (let i = 0; i < decls.length; i++) {
+      const def = resolved[i]!;
+      for (const f of def.fields) {
+        if (!f.heap || f.weak === true) continue;
+        if (f.type.kind !== "struct") continue;
+        const target = f.type.def;
+        if (target.isTuple || target.fixArray !== undefined || target.value === true) continue;
+        const j = nodeOf.get(target.name);
+        if (j === undefined) continue;
+        edges[i]!.push(j);
+        strongFields[i]!.push({ field: f.name, target: j });
+      }
+    }
+
+    // Tarjan's SCC over the (tiny) declaration graph.
+    const index = new Array<number>(decls.length).fill(-1);
+    const low = new Array<number>(decls.length).fill(0);
+    const onStack = new Array<boolean>(decls.length).fill(false);
+    const stack: number[] = [];
+    let next = 0;
+    const components: number[][] = [];
+    const strongconnect = (v: number): void => {
+      const work: { v: number; ei: number }[] = [{ v, ei: 0 }];
+      index[v] = low[v] = next++;
+      stack.push(v);
+      onStack[v] = true;
+      while (work.length > 0) {
+        const frame = work[work.length - 1]!;
+        if (frame.ei < edges[frame.v]!.length) {
+          const w = edges[frame.v]![frame.ei]!;
+          frame.ei++;
+          if (index[w] === -1) {
+            index[w] = low[w] = next++;
+            stack.push(w);
+            onStack[w] = true;
+            work.push({ v: w, ei: 0 });
+          } else if (onStack[w]) {
+            low[frame.v] = Math.min(low[frame.v]!, index[w]!);
+          }
+        } else {
+          work.pop();
+          if (work.length > 0) {
+            const parent = work[work.length - 1]!;
+            low[parent.v] = Math.min(low[parent.v]!, low[frame.v]!);
+          }
+          if (low[frame.v] === index[frame.v]) {
+            const comp: number[] = [];
+            for (;;) {
+              const w = stack.pop()!;
+              onStack[w] = false;
+              comp.push(w);
+              if (w === frame.v) break;
+            }
+            components.push(comp);
+          }
+        }
+      }
+    };
+    for (let v = 0; v < decls.length; v++) {
+      if (index[v] === -1) strongconnect(v);
+    }
+
+    // One warning per size->1 all-strong component, naming the back edge.
+    for (const comp of components) {
+      if (comp.length < 2) continue;
+      const inComp = new Set(comp);
+      const ordered = [...comp].sort((a, b) => a - b);
+      const source = ordered[0]!;
+      const edge = strongFields[source]!.find((f) => inComp.has(f.target));
+      if (edge === undefined) continue;
+      const names = ordered.map((n) => decls[n]!.name);
+      const joined =
+        names.length === 2
+          ? `'${names[0]}' and '${names[1]}'`
+          : `${names.slice(0, -1).map((n) => `'${n}'`).join(", ")} and '${names[names.length - 1]}'`;
+      const targetName = decls[edge.target]!.name;
+      // The field's own declaration span, from the AST the layout came from.
+      const fieldDecl = decls[source]!.fields.find((f) => f.name === edge.field);
+      this.warning(
+        `structs ${joined} reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare '${edge.field}' as 'weak[${targetName}]' in struct '${decls[source]!.name}' (store it with 'weak_new', read it back with 'weak_upgrade')`,
+        fieldDecl?.span ?? decls[source]!.nameSpan,
+        CYCLE_LINT_CODE,
+      );
     }
   }
 
@@ -16886,6 +17039,10 @@ export function checkModule(
   // printer bodies it queued check with everything else in this drain.
   checker.ensureMainErrShow();
   checker.processPendingInstances();
+  // The declaration-level lints that need every resolved layout: the
+  // struct-reference-cycle check reads the final field types of the whole
+  // (merged) module's concrete structs.
+  checker.lintStructReferenceCycles(module);
 
   if (
     checker.truncated &&

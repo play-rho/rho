@@ -362,7 +362,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log`,
         ],
         [
           "[builds]\n",

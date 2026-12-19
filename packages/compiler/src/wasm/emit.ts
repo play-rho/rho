@@ -215,6 +215,23 @@ export interface EmitOptions {
    */
   debug?: boolean;
   /**
+   * Record every heap allocation in a side table keyed by address, for the
+   * host's leak report (default false). Every `rho_alloc` stores the block's
+   * (type tag, allocation-site offset) at its address — the site is the
+   * allocating expression's source offset where the lowering carries one,
+   * 0 for allocations inside shared runtime helpers — and every disposal
+   * removes the entry, so the table holds exactly the objects the exit-time
+   * leak counter counts. `rho run --leak-report` walks it after `main`
+   * returns and prints the histogram (`3 × Node (allocated at main.rho:42)`),
+   * resolving each offset against the source it compiled. The state cells the
+   * host reads live at the fixed address ALLOC_LOG_STATE_ADDR (ir.ts); the
+   * table itself is a bump-reserved open-addressing hash set that grows by
+   * doubling. A build without the flag emits none of it — no third alloc
+   * argument, no table code, byte-identical to the unchecked shape, the same
+   * law `debug` keeps for its overflow checks.
+   */
+  allocLog?: boolean;
+  /**
    * Library build: the module's API is its `pub fn` exports alone. `main`
    * is NOT a reachability root and is not exported even when the source
    * defines it — no `main` export, no `_start` WASI-command wrapper, and no
@@ -348,6 +365,8 @@ import {
   TRAP_RECORD_ADDR,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
+  ALLOC_LOG_ENTRY_SIZE,
+  ALLOC_LOG_STATE_ADDR,
   TRACE_ENTRY_BYTES,
   TRACE_STACK_BASE,
   TRACE_STACK_CAPACITY,
@@ -756,6 +775,28 @@ const DROP_STACK_CAP = 3872;
 const DROP_STACK_INIT_CAP = 64;
 
 /**
+ * Alloc-log state cells (ALLOC_LOG_STATE_ADDR in ir.ts, inside the
+ * trap-record reservation's tail): the leak-report side table's base address
+ * in the heap (0 = never reserved), its entry capacity (a power of two), the
+ * live entry count, and the tombstone count. The entries live in a
+ * bump-reserved heap region that grows by doubling — see
+ * `emitRhoAllocLogPutBody` for the full law. Everything here is written only
+ * by a module built with `EmitOptions.allocLog`; a release build leaves the
+ * cells zeroed and the host reads "no log".
+ */
+const ALLOC_LOG_BASE = ALLOC_LOG_STATE_ADDR;
+const ALLOC_LOG_CAP = ALLOC_LOG_STATE_ADDR + 4;
+const ALLOC_LOG_USED = ALLOC_LOG_STATE_ADDR + 8;
+const ALLOC_LOG_TOMB = ALLOC_LOG_STATE_ADDR + 12;
+/** Entries of the first alloc-log table reservation (later steps double it). */
+const ALLOC_LOG_INIT_CAP = 64;
+/** An entry's ptr word marking a tombstone (0 marks an empty slot). */
+const ALLOC_LOG_TOMBSTONE = -1;
+/** Grow the table when used + tombstones would pass this share of capacity. */
+const ALLOC_LOG_MAX_LOAD_NUM = 3;
+const ALLOC_LOG_MAX_LOAD_DEN = 4;
+
+/**
  * Base of the bump heap for the module currently being emitted (heapStart).
  * Everything below it is runtime memory — the scratch cells and the static
  * string pool with its immortal literals. The RC bookkeeping range-checks a
@@ -888,9 +929,18 @@ const FN_RHO_ARRAY_FILL_VAL_H = 58;
  * the call site's source offset — to the linear-memory shadow stack (state
  * cells at TRACE_STACK_BASE, entries bump-reserved with doubling growth;
  * see ir.ts). Included only in a debug build, and only when some kept body
- * actually calls. Appended so the existing ordinals never move.
+ * actually calls.
  */
 const FN_RHO_TRACE_PUSH = 59;
+/**
+ * The alloc-log side table's helpers (see `emitRhoAllocLogPutBody` and
+ * `emitRhoAllocLogRemoveBody`): appended after the trace push so the
+ * existing ordinals never move. Included only in a build with the
+ * allocation log on — `EmitOptions.allocLog`; a release build leaves both
+ * out.
+ */
+const FN_RHO_ALLOCLOG_PUT = 60;
+const FN_RHO_ALLOCLOG_REMOVE = 61;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -916,7 +966,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(61).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(62).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -972,6 +1022,17 @@ let fixedMemoryEmit = false;
  * anything; it runs to completion before another emit starts.
  */
 let overflowChecksEmit = false;
+
+/**
+ * Whether the module currently being emitted carries the alloc-log side
+ * table (`EmitOptions.allocLog`): `rho_alloc` takes the site as a third
+ * argument and writes (address, tag, site) into the leak-report table, the
+ * disposal walk removes the entry, and the two table helpers join the
+ * runtime. A build without the flag emits none of it — byte-identical to the
+ * unchecked shape. `emitWasm` sets this before emitting anything; it runs to
+ * completion before another emit starts.
+ */
+let allocLogEmit = false;
 
 /**
  * The OOM abort the allocator's grow path takes when linear memory cannot
@@ -1598,10 +1659,12 @@ function emitZeroRange(w: ByteWriter, ptrL: number, sizeL: number, curL: number,
 
 /**
  * Emit the counted-allocation tail shared by the free-list hit and the bump
- * path: write the RC header and type tag, increment `g_live_objects`, and
- * leave the pointer on the stack.
+ * path: write the RC header and type tag, increment `g_live_objects`, file
+ * the allocation in the leak-report side table (an alloc-log build only;
+ * `siteL` is the local holding the site argument), and leave the pointer on
+ * the stack.
  */
-function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number): void {
+function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number, siteL: number): void {
   // Header: strong_rc = 1 (+0), weak_rc = 0 (+4), type_tag = typeId (+8).
   // Enums pass the tag word pre-packed — typeId | (variant << 16) — from the
   // allocEnum site; every other kind passes its plain type id.
@@ -1622,6 +1685,9 @@ function emitRcHeaderTail(w: ByteWriter, ptrL: number, typeIdL: number): void {
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_ADD);
   w.byte(OP_GLOBAL_SET).u32(GLOBAL_LIVE_OBJECTS);
+
+  // alloc-log: (ptr, tag, site) -> the side table (a release build: nothing)
+  emitAllocLogPutCall(w, ptrL, typeIdL, siteL);
 
   // return ptr
   w.byte(OP_LOCAL_GET).u32(ptrL);
@@ -1701,21 +1767,31 @@ function emitBumpPath(w: ByteWriter, ptrL: number, sizeL: number, endL: number):
 }
 
 /**
- * Emit `rho_alloc(size: i32, typeId: i32) -> i32`:
+ * Emit `rho_alloc(size: i32, typeId: i32) -> i32` — with the allocation site
+ * as a third argument in an alloc-log build (`EmitOptions.allocLog`; the
+ * emitter appends the argument at every call site, 0 where the call comes
+ * from a shared runtime helper with no source site of its own):
  * Allocates `size` bytes (8-byte aligned) — popping a zeroed block from the
  * size-class free list when one is free, bumping (and growing linear memory
  * geometrically if needed) otherwise — initializes the 8-byte RC header
  * (`strong_rc = 1`, `weak_rc = 0`) and `type_tag`, zeros the payload, and
- * increments `g_live_objects`. The bump path reserves the FULL class size
- * (see the free-list law), so every block's capacity is its class size and a
- * pop from the request's class always fits.
+ * increments `g_live_objects`. The alloc-log tail also files the block in
+ * the leak-report side table (see the section comment on the helpers). The
+ * bump path reserves the FULL class size (see the free-list law), so every
+ * block's capacity is its class size and a pop from the request's class
+ * always fits.
  */
 function emitRhoAllocBody(): Uint8Array {
-  // params: 0 = size, 1 = typeId
-  // locals: 2 = alignedSize, 3 = ptr, 4 = newEnd, 5 = cur, 6 = class idx,
-  //         7 = head addr, 8 = classSize
+  // params: 0 = size, 1 = typeId (2 = site in an alloc-log build)
+  // locals: 2/3 = alignedSize, 3/4 = ptr, 4/5 = newEnd, 5/6 = cur,
+  //         6/7 = class idx, 7/8 = head addr, 8/9 = classSize — shifted by
+  //         one in the alloc-log build, whose third param occupies local 2
+  const siteL = 2; // the site param's local index (used only when allocLogEmit)
+  const base = allocLogEmit ? 3 : 2; // first scratch local: 2 in a release, 3 with the site param
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals(allocLogEmit
+    ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]
+    : [ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   // alignedSize = (size + 7) & ~7
   w.byte(OP_LOCAL_GET).u32(0);
@@ -1723,32 +1799,32 @@ function emitRhoAllocBody(): Uint8Array {
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(-8);
   w.byte(OP_I32_AND);
-  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_SET).u32(base);
 
   // classSize = the block's reserved capacity: idx < 32 ? __rho_class_size(idx)
   // (the class size itself) : alignedSize (oversized requests skip the free
   // list entirely, so they keep their exact size and bump exactly).
-  emitSizeClassIndex(w, 2, 6);
-  w.byte(OP_LOCAL_GET).u32(6);
+  emitSizeClassIndex(w, base, base + 4);
+  w.byte(OP_LOCAL_GET).u32(base + 4);
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(0x7f); // block type: i32 result
-  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(base + 4);
   w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
   w.byte(OP_ELSE);
-  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(base);
   w.byte(OP_END);
-  w.byte(OP_LOCAL_SET).u32(8);
+  w.byte(OP_LOCAL_SET).u32(base + 6);
 
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
   // Free-list fast path: ptr = head[class(alignedSize)]; when non-zero the
   // head advances past it and the bump path is skipped.
-  emitFreeListPopKnownIdx(w, 6, 3, 7);
-  w.byte(OP_LOCAL_GET).u32(3);
+  emitFreeListPopKnownIdx(w, base + 4, base + 1, base + 5);
+  w.byte(OP_LOCAL_GET).u32(base + 1);
   w.byte(OP_IF).byte(BLOCK_VOID);
   // head[class] = *(ptr): unlink the popped block.
-  w.byte(OP_LOCAL_GET).u32(7);
-  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(base + 5);
+  w.byte(OP_LOCAL_GET).u32(base + 1);
   w.byte(OP_I32_LOAD).u32(2).u32(0);
   w.byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_BR).u32(1); // leave the block with ptr set
@@ -1756,17 +1832,17 @@ function emitRhoAllocBody(): Uint8Array {
 
   // Bump path: ptr = g_heap_ptr; grow as needed; g_heap_ptr = newEnd. The
   // bump advances by classSize, so the fresh block also fits its class.
-  emitBumpPath(w, 3, 8, 4);
+  emitBumpPath(w, base + 1, base + 6, base + 2);
   w.byte(OP_END); // end $block
 
-  // Zero + header + live count + return (shared by both paths; ptr in local 3,
-  // end bound in local 4 for the word loop).
-  w.byte(OP_LOCAL_GET).u32(3);
-  w.byte(OP_LOCAL_GET).u32(2);
+  // Zero + header + live count (+ alloc-log put) + return (shared by both
+  // paths; ptr in base+1, end bound in base+2 for the word loop).
+  w.byte(OP_LOCAL_GET).u32(base + 1);
+  w.byte(OP_LOCAL_GET).u32(base);
   w.byte(OP_I32_ADD);
-  w.byte(OP_LOCAL_SET).u32(4);
-  emitZeroRange(w, 3, 2, 5, 4);
-  emitRcHeaderTail(w, 3, 1);
+  w.byte(OP_LOCAL_SET).u32(base + 2);
+  emitZeroRange(w, base + 1, base, base + 3, base + 2);
+  emitRcHeaderTail(w, base + 1, 1, siteL);
   w.byte(OP_END);
   return w.bytes;
 }
@@ -1934,6 +2010,317 @@ function emitRhoDropPushBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
   w.byte(OP_I32_STORE).u32(2).u32(0);
 
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+// ---------------------------------------------------------------------------
+// The alloc-log side table: the leak report's window on the heap. A module
+// built with `EmitOptions.allocLog` records every `rho_alloc` in an open-
+// addressing hash set keyed by the block's address — one entry of three
+// words (address, type tag, allocation-site offset; ALLOC_LOG_ENTRY_SIZE
+// bytes) — and removes the entry when the disposal walk recycles the block,
+// so the table's live entries are exactly the objects the exit-time leak
+// counter (`__rho_live_objects`) counts.
+//
+// The table rides in the bump heap beside the objects: the entry array is
+// bump-reserved (never freed, like the drop stack) and rehash-grows by
+// doubling when the load would pass 3/4. Its law rests on two facts the
+// allocator already guarantees:
+//
+// - bump-reserved memory is zero: nothing is ever written above g_heap_ptr,
+//   so a freshly reserved capacity is an all-empty table without a wipe;
+// - addresses are unique among live entries: a block re-entering the table
+//   always went through the free list, and the free-list push removed its
+//   old entry first, so `put` never has to update a key in place (it still
+//   does, defensively — a torn invariant writes one entry, not two).
+//
+// Removal is tombstoning (the ptr word flips to ALLOC_LOG_TOMBSTONE); the
+// next rehash compacts them away. Probes stay bounded because the load law
+// keeps at least a quarter of the slots empty, so every probe hits an empty
+// slot in bounded steps.
+//
+// The host reads the state cells at ALLOC_LOG_STATE_ADDR (ir.ts) after
+// `main` returns: base, capacity, live count, tombstones. `rho run
+// --leak-report` walks the entries, buckets them by (type, site) and
+// resolves each site offset against the source it compiled — the same
+// offset-to-line law the trap record's location reports use.
+// ---------------------------------------------------------------------------
+
+/**
+ * The alloc-log build's extra `rho_alloc` argument: the allocation site as an
+ * `i32.const` (0 for the shared runtime helpers, which have no source site of
+ * their own). A release build emits nothing, keeping its two-argument calls
+ * byte-identical to the unchecked shape.
+ */
+function emitAllocSiteArg(w: ByteWriter, site: number): void {
+  if (allocLogEmit) w.byte(OP_I32_CONST).s32(site);
+}
+
+/** The alloc-log build's `__rho_alloclog_put(ptr, tag, site)` tail call, or nothing in a release build. */
+function emitAllocLogPutCall(w: ByteWriter, ptrL: number, tagL: number, siteL: number): void {
+  if (!allocLogEmit) return;
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_LOCAL_GET).u32(tagL);
+  w.byte(OP_LOCAL_GET).u32(siteL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOCLOG_PUT));
+}
+
+/** The alloc-log build's `__rho_alloclog_remove(ptr)` call at a disposal step, or nothing in a release build. */
+function emitAllocLogRemoveCall(w: ByteWriter, ptrL: number): void {
+  if (!allocLogEmit) return;
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOCLOG_REMOVE));
+}
+
+/**
+ * The probe hash: the multiplicative high bits of the block address,
+ * `ptr * 0x9E3779B1 >> (clz(cap) + 1)`. A power-of-two capacity has
+ * `clz(cap) + 1 = 32 - log2(cap)`, so the shift keeps exactly the top
+ * log2(cap) bits and the value lands in [0, cap) with no second mask.
+ * Pointers are 8-aligned, so the multiply's low bits would be useless — the
+ * golden-ratio high bits spread them.
+ */
+function emitAllocLogHash(w: ByteWriter, ptrL: number, capL: number, dstL: number): void {
+  w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_I32_CONST).s32(0x9E3779B1 | 0);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_GET).u32(capL);
+  w.byte(OP_I32_CLZ);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_LOCAL_SET).u32(dstL);
+}
+
+/**
+ * Add `delta` to the u32 cell at `addr` (one of the alloc-log state words),
+ * using `tmpL` as scratch. The computed sum lands in `tmpL` first and the
+ * address is pushed below it after — `i32.store` pops value-then-address, so
+ * the naive `addr; load; ...; addr; store` re-push hands the store the
+ * computed sum as the ADDRESS and the constant as the value.
+ */
+function emitAllocLogCellAdd(w: ByteWriter, addr: number, delta: number, tmpL: number): void {
+  w.byte(OP_I32_CONST).s32(addr);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(delta);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(tmpL);
+  w.byte(OP_I32_CONST).s32(addr);
+  w.byte(OP_LOCAL_GET).u32(tmpL);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+}
+
+/**
+ * Emit `__rho_alloclog_put(ptr: i32, tag: i32, site: i32)`: file one live
+ * allocation in the side table. Doubles the entry array first when the new
+ * load would pass 3/4 — the growth is a bump reservation whose region is zero
+ * by the bump law, rehashed from the old array — then probes for the first
+ * empty-or-tombstone slot from the hash and writes the entry there, reusing a
+ * tombstone (its counter falls) before spending an empty slot (the live count
+ * rises). The tag is masked to its low half before the store: enums pass
+ * their variant packed into the high half and the host names types by the
+ * plain tag. Included only in an alloc-log build.
+ */
+function emitRhoAllocLogPutBody(): Uint8Array {
+  // params: 0 = ptr, 1 = tag, 2 = site
+  // locals: 3 = cap, 4 = probe idx, 5 = entry addr, 6 = key at entry,
+  //         7 = first tombstone addr (-1 = none), 8/9 = grow base/end,
+  //         10 = grow scratch (old base / loop bound), 11 = grow scratch
+  //         (old idx), 12 = grow scratch (newCap / byte count)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
+    ValType.I32,
+  ]));
+
+  // Lazy first reservation: cap == 0 means no table yet. Bump-reserve the
+  // initial capacity; the region is zero (nothing above g_heap_ptr is ever
+  // written), so the fresh bytes ARE the empty table.
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_INIT_CAP * ALLOC_LOG_ENTRY_SIZE).byte(OP_LOCAL_SET).u32(12);
+  emitBumpPath(w, 8, 12, 9);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_I32_CONST).s32(ALLOC_LOG_INIT_CAP).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_USED).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMB).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_END);
+
+  // cap = *(ALLOC_LOG_CAP)
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(3);
+
+  // Growth: (used + tombs + 1) * DEN > cap * NUM doubles the array — rehash
+  // into a fresh bump region (zero), compacting the tombstones away.
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_USED).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMB).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_MAX_LOAD_DEN);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_MAX_LOAD_NUM);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // newCap = cap * 2 (local 10); newBytes = newCap * 12 (local 12);
+  // newBase = bump(newBytes). Local 12 is spent on the byte count — the
+  // capacity rides local 10 through the whole growth step.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(10);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(12);
+  emitBumpPath(w, 8, 12, 9);
+  // Rehash: for old = 0..cap, a live key (unsigned > 0 — skips empties and
+  // tombstones alike) probes the new array for its first empty slot and
+  // copies the three words across. The new array holds no tombstones.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(11);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_GE_U).byte(OP_BR_IF).u32(1);
+  // entry = oldBase + old * 12; key = *(entry)
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // probe: j = hash(key, newCap); while *(newBase + j*12) != 0: j = (j+1) & (newCap-1)
+  emitAllocLogHash(w, 6, 10, 4);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(8);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // copy the three words
+  w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_END); // end if key live
+  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(11);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END).byte(OP_END);
+  // install the new array; the tombstones are gone
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_LOCAL_GET).u32(8).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_LOCAL_GET).u32(10).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_TOMB).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(10).byte(OP_LOCAL_SET).u32(3); // cap = newCap
+  w.byte(OP_END);
+
+  // Probe from the hash for the first empty slot (a live duplicate cannot
+  // exist — every re-allocation's address had its entry removed at the
+  // free-list push — but a match overwrites in place, defensively), naming
+  // the first tombstone on the way as the preferred insert slot.
+  emitAllocLogHash(w, 0, 3, 4);
+  w.byte(OP_I32_CONST).s32(-1).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  // entry = *(ALLOC_LOG_BASE) + idx * 12; key = *(entry)
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(6);
+  // key == ptr: overwrite the tag/site words and leave (defensive)
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(8);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  // key == 0: the insert slot is here (or the first tombstone seen) — leave
+  // the loop with the empty slot's address in local 5
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1);
+  // key == -1: remember the first tombstone's address
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_I32_CONST).s32(-1).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(-1).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END); // end loop
+  w.byte(OP_END); // end block — idx (4) names an empty slot
+
+  // Insert: a remembered tombstone first (the slot turns live again: the
+  // live count rises, the tombstone count falls), else the empty slot (the
+  // live count rises).
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(-1).byte(OP_I32_NE);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(8);
+  emitAllocLogCellAdd(w, ALLOC_LOG_USED, 1, 13);
+  emitAllocLogCellAdd(w, ALLOC_LOG_TOMB, -1, 13);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(TYPE_TAG_LOW_MASK).byte(OP_I32_AND).byte(OP_I32_STORE).u32(2).u32(4);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(8);
+  emitAllocLogCellAdd(w, ALLOC_LOG_USED, 1, 13);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_alloclog_remove(ptr: i32)`: tombstone the live entry the dying
+ * block's address names, moving one count from `used` to the tombstone side.
+ * The probe walks until an empty slot: the load law keeps the table from
+ * filling, so every probe terminates; a missing key (an allocation the log
+ * never saw cannot die in it — but a doubly-removed one would) walks to the
+ * same empty and leaves quietly. Included only in an alloc-log build.
+ */
+function emitRhoAllocLogRemoveBody(): Uint8Array {
+  // param: 0 = ptr; locals: 1 = cap, 2 = probe idx, 3 = entry addr, 4 = key
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  // No table (no logged allocation ever happened): nothing to remove.
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_CAP).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_EQZ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  emitAllocLogHash(w, 0, 1, 2);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(ALLOC_LOG_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(ALLOC_LOG_ENTRY_SIZE).byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(4);
+  // empty slot: the key is not present — done
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_EQZ);
+  w.byte(OP_BR_IF).u32(1);
+  // match: tombstone the slot and move one count from used to tombstones
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(ALLOC_LOG_TOMBSTONE).byte(OP_I32_STORE).u32(2).u32(0);
+  emitAllocLogCellAdd(w, ALLOC_LOG_USED, -1, 4);
+  emitAllocLogCellAdd(w, ALLOC_LOG_TOMB, 1, 4);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB);
+  w.byte(OP_I32_AND);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END); // end loop
+  w.byte(OP_END); // end block
   w.byte(OP_END);
   return w.bytes;
 }
@@ -2178,6 +2565,12 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(-4).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(10);
   w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_CONST).s32(1).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(9);
 
+  // alloc-log: the block is dying — its side-table entry goes with it (the
+  // strong count hit zero, which is exactly the liveness the leak report
+  // tracks; a weak-reachable block leaves the table here too, and only its
+  // bytes wait for a later rho_weak_drop retirement).
+  emitAllocLogRemoveCall(w, 10);
+
   // Load typeTag = *(cur + TYPE_TAG_OFFSET) & 0xffff — enums pack their
   // variant into the word's high half (ENUM_VARIANT_SHIFT, types.ts), and
   // every dispatch compare below matches the plain type tag.
@@ -2412,6 +2805,7 @@ function emitRhoAllocStringBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(2);
 
@@ -2603,6 +2997,7 @@ function allocString(w: ByteWriter, len: number, ptr: number, ascii: { always: t
   w.byte(OP_LOCAL_GET).u32(len);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(ptr);
   w.byte(OP_LOCAL_GET).u32(ptr);
@@ -2795,6 +3190,7 @@ function emitRhoStrConcatBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(5);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(6);
   w.byte(OP_LOCAL_GET).u32(6);
@@ -3261,6 +3657,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(totalL);
   w.byte(OP_I32_ADD);
   w.byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   w.byte(OP_LOCAL_SET).u32(ptrL);
   w.byte(OP_LOCAL_GET).u32(ptrL).byte(OP_LOCAL_GET).u32(totalL).byte(OP_I32_STORE).u32(2).u32(STR_LEN);
@@ -3463,6 +3860,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint
   get(5);
   w.byte(OP_I32_ADD);
   konst(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
   set(6);
   get(6);
@@ -4057,6 +4455,7 @@ function emitRhoStrCharAtBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_I32_CONST).s32(1 << 16);
   w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(4);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(5);
   // ASCII fast path: idx in [0, len) (unsigned compare — a negative idx is a
@@ -4491,6 +4890,7 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   get(2);
   con(1 << 16);
   w.byte(OP_I32_ADD); // None packing: optTypeId | (1 << 16) — typeId < 2^16
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(15);
   get(15);
   w.byte(OP_RETURN);
@@ -4500,7 +4900,9 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   get(4);
   w.byte(OP_I32_LOAD).u32(2).u32(12);
   set(5);
-  w.byte(OP_I32_CONST).s32(STR_DATA).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(STRING_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(14);
+  w.byte(OP_I32_CONST).s32(STR_DATA).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(STRING_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(14);
   get(14);
   get(5);
   w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
@@ -4535,6 +4937,7 @@ function emitRhoStrFromBytesBody(): Uint8Array {
   w.byte(OP_IF).byte(BLOCK_VOID);
   get(3);
   get(2);
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(15);
   get(15);
   get(14);
@@ -4559,7 +4962,9 @@ function emitRhoStrIntoBytesBody(): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals(new Array(4).fill(ValType.I32)));
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(1);
-  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(8).byte(OP_I32_GE_U).byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_SET).u32(3);
   w.byte(OP_ELSE);
@@ -5342,6 +5747,7 @@ function emitRhoWeakUpgradeBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_I32_CONST).s32(1 << 16);
   w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
 
   // if ptr != 0 && *(ptr + 0) > 0
@@ -5552,7 +5958,9 @@ function emitRhoArrayNewBody(slot: SlotWidth): Uint8Array {
   // param: 0 = typeTag; local: 1 = ptr
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
-  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(4).byte(OP_I32_STORE).u32(2).u32(16); // cap = 4
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(4 * slot.size).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20); // data
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
@@ -5589,7 +5997,9 @@ function emitRhoArrayNewCapBody(slot: SlotWidth): Uint8Array {
   w.byte(OP_I32_CONST).s32(4);
   w.byte(OP_END);
   w.byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(16); // cap
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20); // data
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
@@ -5629,6 +6039,7 @@ function emitRhoFillNewBody(stride: number, withTag: boolean, initCap: number): 
   } else {
     w.byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
   }
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(ptrL);
   // data = rho_raw_alloc(cap * stride)
   w.byte(OP_LOCAL_GET).u32(capL).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(dataL);
@@ -5669,7 +6080,9 @@ function emitRhoFillValBody(slot: SlotWidth): Uint8Array {
   // cap = len < 4 ? 4 : len
   w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(5);
   // ptr = rho_alloc(24, tag); data = rho_raw_alloc(cap * slot.size)
-  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
   // len / cap / data into the object header.
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(12);
@@ -5711,7 +6124,9 @@ function emitRhoFillValHeapBody(): Uint8Array {
   // cap = len < 4 ? 4 : len
   w.byte(OP_I32_CONST).s32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(4).byte(OP_I32_LT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(5);
   // ptr = rho_alloc(24, tag); data = rho_raw_alloc(cap * 4)
-  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(3);
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(4).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(6);
   // len / cap / data into the object header.
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(12);
@@ -6336,7 +6751,9 @@ function emitRhoCollectionLenBody(dropReceiver = true): Uint8Array {
 function emitRhoBytesNewBody(): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
-  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(0);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(0);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(8).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_END);
@@ -6359,7 +6776,9 @@ function emitRhoBytesNewCapBody(): Uint8Array {
   // param: 0 = n; locals: 1 = obj, 2 = cap
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32]));
-  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
   // cap = n < 8 ? 8 : n — an i32-result if (block type 0x7f) leaves the
   // picked value on the stack for the store that follows.
   w.byte(OP_LOCAL_GET).u32(0);
@@ -6858,7 +7277,9 @@ function emitHashTableNewBody(wideTable: boolean): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
   const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
-  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP * slotSize).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
@@ -6918,7 +7339,9 @@ function emitHashTableNewCapBody(wideTable: boolean): Uint8Array {
     w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(shift).byte(OP_I32_SHR_U).byte(OP_I32_OR).byte(OP_LOCAL_SET).u32(3);
   }
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
-  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0);
+  emitAllocSiteArg(w, 0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
@@ -7187,6 +7610,7 @@ function emitRhoMapGetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   w.byte(OP_LOCAL_GET).u32(6);
   w.byte(OP_I32_CONST).s32(1 << 16);
   w.byte(OP_I32_ADD); // typeId < 2^16, so add and or agree
+  emitAllocSiteArg(w, 0);
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(17);
 
   emitComputeKeyHash(w, 1, 2, 3, L.h);
@@ -9930,6 +10354,7 @@ class FuncEmitter {
         if (dst === undefined) return;
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
         this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
@@ -9970,6 +10395,7 @@ class FuncEmitter {
         // pointer payload) instead of 12 + tag + payload.
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32((instr.typeId & TYPE_TAG_LOW_MASK) | (instr.variantTag << 16));
+        emitAllocSiteArg(w, instr.site ?? 0);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
         this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
@@ -10707,6 +11133,7 @@ class FuncEmitter {
         if (dst === undefined) return;
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
         this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
@@ -10734,6 +11161,7 @@ class FuncEmitter {
         // routes rho_drop at the payload (a single capture slot at +16).
         w.byte(OP_I32_CONST).s32(instr.size);
         w.byte(OP_I32_CONST).s32(instr.typeId);
+        emitAllocSiteArg(w, instr.site ?? 0);
         w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
         this.bumpCounters(0);
         w.byte(OP_LOCAL_SET).u32(dst);
@@ -11330,6 +11758,8 @@ const RUNTIME_DEPS: number[][] = [
   /* 57 rho_array_fill_val */ [0, 5],
   /* 58 rho_array_fill_val_h */ [0, 5, 1, 2], // + rho_dup (slots past 0) and rho_drop (the zero-length transfer)
   /* 59 __rho_trace_push */ [], // the bump path reports OOM through __rho_trap in trap mode (added below)
+  /* 60 __rho_alloclog_put */ [], // its bump path adds __rho_trap in trap OOM mode (see fixedDeps)
+  /* 61 __rho_alloclog_remove */ [], // pure table writes, calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -11572,6 +12002,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // the lowering (debug builds intern every function's name into the pool).
   traceEmit = opts?.debug === true;
   traceNamesEmit = traceEmit ? module.traceNames : undefined;
+  // The leak report's allocation log (`EmitOptions.allocLog`): a release
+  // build emits none of it — the table helpers stay out, and the module
+  // stays byte-identical to the unchecked shape.
+  allocLogEmit = opts?.allocLog === true;
   // The stack-budget check defaults on; `false` (or the CLI's
   // `stack-budget = 0`) removes it entirely — no g_stack global, no prologue
   // work, no frame-size measurement.
@@ -11594,9 +12028,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Fixed runtime function signatures (ordinals 0..39; the lazily included
   // wide-slot and borrowed-receiver collection variants follow, then the text
-  // helpers)
+  // helpers). `rho_alloc` takes the allocation site as its third argument in
+  // an alloc-log build — the emitter appends the argument at every call site
+  // (see emitAllocSiteArg) — and keeps the two-argument shape otherwise.
   const runtimeDefs: [string, number[], number[], boolean][] = [
-    ["rho_alloc", [I, I], [I], true],
+    ["rho_alloc", allocLogEmit ? [I, I, I] : [I, I], [I], true],
     ["rho_dup", [I], [], false],
     ["rho_drop", [I], [], false],
     ["rho_alloc_string", [I, I], [I], true],
@@ -11725,8 +12161,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The debug build's shadow-stack push: (namePtr, nameLen, site) -> (),
     // appending one entry to the linear-memory trace stack (see ir.ts and
     // emitRhoTracePushBody). Included only in a debug build with at least
-    // one kept call site; appends keep the existing ordinals in place.
+    // one kept call site.
     ["__rho_trace_push", [I, I, I], [], false],
+    // The alloc-log side table's helpers (ordinals 60/61, appended so the
+    // existing ordinals never move): included only in an alloc-log build,
+    // where `rho_alloc`'s body files every allocation and the disposal walk
+    // removes every death (the fixedDeps closure below carries the edges).
+    ["__rho_alloclog_put", [I, I, I], [], false],
+    ["__rho_alloclog_remove", [I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -12646,6 +13088,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoFillValBody(WORD_SLOT), // rho_array_fill_val (word slots)
     emitRhoFillValHeapBody, // rho_array_fill_val_h (heap-typed word-slot fills)
     emitRhoTracePushBody, // __rho_trace_push (the debug build's shadow stack)
+    // The alloc-log side table (see the section comment above the emitters).
+    emitRhoAllocLogPutBody,
+    emitRhoAllocLogRemoveBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -12662,12 +13107,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // bodies' edge sets.
   const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
     const out = ord === FN_RHO_DROP && moduleHasWeakSlots(module) ? [...deps, FN_RHO_WEAK_DROP] : [...deps];
+    // The alloc-log build's table edges: `rho_alloc`'s tail files every
+    // allocation, the disposal walk removes every death. (A release build
+    // emits neither call and pulls neither helper.)
+    if (allocLogEmit && ord === FN_RHO_ALLOC) out.push(FN_RHO_ALLOCLOG_PUT);
+    if (allocLogEmit && ord === FN_RHO_DROP) out.push(FN_RHO_ALLOCLOG_REMOVE);
     // In trap OOM mode every body with a bump path (the two allocators, the
-    // drop-stack reservation and the trace-stack reservation) reports
-    // through `__rho_trap`.
+    // drop-stack reservation, the trace-stack reservation and the alloc-log
+    // table's growth) reports through `__rho_trap`.
     if (
       oomEmit === "trap" &&
-      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH || ord === FN_RHO_TRACE_PUSH)
+      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH ||
+        ord === FN_RHO_TRACE_PUSH || ord === FN_RHO_ALLOCLOG_PUT)
     ) {
       out.push(FN_RHO_TRAP);
     }

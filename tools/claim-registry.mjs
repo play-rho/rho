@@ -1483,6 +1483,19 @@ fn main() -> i32 {
   ["weak/self-cycle-collected", 'struct N {\n  s: Option[weak[N]]\n}\nfn main() -> i32 {\n  let mut n = N { s: None };\n  n.s = Some(weak_new(n));\n  n = N { s: None };\n  return 0;\n}\n', "", 0],
   ["weak/mutual-cycle-none", 'struct A {\n  b: Option[weak[B]]\n}\nstruct B {\n  a: Option[weak[A]]\n}\nfn main() -> i32 {\n  let mut a = A { b: None };\n  let mut b = B { a: Some(weak_new(a)) };\n  a.b = Some(weak_new(b));\n  let w = match b.a { Some(w2) => w2, None => weak_new(A { b: None }) };\n  a = A { b: None };\n  b = B { a: None };\n  return match weak_upgrade(w) { Some(v) => 1, None => 0 };\n}\n', "", 0],
   ["weak/read-then-reassign-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let w = weak_new(s);\n  let r = s.x + 1;\n  s = S { x: 6 };\n  let up = match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n  return up * 100 + r;\n}\n', "", 6],
+  // The cycle lint's exemption holds at runtime: a self-referential ENUM
+  // (the standard cons spine) is the data shape — the struct-graph lint
+  // (W0207) stays silent, the program compiles warning-free, and the list
+  // builds and drops leak-free.
+  ["lint/enum-spine-silent", 'enum List { Cons(i32, List), Nil }\nfn sum(xs: List) -> i32 {\n  match xs {\n    Cons(v, rest) => v + sum(rest),\n    Nil => 0\n  }\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Cons(3, List::Nil)));\n  return sum(l);\n}\n', "", 6],
+  // The alloc-log side table (the leak report's data): a leaking mutual
+  // cycle's live entries carry exactly the allocation sites the struct
+  // literals sit at — the offsets the report resolves to main.rho:lines.
+  ["alloclog/cycle-leak-shape", 'struct Node { next: Option[Node] }\nfn main() -> i32 {\n  let mut a = Node { next: None };\n  let mut b = Node { next: None };\n  a.next = Some(b);\n  b.next = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 4, sites: [68, 103, 135, 155] }],
+  // A clean run files and removes its entries: zero live, zero table entries,
+  // and the zero-cost-when-off law — a build without the flag is
+  // byte-identical to the default and leaves the state cells zeroed.
+  ["alloclog/clean-exit-empty", 'struct Item { v: i32 }\nfn main() -> i32 {\n  let i = Item { v: 1 };\n  if i.v != 1 {\n    return 1;\n  }\n  0\n}\n', "ALLOCLOG", { want: 0, live: 0, sites: [], plainBytesEqual: true }],
   // A weak carried inside an Option inside an enum payload, moved out through
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.

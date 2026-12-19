@@ -20,9 +20,11 @@ import {
  * (`Array.new()$0`). The camelCase lint (W0203) pins cover the warning's
  * exact message shape, the allowlist and the W0201 boundary, the rename
  * quick fix applying into a compiling program, and the publish path carrying
- * the code. The server's own lint code must start exactly where the
- * compiler's warning block ends (W0203 after W0202) — the contiguity law the
- * style guide's allocation states.
+ * the code. The server's own lint codes stay the contiguous W0203-W0206
+ * run its voice allocated (W0203 after the checker's first W0200-W0202
+ * run) — the contiguity law the style guide's allocation states; the
+ * checker's later struct-reference-cycle lint continues the shared block
+ * at W0207.
  */
 
 interface Harness {
@@ -429,9 +431,10 @@ describe("the camelCase lint (W0203)", () => {
     assert.ok(!lint[0]!.message.includes("(write "), "no clause for a keyword suggestion");
   });
 
-  it("the publish carries the server's code exactly where the compiler's warning block ends", () => {
-    // The contiguity law: the compiler's warnings end at W0202, the server's
-    // lint voice starts at W0203 — no gap, no re-use.
+  it("the publish carries the server's lint code at its allocated run head", () => {
+    // The contiguity law: the server's lint voice starts at W0203, the first
+    // code its allocation saw after the checker's first run — no gap, no
+    // re-use.
     assert.equal(CAMELCASE_LINT_CODE, "W0203");
     const h = createHarness();
     h.open(URI, "fn Double(n: i32) -> i32 {\n  n\n}\n");

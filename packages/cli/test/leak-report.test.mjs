@@ -1,0 +1,162 @@
+/**
+ * Black-box tests of `rho run --leak-report`: the host reads the alloc-log
+ * side table after `main` returns and prints the histogram to stderr — one
+ * line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` —
+ * resolving every site offset against the source it compiled. A clean run
+ * prints nothing extra; a module without the log names the build flags;
+ * `--wasmtime` cannot read the table, so the pair refuses.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run the CLI inside `dir` (project mode resolves the manifest from cwd). */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-leak-report-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const LEAKY = `struct Node { next: Option[Node] }
+fn main() -> i32 {
+  let mut a = Node { next: None };
+  let mut b = Node { next: None };
+  a.next = Some(b);
+  b.next = Some(a);
+  0
+}
+`;
+
+const CLEAN = `struct Node { n: i32 }
+fn main() -> i32 {
+  let a = Node { n: 1 };
+  if a.n != 1 {
+    return 1;
+  }
+  0
+}
+`;
+
+describe("rho run --leak-report", () => {
+  it("a leaking program's report names the type and the allocation lines", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "main.rho");
+      writeFileSync(file, LEAKY);
+      const run = rho("run", file, "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      // The histogram rides stderr (diagnostics stay off the program's
+      // stdout); the return value stays on stdout.
+      assert.equal(run.stdout.trim(), "0");
+      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      // One line per leaked type, the sites resolved to source lines.
+      assert.ok(
+        /2 × Node \(allocated at .*main\.rho:3, .*main\.rho:4\)/.test(run.stderr),
+        run.stderr,
+      );
+      assert.ok(
+        /2 × Option\[Node\] \(allocated at .*main\.rho:5, .*main\.rho:6\)/.test(run.stderr),
+        run.stderr,
+      );
+    });
+  });
+
+  it("a clean program prints no report", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "main.rho");
+      writeFileSync(file, CLEAN);
+      const run = rho("run", file, "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stderr, "", `expected no report, got: ${run.stderr}`);
+    });
+  });
+
+  it("a module without the log reports the live count and names the build flags", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "main.rho");
+      writeFileSync(file, LEAKY);
+      const out = join(dir, "leak.wasm");
+      const build = rho("build", file, "-o", out);
+      assert.equal(build.status, 0, build.stderr);
+      const run = rho("run", out, "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stderr.includes("4 live objects at exit"), run.stderr);
+      assert.ok(run.stderr.includes("alloc-log"), run.stderr);
+      // The degraded report still cannot name lines (no compile in hand).
+      assert.ok(!run.stderr.includes("main.rho:3"), run.stderr);
+    });
+  });
+
+  it("the manifest's alloc-log builds the log the run reads", async () => {
+    await inScratch(async (dir) => {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src", "main.rho"), LEAKY);
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "leakproj"\n\n[build]\nalloc-log = true\n',
+      );
+      // The project run compiles with the manifest's log and names lines.
+      const run = rhoIn(dir, "run", "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      assert.ok(/2 × Node \(allocated at .*main\.rho:3/.test(run.stderr), run.stderr);
+    });
+  });
+
+  it("debug = true implies the allocation log", async () => {
+    await inScratch(async (dir) => {
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src", "main.rho"), LEAKY);
+      writeFileSync(
+        join(dir, "rho.toml"),
+        '[package]\nname = "leakproj"\n\n[build]\ndebug = true\n',
+      );
+      const run = rhoIn(dir, "run", "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+    });
+  });
+
+  it("--wasmtime refuses the leak report by name", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "main.rho");
+      writeFileSync(file, LEAKY);
+      const run = rho("run", file, "--leak-report", "--wasmtime");
+      assert.equal(run.status, 1);
+      assert.ok(run.stderr.includes("--leak-report applies to the in-process engine only"), run.stderr);
+      // The refusal fires before any spawn: no wasmtime output reaches the
+      // streams even when wasmtime sits on PATH.
+      assert.equal(run.stdout, "");
+    });
+  });
+
+  it("the run's manual names the flag", () => {
+    const help = rho("help", "run");
+    assert.equal(help.status, 0);
+    assert.ok(help.stdout.includes("--leak-report"), help.stdout);
+    assert.ok(help.stdout.includes("leak histogram"), help.stdout);
+  });
+});

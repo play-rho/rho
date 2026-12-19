@@ -277,17 +277,21 @@ through `rho build --web`.
   the block through `E0212`, and the checker's build-feature-gates family
   takes `E0213` (top `E0213`); emit owns `E0900` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
-  checker's warnings own `W0200`–`W0202` (top `W0202`), and the language
-  server's lint voice continues the warnings at `W0203` (camelCase
+  checker's warnings open the warnings block at `W0200`–`W0202` (the
+  fallback voice, the naming-style lint, the deprecation lint), the
+  language server's lint voice continues it at `W0203` (camelCase
   spelling), `W0204` (discarded results), `W0205` (float equality) and
-  `W0206` (direct reference cycles).
+  `W0206` (direct reference cycles), and the checker's
+  struct-reference-cycle lint continues the block at `W0207` — one
+  append-only warnings table the two voices share, a family taking the
+  next free code whichever voice owns it.
 - A new family takes the next unallocated number in its phase's block —
   never a skipped number, never a re-use; a block that fills to the next
   hundreds boundary opens the next one (`E0900` did for emit) and this
   allocation moves with it. Two census tests keep the law: the compiler's
   table, spec/overview.md's Diagnostics section and the site's spec page
   must name exactly the allocated codes, and the language server's own
-  lint codes must start where the compiler's warning block ends.
+  lint codes stay the contiguous `W0203`–`W0206` run its voice allocated.
 - Shadowing is not a defect: an inner binding may reuse an outer name
   (`let x = 1; let x = x + 1;`), and no lint speaks against it — a
   shadow is one more immutable step in the same story, which rho's

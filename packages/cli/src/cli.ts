@@ -56,6 +56,8 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_RECORD_ADDR,
+  ALLOC_LOG_STATE_ADDR,
+  ALLOC_LOG_ENTRY_SIZE,
   VERSION,
   DIAGNOSTIC_BLOCKS,
   DIAGNOSTIC_CODES,
@@ -147,7 +149,10 @@ const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, pub constants with their types, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
-  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). debug = true implies alloc-log. An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+/** The leak report paragraph. */
+const HELP_LEAK_REPORT =
+  "--leak-report (rho run): after main() returns with heap objects still live, print the leak histogram to stderr — one line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` — from the allocation log the module kept: every heap allocation records its type tag and source line, the disposal walk removes them, and the report buckets what is left. A run that ends clean prints nothing. The log rides the build: `[build] alloc-log = true` (or debug = true, which implies it) builds it in, and --leak-report turns it on for the runs it compiles itself; a prebuilt module without the log reports the live count and names the flags. Types resolve by name for the modules this run compiled; a prebuilt module's entries name their builtin kinds or bare type tags. --wasmtime cannot read the log, so the pair refuses.";
 /** The profiles paragraph. */
 const HELP_PROFILES =
   "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
@@ -157,6 +162,7 @@ const HELP_REPORT_BUILD =
 /** The run-report paragraph. */
 const HELP_REPORT_RUN =
   "Run report: rho run --report recompiles the program with the run instrumentation on — a counter region in linear memory, three words per function (allocations, dups, drops) — and prints, to stderr after the run, the exit-time live-object count plus every function whose counters moved: 'counters <fn> <allocs> <dups> <drops>', allocations attributed to the function whose code caused them (object constructions and calls to allocating runtime helpers; a callee's own allocations stay in the callee's row), functions whose whole row stayed zero folded into one 'quiet N' line. The report never mixes with the program's stdout. A run that traps ends before any report. --report needs the in-process engine's counter table, so it refuses beside a compiled module and beside --wasmtime; it is a debugging build, so it pairs with the debug checks ('rho help build' has the build options) rather than replacing them.";
+  "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
 /** The declarations paragraph. */
 const HELP_DECLARATIONS =
   "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.";
@@ -246,6 +252,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       HELP_RUN_CLOCK,
       HELP_RUN_WASM,
       HELP_REPORT_RUN,
+      HELP_LEAK_REPORT,
       HELP_BUILD_OPTIONS,
       HELP_PROFILES,
       HELP_PROJECTS,
@@ -368,6 +375,7 @@ function printHelp(): void {
   console.log(HELP_RUN_EXTERN);
   console.log(HELP_RUN_CLOCK);
   console.log(HELP_RUN_WASM);
+  console.log(HELP_LEAK_REPORT);
   console.log(HELP_DIAGNOSTICS);
   console.log(HELP_CHECK);
   console.log(HELP_TEST);
@@ -970,6 +978,9 @@ function activeBuildBase(manifest: Manifest | undefined, values: Map<string, str
  * write the compiler's `false`), which maps to `stackBudget: false`; an unset
  * key keeps the compiler's default. The feature gates (`simd`, `debug`)
  * carry through from the active configuration; no flag overrides them.
+ * The allocation log rides `[build] alloc-log` and is implied by the debug
+ * build (`debug = true` — a debugging build carries the leak report's side
+ * table, the same law that ties the overflow checks to the same flag).
  */
 function resolveBuildOptions(
   manifestBuild: BuildConfig | undefined,
@@ -986,6 +997,7 @@ function resolveBuildOptions(
     process.exit(1);
   }
   const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
+  const allocLog = base.debug === true || base.allocLog === true;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     ...(initialPages !== undefined ? { initialPages } : {}),
@@ -995,6 +1007,7 @@ function resolveBuildOptions(
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.simd !== undefined ? { simd: base.simd } : {}),
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
+    ...(allocLog ? { allocLog: true } : {}),
   };
 }
 
@@ -1553,17 +1566,21 @@ function stdinSource(): () => Uint8Array | null {
   };
 }
 
-/** What calling a compiled module's `main()` in-process did. */
+/** What calling a compiled module's `main()` in-process did. `instance`
+ * rides every variant that reached instantiation — the leak report walks the
+ * module's memory and live counter after `main` is done with them (an
+ * `imports` failure never instantiated, so it carries none). */
 type MainRun =
-  | { ok: true; ret: unknown; printed: boolean }
-  | { ok: false; kind: "no-main" | "oom" | "imports"; reason: string }
+  | { ok: true; ret: unknown; printed: boolean; instance: WebAssembly.Instance }
+  | { ok: false; kind: "no-main" | "oom"; reason: string; instance: WebAssembly.Instance }
+  | { ok: false; kind: "imports"; reason: string }
   | {
       ok: false;
       kind: "trap";
       reason: string;
       /** The record the module left, when the trap was a checked failure. */
       trap?: TrapRecord;
-      /** The instance, for post-mortem reads past the record (the debug build's shadow call stack). */
+      /** The instance, for post-mortem reads past the record (the shadow call stack, the leak report). */
       instance?: WebAssembly.Instance;
     }
   | {
@@ -1700,6 +1717,131 @@ function trapMessage(
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
 }
 
+/** The runtime type tags the host names without the compile result's tables. */
+const BUILTIN_TAG_NAMES: ReadonlyMap<number, string> = new Map([
+  [0, "string"],
+  [1, "Array"],
+  [2, "Array"],
+  [3, "Bytes"],
+  [4, "Map"],
+  [5, "Map"],
+  [6, "Map"],
+  [7, "Map"],
+  [8, "Set"],
+  [9, "Set"],
+  [10, "Array[byte]"],
+]);
+
+/**
+ * The type name a type tag resolves to: the compiled program's own structs,
+ * enums and closure layouts first (the `rho run` compile result carries the
+ * IR), then the runtime's builtin collection tags, then the bare tag number.
+ * A prebuilt module has no compile result, so its struct tags show as
+ * `type tag N` — the type names ride the compile, not the module.
+ */
+function typeNameFor(
+  tag: number,
+  project: ProjectCompileResult | undefined,
+): string {
+  if (project !== undefined) {
+    const ir = project.result.ir;
+    if (ir !== undefined) {
+      const s = ir.structs.find((d) => d.typeId === tag);
+      if (s !== undefined) return s.name;
+      const e = ir.enums.find((d) => d.typeId === tag);
+      if (e !== undefined) return e.name;
+      if ((ir.closures ?? []).some((c) => c.typeId === tag)) return "closure";
+    }
+  }
+  return BUILTIN_TAG_NAMES.get(tag) ?? `type tag ${tag}`;
+}
+
+/**
+ * The leak report `rho run --leak-report` prints after `main` returns: one
+ * line per leaked type — `2 × Node (allocated at main.rho:6, main.rho:7)` —
+ * bucketed from the alloc-log side table the module kept (built with
+ * `debug = true` or `[build] alloc-log = true`; `--leak-report` also turns
+ * the log on for the runs it compiles itself). A program that ends clean
+ * prints nothing; a module without the log names the build flags that add
+ * it. Sites resolve against the composite source exactly like a trap
+ * record's; allocations inside shared runtime helpers record no site and
+ * report as `(allocated in runtime helpers)`.
+ */
+function printLeakReport(
+  instance: WebAssembly.Instance,
+  project: ProjectCompileResult | undefined,
+  label: string,
+): void {
+  const liveExport = instance.exports["__rho_live_objects"];
+  const live = typeof liveExport === "function" ? (liveExport as () => number)() : 0;
+  if (live === 0) return;
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory) || memory.buffer.byteLength < ALLOC_LOG_STATE_ADDR + 16) {
+    console.error(
+      `leak report: ${live} live object${live === 1 ? "" : "s"} at exit — the module carries no allocation log; build with 'debug = true' or '[build] alloc-log = true' to name them`,
+    );
+    return;
+  }
+  const view = new DataView(memory.buffer);
+  const base = view.getUint32(ALLOC_LOG_STATE_ADDR, true);
+  const cap = view.getUint32(ALLOC_LOG_STATE_ADDR + 4, true);
+  if (base === 0 || cap === 0) {
+    console.error(
+      `leak report: ${live} live object${live === 1 ? "" : "s"} at exit — the module carries no allocation log; build with 'debug = true' or '[build] alloc-log = true' to name them`,
+    );
+    return;
+  }
+  // Bucket the live entries by (type tag, site offset). Tombstones (ptr -1)
+  // and empty slots (0) are table debris, not leaks.
+  const buckets = new Map<string, { tag: number; site: number; count: number }>();
+  for (let slot = 0; slot < cap; slot++) {
+    const entry = base + slot * ALLOC_LOG_ENTRY_SIZE;
+    if (entry + ALLOC_LOG_ENTRY_SIZE > memory.buffer.byteLength) break;
+    const ptr = view.getUint32(entry, true);
+    if (ptr === 0 || ptr === 0xffffffff) continue;
+    const tag = view.getUint32(entry + 4, true);
+    const site = view.getUint32(entry + 8, true);
+    const key = `${tag}@${site}`;
+    const bucket = buckets.get(key);
+    if (bucket !== undefined) {
+      bucket.count++;
+    } else {
+      buckets.set(key, { tag, site, count: 1 });
+    }
+  }
+  // Collapse to one line per type: the counts per site, the sites sorted by
+  // frequency then offset.
+  const byTag = new Map<number, { sites: { site: number; count: number }[]; total: number }>();
+  for (const { tag, site, count } of buckets.values()) {
+    const entry = byTag.get(tag) ?? { sites: [], total: 0 };
+    entry.sites.push({ site, count });
+    entry.total += count;
+    byTag.set(tag, entry);
+  }
+  const lines = [...byTag.entries()].sort((a, b) =>
+    b[1].total !== a[1].total ? b[1].total - a[1].total : typeNameFor(a[0], project).localeCompare(typeNameFor(b[0], project)),
+  );
+  console.error(`leak report: ${live} live object${live === 1 ? "" : "s"} at exit`);
+  for (const [tag, entry] of lines) {
+    const sites = entry.sites.sort((a, b) => (b.count !== a.count ? b.count - a.count : a.site - b.site));
+    const parts = sites.map(({ site }) => {
+      if (site === 0) return "runtime helpers";
+      if (project === undefined) return `source offset ${site}`;
+      if (site >= project.composite.length || project.composite[site] === undefined) return `source offset ${site}`;
+      const { module, local } = locateDiagnostic(
+        { severity: "error", message: "", start: site, end: site },
+        project.modules,
+      );
+      const fileLabel = module.base === 0 ? label : displayPath(module.path);
+      const loc = offsetToLineCol(module.source, local.start);
+      return `${fileLabel}:${loc.line}`;
+    });
+    console.error(
+      `  ${entry.total} × ${typeNameFor(tag, project)} (allocated at ${parts.join(", ")})`,
+    );
+  }
+}
+
 /**
  * The debug build's shadow-call-stack line, composed the way `trapMessage`
  * locates the trap itself: one `at <fn> (<file>:<line>:<col>)` per frame,
@@ -1744,7 +1886,7 @@ function traceLine(
 function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, afterMain?: (instance: WebAssembly.Instance) => void): MainRun {
   const main = instance.exports["main"];
   if (typeof main !== "function") {
-    return { ok: false, kind: "no-main", reason: "does not define a 'main' function" };
+    return { ok: false, kind: "no-main", reason: "does not define a 'main' function", instance };
   }
   let ret: unknown;
   try {
@@ -1753,7 +1895,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
     if (err instanceof RhoOOM) {
       // The program allocated beyond the memory limit; a clean runtime
       // error instead of a bare trap.
-      return { ok: false, kind: "oom", reason: "out of memory" };
+      return { ok: false, kind: "oom", reason: "out of memory", instance };
     }
     if (err instanceof WebAssembly.RuntimeError) {
       // The record is write-on-trap and main's entry cleared it, so a
@@ -1772,7 +1914,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
     throw err;
   }
   if (afterMain !== undefined) afterMain(instance);
-  return { ok: true, ret, printed: printed() };
+  return { ok: true, ret, printed: printed(), instance };
 }
 
 /**
@@ -3075,8 +3217,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--profile", "--report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--wasmtime", "--extern", "--profile", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -3090,10 +3232,17 @@ async function runCommand(): Promise<void> {
       );
       process.exit(1);
     }
+    const leakReport = flags.has("--leak-report");
     const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
     if (useWasmtime && externSpecs.length > 0) {
       console.error(
         "error: --extern applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    if (useWasmtime && leakReport) {
+      console.error(
+        "error: --leak-report applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot read the allocation log afterwards",
       );
       process.exit(1);
     }
@@ -3127,11 +3276,17 @@ async function runCommand(): Promise<void> {
     // section for a prebuilt one. --wasmtime cannot provide the hook at all.
     let oomHook: boolean;
     if (manifest !== undefined) {
-      let buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
-      if (wantRunReport) {
-        buildOpts = { ...buildOpts, counters: true, onReport: (r) => { runReportSink.report = r; } };
-        runReportBuild = buildOpts;
-      }
+      const baseOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      // --report instruments the counters; --leak-report turns the
+      // allocation log on for the run's own build — the run owns its shape,
+      // whatever the manifest said.
+      const buildOpts = {
+        ...(wantRunReport
+          ? { ...baseOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
+          : baseOpts),
+        ...(leakReport ? { allocLog: true } : {}),
+      };
+      if (wantRunReport) runReportBuild = buildOpts;
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
       project = compileManifestEntry(manifest, buildOpts);
@@ -3166,7 +3321,8 @@ async function runCommand(): Promise<void> {
       oomHook = importsRhoOom(bytes);
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
     } else {
-      const buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      const baseOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
+      const buildOpts = leakReport ? { ...baseOpts, allocLog: true } : baseOpts;
       const runBuildOpts =
         wantRunReport
           ? { ...buildOpts, counters: true, onReport: (r: EmitReport) => { runReportSink.report = r; } }
@@ -3294,6 +3450,7 @@ async function runCommand(): Promise<void> {
         // A Result main's Err: the module printed the pointed diagnostic line
         // to stderr itself (it reaches this terminal through the raw write
         // path above), so the host adds nothing and exits nonzero.
+        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
         process.exit(1);
       } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
@@ -3307,11 +3464,15 @@ async function runCommand(): Promise<void> {
         if (trace !== undefined) {
           console.error(trace);
         }
+        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else if (run.kind === "oom") {
         // The hook path: the module's allocator called rho.oom and the shim
         // threw RhoOOM — no record, no size, just the failure.
         console.error(`error: ${run.reason}`);
+        if (leakReport && run.instance !== undefined) printLeakReport(run.instance, project, label);
       } else {
+        // The imports shortfall and the no-main case: no module ran, so no
+        // leak report rides these — the reason line is the whole message.
         console.error(`error: module '${label}' ${run.reason}`);
       }
       process.exit(1);
@@ -3321,6 +3482,7 @@ async function runCommand(): Promise<void> {
     if (runReportText !== undefined) {
       console.error(runReportText);
     }
+    if (leakReport) printLeakReport(run.instance, project, label);
     if (run.ret !== undefined && !run.printed) {
       console.log(String(run.ret));
     }

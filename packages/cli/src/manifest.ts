@@ -90,6 +90,15 @@ export interface BuildConfig {
    * the unchecked shape. Absent: the compiler's default applies.
    */
   debug?: boolean;
+  /**
+   * The allocation log behind `rho run --leak-report`: true builds the
+   * module with the leak-report side table (every heap allocation records
+   * its type and source line; the run's exit walk prints the histogram);
+   * false (the compiler's default) emits none of it — byte-identical to the
+   * plain shape. Implied by `debug = true`. Absent: the compiler's default
+   * applies.
+   */
+  allocLog?: boolean;
 }
 
 /**
@@ -583,9 +592,16 @@ function parseBuildTable(
         );
       }
       build.debug = value;
+    } else if (key === "alloc-log") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${disp(filePath)}: 'alloc-log' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.allocLog = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug, alloc-log`,
       );
     }
   }
@@ -885,6 +901,11 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# condition stays type-checked but never run) and keeps the",
       "# raw operators at the silent wasm wrap.",
       "# debug = false",
+      "# The allocation log behind `rho run --leak-report`: every heap",
+      "# allocation records its type and source line, and the report prints",
+      "# the live-set histogram at exit. debug = true implies it. The",
+      "# default (false) emits none of it.",
+      "# alloc-log = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",
       "# keys as [build] and layers over it when a command selects it with",

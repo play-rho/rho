@@ -237,6 +237,14 @@ export type IrInstr =
       typeId: number;
       size: number;
       fields: IrFieldInit[];
+      /**
+       * The allocating expression's source offset (its span's start in the
+       * composite source), when the lowering carries one — the alloc-log
+       * build stamps it into the side table so the leak report can name the
+       * line. Absent on allocations the lowerer built without an expression
+       * (the pass rewrites keep whatever the lowering wrote).
+       */
+      site?: number;
     }
   | {
       k: "allocEnum";
@@ -245,6 +253,8 @@ export type IrInstr =
       size: number;
       variantTag: number;
       payloads: IrEnumPayload[];
+      /** The constructor call's source offset; see allocStruct's `site`. */
+      site?: number;
     }
   /**
    * Allocate a closure object: header + type tag (the ClosureDef typeId) +
@@ -261,6 +271,8 @@ export type IrInstr =
       /** Wasm funcref-table slot of the hoisted body (see IrModule.table). */
       fnSlot: number;
       captures: IrClosureCapture[];
+      /** The closure expression's source offset; see allocStruct's `site`. */
+      site?: number;
     }
   /**
    * Allocate a trait object (`expr as dyn Trait` or an implicit upcast): the
@@ -289,6 +301,8 @@ export type IrInstr =
       payloadOffset: number;
       payload: number;
       payloadWasm: WasmVal;
+      /** The upcast expression's source offset; see allocStruct's `site`. */
+      site?: number;
     }
   /** Copy a non-heap local (plain value copy). */
   | {
@@ -742,7 +756,13 @@ export interface IrModule {
  *    3876..3888 shadow-stack state (debug builds only): the trace stack's
  *               heap base address (0 = never reserved), live entry count and
  *               entry capacity (see TRACE_STACK_BASE below)
- *    3888..3904 reserved for future trap-record fields
+ *    3888..3892 reserved
+ *    3892..3904 alloc-log state: the leak-report side table's base address
+ *               (0 = never reserved), entry capacity (a power of two), live
+ *               entry count and tombstone count — four u32 words, written
+ *               only by a module built with the allocation log on
+ *               (`debug = true` or `[build] alloc-log = true`; see
+ *               wasm/emit.ts and ALLOC_LOG_STATE_ADDR)
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
  *               entry source path the compiler was given (no trailing NUL).
  *               A path longer than the 188-byte capacity, or no path at all,
@@ -997,6 +1017,35 @@ export const TRACE_ENTRY_BYTES = 12;
 export const TRACE_STACK_MAX_FRAMES = 20;
 /** The first shadow-stack reservation's entry capacity (later steps double it). */
 export const TRACE_STACK_INIT_CAP = 64;
+/**
+ * Base address of the alloc-log state block (see the layout table above):
+ * four u32 words a module built with the allocation log on
+ * (`EmitOptions.allocLog` — `debug = true` or `[build] alloc-log = true`)
+ * maintains beside the allocator, and a host reads after `main` returns to
+ * render the leak report:
+ *
+ *   +0  base: absolute linear-memory address of the side table's entry array
+ *       (0 = the table was never reserved — no logged allocation happened,
+ *       or the module carries no log at all)
+ *   +4  cap:  the table's entry capacity, a power of two
+ *   +8  used: live entries (addresses still counted by `__rho_live_objects`)
+ *   +12 tombs: tombstoned slots awaiting the next rehash
+ *
+ * An entry is three u32 words (ALLOC_LOG_ENTRY_SIZE bytes): the block's
+ * address (0 = empty slot, -1 = tombstone; real addresses are 8-aligned and
+ * at or above `heapStart`), the object's type tag with the enum variant half
+ * masked off, and the allocation site — the 0-based byte offset of the
+ * allocating expression in the source the compiler was given (the composite
+ * source for multi-file programs), 0 when the allocation came from a shared
+ * runtime helper and has no source site of its own. The table is the host's
+ * window on the leak: `rho run --leak-report` buckets its live entries by
+ * (type, site) and resolves the offsets to file:line exactly like a trap
+ * record's. Everything else about the scheme — the open-addressing probe,
+ * the rehash growth, the tombstone-on-free — lives in wasm/emit.ts.
+ */
+export const ALLOC_LOG_STATE_ADDR = 3892;
+/** One side-table entry, in bytes: pointer, type tag, allocation site. */
+export const ALLOC_LOG_ENTRY_SIZE = 12;
 
 
 export function isHeapLocal(local: IrLocal): boolean {
