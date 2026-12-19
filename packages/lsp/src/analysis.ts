@@ -10138,8 +10138,16 @@ export interface QuickFix {
 
 /** The marker the checker's targeted type-arguments hint carries. */
 const TURBOFISH_MESSAGE_MARKER = "explicit type argument";
-/** The unknown-name diagnostics a rename suggestion can repair. */
-const UNKNOWN_NAME_MESSAGE = /^(?:undefined variable|undefined function|unknown type) '([^']+)'$/;
+/**
+ * The unknown-name diagnostics a rename suggestion can repair. The compiler
+ * may append its own did-you-mean clause to the same diagnostic (the
+ * checker's suggestion over its candidate pool); the fix still computes the
+ * candidate over the LSP's own pool, so the clause is accepted and ignored —
+ * the two laws agree closely enough that either naming the neighbor is the
+ * same repair.
+ */
+const UNKNOWN_NAME_MESSAGE =
+  /^(?:undefined variable|undefined function|unknown type) '([^']+)'(?: — did you mean '[^']+'\?)?$/;
 /**
  * The naming-lint diagnostics a rename-to-the-suggested-spelling fix can
  * repair: the checker's W0201 warnings (an underscore in a function, method,

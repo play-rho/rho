@@ -357,7 +357,7 @@ describe("overloads: boundary diagnostics keep their pointed shape", () => {
   it("the generic boundary fires whichever declaration comes second", () => {
     expectCheckerError(
       "fn j(a: i32) -> i32 { a }\nfn j[T](x: T) -> T { x }\nfn main() -> i32 { 0 }",
-      "cannot overload a generic function: 'j' takes type parameters and monomorphizes per call site, so its name must stay unique", "E0205",
+      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0205",
     );
   });
 

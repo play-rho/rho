@@ -5,6 +5,15 @@
 
 import { Span } from "./span.js";
 
+/**
+ * The name the parser stands in wherever a required identifier is missing
+ * (a function or field or variant name it could not read): the expectation's
+ * own diagnostic already names that spot, so every downstream resolution of
+ * this placeholder stays silent — one report per root cause, and no
+ * user-facing message ever quotes the placeholder itself.
+ */
+export const RECOVERY_NAME = "<error>";
+
 export interface Module {
   kind: "Module";
   items: Item[];

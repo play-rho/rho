@@ -325,6 +325,108 @@ describe("corpus: literals and parser recovery", () => {
   });
 });
 
+describe("corpus: did-you-mean", () => {
+  // A typo one edit from a name the program declares earns the clause; the
+  // law is the same everywhere (within two edits, closer than the written
+  // name is long, unique winner), and every surface speaks it: `— did you
+  // mean 'x'?`. A name nothing sits close to keeps the plain message — a
+  // suggestion names the cure, never a guess.
+
+  it("an undefined variable names its near neighbor", () => {
+    expectExact(
+      "fn main() -> i32 {\n  let count = 1;\n  let v = coutn + 1;\n  v\n}",
+      "undefined variable 'coutn' — did you mean 'count'?",
+      "E0200",
+    );
+  });
+
+  it("an undefined function names its near neighbor", () => {
+    expectExact(
+      "fn computeTotal(xs: Array[i32]) -> i32 { 0 }\nfn main() -> i32 { computeTotl([1]) }",
+      "undefined function 'computeTotl' — did you mean 'computeTotal'?",
+      "E0205",
+    );
+  });
+
+  it("an assignment target through a typo earns the same clause as a read", () => {
+    expectExact(
+      "fn main() -> i32 {\n  let count = 1;\n  countt = 2;\n  count\n}",
+      "undefined variable 'countt' — did you mean 'count'?",
+      "E0200",
+    );
+  });
+
+  it("a struct field read and a struct literal field each name the real field", () => {
+    expectExact(
+      "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  let a = p.xx;\n  a\n}",
+      "struct 'Point' has no field 'xx' — did you mean 'x'?",
+      "E0200",
+    );
+    expectExact(
+      "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1, ya: 2 };\n  p.x\n}",
+      "struct 'Point' has no field 'ya' — did you mean 'y'?",
+      "E0200",
+    );
+  });
+
+  it("a typo'd method names the method the type carries", () => {
+    expectExact(
+      "fn main() -> i32 {\n  let xs = Array.new();\n  xs.pushh(1);\n  0\n}",
+      "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?",
+      "E0206",
+    );
+  });
+
+  it("an enum variant, its pattern, the type, the enum and the struct names each suggest", () => {
+    expectExact(
+      "enum Color { Red, Green }\nfn main() -> i32 { let c = Color::Reed; 0 }",
+      "enum 'Color' has no variant 'Reed' — did you mean 'Red'?",
+      "E0200",
+    );
+    expectMessage("enum Color { Red, Green }\nfn f(c: Color) -> i32 { match c { Red => 1, Ree => 2 } }\nfn main() -> i32 { 0 }", [
+      "unknown variant 'Ree' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_' — did you mean 'Red'?",
+    ]);
+    expectExact(
+      'fn main() -> i32 { let x: String = "s"; 0 }',
+      "unknown type 'String' — did you mean 'string'?",
+      "E0200",
+    );
+    expectExact(
+      "enum Color { Red }\nfn main() -> i32 { let c = Colorr::Red; 0 }",
+      "unknown enum 'Colorr' — did you mean 'Color'?",
+      "E0200",
+    );
+    expectExact(
+      "struct Point { x: i32 }\nfn main() -> i32 { let p = Poit { x: 1 }; 0 }",
+      "unknown struct 'Poit' — did you mean 'Point'?",
+      "E0200",
+    );
+  });
+
+  it("a name nothing sits close to keeps the plain message on every surface", () => {
+    expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0200");
+    expectExact("fn main() -> i32 { fibbonacci(1) }", "undefined function 'fibbonacci'", "E0205");
+    expectExact(
+      "struct Point { x: i32 }\nfn main() -> i32 { let p = Point { x: 1, zed: 2 }; p.x }",
+      "struct 'Point' has no field 'zed'",
+      "E0200",
+    );
+    expectExact("fn main() -> i32 { Widget::A }", "unknown enum 'Widget'", "E0200");
+  });
+
+  it("a one- or two-letter typo suggests only a one-edit neighbor", () => {
+    // 'xx' sits one edit from 'x': the clause fires. 'n' sits one edit from
+    // every one-letter name in scope — the evidence cannot pick, so nothing
+    // fires and the message stays plain.
+    expectExact(
+      "struct Pair { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Pair { x: 1, y: 2 };\n  p.xx\n}",
+      "struct 'Pair' has no field 'xx' — did you mean 'x'?",
+      "E0200",
+    );
+    expectExact("struct Pair { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = Pair { x: 1, y: 2 };\n  p.n\n}", "struct 'Pair' has no field 'n'", "E0200");
+  });
+});
+
 describe("corpus: multi-file imports", () => {
   it("an unresolvable import states the lookup law", () => {
     const project = compileProject('import "vec.rho";\nfn main() -> i32 { 0 }', { resolve: () => null });
@@ -334,6 +436,19 @@ describe("corpus: multi-file imports", () => {
     ]);
     assert.equal(hit.code, "E0211");
     assert.equal(hit.severity, "error");
+  });
+
+  it("a use through a failed import stays quiet behind the import's own error", () => {
+    // The E0211 named the import; every qualified use through its module
+    // name is derivative of that one failure, so 'vec::sum' reports once —
+    // not again as `unknown enum 'vec'` at the call site.
+    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec::sum([1, 2]) }', {
+      resolve: () => null,
+    });
+    assert.equal(project.result.ok, false);
+    const errors = project.result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(project.result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0211");
   });
 
   it("an unresolvable dependency import names the dependency and its root", () => {
@@ -647,6 +762,102 @@ describe("corpus: one diagnostic per root cause", () => {
       walls[0]!.message.includes("a '=>' closure takes its parameter types from the expected fn type"),
       walls[0]!.message,
     );
+  });
+
+  it("a non-name after 'let' reports once, not four times", () => {
+    // The missing binding name is the whole mistake. Before the recovery the
+    // parser re-read the unreadable remainder as more syntax: an '=' error,
+    // an expression error and a ';' error at the same tokens.
+    const source = "fn main() -> i32 {\n  let 5 = 3;\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const syntax = result.diagnostics.filter((d) => d.code === "E0100");
+    assert.equal(syntax.length, 1, `one E0100 only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(syntax[0]!.message, "expected variable name, found '5'");
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0200"),
+      `no checker follow-on: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a field access whose name the parser could not read reports once", () => {
+    // The parser's recovery placeholder never reaches a user-facing message:
+    // the expectation's error is the whole report.
+    const source = "struct S { x: i32 }\nfn main() -> i32 {\n  let s = S { x: 1 };\n  s.\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0100");
+    for (const d of result.diagnostics) {
+      assert.ok(!d.message.includes("<error>"), `no placeholder leaks: ${d.message}`);
+    }
+  });
+
+  it("'mut fn' in an impl teaches the receiver spelling and its body still checks", () => {
+    // The `mut` before `fn` says the method mutates; the parser recovers the
+    // method under the receiver spelling the user meant, so the body's write
+    // through 'self' is not re-reported as an immutable-field error — the
+    // spelling diagnostic is the whole report.
+    const source =
+      "struct Counter { n: i32 }\n" +
+      "impl Counter {\n  mut fn bump(self) { self.n = self.n + 1; }\n}\n" +
+      "fn main() -> i32 {\n  let mut c = Counter { n: 0 };\n  c.bump();\n  0\n}";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0100");
+    assert.ok(
+      errors[0]!.message.includes("a mutating method is spelled on its receiver: write 'fn bump(mut self)'"),
+      errors[0]!.message,
+    );
+  });
+
+  it("an arm whose variant name failed neither warns later arms unreachable nor fakes exhaustive", () => {
+    // The typo'd arm names its own error; the match then answers honestly —
+    // 'Red' is genuinely missing — instead of reading the recovery wildcard
+    // as a total coverer (which warned 'Green' unreachable and skipped the
+    // exhaustiveness check behind the typo).
+    const source =
+      "enum Color { Red, Green }\n" +
+      "fn f(c: Color) -> i32 { match c { Reed => 1, Green => 2 } }\n" +
+      "fn main() -> i32 { 0 }";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const typo = findDiag(result.diagnostics, [
+      "unknown variant 'Reed' in pattern",
+      "did you mean 'Red'?",
+    ]);
+    assert.equal(typo.code, "E0204");
+    findDiag(result.diagnostics, ["match is not exhaustive: missing variant(s) 'Red'"]);
+    assert.ok(
+      !result.diagnostics.some((d) => d.message.includes("unreachable match arm")),
+      `no false unreachable warning: ${JSON.stringify(result.diagnostics)}`,
+    );
+    // And a healthy match stays clean: the recovery path changed nothing.
+    const healthy = compile(
+      "enum Color { Red, Green }\nfn f(c: Color) -> i32 { match c { Red => 1, Green => 2 } }\nfn main() -> i32 { 0 }",
+    );
+    assert.equal(healthy.ok, true);
+    assert.equal(healthy.diagnostics.length, 0);
+  });
+
+  it("an unterminated block comment reports its follow-ons as downstream", () => {
+    // The truncation is one root cause: the parse errors past it are marked
+    // downstream so the tally reads one root, not a wall of three.
+    const source = "fn main() -> i32 {\n  /* unterminated\n  0\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["unterminated block comment"]);
+    assert.equal(root.code, "E0001");
+    assert.equal(root.downstream, undefined);
+    const follower = findDiag(result.diagnostics, ["expected '}', found end of file"]);
+    assert.equal(follower.downstream, true);
+    // The checker's judgment on the recovered tree stays unmarked: it may be
+    // an independent reading of the recovered body, not provably derivative.
+    const body = findDiag(result.diagnostics, ["function 'main' must return a value of type 'i32'"]);
+    assert.equal(body.downstream, undefined);
   });
 });
 

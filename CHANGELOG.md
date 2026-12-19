@@ -2222,6 +2222,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   impl blocks, and the unit's complete source in a collapsible panel. The
   GitHub source links are gone from the std and api generators themselves;
   each unit page rides its own lazy route chunk.
+- **a typo earns its suggestion: did-you-mean across every name surface the
+  checker refuses** — when a mistyped identifier sits next to a name the
+  program declares, the diagnostic now says what the user plausibly meant,
+  in one voice on every surface: `undefined variable 'coutn' — did you mean
+  'count'?`, `undefined function 'computeTotl' — did you mean
+  'computeTotal'?`, `struct 'Point' has no field 'xx' — did you mean 'x'?`
+  (field reads, field writes, struct literals), `type 'Array[i32]' has no
+  method 'pushh' — did you mean 'push'?` (the user impl surface plus the
+  built-in method tables `rho doc --builtins` renders),
+  `enum 'Color' has no variant 'Reed' — did you mean 'Red'?` (value and
+  pattern positions), `unknown type 'String' — did you mean 'string'?`,
+  and the same clause on unknown enum, unknown struct, and the
+  assignment-target walk's undefined variable. The law is one helper
+  (`closestName`, restricted Damerau-Levenshtein — a transposition is ONE
+  edit, so `coutn` sits one edit from `count`): one edit is always close
+  enough, two edits only for a name of six letters or more (`make` must
+  not read as `main`), never a distance as large as the written name is
+  long, and the winner must be unique — a tie or a far typo keeps the
+  plain message, so a suggestion names the cure, never a guess. The LSP's
+  rename quickfix accepts the compiler's clause beside its own candidate
+  computation (both laws agree on the repair), so the editor fixes keep
+  firing on messages that now carry the clause. Pins: the quality corpus's
+  did-you-mean section in `packages/compiler/test/diagnostics-quality.test.ts`
+  (every surface, the no-false-hint controls — `total`, `bogus`, `zed`,
+  `fibbonacci` — and the short-name law: `xx` suggests `x`, a one-letter
+  typo suggests nothing).
+- **one report per root cause: the cascades that read as a wall now
+  attribute** — five shapes that avalanched one mistake into several
+  diagnostics now report the root and stay quiet (or honest) about the
+  followers. A non-name after `let` (`let 5 = 3;`) reported four parser
+  errors at the same tokens; the missing name is the whole mistake, the
+  parser skips the unreadable remainder to the `;`, and one report remains.
+  A field access whose name the parser could not read (`p.` before a `}`)
+  followed its expectation error with `struct 'S' has no field '<error>'` —
+  the recovery placeholder is now a shared `RECOVERY_NAME` the checker
+  resolves silently, so it never reaches a user-facing message (field
+  reads, field writes, variant patterns). `mut fn bump(self)` in an impl
+  cascaded into `cannot assign to field of immutable variable 'self'` for
+  every write in the body — the recovery now honors the written intent (the
+  receiver parses as the `mut self` the `mut` before `fn` declared) and the
+  one error teaches the spelling: `a mutating method is spelled on its
+  receiver: write 'fn bump(mut self)'`. A use through a failed import
+  (`vec::sum(...)` after an unresolved `import "vec.rho";`) re-reported as
+  `unknown enum 'vec'` behind the E0211 that named the import — the
+  driver records the failed import's module name and blanks its qualified
+  uses (E0212's ambiguous imports likewise). And two honest-reporting
+  fixes from the same audit: a typo'd match-arm variant (`Reed` for `Red`)
+  used to warn the arms after it unreachable AND fake the match exhaustive
+  (the recovery wildcard read as a total coverer) — it now asserts nothing,
+  so the exhaustiveness error names the genuinely missing variant and no
+  false unreachable warning fires; and an unterminated block comment or
+  string marks its parse follow-ons `downstream` (every token past the
+  truncation is inside the construct the user never closed — the link is
+  proven), so `rho check`'s tally reads `3 errors in 1 file (2 roots,
+  1 downstream)` instead of a wall of three. Pins across the quality
+  corpus's one-root-cause cases and cascade-attribution describes.
 
 ### Fixed
 

@@ -477,6 +477,7 @@ function loadOne(
     consts: new Set(),
     traits: new Set(),
     allModuleNames: new Set(), // filled once the whole project is loaded
+    failedImports: new Set(),
   };
   state.scopes.set(info, scope);
 
@@ -564,6 +565,7 @@ function loadOne(
         decl.span,
         "E0212",
       );
+      scope.failedImports.add(moduleName);
       continue;
     }
     let childDisplay: string;
@@ -594,6 +596,7 @@ function loadOne(
         decl.span,
         "E0211",
       );
+      scope.failedImports.add(moduleName);
       continue;
     }
 
@@ -666,6 +669,14 @@ interface ModuleScope {
   traits: Set<string>;
   /** Every module name loaded anywhere in the project. */
   allModuleNames: Set<string>;
+  /**
+   * Module names this file's imports WOULD have introduced but whose import
+   * failed to load (unresolvable, E0211, or ambiguous, E0212): the failure's
+   * own diagnostic already names the import, so every qualified use through
+   * such a name stays silent instead of re-reporting as an unknown name —
+   * one root cause, one report.
+   */
+  failedImports: Set<string>;
 }
 
 interface RewriteContext {
@@ -1068,6 +1079,12 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
         Object.assign(pattern, { kind: "ErrorPat" });
         return;
       }
+      if (ctx.scope.failedImports.has(head)) {
+        // The import failed at its declaration (E0211/E0212 named it); the
+        // pattern through its name is derivative — blank it for the checker.
+        Object.assign(pattern, { kind: "ErrorPat" });
+        return;
+      }
     } else if (ctx.scope.types.has(pattern.enumName) && ctx.scope.prefix !== "") {
       pattern.enumName = ctx.scope.prefix + pattern.enumName;
     }
@@ -1135,6 +1152,17 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
     );
     // The checker has nothing to add here; blank the reference so the
     // "unknown enum" fallback does not repeat the diagnosis.
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "ErrorExpr";
+    delete record.segments;
+    return;
+  }
+
+  if (ctx.scope.failedImports.has(head)) {
+    // The import itself failed (E0211/E0212 named it at the declaration), so
+    // the qualified use through its name is derivative of that one failure:
+    // blank the reference the same way the not-imported case does, and the
+    // checker never re-reports the name the import diagnostic already named.
     const record = expr as unknown as Record<string, unknown>;
     record.kind = "ErrorExpr";
     delete record.segments;

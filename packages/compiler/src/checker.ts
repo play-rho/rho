@@ -70,8 +70,10 @@ import {
   UnaryExpr,
   VariantPat,
   WhileStmt,
+  RECOVERY_NAME,
 } from "./ast.js";
-import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning, mergeSpans } from "./span.js";
+import { Diagnostic, Span, DIAGNOSTIC_LIMIT_CODE, MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeWarning, mergeSpans, closestName } from "./span.js";
+import { builtinMethodsOf } from "./builtins-doc.js";
 import {
   ArrayType,
   DynType,
@@ -620,7 +622,21 @@ export interface EnumCtorInfo {
  * never do either.
  */
 export type PatternInfo =
-  | { kind: "wildcard" }
+  | {
+      kind: "wildcard";
+      /**
+       * The wildcard is the resolver's stand-in for a pattern that failed and
+       * named its own diagnostic (an unknown variant or struct, a pattern
+       * whose enum or scrutinee mismatches): the arm matches everything only
+       * by recovery, so the reachability and exhaustiveness passes must not
+       * read it as the total coverer the user wrote — one typo must not warn
+       * the arms after it unreachable, and must not fake the match
+       * exhaustive. A wildcard that stands in because the SCRUTINEE failed
+       * stays unmarked: the loose-checking law already attributes that match
+       * to the scrutinee's error, and its arms keep covering.
+       */
+      recovery?: boolean;
+    }
   /** Bind the whole matched value to a name (owned reference for heap types). */
   | { kind: "bind"; name: string; type: RhoType }
   /** Compare the matched value against a literal; binds nothing. */
@@ -960,6 +976,13 @@ function canBeTraitObject(trait: TraitDecl): boolean {
   );
 }
 
+/** The `— did you mean 'x'?` clause over a candidate pool, or the empty string. */
+function suggestionClause(name: string, candidates?: Iterable<string>): string {
+  if (candidates === undefined) return "";
+  const suggestion = closestName(name, candidates);
+  return suggestion !== undefined ? ` — did you mean '${suggestion}'?` : "";
+}
+
 /**
  * The diagnostic for a name that stands where a type is written and names no
  * type. A trait is never a type of its own: a value of any type implementing
@@ -968,9 +991,19 @@ function canBeTraitObject(trait: TraitDecl): boolean {
  * suggest. `place` names the declaration the type sits in (` in field 'x' of
  * struct 'S'`), or is empty.
  */
-function notATypeName(traits: Map<string, TraitDecl>, name: string, place: string): string {
+function notATypeName(
+  traits: Map<string, TraitDecl>,
+  name: string,
+  place: string,
+  typeCandidates?: Iterable<string>,
+): string {
   const trait = traits.get(name);
-  if (trait === undefined) return `unknown type '${name}'${place}`;
+  if (trait === undefined) {
+    // A typo one edit from a declared type earns the did-you-mean clause; the
+    // pool holds type names only, so a typo'd trait name stays unsuggested
+    // (the exact-name trait answer above is the guidance a trait wants).
+    return `unknown type '${name}'${place}${suggestionClause(name, typeCandidates)}`;
+  }
   const bound = `bound a type parameter with '[T: ${name}]'`;
   const object = canBeTraitObject(trait)
     ? `write 'dyn ${name}' to take any value implementing it, or `
@@ -2823,6 +2856,102 @@ class Checker {
     return undefined;
   }
 
+  /**
+   * The identifiers a mistyped name in this scope most plausibly meant: every
+   * local binding in scope, the top-level constants, and the function names
+   * (a bare function name is a first-class value here, so a typo'd call reads
+   * as an undefined variable when it is used as a value). Error-path only —
+   * the walk touches every scope frame and both name tables, so nothing on
+   * the check's hot path consults it. The `did-you-mean` clause a caller
+   * appends from this is the same voice every suggestion in the compiler
+   * speaks: `— did you mean 'count'?`.
+   */
+  private suggestIdentifiers(name: string): string | undefined {
+    const candidates: string[] = [];
+    for (const frame of this.scope) candidates.push(...frame.keys());
+    candidates.push(...this.consts.keys());
+    candidates.push(...this.functions.keys());
+    candidates.push(...this.genericFns.keys());
+    return closestName(name, candidates);
+  }
+
+  /** The `— did you mean 'x'?` clause, or the empty string when nothing fires. */
+  private didYouMean(name: string, candidates: Iterable<string>): string {
+    return suggestionClause(name, candidates);
+  }
+
+  /** The clause over the whole identifier pool (`suggestIdentifiers`). */
+  private suggestClause(name: string): string {
+    const suggestion = this.suggestIdentifiers(name);
+    return suggestion !== undefined ? ` — did you mean '${suggestion}'?` : "";
+  }
+
+  /**
+   * The method names a receiver's type carries: the user impl surface keyed
+   * under its spelled name, plus the built-in table's surface for the
+   * receiver's kind (the same tables `rho doc --builtins` renders). The pool
+   * behind a has-no-method did-you-mean — a typo'd method name sits one
+   * transposition from a real one (`sortWithh` -> `sortWith`) more often
+   * than from anything else. Error-path only.
+   */
+  private suggestMethodName(recvType: RhoType, tName: string, methodName: string): string {
+    const candidates: string[] = [];
+    const user = this.methods.get(tName);
+    if (user !== undefined) candidates.push(...user.keys());
+    const builtinKey = this.builtinMethodSurfaceKey(recvType);
+    if (builtinKey !== undefined) {
+      const surface = builtinMethodsOf(builtinKey);
+      if (surface !== undefined) candidates.push(...surface.methods.map((m) => m.name));
+    }
+    return this.didYouMean(methodName, candidates);
+  }
+
+  /**
+   * The `enum 'E' has no variant 'V'` message with the did-you-mean clause
+   * over the enum's variants — every spelling site of that refusal speaks it,
+   * so a typo'd variant gets the same hint whichever path resolved the enum.
+   */
+  private noVariantMessage(
+    enumName: string,
+    variantName: string,
+    variants: readonly { name: string }[],
+  ): string {
+    return `enum '${enumName}' has no variant '${variantName}'${this.didYouMean(variantName, variants.map((v) => v.name))}`;
+  }
+
+  /** The built-in method table's key for a receiver kind, or undefined when it has no surface. */
+  private builtinMethodSurfaceKey(recvType: RhoType): string | undefined {
+    switch (recvType.kind) {
+      case "prim":
+        return recvType.name === "string" ||
+          recvType.name === "i32" ||
+          recvType.name === "i64" ||
+          recvType.name === "f32" ||
+          recvType.name === "f64"
+          ? recvType.name
+          : undefined;
+      case "bytes":
+        return "Bytes";
+      case "array":
+        return "Array[T]";
+      case "map":
+        return "Map[K, V]";
+      case "set":
+        return "Set[T]";
+      case "struct":
+        if (recvType.def.fixArray !== undefined) return "[T; N]";
+        if ((recvType.def as { slice?: unknown }).slice !== undefined) return "Slice[T]";
+        return undefined;
+      case "enum": {
+        if (recvType.def.genericBase === "Option") return "Option[T]";
+        if (recvType.def.genericBase === "Result") return "Result[T, E]";
+        return undefined;
+      }
+      default:
+        return undefined;
+    }
+  }
+
   private isAggregateType(type: RhoType): boolean {
     return type.kind === "struct" || type.kind === "enum";
   }
@@ -3198,7 +3327,16 @@ class Checker {
     if (known?.kind === "enum") {
       return `enum '${name}' is not generic and takes no type arguments`;
     }
-    return notATypeName(this.traits, name, place);
+    return notATypeName(this.traits, name, place, this.typeNameCandidates());
+  }
+
+  /**
+   * The declared type names a type-position did-you-mean may pick from:
+   * every registered type plus the generic templates (a generic's bare name
+   * is spelled exactly as it is declared). Error-path only.
+   */
+  private typeNameCandidates(): string[] {
+    return [...this.ctx.typeNames(), ...this.genericStructs.keys(), ...this.genericEnums.keys()];
   }
 
   /**
@@ -3223,7 +3361,10 @@ class Checker {
     if (hint !== undefined && hint !== "") {
       return `unknown name '${name}' — ${hint} exists but is not imported; add 'import "${hint}";'`;
     }
-    return `unknown enum '${name}'`;
+    // A typo one edit from a declared enum earns the did-you-mean clause over
+    // the enum names (declared and generic); nothing else matches, so a name
+    // of some other kind keeps the plain wording.
+    return `unknown enum '${name}'${this.didYouMean(name, [...this.ctx.enumNames(), ...this.genericEnums.keys()])}`;
   }
 
   /**
@@ -3312,7 +3453,7 @@ class Checker {
       return;
     }
     if (this.typeNameTaken(te.name) || this.ctx.primNames().has(te.name)) return;
-    this.error(notATypeName(this.traits, te.name, ` in ${where}`), te.span);
+    this.error(notATypeName(this.traits, te.name, ` in ${where}`, this.typeNameCandidates()), te.span);
   }
 
   /**
@@ -3671,7 +3812,7 @@ class Checker {
     }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {
-      this.error(notATypeName(this.traits, typeExpr.name, ""), typeExpr.span);
+      this.error(notATypeName(this.traits, typeExpr.name, "", this.typeNameCandidates()), typeExpr.span);
       return { kind: "error" };
     }
     return found;
@@ -5088,11 +5229,11 @@ class Checker {
       // call site with inferred type arguments.
       if (this.isGenericDecl(decl.typeParams)) {
         if (decl.isPub && !decl.name.includes("::")) {
-          this.error(exportRestriction(decl.name, "must not be generic — monomorphization happens per call site, and an export has none"), decl.nameSpan, "E0201");
+          this.error(exportRestriction(decl.name, "must not be generic — each call site compiles its own specialized copy, and an export has none"), decl.nameSpan, "E0201");
         }
         if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
           this.error(
-            `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
+            `cannot overload a generic function: '${decl.name}' takes type parameters and compiles one specialized copy per call site, so its name must stay unique`,
             decl.nameSpan,
             "E0205",
           );
@@ -5144,7 +5285,7 @@ class Checker {
       const existingSet = this.overloadSets.get(decl.name);
       if (this.genericFns.has(decl.name)) {
         this.error(
-          `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
+          `cannot overload a generic function: '${decl.name}' takes type parameters and compiles one specialized copy per call site, so its name must stay unique`,
           decl.nameSpan,
           "E0205",
         );
@@ -6371,7 +6512,9 @@ class Checker {
       if (diag !== undefined) diag.downstream = true;
       return { kind: "error" };
     }
-    this.error(`undefined variable '${expr.name}'`, expr.span);
+    // A typo one edit from a name this scope holds earns the did-you-mean
+    // clause; a name nothing sits close to keeps the plain message.
+    this.error(`undefined variable '${expr.name}'${this.suggestClause(expr.name)}`, expr.span);
     return { kind: "error" };
   }
 
@@ -6754,7 +6897,7 @@ class Checker {
           const def = expected.def;
           const index = def.variants.findIndex((v) => v.name === variantName);
           if (index === -1) {
-            this.error(`enum '${def.name}' has no variant '${variantName}'`, span);
+            this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
             return undefined;
           }
           return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
@@ -6778,7 +6921,7 @@ class Checker {
         const def = expected.def;
         const index = def.variants.findIndex((v) => v.name === variantName);
         if (index === -1) {
-          this.error(`enum '${def.name}' has no variant '${variantName}'`, span);
+          this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
           return undefined;
         }
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
@@ -6796,7 +6939,7 @@ class Checker {
             : this.ctx.getOrCreateResult(this.ctx.i32, this.ctx.i32).def;
         const index = def.variants.findIndex((v) => v.name === variantName);
         if (index === -1) {
-          this.error(`enum '${enumName}' has no variant '${variantName}'`, span);
+          this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
           return undefined;
         }
         return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
@@ -6809,10 +6952,7 @@ class Checker {
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);
     if (index === -1) {
-      this.error(
-        `enum '${enumName}' has no variant '${variantName}'`,
-        span,
-      );
+      this.error(this.noVariantMessage(enumName, variantName, type.def.variants), span);
       return undefined;
     }
     const payloadTypes = type.def.variants[index]!.payloads;
@@ -8093,7 +8233,17 @@ class Checker {
             "E0205",
           );
         } else {
-          this.error(`undefined function '${name}'`, expr.callee.span, "E0205");
+          // A typo one edit from a callable name earns the did-you-mean
+          // clause: the overload sets and generic functions are callable
+          // spellings too, and a constant is named so the retry can meet the
+          // constants-are-not-callable voice one step later.
+          const candidates = [
+            ...this.functions.keys(),
+            ...this.genericFns.keys(),
+            ...this.overloadSets.keys(),
+            ...this.consts.keys(),
+          ];
+          this.error(`undefined function '${name}'${this.didYouMean(name, candidates)}`, expr.callee.span, "E0205");
         }
       } else {
         this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0205");
@@ -9891,7 +10041,11 @@ class Checker {
       // is what a no-method call falls to, never what it loses to.
       const sugared = this.tryImportedUnitMethodSugar(expr, callee, recvType, tName, expected);
       if (sugared !== undefined) return sugared;
-      this.error(`type '${tName}' has no method '${methodName}'`, callee.fieldSpan, "E0206");
+      this.error(
+        `type '${tName}' has no method '${methodName}'${this.suggestMethodName(recvType, tName, methodName)}`,
+        callee.fieldSpan,
+        "E0206",
+      );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -11516,7 +11670,7 @@ class Checker {
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);
     if (index === -1) {
-      this.error(`enum '${type.def.name}' has no variant '${variantName}'`, expr.callee.span);
+      this.error(this.noVariantMessage(type.def.name, variantName, type.def.variants), expr.callee.span);
       argsAway();
       return { kind: "error" };
     }
@@ -11619,6 +11773,11 @@ class Checker {
     const objectType = this.checkExpr(expr.object, undefined);
     if (objBlocked !== undefined) this.frozenNavDepth--;
     if (objectType.kind === "error") return objectType;
+    // The parser's recovery placeholder for a missing field name: the
+    // expectation's diagnostic already named the spot, so the resolution
+    // stays silent — one report per root cause, and no user-facing message
+    // ever quotes '<error>'.
+    if (expr.field === RECOVERY_NAME) return { kind: "error" };
     // The whole-value law for a frozen path: outside navigation, completing
     // a path that is (or leads above) a live view's chain hands the region's
     // owning reference out of the field — `let xs = img.data;`, `f(img.data)`,
@@ -11711,7 +11870,7 @@ class Checker {
         return this.makeMethodValue(expr, objectType, sig);
       }
       this.error(
-        `struct '${objectType.def.name}' has no field '${expr.field}'`,
+        `struct '${objectType.def.name}' has no field '${expr.field}'${this.didYouMean(expr.field, objectType.def.fields.map((f) => f.name))}`,
         expr.fieldSpan,
       );
       return { kind: "error" };
@@ -12169,7 +12328,10 @@ class Checker {
           structType = instantiated;
         }
       } else {
-        this.error(`unknown struct '${expr.name}'`, expr.nameSpan);
+        this.error(
+          `unknown struct '${expr.name}'${this.didYouMean(expr.name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`,
+          expr.nameSpan,
+        );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
         return { kind: "error" };
@@ -12199,7 +12361,7 @@ class Checker {
           );
         } else {
           this.error(
-            `struct '${expr.name}' has no field '${field.name}'`,
+            `struct '${expr.name}' has no field '${field.name}'${this.didYouMean(field.name, structType.def.fields.map((f) => f.name))}`,
             field.nameSpan,
           );
           this.checkExpr(field.value, undefined);
@@ -13094,6 +13256,10 @@ class Checker {
     for (let i = 0; i < expr.arms.length; i++) {
       const info = infos[i]!;
       if (info.kind === "guarded") continue;
+      // A recovery wildcard names its own error above: it asserts nothing
+      // about what the arm covers, so it neither warns the arms after it
+      // unreachable nor folds a total coverer into the state.
+      if (info.kind === "wildcard" && info.recovery === true) continue;
       if (st.sawTopTotal) {
         if (!this.unreachableArmWarned.has(expr.arms[i]!.pattern.span.start)) {
           this.unreachableArmWarned.add(expr.arms[i]!.pattern.span.start);
@@ -13116,20 +13282,23 @@ class Checker {
     // Exhaustiveness. Guards, range patterns and float literals never
     // contribute: an arm guarded with `if` may fall through, a range covers a
     // slice of values, and floats always leave room for NaN, which matches no
-    // literal pattern.
+    // literal pattern. A recovery wildcard contributes neither — its arm
+    // names its own error above, and reading it as a coverer would fake the
+    // match exhaustive behind that error.
+    const covering = infos.filter((i) => !(i.kind === "wildcard" && i.recovery === true));
     if (scrutineeType.kind === "enum") {
       const def = scrutineeType.def;
       const missing: string[] = [];
       const budget: ExhaustBudget = { left: 20000 };
       def.variants.forEach((variant, index) => {
-        const fullyCovered = variantJointlyCovered(infos, index, def, budget);
+        const fullyCovered = variantJointlyCovered(covering, index, def, budget);
         if (!fullyCovered) missing.push(variant.name);
       });
       if (missing.length > 0) {
         this.error(
           this.exhaustiveMessage(
             `match is not exhaustive: missing variant(s) ${missing.map((m) => `'${m}'`).join(", ")}; add arms for them, or a catch-all '_ =>'`,
-            infos,
+            covering,
           ),
           expr.span,
           "E0204",
@@ -13138,11 +13307,11 @@ class Checker {
       }
     } else if (scrutineeType.kind === "struct") {
       const budget: ExhaustBudget = { left: 20000 };
-      if (!columnsCover(infos, scrutineeType, budget)) {
+      if (!columnsCover(covering, scrutineeType, budget)) {
         this.error(
           this.exhaustiveMessage(
             `match on ${typeName(scrutineeType)} is not exhaustive; add a total struct pattern or a catch-all '_ =>'`,
-            infos,
+            covering,
           ),
           expr.span,
           "E0204",
@@ -13150,13 +13319,13 @@ class Checker {
         sawError = true;
       }
     } else if (scrutineeType.kind === "prim" && scrutineeType.name === "bool") {
-      const hasTrue = infos.some((i) => matchesBoolValue(i, true));
-      const hasFalse = infos.some((i) => matchesBoolValue(i, false));
+      const hasTrue = covering.some((i) => matchesBoolValue(i, true));
+      const hasFalse = covering.some((i) => matchesBoolValue(i, false));
       if (!(hasTrue && hasFalse)) {
         this.error(
           this.exhaustiveMessage(
             "match on bool is not exhaustive: cover both 'true' and 'false', or add a catch-all '_ =>'",
-            infos,
+            covering,
           ),
           expr.span,
           "E0204",
@@ -13164,11 +13333,11 @@ class Checker {
         sawError = true;
       }
     } else {
-      if (!infos.some((info) => coversWholeType(info, scrutineeType))) {
+      if (!covering.some((info) => coversWholeType(info, scrutineeType))) {
         this.error(
           this.exhaustiveMessage(
             `match on ${typeName(scrutineeType)} needs a catch-all arm; add '_ =>'`,
-            infos,
+            covering,
           ),
           expr.span,
           "E0204",
@@ -13355,14 +13524,18 @@ class Checker {
         pattern.span,
         "E0204",
       );
-      return { kind: "wildcard" };
+      return { kind: "wildcard", recovery: true };
     }
     const def = expected.def;
     if (pattern.name !== def.name && pattern.name !== def.genericBase) {
       const named = this.ctx.lookup(pattern.name);
       if (named === undefined || named.kind !== "struct") {
-        this.error(`unknown struct '${pattern.name}'`, pattern.span, "E0204");
-        return { kind: "wildcard" };
+        this.error(
+          `unknown struct '${pattern.name}'${this.didYouMean(pattern.name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`,
+          pattern.span,
+          "E0204",
+        );
+        return { kind: "wildcard", recovery: true };
       }
       this.error(
         `pattern refers to struct '${pattern.name}' but scrutinee is '${def.name}'`,
@@ -13432,7 +13605,7 @@ class Checker {
         pattern.span,
         "E0204",
       );
-      return { kind: "wildcard" };
+      return { kind: "wildcard", recovery: true };
     }
     const def = expected.def;
     if (pattern.elems.length !== def.fields.length) {
@@ -13664,11 +13837,11 @@ class Checker {
         return { kind: "bind", name: pattern.name, type: expected };
       }
       this.error(
-        `unknown variant '${pattern.name}' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_'`,
+        `unknown variant '${pattern.name}' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_'${this.didYouMean(pattern.name, this.variantIndex.keys())}`,
         pattern.span,
         "E0204",
       );
-      return { kind: "wildcard" };
+      return { kind: "wildcard", recovery: true };
     }
 
     // Non-enum scrutinee: a bare identifier binds the whole scrutinee value
@@ -13677,6 +13850,10 @@ class Checker {
   }
 
   private resolveVariantPattern(pattern: VariantPat, expected: RhoType): PatternInfo {
+    // The parser's recovery placeholder for a variant name it could not read:
+    // the expectation's diagnostic already named the spot, so the resolution
+    // stays silent and the arm recovers as a wildcard.
+    if (pattern.variantName === RECOVERY_NAME) return { kind: "wildcard", recovery: true };
     if (expected.kind !== "enum") {
       if (expected.kind !== "error") {
         const name = pattern.enumName !== undefined ? `${pattern.enumName}::${pattern.variantName}` : pattern.variantName;
@@ -13686,7 +13863,7 @@ class Checker {
           "E0204",
         );
       }
-      return { kind: "wildcard" };
+      return { kind: "wildcard", ...(expected.kind !== "error" ? { recovery: true as const } : {}) };
     }
     let targetDef = expected.def;
     if (pattern.enumName !== undefined) {
@@ -13702,7 +13879,7 @@ class Checker {
             headSegmentSpan(pattern.span, pattern.enumName),
             "E0204",
           );
-          return { kind: "wildcard" };
+          return { kind: "wildcard", recovery: true };
         }
         if (named.def !== targetDef) {
           this.error(
@@ -13717,11 +13894,11 @@ class Checker {
     const index = targetDef.variants.findIndex((v) => v.name === pattern.variantName);
     if (index === -1) {
       this.error(
-        `enum '${targetDef.name}' has no variant '${pattern.variantName}'`,
+        this.noVariantMessage(targetDef.name, pattern.variantName, targetDef.variants),
         pattern.span,
         "E0204",
       );
-      return { kind: "wildcard" };
+      return { kind: "wildcard", recovery: true };
     }
     const variant = targetDef.variants[index]!;
     const payloads = variant.payloads;
@@ -14013,7 +14190,9 @@ class Checker {
         downstream: true,
       };
     }
-    return { message: `undefined variable '${name}'`, downstream: false };
+    // The read side's did-you-mean law answers the write side too: the same
+    // typo through an assignment target earns the same clause.
+    return { message: `undefined variable '${name}'${this.suggestClause(name)}`, downstream: false };
   }
 
   /**
@@ -14504,6 +14683,13 @@ class Checker {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }
+    // The parser's recovery placeholder for a missing field name: the
+    // expectation's diagnostic already named the spot, so the resolution
+    // stays silent — no user-facing message ever quotes '<error>'.
+    if (fieldTarget.field === RECOVERY_NAME) {
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
     // Tuples are immutable: no field-by-field assignment, even on a `let mut`
     // tuple. A new tuple replaces the old one whole.
     if (objectType.kind === "struct" && objectType.def.isTuple) {
@@ -14525,7 +14711,7 @@ class Checker {
     const field = objectType.def.fields.find((f) => f.name === fieldTarget.field);
     if (field === undefined) {
       this.error(
-        `struct '${objectType.def.name}' has no field '${fieldTarget.field}'`,
+        `struct '${objectType.def.name}' has no field '${fieldTarget.field}'${this.didYouMean(fieldTarget.field, objectType.def.fields.map((f) => f.name))}`,
         fieldTarget.fieldSpan,
       );
       this.checkExpr(stmt.value, undefined);

@@ -89,6 +89,72 @@ export function diagnosticLimitNote(): Diagnostic {
 }
 
 /**
+ * The edit distance between two identifiers: the restricted (optimal-string-
+ * alignment) Damerau-Levenshtein over the raw spellings — one DP row plus a
+ * transposition check, cheap because identifiers are short. A transposition
+ * costs ONE edit, which is the weight a swapped pair of letters carries to a
+ * reader: `coutn` sits one edit from `count`, not two.
+ */
+function identifierDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  let twoPrevious: number[] | undefined;
+  let previous: number[] = [];
+  for (let j = 0; j <= b.length; j++) previous.push(j);
+  for (let i = 1; i <= a.length; i++) {
+    const current: number[] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      let value = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+      if (
+        i > 1 &&
+        j > 1 &&
+        a.charCodeAt(i - 1) === b.charCodeAt(j - 2) &&
+        a.charCodeAt(i - 2) === b.charCodeAt(j - 1)
+      ) {
+        value = Math.min(value, (twoPrevious?.[j - 2] ?? Number.POSITIVE_INFINITY) + 1);
+      }
+      current.push(value);
+    }
+    twoPrevious = previous;
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/**
+ * The one name a mistyped identifier most plausibly meant, or undefined when
+ * none sits close enough — a suggestion names the cure, never a guess. The
+ * law: one edit always close enough (a transposition, insertion, deletion or
+ * substitution of a real spelling is the typo), two edits only for a name of
+ * six letters or more (two edits inside a short name is a guess — `make`
+ * must not read as `main`), never a distance as large as the written name is
+ * long, and the winner must be unique — a tie says the evidence cannot pick,
+ * so nothing fires and a typo never earns a false hint.
+ */
+export function closestName(name: string, candidates: Iterable<string>): string | undefined {
+  let best: string | undefined;
+  let bestDistance = Infinity;
+  let ties = 0;
+  for (const candidate of candidates) {
+    if (candidate === name) continue;
+    const distance = identifierDistance(name, candidate);
+    if (distance > 2) continue;
+    if (distance >= name.length) continue;
+    if (distance > 1 && name.length < 6) continue;
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+      ties = 1;
+    } else if (distance === bestDistance) {
+      ties++;
+    }
+  }
+  return ties === 1 ? best : undefined;
+}
+
+/**
  * Render `text` for embedding between quotes in a diagnostic message.
  * Control characters (C0, C1, DEL) and the BOM are invisible or terminal-hostile,
  * so they are spelled `\u{XXXX}`; every other character — including printable
