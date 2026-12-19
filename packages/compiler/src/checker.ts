@@ -984,6 +984,23 @@ function suggestionClause(name: string, candidates?: Iterable<string>): string {
 }
 
 /**
+ * The did-you-mean clause over one module's qualified names (`vec::Color`,
+ * `vec::Item`). The written tail carries the typo — the `${head}::` prefix
+ * was spelled right, which is exactly how the diagnostic knows the module is
+ * real — so the distance runs on the tails and the answer spells the full
+ * path the user can paste: `— did you mean 'vec::Item'?`. No near tail, or a
+ * tie between two, keeps the plain message.
+ */
+function moduleSuggestionClause(head: string, tail: string, qualified: readonly string[]): string {
+  const byTail = new Map<string, string>();
+  for (const name of qualified) {
+    if (!byTail.has(name.slice(head.length + 2))) byTail.set(name.slice(head.length + 2), name);
+  }
+  const suggestion = closestName(tail, byTail.keys());
+  return suggestion !== undefined ? ` — did you mean '${byTail.get(suggestion)}'?` : "";
+}
+
+/**
  * The diagnostic for a name that stands where a type is written and names no
  * type. A trait is never a type of its own: a value of any type implementing
  * it is `dyn Trait`, and the trait's name bounds a type parameter. A trait
@@ -3342,21 +3359,33 @@ class Checker {
   /**
    * The diagnostic for `Name::Variant` where `Name` is no enum. When the name
    * IS something the user declared, say what it is: "unknown enum 'id'" on a
-   * function reads like a resolver bug instead of a wrong `::` use. When the
-   * name matches a unit the host enumerated (the toolchain's std, a project
-   * dependency) the diagnostic BECOMES the fix: the import spelling is the
-   * primary message, the forgotten-import shape the survey measured as the
-   * highest-frequency low-cost repair. An empty hint (two units answering one
-   * name) is no hint; a name nothing offers keeps the plain unknown wording,
-   * so a typo never gets a false suggestion.
+   * function reads like a resolver bug instead of a wrong `::` use — and the
+   * same holds for a struct or a trait, which the plain wording would call an
+   * unknown enum. When the name is a `::` path whose head is a module of the
+   * build (`vec::Wrong`), the module exists and the missing thing is the
+   * segment after it, so the diagnostic names the module and what it lacks.
+   * When the name matches a unit the host enumerated (the toolchain's std, a
+   * project dependency) the diagnostic BECOMES the fix: the import spelling
+   * is the primary message, the forgotten-import shape the survey measured as
+   * the highest-frequency low-cost repair. An empty hint (two units answering
+   * one name) is no hint; a name nothing offers keeps the plain unknown
+   * wording, so a typo never gets a false suggestion.
    */
-  private notAnEnumName(name: string): string {
+  private notAnEnumName(name: string, variant?: string): string {
     if (this.lookupLocal(name) !== undefined) {
       return `'${name}' is a variable, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
     }
     if (this.functions.has(name)) {
       return `'${name}' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
     }
+    if (this.traits.has(name)) {
+      return `'${name}' is a trait, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+    }
+    if (this.ctx.lookup(name)?.kind === "struct") {
+      return `'${name}' is a struct, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+    }
+    const moduleRow = this.moduleNotAnEnumRow(name, variant);
+    if (moduleRow !== undefined) return moduleRow;
     const hint = this.moduleHints?.get(name);
     if (hint !== undefined && hint !== "") {
       return `unknown name '${name}' — ${hint} exists but is not imported; add 'import "${hint}";'`;
@@ -3365,6 +3394,72 @@ class Checker {
     // the enum names (declared and generic); nothing else matches, so a name
     // of some other kind keeps the plain wording.
     return `unknown enum '${name}'${this.didYouMean(name, [...this.ctx.enumNames(), ...this.genericEnums.keys()])}`;
+  }
+
+  /**
+   * Whether any registered name answers under `${head}::`: the merged table
+   * holds a module's items only when some file imported it, so a hit says the
+   * head is a real module, not a typo. Error-path only — the scan walks the
+   * name tables, nothing on the check's hot path consults it.
+   */
+  private isModuleHead(head: string): boolean {
+    const prefix = `${head}::`;
+    for (const name of this.ctx.typeNames()) if (name.startsWith(prefix)) return true;
+    for (const name of this.functions.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.consts.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.traits.keys()) if (name.startsWith(prefix)) return true;
+    for (const name of this.genericFns.keys()) if (name.startsWith(prefix)) return true;
+    return false;
+  }
+
+  /** The registered names of one pool that answer under `${head}::`. */
+  private namesUnder(head: string, pool: Iterable<string>): string[] {
+    const prefix = `${head}::`;
+    return [...pool].filter((name) => name.startsWith(prefix));
+  }
+
+  /**
+   * The one enum under `${head}::` whose variants include `variant`, or
+   * undefined when none (or more than one) does — the evidence must pick a
+   * single carrier before the diagnostic names it.
+   */
+  private enumUnderCarryingVariant(head: string, variant: string): string | undefined {
+    let hit: string | undefined;
+    for (const name of this.namesUnder(head, this.ctx.enumNames())) {
+      const t = this.ctx.lookup(name);
+      if (t?.kind === "enum" && t.def.variants.some((v) => v.name === variant)) {
+        if (hit !== undefined) return undefined;
+        hit = name;
+      }
+    }
+    return hit;
+  }
+
+  /**
+   * The row for a `::` path whose head is a module of the build — the case
+   * where the module is real and the missing thing is elsewhere. A qualified
+   * enum path (`vec::Wrong` from `vec::Wrong::Red`) lacks the enum after the
+   * module; a bare module name in an enum position (the pattern `vec::Red`,
+   * which skipped the type level) is a module used as an enum. Undefined when
+   * the head names no module, so a plain typo keeps the plain wording and the
+   * forgotten-import hint keeps its turn.
+   */
+  private moduleNotAnEnumRow(name: string, variant?: string): string | undefined {
+    const sep = name.indexOf("::");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (!this.isModuleHead(head)) return undefined;
+    if (sep !== -1) {
+      const tail = name.slice(sep + 2);
+      const enums = this.namesUnder(head, this.ctx.enumNames());
+      return `module '${head}' has no enum '${tail}'${moduleSuggestionClause(head, tail, enums)}`;
+    }
+    // The path skipped the type level: name the enum that carries the
+    // variant when exactly one does, else the shape to write.
+    const carrier = variant !== undefined ? this.enumUnderCarryingVariant(head, variant) : undefined;
+    if (carrier !== undefined) {
+      return `'${head}' is a module, not an enum: the variant lives at '${carrier}::${variant}'`;
+    }
+    return `'${head}' is a module, not an enum: the path names the enum too — '${head}::Enum::Variant'`;
   }
 
   /**
@@ -3812,10 +3907,61 @@ class Checker {
     }
     const found = this.ctx.lookup(typeExpr.name);
     if (found === undefined) {
-      this.error(notATypeName(this.traits, typeExpr.name, "", this.typeNameCandidates()), typeExpr.span);
+      this.error(this.notATypeNameRow(typeExpr.name), typeExpr.span);
       return { kind: "error" };
     }
     return found;
+  }
+
+  /**
+   * The diagnostic for a written type that names no type. A `::` path whose
+   * head is a module of the build (`vec::Point`) keeps the module out of the
+   * blame — the module is real, and the missing thing is the segment after it
+   * (`module 'vec' has no type 'Point'`, with the did-you-mean over that
+   * module's own types) or the tail is a function or constant where a type
+   * was written. A bare module name in a type position says what the name is.
+   * A trait keeps its exact-name answer, and a head that names no module
+   * keeps the plain wording — a typo earns no module story.
+   */
+  private notATypeNameRow(name: string): string {
+    if (this.traits.has(name)) {
+      return notATypeName(this.traits, name, "", this.typeNameCandidates());
+    }
+    const sep = name.indexOf("::");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (this.isModuleHead(head)) {
+      if (sep === -1) return `'${name}' is a module, not a type`;
+      if (this.functions.has(name)) return `'${name}' is a function, not a type`;
+      if (this.consts.has(name)) return `'${name}' is a constant, not a type`;
+      const tail = name.slice(sep + 2);
+      const types = this.namesUnder(head, this.ctx.typeNames());
+      return `module '${head}' has no type '${tail}'${moduleSuggestionClause(head, tail, types)}`;
+    }
+    return notATypeName(this.traits, name, "", this.typeNameCandidates());
+  }
+
+  /**
+   * The diagnostic for a struct literal or struct pattern that names no
+   * struct. The same law the enum and type rows speak: a name that IS
+   * something declared says what it is (an enum built like a struct, a module
+   * used where a struct was written), and a `::` path through a module of the
+   * build blames the segment after the module — `module 'vec' has no struct
+   * 'Wrong'` — with the did-you-mean over that module's own structs. A name
+   * nothing answers for keeps the plain unknown-struct wording.
+   */
+  private notAStructNameRow(name: string): string {
+    if (this.ctx.lookup(name)?.kind === "enum") {
+      return `'${name}' is an enum, not a struct`;
+    }
+    const sep = name.indexOf("::");
+    const head = sep === -1 ? name : name.slice(0, sep);
+    if (this.isModuleHead(head)) {
+      if (sep === -1) return `'${name}' is a module, not a struct`;
+      const tail = name.slice(sep + 2);
+      const structs = this.namesUnder(head, this.ctx.structNames());
+      return `module '${head}' has no struct '${tail}'${moduleSuggestionClause(head, tail, structs)}`;
+    }
+    return `unknown struct '${name}'${this.didYouMean(name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`;
   }
 
   /**
@@ -6946,8 +7092,10 @@ class Checker {
       }
       // The message names the enum (`unknown name 'sort'`, `'sort' is a
       // function, ...`), so the span underlines the enum's segments of the
-      // path — the variant the diagnostic never blamed stays out of it.
-      this.error(this.notAnEnumName(enumName), headSegmentSpan(span, enumName));
+      // path — the variant the diagnostic never blamed stays out of it. The
+      // variant rides along for the module row: a path that skipped the type
+      // level (`vec::Red`) names the enum carrying it when exactly one does.
+      this.error(this.notAnEnumName(enumName, variantName), headSegmentSpan(span, enumName));
       return undefined;
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);
@@ -12328,10 +12476,7 @@ class Checker {
           structType = instantiated;
         }
       } else {
-        this.error(
-          `unknown struct '${expr.name}'${this.didYouMean(expr.name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`,
-          expr.nameSpan,
-        );
+        this.error(this.notAStructNameRow(expr.name), expr.nameSpan);
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
         return { kind: "error" };
@@ -13530,11 +13675,7 @@ class Checker {
     if (pattern.name !== def.name && pattern.name !== def.genericBase) {
       const named = this.ctx.lookup(pattern.name);
       if (named === undefined || named.kind !== "struct") {
-        this.error(
-          `unknown struct '${pattern.name}'${this.didYouMean(pattern.name, [...this.ctx.structNames(), ...this.genericStructs.keys()])}`,
-          pattern.span,
-          "E0204",
-        );
+        this.error(this.notAStructNameRow(pattern.name), pattern.span, "E0204");
         return { kind: "wildcard", recovery: true };
       }
       this.error(
@@ -13873,9 +14014,12 @@ class Checker {
         const named = this.ctx.lookup(pattern.enumName);
         if (named === undefined || named.kind !== "enum") {
           // The message names the enum, so the span underlines the enum's
-          // segments of the qualified pattern, not the variant with it.
+          // segments of the qualified pattern, not the variant with it. The
+          // variant rides along for the module row: a pattern that skipped
+          // the type level (`vec::Red`) names the enum carrying it when
+          // exactly one does.
           this.error(
-            this.notAnEnumName(pattern.enumName),
+            this.notAnEnumName(pattern.enumName, pattern.variantName),
             headSegmentSpan(pattern.span, pattern.enumName),
             "E0204",
           );
