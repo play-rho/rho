@@ -1,0 +1,344 @@
+/**
+ * Black-box tests of `rho watch` — the dev loop. Each test starts the built
+ * CLI as a new process watching a scratch project, exactly the way a user
+ * does, pokes files with ordinary writes, and reads the one-line reports
+ * back: the opening build, the rebuild lines, the diagnostic line, the
+ * --run child's streamed output, and the Ctrl-C summary. The debounce runs
+ * at RHO_WATCH_DEBOUNCE_MS so the waits are short and deterministic, and a
+ * failed assertion always stops its session — a leaked watcher would hang
+ * the whole suite.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI to completion and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-watch-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run `body` with a watch session over `args` from `cwd`; the session is
+ * stopped whatever `body` does — an assertion failure must never leave a
+ * watcher (or a run child) behind.
+ */
+async function withSession(cwd, args, body, debounceMs = 25) {
+  const session = new Watch(cwd, args, debounceMs);
+  try {
+    return await body(session);
+  } finally {
+    session.stop();
+  }
+}
+
+/** The watch children's command lines on this machine, for one target path. */
+function runnersOf(realTarget) {
+  const needle = `cli.js run ${realTarget}`;
+  return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line.includes(needle));
+}
+
+/** Last resort of the kill-law test: nothing of a failed assertion may keep spinning. */
+function killRunners(realTarget) {
+  try {
+    execFileSync("pkill", ["-f", `cli.js run ${realTarget}`]);
+  } catch {
+    // pkill exits nonzero when nothing matched — that is the good case.
+  }
+}
+
+/** A watch session: the CLI as a child process, its output accumulated, waits against it. */
+class Watch {
+  /**
+   * `cwd` is the session's working directory; `args` the watch arguments
+   * (`["watch", "proj", "--run"]`). The debounce always comes from the env
+   * override so the waits are short.
+   */
+  constructor(cwd, args, debounceMs) {
+    this.proc = spawn(process.execPath, [CLI, ...args], {
+      cwd,
+      env: { ...process.env, RHO_WATCH_DEBOUNCE_MS: String(debounceMs) },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    this.stdout = "";
+    this.stderr = "";
+    this.proc.stdout.on("data", (d) => (this.stdout += d));
+    this.proc.stderr.on("data", (d) => (this.stderr += d));
+    this.exited = new Promise((resolve) => this.proc.once("close", (code) => resolve(code)));
+  }
+
+  /** Wait until `stdout` matches `regex`; with `nth`, until it has that many matches. */
+  async waitFor(regex, nth = null, timeoutMs = 20000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const matches = this.stdout.match(regex);
+      if (matches !== null && (nth === null || matches.length >= nth)) return matches;
+      if (Date.now() > deadline) {
+        throw new Error(
+          `timed out waiting for ${regex} — stdout:\n${this.stdout}\nstderr:\n${this.stderr}`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  /** Make sure nothing new arrives for `quietMs`: pins a change that must NOT rebuild. */
+  async assertQuiet(regex, quietMs) {
+    const before = (this.stdout.match(regex) ?? []).length;
+    await new Promise((resolve) => setTimeout(resolve, quietMs));
+    const after = (this.stdout.match(regex) ?? []).length;
+    assert.equal(after, before, `nothing should rebuild in ${quietMs} ms, stdout:\n${this.stdout}`);
+  }
+
+  stop(signal = "SIGINT") {
+    this.proc.kill(signal);
+  }
+}
+
+const OK_LINE = /^\d\d:\d\d:\d\d ok — \d+\.\d+ ms$/gm;
+
+/** A program that prints its marker and then spins for a minute: the kill law's victim. */
+const SPINNER = (marker) =>
+  [
+    'import "std/clock";',
+    "",
+    "fn main() -> i32 {",
+    `  println("${marker}");`,
+    "  let mut spin = 0;",
+    "  let start = clock::monotonicMs();",
+    "  while clock::monotonicMs() - start < 60000.0 {",
+    "    spin += 1;",
+    "  }",
+    "  if spin > 0 { 1 } else { 0 }",
+    "}",
+    "",
+  ].join("\n");
+
+/** A two-file project (rho.toml + src/main.rho importing src/util.rho). */
+function writeClosureProject(proj) {
+  mkdirSync(join(proj, "src"), { recursive: true });
+  writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.0"\n');
+  writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util::answer()\n}\n');
+  writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  42\n}\n");
+}
+
+describe("rho watch — the dev loop", () => {
+  it("reports the opening build, rebuilds on a save, prints one diagnostic line, recovers, and Ctrl-C sums it up at exit 0", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  7\n}\n");
+
+      await withSession(dir, ["watch", "app.rho"], async (session) => {
+        await session.waitFor(/watching 1 file from app\.rho \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE); // the opening build's report
+        assert.equal(session.stderr, "");
+
+        // A clean save: one more ok line, nothing else.
+        writeFileSync(file, "fn main() -> i32 {\n  8\n}\n");
+        await session.waitFor(OK_LINE, 2);
+
+        // A broken save: the first diagnostic, one line, in the CLI's voice.
+        writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
+        await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0200\] /m);
+
+        // The fix: back to ok.
+        writeFileSync(file, "fn main() -> i32 {\n  9\n}\n");
+        await session.waitFor(OK_LINE, 3);
+
+        session.stop();
+        assert.equal(await session.exited, 0, "clean Ctrl-C exits 0");
+        assert.equal(session.stderr, "", "a clean session keeps stderr empty");
+        assert.match(session.stdout, /watching 1 file from app\.rho \(Ctrl-C to stop\)\n/);
+        assert.match(session.stdout, /watched 1 file, 4 builds, 1 error\n/);
+      });
+    });
+  });
+
+  it("SIGTERM closes as cleanly as Ctrl-C", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "app.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  7\n}\n");
+
+      await withSession(dir, ["watch", "app.rho"], async (session) => {
+        await session.waitFor(OK_LINE);
+
+        session.stop("SIGTERM");
+        assert.equal(await session.exited, 0, "SIGTERM is a clean stop too");
+        assert.match(session.stdout, /watched 1 file, 1 build, 0 errors\n/);
+      });
+    });
+  });
+
+  it("the watch set is the import closure plus the manifests: a dependency's save and rho.toml's rebuild, a stranger's does not", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(/watching 3 files under proj \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE);
+
+        // An imported file's save rebuilds.
+        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
+        await session.waitFor(OK_LINE, 2);
+
+        // The manifest's save rebuilds ([build] and [dependencies] ride it).
+        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.2.0"\n');
+        await session.waitFor(OK_LINE, 3);
+
+        // A file the build never loads is outside the set: no rebuild.
+        writeFileSync(join(proj, "src", "stranger.rho"), "pub fn unused() -> i32 {\n  0\n}\n");
+        await session.assertQuiet(OK_LINE, 700);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 3 files, 3 builds, 0 errors\n/);
+      });
+    });
+  });
+
+  it("a save-all storm inside the debounce window is one rebuild", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      writeClosureProject(proj);
+
+      // A wide window: the storm's writes land well inside it.
+      await withSession(dir, ["watch", "proj"], async (session) => {
+        await session.waitFor(OK_LINE);
+
+        // The storm: three participating files written back to back.
+        writeFileSync(join(proj, "src", "main.rho"), 'import "util.rho";\n\nfn main() -> i32 {\n  util::answer() + 1\n}\n');
+        writeFileSync(join(proj, "src", "util.rho"), "pub fn answer() -> i32 {\n  43\n}\n");
+        writeFileSync(join(proj, "rho.toml"), '[package]\nname = "watched"\nversion = "0.1.1"\n');
+        await session.waitFor(OK_LINE, 2);
+
+        // Past the window: nothing else may have fired, however the OS
+        // spread the saves' events.
+        await session.assertQuiet(OK_LINE, 1500);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 3 files, 2 builds, 0 errors\n/);
+      });
+    }, 1000);
+  });
+
+  it("--run streams the program's output and re-executes it after every good build", async () => {
+    await inScratch(async (dir) => {
+      const proj = join(dir, "proj");
+      mkdirSync(join(proj, "src"), { recursive: true });
+      writeFileSync(join(proj, "rho.toml"), '[package]\nname = "rerun"\nversion = "0.1.0"\n');
+      writeFileSync(join(proj, "src", "main.rho"), 'fn main() -> i32 {\n  println("v1");\n  0\n}\n');
+
+      await withSession(dir, ["watch", "proj", "--run"], async (session) => {
+        await session.waitFor(/watching 2 files under .*proj — re-running on save \(Ctrl-C to stop\)\n/);
+        await session.waitFor(OK_LINE);
+        await session.waitFor(/v1\n/);
+
+        // The save re-executes: v2 streams from the replacement run.
+        writeFileSync(join(proj, "src", "main.rho"), 'fn main() -> i32 {\n  println("v2");\n  0\n}\n');
+        await session.waitFor(OK_LINE, 2);
+        await session.waitFor(/v2\n/);
+
+        session.stop();
+        assert.equal(await session.exited, 0);
+        assert.match(session.stdout, /watched 2 files, 2 builds, 0 errors\n/);
+        assert.doesNotMatch(session.stdout, /run exited/);
+      });
+    });
+  });
+
+  it("--run kills the previous run's whole process group on the next save, and the shutdown kills the last one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-watch-kill-"));
+    const proj = join(dir, "proj");
+    try {
+      mkdirSync(join(proj, "src"), { recursive: true });
+      writeFileSync(join(proj, "rho.toml"), '[package]\nname = "killlaw"\nversion = "0.1.0"\n');
+      writeFileSync(join(proj, "src", "main.rho"), SPINNER("spin v1"));
+      const realProj = realpathSync(proj); // the spelling the run child carries
+
+      await withSession(dir, ["watch", "proj", "--run"], async (session) => {
+        await session.waitFor(OK_LINE);
+        await session.waitFor(/spin v1\n/);
+
+        // The first run holds the process while watch stays responsive.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const holding = runnersOf(realProj);
+        assert.equal(holding.length, 1, "exactly one run holds:\n" + holding.join("\n"));
+
+        // The save kills that group and starts the replacement.
+        writeFileSync(join(proj, "src", "main.rho"), SPINNER("spin v2"));
+        await session.waitFor(OK_LINE, 2);
+        await session.waitFor(/spin v2\n/);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const after = runnersOf(realProj);
+        assert.equal(after.length, 1, "the killed run left no orphan:\n" + after.join("\n"));
+
+        // The shutdown kills the last one too: no survivors, exit 0.
+        session.stop();
+        assert.equal(await session.exited, 0);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const survivors = runnersOf(realProj);
+        assert.equal(survivors.length, 0, "no run survives the shutdown:\n" + survivors.join("\n"));
+        assert.match(session.stdout, /watched 2 files, 2 builds, 0 errors\n/);
+      });
+    } finally {
+      try {
+        killRunners(realpathSync(proj));
+      } catch {
+        // Nothing was created; nothing can be left spinning.
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a startup refusal exits nonzero before anything is watched", async () => {
+    await inScratch(async (dir) => {
+      // A file that does not exist.
+      const missing = rho("watch", join(dir, "missing.rho"));
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /error: .*does not exist/);
+      assert.equal(missing.stdout, "");
+
+      // A compiled module: nothing to watch, the cure is rho run.
+      writeFileSync(join(dir, "app.wasm"), "\0asm");
+      const wasm = rho("watch", join(dir, "app.wasm"));
+      assert.equal(wasm.status, 1);
+      assert.match(wasm.stderr, /is a compiled module/);
+      assert.match(wasm.stderr, /'rho run'/);
+
+      // No manifest at or above the directory.
+      const bare = spawnSync(process.execPath, [CLI, "watch"], { cwd: dir, encoding: "utf8" });
+      assert.equal(bare.status, 1);
+      assert.match(bare.stderr, /error: no rho.toml found in this directory or above/);
+      assert.equal(bare.stdout, "");
+
+      // An unknown flag names the accepted flags and the manual.
+      const flag = rho("watch", "--bogus");
+      assert.equal(flag.status, 1);
+      assert.match(flag.stderr, /error: unknown flag '--bogus' for 'rho watch'/);
+      assert.match(flag.stderr, /accepted flags: --run/);
+      assert.match(flag.stderr, /run 'rho help watch' for this command's manual/);
+    });
+  });
+});

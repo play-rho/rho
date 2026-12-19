@@ -1068,6 +1068,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
 | `rho check [<file.rho>|<dir>]` | Type-check without emitting a module |
 | `rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, run a project directory, or run a compiled module as it stands — with host functions for its externs |
+| `rho watch [<file.rho>|<dir>] [--run]` | The dev loop: recompile on every save, one line per build (the first diagnostic on a broken one); `--run` re-executes the program after every good build, killing the previous run first |
 | `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check] [--diff]` | Format `*.rho` files in place, check that they are formatted, or preview the change as a diff |
 | `rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
@@ -1079,8 +1080,9 @@ a comment inside an expression, it leaves the file untouched and says so.
 
 ### Projects
 
-`rho build`, `rho run` and `rho test` also work on a whole project (`rho check` and
-`rho doc` too when no file argument names one, and `rho package` always): when the working
+`rho build`, `rho run` and `rho test` also work on a whole project (`rho check`,
+`rho doc` and `rho watch` too when no file argument names one, and `rho package` always):
+when the working
 directory (or any directory above it) holds a `rho.toml` manifest, they act on the project
 the manifest describes. The project can be named from anywhere instead of cd-ed into:
 a directory argument (or a `rho.toml` path) — `rho run examples/hello`, `rho build

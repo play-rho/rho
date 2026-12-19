@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho watch`: the dev loop — the inner edit → `rho run` cycle closes itself** —
+  `rho watch <file.rho>|<dir>` resolves its target by the same source-or-project law
+  `rho run` keeps, builds once and reports (`ok` with the build's milliseconds and its
+  warning count, or the first diagnostic's own `file:line:col` line), then watches the
+  files that build actually loaded — the import closure the compiler hands back
+  (`project.modules`), plus every governing `rho.toml` (the root manifest and each
+  dependency project's own; the toolchain's builtin std stays out, the way it stays out
+  of `rho package`) — never a directory glob. Every save recompiles with one line of
+  report; `--run` re-executes the program after every good build as a detached child
+  running `rho run` (stdout and stderr stream live; a nonzero exit is one line), and the
+  next save kills the previous run's whole process group — SIGTERM, SIGKILL after a
+  grace — before the replacement starts, so a long-running program never blocks the
+  loop and two runs never interleave their output. The watchers sit on `fs.watch` over
+  the smallest set of directories covering the set and are filtered against it (a
+  stranger `.rho` the build never loads rebuilds nothing); events coalesce inside a
+  50 ms debounce (`RHO_WATCH_DEBOUNCE_MS` overrides it), and an event whose file's
+  mtime and size still match the last build is that save's tail, not a new change — a
+  save-all storm is one build. Compile failures are lines, not exits: watch stays up
+  for the fix. Ctrl-C (or SIGTERM) closes the watchers, kills any running child, prints
+  one summary — `watched 12 files, 34 builds, 2 errors` — and exits 0; the nonzero
+  exits are the start-up refusals (a missing input, a directory with no `rho.toml` at
+  or above it, a compiled module named for watching — run it with `rho run`) and a
+  watch that cannot observe. Pinned end-to-end by `packages/cli/test/watch.test.mjs`:
+  the closure's saves and the stranger's silence, the storm as one rebuild, the
+  streamed `--run` output, the process-group kill with no survivor, and the exit codes.
 - **`Bytes` gains a total order** — `<`, `<=`, `>` and `>=` compare two buffers
   lexicographic by unsigned byte: the first differing byte decides, and a prefix
   tie orders the shorter buffer first (the standard byte-string order — the
