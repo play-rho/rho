@@ -145,6 +145,14 @@ describe("release metadata", () => {
  *  - checked 1.2.0      minor — the whole arithmetic surface (22 functions)
  *                       went `pub` ("all 22 functions of `std/checked.rho`
  *                       are `pub`", changelog) after 1.1.0 set.
+ *  - checked 1.3.0      minor — the internals went trap-free under the debug
+ *                       builds' overflow checks: the i32 forms compute
+ *                       widened, the i64 checked forms delegate to the
+ *                       builtin methods, the i64 wrapping forms reassemble
+ *                       the wrapped value from 32-bit lanes. Surface
+ *                       unchanged; the driver pins the results bit-exact in
+ *                       release and the debug build runs the same grid
+ *                       without a trap.
  *  - hash 1.1.0         minor — CRC-64 and SipHash-2-4 (`crc64`, `crc64Str`,
  *                       `siphash24`, `siphash24Str`) added after 1.0.0 set
  *                       (changelog: "Incremental UTF-8, CRC-64, SipHash-2-4").
@@ -221,7 +229,7 @@ const STD_UNIT_VERSIONS = {
   bitset: ["1.1.0", "minor: has added after 1.0.0 — the builtin Map/Set membership spelling, one function under two names with the historical test (which keeps its name and every pin); SWAR->popcount at 1.0.0 was behavior-identical (953587ae)"],
   bytesio: ["1.4.0", "1.3.0 was the break->minor BIOErr->BioErr rename; 1.4.0 added repeat (count bytes of one value, the plane-fill constructor the video showcase, the media examples and this unit's own driver kept spelling by hand) — additive, every existing pin unchanged"],
   case: ["1.0.0", "set at introduction (bfb40969); nothing after"],
-  checked: ["1.2.0", "minor: 22 functions went pub (1201868f)"],
+  checked: ["1.3.0", "minor: the internals went trap-free under the debug builds' overflow checks — the i32 forms compute widened, the i64 checked forms delegate to the builtin methods, the i64 wrapping forms reassemble the wrapped value from 32-bit lanes; the surface is unchanged and the results stay bit-exact in every build"],
   clock: ["1.0.0", "docs-only since 628eba0e"],
   color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 — the alpha laws' one home is std/image, which overPx now calls directly"],
   design: ["1.0.0", "added today: the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],

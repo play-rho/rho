@@ -1,0 +1,78 @@
+// title: language — the raw + - * wrap: two's complement at every i32/i64 boundary
+//
+// In-code pins for the release contract of the raw arithmetic operators:
+// `2147483647 + 1` is `-2147483648`, `byte` wraps modulo 256, and every
+// add/sub/mul boundary at both widths answers the exact two's-complement
+// value. These values hold in every build — the wrap is the wasm contract —
+// while a debug build additionally traps at the operator's site (the
+// debug-side law is pinned by the tools/debug-overflow leg, which compiles
+// this same program with the manifest's debug flag and reads the trap
+// record). Constants ride variables here: the values these checks hold are
+// the run-time answers of the emitted wasm, and a debug build must keep the
+// operators live to trap on them.
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let max = 2147483647;
+  let min = -2147483647 - 1;
+  let neg1 = 0 - 1;
+
+  // i32 add: crossing the top edge lands on MIN; crossing from below stays.
+  let s = test::eqI32(s, "i32 add at MAX wraps to MIN", -2147483648, max + 1);
+  let s = test::eqI32(s, "i32 add MIN+MIN wraps to 0", 0, min + min);
+  let s = test::eqI32(s, "i32 add MIN + -1 wraps to MAX", max, min + neg1);
+  let s = test::eqI32(s, "i32 add MAX + MIN is -1, no wrap", -1, max + min);
+  let s = test::eqI32(s, "i32 add one below the edge is exact", 2147483646, max + neg1);
+
+  // i32 sub.
+  let s = test::eqI32(s, "i32 sub MIN - 1 wraps to MAX", max, min - 1);
+  let s = test::eqI32(s, "i32 sub MAX - MIN wraps to -1", -1, max - min);
+  let s = test::eqI32(s, "i32 sub MIN - MAX wraps to 1", 1, min - max);
+  let s = test::eqI32(s, "i32 sub one above the edge is exact", -2147483647, min - neg1);
+
+  // i32 mul: MIN * -1 wraps onto MIN, the signed corner.
+  let s = test::eqI32(s, "i32 mul MIN * -1 wraps to MIN", min, min * neg1);
+  let s = test::eqI32(s, "i32 mul MAX * -1 stays exact", -2147483647, max * neg1);
+  let s = test::eqI32(s, "i32 mul MIN * MIN wraps to 0", 0, min * min);
+  let s = test::eqI32(s, "i32 mul 2 * MAX wraps to -2", -2, max * 2);
+  let s = test::eqI32(s, "i32 mul by zero is 0", 0, min * 0);
+
+  // i64: the same boundaries at the wide width.
+  let i64max = 9223372036854775807i64;
+  let i64min = -9223372036854775807i64 - 1;
+  let i64neg1 = 0i64 - 1i64;
+  let s = test::eqI64(s, "i64 add at MAX wraps to MIN", i64min, i64max + 1i64);
+  let s = test::eqI64(s, "i64 add MIN+MIN wraps to 0", 0i64, i64min + i64min);
+  let s = test::eqI64(s, "i64 add MIN + -1 wraps to MAX", i64max, i64min + i64neg1);
+  let s = test::eqI64(s, "i64 sub MIN - 1 wraps to MAX", i64max, i64min - 1i64);
+  let s = test::eqI64(s, "i64 sub MAX - MIN wraps to -1", -1i64, i64max - i64min);
+  let s = test::eqI64(s, "i64 sub MIN - MAX wraps to 1", 1i64, i64min - i64max);
+  let s = test::eqI64(s, "i64 mul MIN * -1 wraps to MIN", i64min, i64min * i64neg1);
+  let s = test::eqI64(s, "i64 mul MIN * MIN wraps to 0", 0i64, i64min * i64min);
+  let s = test::eqI64(s, "i64 mul 2 * MAX wraps to -2", -2i64, i64max * 2i64);
+  let s = test::eqI64(s, "i64 mul by zero is 0", 0i64, i64min * 0i64);
+
+  // byte: the mask law keeps wrapping modulo 256 in every build.
+  let bmax = 255 as byte;
+  let b1 = 1 as byte;
+  let s = test::eqI32(s, "byte add wraps modulo 256", 0, (bmax + b1) as i32);
+  let s = test::eqI32(s, "byte sub wraps below zero", 255, (0 as byte - b1) as i32);
+  let s = test::eqI32(s, "byte mul wraps modulo 256", 254, (bmax * 2 as byte) as i32);
+
+  // Compound assignments ride the same wrap.
+  let mut x = max;
+  x += 1;
+  let s = test::eqI32(s, "i32 += at MAX wraps to MIN", -2147483648, x);
+  let mut y = min;
+  y -= 1;
+  let s = test::eqI32(s, "i32 -= at MIN wraps to MAX", max, y);
+  let mut z = min;
+  z *= neg1;
+  let s = test::eqI32(s, "i32 *= MIN * -1 wraps to MIN", min, z);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

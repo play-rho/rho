@@ -50,6 +50,7 @@ import {
   TRAP_KIND_OOM,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_INT_OVERFLOW,
   TRAP_RECORD_ADDR,
   VERSION,
   DIAGNOSTIC_BLOCKS,
@@ -1606,6 +1607,11 @@ function trapWhat(trap: TrapRecord): string {
       // The divisor's low 32 bits as the program computed them: 0 for a
       // zero divisor, -1 for the MIN/-1 overflow pair.
       return `integer division fault (divisor ${trap.index})`;
+    case TRAP_KIND_INT_OVERFLOW:
+      // A debug build's check on a source-level + - * fired before the
+      // wrapped value could carry on: the operands' low 32 bits ride
+      // index/length, and the site offset resolves to file:line:col below.
+      return "integer overflow";
     case TRAP_KIND_DEPTH:
       return `call depth overflow (limit ${trap.index}, depth ${trap.length})`;
     case TRAP_KIND_ASSERT:

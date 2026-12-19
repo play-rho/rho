@@ -77,9 +77,14 @@ export interface BuildConfig {
    */
   simd?: boolean;
   /**
-   * Compile the `debug_assert` checks: true emits them, false (the compiler's
-   * default) compiles them to nothing — their conditions stay type-checked but
-   * never run. Absent: the compiler's default applies.
+   * The debug build: true emits the `debug_assert` checks and instruments
+   * every source-level `+`, `-` and `*` on i32/i64 with an overflow trap
+   * (`integer overflow at <file>:<line>:<col>`, the division fault's
+   * shape); false (the compiler's default) compiles `debug_assert` to
+   * nothing — its condition stays type-checked but never runs — and leaves
+   * the raw operators at the wasm wrap contract, release output
+   * byte-identical to the unchecked shape. Absent: the compiler's default
+   * applies.
    */
   debug?: boolean;
 }
@@ -861,8 +866,11 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# false rejects every SIMD call at its site (E0213) — for engines",
       "# without wasm SIMD support. The default (true) compiles SIMD.",
       "# simd = true",
-      "# Compile the debug_assert checks; the default (false) compiles them",
-      "# to nothing (their conditions stay type-checked but never run).",
+      "# The debug build: compile the debug_assert checks and trap on",
+      "# integer overflow (+ - * on i32/i64) with a located record;",
+      "# the default (false) compiles debug_assert to nothing (its",
+      "# condition stays type-checked but never run) and keeps the",
+      "# raw operators at the silent wasm wrap.",
       "# debug = false",
       "",
       "# Named build profiles: each [profiles.<name>] table carries the same",

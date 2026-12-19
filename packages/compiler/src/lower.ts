@@ -616,6 +616,25 @@ class Lowerer {
     return this.check.typeOf.get(expr) ?? { kind: "error" };
   }
 
+  /**
+   * The span stamp for a source-level arithmetic binop. With the debug
+   * checks on (`EmitOptions.debug` — the flag that also keeps `debug_assert`),
+   * every `+`, `-` and `*` on i32/i64 carries its operator's source site: the
+   * marker the emitter keys its overflow checks on (trap kind 9) and the
+   * constant-folding pass refuses to fold across, so a debug build keeps the
+   * run-time check on every arithmetic the source wrote. Release builds stamp
+   * nothing — the IR, and the wasm, stay byte-identical to the unchecked
+   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
+   * strength-reduced addressing, the div-by-constant reduction) never
+   * stamps: it is not a source operator, and parts of it wrap by design.
+   */
+  private debugArithSpan(type: RhoType, span: Span): { span: Span } | Record<string, never> {
+    if (!this.debugEnabled || type.kind !== "prim" || (type.name !== "i32" && type.name !== "i64")) {
+      return {};
+    }
+    return { span };
+  }
+
   private pushScope(): void {
     this.scopes.push(new Map());
   }
@@ -2483,6 +2502,9 @@ class Lowerer {
           ...(isByteType(local.type) ? { mask: true } : {}),
           // A plain division keeps its site's span (trap record kind 3).
           ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+          // Debug builds stamp += -= *= on i32/i64 bindings with the
+          // overflow-check marker (kind 9), same as the binary form.
+          ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(local.type, stmt.span) : {}),
         });
         this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
       }
@@ -2547,6 +2569,7 @@ class Lowerer {
               rhs: rhsOperand.index,
               ...(m.type.kind === "prim" && m.type.name === "byte" ? { mask: true } : {}),
               ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+              ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(m.type, stmt.span) : {}),
             });
             this.emit({ k: "groupSet", dst: local.index, member: start, src: result.index, wasm: m.wasm });
           }
@@ -2669,6 +2692,9 @@ class Lowerer {
         ...(isByteType(field.type) ? { mask: true } : {}),
         // A plain division keeps its site's span (trap record kind 3).
         ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+        // Debug builds stamp += -= *= on i32/i64 fields with the
+        // overflow-check marker (kind 9), same as the binary form.
+        ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(field.type, stmt.span) : {}),
       });
     }
     this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
@@ -2812,6 +2838,9 @@ class Lowerer {
       ...(isByteType(valueType) ? { mask: true } : {}),
       // A plain division keeps its site's span (trap record kind 3).
       ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+      // Debug builds stamp += -= *= on captured i32/i64 cells with the
+      // overflow-check marker (kind 9), same as the binary form.
+      ...(stmt.op === "+=" || stmt.op === "-=" || stmt.op === "*=" ? this.debugArithSpan(valueType, stmt.span) : {}),
     });
     this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: result.index });
   }
@@ -4854,6 +4883,10 @@ class Lowerer {
       // trap record when the div would fault (kind 3), so a host can report
       // file:line:col. Reduced sites (constant divisor) never reach here.
       ...((expr.op === "/" || expr.op === "%") ? { span: expr.span } : {}),
+      // Debug builds stamp source-level + - * with the same kind of marker:
+      // the emitter's overflow check (kind 9) reads it (debugArithSpan gates
+      // to i32/i64, so byte's mask law and the floats stay untouched).
+      ...(expr.op === "+" || expr.op === "-" || expr.op === "*" ? this.debugArithSpan(leftType, expr.span) : {}),
     });
   }
 

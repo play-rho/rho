@@ -53,6 +53,12 @@
  *      byte results fold to their masked value (the byte masking law
  *      applies where the result is produced, and the folded constant IS
  *      the produced result).
+ *    - A checked arithmetic site never folds: in a build with the debug
+ *      checks on, source-level `+`/`-`/`*` on i32/i64 carry their
+ *      operator's span (isOverflowCheckedBinop), the marker the emitter's
+ *      overflow traps (kind 9) key on — folding would delete the run-time
+ *      check. Release builds stamp nothing, so release folding is
+ *      byte-identical to the unchecked shape.
  *    - Trap-shaped integer divisions never fold: `/` or `%` by a zero
  *      constant, and i32/i64 `MIN / -1`, keep the binop — the emitter's
  *      check still runs and still writes the same kind-3 trap record
@@ -128,7 +134,7 @@
  * ~6500 of them), so same input, same module, every run.
  */
 
-import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { IrFunc, IrInstr, IrModule, isOverflowCheckedBinop } from "./ir.js";
 import { collectWrites, walkInstrs, writerOf } from "./irwalk.js";
 import { WasmVal } from "./types.js";
 
@@ -814,6 +820,14 @@ function propagateFunc(fn: IrFunc, result: ConstPropResult): void {
 
     // -- constant folding: every operand known -> the exact constant. --------
     if (instr.k === "binop") {
+      // A checked arithmetic site (a debug build stamps + - * on i32/i64 with
+      // the operator's span — see isOverflowCheckedBinop) never folds: the
+      // folded const would delete the run-time overflow check the emitter
+      // writes for exactly this marker. GVN below may still merge two
+      // identical sites — the division CSE's exactness law covers it: with
+      // identical operand values the second site is unreachable whenever the
+      // first traps, so the rewrite is exact including the trap law.
+      if (isOverflowCheckedBinop(instr)) return false;
       const a = constValueOf(fr, instr.lhs);
       const b = constValueOf(fr, instr.rhs);
       if (a !== undefined && b !== undefined) {

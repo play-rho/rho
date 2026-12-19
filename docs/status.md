@@ -405,6 +405,8 @@ registry disagree, so the page cannot drift from the probes.
 - `op/compound-shl-trait`
 - `op/compound-string-fast-path`
 - `op/compound-no-impl-reject`
+- `op/i32-add-release-wraps`
+- `op/i64-mul-release-wraps`
 
 ## formap
 
@@ -677,6 +679,11 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/depth-off-engine-trap`
 - `trap/assert-template-message`
 - `trap/assert-template-passes`
+- `trap/i32-add-overflow-debug`
+- `trap/i32-sub-overflow-debug`
+- `trap/i32-min-mul-overflow-debug`
+- `trap/i64-add-overflow-debug`
+- `trap/i64-mul-overflow-debug`
 
 ## errmain
 

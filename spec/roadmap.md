@@ -222,7 +222,9 @@ folding and byte-store mask elision; const-at-use inlining (a write-once
 const temp's bytes emit at its single reader's operand position — no
 `local.set`/`local.get` round-trip; the stack-free twin of the pair fold,
 so the reader may sit any distance away and nothing crosses control flow);
-`debug_assert` gating; the compile-time budget with byte-identical output.
+`debug_assert` gating and the debug builds' integer-overflow traps (a
+source-level `+`, `-`, `*` on i32/i64 traps with a located record; release stays
+byte-identical); the compile-time budget with byte-identical output.
 
 Remaining:
 

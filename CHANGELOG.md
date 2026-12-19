@@ -67,6 +67,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   units, two claimcheck probes (`alias/two-same-stem-run`,
   `alias/collision-reject`) and the LSP alias tests.
 
+- **debug builds trap on integer overflow** — the second instrument behind
+  `debug = true` (the flag that already keeps `debug_assert`): every
+  source-level `+`, `-` and `*` on `i32`/`i64` runs a per-op overflow test on
+  the wrapped result and traps with a located record, `integer overflow at
+  <file>:<line>:<col>` — the division fault's shape (new trap kind 9; the
+  operands' low 32 bits ride the record's operand words). The schemes are
+  exact at every boundary: add/sub use the sign-change test
+  (`((a^r) & (b^r)) < 0` — five instructions, no branch until the trap), i32
+  mul widens to i64 and checks the high bits against pure sign extension (one
+  i64 multiply, no division), i64 mul probes with a guarded division (the
+  divisor is held out of both wasm trap corners — zero and `MIN / -1` — so
+  the probe itself cannot fault). Release keeps the wasm wrap contract:
+  the checks key on a span stamp the lowering writes only in debug builds, so
+  an unchanged source's release module is byte-identical to the unchecked
+  shape and the debug module is the only one that grows; arithmetic the
+  compiler introduces (loop steps, address registers) never carries the stamp
+  and stays unchecked in every build. `std/checked` migrates to trap-free
+  internals — the i32 forms compute widened, the i64 checked forms delegate
+  to the builtin methods, the i64 wrapping forms reassemble the wrapped value
+  from 32-bit lanes — pinned bit-exact against the previous behavior by its
+  driver in both builds. The raw operators' wrapped values pin under
+  `tests/language/int-wrap.test.rho` (release), the two-build law under
+  `tools/debug-overflow.test.mjs`, the kind-9 records under the compiler's
+  traps suite, and the claimcheck registry gains the debug-trap and
+  release-wrap probes. The spec overview gains the Debug builds section
+  (en + zh).
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.
