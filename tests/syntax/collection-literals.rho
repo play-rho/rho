@@ -1,0 +1,40 @@
+// title: collection literals — array, map and set spellings
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let xs = [1, 2, 3];
+  let s = test::eqI32(s, "an array literal builds an Array[T] in written order", 3, xs.len());
+  let s = test::eqI32(s, "the elements land in written order", 2, xs.get(1));
+
+  let typed: Array[f64] = [1.5, 2.5];
+  let s = test::eqF64(s, "an annotation's element type types the literal", 2.5, typed.get(1));
+
+  let m: Map[string, i32] = { "a": 1, "b": 2 };
+  let s = test::eqI32(
+    s,
+    "a map literal inserts through the same set the method performs",
+    2,
+    m.len(),
+  );
+  let s = test::eqI32(s, "the entries insert in written order", 1, m.get("a").unwrapOr(0));
+
+  let overwritten: Map[string, i32] = { "k": 1, "k": 9 };
+  let s = test::eqI32(
+    s,
+    "a repeated key leaves the last write in the map",
+    9,
+    overwritten.get("k").unwrapOr(0),
+  );
+
+  let one: Set[i32] = { 5, };
+  let s = test::eqI32(s, "a one-element set keeps its trailing comma", 1, one.len());
+
+  let empty: Map[string, i32] = {};
+  let s = test::eqI32(s, "the empty braces are the empty map", 0, empty.len());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,0 +1,36 @@
+// title: operators — precedence, short-circuit and truncating division
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(s, "& binds tighter than ^, which binds tighter than |", 3, 1 | 2 ^ 3 & 4);
+  let s = test::eqI32(s, "+ binds tighter than <<", 32, 1 << 2 + 3);
+  let s = test::eqI32(s, "* binds tighter than +", 14, 2 + 3 * 4);
+  let s = test::eqBool(s, "comparisons bind tighter than equality", true, 1 < 2 == true);
+
+  let negative = -8;
+  let s = test::eqI32(s, ">> is arithmetic on signed types", -4, negative >> 1);
+  let s = test::eqBool(s, "unary ! negates bools", true, !false);
+  let s = test::eqI32(s, "unary - is prefix", -5, -5);
+  let s = test::eqI32(s, "the cast binds tighter than unary minus", -2147483647, -1e21 as i32);
+
+  let mut hits = 0;
+  let bump = fn() -> bool {
+    hits += 1;
+    true
+  };
+  let s = test::eqBool(s, "&& skips its right side when the left is false", false, false && bump());
+  let s = test::eqI32(s, "the skipped side never ran", 0, hits);
+  let s = test::eqBool(s, "|| answers without its right side when it can", true, true || bump());
+  let s = test::eqI32(s, "still nothing ran", 0, hits);
+  let s = test::eqBool(s, "the right side runs when the left asks for it", true, false || bump());
+  let s = test::eqI32(s, "the closure's shared cell took the write", 1, hits);
+
+  let s = test::eqI32(s, "division truncates toward zero", -3, -7 / 2);
+  let s = test::eqI32(s, "remainder keeps the dividend's sign", -1, -7 % 2);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

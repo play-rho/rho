@@ -1,0 +1,75 @@
+// title: Show — the one printing contract, defaults and impls
+
+import "std/test";
+import "std/text";
+
+struct P {
+  x: i32,
+  y: i32,
+}
+
+struct Q {
+  a: i32,
+  b: i32,
+}
+
+enum Color {
+  Red,
+  Mix(i32, i32),
+}
+
+impl Show for P {
+  fn show(self) -> string {
+    "P<${self.x},${self.y}>"
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "a user impl replaces the default printer",
+    "P<1,2>",
+    P { x: 1, y: 2 }.show(),
+  );
+
+  let q = Q { a: 3, b: 4 };
+  let s = test::eqBool(
+    s,
+    "the default renders a struct in declaration shape",
+    true,
+    "${q}".contains("Q { a: 3, b: 4 }"),
+  );
+
+  let values = [1, 2, 3];
+  let s = test::eqBool(s, "an array renders in brackets", true, "${values}".contains("[1, 2, 3]"));
+
+  let tagged = Color::Mix(1, 2);
+  let s = test::eqBool(
+    s,
+    "an enum renders the variant's source shape",
+    true,
+    "${tagged}".contains("Mix(1, 2)"),
+  );
+
+  let opt: Option[i32] = Some(3);
+  let s = test::eqBool(
+    s,
+    "Option renders Some(3) and None bare",
+    true,
+    "${opt}".contains("Some(3)"),
+  );
+
+  let bytes = Bytes.new();
+  bytes.push(171);
+  let s = test::eqBool(
+    s,
+    "Bytes render 0x-prefixed lowercase hex",
+    true,
+    "${bytes}".contains("0xab"),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

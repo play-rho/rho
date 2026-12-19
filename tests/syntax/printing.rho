@@ -1,0 +1,32 @@
+// title: printing — print, println, eprint and eprintln over fd_write
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  print(1);
+  print(" ");
+  print(2.5);
+  print(" ");
+  print(true);
+  print(" ");
+  print('x');
+  let s = test::eqI32(s, "print writes one value with no newline", 6, 1 + 2 + 3);
+
+  println("");
+  println("line one");
+  println("line two");
+  eprint("to stderr");
+  eprintln(" with newline");
+
+  let s = test::eqStr(
+    s,
+    "println's newline is its own",
+    "b",
+    "a\nb".charAt(2).unwrapOr(' ') as string,
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

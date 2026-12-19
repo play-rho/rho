@@ -2,7 +2,7 @@
 
 > **状态。** 本章陈述 rho 为何存在、工作沿之生长的能力顺序、什么已落地、
 > 什么仍开放、以及哪些决策留在项目所有者手里。凡描述为已落地的东西都由
-> 测试套件编译并运行；[README 的 Status 一节](../../README.md#status) 是
+> 测试套件编译并运行；[docs/status.md](../../docs/status.md) 是
 > 完整、经过测试的清单，`docs/release-gates.md` 定义一次发布被称为生产可用
 > 之前必须通过什么。日期与比值不住在这里——已提交的测量记录
 > （`lab/results/baseline.json`、网站的 `/bench` 页）拥有它们。

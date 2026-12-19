@@ -1,0 +1,27 @@
+// title: top-level constants — const NAME: T = EXPR, inlined at every use
+
+import "std/test";
+
+const MAX_RETRY: i32 = 3;
+
+const GREETING: string = "hei";
+
+const RATIO: f64 = 0.5;
+
+const TICK: char = '*';
+
+const ON: bool = true;
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let attempts = MAX_RETRY * 2;
+  let s = test::eqI32(s, "the annotation is the contract every use site sees", 6, attempts);
+  let s = test::eqStr(s, "a string const rides the static pool", "hei", GREETING);
+  let s = test::eqF64(s, "a float const inlines like the literal", 0.5, RATIO);
+  let s = test::eqBool(s, "a char and a bool const are scalar literals", true, TICK == '*' && ON);
+  let s = test::eqBool(s, "the initializer must honor the annotation", true, RATIO > 0.0);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,0 +1,48 @@
+// title: Map — the hash table and its snapshot views
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let scores: Map[string, i32] = Map.new();
+  scores.set("rho", 4);
+  scores.set("wasm", 9);
+  let s = test::eqI32(s, "set inserts and len answers", 2, scores.len());
+
+  let s = test::eqI32(s, "get answers Option[V]", 9, scores.get("wasm").unwrapOr(0));
+  let s = test::eqBool(s, "a missing key is None", true, scores.get("js").isNone());
+  let s = test::eqI32(
+    s,
+    "getOr folds the lookup and the fallback into one call",
+    7,
+    scores.getOr("js", 7),
+  );
+
+  scores.set("rho", 5);
+  let s = test::eqI32(
+    s,
+    "a set on a held key updates that entry in place",
+    5,
+    scores.get("rho").unwrapOr(0),
+  );
+
+  let s = test::eqBool(s, "has answers membership", true, scores.has("wasm"));
+  let removed = scores.remove("wasm");
+  let s = test::eqBool(s, "remove answers whether the key was present", true, removed);
+  let s = test::eqBool(s, "removing an absent key answers false", false, scores.remove("wasm"));
+
+  let keys = scores.keys();
+  let s = test::eqI32(s, "keys() is a snapshot array", 1, keys.len());
+  let values = scores.values();
+  let s = test::eqI32(s, "values() is a snapshot array", 5, values.get(0));
+
+  let mut pairs = 0;
+  for (k, v) in scores {
+    pairs += v + k.len();
+  }
+  let s = test::eqI32(s, "for walks one snapshot of fresh pairs", 8, pairs);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

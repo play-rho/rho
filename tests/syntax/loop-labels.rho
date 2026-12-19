@@ -1,0 +1,45 @@
+// title: loop labels — break and continue target an outer loop
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let mut grid = 0;
+  outer: for row in 0..4 {
+    inner: for col in 0..4 {
+      if col == 3 {
+        continue outer;
+      }
+      if row == 3 {
+        break outer;
+      }
+      grid += 1;
+    }
+  }
+  let s = test::eqI32(s, "continue outer restarts the labeled loop", 9, grid);
+
+  let mut passes = 0;
+  outerWhile: while passes < 10 {
+    passes += 1;
+    innerWhile: while true {
+      break innerWhile;
+    }
+    if passes == 2 {
+      break outerWhile;
+    }
+  }
+  let s = test::eqI32(s, "break outer leaves the labeled loop from any depth", 2, passes);
+
+  let mut spun = 0;
+  spin: loop {
+    spun += 1;
+    if spun == 4 {
+      break spin;
+    }
+  }
+  let s = test::eqI32(s, "a label names a loop the same way on loop", 4, spun);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

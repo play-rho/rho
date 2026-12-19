@@ -1,0 +1,39 @@
+// title: indexing sugar — a[i] reads, a[i] = v writes, compound forms ride along
+
+import "std/test";
+
+struct Item {
+  n: i32,
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let xs = [10, 20, 30];
+  let s = test::eqI32(s, "an index read lowers to the get call", 20, xs[1]);
+
+  let mut ys = [1, 2, 3];
+  ys[0] = 9;
+  let s = test::eqI32(s, "an index write lowers to the set call", 9, ys[0]);
+  ys[1] += 5;
+  let s = test::eqI32(s, "the compound form reads, computes and writes back", 7, ys[1]);
+
+  let b = Bytes.new();
+  b.push(1);
+  b.push(2);
+  b[1] = 300;
+  let s = test::eqI32(s, "a Bytes index write stores the low eight bits", 44, b[1]);
+  let s = test::eqI32(s, "a Bytes index read yields an i32 in 0..255", 1, b[0]);
+
+  let mut items: Array[Item] = Array.new();
+  items.push(Item { n: 1 });
+  items.push(Item { n: 2 });
+  items[0].n = 5;
+  let s = test::eqI32(s, "a field write through an index path mutates the element", 5, items[0].n);
+  let s = test::eqI32(s, "the other element keeps its own object", 2, items[1].n);
+  items[1].n += 8;
+  let s = test::eqI32(s, "the compound form rides the indexed place too", 10, items[1].n);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

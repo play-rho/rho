@@ -1,0 +1,70 @@
+// title: operator overloading — the predefined traits behind the operators
+
+import "std/test";
+
+struct Vec2 {
+  x: i32,
+  y: i32,
+}
+
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 {
+    Vec2 { x: self.x + other.x, y: self.y + other.y }
+  }
+}
+
+impl Sub for Vec2 {
+  fn sub(self, other: Vec2) -> Vec2 {
+    Vec2 { x: self.x - other.x, y: self.y - other.y }
+  }
+}
+
+impl Neg for Vec2 {
+  fn neg(self) -> Vec2 {
+    Vec2 { x: -self.x, y: -self.y }
+  }
+}
+
+impl Eq for Vec2 {
+  fn eq(self, other: Vec2) -> bool {
+    self.x == other.x && self.y == other.y
+  }
+}
+
+impl Cmp for Vec2 {
+  fn cmp(self, other: Vec2) -> i32 {
+    self.x * self.x + self.y * self.y - (other.x * other.x + other.y * other.y)
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let a = Vec2 { x: 1, y: 2 };
+  let b = Vec2 { x: 10, y: 20 };
+  let sum = a + b;
+  let s = test::eqI32(s, "+ lowers to the impl's add", 11, sum.x);
+  let diff = b - a;
+  let s = test::eqI32(s, "- lowers to the impl's sub", 9, diff.x);
+  let flipped = -a;
+  let s = test::eqI32(s, "unary - lowers to the impl's neg", -1, flipped.x);
+
+  let s = test::eqBool(s, "== routes through Eq, != is its negation", true, a + b == b + a);
+  let s = test::eqBool(s, "a differing vector is unequal", true, a != b);
+
+  let s = test::eqBool(s, "< compares the cmp method's sign", true, a < b);
+  let s = test::eqBool(
+    s,
+    "the other three compare against zero too",
+    true,
+    b > a && a <= a && b >= b,
+  );
+
+  let mut acc = Vec2 { x: 0, y: 0 };
+  acc += a;
+  acc += b;
+  let s = test::eqI32(s, "compound assignment rides the same impl", 33, acc.x + acc.y);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

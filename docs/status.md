@@ -1,0 +1,912 @@
+# rho — Status: what works today
+
+Generated from the claimcheck registry (`tools/claim-registry.mjs`) — one
+line per probe, each a claim verified through the real pipeline: the
+probe's program compiles, runs and ends leak-free (`node
+tools/claimcheck.mjs`; every probe must report OK). This page is the
+complete, tested list of what works; the README's [Status](../README.md#status)
+section links here instead of carrying its own hand-written list.
+
+Regenerate with `node tools/status-page.mjs` after adding or removing a
+probe — `tools/status-page.test.mjs` fails when this file and the
+registry disagree, so the page cannot drift from the probes.
+
+## print
+
+- `print/int`
+- `print/float-3.5`
+- `print/float-1.0`
+- `print/float-neg`
+- `print/f32`
+- `print/eprint`
+- `print/eprint-no-newline`
+- `print/interp-all`
+- `print/byte-value`
+
+## interp
+
+- `interp/braces`
+- `interp/struct-literal`
+- `interp/format-specs`
+
+## string
+
+- `string/eq-and-concat`
+- `string/len`
+- `string/for-accents`
+- `string/char-at-none`
+- `string/char-at-out-of-range`
+- `string/chars-count-vs-len`
+- `string/chars-snapshot`
+- `string/ascii-law-sites`
+- `string/ascii-law-from-bytes`
+- `string/ascii-law-read-line`
+
+## rc
+
+- `rc/string-len-loop-clean`
+- `rc/str-eq-loop-clean`
+- `rc/build-loop-move-clean`
+- `rc/loop-carried-push-clean`
+- `rc/len-borrow-shape`
+- `rc/eq-borrow-shape`
+- `rc/move-push-shape`
+- `rc/move-carried-shape`
+- `rc/eq-mixed-shape`
+- `rc/f64-escape-loop-no-rc-shape`
+
+## for
+
+- `for/range-exclusive`
+- `for/range-inclusive`
+- `for/range-i64`
+- `for/range-empty`
+- `for/array`
+- `for/array-strings-no-leak`
+- `for/break-continue`
+
+## bit
+
+- `bit/precedence`
+- `bit/shift-add`
+- `bit/arith-shift`
+- `bit/i64-xor`
+
+## compound
+
+- `compound/all`
+- `compound/byte-law`
+- `compound/byte-shl`
+
+## hex
+
+- `hex/suffix-byte`
+- `hex/suffix-f64`
+
+## cast
+
+- `cast/i32-to-i64`
+- `cast/i64-wrap`
+- `cast/float-sat`
+- `cast/float-nan`
+- `cast/trunc-toward-zero`
+- `cast/int-to-float`
+- `cast/into-byte-clamp`
+- `cast/int-to-byte-mask`
+- `cast/byte-to-char`
+- `cast/byte-to-f32`
+- `cast/byte-to-f64`
+
+## arith
+
+- `arith/i32-checked-add`
+- `arith/i32-checked-sub`
+- `arith/i32-checked-mul`
+- `arith/i32-checked-div`
+- `arith/i32-checked-rem`
+- `arith/i64-checked`
+
+## math
+
+- `math/f64-ceil-trunc`
+- `math/f64-copysign`
+- `math/f32-ceil-trunc`
+- `math/f32-copysign`
+
+## match
+
+- `match/i32-lit`
+- `match/string-lit`
+- `match/bool-both`
+- `match/nested`
+- `match/multi-payload`
+- `match/multi-payload-heap-no-leak`
+- `match/arm-closure-captures-payload`
+- `match/nested-literal`
+- `match/deep-2000-arms`
+- `match/stmt-return-i64`
+- `match/enum-early-return-i64`
+- `match/or-pattern`
+- `match/or-shared-prefix-no-leak`
+- `match/guard-fallthrough`
+- `match/guard-heap-binding`
+- `match/struct-pattern`
+- `match/range-pattern`
+- `match/float-nan-wildcard`
+- `match/enum-struct-combo`
+
+## loop
+
+- `loop/break-count`
+- `loop/diverging-no-tail`
+- `loop/labeled-nested-exit`
+- `loop/stop-before-diverge`
+- `loop/expr-position-reject`
+- `loop/identifier-now-keyword-reject`
+
+## arm-return
+
+- `arm-return/shorthand`
+- `arm-return/guarded`
+- `arm-return/block-spelling-too`
+- `arm-return/disagreement-still-reject`
+- `arm-return/non-exhaustive-still-reject`
+
+## const
+
+- `const/scalar-kinds`
+- `const/inline-at-every-use`
+- `const/computed-init-reject`
+- `const/fn-name-collision-reject`
+- `const/not-callable-reject`
+- `const/annotation-mismatch-reject`
+- `const/module-import`
+
+## escape
+
+- `escape/u-four-digit`
+- `escape/u-brace-astral`
+- `escape/u-char-literal`
+- `escape/u-interp`
+
+## str
+
+- `str/from-bytes-strict`
+- `str/from-bytes-lossy`
+- `str/into-bytes-roundtrip`
+
+## bytes
+
+- `bytes/map-key-content-eq`
+- `bytes/index-write-edges`
+- `bytes/index-compound-loop`
+- `bytes/new-cap-reserves`
+- `bytes/new-cap-page-claim`
+- `bytes/deflate-storeraw-page-claim`
+
+## mval
+
+- `mval/struct-receiver`
+
+## mutcap
+
+- `mutcap/increment`
+- `mutcap/two-closures`
+- `mutcap/loop-cells`
+- `mutcap/escape-no-leak`
+
+## closure
+
+- `closure/basic`
+- `closure/capture-value`
+- `closure/capture-heap-no-leak`
+- `closure/fn-type-field`
+- `closure/fn-value`
+- `closure/array-of-fn`
+- `closure/immutable-capture-aliases-table`
+
+## generic
+
+- `generic/struct`
+- `generic/struct-heap-no-leak`
+- `generic/fn-infer`
+- `generic/enum-tree`
+- `generic/recursive-heap-no-leak`
+- `generic/typed-call-args`
+- `generic/typed-args-zero-sample`
+
+## io
+
+- `io/read-line`
+
+## trait
+
+- `trait/bound-static`
+- `trait/bound-generic-recursion`
+- `trait/bound-generic-impl`
+- `trait/bound-missing-impl`
+
+## iter
+
+- `iter/set`
+- `iter/bytes`
+- `iter/map-keys`
+- `iter/set-string-no-leak`
+- `iter/map-keys-no-leak`
+
+## map
+
+- `map/set-updates-in-place`
+- `map/get-or-hit-miss`
+- `map/get-or-eager-fallback`
+- `map/get-or-str-no-leak`
+- `map/get-or-miss-no-insert`
+- `map/get-or-bytes-key-law`
+- `map/set-getor-reject`
+- `map/new-cap-hint-identity`
+
+## freelist
+
+- `freelist/churn-peak-bound`
+- `freelist/reuse-correctness`
+- `freelist/map-churn`
+
+## i64coll
+
+- `i64coll/array-sum`
+- `i64coll/map-i64-key-roundtrip`
+- `i64coll/map-str-i64-values`
+- `i64coll/set-i64`
+- `i64coll/for-array-i64`
+
+## f64coll
+
+- `f64coll/array-ops-exact`
+- `f64coll/nan-negzero-membership`
+- `f64coll/array-growth-for-sum`
+- `f64coll/map-str-values-growth`
+- `f64coll/map-i64-keys-nan`
+
+## restp
+
+- `restp/subset-heap-unbound`
+- `restp/positions`
+- `restp/nested-or-guard`
+
+## devirt
+
+- `devirt/hot-loop-capture`
+- `devirt/reassigned-fallback`
+- `devirt/method-value-frame`
+- `devirt/mutcap-cell-loop`
+
+## borrow
+
+- `borrow/pushpop-churn`
+- `borrow/method-chain`
+- `borrow/recv-owned-path`
+
+## tco
+
+- `tco/count-1e6`
+- `tco/match-heap-param`
+
+## legacy
+
+- `legacy/map-key-reject`
+- `legacy/import-reject`
+
+## lex
+
+- `lex/char-escape-reject`
+- `lex/char-escape-set`
+- `lex/separator-law`
+- `lex/nul-string-len`
+
+## lit
+
+- `lit/i32-wrap-window`
+- `lit/map-literal-eq-builtin`
+- `lit/array-literal-push-law`
+- `lit/nested-and-inferred`
+- `lit/empty-map-and-one-elem-set`
+- `lit/set-dedup-and-mutation`
+- `lit/statement-brace-stays-block`
+- `lit/map-loop-leak-clean`
+
+## byte
+
+- `byte/edge-wrap`
+
+## weak
+
+- `weak/self-cycle-collected`
+- `weak/mutual-cycle-none`
+- `weak/read-then-reassign-none`
+- `weak/enum-payload-move`
+- `weak/closure-env-none`
+
+## dyn
+
+- `dyn/heterogeneous-array-dispatch`
+- `dyn/drop-scope-payload-freed`
+- `dyn/while-carried-reassign`
+- `dyn/through-generic-bound`
+- `dyn/option-and-params`
+- `dyn/weak-of-dyn`
+- `dyn/downcast-rejected`
+
+## drop
+
+- `drop/deep-10k-cons-no-trap`
+
+## range
+
+- `range/i64-bottom-edge`
+- `range/reversed-inclusive-empty`
+
+## option
+
+- `option/bare-none-with-option-field`
+
+## bare-none
+
+- `bare-none/generic-body-per-instantiation`
+
+## type
+
+- `type/usize-annotation-reject`
+- `type/usize-cast-reject`
+- `type/usize-as-cast-reject`
+
+## tuple
+
+- `tuple/build-access`
+- `tuple/nested-chain`
+- `tuple/type-positions`
+- `tuple/annotation-adapt`
+- `tuple/destructure-leak`
+- `tuple/destructure-nested`
+- `tuple/eq-and-neq`
+- `tuple/match-pattern`
+- `tuple/in-aggregates`
+- `tuple/loop-10k-no-leak`
+- `tuple/in-option-payload`
+- `tuple/field-oob-reject`
+- `tuple/single-element-reject`
+- `tuple/assign-field-reject`
+
+## op
+
+- `op/add-vec2`
+- `op/arith-traits`
+- `op/neg`
+- `op/bitwise-traits`
+- `op/eq-neq`
+- `op/enum-receiver`
+- `op/generic-bound`
+- `op/generic-trait-impl`
+- `op/string-result-no-leak`
+- `op/primitive-reject`
+- `op/cmp-all-four`
+- `op/cmp-sign-only`
+- `op/cmp-string-no-leak`
+- `op/cmp-generic-bound`
+- `op/tuple-ordering-reject`
+- `op/cmp-primitive-reject`
+- `op/cmp-return-non-i32-reject`
+- `op/compound-add-local`
+- `op/compound-add-loop`
+- `op/compound-add-field`
+- `op/compound-add-cell`
+- `op/compound-shl-trait`
+- `op/compound-string-fast-path`
+- `op/compound-no-impl-reject`
+
+## formap
+
+- `formap/pairs-sum`
+- `formap/kv-whole-pair`
+- `formap/string-keys-leak`
+- `formap/wide-value`
+- `formap/i64-key`
+- `formap/f64-value`
+- `formap/mutation-snapshot`
+- `formap/removal-snapshot`
+- `formap/empty`
+- `formap/nested-destructure`
+- `formap/10k-no-leak`
+- `formap/map-type-reject`
+
+## show
+
+- `show/struct-source-shape`
+- `show/enum-source-shape`
+- `show/tuple-shape`
+- `show/option-result`
+- `show/array-nested-quoted`
+- `show/map-loop-order`
+- `show/set-loop-order`
+- `show/bytes-hex`
+- `show/quote-escapes`
+- `show/interp-composite`
+- `show/user-impl-wins`
+- `show/dyn-print`
+- `show/bound-generic`
+- `show/loop-no-leak`
+- `show/self-referential-enum`
+- `show/weak-member-reject`
+- `show/no-show-interp-reject`
+
+## std-law
+
+- `std-law/shift-mask-logical`
+- `std-law/float-print-shapes`
+- `std-law/interp-f64-roundtrip`
+- `std-law/byte-char-cast-chain`
+- `std-law/fmt-fixed-snap-law`
+- `std-law/char-predicates-byte-ride`
+- `std-law/text-linebreak-mixed-script`
+- `std-law/parse-error-positions-leakfree`
+- `std-law/arrays-unit-surface`
+- `std-law/iter-unit-surface`
+- `std-law/csv-quoted-grammar`
+- `std-law/ini-dup-key-quoting`
+- `std-law/hex-strict-decode`
+- `std-law/bigint-magnitude-laws`
+- `std-law/bits-msb-lsb-orders`
+- `std-law/bitset-trim-universe`
+- `std-law/deque-ring-wraparound`
+- `std-law/omap-replace-snapshot`
+- `std-law/pqueue-drain-order`
+- `std-law/props-seeded-shrink`
+- `std-law/sort-stability-inplace`
+- `std-law/test-suite-nan-alias`
+- `std-law/time-calendar-rfc3339`
+- `std-law/wav-normalization-roundtrip`
+- `std-law/clock-instant-wall`
+- `std-law/bench-span-order`
+- `std-law/simd-module-spellings`
+
+## bounds
+
+- `bounds/oob-get-record`
+- `bounds/negative-index-record`
+- `bounds/pop-empty-record`
+- `bounds/elided-loop-sum`
+- `bounds/bytes-write-oob-record`
+- `bounds/bytes-write-negative-record`
+- `bounds/array-get-unchecked`
+- `bounds/bytes-get-unchecked`
+- `bounds/slice-forin-elided`
+- `bounds/slice-condlen-elided`
+- `bounds/slice-poststep-traps`
+- `bounds/slice-fieldpath-poststep-traps`
+- `bounds/slice-compound-assign`
+- `bounds/counting-poststep-traps`
+- `bounds/counting-nested-step-traps`
+- `bounds/int-fir-elided`
+- `bounds/int-fir-checked`
+- `bounds/int-build-read`
+- `bounds/int-edge-step-before-site`
+- `bounds/int-edge-mul2`
+
+## slice
+
+- `slice/fieldpath-view`
+- `slice/fieldpath-per-iteration`
+- `slice/fieldpath-reads-under-view`
+- `slice/fieldpath-self-view`
+- `slice/fieldpath-scope-pop`
+- `slice/root-reads-after-slice`
+- `slice/eq-regions`
+- `slice/eq-regions-roots`
+- `slice/eq-bytes-and-params`
+- `slice/literal-reject`
+- `slice/fieldpath-secondview-reject`
+- `slice/fieldpath-write-reject`
+- `slice/eq-noneq-elem-reject`
+
+## std2
+
+- `std2/aliasing-return-struct`
+- `std2/i64-byte-reassembly`
+- `std2/string-append-1mib`
+
+## fmath
+
+- `fmath/sqrt-and-canonical-nan`
+- `fmath/min-max-zero-nan-law`
+- `fmath/nearest-ties-even`
+- `fmath/f32-subnormal-bits`
+
+## fclass
+
+- `fclass/f64-edges`
+- `fclass/f32-edges`
+
+## checked
+
+- `checked/i32-edges`
+- `checked/i64-some`
+
+## bits
+
+- `bits/i32-rotl`
+- `bits/i32-rotr`
+- `bits/i32-clz`
+- `bits/i32-ctz`
+- `bits/i32-popcount`
+- `bits/i32-byteswap`
+- `bits/i32-udiv`
+- `bits/i32-urem`
+- `bits/i32-shr_u`
+- `bits/i64-rotl`
+- `bits/i64-rotr`
+- `bits/i64-clz`
+- `bits/i64-ctz`
+- `bits/i64-popcount`
+- `bits/i64-byteswap`
+- `bits/i64-udiv`
+- `bits/i64-urem`
+- `bits/i64-shr_u`
+- `bits/i32-count-mask`
+- `bits/i64-count-mask`
+- `bits/zero-and-involution`
+- `bits/unsigned-order`
+
+## image
+
+- `image/decode-law`
+- `image/ops-law`
+- `image/errors-no-leak`
+- `image/rgba-over-law`
+- `image/scale-512-leakfree`
+
+## design
+
+- `design/blend-law`
+- `design/transform-exact`
+- `design/gradient-stops`
+
+## geom
+
+- `geom/mask-coverage-exact`
+
+## deflate
+
+- `deflate/escape-roundtrip`
+- `deflate/window-edge`
+- `deflate/megabyte-roundtrip-leakfree`
+
+## png
+
+- `png/compressed-roundtrip-leakfree`
+
+## svg
+
+- `svg/heart-pipeline-leakfree`
+- `svg/arc-stroke-pipeline-leakfree`
+
+## font
+
+- `font/parse-flatten-fill-leakfree`
+
+## pdf
+
+- `pdf/write-parse-leakfree`
+
+## tex
+
+- `tex/paragraph-typeset-svg-leakfree`
+
+## case
+
+- `case/simple-pairs-leakfree`
+
+## random
+
+- `random/dist-laws-leakfree`
+- `random/rng-object-equivalence`
+
+## dsp
+
+- `dsp/fft-peak-bin`
+- `dsp/parseval-roundtrip`
+- `dsp/errors-no-leak`
+
+## regex
+
+- `regex/pikevm-match-law`
+- `regex/capture-split-replace-law`
+- `regex/refusals-caps-no-leak`
+- `regex/compile-match-findall-split-replace-leakfree`
+
+## video
+
+- `video/y4m-frame-count`
+- `video/motion-score`
+- `video/errors-no-leak`
+- `video/writer-roundtrip-no-leak`
+
+## std
+
+- `std/bare-variant-payload-law-leakfree`
+- `std/import-json`
+
+## audio
+
+- `audio/echo-buffer-churn`
+- `audio/resample-temp`
+- `audio/scale-leakfree`
+
+## nn
+
+- `nn/scale-blocked-leakfree`
+- `nn/matmul-vs-naive`
+- `nn/softmax-stability`
+- `nn/conv2d-buffers`
+- `nn/elementwise-vector-bits`
+- `nn/sgd-step-vector-bits`
+- `nn/densebackward-db-vector-bits`
+
+## div
+
+- `div/const-i32-magic7-differential`
+- `div/const-i64-pairs-differential`
+- `div/const-compound-forms`
+- `div/const-zero-traps`
+- `div/min-minus-one-traps`
+- `div/i64-zero-traps`
+
+## trap
+
+- `trap/div-by-zero-record`
+- `trap/min-minus-one-record`
+- `trap/i64-div-zero-record`
+- `trap/assert-passes`
+- `trap/assert-fails-with-message`
+- `trap/debug-assert-off`
+- `trap/debug-assert-on`
+- `trap/unreachable-record`
+- `trap/depth-overflow-record`
+- `trap/depth-reentry-fresh`
+- `trap/depth-off-engine-trap`
+
+## errmain
+
+- `errmain/string-payload-record`
+- `errmain/enum-payload-record`
+- `errmain/qmark-enum-payload-record`
+
+## extern
+
+- `extern/roundtrip-scalars`
+- `extern/unused-import-section-empty`
+- `extern/only-reachable-imports`
+- `extern/map-param-reject`
+- `extern/rich-string-borrow`
+- `extern/rich-bytes-result-alloc`
+- `extern/rich-string-result-alloc`
+- `extern/rich-zero-result-trap`
+- `extern/rich-dead-no-helpers`
+
+## clock
+
+- `clock/uncalled-extern-no-import`
+
+## boundary
+
+- `boundary/string-echo`
+- `boundary/string-empty`
+- `boundary/string-consumed-by-module`
+- `boundary/string-result-host-owned`
+- `boundary/bytes-roundtrip`
+- `boundary/arraybyte-param`
+- `boundary/buffer-frees-cleanly`
+- `boundary/char-scalar-roundtrip`
+- `boundary/arraybyte-elements`
+- `boundary/bytes-view-release`
+- `boundary/array-i32-elements`
+- `boundary/array-i64-wide-slots`
+- `boundary/array-f32-f64-roundtrip`
+- `boundary/array-bool-words`
+- `boundary/array-char-codepoints`
+- `boundary/array-empty`
+- `boundary/array-big-pagebound`
+- `boundary/typed-view-release`
+- `boundary/typed-view-growth`
+- `boundary/typed-view-vs-copy`
+
+## inline
+
+- `inline/arithmetic-checksum-loop`
+- `inline/early-return-checksum`
+- `inline/closure-callee-in-loop`
+- `inline/over-budget-stays-call`
+
+## ovl
+
+- `ovl/two-members-dispatch`
+- `ovl/arity-dispatch`
+- `ovl/literal-per-candidate`
+- `ovl/literal-adapts-element-type`
+- `ovl/deferred-init-arg`
+- `ovl/none-per-candidate`
+- `ovl/heap-members-churn-clean`
+
+## sugar
+
+- `sugar/map-new-inferred`
+- `sugar/all-four-zero-arg`
+- `sugar/rename-byte-identical`
+- `sugar/set-literal-eq-add-chain`
+- `sugar/generic-result-closure`
+- `sugar/generic-result-warning-closure`
+
+## array
+
+- `array/new-cap-reserves`
+- `array/new-cap-page-claim`
+
+## lint
+
+- `lint/deprecated-bare-warns`
+
+## mem
+
+- `mem/reentry-reuse`
+- `mem/string-cap-word-law`
+- `mem/str-grow-to-class-64k`
+- `mem/enum-tag-pack`
+- `mem/enum-tag-weak-retire`
+
+## defer
+
+- `defer/use-before-assign`
+- `defer/if-join-unassigned`
+- `defer/while-body-never-counts`
+- `defer/double-init-immutable`
+- `defer/compound-is-a-read`
+- `defer/branch-both-assigned-runs`
+- `defer/early-return-path-runs`
+- `defer/heap-aggregates-leak-clean`
+- `defer/one-assignment-non-mut`
+
+## cov
+
+- `cov/lit/empty-array-sites`
+- `cov/lit/empty-set-is-not-braces`
+- `cov/lit/statement-brace-comma-is-error`
+- `cov/lit/scan-256-inside-is-literal`
+- `cov/lit/scan-256-outside-is-block`
+- `cov/lit/map-key-hash-law`
+- `cov/lit/array-scrutinee-refused`
+- `cov/defer/nested-if-one-sided`
+- `cov/defer/read-in-non-assigning-branch`
+- `cov/defer/break-path-never-survives`
+- `cov/defer/never-assigned-heap-exit-clean`
+- `cov/defer/question-assign-runs`
+- `cov/defer/read-through-question`
+- `cov/overload/arity-first-discriminator`
+- `cov/overload/args-once-rc-churn`
+- `cov/bytes/new-clamp-edges`
+- `cov/bytes/set-wrap-law`
+- `cov/bytes/write-side-effect-once`
+- `cov/bytes/set-unchecked-law`
+
+## cov2
+
+- `cov2/overload/unsuffixed-literal-ambiguous`
+- `cov2/overload/empty-literal-ambiguous`
+- `cov2/overload/same-params-redefinition`
+- `cov2/defer/closure-capture-unassigned`
+- `cov2/label/break-unresolved`
+- `cov2/label/continue-unresolved`
+- `cov2/label/duplicate-nested`
+- `cov2/label/sibling-names-reuse-runs`
+- `cov2/lit/array-element-mismatch`
+- `cov2/lit/map-key-mismatch`
+- `cov2/lit/map-value-mismatch`
+- `cov2/lit/set-element-mismatch`
+
+## opt
+
+- `opt/bulkfill-fires`
+- `opt/presize-fires`
+- `opt/strength-fires`
+- `opt/strength-frozen-copy-refused`
+- `opt/strength-frozen-base-value`
+- `opt/strength-frozen-base-irshape`
+- `opt/forin-recognized`
+- `opt/for-range-recognized`
+- `opt/zip-fires`
+- `opt/condlen-collapse-irshape`
+- `opt/condlen-push-keeps-call`
+- `opt/condlen-strlen-run`
+- `opt/const-use-fires`
+- `opt/setride-fires`
+- `opt/chainride-fires`
+- `opt/lcg-fires`
+- `opt/tap-unroll-fires`
+- `opt/slicebounds-irshape`
+- `opt/slicebounds-fieldpath-irshape`
+- `opt/lcg-coalesced-irshape`
+- `opt/signfix-fires`
+- `opt/accfuse-fires`
+- `opt/acc-transfer-refused`
+- `opt/acc-interleave-refused`
+- `opt/condinvert-fires`
+- `opt/condinvert-nan-refused`
+- `opt/constprop-folds`
+- `opt/constprop-irshape`
+- `opt/walker-share-irshape`
+- `opt/push-inline-fires`
+- `opt/simd-coalesce-irshape`
+- `opt/bytecopy-fires`
+- `opt/bytecopy-overlap`
+- `opt/bytecopy-irshape`
+- `opt/scalarappend-fires`
+- `opt/scalarappend-irshape`
+- `opt/scalarappend-digit-fires`
+
+## interop
+
+- `interop/instance-reentry-rich`
+- `interop/trap-then-reuse-usable`
+- `interop/two-instances-independent`
+- `interop/library-empty-imports`
+- `interop/memory-config`
+
+## nn-train
+
+- `nn-train/loop-leakfree`
+- `nn-train/conv2d-backward`
+
+## simd
+
+- `simd/v128-loop-leak-free`
+- `simd/extern-v128-reject`
+- `simd/struct-field-reject`
+- `simd/window-trap-record`
+- `simd/store-window-trap-record`
+- `simd/window-negative-trap`
+- `simd/bytes-unaligned-window`
+- `simd/unchecked-tail-parity`
+- `simd/pub-export-v128-reject`
+
+## mathpaper
+
+- `mathpaper/pipeline-law`
+- `mathpaper/golden-svg-bytes`
+- `mathpaper/site-formulas-no-leak`
+
+## imgkit
+
+- `imgkit/pipeline-law`
+- `imgkit/golden-png-bytes`
+- `imgkit/site-art-no-leak`
+
+## evalorder
+
+- `evalorder/range-bounds-once`
+- `evalorder/match-scrutinee-once`
+- `evalorder/set-snapshot-under-mutation`
+- `evalorder/array-count-once-at-entry`
+- `evalorder/bytes-count-once-at-entry`
+
+## shadow
+
+- `shadow/initializer-captures-shadowed`
+
+## modsurf
+
+- `modsurf/pub-surface-import`
+
+## pub
+
+- `pub/root-surface-kinds`
+
+## err
+
+- `err/from-bridge-std`

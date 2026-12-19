@@ -1,0 +1,52 @@
+// title: mut self — a method whose receiver binding is mutable
+
+import "std/test";
+
+struct Counter {
+  n: i32,
+}
+
+struct Dial {
+  inner: Counter,
+}
+
+impl Counter {
+  fn bump(mut self) {
+    self.n += 1;
+  }
+
+  fn value(self) -> i32 {
+    self.n
+  }
+}
+
+impl Dial {
+  fn grow(mut self) {
+    self.inner.bump();
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let mut c = Counter { n: 0 };
+  c.bump();
+  c.bump();
+  let s = test::eqI32(s, "the call site adds no spelling: c.bump() either way", 2, c.value());
+
+  let alias = c;
+  c.bump();
+  let s = test::eqI32(s, "mutations are visible through every alias", 3, alias.value());
+
+  let mut dial = Dial { inner: Counter { n: 10 } };
+  dial.grow();
+  let s = test::eqI32(
+    s,
+    "a field chain over a let mut root borrows in place",
+    11,
+    dial.inner.value(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

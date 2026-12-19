@@ -3,7 +3,7 @@
 > **Status.** This chapter states what rho is for, the capability order the work
 > grows along, what has landed, what remains open, and which decisions stay with
 > the project owner. Everything described as landed is compiled and run by the
-> test suite; [README, Status](../README.md#status) is the complete, tested list,
+> test suite; [docs/status.md](../docs/status.md) is the complete, tested list,
 > and `docs/release-gates.md` defines what must pass before a release is called
 > production-ready. No dates and no ratios live here — the committed measurement
 > record (`lab/results/baseline.json`, the website's `/bench` page) owns them.

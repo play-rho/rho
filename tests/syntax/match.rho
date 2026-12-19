@@ -1,0 +1,82 @@
+// title: match — the exhaustive pattern match over every pattern shape
+
+import "std/test";
+
+struct Point {
+  x: i32,
+  y: i32,
+}
+
+enum Node {
+  Leaf(i32),
+  Pair(Node, Node),
+}
+
+fn classify(n: i32) -> string {
+  match n {
+    0 => "zero",
+    1..=5 => "small",
+    6 | 8 | 10 => "even",
+    _ => "other",
+  }
+}
+
+fn depth(node: Node) -> i32 {
+  match node {
+    Node::Leaf(_) => 1,
+    Node::Pair(l, r) => 1 + depth(l) + depth(r),
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(s, "literal arms compare the scrutinee once", "zero", classify(0));
+  let s = test::eqStr(s, "range patterns cover a slice of values", "small", classify(3));
+  let s = test::eqStr(s, "or-patterns try alternatives left to right", "even", classify(8));
+  let s = test::eqStr(s, "a wildcard covers everything left", "other", classify(99));
+
+  let p = Point { x: 1, y: 9 };
+  let described = match p {
+    Point { x, y: 0 } => "on x",
+    Point { x: 0, .. } => "on y",
+    Point { x, y } => "at ${x},${y}",
+  };
+  let s = test::eqStr(
+    s,
+    "a struct pattern binds by name with a .. rest beside it",
+    "at 1,9",
+    described,
+  );
+
+  let both = match true {
+    true => 1,
+    false => 0,
+  };
+  let s = test::eqI32(s, "matching both bool literals covers the type", 1, both);
+
+  let guarded = match 7 {
+    n if n > 10 => "big",
+    n if n > 5 => "mid",
+    _ => "small",
+  };
+  let s = test::eqStr(s, "a guard falls through to the next arm when false", "mid", guarded);
+
+  let tupled = match (2, 3) {
+    (0, b) => b,
+    (a, b) => a * 10 + b,
+  };
+  let s = test::eqI32(s, "tuple patterns match element-wise", 23, tupled);
+
+  let tree = Node::Pair(Node::Leaf(2), Node::Leaf(3));
+  let s = test::eqI32(s, "variant payloads nest any pattern", 3, depth(tree));
+
+  let chars = match 'q' {
+    'a'..='z' => "letter",
+    _ => "other",
+  };
+  let s = test::eqStr(s, "range patterns run over char too", "letter", chars);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

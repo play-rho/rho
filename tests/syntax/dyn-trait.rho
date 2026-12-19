@@ -1,0 +1,60 @@
+// title: dyn Trait — erased dispatch through a vtable box
+
+import "std/test";
+
+trait Area {
+  fn area(self) -> i32;
+}
+
+struct Circle {
+  r: i32,
+}
+
+struct Square {
+  w: i32,
+}
+
+impl Area for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+impl Area for Square {
+  fn area(self) -> i32 {
+    self.w * self.w
+  }
+}
+
+fn render[T: Area](shape: T) -> i32 {
+  shape.area()
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let shapes: Array[dyn Area] = Array.new();
+  shapes.push(Circle { r: 2 } as dyn Area);
+  shapes.push(Square { w: 5 });
+  let mut total = 0;
+  for shape in shapes {
+    total += shape.area();
+  }
+  let s = test::eqI32(s, "one array mixes impls and dispatches per element", 37, total);
+
+  let boxed: dyn Area = Square { w: 6 } as dyn Area;
+  let s = test::eqI32(s, "an annotated binding upcasts implicitly", 36, boxed.area());
+
+  let s = test::eqI32(s, "a dyn value satisfies its own trait's bound", 36, render(boxed));
+
+  let maybe: Option[dyn Area] = Some(Square { w: 7 } as dyn Area);
+  let s = test::eqI32(
+    s,
+    "Option holds trait objects like any heap value",
+    49,
+    maybe.unwrap().area(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

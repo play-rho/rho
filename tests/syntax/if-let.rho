@@ -1,0 +1,38 @@
+// title: if let — a flat match over a refutable pattern
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let found: Option[i32] = Some(41);
+  if let Some(v) = found {
+    let s = test::eqI32(s, "the then-branch binds the pattern's payload", 41, v);
+  } else {
+    let s = test::eqI32(s, "a match takes the else", 0, 1);
+  }
+
+  let absent: Option[i32] = None;
+  let fellThrough = if let Some(v) = absent { v } else { -7 };
+  let s = test::eqI32(s, "a non-match takes the else branch's value", -7, fellThrough);
+
+  let depth = if let Some(v) = Some(2) {
+    if let Some(w) = Some(v * 10) {
+      w
+    } else {
+      0
+    }
+  } else {
+    0
+  };
+  let s = test::eqI32(s, "if let nests, and the else may be another arm", 20, depth);
+
+  let pair: Option[(i32, string)] = Some((5, "five"));
+  if let Some((n, name)) = pair {
+    let s = test::eqStr(s, "the pattern grammar is the match's own", "five", name);
+    let s = test::eqI32(s, "tuple patterns bind inside a variant", 5, n);
+  }
+
+  println(test::report(s));
+  test::exitCode(s)
+}

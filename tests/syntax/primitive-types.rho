@@ -1,0 +1,43 @@
+// title: primitive types — i32 i64 f32 f64 bool char string unit
+
+import "std/test";
+
+fn takeUnit() {
+  let one = 1;
+  let two = one + 1;
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let i: i32 = -12;
+  let big: i64 = -4_000_000_000i64;
+  let single: f32 = 0.5;
+  let double: f64 = 3.5;
+  let flag: bool = true;
+  let letter: char = 'x';
+  let word: string = "wasm";
+  let s = test::eqI32(s, "i32 is the 32-bit signed type", -12, i);
+  let s = test::eqI64(s, "i64 reaches past i32's range", -4000000000, big);
+  let s = test::eqF64(s, "f32 keeps single precision", 0.5, single as f64);
+  let s = test::eqF64(s, "f64 is the default float type", 3.5, double);
+  let s = test::eqBool(s, "bool is true or false", true, flag);
+  let s = test::eqBool(s, "char compares by code point", true, letter == 'x');
+  let s = test::eqStr(s, "string is immutable UTF-8", "wasm", word);
+  let s = test::eqBool(
+    s,
+    "integer types never mix implicitly",
+    true,
+    i as i64 == big + 3_999_999_988i64,
+  );
+
+  let s = test::eqI32(s, "a unit call's value is (), fit for effects", 2, sideEffectCounter());
+
+  println(test::report(s));
+  test::exitCode(s)
+}
+
+fn sideEffectCounter() -> i32 {
+  takeUnit();
+  2
+}

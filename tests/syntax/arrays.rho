@@ -1,0 +1,43 @@
+// title: Array — the growable sequence and its surface
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let xs = Array.new();
+  xs.push(10);
+  xs.push(20);
+  xs.push(30);
+  let s = test::eqI32(s, "push appends and len answers", 3, xs.len());
+
+  let s = test::eqI32(s, "get reads one element", 20, xs.get(1));
+  xs.set(1, 22);
+  let s = test::eqI32(s, "set writes one element in place", 22, xs.get(1));
+
+  xs.insert(1, 99);
+  let s = test::eqI32(s, "insert slides the tail up to make room", 99, xs.get(1));
+  let s = test::eqI32(s, "the shifted element moved up one slot", 22, xs.get(2));
+  let s = test::eqI32(s, "removeAt removes and answers the element", 99, xs.removeAt(1));
+
+  let s = test::eqBool(s, "contains walks the builtin equality", true, xs.contains(10));
+  let s = test::eqI32(s, "indexOf answers -1 when absent", -1, xs.indexOf(77));
+  let s = test::eqI32(s, "indexOf finds the first match", 0, xs.indexOf(10));
+
+  let s = test::eqI32(s, "first answers the head as an Option", 10, xs.first().unwrapOr(0));
+  let s = test::eqI32(s, "last answers the tail as an Option", 30, xs.last().unwrapOr(0));
+  let s = test::eqBool(s, "first of an empty array is None", true, Array.new().first().isNone());
+
+  xs.truncate(2);
+  let s = test::eqI32(s, "truncate keeps the first n", 2, xs.len());
+  xs.clear();
+  let s = test::eqI32(s, "clear drops every element", 0, xs.len());
+
+  let ys = [1, 2, 3];
+  let zs = [1, 2, 3];
+  let s = test::eqBool(s, "two arrays compare element-wise after a length gate", true, ys == zs);
+  let s = test::eqBool(s, "a differing element decides", true, ys != [1, 2, 4]);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

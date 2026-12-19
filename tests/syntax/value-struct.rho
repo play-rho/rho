@@ -1,0 +1,61 @@
+// title: value struct — the inline, unboxed struct
+
+import "std/test";
+
+value struct Point {
+  x: i32,
+  y: i32,
+}
+
+value struct Wrap[T] {
+  v: T,
+}
+
+struct Canvas {
+  origin: Point,
+}
+
+impl Point {
+  fn dot(self, o: Point) -> i32 {
+    self.x * o.x + self.y * o.y
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let p = Point { x: 1, y: 2 };
+  let mut q = p;
+  q.x = 40;
+  let s = test::eqI32(s, "a value struct copies field-wise", 40, q.x);
+  let s = test::eqI32(s, "the copy is independent of the source", 1, p.x);
+
+  q.y = 9;
+  let s = test::eqI32(s, "a let mut member writes in place", 9, q.y);
+  q.x += 5;
+  let s = test::eqI32(s, "the compound form rides the member law", 45, q.x);
+
+  let s = test::eqI32(
+    s,
+    "parameters carry the flattened members",
+    1210,
+    Point { x: 10, y: 20 }.dot(Point { x: 11, y: 55 }),
+  );
+  let s = test::eqI32(
+    s,
+    "the method receiver copies field-wise too",
+    125,
+    p.dot(Point { x: 5, y: 60 }),
+  );
+
+  let mut canvas = Canvas { origin: Point { x: 3, y: 4 } };
+  canvas.origin.x = 30;
+  let s = test::eqI32(s, "an inline field of a heap object stores through it", 30, canvas.origin.x);
+  let s = test::eqI32(s, "the sibling member keeps its value", 4, canvas.origin.y);
+
+  let w = Wrap[i32] { v: 6 };
+  let s = test::eqI32(s, "a generic value struct instantiates at a non-heap argument", 6, w.v);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

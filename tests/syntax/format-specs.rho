@@ -1,0 +1,40 @@
+// title: format specs — the compile-time checked knobs after the colon
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let v = 3.14159;
+  let s = test::eqStr(s, ".N keeps exact fixed form on the binary value", "3.14", "${v:.2}");
+  let s = test::eqStr(s, "the snap drops a minus that rounds to zero", "0.00", "${-0.001:.2}");
+
+  let x = 255;
+  let s = test::eqStr(
+    s,
+    "the radix letters render lower, upper, octal and binary",
+    "ff FF 377 11111111",
+    "${x:x} ${x:X} ${x:o} ${x:b}",
+  );
+  let s = test::eqStr(s, "an explicit decimal keeps the signed digit law", "255", "${x:d}");
+
+  let s = test::eqStr(s, "a width right-aligns numbers", "      42", "${42:8}");
+  let s = test::eqStr(s, "0 zero-fills after the sign", "00000042", "${42:08}");
+  let s = test::eqStr(
+    s,
+    "the sign sits before the zeros and the width counts it",
+    "-0000042",
+    "${-42:08}",
+  );
+  let s = test::eqStr(s, "+ prefixes exactly when the body prints no minus", "+3.14", "${v:+.2}");
+
+  let name = "hi";
+  let s = test::eqStr(s, "strings left-align by default", "hi        ", "${name:10}");
+  let s = test::eqStr(s, "< forces left alignment", "hi        ", "${name:<10}");
+  let s = test::eqStr(s, ".N on a string keeps whole code points", "hé", "${"héllo":.2}");
+
+  let s = test::eqStr(s, "the knobs read left to right in one spec", "   +3.14", "${v:+8.2}");
+
+  println(test::report(s));
+  test::exitCode(s)
+}
