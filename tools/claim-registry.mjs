@@ -2987,6 +2987,7 @@ fn main() -> i32 {
 
 // Count <path d="..."> elements and parse each d — a loop: a page of
 // glyphs is one frame per path, and the stack budget is bytes, not calls.
+fn countPaths(svg: string, from: i32) -> i32 {
   let mut count = 0;
   let mut at = indexOfFrom(svg, "<path d=\\\"", from);
   while at >= 0 {
