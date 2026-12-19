@@ -121,6 +121,9 @@ const HELP_DIAGNOSTICS =
 /** The `rho test` paragraph. */
 const HELP_TEST =
   "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
+/** The `rho check` paragraph. */
+const HELP_CHECK =
+  "rho check <file>: the file is checked the way its project uses it. Outside a project the file IS the program — the root law applies: its pub fns are the compiled module's exports and must keep the ABI-safe shapes, and 'pub' on a struct, enum or trait refuses. Inside a project (a rho.toml at or above the file) the project decides: the entry and a *.test.rho check as the programs they are — the same root rules, the manifest's [dependencies] routing their imports — and any other file checks as a module of the project, exactly the way an import of it compiles: 'pub' stays the module's public-surface notation, the export rules don't apply, imports route through the manifest's dependency graph — so a library module checks cleanly mid-development, before anything imports it. A directory (or rho.toml) argument — or no argument inside a project — checks the entry's import closure: a module the entry never reaches is not in it, and naming the file is how it gets checked.";
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
   "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
@@ -150,7 +153,7 @@ const HELP_LIB =
   "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side without colliding; a TypeScript app installs the set with npm install <tarball-or-dir> and consumes it through its exports entry.";
 /** The projects paragraph. */
 const HELP_PROJECTS =
-  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho watch' recompiles the entry's closure on every save, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file. The project can also be named, not just cd-ed into: a directory argument (or a rho.toml path) — 'rho run examples/app', 'rho build examples/app', 'rho test examples/app', 'rho package examples/app' — acts on the project the manifest at or above that directory describes; a directory with no manifest at or above it is refused, naming the directory and 'rho init' as the cure.";
+  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho watch' recompiles the entry's closure on every save, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file — 'rho check' excepted: its file argument is checked the way the file's own project uses it ('rho help check' has the row). The project can also be named, not just cd-ed into: a directory argument (or a rho.toml path) — 'rho run examples/app', 'rho build examples/app', 'rho test examples/app', 'rho package examples/app' — acts on the project the manifest at or above that directory describes; a directory with no manifest at or above it is refused, naming the directory and 'rho init' as the cure.";
 /** The path-dependencies paragraph. */
 const HELP_PATH_DEPS =
   'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: a path dependency is vendored into the project, an { npm = "..." } dependency is fetched by npm, and the toolchain itself never fetches. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.';
@@ -206,7 +209,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     name: "check",
     usage: "check [<file.rho>|<dir>] [--diagnostics json]",
     summary: "Type-check without emitting Wasm",
-    details: [HELP_DIAGNOSTICS, HELP_PROJECTS, HELP_EXIT],
+    details: [HELP_DIAGNOSTICS, HELP_CHECK, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "run",
@@ -340,6 +343,7 @@ function printHelp(): void {
   console.log(HELP_RUN_CLOCK);
   console.log(HELP_RUN_WASM);
   console.log(HELP_DIAGNOSTICS);
+  console.log(HELP_CHECK);
   console.log(HELP_TEST);
   console.log(HELP_FMT);
   console.log(HELP_WATCH);
@@ -716,6 +720,38 @@ function manifestFromInput(cmd: string, input: string): Manifest {
  */
 function projectInput(cmd: string, input: string): Manifest | undefined {
   return input === "" ? enclosingManifest(cmd) : isProjectInput(input) ? manifestFromInput(cmd, input) : undefined;
+}
+
+/**
+ * Whether two paths name the same file, tolerant of symlinked directory
+ * prefixes (macOS's /tmp vs /private/tmp): compared through the filesystem
+ * when both resolve, lexically otherwise.
+ */
+function sameFile(a: string, b: string): boolean {
+  const real = (p: string): string => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return resolve(p);
+    }
+  };
+  return real(a) === real(b);
+}
+
+/** The `*.test.rho` convention `rho test` searches by. */
+function isTestSource(path: string): boolean {
+  return basename(path).endsWith(".test.rho");
+}
+
+/**
+ * The import spelling that names `path`'s file from a sibling — its basename,
+ * when a rho import string can carry it (a quote or a backslash in the name
+ * cannot): undefined says the file is not importable, and the root-law shape
+ * is the only one it can ever be checked under.
+ */
+function importableImport(path: string): string | undefined {
+  const base = basename(path);
+  return base.includes('"') || base.includes("\\") ? undefined : base;
 }
 
 /**
@@ -2289,24 +2325,48 @@ async function runCommand(): Promise<void> {
     const json = diagnosticsMode("check", values);
     // Project mode: no file named — check the manifest's entry with the
     // project's dependencies; a directory (or rho.toml) argument names the
-    // project in place of the working directory. A .rho file argument stays
-    // single-file; a compiled module is refused before the parser sees it.
+    // project in place of the working directory. A file argument is checked
+    // the way its project uses it (see the module-root shape below); a
+    // compiled module is refused before the parser sees it.
     if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
     const manifest = projectInput(cmd, input);
-    let source: string;
     let checkPath: string;
     let scopes: ProjectScope[] | undefined;
+    // What the compiler compiles: the file itself, or — for a file named
+    // inside a project that is neither the entry nor a `*.test.rho` — a
+    // synthetic root importing it. Such a file is a MODULE of that project,
+    // and checking it through an import applies the compiler's own module
+    // law (`pub` inert, no export-ABI rules) with no new rule: the root
+    // lives in the file's directory under a stem no import can produce, so
+    // the import resolves exactly as a sibling file's would.
+    let root: { path: string; source: string };
     if (manifest !== undefined) {
       checkPath = displayPath(withManifestErrors(() => entryPath(manifest)));
-      source = readSource(checkPath);
       scopes = compilerScopes(manifest);
+      root = { path: checkPath, source: readSource(checkPath) };
     } else {
       checkPath = input;
-      source = readSource(input);
+      // The read comes first, so a missing file reports the plain read error
+      // whether or not a manifest sits above it.
+      const source = readSource(input);
+      root = { path: checkPath, source };
+      const found = findManifest(dirname(resolve(input)));
+      if (found !== null) {
+        const fileManifest = withManifestErrors(() => loadManifest(found));
+        const entry = withManifestErrors(() => entryPath(fileManifest));
+        scopes = compilerScopes(fileManifest);
+        const base = importableImport(input);
+        if (!sameFile(resolve(input), entry) && !isTestSource(input) && base !== undefined) {
+          root = {
+            path: join(dirname(resolve(input)), ".rho-check.rho").split(sep).join("/"),
+            source: `import "${base}";`,
+          };
+        }
+      }
     }
     const checkScopes = scopes ?? singleFileScopes(checkPath);
-    const project = checkProject(source, {
-      path: checkPath,
+    const project = checkProject(root.source, {
+      path: root.path,
       resolve: diskResolver(),
       // A project-rooted check routes the manifest's dependencies; a
       // single-file check still gets the builtin `std` dependency.

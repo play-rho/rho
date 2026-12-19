@@ -627,3 +627,124 @@ describe("rho projects", () => {
       );
     }));
 });
+
+describe("rho check's file-argument shapes", () => {
+  /**
+   * One manifest project with a library module and an entry that imports
+   * it, plus a lone file OUTSIDE the project for the no-manifest law.
+   * `lib.rho` is deliberately shaped so the root rules would refuse it (a
+   * `pub struct` crossing a `pub fn`'s boundary is fine for a module and
+   * refuses as an export shape) — the same shape a real library module
+   * carries.
+   */
+  function scaffoldProject(dir) {
+    const project = join(dir, "proj");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "rho.toml"), '[package]\nname = "proj"\nversion = "0.1.0"\n');
+    writeFileSync(
+      join(project, "src", "lib.rho"),
+      "pub struct Item {\n  n: i32,\n}\n\npub fn mk(n: i32) -> Item {\n  Item { n: n }\n}\n",
+    );
+    writeFileSync(
+      join(project, "src", "main.rho"),
+      'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib::mk(3);\n  i.n\n}\n',
+    );
+    return project;
+  }
+
+  it("a project module named directly checks as a module: pub types are fine, the export rules don't apply", () =>
+    inScratch((dir) => {
+      const project = scaffoldProject(dir);
+      // From inside the project, relative spelling.
+      const inside = rhoIn(project, "check", join("src", "lib.rho"));
+      assert.equal(inside.status, 0, inside.stderr);
+      assert.equal(inside.stdout, `${join("src", "lib.rho")}: ok\n`);
+      // From outside the project, absolute spelling: the manifest is found
+      // by walking up from the FILE's directory, not the working directory.
+      const outside = rho("check", join(project, "src", "lib.rho"));
+      assert.equal(outside.status, 0, outside.stderr);
+      assert.equal(outside.stdout, `${join(project, "src", "lib.rho")}: ok\n`);
+    }));
+
+  it("the entry named directly checks as the entry, a *.test.rho as the program it is", () =>
+    inScratch((dir) => {
+      const project = scaffoldProject(dir);
+      writeFileSync(
+        join(project, "src", "probe.test.rho"),
+        'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib::mk(2);\n  i.n\n}\n',
+      );
+      const entry = rhoIn(project, "check", join("src", "main.rho"));
+      assert.equal(entry.status, 0, entry.stderr);
+      assert.equal(entry.stdout, `${join("src", "main.rho")}: ok\n`);
+      // A test file is a program (`rho test` runs its main): the root rules
+      // apply — its `main` is legal — and the manifest's dependencies route
+      // its imports, so the module it uses resolves.
+      const test = rhoIn(project, "check", join("src", "probe.test.rho"));
+      assert.equal(test.status, 0, test.stderr);
+      assert.equal(test.stdout, `${join("src", "probe.test.rho")}: ok\n`);
+    }));
+
+  it("a module nobody imports yet is checked, and a real type error is its own positioned failure", () =>
+    inScratch((dir) => {
+      const project = scaffoldProject(dir);
+      // `lonemod.rho` is in no import closure — `rho check .` would not see
+      // it. Naming it checks it, as the module it is.
+      writeFileSync(
+        join(project, "src", "lonemod.rho"),
+        "pub struct Gadget {\n  id: i32,\n}\n\npub fn make(id: i32) -> Gadget {\n  Gadget { id: id, extra: 1 }\n}\n",
+      );
+      const broken = rhoIn(project, "check", join("src", "lonemod.rho"));
+      assert.equal(broken.status, 1);
+      assert.match(
+        broken.stderr,
+        new RegExp(`${join("src", "lonemod\\.rho")}:6:\\d+: error\\[E0200\\]: struct 'lonemod::Gadget' has no field 'extra'`),
+      );
+      assert.match(broken.stderr, new RegExp(`1 error in 1 file:\\n  ${join("src", "lonemod.rho")}: 1\\n`));
+      // --diagnostics json reports the same shape, addressed to the module.
+      const json = rhoIn(project, "check", join("src", "lonemod.rho"), "--diagnostics", "json");
+      assert.equal(json.status, 1);
+      const reported = JSON.parse(json.stdout);
+      assert.equal(reported.length, 1);
+      assert.equal(reported[0].file, join("src", "lonemod.rho"));
+      assert.equal(reported[0].line, 6);
+      assert.equal(reported[0].code, "E0200");
+      // Fixed, it checks clean — still with nothing importing it.
+      writeFileSync(
+        join(project, "src", "lonemod.rho"),
+        "pub struct Gadget {\n  id: i32,\n}\n\npub fn make(id: i32) -> Gadget {\n  Gadget { id: id }\n}\n",
+      );
+      const fixed = rhoIn(project, "check", join("src", "lonemod.rho"));
+      assert.equal(fixed.status, 0, fixed.stderr);
+      assert.equal(fixed.stdout, `${join("src", "lonemod.rho")}: ok\n`);
+    }));
+
+  it("a file outside any project keeps the root law: pub on a type refuses, export shapes refuse", () =>
+    inScratch((dir) => {
+      scaffoldProject(dir);
+      const lone = join(dir, "lone.rho");
+      writeFileSync(
+        lone,
+        "pub struct Item {\n  n: i32,\n}\n\npub fn shout(lines: Array[string]) -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n",
+      );
+      const result = rho("check", lone);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0201\]: 'pub' on a struct is not supported yet/);
+      assert.match(result.stderr, /error\[E0201\]: exported function 'shout' takes a 'Array\[string\]' parameter/);
+    }));
+
+  it("a compiled module refuses as before — in a project too, before any manifest is read", () =>
+    inScratch((dir) => {
+      const project = scaffoldProject(dir);
+      const built = join(project, "out", "proj.wasm");
+      assert.equal(rhoIn(project, "build", "-o", built).status, 0);
+      for (const [cwd, arg] of [
+        [project, join("out", "proj.wasm")],
+        [dir, built],
+      ]) {
+        const result = rhoIn(cwd, "check", arg);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, new RegExp(`'${arg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' is a compiled module, not a rho source`));
+        assert.match(result.stderr, /run the module with 'rho run/);
+      }
+    }));
+});

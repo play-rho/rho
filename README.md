@@ -368,7 +368,7 @@ The law:
 - Module names stay file stems in the one project-wide namespace, so a dependency's
   `vec.rho` is reached as `vec::` — and two dependencies cannot both ship a `vec.rho`
   under that name.
-- `rho check` (with no file argument, or a project directory named), `rho build`, `rho run`, `rho test` and
+- `rho check` (with no file argument, a project directory named, or a file named inside the project), `rho build`, `rho run`, `rho test` and
   `rho package` honor the table, and `rho package` ships the used dependency sources at
   their project-relative paths, so the archive mirrors `vendor/…` (and
   `node_modules/…` for npm dependencies) and unpacks into a project that
@@ -1078,7 +1078,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | --- | --- |
 | `rho build [<file.rho>|<dir>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
 | `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
-| `rho check [<file.rho>|<dir>]` | Type-check without emitting a module |
+| `rho check [<file.rho>|<dir>]` | Type-check without emitting a module; a file named inside a project is checked the way its project uses it |
 | `rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, run a project directory, or run a compiled module as it stands — with host functions for its externs |
 | `rho watch [<file.rho>|<dir>] [--run]` | The dev loop: recompile on every save, one line per build (the first diagnostic on a broken one); `--run` re-executes the program after every good build, killing the previous run first |
 | `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
@@ -1101,7 +1101,8 @@ a directory argument (or a `rho.toml` path) — `rho run examples/hello`, `rho b
 examples/hello`, `rho test examples/hello`, `rho package examples/hello` — acts on the
 project the manifest at or above that directory describes, and a directory with no
 manifest at or above it is refused, naming the directory. With an explicit file argument
-they stay single-file commands.
+they stay single-file commands — `rho check` excepted: its file argument is checked
+the way the file's own project uses it (below).
 The manifest is TOML with one `[package]` table; `name`, `version` and `entry` all have
 defaults (the project directory's name, `0.1.0`, `src/main.rho`), while a misspelled key or
 a wrong-typed value is an error naming the line:
@@ -1123,7 +1124,11 @@ project, a `{ npm = "..." }` table is an npm-installed package, an explicit
 manifest — and no registry resolution, git resolution, or lockfile; installing is
 npm's job). Inside a project:
 
-- `rho check` (with no file argument) checks the manifest's entry; `rho build` writes the
+- `rho check` (with no file argument) checks the manifest's entry; a file argument is
+  checked the way its project uses it — the entry and a `*.test.rho` as the programs they
+  are, any other file as a module of the project (`pub` stays its public-surface notation,
+  the export rules don't apply), so a library module checks cleanly before anything imports
+  it; a file outside any project checks as the program it is. `rho build` writes the
   module to `target/<name>/<name>.wasm` (`-o` overrides the path), and with `--dts` (or
   `dts = true` in `[build]`) a `<name>.d.ts` beside it.
 - `rho run` builds the entry and runs the built module; the manifest is found by walking up,
