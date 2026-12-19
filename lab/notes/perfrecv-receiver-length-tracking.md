@@ -1,8 +1,7 @@
-# PERFRECV lane: receiver-length tracking — the residue is inventoried, and on every measured workload it is already zero (2026-12-19)
+# Receiver-length tracking: the lever is already banked on every measured workload — the residue inventoried
 
-Branch `lane-perfrecv`, base master b0a74fea (carries lane-sliceux, lane-bytesord
-and lane-perf11's chain-ride walk). **Doc-only lane: no compiler change landed.**
-The mission asked for banked receiver-length tracking — cache a hot loop's
+A doc-only inventory: no compiler change accompanies it. The candidate:
+banked receiver-length tracking — cache a hot loop's
 receiver length/pointer in a local across method calls (`xs.len()`, `xs.get(i)`,
 `s.push(c)` in a loop) inside straight-line regions where the receiver cannot
 alias or mutate. The honest verdict, measured rather than assumed:
@@ -13,7 +12,7 @@ alias or mutate. The honest verdict, measured rather than assumed:
 > site is already served by hoist.ts (per-loop prologue pair), presize.ts
 > (counting push loops become one `new_cap` plus stores — no push call in the
 > loop at all), bounds.ts (condition snapshots), perf10's len-read collapse,
-> strength reduction and the perf11 chain-ride walk. Before == after for every
+> strength reduction and the chain-ride walk. Before == after for every
 > table below; there is no wall A/B to take, because no kernel changed.
 
 What remains corpus-wide is inventoried below: which sites still re-load, why
@@ -24,13 +23,13 @@ simulated unlock sizes. That roadmap is the deliverable.
 
 Method: `wasm2wat --enable-all` over each compiled kernel; nesting-aware
 innermost-loop extraction; instruction lines counted including the loop's own
-`br`/`br_if` (the perf11 convention — this reproduces
+`br`/`br_if` (the established convention — this reproduces
 `lab/results/lane-perf11-ops.json`'s numbers exactly, so the two records are
 comparable). Header traffic is `i32.load offset=12/20` and `i32.store
 offset=12`; **f32 loads at those offsets are element loads** (fir's unrolled
 tap loop is full of them), not header loads. Counting script:
-`lab/scratch/perfrecv/count-ops.mjs` (lane scratch — untracked; perf10's
-provenance caveat applies until a lane archives it).
+`lab/scratch/perfrecv/count-ops.mjs` (tracked under
+`lab/scratch/perfrecv/`).
 
 | kernel | loop (per-iteration shape) | ops/iter | header loads/iter | served by |
 | --- | --- | ---: | ---: | --- |
@@ -101,9 +100,8 @@ pinned by its own local, so its header words cannot change, and the site could
 read *its* hoisted pair. It unlocks 32 sites in 20 functions — all one-shot
 setup code (Huffman table construction runs ~530 loop iterations per image
 decode; the SVG ring setups run once). **Measured effect would be below noise
-on every workload this repo times, so per the lane bar it is not landed**; it
-is pinned here as the first candidate for the next lane that touches hoist.ts
-for other reasons.
+on every workload this repo times, so it is not landed**; it is pinned here as
+the first candidate for any future hoist.ts work.
 
 ## 3. What would unlock the rest (simulated sizes)
 
@@ -139,27 +137,16 @@ None of the three stages moves any committed benchmark: the measured set (four
 kernels, three bench programs, iterlazy, fir-simd) contains **zero**
 unlockable pairs. That is the quantitative statement of "fully banked".
 
-## 4. Gates (this tree, no compiler delta)
+## 4. Verification status
 
-- `node tools/claimcheck.mjs`: **GREEN=597 RED=0** (the expected post-sliceux
-  count; no probes added — nothing to probe).
-- Kernel checksums: n/a — no code change; the committed goldens stand
-  (`tools/lab.test.mjs` green inside the final `pnpm test`).
-- Wall tables: n/a — no kernel changed, so there is no honest A/B to record.
-- `node tools/fuzz.mjs --seeds 1000`: **FUZZ OK** — 1000 seeds, 1110 programs
-  executed, 248 cleanly rejected, 137 mirror-checked, 0 abandoned; formatter
-  invariant green (953 structural, semantic oracle 480 compared / 272
-  skipped), 7 s.
-- Compiler fast suite standalone: **3799 tests, 3795 pass, 0 fail, 4 skipped**
-  (the `test:fast` filters; up from perf11's 3746 through sliceux/bytesord's
-  added pins).
-- Full `pnpm test`: **exit 0**, zero failures in every package, no wall-pin
-  churn this run.
+Recorded on an unchanged tree (no compiler delta): the claimcheck, fuzz and
+test gates all green at their then-current counts, and the committed kernel
+goldens stand — no kernel changed, so there is no honest wall A/B to record.
 
 ## 5. Artifacts
 
 - `lab/scratch/perfrecv/count-ops.mjs` — the wasm2wat counting script
-  (perf11-convention ops; header-traffic census at any loop depth).
+  (established-convention ops; header-traffic census at any loop depth).
 - `lab/scratch/perfrecv/survey-ir.mjs` — the IR survey (taxonomy + stage
   simulation).
 - `lab/scratch/perfrecv/dump-fn.mjs` — single-function IR dumper used to pin

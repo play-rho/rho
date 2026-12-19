@@ -1,11 +1,11 @@
-# std/iter lazy view — design, measurement, attribution (2026-12-19)
+# std/iter lazy view — design, measurement, attribution
 
-The stditerlazy lane: a lazy view (`iter::lazy`, the `Lazy[T, U]` struct) joins
+A lazy view (`iter::lazy`, the `Lazy[T, U]` struct) joined
 `std/iter` 1.4 as an additive surface — the eager combinators stay, documented
 and tested. This note records the design's shape laws, the measured
 eager-vs-lazy-vs-loop numbers, and the exact attribution of what remains
-between the view and the hand-rolled loop. Written against the idiomaudit
-finding that real rho code hand-rolls loops because every eager combinator
+between the view and the hand-rolled loop. Written against the finding that
+real rho code hand-rolls loops because every eager combinator
 allocates an intermediate array.
 
 ## The design (what the language expressed)
@@ -86,7 +86,7 @@ Four walls, each with the exact diagnostic:
 And the one that shapes the measured numbers, not the API:
 
 5. **Fn values held in struct fields are indirect calls.** The loop's
-   predicate and transform are direct named-fn calls, which today's compiler
+   predicate and transform are direct named-fn calls, which the compiler
    inlines into the loop body (the isolation below measures them away
    entirely); the view's stages are first-class fn values read from struct
    fields, which are indirect calls. Constprop cannot carry a heap closure
@@ -94,7 +94,7 @@ And the one that shapes the measured numbers, not the API:
    fields. Compiler lever, precisely: field-respecting devirtualization (or
    closure-constant propagation) would collapse the view's fused loop toward
    the direct-call loop. Nothing in the std design can do this from inside.
-   UPDATE (devirt lane, 2026-12-19): the lever's SAME-FRAME half landed —
+   UPDATE: the lever's SAME-FRAME half has since landed —
    `src/devirt.ts` (right after the inliner) rewrites a `callIndirect` whose
    callee is provably a same-frame `allocClosure` object into a direct call
    of the hoisted body (loop-stability fixpoint, +12 written-once soundness
@@ -111,7 +111,7 @@ And the one that shapes the measured numbers, not the API:
    terminal on a constant-fields struct argument (thread the known field
    values as hidden parameters, then this pass's same-frame machinery
    devirts the clone's loop), with a clone+RC risk register — deliberately
-   not this round.
+   left unlanded.
 
 ## Measurement
 
@@ -128,8 +128,8 @@ best pass, timed unit = instantiate + main (`lab/bench-run.mjs`'s shape).
 Runner: `node lab/iterlazy/run.mjs`; committed record:
 `lab/results/lane-stditerlazy.json`.
 
-Machine honesty: this lane never saw the quiet window (< 1.5 load). The
-committed run rode a load average of 7.17 (earlier runs of the same trio at
+Machine honesty: the committed run never saw the quiet window (< 1.5 load);
+it rode a load average of 7.17 (earlier runs of the same trio at
 loads 19-36 answered the same ratios within noise — see the spread below), so
 every wall number carries the loud-machine caveat the recipe prescribes; the
 byte, page and live columns are exact and load-independent. The
@@ -137,7 +137,7 @@ interleaved-pass shape keeps the RATIOS the fairest thing available; re-run
 `node lab/iterlazy/run.mjs` in a quiet window before quoting any of this as
 current.
 
-### The trio (2026-12-19, the committed run, load 7.17)
+### The trio (the committed run, load 7.17)
 
 | Spelling | Best wall (ms) | Module (B) | Peak pages | Live | Checksum |
 |---|---:|---:|---:|---:|---:|
@@ -151,7 +151,7 @@ lazy/loop never below 2.2 while lazy beat eager's wall in five of the six
 runs — the ordering (loop < lazy < eager) was stable in every run. Peak pages
 are the fill array's own footprint — the lazy pipeline adds ZERO pipeline
 pages, the eager spelling's two intermediate arrays also hide inside the same
-page step at this size (the mem audit's staircase law: ~1.6 MB of live fill
+page step at this size (the memory audit's staircase law: ~1.6 MB of live fill
 array dominates; the pipeline's transient 400 KB intermediates never cross a
 step). Module bytes: the lazy program pays +1249 B over eager (+2134 over
 loop) for the eleven methods' monomorphized copies.
@@ -171,11 +171,11 @@ Read: the hand-rolled loop is fast because its `isEven`/`double` are direct
 named-fn calls that the compiler inlines into the body — the loop body
 essentially vanishes next to the fill (0.51 vs 0.49). The lazy view's stages
 are fn values by design (first-class fns are the std's whole vocabulary), and
-today's compiler indirect-calls those: +0.53 ms per 100k elements, which is
+the compiler indirect-calls those: +0.53 ms per 100k elements, which is
 the bulk of the lazy-to-loop gap. The view's own machinery — presence flags,
 the survivor-bound check, six field loads hoisted to locals — costs ~0.18 ms
 on top of the pure fn-value twin, i.e. the view adds ~17% over what the same
-calls cost without it. Both of the mission's structural targets are met:
+calls cost without it. Both structural targets are met:
 zero per-element allocations (same peak pages as the loop), and the call
 count at the loop's own floor (one predicate + one transform per element —
 the flags make the wraps install caller fns directly, so no wrapper ever

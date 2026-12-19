@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// perfrecv lane: count per-innermost-loop wasm ops in the compiled lab
-// kernels, following the lane-perfcoal3/perf11 counting pattern
+// Count per-innermost-loop wasm ops in the compiled lab kernels,
+// following the established counting pattern
 // (wasm2wat --enable-all, nesting-aware innermost-loop extraction).
 //
 // Focus: header traffic — i32.load offset 12 (length) and 20 (data
 // pointer), i32.store offset 12 (length write-back) — and rho_* helper
 // calls inside loop bodies: the receiver-length/pointer re-loads this
-// lane inventories.
+// script inventories.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

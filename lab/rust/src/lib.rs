@@ -78,9 +78,9 @@ pub extern "C" fn fir_checksum(n_samples: i32) -> i64 {
     sum
 }
 
-// --- Lane-profiling variants (temporary, worktree only; never committed) ---
-// Same fill, same checksum shapes as the rho profiling variants in
-// /tmp/firprof, so the fill / MAC / checksum split can be compared A/B.
+// --- Profiling variants: the fill-only and MAC-only fir checksums ---
+// Same fill, same checksum shapes as the rho profiling variants, so the
+// fill / MAC / checksum split can be compared A/B across implementations.
 
 #[no_mangle]
 pub extern "C" fn fir_fillonly_checksum(n_samples: i32) -> i64 {

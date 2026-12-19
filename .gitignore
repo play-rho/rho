@@ -19,3 +19,6 @@ target/
 
 # screenshot evidence stays on disk, out of the tree
 packages/site/test/out-site-rewrite/
+
+# Work-session archives (measurement notes, retired trees) live here, untracked
+backup/

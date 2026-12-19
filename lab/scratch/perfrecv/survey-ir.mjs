@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// perfrecv lane: IR survey of receiver method calls inside while loops.
+// IR survey of receiver method calls inside while loops.
 //
 // For every corpus program, compile through the real pipeline and walk the
 // FINAL IR (post rc-insert, post hoist): find every call site on a heap
@@ -7,7 +7,7 @@
 // len-shaped call, inside the body/condition of some `while`. A site the
 // hoist annotated (hoistedLen / hoistedPtr / addrLocal from strength) is
 // already load-free per iteration; a site with NO hoist annotation re-loads
-// its header word(s) every call — that is this lane's inventory.
+// its header word(s) every call — that is this survey's inventory.
 //
 // For every un-hoisted site the survey also diagnoses the refusal: it
 // re-runs the hoist.ts scan on each enclosing loop and reports the first

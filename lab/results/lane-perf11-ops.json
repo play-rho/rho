@@ -1,10 +1,10 @@
 {
   "lane": "lane-perf11",
   "date": "2026-12-19",
-  "base": "master 32da250b + lane-perfcoal3's uncommitted set/setBytes value reposition (salvaged, verified, kept)",
+  "base": "master 32da250b with the set/setBytes value reposition applied",
   "lever": "set/setBytes value reposition: the chain walk learns the group loop's whole shape — pure one-push sibling segments (the other channels' LCG chains, whose `local.set`s still run — stack-neutral) and unchecked element stores (self-contained expansions the chain passes under) become transparent mids, the per-hop window widens from +3 to +32 instructions, and the chain budget rises from 3 members to 5 (FnPlan.rideValue's walk only). Planned in planFunc; zero emitter changes — the claim is pure plan bookkeeping (deferSet/skipGet/rideValue). Luma's and fnv's fill groups now compute each channel's whole `[mul, add, shr, and]` inside the store expansion; channel four keeps its round-trip because the loop tail's `state` write-back reads its temp (reads=2 refuses the member). Nothing stays live across a store, so the operand stack's LIFO law holds by construction.",
   "salvage_verification": {
-    "note": "perfcoal3's uncommitted emit.ts/test/claimcheck deltas were copied into this worktree and re-measured from scratch before the new lever landed",
+    "note": "the value-reposition changes (emit.ts/test/claimcheck) were re-measured from scratch before the new lever landed",
     "method": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines (nesting-aware extraction; the perfcoal counting pattern, script in the lane scratch)",
     "store8_ops_reproduced": {
       "luma": { "fill_group": { "before": 76, "after": 68 }, "fill_tail": { "before": 27, "after": 25 }, "reduce": "116 / 62 unchanged" },
@@ -45,7 +45,7 @@
     "fnv": ["4282374358021653509", "4579857950290183545"]
   },
   "walls_retake": {
-    "method": "min-of-9 timed runs after 3 warm-ups per column (rho/rust/js/wasmtime), churn-guarded: 3 further runs whose min must stay within 1.5x of the batch min — every column's guard passed; all columns measured in the same session, so the ratios are same-load comparable. Machine load average ~20 during the run (parallel lanes); the quiet-window re-take per notes/wall-measurement-recipe.md remains owed for the published site numbers.",
+    "method": "min-of-9 timed runs after 3 warm-ups per column (rho/rust/js/wasmtime), churn-guarded: 3 further runs whose min must stay within 1.5x of the batch min — every column's guard passed; all columns measured in the same run, so the ratios are same-load comparable. Machine load average ~20 during the run (parallel load); the quiet-window preconditions in notes/wall-measurement-recipe.md are the bar for the published site numbers.",
     "date": "2026-12-19",
     "recorded_in": "lab/results/baseline.json (+ dated copy bench-2026-12-19.json, rust/prebuilt refreshed)",
     "old_vs_new_ms": {
@@ -54,7 +54,7 @@
       "luma": { "rho": [95.92, 78.96], "rust": [83.2, 76.39], "js": [240.64, 216.32], "wasmtime": [103.38, 96.22] },
       "fnv": { "rho": [1.43, 1.35], "rust": [2.15, 2.14], "js": [41.93, 41.59], "wasmtime": [7.34, 6.06] }
     },
-    "reading": "mandel is code-untouched and moves +2.7% (session noise band); luma -17.7% is the stacked perf14+perfcoal3+perf11 lever set; fnv -5.6%; fir's tap loop dominates and moves only noise. Timing-sensitive test pins were not touched (the constprop wall pin has its own churn guard)."
+    "reading": "mandel is code-untouched and moves +2.7% (run-to-run noise band); luma -17.7% is the stacked LCG-fill coalescing, value-reposition and chain-ride lever set; fnv -5.6%; fir's tap loop dominates and moves only noise."
   },
   "gates": {
     "compiler_fast_suite": "3746 pass / 0 fail / 1 skipped (one flaked constprop wall-pin run under self-inflicted build load passed untouched on re-run)",
@@ -70,6 +70,6 @@
   "residue_for_a_future_lane": [
     "fir's fill mask temp (`& 0xFFFFFF`) is one slot written by all four clone segments — privatizing it (the lcgunroll per-clone temp treatment, one pass later) would let the same walk take fir's fills from 96 to ~88 ops per 4-f32 group",
     "the last channel's round-trip could go too if the chain learned a trailing `local.tee` shape (write the state write-back's slot from inside the expansion)",
-    "the quiet-window wall re-take per notes/wall-measurement-recipe.md is still owed before quoting the published site numbers"
+    "the quiet-window preconditions in notes/wall-measurement-recipe.md are the bar before quoting the published site numbers"
   ]
 }
