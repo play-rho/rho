@@ -38,8 +38,8 @@ them as the `dyn Trait` item; after `dyn`, in a bound and after `impl` the
 trait names — signature help at call sites, inlay hints printing the
 checker's resolved type after each unannotated `let` binding, document
 symbols, document links over the import paths, folding ranges, document
-highlights, references, rename (with `prepareRename`, within the open
-document) and whole-document formatting that follows the same contract as
+highlights, references, rename (with `prepareRename`, across the project's
+files) and whole-document formatting that follows the same contract as
 `rho fmt`: a comment the formatter cannot place leaves the text untouched.
 
 On top of that: semantic tokens (a small, honest legend driven by the real

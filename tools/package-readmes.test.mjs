@@ -478,6 +478,69 @@ describe("@play-rho/cli README", () => {
       const run = rho(["build"], proj);
       assert.equal(run.status, 0, `the documented manifest is not accepted:\n${run.stderr}`);
     });
+
+    it("the Build profiles paragraph's key set is real: [build] and a profile accept the nine documented keys", () => {
+      // The README's build-profiles prose says a profile "carries the same
+      // keys as [build]" and names all nine. Both halves must hold against
+      // the real CLI. Two manifests, because the compatibility matrix
+      // refuses fixed-memory beside max-pages across tables: the first
+      // manifest exercises the [build] keys (dts = true writes the
+      // declarations the key promises), the second the profile keys.
+      const proj = join(s.dir, "keys-proj");
+      assert.equal(rho(["init", "keys-proj"], s.dir).status, 0);
+      rmSync(join(proj, "rho.toml"));
+      writeFileSync(
+        join(proj, "rho.toml"),
+        [
+          "[package]",
+          'name = "keys-proj"',
+          'version = "0.1.0"',
+          "",
+          "[build]",
+          "initial-pages = 1",
+          "max-pages = 4",
+          "depth-limit = 4000",
+          "dts = true",
+          "debug = true",
+          "",
+        ].join("\n"),
+      );
+      const run = rho(["build"], proj);
+      assert.equal(run.status, 0, `the documented [build] keys were refused:\n${run.stderr}`);
+      // The scaffold carries no pub fn, and dts declares exported surfaces —
+      // give it one, then the dts = true build must write the declarations.
+      writeFileSync(
+        join(proj, "src/main.rho"),
+        "pub fn twice(x: i32) -> i32 { x * 2 }\n\nfn main() -> i32 { twice(2) }\n",
+      );
+      const exported = rho(["build"], proj);
+      assert.equal(exported.status, 0, exported.stderr || exported.stdout);
+      assert.ok(
+        existsSync(join(proj, "target/keys-proj/keys-proj.d.ts")),
+        "dts = true in [build] writes the declarations",
+      );
+      rmSync(join(proj, "rho.toml"));
+      writeFileSync(
+        join(proj, "rho.toml"),
+        [
+          "[package]",
+          'name = "keys-proj"',
+          'version = "0.1.0"',
+          "",
+          "[build]",
+          "initial-pages = 1",
+          "",
+          "[profiles.release]",
+          'oom = "hook"',
+          "fixed-memory = true",
+          'module-name = "renamed"',
+          "simd = false",
+          "",
+        ].join("\n"),
+      );
+      const profiled = rho(["build", "--profile", "release"], proj);
+      assert.equal(profiled.status, 0, `the documented [profiles] keys were refused:\n${profiled.stderr}`);
+    });
   });
 
   it("links only to files that exist beside it", () => {

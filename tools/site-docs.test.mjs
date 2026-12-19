@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.js";
 import { listExamples } from "./examples.mjs";
@@ -212,6 +212,52 @@ describe("site docs: the pages only show code that is real", () => {
         const externs = externsName === undefined ? undefined : await moduleSnippetOf(path, cards, externsName);
         const { value, live } = await runSnippet(card.code, needs, externs);
         assert.equal(live, 0, `${name} left heap objects alive`);
+        if (expect !== undefined) {
+          assert.equal(value, expect, `${name} returns '${value}', the page documents '${expect}'`);
+        }
+      });
+    }
+  }
+
+  // A project card carries several `<pre class="code" data-file="…">`
+  // panes — a multi-file program the page compiles as one project with
+  // main.rho as the root, the way the CLI compiles a directory. The
+  // browser selftest runs it; this Node leg holds the same law in the
+  // fast suite, so the card cannot rot behind the Chrome skip.
+  for (const [path, page] of pages) {
+    const cards = cardsOf(page);
+    for (const [index, card] of cards.entries()) {
+      if (!/data-project/.test(card.head)) continue;
+      const name = /data-name="([^"]*)"/.exec(card.head)?.[1] ?? `project card ${index}`;
+      const expect = /data-expect="([^"]*)"/.exec(card.head)?.[1];
+      it(`${path}: project card '${name}' compiles as one project, runs cleanly and returns its documented result`, async () => {
+        const files = new Map();
+        for (const [, file, code] of card.body.matchAll(
+          /<pre class="code" data-file="([^"]*)"><code>([\s\S]*?)<\/code><\/pre>/g,
+        )) {
+          files.set(file, plainCode(code));
+        }
+        assert.ok(files.has("main.rho"), `${name}: the project card carries a main.rho pane`);
+        const project = compileProject(files.get("main.rho"), {
+          path: "main.rho",
+          resolve: (imported) => files.get(imported) ?? files.get(`${imported}.rho`) ?? null,
+        });
+        assert.equal(
+          project.result.ok,
+          true,
+          project.result.ok
+            ? ""
+            : `the website shows a project that does not compile:\n${project.result.diagnostics
+                .map((d) => `${d.severity}: ${d.message}`)
+                .join("\n")}`,
+        );
+        const instance = await instantiateRho(project.result.wasm.slice());
+        const value = instance.exports.main ? String(instance.exports.main()) : undefined;
+        assert.equal(
+          instance.exports.__rho_live_objects(),
+          0,
+          `${name} left heap objects alive`,
+        );
         if (expect !== undefined) {
           assert.equal(value, expect, `${name} returns '${value}', the page documents '${expect}'`);
         }

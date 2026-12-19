@@ -82,10 +82,10 @@ caught it). The convention is repo law, commented at the splice sites.
 | `/spec/` | same fragment as `/docs/spec/` | docs-cards + outline | the alias payload at its own depth; not in the search index |
 | `/std/` | `src/std/index.html` + generated cards | docs-cards | flagship cards compile against real units |
 | `/std/<unit>/` ×45 | generated (`rho doc` + unit source) | source panel, toc | module doc intro + doc sections + doc blocks per unit; source `?std=` deep link; per-unit chunk budgets |
-| `/api/` | generated (`rho doc` + builtins) | doc fences | 9 doc fences round-trip; switch translates prose around tables |
+| `/api/` | generated (`rho doc` + builtins) | doc fences | every doc fence round-trips (the count is pinned in the suite); switch translates prose around tables |
 | `/bench/` | `src/bench/index.html` + `lab/results/baseline.json` | live bench (worker) | tables cell-for-cell vs baseline.json; worker gates on checksums; live run at small sizes |
 | `/changelog/` | `CHANGELOG.md` (+ zh twin) | none (static doc) | one section per release, TOC, EN/zh pins derived from the source markdown |
-| `/playground/` | `src/playground/index.html` | `playground.ts` (CM6 editor, worker) | top-down layout, runs/traps/loops, stdin, media, exports, projects, completion, quick fixes, format/rename, share, outlines |
+| `/playground/` | `src/playground/index.html` | `playground.ts` (CM6 editor, worker) + `ide-shell.ts` | the IDE shell (title bar, collapsible sidebar sections, tabbed editor, panel tabs, status bar), runs/traps/loops, stdin, media, exports, projects, completion, quick fixes, format/rename, share, outlines |
 | `/404.html` | `src/404.html` | self-contained upward probe | bilingual, themed, works at any depth |
 
 The old routes `/guide/`, `/spec/style/`, `/interop/`, `/examples/` answer
@@ -146,10 +146,10 @@ route, landing `?selftest` compiling and running every card and benchmark).
    ids stable so the table's anchor-mapping column stays empty.
 7. **The 404 page** is the last-resort bilingual way home: self-contained,
    themed, with an upward root probe, working at any depth.
-8. **Honest budgets**: size ceilings are tripwires at 2× measured, not
-   goals. A trip means an accident (a wrong dependency riding a chunk), not
-   a reason to shave bytes; work that legitimately moves a number records
-   the measurement in the ceiling comment and bumps once.
+8. **Honest budgets**: size ceilings are tripwires above their measured
+   value, not goals. A trip means an accident (a wrong dependency riding a
+   chunk), not a reason to shave bytes; work that legitimately moves a
+   number records the measurement in the ceiling comment and bumps once.
 9. **A11y is pinned, not aspirational** — see the requirements in section c.
 
 ## c. Design system
@@ -249,6 +249,15 @@ tier ≥ 4.26:1 light / 5.57:1 dark (current measured).
 
 ## d. The playground editor
 
+The page around the editor is the IDE shell (`ide-shell.ts`): a title bar
+carrying the program's name and the page's actions (Run, Format, Share,
+Download), a sidebar of collapsible sections — Explorer (the project's files,
+the examples, the std library), Outline, Tools (share link, download, the
+wrap setting) — the tabbed workbench (editor, separator, lower panel), one
+panel tab per tool (Output, Problems, Input, Exports, Module, Tests) and the
+status bar; the shell's layout state persists in `localStorage`, and the
+Chrome suite asserts the whole shape in the live DOM.
+
 The editor **is** CodeMirror 6
 (`@play-rho/{state,view,commands,language,lint,autocomplete}` in
 `packages/playground`), with a rho language mode (`cm-lang.ts`), lint
@@ -277,8 +286,9 @@ executes; the worker does, under the time limit.
 ## e. Budgets
 
 All numbers are KB gzip, read from `dist/assets/` after a build. Every
-ceiling is a **tripwire at twice its measured value** (the owner's
-no-byte-chasing law): budgets are not quality axes to engineer against,
+ceiling is a **tripwire above its measured value** (the owner's
+no-byte-chasing law; the ceiling comment carries the measurement and the
+raise law): budgets are not quality axes to engineer against,
 they are accident detectors. `test/site.test.mjs` owns the numbers; the
 table below mirrors it.
 
@@ -313,18 +323,18 @@ table below mirrors it.
 | `docs` (the hub) | 4 |
 | `spec` / `spec-zh` | 72 / 76 |
 | `spec-style` / `spec-style-zh` | 10 / 10 |
-| `spec-alias` / `spec-zh-alias` | 46 / 48 |
+| `spec-alias` / `spec-zh-alias` | 48 / 50 |
 | `examples` | 139 |
 | `std` (the index) | 56 |
 | `std-unit-copy` (the units' generated shared copy layer) | 8 |
-| `/std/<unit>/` chunks, total over all 45 units | 655 |
-| — per-unit ceilings: geom 34, nn 29, text 40, inflate 22, json 27, regex 23, math 26 | |
-| `api` | 129 |
+| `/std/<unit>/` chunks, total over all 45 units | 680 |
+| — per-unit ceilings: geom 34, nn 29, text 40, inflate 22, json 31, regex 23, math 29 | |
+| `api` | 136 |
 | `bench` | 48 |
 | `changelog` / `changelog-zh` | 182 / 188 |
 | `interop` | 36 |
 | `playground` | 328 |
-| `playground-examples` | 58 |
+| `playground-examples` | 66 |
 | `std-sources` (the playground's embedded unit sources) | 380 |
 
 **Workers, the compiler bundle and the stylesheet:**
@@ -335,7 +345,7 @@ table below mirrors it.
 | `compiler.js` (esbuild bundle) | 266 |
 | `site.css` | 36 |
 
-`search-index.json` carries its ceiling in the suite (73 KB gzip): it grows
+`search-index.json` carries its ceiling in the suite (76 KB gzip): it grows
 with pages, sections and documented std items, one entry each.
 
 ## f. Open work
@@ -354,13 +364,12 @@ not yet built; each names the law it must not break.
   whole-file fetch after one release of stale-cached-client overlap.
   The read-back-from-prerendered-HTML principle (the index can only contain
   what ships) is a law.
-- **Playground UX** — the remaining deltas from the editor redesign:
-  editor settings (editor-scoped font size persisted under `rho.pg.font`,
-  a "wrap long lines" toggle), a `?` keyboard-chord help sheet, a
-  searchable examples command palette (the `<select>` stays as the
-  no-JS fallback), a length warning near the share-URL cap, and a floating
-  mobile Run thumb (the action bar is below the fold on phones; the 440 px
-  editor height stays).
+- **Playground UX** — the remaining deltas from the IDE-shell redesign:
+  editor-scoped font size persisted under a `rho.pg.font` key, a `?`
+  keyboard-chord help sheet (the chords live in the status bar's quiet strip
+  today), and a length warning near the share-URL cap. The examples command
+  palette and the wrap toggle of the earlier sketch shipped with the shell
+  (the Explorer tree and the Tools section carry them).
 - **Redirect anchors** — the `REDIRECTS` table's anchor-mapping column stays
   empty while section ids are kept stable; if a page's section ids ever
   change, the table learns the anchor map and the redirect pages carry it.

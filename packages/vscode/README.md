@@ -97,9 +97,10 @@ extension starts and talks to over stdio)
   "command not found".
 - The `$rho` problem matcher maps the compiler's
   `file:line:col: error[CODE]: message` output onto the Problems panel with
-  exact positions, and `$rho-test` maps `rho test`'s failing-test lines
-  (`✘ <title> — <reason> at file:line:col`, the title from the test's
-  `// title:` comment) the same way. Both are attached to the tasks the
+  exact positions, and `$rho-test` maps a failing test's located line
+  (`✘ <title> — <reason> at file:line:col` — the location a trapped run's
+  reason carries; the title from the test's `// title:` comment) the same
+  way. Both are attached to the tasks the
   extension provides automatically; when you write your own tasks, add
   `"problemMatcher": ["$rho", "$rho-test"]`.
 - A status bar item shows the rho toolchain version; clicking it opens a

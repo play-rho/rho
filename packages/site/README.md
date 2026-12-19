@@ -1,12 +1,16 @@
 # @play-rho/site
 
-The rho website: a static build of ten prerendered routes — the landing page
-(`/`), the playground (`/playground/`), the language guide (`/guide/`), the
-language overview (`/spec/`), the style guide (`/spec/style/`), the
-JavaScript interop page (`/interop/`), the examples gallery (`/examples/`),
-the standard-library reference (`/std/`), the generated API reference
-(`/api/`) and the release notes (`/changelog/`) — published to GitHub Pages
-under the `/rho/` sub-path.
+The rho website: a static prerendered build — the landing page (`/`), the
+playground (`/playground/`), the docs hub (`/docs/`) with the language guide
+(`/docs/guide/`), the language overview (`/docs/spec/`), the style guide
+(`/docs/spec/style/`), the JavaScript interop page (`/docs/interop/`) and
+the examples gallery (`/docs/examples/`), the standard-library reference
+(`/std/` plus one generated page per unit, `/std/<unit>/`), the generated
+API reference (`/api/`), the live-bench comparison (`/bench/`) and the
+release notes (`/changelog/`) — published to GitHub Pages under the `/rho/`
+sub-path. The routes the docs section moved answer with static redirect
+pages (`/guide/`, `/spec/style/`, `/interop/`, `/examples/`), and `/spec/`
+stays prerendered as the alias of the canonical `/docs/spec/`.
 
 The site is a React 19 + React Router 8 (framework mode) app rendered to one
 static `.html` per route: `ssr: false` with an explicit `prerender` list in
@@ -125,7 +129,7 @@ against its own chunk.)
   layout: the activity rail, the sidebar's views, the bottom panel's tabs,
   the two resizable separators and the status bar, persisted in
   localStorage), `interop.ts` (the boundary demo), the
-  two workers, `std-units.ts` (the std-unit mapping: the cards' fetch step,
+  three workers, `std-units.ts` (the std-unit mapping: the cards' fetch step,
   the playground's embedded-sources planner), `std-embed.ts` (the lazy
   loader for the generated std sources) and one copy
   layer per page (`*-copy.ts`, imported by the tests as raw TypeScript).
@@ -190,7 +194,8 @@ value, so a placeholder or a stale paraphrase fails the build instead of
 shipping.
 
 Three pages are bilingual beyond their chrome: the language overview
-(`/spec/`), the style guide (`/spec/style/`) and the changelog (`/changelog/`)
+(`/docs/spec/`, with `/spec/` as its prerendered alias), the style guide
+(`/docs/spec/style/`) and the changelog (`/changelog/`)
 swap their whole body region on toggle. Each page's source fragment carries
 one `[data-lang-region]` wrapper; the docs engine (`docs-cards.ts`) captures
 the shipped English markup at mount and, on the first switch, lazily imports
@@ -198,10 +203,10 @@ the page's generated Chinese data module and swaps the region's content —
 the same move the cards' dynamic output strips use, at body scale. The
 Chinese bodies come from the same build pass as the English ones:
 
-- `/spec/style` renders `spec/style.md` for English and the parallel
+- `/docs/spec/style` renders `spec/style.md` for English and the parallel
   `spec/zh/style.md` for Chinese (the Chinese headings carry explicit
   `{#slug}` anchors pinning the English slugs, so anchors are identical).
-- `/spec` mirrors its hand-ported English fragment with a parallel
+- `/docs/spec` mirrors its hand-ported English fragment with a parallel
   translated fragment (`src/spec/index.zh.html`) — same section ids, same
   outline anchors, and the two runnable code cards verbatim, decorated by
   the same `checkStdCards` + `decorate` pass, so the Chinese cards compile
