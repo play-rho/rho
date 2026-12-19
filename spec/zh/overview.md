@@ -1942,7 +1942,10 @@ node:wasi 以及站点的运行 worker 之下给出完全相同的 stdout——�
 `@play-rho/compiler` 里的垫片（`instantiateRho` / `wasiImports`），
 约一百行：`fd_write` 解码 iovec 字节并把文本交给回调，`fd_read` 从
 读取源供字节（输入结束源是 `() => null`），`proc_exit` 抛出携带状态
-的 `RhoExit`，extern 经按导入节命名的 `imports` 选项传入。完整的
+的 `RhoExit`，extern 经按导入节命名的 `imports` 选项传入——或者经
+`typedImports`，它双向自动编组，回调看到的是自然的 JS 值（解码好的
+字符串、拷贝出来的缓冲区、JS 布尔值），永远不是线性内存地址；原始
+对象保留给想要指针的宿主。完整的
 preview1 命名空间从不被构造；既不读也不打印的模块仅凭两调用的垫片
 加载。
 

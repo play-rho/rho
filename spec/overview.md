@@ -2264,7 +2264,11 @@ in `@play-rho/compiler` (`instantiateRho` / `wasiImports`), about a hundred
 lines: `fd_write` decodes the iovec bytes and hands text to a callback,
 `fd_read` serves bytes from a read source (an end-of-input source is
 `() => null`), `proc_exit` throws `RhoExit` carrying the status, and externs
-come through an `imports` option keyed as the section names them. The whole
+come through an `imports` option keyed as the section names them — or through
+`typedImports`, which marshals both directions so a callback sees natural JS
+values (a decoded string, a copied buffer, a JS boolean) and never a
+linear-memory address; the raw object stays for a host that wants the
+pointers. The whole
 preview1 namespace is never constructed; a module that neither reads nor prints
 loads with a two-call shim and nothing more.
 

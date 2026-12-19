@@ -8,6 +8,37 @@
 
 ### 新增
 
+- **`typedImports` —— extern 宿主函数以自然的 JavaScript 值往来，全程不碰
+  线性内存地址** —— JS 宿主路径的 extern 表面（`run(source,
+  { typedImports })`，以及 `instantiateRho` 的同名选项）现在双向自动编组，
+  宿主回调永远看不到堆指针：富 `string` 参数到手就是解码好的字符串（非
+  致命 UTF-8 法则），`Bytes`/`Array[byte]` 参数到手是一份全新的
+  `Uint8Array` 拷贝，宿主可以保留、可以改写（视图会随内存增长失效；拷贝
+  不会），`bool` 两个方向都以 JS 布尔值跨越，其余标量按值直通（`i64` 为
+  `bigint`，`char` 为码点），unit 结果忽略回调的返回值，而富结果可以是
+  普通的 `string` 或 `Uint8Array`——包装器经模块自己的 `rho_abi_alloc`
+  分配、填好载荷、把所有权指针交给模块——也可以是 `null`，它按 0 穿越，
+  是调用点会陷入陷阱的边界分配失败报告。签名来自模块 `rho_abi` 段的导入
+  表，表覆盖到的每个声明 extern 各得一个包装器（字段查找沿用
+  `rho run --extern` 的法则：先查精确的 wasm 字段名，再查导入文件里的
+  extern 去掉 `file::` 限定后的裸名），于是没有声明对应的表项会被忽略，
+  而模块声明了、表却没覆盖的 extern 保持未绑定，得到点名式的缺失导入
+  错误——这份配对清单现在会排除类型化表真正覆盖的配对，而不是把未覆盖
+  命名空间里的每一对都列出来。富结果只要不是自然形态就是一个指名
+  `module.field` 的 `TypeError`——边界 JavaScript 一侧的校验——而 null
+  结果产生的 kind-6 陷阱在 `run` 的 `error` 里如今读作 `the extern host
+  function returned no result (null) at line:col`，不再以引擎干巴巴的
+  `unreachable` 露面。原始的 `imports` 选项原样保留，并作为逃生口写进
+  文档（富参数到手是堆指针，富结果要自行分配和填充）；两个选项点名同一
+  函数时，原始形式获胜。`packages/compiler/test/typed-externs.test.ts` 的
+  16 个钉子驱动这层穿过真实管线（字符串双向、空串结果、保留并改写的
+  拷贝、bool/bigint 标量、null 结果陷阱文本及其位置、原始形式获胜法则、
+  限定名的裸名绑定，以及每个场景的泄漏计数）。配套的教学路径一并更新：
+  编译器 README 把 `typedImports` 摆在原始 `imports`/`instantiateRho`
+  逃生口旁边的头条位置，根 README 的 extern 法则在原始 shim 契约之前
+  点名类型化形式，互通页的无打包器卡片如今用 `run` 直接跑源码、extern
+  走类型化编组——旧文本既点名了 `.wasm` 路径，又把裸指针递给 `string`
+  extern 的回调，那段示例只在伪代码里成立。
 - **`Map.getOr(key, fallback)` —— 一次调用完成的带存在性检查的读取** ——
   手写惯用的 `m.get(k).unwrapOr(fb)` 形态（各展示程序逐行拼出的计数写法）
   现在是一个回答 `V` 的内建方法：`key` 存在时回答该值，不存在时回答

@@ -8,6 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`typedImports` — extern host functions in natural JavaScript, no
+  linear-memory addresses anywhere** — the JS host path's extern surface
+  (`run(source, { typedImports })`, and `instantiateRho`'s option of the
+  same name) now marshals both directions, so a host callback never sees a
+  heap pointer: a rich `string` parameter arrives decoded (the non-fatal
+  UTF-8 law), a `Bytes`/`Array[byte]` parameter arrives as a fresh
+  `Uint8Array` copy the host may retain and mutate (a view would die with a
+  memory growth; the copy cannot), `bool` crosses as a JS boolean both ways,
+  the other scalars pass through (`i64` as `bigint`, `char` as its code
+  point), a unit result ignores the callback's return, and a rich result may
+  be a plain `string` or `Uint8Array` — the wrapper allocates through the
+  module's own `rho_abi_alloc`, fills the payload, and hands the module the
+  pointer it owns — or `null`, which crosses as 0, the boundary's
+  allocation-failure report the call site traps on. The signatures come from
+  the module's `rho_abi` section import table, one wrapper per declared
+  extern the table covers (the field lookup follows `rho run --extern`'s
+  law: the exact wasm field first, then the plain name after the `file::`
+  qualification an imported file's extern carries), so an entry no
+  declaration names is ignored and a declared extern the table does not
+  cover stays unbound for the named missing-import error — whose pair list
+  now excludes what the typed table actually covers instead of naming every
+  pair in an uncovered namespace. Anything but the natural shape for a rich
+  result is a `TypeError` naming `module.field` — validation on the
+  JavaScript side of the boundary — and the kind-6 trap a null result
+  produces now reads as `the extern host function returned no result (null)
+  at line:col` in `run`'s `error`, where it used to surface as the engine's
+  bare `unreachable`. The raw `imports` option is unchanged and documented
+  as the escape hatch (a rich parameter arrives as the heap pointer, a rich
+  result is allocated and filled by hand); where both options name the same
+  function, the raw form wins. Sixteen pins in
+  `packages/compiler/test/typed-externs.test.ts` drive the layer through the
+  real pipeline (strings both ways, empty-string results, retained and
+  mutated copies, the bool/bigint scalars, the null-result trap text at its
+  site, the raw-wins law, the qualified plain-name binding, and the leak
+  counter on every scenario). The taught paths updated with it: the compiler
+  README shows `typedImports` as the headline form beside the raw
+  `imports`/`instantiateRho` escape hatch, the root README's extern law
+  names the typed form before the raw shim contract, and the interop page's
+  no-bundler card now runs the SOURCE through `run` with typed externs —
+  its old text named a `.wasm` path and handed a `string` extern's callback
+  a raw pointer, an example that held only as pseudo-code.
 - **`Map.getOr(key, fallback)` — the presence-tested read in one call** —
   the hand-rolled `m.get(k).unwrapOr(fb)` shape (the counting idiom the
   showcases spelled per line) is now one builtin method answering `V`:
