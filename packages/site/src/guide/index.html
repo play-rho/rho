@@ -336,6 +336,14 @@ fn main() -> i32 {
             mut call must be a mutable place: a <code>let mut</code> binding, or a field chain
             over one.
           </p>
+          <p data-i18n-html="guide.traits.body3">
+            Dispatch through <code>dyn</code> costs a vtable hop and buys heterogeneity: one
+            <code>Array[dyn Area]</code> holds every impl, each element boxes its value behind
+            the vtable, and a call through the box reaches the impl of the value inside — a
+            walk over the collection needs no <code>match</code>. Reach for <code>dyn</code>
+            when the values arrive together at run time; where the set of types is fixed and
+            known, a generic with a bound keeps every call statically dispatched.
+          </p>
         </div>
         <div class="guide-cards">
           <figure class="code-card" data-example="02-structs-and-traits.rho" data-badge data-expect="4200">
@@ -356,6 +364,71 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="49" data-name="dyn-shapes.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">dyn-shapes.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// One element type holds every impl: each element boxes its value behind
+// a vtable, and a call through the box dispatches to the impl of the
+// value inside — the loop below calls Circle's area, then Square's, then
+// Triangle's, with no match anywhere. Reach for dyn when the values
+// arrive together at run time; where the set of types is fixed and
+// known, a generic with a bound keeps the calls statically dispatched.
+trait Area {
+  fn area(self) -> i32;
+}
+
+struct Circle {
+  r: i32,
+}
+
+struct Square {
+  side: i32,
+}
+
+struct Triangle {
+  base: i32,
+  h: i32,
+}
+
+impl Area for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+impl Area for Square {
+  fn area(self) -> i32 {
+    self.side * self.side
+  }
+}
+
+impl Area for Triangle {
+  fn area(self) -> i32 {
+    self.base * self.h / 2
+  }
+}
+
+fn main() -> i32 {
+  let shapes: Array[dyn Area] = [
+    Circle { r: 2 } as dyn Area,
+    Square { side: 5 },
+    Triangle { base: 6, h: 4 },
+  ];
+  let mut total = 0;
+  // Each iteration picks the impl of the value inside the box.
+  for s in shapes {
+    total += s.area();
+  }
+  total
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
           <figure class="code-card" data-example="77-counter.rho" data-badge data-expect="101">
@@ -536,6 +609,18 @@ fn main() -> i32 {
             record. A Bytes write stores the value's low 8 bits, so compound forms wrap at
             the byte edge. No <code>mut</code> needed.
           </p>
+          <p data-i18n-html="guide.collections.body3">
+            Questions over a collection need not materialize intermediate arrays:
+            <code>std/iter</code>'s <code>lazy</code> opens a view over an array,
+            <code>.filter</code>, <code>.map</code> (and <code>iter::lazyMap</code>, the stage
+            that changes the element type) are wraps, not loops, and every terminal —
+            <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>,
+            <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole
+            chain: the filter drops what it drops and never builds what it drops.
+            <code>take</code> bounds the first n survivors, not the first n slots,
+            <code>first()</code> short-circuits at the hit, and a view is consumed once — each
+            question builds its own chain.
+          </p>
         </div>
         <div class="guide-cards">
           <figure class="code-card" data-example="04-collections.rho" data-badge data-expect="142">
@@ -556,6 +641,57 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-needs="std/iter" data-expect="26" data-name="lazy-census.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">lazy-census.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// The census shape: one eager array — the corpus — and every question
+// after it a lazy view. `.filter` keeps the raw words, `lazyMap` projects
+// to the number a terminal totals, and each terminal runs ONE fused loop,
+// so no intermediate array exists anywhere: the rare-word filter drops
+// the short words and never materializes what it drops. `first()`
+// short-circuits at the hit, `take(n)` bounds the first n SURVIVORS of
+// the filter, and a view is consumed once — every question builds its
+// own chain over the same tokens.
+import "std/iter";
+
+fn main() -> i32 {
+  let tokens = ["the", "census", "counts", "a", "page", "vocabulary", "and", "deterministic"];
+
+  // One fused loop per question. The letter totals ride lazyMap because
+  // the stage changes the element type — the free function; the fluent
+  // .map composes same-type stages only.
+  let letters = iter::lazyMap(iter::lazy(tokens), fn(w: string) -> i32 {
+    w.len()
+  }).sum();
+  let rare = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }).count();
+
+  // first() answers Option and stops at the hit.
+  let lead = match iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 12
+  }).first() {
+    Some(w) => w,
+    None => "none",
+  };
+
+  // take bounds the survivors: the first two rare words in reading
+  // order, joined by the terminal that builds the string directly.
+  let rareLead = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }).take(2).join(" ");
+  println("letters ${letters}, rare ${rare}");
+  println("${lead}: ${rareLead}");
+  rareLead.len() + rare
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
@@ -620,6 +756,63 @@ fn main() -> i32 {
     if row == want { score += sum; }
   }
   score
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="10" data-name="window-stats.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">window-stats.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// One dataset, read many ways, copied never: `all` is the root view —
+// three scalar words over the table — and every window is a re-slice of
+// it, freely copied because a view is pure words. The borrowed reads
+// take `Slice[f64]`: the caller's array outlives the call by
+// construction, so the elements never move, and no window array is ever
+// built — each mean is one fused walk over borrowed memory.
+fn mean(v: Slice[f64]) -> f64 {
+  let mut total = 0.0;
+  for x in v {
+    total += x;
+  }
+  total / v.len() as f64
+}
+
+fn main() -> i32 {
+  // Twelve hours of demand: a base load with a deterministic wobble.
+  let data: Array[f64] = Array.new();
+  for h in 0..12 {
+    let wobble = h * 7 % 5 - 2;
+    data.push(40.0 + wobble as f64);
+  }
+  let n = data.len();
+
+  // The root view: everything below re-slices it. After the move the
+  // array's own name answers reads only — writes are refused (E0200).
+  let all = data[0..n];
+
+  // The best 4-hour window: every start re-slices the same view; ties
+  // keep the first (strictly better replaces).
+  let mut best = 0;
+  let mut bestMean = mean(all[0..4]);
+  let mut w = 1;
+  while w + 4 <= n {
+    let m = mean(all[w..w + 4]);
+    if m > bestMean {
+      bestMean = m;
+      best = w;
+    }
+    w += 1;
+  }
+
+  // The empty range is legal: a view of nothing, len 0.
+  let empty = all[7..7];
+  println("best window: hour ${best}, mean ${bestMean}");
+  best * 10 + empty.len()
 }
 --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>

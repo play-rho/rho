@@ -48,6 +48,8 @@ export const GUIDE_COPY: Copy = {
       "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A literal can be built from a base: <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy field-wise from <code>base</code> — which is read, never consumed. Inside a literal a bare identifier field puns: <code>Vec3 { x, y, z }</code> spells <code>field: field</code>, mixing freely with the longhand and the update's listed fields. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
     "guide.traits.body2":
       "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded. Methods take <code>self</code> by value; <code>mut self</code> marks the mutating ones — the call borrows the caller's object in place, so its binding stays fully usable after every call, and the receiver of a mut call must be a mutable place: a <code>let mut</code> binding, or a field chain over one.",
+    "guide.traits.body3":
+      "Dispatch through <code>dyn</code> costs a vtable hop and buys heterogeneity: one <code>Array[dyn Area]</code> holds every impl, each element boxes its value behind the vtable, and a call through the box reaches the impl of the value inside — a walk over the collection needs no <code>match</code>. Reach for <code>dyn</code> when the values arrive together at run time; where the set of types is fixed and known, a generic with a bound keeps every call statically dispatched.",
 
     "guide.valuestructs.title": "Value structs",
     "guide.valuestructs.body":
@@ -72,6 +74,8 @@ export const GUIDE_COPY: Copy = {
       "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing — and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback named; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
+    "guide.collections.body3":
+      "Questions over a collection need not materialize intermediate arrays: <code>std/iter</code>'s <code>lazy</code> opens a view over an array, <code>.filter</code>, <code>.map</code> (and <code>iter::lazyMap</code>, the stage that changes the element type) are wraps, not loops, and every terminal — <code>.count()</code>, <code>.sum()</code>, <code>.first()</code>, <code>.take(n)</code>, <code>.join(sep)</code> — runs ONE fused loop over the whole chain: the filter drops what it drops and never builds what it drops. <code>take</code> bounds the first n survivors, not the first n slots, <code>first()</code> short-circuits at the hit, and a view is consumed once — each question builds its own chain.",
 
     "guide.slices.title": "Slices",
     "guide.slices.body":
@@ -224,6 +228,8 @@ export const GUIDE_COPY: Copy = {
       "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——<code>base</code> 只读，绝不被消费。在字面量里，裸标识符字段写成双关：<code>Vec3 { x, y, z }</code> 拼出的正是 <code>field: field</code>，与长写和结构体更新列出的字段自由混用。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
       "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。方法按值接收 <code>self</code>；<code>mut self</code> 标记出可变方法——调用就地借用调用方的对象，其绑定在每次调用之后仍完全可用，而可变调用的接收者必须是一个可变位置：<code>let mut</code> 绑定，或其上的字段链。",
+    "guide.traits.body3":
+      "经 <code>dyn</code> 派发要多跳一次 vtable，换来的是异构：一个 <code>Array[dyn Area]</code> 装下所有 impl，每个元素把值装箱在 vtable 之后，而穿过箱子的调用抵达的正是箱内值自己的 impl——遍历这个集合的循环无需 <code>match</code>。值在运行时才凑到一起时，就选 <code>dyn</code>；类型的集合固定已知时，带约束的泛型让每次调用都静态派发。",
 
     "guide.valuestructs.title": "值结构体",
     "guide.valuestructs.body":
@@ -248,6 +254,8 @@ export const GUIDE_COPY: Copy = {
       "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在——而 <code>m.getOr(k, fallback)</code> 把带回退的读取拼成一次调用；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
+    "guide.collections.body3":
+      "对集合提问，不必把中间数组物化出来：<code>std/iter</code> 的 <code>lazy</code> 在数组上开出视图，<code>.filter</code>、<code>.map</code>（以及改变元素类型的 <code>iter::lazyMap</code>）都是包一层，而不是循环，每个终端——<code>.count()</code>、<code>.sum()</code>、<code>.first()</code>、<code>.take(n)</code>、<code>.join(sep)</code>——对整条链只跑一趟融合循环：过滤器丢掉的就丢掉了，绝不把它再建出来。<code>take</code> 钉住的是前 n 个幸存者，不是前 n 个槽位；<code>first()</code> 在命中处短路；视图只消费一次——每个问题都自建自己的链。",
 
     "guide.slices.title": "切片",
     "guide.slices.body":

@@ -304,7 +304,7 @@ describe("built website", () => {
       );
 
     // Per-page link counts, so a page losing its affordances fails loudly.
-    // guide's 30 = its 29 single-file cards + the project card; interop's 3
+    // guide's 43 = its 42 single-file cards + the project card; interop's 3
     // are the vite-project trio (the figures have no Run button — the link
     // is their run affordance); the extern-carrying src/app.rho card and
     // every non-rho figure (TypeScript, glue, terminal demos) carry none.
@@ -313,7 +313,7 @@ describe("built website", () => {
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 40,
+      "docs/guide/index.html": 43,
       // The spec page's formatter card (rho fmt — before and after) links
       // too: its `data-open-after` marker opens the AFTER program, the
       // deterministic form the tool produces; the card shows both halves,
@@ -710,11 +710,11 @@ describe("built website", () => {
           `  href: ${href.slice(0, 120)}…`,
       );
     }
-    // 370 card programs (the landing, the guide's and spec's cards, the
+    // 373 card programs (the landing, the guide's and spec's cards, the
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
     assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 430, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 433, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2887,7 +2887,7 @@ describe("website in a real browser", () => {
       // one project (main.rho + geometry.rho, like the CLI compiles a
       // directory), and test cards run std/test.rho's Suite through
       // data-needs. Raise the count when the guide teaches a new card.
-      assert.equal(report.cards.length, 40, "every guide card runs");
+      assert.equal(report.cards.length, 43, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);

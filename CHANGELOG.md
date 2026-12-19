@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **the guide teaches the modern surface: slices at work, lazy views, and
+  dispatch through `dyn`** — three runnable cards on the teaching page,
+  each compiled and run by the browser selftest like every card there.
+  `window-stats.rho` cuts the windowed-statistics shape `84-load-report.rho`
+  made canonical: one root view over a data table, the borrowed
+  `Slice[f64]` mean, every window a re-slice of that root (the empty range
+  legal, ties keeping the first window), and no window array ever built.
+  `lazy-census.rho` runs the census shape `83-word-census.rho` teaches: one
+  eager token array, then every question a lazy view — `lazyMap`'s
+  cross-type projection, `filter().count()`, `first()` short-circuiting at
+  the hit, `take(2).join(" ")` bounding the survivors — each terminal one
+  fused loop, no intermediate array anywhere. `dyn-shapes.rho` boxes three
+  impls behind one `Array[dyn Area]` and lets the loop dispatch through
+  the vtables, no `match` — with the when-to-reach-for-dyn law stated in
+  the prose beside it. The collections and traits stops gain the matching
+  paragraphs (en + zh, same key law as every stop), and the guide's own
+  pins move honestly: 43 cards on the page, 43 playground-linked, 433
+  unique deep-link payloads.
 - **`bytesio::repeat(value, count)` — the n-bytes-of-one-value builder** —
   the plane fill the wire formats kept spelling by hand: a fresh `Bytes`
   whose every byte holds `value`'s low 8 bits (`value & 0xFF`, the
