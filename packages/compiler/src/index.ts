@@ -36,6 +36,7 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
+  TRAP_KIND_MAP_MUTATED,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import { typedExternImports } from "./typedexterns.js";
@@ -612,6 +613,14 @@ function runFailureReason(
           // A negative constructor count (Array.new(count, fill) / Bytes.new
           // (count, fill)): the length the program computed rides `index`.
           what = `negative length (count ${index})`;
+        case TRAP_KIND_MAP_MUTATED:
+          // The fail-fast iteration trap: a `for` over a Map/Set found its
+          // table's modification counter past the generation it recorded at
+          // entry. `offset` names the LOOP — the iteration check that
+          // discovered the change, the same where-the-check-ran law every
+          // record kind follows; `index`/`length` the recorded generation
+          // and the counter the check read.
+          what = "map changed during iteration";
           break;
         case TRAP_KIND_RESULT_ERR: {
           const payload = runResultErrPayload(instance, index);
@@ -866,6 +875,8 @@ export {
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
   OPTION_NONE_TRAP_MESSAGE,
+  TRAP_KIND_MAP_MUTATED,
+  MAP_MUTATED_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";

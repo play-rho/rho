@@ -1827,19 +1827,60 @@ fn main() -> i32 {
   // No impl, no compound form: the diagnostic names the missing trait.
   ["op/compound-no-impl-reject", 'struct V {\n  n: i32\n}\nfn main() -> i32 {\n  let mut a = V { n: 1 };\n  let b = V { n: 2 };\n  a += b;\n  return a.n;\n}\n', "COMPILE-REJECT", 0],
 
-  // ---- for over Map[K, V]: one rho_map_pairs snapshot, (K, V) pairs ----
-  // The loop iterates a snapshot taken at loop entry (hash-table slot order,
-  // deliberately unspecified), so mutation inside the body is safe; every
-  // pair owns dup'd references to its heap key/value.
+  // ---- for over Map[K, V]: the live table, the fail-fast modification rule ----
+  // The loop walks the table's own slots in slot order (hash-table order,
+  // deliberately unspecified); a set/add/remove on the SAME table bumps its
+  // modification counter and the next iteration check traps (TRAP-KIND
+  // probes below). An add of a held element, an absent remove and another
+  // table's writes change nothing and never trip the walk.
   ["formap/pairs-sum", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 40);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k as i64 * v as i64;\n  }\n  return acc;\n}\n', "", 1010n],
   ["formap/kv-whole-pair", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 3);\n  m.set("bb", 7);\n  let mut total = 0;\n  for kv in m {\n    total += kv.1 * kv.0.len();\n  }\n  return total;\n}\n', "", 17],
   ["formap/string-keys-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("alpha", "aa");\n  m.set("beta", "bbb");\n  m.set("alpha", "cc");\n  let mut n = 0;\n  for (k, v) in m {\n    n += k.len() + v.len();\n  }\n  return n;\n}\n', "", 14],
   ["formap/wide-value", 'fn main() -> i64 {\n  let m: Map[string, i64] = Map.new();\n  m.set("x", 100);\n  m.set("yy", 20);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k.len() as i64 * v;\n  }\n  return acc;\n}\n', "", 140n],
   ["formap/i64-key", 'fn main() -> i64 {\n  let m: Map[i64, i32] = Map.new();\n  m.set(10, 4);\n  m.set(20, 5);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k / 10 + v as i64;\n  }\n  return acc;\n}\n', "", 12n],
   ["formap/f64-value", 'fn main() -> i32 {\n  let m: Map[i32, f64] = Map.new();\n  m.set(1, 2.5);\n  m.set(2, 3.5);\n  let mut acc = 0;\n  for (_, v) in m {\n    acc += v as i32;\n  }\n  return acc;\n}\n', "", 5],
-  ["formap/mutation-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count * 10 + m.len();\n}\n', "", 334],
-  ["formap/removal-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  let mut sum = 0;\n  for (k, v) in m {\n    seen += 1;\n    sum += v;\n    m.remove(k);\n  }\n  return seen * 1000 + sum;\n}\n', "", 20380],
+  // The mutation the loop discovers: the record carries both generations
+  // (2 at entry, 3 after the body's set) and the fixed message.
+  ["formap/mutation-trap", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 2, length: 3, msg: "map changed during iteration" }],
+  // The other-table writes ride along: the walk completes, the other map grows.
+  ["formap/other-map-writes", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let other: Map[i32, i32] = Map.new();\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    other.set(100 + count, count);\n  }\n  return count * 10 + other.len();\n}\n', "", 332],
+  // No-op shapes never trip: a held element's re-add and an absent remove.
+  ["formap/noop-shapes-clean", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += 1;\n    m.remove(99);\n  }\n  let s: Set[i32] = Set.new();\n  s.add(5);\n  let mut seen = 0;\n  for x in s {\n    s.add(x);\n    seen += 1;\n  }\n  return count * 10 + m.len() + seen;\n}\n', "", 23],
+  // Removing a PRESENT key under the loop trips the same trap; the array
+  // snapshot keys() returns stays the legal drain shape.
+  ["formap/removal-trap", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for (k, v) in m {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 20, length: 21, msg: "map changed during iteration" }],
+  ["formap/drain-via-keys-array", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  for k in m.keys() {\n    seen += 1;\n    m.remove(k);\n  }\n  return seen * 100 + m.len();\n}\n', "", 2000],
   ["formap/empty", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
+  // The whole-pair form checks the same counter the flat form does.
+  ["formap/kv-mutation-trap", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for kv in m {\n    m.set("b", kv.1);\n  }\n  return 0;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration" }],
+  // The mutation inside a CALLED function reports that call's own site (the
+  // compiler test pins the exact line; this pins the record's shape).
+  ["formap/callee-mutation-trap", 'fn bump(m: Map[string, i32]) {\n  m.set("z", 9);\n}\nfn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  for (k, v) in m {\n    bump(m);\n  }\n  return 0;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration" }],
+  // Re-entry after the trap: the second main() call on the same instance
+  // traps with the identical record — a trapped iteration poisons nothing.
+  ["formap/mutation-trap-reentry", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 1);\n  for (k, v) in m {\n    m.set(2, 2);\n  }\n  return 0;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 1, length: 2, msg: "map changed during iteration", reentry: true }],
+  // The no-snapshot law, white-box: the loop allocates NOTHING — main's
+  // call sites carry no rho_alloc (the table object allocates inside
+  // rho_map_new), no snapshot helper, no pair builder; the walkers borrow
+  // the receiver, and the single rho_dup site is the RC pass's loop-entry
+  // read pair for the table local (2 ops per LOOP, never per iteration).
+  ["iter/map-loop-alloc-free", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("bb", 2);\n  m.set("c", 3);\n  let mut t = 0;\n  for (k, v) in m {\n    t += v * k.len();\n  }\n  return t;\n}\n',
+    "RCCOUNT", { want: 8, counts: { "rho_alloc": 0, "rho_dup": 1, "rho_set_elems": 0, "rho_map_pairs": 0, "rho_ht_live_b": 1, "rho_ht_key_b": 1, "rho_ht_val_b": 1 } }],
+  ["iter/set-loop-alloc-free", 'fn main() -> i32 {\n  let s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
+    "RCCOUNT", { want: 9, counts: { "rho_alloc": 0, "rho_dup": 1, "rho_set_elems": 0, "rho_ht_live_b": 1, "rho_ht_key_b": 1 } }],
+  // The string loop decodes in place: zero allocations, zero RC ops beyond
+  // the immortal literal's frame-end drop, no Array[char] snapshot, one
+  // decode call site — the borrowed twin, since the loop owns the string.
+  ["iter/string-loop-alloc-free", 'fn main() -> i32 {\n  let mut n = 0;\n  for c in "h\u00e9llo w\u00f6rld" {\n    n += 1;\n  }\n  return n;\n}\n',
+    "RCCOUNT", { want: 11, counts: { "rho_alloc": 0, "rho_dup": 0, "rho_str_chars": 0, "rho_str_decode_at_b": 1 } }],
+  // The decode law is chars()' law: the loop and chars() agree element by
+  // element, byte count and character count included (multibyte text).
+  ["iter/string-decode-matches-chars", 'fn main() -> i32 {\n  let s = "h\u00e9llo w\u00f6rld! \u00fcn\u00efcode";\n  let mut a = 0;\n  let mut i = 0;\n  for c in s {\n    a += c as i32 * (i + 1);\n    i += 1;\n  }\n  let mut b = 0;\n  let mut j = 0;\n  for c in s.chars() {\n    b += c as i32 * (j + 1);\n    j += 1;\n  }\n  let mut k = 0;\n  for cc in s {\n    k += 1;\n  }\n  if a != b || i != j || k != j {\n    return 0 - 1;\n  }\n  return i * 10 + j;\n}\n', "", 220],
   ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
   ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
   ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
@@ -7785,7 +7826,8 @@ fn main() -> i32 {
   // Set iteration visits ONE snapshot of the live elements: adds and the
   // removal of the current element inside the body cannot extend or shift
   // what the running loop visits. Three original elements -> 3.
-  ["evalorder/set-snapshot-under-mutation", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(1);\n  s.add(2);\n  s.add(3);\n  let mut n = 0;\n  for x in s {\n    n += 1;\n    s.add(100 + n);\n    s.remove(x);\n  }\n  return n;\n}\n', "", 3],
+  ["evalorder/set-mutation-trap", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(1);\n  s.add(2);\n  s.add(3);\n  let mut n = 0;\n  for x in s {\n    n += 1;\n    s.add(100 + n);\n    s.remove(x);\n  }\n  return n;\n}\n',
+    "TRAP-KIND", { kind: 11, index: 3, length: 5, msg: "map changed during iteration" }],
   // Array iteration reads the element count once at loop entry: pushes
   // inside the body do not extend the walk. 1+2+3 = 6, 3+3 elements -> 606.
   ["evalorder/array-count-once-at-entry", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  let mut n = 0;\n  for x in a {\n    n += x;\n    a.push(10 * x);\n  }\n  return n * 100 + a.len();\n}\n', "", 606],

@@ -2349,6 +2349,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **iteration without snapshots: strings decode in place, Map and Set
+  carry the fail-fast modification counter — the most common loops
+  allocate nothing before they start** — `for c in s` no longer
+  materializes an `Array[char]` of the whole string: one cursor rides the
+  byte offsets and each iteration decodes ONE scalar through the new
+  `rho_str_decode_at` under the same law `chars()` applies (a byte that
+  cannot join a well-formed UTF-8 sequence yields one U+FFFD and consumes
+  exactly one byte; `for i, c in s` still binds the character ordinal, so
+  every existing pin keeps its numbers). `for x in set` and `for (k, v) in
+  m` walk the table's own slots — the new `rho_ht_live`/`rho_ht_key`/
+  `rho_ht_val` per-slot walkers (with `8`/`8f` and borrowed `_b` twins)
+  read cap, the modification counter and each slot straight from the
+  object, and the flat `(k, v)` pattern binds key and value directly, so a
+  string loop, a Set loop and a flat Map loop allocate NOTHING (the
+  compiler suite's new IR-scan pins count zero `allocStruct`/`rho_alloc`
+  in the loop functions, and the `iter/*` claimcheck probes pin the call
+  sites: no snapshot helper, no pair builder, one borrowed-walker site per
+  shape). The whole-pair `for kv in m` form binds a heap tuple, so each
+  iteration allocates exactly the one pair the binding owns — still no
+  entry-sized snapshot up front (the old `rho_map_pairs` snapshot pass and
+  its six width variants are deleted). THE WHY: the old loops paid O(n)
+  before they started against the pay-for-what-you-use rule. THE BREAKING
+  CHANGE: the old "mutate freely inside the loop" semantics is replaced by
+  the Java rule — Map and Set objects grow a modification-counter word
+  (the layout moves 32 -> 36 bytes) bumped by every counted mutation (a
+  `set`, an overwrite included, an `add` of a NEW element, a removal of a
+  PRESENT key; a no-op add, an absent remove and every read bump nothing),
+  a loop records the generation at entry and its per-iteration check
+  compares before any slot read, trapping with the new kind-9 record
+  (`map changed during iteration`, the message pinned in the pool words;
+  `index`/`length` carry the recorded generation and the counter read;
+  `offset` names the loop — the check that discovered the change, the same
+  where-the-check-ran law every other record kind follows; a mutation
+  before `break` leaves no check to fail). Iteration order stays the slot
+  order, deterministic within a toolchain version — the old snapshots
+  walked the same order, so every order pin holds unchanged. The law is
+  stated in the overview's iteration bullets and Map/Set sections (en +
+  zh twins), the drift harness reads the new keywords, the compiler suite
+  pins the trap records (both generations, the loop's site, the message
+  bytes, a mutation inside a called function still reporting at the loop,
+  and clean re-entry after a trap), and the registry trades the two
+  snapshot-behavior probes for the trap records (`formap/mutation-trap`,
+  `formap/removal-trap`, `formap/kv-mutation-trap`,
+  `formap/callee-mutation-trap`, `formap/mutation-trap-reentry`,
+  `evalorder/set-mutation-trap`) plus the clean-law probes
+  (`formap/other-map-writes`, `formap/noop-shapes-clean`,
+  `formap/drain-via-keys-array`).
 - **`pub` has one meaning on every kind of item, in every file** — the
   false refusal is gone. `pub` marks an item as its module's surface —
   visible to importers, listed by `rho doc` — and is accepted on a struct,

@@ -236,6 +236,10 @@ registry disagree, so the page cannot drift from the probes.
 - `iter/map-keys`
 - `iter/set-string-no-leak`
 - `iter/map-keys-no-leak`
+- `iter/map-loop-alloc-free`
+- `iter/set-loop-alloc-free`
+- `iter/string-loop-alloc-free`
+- `iter/string-decode-matches-chars`
 
 ## map
 
@@ -418,9 +422,15 @@ registry disagree, so the page cannot drift from the probes.
 - `formap/wide-value`
 - `formap/i64-key`
 - `formap/f64-value`
-- `formap/mutation-snapshot`
-- `formap/removal-snapshot`
+- `formap/mutation-trap`
+- `formap/other-map-writes`
+- `formap/noop-shapes-clean`
+- `formap/removal-trap`
+- `formap/drain-via-keys-array`
 - `formap/empty`
+- `formap/kv-mutation-trap`
+- `formap/callee-mutation-trap`
+- `formap/mutation-trap-reentry`
 - `formap/nested-destructure`
 - `formap/10k-no-leak`
 - `formap/map-type-reject`
@@ -938,7 +948,7 @@ registry disagree, so the page cannot drift from the probes.
 
 - `evalorder/range-bounds-once`
 - `evalorder/match-scrutinee-once`
-- `evalorder/set-snapshot-under-mutation`
+- `evalorder/set-mutation-trap`
 - `evalorder/array-count-once-at-entry`
 - `evalorder/bytes-count-once-at-entry`
 

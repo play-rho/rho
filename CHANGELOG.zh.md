@@ -1742,6 +1742,42 @@
 
 ### 变更
 
+- **无快照迭代：字符串就地解码，Map 与 Set 带上快速失败的修改计数器
+  ——最常见的循环不再在启动之前先分配** —— `for c in s` 不再把整条
+  字符串物化成 `Array[char]`：一个游标沿字节偏移前进，每次迭代通过
+  新的 `rho_str_decode_at` 按照与 `chars()` 相同的法则解码一个标量
+  （无法加入良构 UTF-8 序列的字节产生一个 U+FFFD，并恰好消耗一个
+  字节；`for i, c in s` 仍绑定字符序数，因此每一条既有的钉都保持原
+  值）。`for x in set` 与 `for (k, v) in m` 直接走表自己的槽位——
+  新的 `rho_ht_live`/`rho_ht_key`/`rho_ht_val` 逐槽读取器（含
+  `8`/`8f` 与借用 `_b` 孪生）直接从对象读取 cap、修改计数器与每个
+  槽位，扁平的 `(k, v)` 模式直接从条目绑定键与值，因此字符串循环、
+  Set 循环与扁平 Map 循环不分配任何东西（编译器套件新增的 IR 扫描
+  钉在循环函数里数出零 `allocStruct`/`rho_alloc`，`iter/*` 的
+  claimcheck 探针钉住调用点：没有快照助手、没有对构建器、每种形状
+  只有一个借用读取器调用点）。整对形式 `for kv in m` 绑定一个堆元组，
+  因此每次迭代恰好分配该绑定所拥有的那一个对——但依然没有入口处的
+  条目规模快照（旧的 `rho_map_pairs` 快照遍历及其六个宽度变体已删除）。
+  缘由：旧循环违背"按用付费"法则，启动前先付 O(n)。破坏性变更：旧的
+  "循环体内随意修改"语义被 Java 法则取代——Map 与 Set 对象长出一个
+  修改计数器字（布局由 32 -> 36 字节），每次被计数的修改都会使其递增
+  （`set` 含覆盖、`add` 一个新元素、删除一个现存键；无效果的 add、
+  删除不存在的键与一切读操作都不递增），循环在入口记录代数，其逐迭代
+  检查在任何槽位读取之前比较，以新的 kind-9 记录陷阱
+  （`map changed during iteration`，消息钉在池字里；`index`/`length`
+  携带记录的代数与检查读到的计数器；`offset` 点名循环——发现变更的
+  检查所在之处，与其他每种记录的"检查在哪运行"法则一致；`break`
+  之前的修改不会留下会失败的检查）。迭代顺序保持槽位顺序，在工具链
+  版本内确定——旧快照走的正是同一顺序，因此每条顺序钉都原样成立。
+  法则在 overview 的迭代条目与 Map/Set 小节陈述（英中双语文本同步），
+  漂移 harness 读取新关键词，编译器套件钉住陷阱记录（两个代数、循环
+  的位置、消息字节、被调函数体内的修改仍在循环处上报、陷阱后的干净
+  重入），registry 用陷阱记录探针（`formap/mutation-trap`、
+  `formap/removal-trap`、`formap/kv-mutation-trap`、
+  `formap/callee-mutation-trap`、`formap/mutation-trap-reentry`、
+  `evalorder/set-mutation-trap`）与干净法则探针
+  （`formap/other-map-writes`、`formap/noop-shapes-clean`、
+  `formap/drain-via-keys-array`）换掉两个快照行为探针。
 - **`pub` 在每一种项上、每一个文件里都只有一个含义** —— 那条虚假的
   拒绝已删除。`pub` 把一个项标记为其模块的表面——对导入者可见、由
   `rho doc` 列出——并且在每个文件里都被接受于结构体、枚举、trait 与

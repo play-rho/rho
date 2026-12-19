@@ -62,7 +62,7 @@ const INDEX = [
   { file: "for-ranges.rho", spec: ["a..b", "for x in a..b", "exact at the top of `i64`"], readme: ["for n in 1..5"], sections: [] },
   {
     file: "for-collections.rho",
-    spec: ["map pairs", "for (k, v) in map", "snapshotted into an array of its live elements"],
+    spec: ["map pairs", "for (k, v) in map", "walks the table's own slots", "decoded IN PLACE"],
     readme: ["(key, value)"],
     sections: [],
   },

@@ -24,7 +24,13 @@ fn main() -> i32 {
       break;
     }
   }
-  let s = test::eqI32(s, "the loop walks one snapshot taken at entry", 1, visits);
+  let s = test::eqI32(
+    s,
+    "a change after the last read (mutation before break) does not disturb the run",
+    1,
+    visits,
+  );
+  let s = test::eqI32(s, "the set the loop left behind holds the added element too", 3, tags.len());
 
   println(test::report(s));
   test::exitCode(s)

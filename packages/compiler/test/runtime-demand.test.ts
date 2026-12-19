@@ -142,9 +142,11 @@ describe("emit: demanded runtime helpers materialize", () => {
     );
   });
 
-  it("snapshots of wide entries: keys()/values()/elements() with owned receivers", () => {
-    // A call-result receiver is consumed, so the snapshot stays owned — the
-    // word for-in snapshots are borrowed and never reach these bodies.
+  it("snapshots of wide entries: keys()/values() with owned receivers, the live walk borrowed", () => {
+    // A call-result receiver is consumed, so the keys()/values() snapshots
+    // stay owned. The Set loop walks the LIVE table — the loop owns the set
+    // across the walk, so rc-insert picks the borrowed walkers (and the
+    // i64 element rides the 8-byte key-field twin).
     assertHelpers(
       `fn mii() -> Map[i64, i32] { let m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
         `fn mvi() -> Map[i32, i64] { let m: Map[i32, i64] = map_new(); m.set(1, 2i64); return m; }` +
@@ -161,12 +163,13 @@ describe("emit: demanded runtime helpers materialize", () => {
         ` for x in bigset() { n += 1; }` +
         ` return a.len() + b.len() + c.len() + d.len() + e.len() + n; }`,
       [
-        "rho_set_elems8",
         "rho_map_keys8",
         "rho_map_keys_v8",
         "rho_map_keys8_v8",
         "rho_map_values8",
         "rho_map_values8f",
+        "rho_ht_live_b",
+        "rho_ht_key8_b",
       ],
     );
   });
@@ -184,9 +187,11 @@ describe("emit: demanded runtime helpers materialize", () => {
     );
   });
 
-  it("for (k, v) in m materializes the rho_map_pairs width variants", () => {
-    // Each (key, value) width pair is its own helper; the borrowed set add is
-    // what the loop's body drives through its mutation of the map.
+  it("for over m materializes the per-slot walker width variants", () => {
+    // Every (key, value) width pair rides its own walker twins: the live
+    // check and the key/value loads. The loops own their call-result tables
+    // across the walk, so rc-insert picks the borrowed forms everywhere; the
+    // entry width picks 8/8f, the value word stays base.
     assertHelpers(
       `fn pii() -> Map[i32, i32] { let m: Map[i32, i32] = map_new(); m.set(1, 2); return m; }` +
         `fn kii() -> Map[i64, i32] { let m: Map[i64, i32] = map_new(); m.set(1i64, 2); return m; }` +
@@ -205,12 +210,12 @@ describe("emit: demanded runtime helpers materialize", () => {
         ` for (k, v) in kvf() { n += 1; }` +
         ` return n + count(pii()); }`,
       [
-        "rho_map_pairs",
-        "rho_map_pairsk8",
-        "rho_map_pairs_v8",
-        "rho_map_pairs_v8f",
-        "rho_map_pairsk8_v8",
-        "rho_map_pairsk8_v8f",
+        "rho_ht_live_b",
+        "rho_ht_key_b",
+        "rho_ht_key8_b",
+        "rho_ht_val_b",
+        "rho_ht_val8_b",
+        "rho_ht_val8f_b",
       ],
     );
   });
