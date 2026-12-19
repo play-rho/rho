@@ -62,20 +62,24 @@ path is the range analysis, not fewer checks.
 
 ## Method (2026-12-13, same method as 2026-12-12)
 
-- Machine: Apple M4 Pro, darwin arm64 25.2.0. Node v24.1.0 (V8
-  13.6.233.10-node.16) for rho-on-V8 and JavaScript; rustc/cargo 1.92.0 for
+- Machine: Apple M4 Pro, darwin arm64 25.2.0. Node v26.15.0 (V8
+  14.6.202.34-node.58) for rho-on-V8 and JavaScript; rustc/cargo 1.92.0 for
   the Rust reference (`cargo build --release --offline --target
   wasm32-unknown-unknown`); wasmtime 40.0.0 for the rho CLI column.
-- Timing: 3 warm-up calls, then the best of 5 wall-clock times
-  (`performance.now`) per implementation. The timed unit is identical
-  everywhere: deterministic input generation + kernel + checksum (rho prints
-  the checksum line inside the timed `main()`; the JS and Rust checksums
+- Timing (2026-12-19 method): 3 warm-up calls, then the MIN of 9
+  wall-clock times (`performance.now`) per implementation, churn-guarded —
+  3 further runs whose min must stay within 1.5x of the batch min (a
+  machine carrying parallel lanes answers with medians that lie; the min
+  with a re-check is the house method, and the guard's verdict is recorded
+  beside the numbers). The timed unit is identical everywhere:
+  deterministic input generation + kernel + checksum (rho prints the
+  checksum line inside the timed `main()`; the JS and Rust checksums
   return to the host).
 - rho on V8 is compiled in-process and instantiated through rho's WASI host
   shim (`instantiateRho`). Startup is recorded separately: compile,
   instantiate, and first call, each measured once on a warmed process.
 - The wasmtime column spawns the CLI (`wasmtime -W unknown-imports-trap
-  --invoke main`), one warm-up and best of 3, and includes process start and
+  --invoke main`), one warm-up and min of 9, and includes process start and
   engine compilation — not comparable to the in-process columns.
 - The Rust module is instantiated with an empty import object on V8.
 - JavaScript f32 code rounds through `Math.fround` on every float operation
@@ -114,34 +118,38 @@ recorded, never asserted; the only assertions in the
 regression test are the checksum goldens and the module size budgets
 (committed bytes × 1.25, rounded up).
 
-## Baseline (2026-12-15, Apple M4 Pro)
+## Baseline (2026-12-19, Apple M4 Pro)
 
-Best of 5 after 3 warm-ups; the timed unit includes input generation and the
+Min of 9 after 3 warm-ups, churn-guarded (3 re-runs within 1.5x of the batch
+min — every column's guard passed; see `results/baseline.json`'s
+`churn_guard`). Machine load during the run averaged ~20 (parallel lanes on
+the box): the min-of-N method keeps the columns mutually comparable — all
+four implementations measured in the same session — and the quiet-window
+re-take per `notes/wall-measurement-recipe.md` remains owed for the
+published site numbers. The timed unit includes input generation and the
 checksum. rho ÷ X is rho's time divided by the other implementation's.
 
 | Kernel | DEFAULT params | rho (V8) | Rust→wasm (V8) | JavaScript | rho ÷ Rust | rho ÷ JS | rho bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| mandel | 1600×1000, ≤255 iterations | 202.05 ms | 187.22 ms | 215.26 ms | 1.08 | 0.94 | 3,894 |
-| fir | 2^21 samples, 32 taps | 27.19 ms * | 21.19 ms * | 70.82 ms * | 1.28 * | 0.38 * | 4,875 * |
-| luma | 1920×1080, 20 frames | 83.55 ms | 73.06 ms | 209.63 ms | 1.14 | 0.40 | 5,178 |
-| fnv | 1 MiB | 2.13 ms | 2.08 ms | 39.73 ms | 1.03 | 0.05 | 4,508 |
+| mandel | 1600×1000, ≤255 iterations | 224.91 ms | 199.71 ms | 224.18 ms | 1.13 | 1.00 | 3,885 |
+| fir | 2^21 samples, 32 taps | 12.79 ms | 21.28 ms | 71.21 ms | 0.60 | 0.18 | 5,877 |
+| luma | 1920×1080, 20 frames | 78.96 ms | 76.39 ms | 216.32 ms | 1.03 | 0.36 | 4,754 |
+| fnv | 1 MiB | 1.35 ms | 2.14 ms | 41.59 ms | 0.63 | 0.03 | 4,500 |
 
-\* The fir row is a PROVISIONAL re-measure from the perf8 investigation (2026-12-15,
-contended machine — load 5-13 across the run; the quiet re-take per
-`notes/wall-measurement-recipe.md` is owed and replaces the asterisk). The
--43% delta is far beyond the contention band — under the same load the other
-three kernels' ratios moved at most 0.05 — and the lever is a branchless
-`i64.extend_i32_u` for the sign-fix idiom in fir's checksum loop (see
-`notes/perf8-fir-gap.md` for the attribution). The other rows are the
-committed 2026-12-15 baseline (`results/baseline.json`).
+Wall movement 2026-12-17 → 2026-12-19 (same min-of-9 method, same box,
+comparable load): luma 95.92 → 78.96 ms (-17.7% — the LCG group-clone
+coalescing, the store-value reposition and the widened chain ride stack
+there), fnv 1.43 → 1.35 ms, fir 12.60 → 12.79 ms (its tap loop dominates
+and no lever touches it), mandel 218.93 → 224.91 ms (code untouched; the
+±3% band is the session noise, not a lever).
 
-rho through the wasmtime CLI (process start included; fir provisional):
-mandel 205.02 ms, fir 35.39 ms, luma 91.91 ms, fnv 12.83 ms. Startup on V8
-(compile / instantiate / first call; fir provisional): mandel 3.2 / 0.2 /
-206.2 ms, fir 2.8 / 0.2 / 28.7 ms, luma 2.7 / 0.3 / 84.0 ms, fnv 1.3 / 0.3 /
-2.3 ms. Memory growth over one run: mandel 0 pages, fir 685, luma 129
-(byte-packed `Array[byte]`: one byte per element, down from 1368 when each
-byte rode a 4-byte word slot), fnv 45.
+rho through the wasmtime CLI (process start included): mandel 217.35 ms,
+fir 26.00 ms, luma 96.22 ms, fnv 6.06 ms. Startup on V8 (compile /
+instantiate / first call): mandel 4.25 / 1.21 / 227.89 ms, fir 6.13 / 0.20 /
+13.33 ms, luma 4.00 / 0.23 / 80.16 ms, fnv 2.14 / 0.14 / 1.44 ms. Memory
+growth over one run: mandel 0 pages, fir 257, luma 129 (byte-packed
+`Array[byte]`: one byte per element, down from 1368 when each byte rode a
+4-byte word slot), fnv 17.
 
 Checksums (default / small), identical in rho, Rust and JavaScript:
 

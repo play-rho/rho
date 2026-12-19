@@ -215,3 +215,268 @@ describe("const-at-use: the measured size pin", () => {
     assert.equal(wasm.length, 3996);
   });
 });
+
+/**
+ * Set/setBytes value reposition (the perfcoal3 lane): the store's value
+ * operand is the tip of a straight-line single-use value chain (the mask
+ * `and` -> byte-cast chain feeding a store8, an arithmetic chain feeding a
+ * word set, the f32 tap chain feeding an f32-bits set). The whole chain
+ * re-emits inside the store expansion at the value operand position,
+ * AFTER the address push — the store pops [address, value] with the value
+ * on top, exactly where the chain's tip lands. The perf11 lane widened the
+ * chain walk: whole pure one-push sibling segments (the other channels'
+ * LCG chains, whose `local.set`s still run) and unchecked element stores
+ * (self-contained expansions the chain passes under) are transparent mids,
+ * so the recurrence's producer chain rides whole into each store's
+ * expansion — channels two and three re-emit their `[mul, add, shr, and]`
+ * under a store they cross; the last channel keeps its round-trip (the
+ * loop tail's `state` write-back reads its temp, so its producer is not
+ * single-use). Every pin below runs the real pipeline and asserts the
+ * exact value the JS twin computes; the structural proof (which shapes
+ * reposition, which refuse) is the wat op-count record in
+ * lab/results/lane-perf11-*.json — luma's fill group dropped 76 -> 68
+ * (the reposition) -> 62 ops per 4-byte group (the widened walk), fnv's
+ * store loop 76 -> 70, fir untouched (its mask temp is written by all
+ * four clone segments, so the member law refuses it), and the size pin
+ * owns the byte delta (4800 -> 4772 -> 4754 on the luma kernel module).
+ */
+describe("set-value reposition: the repositioned shapes answer exactly", () => {
+  it("a mask chain stores through a byte set with the arithmetic-shift law intact", async () => {
+    // The luma fill shape: (state >> 16 & 255) as byte over a negative
+    // LCG state — the shift is arithmetic, the mask keeps the low byte.
+    // JS twin: buf = [158,243,39,121,240,11,247,36], sum 1095, ret
+    // 1095*1000 + 158. This shape fires the reposition (the checked
+    // stores elide): 3491 -> 3487 module bytes master-vs-lane.
+    const ret = await runI32(`
+      fn fill(len: i32, seed: i32) -> i32 {
+        let mut buf: Array[byte] = Array.new();
+        let mut state = seed;
+        let mut i = 0;
+        while i < len { buf.push(0); i += 1; }
+        let mut k = 0;
+        while k < len {
+          buf.set(k, (state >> 16 & 255) as byte);
+          state = state * 1664525 + 1013904223;
+          k += 1;
+        }
+        let mut s: i32 = 0;
+        let mut j = 0;
+        while j < len {
+          s += buf.get(j) as i32;
+          j += 1;
+        }
+        return s * 1000 + buf.get(0) as i32;
+      }
+      fn main() -> i32 { return fill(8, -1214321559); }
+    `);
+    assert.equal(ret, 1095158);
+  });
+
+  it("the recurrence rides whole through unchecked stores it crosses", async () => {
+    // The widened walk (perf11): the group's channel-two/-three chains
+    // re-emit under a store they CROSS, so the producer chain rides whole
+    // (`state * 1664525 + 1013904223` computed inside the store expansion)
+    // and the per-channel `local.set`/`local.get` round-trip disappears
+    // for every channel whose temp nothing else reads. The unchecked
+    // spelling keeps the stores in the crossing shape. JS twin:
+    // buf = [243,39,121,240,11,247,36,134], sum 1071, ret 1071*1000 + 243.
+    const ret = await runI32(`
+      fn fill(len: i32, seed: i32) -> i32 {
+        let mut buf: Array[byte] = Array.new();
+        let mut state = seed;
+        let mut i = 0;
+        while i < len { buf.push(0); i += 1; }
+        let mut k = 0;
+        while k < len {
+          state = state * 1664525 + 1013904223;
+          buf.setUnchecked(k, (state >> 16 & 255) as byte);
+          k += 1;
+        }
+        let mut s: i32 = 0;
+        let mut j = 0;
+        while j < len {
+          s += buf.getUnchecked(j) as i32;
+          j += 1;
+        }
+        return s * 1000 + buf.getUnchecked(0) as i32;
+      }
+      fn main() -> i32 { return fill(8, -1214321559); }
+    `);
+    assert.equal(ret, 1071243);
+  });
+
+  it("an arithmetic chain stores through a word set and an f32 chain rides the bits set", async () => {
+    // The fir tap shape is the f32 chain (`k as f32 * 0.5 - 1.0` =
+    // convert -> mul -> sub) feeding an f32-bits set; the word chain is
+    // mul -> add. The unchecked spelling is what lets the stores take the
+    // reposition (checked sites keep the blanket refusal). JS twin:
+    // xs = 7,1007,..,5007 (sum 15042), fs truncated -100,-50,0,50,100,150
+    // (sum 150), ret 15192.
+    const ret = await runI32(`
+      fn fill(len: i32) -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        let mut fs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < len { xs.push(0); fs.push(0.0); i += 1; }
+        let mut k = 0;
+        while k < len {
+          xs.setUnchecked(k, k * 1000 + 7);
+          fs.setUnchecked(k, k as f32 * 0.5 - 1.0);
+          k += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < len {
+          s += xs.getUnchecked(j);
+          s += (fs.getUnchecked(j) * 100.0) as i32;
+          j += 1;
+        }
+        return s;
+      }
+      fn main() -> i32 { return fill(6); }
+    `);
+    assert.equal(ret, 15192);
+  });
+
+  it("an arithmetic chain stores through a Bytes set with the byte masking law intact", async () => {
+    // setBytes sites reposition the same way; the byte masking law still
+    // applies where the chain produces a byte (k * 111 + 44 -> 44, 155).
+    // Fires the reposition: 3392 -> 3388 module bytes master-vs-lane.
+    const ret = await runI32(`
+      fn fill(len: i32) -> i32 {
+        let b: Bytes = Bytes.new();
+        let mut i = 0;
+        while i < len { b.push(0); i += 1; }
+        let mut k = 0;
+        while k < len {
+          b.set(k, k * 111 + 44);
+          k += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < len {
+          s += b.get(j) as i32;
+          j += 1;
+        }
+        return s;
+      }
+      fn main() -> i32 { return fill(2); }
+    `);
+    assert.equal(ret, 199);
+  });
+});
+
+describe("set-value reposition: the refused shapes keep today's exact behavior", () => {
+  it("a value spelled into a local and read by a store AND the sum stays materialized", async () => {
+    // The user-local `v` is the two-use producer: the store reads it and
+    // so does the sum. Its value chain (mul -> add) flows through a
+    // declareLocal copy — never a store's direct tip — so nothing
+    // repositions and both readers see the same stored value.
+    const ret = await runI32(`
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(0);
+        xs.push(0);
+        let mut s = 0;
+        let mut i = 0;
+        while i < 2 {
+          let v = i * 500 + 3;
+          xs.set(i, v);
+          s += v;
+          i += 1;
+        }
+        return xs.get(0) * 100000 + xs.get(1) * 10 + s;
+      }
+    `);
+    // 3 * 100000 + 503 * 10 + (3 + 503)
+    assert.equal(ret, 305536);
+  });
+
+  it("a chain tip whose only reader is a branch comparison never repositions", async () => {
+    // `v > 40` is the tip's single reader and it is a branch condition,
+    // not a store — the walk refuses and the branch answers exactly.
+    const ret = await runI32(`
+      fn main() -> i32 {
+        let mut s = 0;
+        let mut i = 0;
+        while i < 5 {
+          let v = i * 17 + 1;
+          if v > 40 { s += 1; } else { s += 2; }
+          i += 1;
+        }
+        return s;
+      }
+    `);
+    // 1, 18, 35 take the else; 52, 69 take the then: 2+2+2+1+1
+    assert.equal(ret, 8);
+  });
+
+  it("a division feeding a set keeps its operand materialization and still traps on zero", async () => {
+    // The division law: a plain division's fault checks read its operand
+    // slots, so a division never joins a repositioned chain — the store
+    // sees the exact quotient, and a zero divisor traps as always.
+    const ret = await runI32(`
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(0);
+        xs.push(0);
+        let mut i = 0;
+        while i < 2 {
+          xs.set(i, 1000 / (i + 2));
+          i += 1;
+        }
+        return xs.get(0) * 100 + xs.get(1);
+      }
+    `);
+    // 1000/2 = 500, 1000/3 = 333
+    assert.equal(ret, 50333);
+    const zero = `
+      fn main() -> i32 {
+        let mut xs: Array[i32] = Array.new();
+        xs.push(0);
+        let mut z = 0;
+        xs.set(0, 1000 / z);
+        return xs.get(0);
+      }
+    `;
+    const instance = await instantiateRho(compileOk(zero).slice(), () => {});
+    assert.throws(() => (instance.exports["main"] as () => number)(), /unreachable/);
+  });
+});
+
+describe("set-value reposition: the measured size pin", () => {
+  it("the set-fill probe compiles to exactly its measured byte count", () => {
+    // The luma fill loop's exact store shape (pre-sized buffer, one LCG
+    // state, four byte channels per group) with `set` instead of `push`:
+    // fixed 2026-12-19 with the reposition + the chain walk's widened
+    // window (perf11) at 3680 bytes; the pre-widening shape measured 3692
+    // and the pre-reposition shape 3716 — each re-materialized chain link
+    // (local.set + local.get) costs ~4 bytes per channel, so a regression
+    // that loses the reposition or the crossing walk jumps the number
+    // loudly. The program returns 7756 (the same LCG math as the
+    // push-shaped pin above).
+    const wasm = compileOk(`
+      fn fill(len: i32, seed: i32) -> i32 {
+        let mut buf: Array[byte] = Array.new();
+        let mut state = seed;
+        let mut i = 0;
+        while i < len { buf.push(0); i += 1; }
+        let mut k = 0;
+        while k < len {
+          state = state * 1664525 + 1013904223;
+          buf.set(k, (state >> 16 & 255) as byte);
+          k += 1;
+        }
+        let mut s: i32 = 0;
+        let mut j = 0;
+        while j < len {
+          s += buf.get(j) as i32;
+          j += 1;
+        }
+        return s + state % 97;
+      }
+      fn main() -> i32 { return fill(64, 123456789); }
+    `);
+    assert.equal(wasm.length, 3680);
+  });
+});

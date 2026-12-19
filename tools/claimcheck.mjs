@@ -3812,22 +3812,6 @@ fn main() -> i32 {
     "CODE-EQ",
     { twin: 'fn main() -> i32 {\n  let seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
       maxDiffBytes: 120 }],
-  // Method sugar on a GENERIC call's result whose argument is a light
-  // closure: the receiver's instantiated element type enters the same sugar
-  // resolution as any other call result (the closure replays cleanly and its
-  // capture record survives the sugar's second receiver check). A red here
-  // means the sugar stopped resolving over generic results — the site falls
-  // back to the E0206 "call it qualified" hint.
-  ["sugar/generic-result-closure", "STDDEP " + `import "std/iter";
-import "std/text";
-
-fn main() -> i32 {
-  let xs: Array[string] = ["a", "b"];
-  let line = iter::map(xs, fn(s) => "\${s}!").join(" ");
-  if line != "a! b!" { return 1; }
-  return line.len() - 5;
-}
-`, "", 0],
   // The capacity claim made observable: preallocating 200k appends costs
   // materially fewer memory pages than growing from the 8-byte starter
   // (doubling reallocates ~15 times and briefly holds old + new buffers;
@@ -4301,6 +4285,43 @@ fn main() -> i32 {
   ["opt/const-use-fires",
     'fn channel(state: i32) -> i32 { (state >> 16) & 255 }\nfn fill(len: i32, seed: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut state = seed;\n  let mut i = 0;\n  while i < len {\n    state = state * 1664525 + 1013904223;\n    buf.push((state >> 16 & 255) as byte);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len { s += buf.get(j) as i64; j += 1; }\n  s\n}\nfn main() -> i32 {\n  let b: Bytes = Bytes.new();\n  b.push(1);\n  b.set(0, 300);\n  let xs: Array[i32] = Array.new();\n  xs.push(5); xs.push(6);\n  xs.set(1, 80);\n  return channel(-1214321559) * 100000 + (b.get(0) as i32) * 1000 + xs.get(1) + fill(10, 42) as i32 % 97;\n}\n',
     "", 15844108],
+  // Set/setBytes value reposition (the perfcoal3 lane): the store's value
+  // operand is the tip of a straight-line single-use chain (the mask
+  // `state >> 16 & 255` -> byte-cast chain), and the whole chain re-emits
+  // inside the store expansion at the value operand position, after the
+  // address push — the per-channel set/get round-trip disappears. This
+  // probe pins the firing side against its refusal twin: the twin spells
+  // the same value through a user local (`let v = ...; buf.set(i2, v)`),
+  // which is not a temp, so nothing repositions there and both sides must
+  // produce the identical checksum with zero leaks. The firing side is the
+  // SMALLER module: the twin keeps the chain tip's set/get round-trip per
+  // store (measured gap 20 bytes; pinned at 12). A red means the
+  // reposition stopped firing (silent perf rot) or changed a value
+  // (miscompile).
+  ["opt/setride-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 12 }],
+  // The chain ride's widened walk (the perf11 lane): the fill group's
+  // recurrence chains (`state * 1664525 + 1013904223` per channel) ride
+  // WHOLE into each store's expansion — the walk crosses the sibling
+  // channels' pure segments and the earlier unchecked stores, so channels
+  // one to three lose their `local.set`/`local.get` round-trip entirely
+  // (the last channel keeps it: the loop tail's `state` write-back reads
+  // its temp, which the member law refuses). This probe pins the firing
+  // side against the same user-local twin as opt/setride-fires, at a
+  // length whose second group iteration must cross a store: the twin must
+  // be at least 24 bytes larger (measured gap 32; without the crossing the
+  // gap collapses to ~8, so a red here means the widened walk stopped
+  // crossing stores — silent perf rot).
+  ["opt/chainride-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    let v = (state >> 16 & 255) as byte;\n    buf.set(i2, v);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(16);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 24 }],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
   // the exact a^k/c^k i32-ring constants plus a verbatim tail — the

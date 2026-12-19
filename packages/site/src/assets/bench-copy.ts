@@ -24,7 +24,7 @@ export const BENCH_COPY: Copy = {
       "Absolute wall times are only valid on a quiet machine (load average below 1.5). <code>pnpm bench</code> re-measures the kernel set and rewrites the results file; the next site build renders it. A stale or missing results file fails the build instead of keeping old numbers — and every table here shows its measured-at date.",
     "lab.kernels.title": "The kernel suite",
     "lab.kernels.lede":
-      "Best-of-5 wall-clock times per implementation, exactly as the results file records them. The ratio columns are rho's time divided by the other implementation's; the bytes column is the compiled rho module's size.",
+      "Min-of-9 churn-guarded wall-clock times per implementation, exactly as the results file records them. The ratio columns are rho's time divided by the other implementation's; the bytes column is the compiled rho module's size.",
     "lab.th.kernel": "Kernel",
     "lab.th.params": "Work",
     "lab.th.rho": "rho (ms)",
@@ -36,7 +36,7 @@ export const BENCH_COPY: Copy = {
     "lab.th.bytes": "rho bytes",
     "lab.measured": "Measured",
     "lab.methodNote":
-      "3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the exact checksum. The wasmtime column spawns the CLI (one warm-up, best of 3) and includes process start and engine compile.",
+      "Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the exact checksum. The wasmtime column spawns the CLI (one warm-up, min of 9) and includes process start and engine compile.",
     "lab.machine.title": "Machine and method",
     "lab.machine.lede":
       "The machine the numbers were measured on, as the results file records it. Absolute wall times compare only against numbers from the same machine and a comparable load.",
@@ -147,7 +147,7 @@ export const BENCH_COPY: Copy = {
       "绝对挂钟时间只在安静的机器上有效（负载均值低于 1.5）。<code>pnpm bench</code> 重新测量内核套件并改写结果文件；下一次站点构建即渲染它。结果文件缺失或过期会让构建直接失败，而不是悄悄保留旧数字——而且这里的每张表都显示测量日期。",
     "lab.kernels.title": "内核套件",
     "lab.kernels.lede":
-      "每个实现取 5 次挂钟时间中的最优值，与结果文件的记录逐字一致。比值列是 rho 的耗时除以另一实现的耗时；字节列是编译出的 rho 模块的体积。",
+      "每个实现取 9 次挂钟时间中的最小值（带抖动复查），与结果文件的记录逐字一致。比值列是 rho 的耗时除以另一实现的耗时；字节列是编译出的 rho 模块的体积。",
     "lab.th.kernel": "内核",
     "lab.th.params": "工作量",
     "lab.th.rho": "rho (ms)",
@@ -159,7 +159,7 @@ export const BENCH_COPY: Copy = {
     "lab.th.bytes": "rho 字节",
     "lab.measured": "测量于",
     "lab.methodNote":
-      "每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与精确校验和。wasmtime 列每次调用都派生一个 CLI 进程（预热 1 次、取 3 次最优），包含进程启动与引擎编译。",
+      "每个实现先预热 3 次，再取 9 次挂钟时间（<code>performance.now</code>）中的最小值，并做抖动复查（3 次复测须落在最小值的 1.5 倍以内）；计时段包含输入生成与精确校验和。wasmtime 列每次调用都派生一个 CLI 进程（预热 1 次、取 9 次最小值），包含进程启动与引擎编译。",
     "lab.machine.title": "机器与方法",
     "lab.machine.lede":
       "测量这些数字所用的机器，照结果文件的记录原样呈现。绝对挂钟时间只能与同一台机器、相近负载下测得的数字比较。",
