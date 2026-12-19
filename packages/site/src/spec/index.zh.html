@@ -486,13 +486,21 @@ fn main() -> i32 {
             <code>let mut</code> 成员写（<code>p.x = v</code>、复合形式
             <code>p.x += 1</code>、整字段写 <code>p.a = q</code>）、容器对象中的内联字段
             （<code>o.a.x = v</code> 通过对象指针在成员的绝对偏移处存储）、元组元素、rho
-            函数参数（ABI 是摊平后的成员），以及方法接收者（<code>self</code> 按字段复制）。
-            被拒绝的位置各自带有指明载体与出路的 E0214 诊断：函数返回——含方法与闭包
-            返回——闭包捕获及其方法值孪生、<code>dyn Trait</code> 装箱、
+            函数参数（ABI 是摊平后的成员）、方法接收者（<code>self</code> 按字段复制），
+            以及——多值返回 ABI 落地之后——函数、方法与闭包的返回。返回按镜像的摊平
+            成员清单走：被调方每个成员压入一个 wasm 值（成员 0 落在操作数栈的栈底），
+            调用方把应答收进目标组的连续局部变量、自栈顶向下弹出，两侧都是零次 RC
+            操作。同一 ABI 携带固定数组，并为值结构体打开运算符 trait（
+            <code>impl Add for Vec2</code> 让 <code>a + b</code> 读作数学）；经同一 ABI
+            返回的堆结构体原封不动，其结果清单仍是一个 <code>i32</code>。被拒绝的位置
+            各自带有指明载体与出路的 E0214 诊断：闭包捕获及其方法值孪生、
+            <code>dyn Trait</code> 装箱、
             <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键、枚举载荷
             （<code>Option[P]</code> 与 <code>Result[_, P]</code> 也在内）、<code>weak[T]</code>，
-            以及 <code>pub fn</code> 导出 / <code>extern</code> 边界。0.1.x 的范围之外，
-            各自是已登记的后续：解除返回拒绝、<code>V128</code> 字段，以及内联枚举。
+            以及 <code>pub fn</code> 导出 / <code>extern</code> 边界（返回值结构体的
+            <code>pub fn</code> 导出保持其指明宿主 ABI 的拒绝）。切片保持自己的返回
+            拒绝（E0216——第二阶段的生命期法则）。0.1.x 的范围之外，
+            各自是已登记的后续：切片返回、<code>V128</code> 字段，以及内联枚举。
           </p>
 
           <h3 id="types-fixed-arrays">固定长度数组：<code>[T; N]</code></h3>
@@ -526,7 +534,8 @@ fn main() -> i32 {
             <code>arr.toArray()</code> 是通往堆 <code>Array[T]</code> 的唯一复制逃生舱——
             一次分配，然后按顺序每个元素一次 <code>push</code>；源数组保有自己的元素。允许
             的位置镜像值结构体的清单（局部变量、经下标的元素与成员写、内联字段、摊平的
-            参数）；被拒绝的以 E0214 拒绝：函数返回、闭包捕获、<code>dyn Trait</code> 装箱、
+            参数，以及——多值返回 ABI 落地之后——函数、方法与闭包的返回：每个元素一个
+            摊平的 wasm 结果）；被拒绝的以 E0214 拒绝：闭包捕获、<code>dyn Trait</code> 装箱、
             <code>Array</code>/<code>Map</code>/<code>Set</code> 元素与键（消息点名
             <code>toArray()</code>）、枚举载荷、<code>weak[T]</code>，以及导出边界。零堆
             分配由 IR 扫描钉住；堆类型元素与 <code>[T; 0]</code> 在整个 0.1.x 线中都保持
@@ -2058,7 +2067,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>类型检查器</td>
                   <td>值类型位置</td>
-                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——函数返回类型、闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
+                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界（自多值返回 ABI 落地起，函数、方法与闭包的返回合法——组摊平为每成员一个 wasm 结果）——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>

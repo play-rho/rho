@@ -538,6 +538,14 @@ export type IrInstr =
    * Stack shape: [env, args..., slot]. The callee local and every argument are
    * consumed (the callee reference must be dup'd by the caller if the value is
    * used again). The static signature (env first) selects the type index.
+   *
+   * `retWasm` is the single-result view (`"none"` for unit): set for every
+   * call, it keeps the scalar shape every pre-multi-value site produces. A
+   * VALUE-STRUCT result adds `retWasmList` — the flattened member widths
+   * (`flattenWasmResults` order), the type index's actual result list, which
+   * the emitter collects into the destination group's consecutive locals.
+   * `retWasm` stays "i32" (the placeholder) on those sites, so every existing
+   * single-result consumer reads the field unchanged.
    */
   | {
       k: "callIndirect";
@@ -550,6 +558,8 @@ export type IrInstr =
       /** Wasm param types after the env parameter. */
       paramWasm: WasmVal[];
       retWasm: WasmVal | "none";
+      /** Flattened result widths of a value-struct result (see flattenWasmResults). */
+      retWasmList?: WasmVal[];
     }
   | { k: "if"; cond: number; then: IrInstr[]; else: IrInstr[] }
   | { k: "while"; condInstrs: IrInstr[]; cond: number; body: IrInstr[] }
@@ -578,6 +588,16 @@ export interface IrFunc {
   /** All locals (params first, then user locals, then temporaries). */
   locals: IrLocal[];
   retType: RhoType;
+  /**
+   * The single-value view of the result: `"none"` for unit (and the empty
+   * group), the `"i32"` placeholder for a non-empty value-struct result (the
+   * placeholder every value-flow path treats as a real value — the SIGNATURE
+   * never reads it: the emitter flattens `retType` through
+   * `flattenWasmResults`, one wasm result per group member), the real width
+   * for every scalar and heap result. Only the has-result/no-result split may
+   * branch on this field; the width of a group result comes from the member
+   * list.
+   */
   wasmRet: WasmVal | "none";
   body: IrInstr[];
   /**

@@ -1198,10 +1198,13 @@ function bindingMovedMessage(local: { movedKind?: "closure" | "slice" }, lead: s
 /**
  * The carriers of the E0214 refusal set — every placement a value struct
  * (or a fixed array, the same group family) cannot travel to (see
- * `refuseValueStructPlacement` for the messages).
+ * `refuseValueStructPlacement` for the messages). Function returns are
+ * absent — the multi-value wasm ABI carries a group result as one flattened
+ * value per member (see `flattenWasmResults`), so a `value struct` (and a
+ * fixed array) is a legal return of every rho-side callable; only the
+ * export/extern boundaries keep their refusal.
  */
 export type ValueStructCarrier =
-  | "function return"
   | "closure capture"
   | "dyn box"
   | "collection element"
@@ -3723,11 +3726,10 @@ class Checker {
       if (params.some((p) => p.kind === "error") || ret.kind === "error") {
         return { kind: "error" };
       }
-      // A fn value returning a value struct would box it (E0214), and one
-      // returning a slice would dangle (E0216): closure bodies are hoisted
-      // wasm functions with the single-result ABI, and a returned view
-      // outlives the owner the callee frame protected.
-      this.refuseValueStructReturnType(ret, typeExpr.ret.span);
+      // A fn value returning a slice would dangle (E0216): a returned view
+      // outlives the owner the callee frame protected. A value struct (or a
+      // fixed array) return is legal — the call_indirect ABI flattens the
+      // group into one wasm result per member, like any rho function's.
       this.refuseSliceReturnType(ret, typeExpr.ret.span);
       return this.ctx.internFn(params, ret);
     }
@@ -4057,11 +4059,17 @@ class Checker {
   /**
    * The E0214 refusal set: the placements a `value struct` cannot travel to.
    * A value struct is an inline group of wasm locals — one per scalar member
-   * — so every carrier that would box it, embed it in an RC-managed slot, or
-   * hand it across a single-value ABI is refused here, each diagnostic
-   * naming its carrier and the workaround. The first slice's allowed
-   * placements (locals, `let mut` field writes, inline fields of containing
-   * objects, rho function parameters, method receivers) never call this.
+   * — so every carrier that would box it or embed it in an RC-managed slot is
+   * refused here, each diagnostic naming its carrier and the workaround.
+   * Function returns are not carriers: the multi-value wasm ABI flattens a
+   * group result into one wasm value per member (see `flattenWasmResults`),
+   * so functions, methods and closures answer value structs at zero RC cost;
+   * only the export/extern boundaries still refuse (a group cannot cross the
+   * host ABI). The slice's allowed placements (locals, `let mut` field
+   * writes, inline fields of containing objects, rho function parameters,
+   * method receivers) never call this — and the slice's REFUSED placements
+   * still include the function return (E0216, the phase-2 lifetime law),
+   * which routes through `refuseSliceReturnType` at the paired call sites.
    * Public because the export/extern boundary diagnostics are module-level
    * functions that receive the checker.
    */
@@ -4078,8 +4086,6 @@ class Checker {
     const inline = `${noun} is an inline group of wasm locals`;
     const forArray = isFixArray(t);
     const messages: Record<ValueStructCarrier, string> = {
-      "function return":
-        `cannot return '${name}': ${inline} and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead`,
       "closure capture":
         `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
       "dyn box":
@@ -4097,14 +4103,6 @@ class Checker {
     };
     this.error(messages[carrier], span, "E0214");
     return false;
-  }
-
-  /** A value struct can never be a function's return type (E0214) — every signature construction calls this. */
-  private refuseValueStructReturnType(t: RhoType, span: Span): void {
-    // A slice returns through refuseSliceReturnType at the paired call site:
-    // answering it here too would report the same law twice at one span.
-    if (isSlice(t)) return;
-    if (isValueStruct(t)) this.refuseValueStructPlacement(t, span, "function return");
   }
 
   /**
@@ -4572,7 +4570,6 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
@@ -4697,7 +4694,6 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
@@ -4712,7 +4708,6 @@ class Checker {
       // must agree with the impl's concrete signature.
       const req = traitDecl.methods.find((m) => m.name === methodName)!;
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
-      this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
       this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
       clone = deepCloneAst(method);
     } finally {
@@ -4783,7 +4778,6 @@ class Checker {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
-    this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
     this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
     this.typeBindings = prevBindings;
 
@@ -5472,8 +5466,7 @@ class Checker {
         const returnType = decl.returnType
           ? this.resolveTypeExpr(decl.returnType)
           : this.ctx.unit;
-        this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
-    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+        this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
         // Same shape here must not lean on typesEqual's poison law: an
         // unknown-type parameter already reports its own error, and two such
         // members are the same broken shape only when both positions err.
@@ -5533,13 +5526,15 @@ class Checker {
       const returnType = decl.returnType
         ? this.resolveTypeExpr(decl.returnType)
         : this.ctx.unit;
-      // The export boundary (checked just before the signature registers)
-      // reports its own E0214 for a `pub fn`; skipping the plain-signature
-      // check here keeps one diagnostic per site.
+      // A value-struct (or fixed-array) result is a legal return of any
+      // module-internal function — the multi-value ABI flattens the group —
+      // while the EXPORT boundary keeps its refusal: `exportSignatureDiagnostics`
+      // (checked just before the signature registers) reports its own E0214
+      // with the host-ABI wording for a `pub fn`. A slice return stays
+      // refused everywhere (E0216), one diagnostic per site.
       const isExport = decl.isPub && !decl.name.includes("::");
       if (!isExport) {
-        this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
-    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+        this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
       }
 
       // The program's entry point must be callable with nothing: zero
@@ -6077,7 +6072,6 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
-      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
 
       const sig: FnSignature = {
@@ -6123,7 +6117,6 @@ class Checker {
             );
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
-          this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
           this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
@@ -6203,7 +6196,6 @@ class Checker {
       );
       return;
     }
-    this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
     this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
 
     const mangled = `${tName}__from__${sName}`;
@@ -12831,11 +12823,13 @@ class Checker {
       });
     }
     const returnType = this.resolveTypeExpr(expr.returnType);
-    // A closure body is a hoisted wasm function: single-result ABI, so a
-    // value struct return type is refused (E0214). Closure PARAMETERS of
-    // value-struct type stay allowed — the body's signature flattens them,
-    // like any rho function's.
-    this.refuseValueStructReturnType(returnType, expr.returnType.span);
+    // A closure body is a hoisted wasm function: the multi-value ABI
+    // flattens a value-struct return into one wasm result per member (the
+    // call_indirect sites collect them), so a closure may answer a value
+    // struct or a fixed array. A slice return stays refused (E0216) — a
+    // returned view outlives the owner the frame protected. Closure
+    // PARAMETERS of value-struct type stay allowed the same way — the
+    // body's signature flattens them, like any rho function's.
     this.refuseSliceReturnType(returnType, expr.returnType.span);
 
     return this.checkClosureBody(expr, params, returnType);

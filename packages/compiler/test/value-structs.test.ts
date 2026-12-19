@@ -469,13 +469,6 @@ describe("value structs: the formatter", () => {
 });
 
 describe("value structs: the E0214 refusal set", () => {
-  it("refuses a function return, naming the single-result ABI", () => {
-    expectE0214(
-      "value struct P { x: i32 }\nfn f() -> P { P { x: 1 } }\nfn main() -> i32 { 0 }",
-      "cannot return 'P'",
-    );
-  });
-
   it("refuses a closure capture, naming the parameter workaround", () => {
     expectE0214(
       "value struct P { x: i32 }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
@@ -614,27 +607,182 @@ describe("value structs: the E0214 refusal set", () => {
     );
   });
 
-  it("refuses a fn type returning a value struct (closures are single-result too)", () => {
-    expectE0214(
-      "value struct P { x: i32 }\nfn main() -> i32 { let f = fn(p: P) -> P { p }; 0 }",
-      "cannot return 'P'",
+  it("keeps the slice return refusal (E0216) at the same signature sites", () => {
+    const errs = errorsOf("fn f(xs: Array[i32]) -> Slice[i32] { xs[0..1] }\nfn main() -> i32 { 0 }");
+    assert.ok(
+      errs.some((e) => e.code === "E0216" && e.message.includes("cannot return 'Slice[i32]'")),
+      JSON.stringify(errs),
+    );
+  });
+});
+
+describe("value structs: the multi-value return ABI", () => {
+  // The return path's zero-RC law: every RC shape the value lane must never
+  // emit. A group is unboxed locals, so the return moves it with zero RC
+  // operations — no dup/drop/dupReg instructions, no rho_alloc/rho_dup/
+  // rho_drop call sites, no heap allocation shapes at all.
+  function rcOperations(ir: IrModule): { dupDrop: number; rcCalls: number; allocShapes: number } {
+    let dupDrop = 0;
+    let rcCalls = 0;
+    let allocShapes = 0;
+    const walk = (instrs: { k: string }[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "dup" || ins.k === "drop" || ins.k === "dupReg" || ins.k === "dropField") dupDrop++;
+        if (ins.k === "call") {
+          const f = (ins as { func?: string }).func ?? "";
+          if (f === "rho_alloc" || f === "rho_dup" || f === "rho_drop" || f === "rho_weak_dup" || f === "rho_weak_drop") rcCalls++;
+        }
+        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure" || ins.k === "allocDyn") allocShapes++;
+        for (const key of ["then", "else", "body", "condInstrs"] as const) {
+          const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+          if (sub !== undefined) walk(sub);
+        }
+        if (ins.k === "blockScope") walk((ins as unknown as { body: { k: string }[] }).body);
+      }
+    };
+    for (const f of ir.funcs) {
+      if (f.extern !== undefined) continue;
+      walk(f.body);
+    }
+    return { dupDrop, rcCalls, allocShapes };
+  }
+
+  it("a returned value struct moves with zero RC operations and runs", async () => {
+    // Mixed member widths, and the checksum is order-sensitive: swapping the
+    // group's members (a buggy collect order) changes the answer.
+    const src = `
+      value struct P { a: i32, b: i64 }
+      fn make(x: i32, y: i64) -> P { P { a: x, b: y } }
+      fn swap(p: P) -> P { P { a: p.b as i32, b: p.a as i64 } }
+      fn main() -> i32 {
+        let p = make(2, 30);
+        let q = swap(p);
+        (p.a * 100 + p.b as i32) * 1000 + q.a * 10 + q.b as i32
+      }
+    `;
+    const compiled = compile(src, { path: "vsret-return.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    assert.equal(compiled.rcVerify?.ok, true, JSON.stringify(compiled.rcVerify?.diagnostics));
+    const counts = rcOperations(compiled.ir);
+    assert.deepEqual(counts, { dupDrop: 0, rcCalls: 0, allocShapes: 0 }, "a group return must move zero RC ops");
+    const { ret, liveObjects } = await run(src);
+    // make(2, 30) -> (2, 30): 2*100 + 30 = 230; swap -> (30, 2): 30*10 + 2 = 302; 230*1000 + 302.
+    assert.equal(ret, 230302);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a call's collect order mirrors the return push order (mixed widths)", async () => {
+    // The collect pops the operand stack top-down, so the emitter must set
+    // the LAST member first; a wrong order lands an i64 in the i32 slot and
+    // fails validation, or (same widths) swaps the values. f64 makes the
+    // checksum width- and order-sensitive.
+    const src = `
+      value struct T { i: i32, f: f64 }
+      fn build(i: i32) -> T { T { i, f: i as f64 / 2.0 } }
+      fn main() -> i32 {
+        let t = build(5);
+        (t.i * 100) + t.f as i32
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    // (5 * 100) + 2 = 502; a swapped collect reads 5.0 as the i32's bits.
+    assert.equal(ret, 502);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("`impl Add for Vec2` opens: `a + b` compiles and runs", async () => {
+    const src = `
+      value struct Vec2 { x: f64, y: f64 }
+      impl Add for Vec2 {
+        fn add(self, other: Vec2) -> Vec2 { Vec2 { x: self.x + other.x, y: self.y + other.y } }
+      }
+      impl Sub for Vec2 {
+        fn sub(self, other: Vec2) -> Vec2 { Vec2 { x: self.x - other.x, y: self.y - other.y } }
+      }
+      fn vec(x: f64, y: f64) -> Vec2 { Vec2 { x, y } }
+      fn main() -> i32 {
+        let a = vec(1.0, 2.0);
+        let b = vec(10.0, 20.0);
+        let s = a + b;
+        let d = b - a;
+        let acc = (s.x * 100.0 + s.y) * 1000.0 + d.x * 100.0 + d.y;
+        acc as i64 as i32
+      }
+    `;
+    const compiled = compile(src, { path: "vsret-add.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const { ret, liveObjects } = await run(src);
+    // s = (11, 22), d = (9, 18): 11*100+22 = 1122; 1122*1000 + 900 + 18 = 1122918.
+    assert.equal(ret, 1122918);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a method returns a value struct, including a `mut self` method on a heap struct", async () => {
+    const src = `
+      value struct Pair { lo: i32, hi: i64 }
+      struct Acc { total: i32 }
+      fn build() -> Acc { Acc { total: 4 } }
+      impl Acc {
+        fn bounds(self) -> Pair { Pair { lo: self.total, hi: self.total as i64 * 100 } }
+        fn take(mut self) -> Pair { Pair { lo: self.total + 1, hi: 7 } }
+      }
+      fn main() -> i32 {
+        let mut owner = build();
+        let taken = owner.take();
+        let bounds = owner.bounds();
+        (taken.lo * 10 + bounds.lo) * 1000 + taken.hi as i32 * 10 + (bounds.hi / 100) as i32
+      }
+    `;
+    const compiled = compile(src, { path: "vsret-method.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const { ret, liveObjects } = await run(src);
+    // taken = (5, 7), bounds = (4, 400): (5*10 + 4) * 1000 + 70 + 4 = 54074.
+    assert.equal(ret, 54074);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a closure returns a value struct, direct and through a fn-typed parameter", async () => {
+    const src = `
+      value struct P { a: i32, b: i64 }
+      fn apply(f: (i32) -> P, v: i32) -> P { f(v) }
+      fn main() -> i32 {
+        let f = fn(k: i32) -> P { P { a: k + 1, b: k as i64 * 3 } };
+        let direct = f(5);
+        let viaParam = apply(f, 10);
+        (direct.a * 100 + viaParam.a) * 1000 + direct.b as i32 * 10 + viaParam.b as i32
+      }
+    `;
+    const compiled = compile(src, { path: "vsret-closure.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    const { ret, liveObjects } = await run(src);
+    // direct = (6, 15), viaParam = (11, 30): (6*100 + 11) * 1000 + 150 + 30 = 611180.
+    assert.equal(ret, 611180);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the host boundary keeps its refusal: a `pub fn` export returning a value struct", () => {
+    const errs = errorsOf("value struct V { x: i32 }\npub fn go() -> V { V { x: 1 } }\nfn main() -> i32 { 0 }");
+    const hit = errs.find((e) => e.code === "E0214" && e.message.includes("exported functions cannot take or return 'V'"));
+    assert.ok(hit !== undefined, JSON.stringify(errs));
+    assert.ok(
+      hit!.message.includes("the host ABI carries single values and heap pointers"),
+      "the refusal names the host-ABI law",
+    );
+    const externErrs = errorsOf('value struct V { x: i32 }\nextern "h" fn host() -> V;\nfn main() -> i32 { 0 }');
+    assert.ok(
+      externErrs.some((e) => e.code === "E0214" && e.message.includes("externs cannot take or return 'V'")),
+      JSON.stringify(externErrs),
     );
   });
 
-  it("keeps the operator-impl route closed (a trait method returning Self is a refused return)", () => {
+  it("an operator-impl method answers Self where a heap struct keeps the same ABI", () => {
+    // The heap twin: an impl Add over a PLAIN struct compiles exactly as
+    // before — its return type carries one wasm result, so the heap return
+    // path's signature and codegen are untouched by the multi-value ABI.
     const errs = errorsOf(
-      "value struct V { x: i32 }\nimpl Add for V { fn add(self, o: V) -> V { o } }\nfn main() -> i32 { 0 }",
+      "struct H { x: i32 }\nimpl Add for H { fn add(self, o: H) -> H { H { x: self.x + o.x } } }\nfn main() -> i32 { let a = H { x: 1 }; let b = a + a; b.x }",
     );
-    assert.ok(
-      errs.some((e) => e.code === "E0214" && e.message.includes("cannot return 'V'")),
-      JSON.stringify(errs),
-    );
-    const use = errorsOf(
-      "value struct V { x: i32 }\nfn main() -> i32 { let a = V { x: 1 }; let b = a + a; 0 }",
-    );
-    assert.ok(
-      use.some((e) => e.message.includes("operator '+' is not defined for 'V'")),
-      JSON.stringify(use),
-    );
+    assert.deepEqual(errs, [], JSON.stringify(errs));
   });
 });

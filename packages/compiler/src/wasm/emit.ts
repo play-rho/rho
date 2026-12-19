@@ -247,6 +247,7 @@ import {
   TYPE_TAG_OFFSET,
   WasmVal,
   flattenWasmParams,
+  flattenWasmResults,
   isValueStruct,
   isWeak,
   valueStructMembers,
@@ -10177,6 +10178,27 @@ class FuncEmitter {
           }
         }
         w.byte(OP_CALL).u32(calleeIdx);
+        // A value-struct result collects member-wise: the call answers N wasm
+        // values laid on the operand stack FIRST member at the BOTTOM (the
+        // flattened order the callee's signature spelled), so the sets pop
+        // from the top — the LAST member's slot first, member 0's last. The
+        // zero-RC collect, the mirror of the return path that pushed member
+        // 0 first. The plan never defers a group destination, so the sets
+        // always run.
+        const dstMembers = instr.dst !== undefined ? this.groupMembers(instr.dst) : undefined;
+        if (dstMembers !== undefined) {
+          const dst = this.wIdx(instr.dst!);
+          if (dst !== undefined) {
+            for (let k = dstMembers.length - 1; k >= 0; k--) {
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+          } else if (dstMembers.length > 0) {
+            for (let k = 0; k < dstMembers.length; k++) {
+              w.byte(OP_DROP);
+            }
+          }
+          return;
+        }
         if (instr.dst !== undefined) {
           const dst = this.wIdx(instr.dst);
           if (dst !== undefined) {
@@ -10217,9 +10239,12 @@ class FuncEmitter {
             }
           }
         } else {
-          // If callee returned a value that caller ignored, drop it from stack.
-          const calleeFn = this.calleeHasResult(instr.func);
-          if (calleeFn) {
+          // If callee returned values that caller ignored, drop them from
+          // the stack — one per flattened result (1 or 0 for every runtime
+          // helper, extern and scalar callee; N only for a discarded
+          // value-struct result).
+          const slots = this.calleeResultSlots(instr.func);
+          for (let k = 0; k < slots; k++) {
             w.byte(OP_DROP);
           }
         }
@@ -10282,8 +10307,15 @@ class FuncEmitter {
         if (callee === undefined || slot === undefined) return;
         // The static signature (env first) selects the type index; it was
         // interned during the pre-pass before the type section was written.
+        // A value-struct result's flattened member widths ride `retWasmList`
+        // (the lowerer recorded them); every scalar result keeps the
+        // single-width shape.
         const params = [ValType.I32, ...instr.paramWasm.map((t) => valTypeByte(t))];
-        const results = instr.retWasm === "none" ? [] : [valTypeByte(instr.retWasm)];
+        const results = instr.retWasmList !== undefined
+          ? instr.retWasmList.map((t) => valTypeByte(t))
+          : instr.retWasm === "none"
+            ? []
+            : [valTypeByte(instr.retWasm)];
         const typeIdx = this.types.intern(params, results);
         // Stack shape: [env, args..., tableSlot]. call_indirect pops the
         // element index on top, then the arguments, then the env parameter.
@@ -10308,15 +10340,30 @@ class FuncEmitter {
         }
         w.byte(OP_LOCAL_GET).u32(slot);
         w.byte(OP_CALL_INDIRECT).u32(typeIdx).byte(0x00); // table 0
+        // The answers collect member-wise into a value-struct destination —
+        // popping from the operand-stack top, so the LAST member's slot
+        // writes first (the mirror of the return path that pushed member 0
+        // first, which put it at the stack bottom). A scalar destination
+        // takes its one value; a discarded result drops exactly as many
+        // operands as the signature answered.
         if (instr.dst !== undefined) {
+          const dstMembers = this.groupMembers(instr.dst);
           const dst = this.wIdx(instr.dst);
-          if (dst !== undefined) {
+          if (dst !== undefined && dstMembers !== undefined) {
+            for (let k = dstMembers.length - 1; k >= 0; k--) {
+              w.byte(OP_LOCAL_SET).u32(dst + k);
+            }
+          } else if (dst !== undefined) {
             w.byte(OP_LOCAL_SET).u32(dst);
           } else if (results.length > 0) {
-            w.byte(OP_DROP);
+            for (let k = 0; k < results.length; k++) {
+              w.byte(OP_DROP);
+            }
           }
         } else if (results.length > 0) {
-          w.byte(OP_DROP);
+          for (let k = 0; k < results.length; k++) {
+            w.byte(OP_DROP);
+          }
         }
         return;
       }
@@ -10327,8 +10374,20 @@ class FuncEmitter {
         if (this.fn.wasmRet !== "none" && instr.src !== undefined) {
           const src = this.wIdx(instr.src);
           if (src !== undefined) {
-            this.pushOperand(instr, instr.src, false);
-            this.zeroIfHeap(instr.src);
+            // A value-struct return pushes one operand per group member, in
+            // the flattened order the signature's result list spells — the
+            // multi-value return path, zero RC ops (the group is unboxed
+            // locals; nothing here touches a heap slot). The plan never
+            // folds a group operand, so the plain gets is the whole story.
+            const members = this.groupMembers(instr.src);
+            if (members !== undefined) {
+              for (let k = 0; k < members.length; k++) {
+                w.byte(OP_LOCAL_GET).u32(src + k);
+              }
+            } else {
+              this.pushOperand(instr, instr.src, false);
+              this.zeroIfHeap(instr.src);
+            }
           }
         }
         if (stackEmit.on) {
@@ -10674,10 +10733,18 @@ class FuncEmitter {
     }
   }
 
-  private calleeHasResult(name: string): boolean {
-    if (this.runtimeWithResult?.has(name)) return true;
+  /**
+   * How many wasm values a call to `name` pushes (the flattened result
+   * count): 1 or 0 for every runtime helper, extern and scalar callee, the
+   * member count for a value-struct callee. The discarded-result path drops
+   * exactly this many operands.
+   */
+  private calleeResultSlots(name: string): number {
+    if (this.runtimeWithResult?.has(name)) return 1;
     const fn = this.allFuncs?.get(name);
-    return fn !== undefined && fn.wasmRet !== "none";
+    if (fn === undefined) return 0;
+    if (fn.extern !== undefined) return fn.wasmRet === "none" ? 0 : 1;
+    return flattenWasmResults(fn.retType).length;
   }
 
   /**
@@ -10880,7 +10947,14 @@ function collectIndirectSigs(instrs: IrInstr[], types: TypeTable): void {
     for (const instr of stack.pop()!) {
       if (instr.k === "callIndirect") {
         const params = [ValType.I32, ...instr.paramWasm.map((t) => valTypeByte(t))];
-        const results = instr.retWasm === "none" ? [] : [valTypeByte(instr.retWasm)];
+        // The same result list the body's own site derives (retWasmList for a
+        // value-struct result, the single width otherwise), so both ends
+        // intern one signature.
+        const results = instr.retWasmList !== undefined
+          ? instr.retWasmList.map((t) => valTypeByte(t))
+          : instr.retWasm === "none"
+            ? []
+            : [valTypeByte(instr.retWasm)];
         types.intern(params, results);
       } else if (instr.k === "if") {
         stack.push(instr.else, instr.then);
@@ -12199,9 +12273,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The parameter ABI: value-struct parameters FLATTEN into their member
     // list (flattenWasmParams — field-declaration order, depth-first), the
     // same order FuncEmitter assigns the group's consecutive wasm locals and
-    // call sites push the group's operands. Scalars map as before.
+    // call sites push the group's operands. Scalars map as before. The
+    // result half is the same mirror (flattenWasmResults): a value-struct
+    // result flattens to one wasm result per member — the multi-value ABI —
+    // while every other type answers its single width (or none), so a heap
+    // struct's signature stays single-result.
     const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
-    const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
+    const results = flattenWasmResults(fn.retType).map((w) => valTypeByte(w));
     funcTypeIndices.push(types.intern(params, results));
   });
 

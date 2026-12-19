@@ -857,28 +857,31 @@ main.rho:1:74: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (
 
 `E0214` · type checker · value-type placements
 
-a `value struct` is used where an inline group of wasm locals cannot travel: as a function's return type (the wasm ABI is single-result — returning would box the value back onto the heap), as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
+a `value struct` is used where an inline group of wasm locals cannot travel: as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument
 
-**Cause.** a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a return, a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group
+**Cause.** a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group
 
-**Fix.** use the workaround the diagnostic names — return a plain (heap) struct, box the value in a heap struct for collections and payloads, or keep the group inside locals and fields
+**Fix.** use the workaround the diagnostic names — pass the value as a closure parameter instead of a capture, box the value in a heap struct for collections and payloads, flatten the fields into scalars at the host boundary, or keep the group inside locals and fields
 
 **Example message.**
 
 ```text
-cannot return 'Point': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead
+cannot capture a 'Point' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
 value struct P { x: i32 }
-fn f() -> P { P { x: 1 } }
-fn main() -> i32 { 0 }
+fn main() -> i32 {
+  let p = P { x: 1 };
+  let c = fn() -> i32 { p.x };
+  c()
+}
 ```
 
 ```text
-main.rho:2:11: error[E0214]: cannot return 'P': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead
+main.rho:4:25: error[E0214]: cannot capture a 'P' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead
 ```
 
 <a id="E0215"></a>

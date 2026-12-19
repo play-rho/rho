@@ -476,15 +476,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
-      "a `value struct` is used where an inline group of wasm locals cannot travel: as a function's return type (the wasm ABI is single-result — returning would box the value back onto the heap), as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+      "a `value struct` is used where an inline group of wasm locals cannot travel: as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Function and closure returns are not carriers — the multi-value wasm ABI flattens a group result into one wasm value per member. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
     cause:
-      "a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a return, a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group",
-    fix: "use the workaround the diagnostic names — return a plain (heap) struct, box the value in a heap struct for collections and payloads, or keep the group inside locals and fields",
+      "a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group",
+    fix: "use the workaround the diagnostic names — pass the value as a closure parameter instead of a capture, box the value in a heap struct for collections and payloads, flatten the fields into scalars at the host boundary, or keep the group inside locals and fields",
     example:
-      "cannot return 'Point': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead",
+      "cannot capture a 'Point' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead",
     repro: {
       source:
-        "value struct P { x: i32 }\nfn f() -> P { P { x: 1 } }\nfn main() -> i32 { 0 }",
+        "value struct P { x: i32 }\nfn main() -> i32 {\n  let p = P { x: 1 };\n  let c = fn() -> i32 { p.x };\n  c()\n}",
     },
   },
   {
