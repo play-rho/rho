@@ -2173,6 +2173,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`rho check <file>` checks the file the way its project uses it** — naming one
+  module of a multi-file project used to run the single-file law on it and
+  false-fail: a library file's `pub struct`/`pub enum` refused with E0201
+  ("'pub' … is not supported yet") and its rich-typed `pub fn`s refused as
+  export shapes, because a lone file is a program and a program's exports
+  must be ABI-safe. A file argument now checks in its own project's context
+  (a `rho.toml` at or above the file, found by the same walk-up every
+  manifest-aware command uses): the entry and a `*.test.rho` check as the
+  programs they are — the root rules, with the manifest's `[dependencies]`
+  routing their imports — and any other file checks as a module of the
+  project, exactly the way an import of it compiles: `pub` stays the
+  module's public-surface notation, the export rules don't apply, and
+  imports route through the manifest's dependency graph — so a library
+  module checks cleanly mid-development, before anything imports it. The
+  project-directory shape still checks the entry's import closure; naming
+  the file is how a module the entry never reaches gets checked. A file
+  outside any project keeps the root law unchanged, a real type error still
+  fails with its own positioned diagnostic, and the `.wasm` refusal stands.
+  Five pins in `packages/cli/test/project.test.mjs` ("rho check's
+  file-argument shapes") drive the shapes through the real CLI; `rho help
+  check` and the README's Projects section state the law.
 - **the generated glue's WASI shims enforce the span law** — the shims every
   `rho build --web` consumer ships did no iovec validation at all: a lying
   table pointer threw a host RangeError into the embedding app, and a

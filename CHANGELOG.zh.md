@@ -1586,6 +1586,21 @@
 
 ### 修复
 
+- **`rho check <file>` 按其项目使用文件的方式检查它** —— 在多文件项目里点
+  名一个模块曾套用单文件法则而误报：库文件的 `pub struct`/`pub enum` 以
+  E0201（「'pub' …… 尚不支持」）拒绝，其富类型的 `pub fn` 以导出形状拒
+  绝，因为单文件就是程序，程序的导出必须 ABI 安全。文件实参如今在它自己
+  项目的上下文中检查（文件上方以同一条回溯找到 rho.toml，与每个感知
+  manifest 的命令一致）：入口与 `*.test.rho` 按它们的本来身份——程序——
+  检查：根法则，manifest 的 `[dependencies]` 为其导入寻路；其余任何文件按
+  项目的模块检查，恰如一次导入它的编译方式：`pub` 保持模块的公共表面记
+  号，导出法则不适用，导入经 manifest 的依赖图寻路——于是库模块在开发中
+  途、尚无任何导入之前即可干净检查。项目目录形状仍检查入口的导入闭包；点
+  名文件正是入口永远走不到的模块获得检查的方式。项目之外的文件保持根法则
+  不变，真实的类型错误仍以其自身的定位诊断失败，`.wasm` 拒绝照旧。
+  `packages/cli/test/project.test.mjs` 的五个钉子（"rho check's
+  file-argument shapes"）经真实 CLI 驱动这些形状；`rho help check` 与
+  README 的 Projects 节陈述这条法则。
 - **生成的 glue 的 WASI shim 执行跨距法则** —— 每个 `rho build --web`
   消费方带走 的 shim 曾完全不做 iovec 校验：谎报表指针把宿主 RangeError
   抛进嵌入方应用，一个谎报跨距按声明解码任意内容（一组 40/0xfffffff0 解
