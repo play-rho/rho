@@ -140,3 +140,42 @@ fn main() -> i64 {
     assert.doesNotMatch(result.runtimeError ?? "", /at \d+:\d+/);
   });
 });
+
+describe("executeProgram: the debug build's shadow call stack", () => {
+  // A `debug = true` build leaves its shadow call stack in memory on a trap;
+  // the decode renders it as the call stack under the trap's own line — the
+  // same frames `rho run` prints — and the structured frames ride the result
+  // for a panel that lays the stack out itself. A release build (the page's
+  // default compile) pushes nothing, so every test above reads exactly as
+  // before.
+
+  const DEEP = `fn sum(n: i32) -> i32 {
+  if n <= 0 {
+    2147483647
+  } else {
+    sum(n - 1) + n
+  }
+}
+
+fn main() -> i32 {
+  sum(2)
+}
+`;
+
+  it("a trapped debug build renders the call stack under the trap line", async () => {
+    const compiled = api.compile(DEEP, { build: { debug: true } });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, DEEP);
+    assert.equal(result.ok, false);
+    assert.equal(result.runtimeError, "integer overflow at 5:5\nat sum (5:5) ← main (10:3)");
+    assert.deepEqual(result.stackTrace, ["at sum (5:5)", "main (10:3)"]);
+  });
+
+  it("a release build of the same program wraps silently and carries no trace", async () => {
+    const compiled = compileProgram(api, DEEP);
+    assert.equal(compiled.ok, true);
+    const result = await executeProgram(compiled.wasm!, undefined, DEEP);
+    assert.equal(result.ok, true, "the release build wraps: no trap, no trace");
+    assert.equal(result.stackTrace, undefined);
+  });
+});

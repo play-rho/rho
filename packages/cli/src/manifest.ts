@@ -77,14 +77,17 @@ export interface BuildConfig {
    */
   simd?: boolean;
   /**
-   * The debug build: true emits the `debug_assert` checks and instruments
+   * The debug build: true emits the `debug_assert` checks, instruments
    * every source-level `+`, `-` and `*` on i32/i64 with an overflow trap
    * (`integer overflow at <file>:<line>:<col>`, the division fault's
-   * shape); false (the compiler's default) compiles `debug_assert` to
-   * nothing — its condition stays type-checked but never runs — and leaves
-   * the raw operators at the wasm wrap contract, release output
-   * byte-identical to the unchecked shape. Absent: the compiler's default
-   * applies.
+   * shape), and keeps the shadow call stack — every call records the
+   * calling function and its call site on a linear-memory stack that
+   * survives a trap, so `rho run` prints `at <fn> (<file>:<line>:<col>) ←
+   * ...` under the trap's own line; false (the compiler's default)
+   * compiles `debug_assert` to nothing — its condition stays type-checked
+   * but never runs — leaves the raw operators at the wasm wrap contract,
+   * pushes no shadow entries, and keeps release output byte-identical to
+   * the unchecked shape. Absent: the compiler's default applies.
    */
   debug?: boolean;
 }

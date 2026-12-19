@@ -1,7 +1,9 @@
 import type { CompilerApi } from "./api.js";
 import {
+  formatTraceLine,
   instantiateRho,
   offsetToLineCol,
+  readTraceStack,
   rhoClockGroupFor,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
@@ -14,6 +16,7 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
+  TraceStackFrame,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
 
@@ -51,6 +54,14 @@ export interface ExecutionResult {
   noMain?: boolean;
   /** A WebAssembly trap, such as an integer division by zero. */
   runtimeError?: string;
+  /**
+   * The debug build's shadow call stack, one rendered `at <fn> (<line>:<col>)`
+   * frame per entry, innermost first — the same frames `runtimeError`'s text
+   * carries on its second line, structured for a panel that wants to render
+   * the call stack itself. Undefined on every non-debug run and on every run
+   * that left no frames in flight.
+   */
+  stackTrace?: string[];
   /** The program did not finish in time and was stopped. */
   timedOut?: boolean;
 }
@@ -110,7 +121,8 @@ export function compileProgram(api: CompilerApi, source: string): CompileOutcome
 }
 
 /**
- * Text of a runtime failure, the words `rho run` prints. A trap from a
+ * Text form of a runtime failure, the words `rho run` prints, plus the debug
+ * build's shadow call stack when the run left frames in flight. A trap from a
  * checked site fills the fixed record in the module's exported memory just
  * before trapping, so the kinds decode from there: out-of-bounds with the
  * failing site's source offset, out of memory with the refused size,
@@ -119,18 +131,19 @@ export function compileProgram(api: CompilerApi, source: string): CompileOutcome
  * the compiler did not instrument — a stack overflow with the depth check
  * off, say — leaves the kind word zero, and the engine's own message is the
  * honest text then. `source`, when given, resolves record offsets to
- * `line:col`.
+ * `line:col` — and the trace frames' offsets the same way, so a debug
+ * build's second line reads `at fn (line:col) ← ...`, innermost first.
  */
 function describeTrap(
   instance: WebAssembly.Instance,
   fallback: string,
   source?: string,
-): string {
+): { text: string; frames: string[] } {
   const memory = instance.exports["memory"] as WebAssembly.Memory | undefined;
-  if (memory === undefined) return fallback;
+  if (memory === undefined) return { text: fallback, frames: [] };
   const view = new DataView(memory.buffer);
   const kind = view.getUint32(TRAP_RECORD_ADDR, true);
-  if (kind === TRAP_KIND_NONE) return fallback;
+  if (kind === TRAP_KIND_NONE) return { text: fallback, frames: [] };
   const index = view.getInt32(TRAP_RECORD_ADDR + 4, true);
   const length = view.getUint32(TRAP_RECORD_ADDR + 8, true);
   const offset = view.getUint32(TRAP_RECORD_ADDR + 12, true);
@@ -178,13 +191,41 @@ function describeTrap(
       what = "main returned Err";
       break;
     default:
-      return fallback;
+      return { text: fallback, frames: [] };
   }
+  // The debug build's shadow call stack: the frames still in flight when the
+  // trap fired, innermost first, rendered like the record's own site above
+  // (a single source resolves offsets to `line:col`; a frame whose offset
+  // cannot resolve — a compiler-introduced dispatch — renders as a bare
+  // `at <fn>`). The joined line rides the text under the trap's own line,
+  // and the rendered frames go back structured for a panel that wants to
+  // lay the call stack out itself.
+  const frames = readTraceStack(instance);
+  // One rendered frame per entry, mirroring the joined line's shape: the
+  // innermost frame carries the `at` prefix, the rest are bare.
+  const renderedFrames = frames.map((frame: TraceStackFrame, i: number) => {
+    const name = frame.name || "?";
+    if (source === undefined || frame.offset === 0) {
+      return i === 0 ? `at ${name}` : name;
+    }
+    const at = offsetToLineCol(source, frame.offset);
+    const body = `${name} (${at.line}:${at.col})`;
+    return i === 0 ? `at ${body}` : body;
+  });
+  const traceLine = formatTraceLine(frames, (frame: TraceStackFrame) => {
+    if (source === undefined || frame.offset === 0) return undefined;
+    const at = offsetToLineCol(source, frame.offset);
+    return `${at.line}:${at.col}`;
+  });
+  let text = what;
   if (offset !== 0 && source !== undefined) {
     const at = offsetToLineCol(source, offset);
-    return `${what} at ${at.line}:${at.col}`;
+    text = `${what} at ${at.line}:${at.col}`;
   }
-  return what;
+  if (traceLine !== undefined) {
+    text = `${text}\n${traceLine}`;
+  }
+  return { text, frames: renderedFrames };
 }
 
 /**
@@ -244,8 +285,13 @@ export async function executeProgram(
     };
   } catch (error) {
     const fallback = error instanceof Error ? error.message : String(error);
-    const what = instance === undefined ? fallback : describeTrap(instance, fallback, source);
-    return { ok: false, runtimeError: what };
+    if (instance === undefined) return { ok: false, runtimeError: fallback };
+    const trap = describeTrap(instance, fallback, source);
+    return {
+      ok: false,
+      runtimeError: trap.text,
+      ...(trap.frames.length > 0 ? { stackTrace: trap.frames } : {}),
+    };
   }
 }
 
@@ -315,8 +361,13 @@ export async function callRhoExport(
     };
   } catch (error) {
     const fallback = error instanceof Error ? error.message : String(error);
-    const what = instance === undefined ? fallback : describeTrap(instance, fallback, source);
-    return { ok: false, runtimeError: what };
+    if (instance === undefined) return { ok: false, runtimeError: fallback };
+    const trap = describeTrap(instance, fallback, source);
+    return {
+      ok: false,
+      runtimeError: trap.text,
+      ...(trap.frames.length > 0 ? { stackTrace: trap.frames } : {}),
+    };
   }
 }
 

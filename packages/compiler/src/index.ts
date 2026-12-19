@@ -36,6 +36,10 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NEG_LEN,
+  TRACE_ENTRY_BYTES,
+  TRACE_STACK_BASE,
+  TRACE_STACK_COUNT,
+  TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import { typedExternImports } from "./typedexterns.js";
@@ -438,6 +442,14 @@ export interface RhoRunResult {
    * compilation failed (the diagnostics are the story) and absent on `ok`.
    */
   error?: string;
+  /**
+   * The debug build's shadow-call-stack trace, composed when a run trapped
+   * with frames still in flight: `at <fn> (<file>:<line>:<col>) ← ...`,
+   * innermost first, capped at TRACE_STACK_MAX_FRAMES with `... N more`,
+   * sites resolved like `error`'s. Undefined on every other run — a release
+   * build pushes no entries and a finished run pops them all.
+   */
+  trace?: string;
 }
 
 /** `main()`'s return as the process status: the low byte, exactly as the generated `_start` wrapper hands it to `proc_exit`. */
@@ -521,6 +533,74 @@ function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): strin
   const len = mem.view.getUint32(ptr + 12, true);
   if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
   return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+}
+
+/** One shadow-stack frame a debug build left behind: the calling function's name and the call site's source offset. */
+export interface TraceStackFrame {
+  /** The CALLER function's UTF-8 name (the frame was executing it), decoded from the static pool. */
+  name: string;
+  /** The call site's 0-based composite-source offset — the trap record's own resolution law applies. */
+  offset: number;
+}
+
+/**
+ * The shadow call stack a debug build left in linear memory, read after a
+ * trap (or after any run): innermost frame first, one entry per call still
+ * in flight when the run ended. A release build never writes the cells, and
+ * a finished run pops every entry, so an empty module (no memory export, no
+ * reservation) and a clean run both read the same: an empty array. The bytes
+ * survive the trap the way the trap record's do — linear memory outlives the
+ * unwound wasm stack — which is what makes the trace engine-independent by
+ * construction.
+ */
+export function readTraceStack(instance: WebAssembly.Instance): TraceStackFrame[] {
+  const mem = runMemory(instance);
+  if (mem === undefined) return [];
+  const base = mem.view.getUint32(TRACE_STACK_BASE, true);
+  const count = mem.view.getUint32(TRACE_STACK_COUNT, true);
+  if (base === 0 || count === 0) return [];
+  const frames: TraceStackFrame[] = [];
+  // Walk top-down (innermost first). A corrupt count (a hostile or broken
+  // module) can only cost reads the memory bounds-check refuses below.
+  for (let i = count - 1; i >= 0; i--) {
+    const entry = base + i * TRACE_ENTRY_BYTES;
+    if (entry + TRACE_ENTRY_BYTES > mem.bytes.length) break;
+    const ptr = mem.view.getUint32(entry, true);
+    const len = mem.view.getUint32(entry + 4, true);
+    const offset = mem.view.getUint32(entry + 8, true);
+    let name = "";
+    if (ptr > 0 && len > 0 && ptr + len <= mem.bytes.length) {
+      name = new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr, ptr + len));
+    }
+    frames.push({ name, offset });
+  }
+  return frames;
+}
+
+/**
+ * The `at ... ← ...` line a host prints under a trap's own line: the
+ * innermost frame as `at <fn> (<location>)`, then one `<fn> (<location>)`
+ * per outer frame joined by ` ← `, capped at TRACE_STACK_MAX_FRAMES frames
+ * with `... N more` naming the rest. `location` renders one frame's
+ * parenthesized site (or returns undefined for a frame with no resolvable
+ * location — the frame then renders by its name alone). Undefined when
+ * there is nothing to show.
+ */
+export function formatTraceLine(
+  frames: readonly TraceStackFrame[],
+  location: (frame: TraceStackFrame) => string | undefined,
+): string | undefined {
+  if (frames.length === 0) return undefined;
+  const shown = frames.slice(0, TRACE_STACK_MAX_FRAMES);
+  const rendered = shown.map((frame, i) => {
+    const name = frame.name || "?";
+    const at = location(frame);
+    const body = at === undefined ? name : `${name} (${at})`;
+    return i === 0 ? `at ${body}` : body;
+  });
+  const rest = frames.length - shown.length;
+  if (rest > 0) rendered.push(`... ${rest} more`);
+  return rendered.join(" ← ");
 }
 
 /**
@@ -747,6 +827,12 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
         instance,
       };
     }
+    // The debug build's shadow frames, composed only when the run actually
+    // left some: a release module's cells read 0 and a finished run pops
+    // everything, so ordinary failures carry no trace field.
+    const trace = formatTraceLine(readTraceStack(instance), (frame) =>
+      runSiteLabel(frame.offset, composite, project?.modules, opts?.path),
+    );
     return {
       ok: false,
       exit: 1,
@@ -756,6 +842,7 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
       wasm: compiled.wasm,
       instance,
       error: runFailureReason(err, instance, composite, project?.modules, opts?.path),
+      ...(trace !== undefined ? { trace } : {}),
     };
   }
 }
@@ -865,6 +952,11 @@ export {
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
+  TRACE_STACK_BASE,
+  TRACE_STACK_COUNT,
+  TRACE_STACK_CAPACITY,
+  TRACE_ENTRY_BYTES,
+  TRACE_STACK_MAX_FRAMES,
 } from "./ir.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
 // builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.

@@ -7481,6 +7481,26 @@ fn main() -> i32 {
   ["op/i32-add-release-wraps", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n', "", -2147483648],
   ["op/i64-mul-release-wraps", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n', "", -9223372036854775807n - 1n],
 
+  // ---- debug builds keep a shadow call stack: every call pushes (caller
+  // name, call site) onto a linear-memory stack and every return pops, so a
+  // trap leaves the frames in flight readable (readTraceStack) — innermost
+  // first, each naming the CALLER function and the call site the frame was
+  // executing. The host renders `at fn (file:line:col) ← ...` under the
+  // trap's own line. ----
+  // A 64-deep non-tail recursion over a list overflows in the frames in
+  // flight: the innermost trace frames all sit at the recursion's call site.
+  ['trap/trace-list-overflow-debug', 'fn sum(list: Array[i32], i: i32) -> i32 {\n  if i >= list.len() {\n    2147483647\n  } else {\n    sum(list, i + 1) + list.get(i)\n  }\n}\nfn main() -> i32 {\n  let mut list: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 64 {\n    list.push(5);\n    k += 1;\n  }\n  sum(list, 0)\n}\n',
+    "TRAP-KIND", { kind: 9, build: { debug: true }, traceCountAtLeast: 20, traceFrames: [{ fn: "sum", line: 5 }, { fn: "sum", line: 5 }] }],
+  // The same shape over two elements: the whole stack is two entries, and
+  // the outermost one names main at its call into sum.
+  ['trap/trace-caller-chain-debug', 'fn sum(list: Array[i32], i: i32) -> i32 {\n  if i >= list.len() {\n    2147483647\n  } else {\n    sum(list, i + 1) + list.get(i)\n  }\n}\nfn main() -> i32 {\n  let mut list: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 2 {\n    list.push(5);\n    k += 1;\n  }\n  sum(list, 0)\n}\n',
+    "TRAP-KIND", { kind: 9, build: { debug: true }, traceCount: 2, traceFrames: [{ fn: "sum", line: 5 }, { fn: "main", line: 15 }] }],
+  // Re-entry: main's prologue resets the entry count the way it resets the
+  // stack bytes, so the second trapped call leaves exactly its own frames —
+  // never the first run's plus them.
+  ['trap/trace-reentry-fresh-debug', 'fn sum(list: Array[i32], i: i32) -> i32 {\n  if i >= list.len() {\n    2147483647\n  } else {\n    sum(list, i + 1) + list.get(i)\n  }\n}\nfn main() -> i32 {\n  let mut list: Array[i32] = Array.new();\n  let mut k = 0;\n  while k < 2 {\n    list.push(5);\n    k += 1;\n  }\n  sum(list, 0)\n}\n',
+    "TRAP-KIND", { kind: 9, build: { debug: true }, reentry: true, traceCount: 2 }],
+
   // ---- Array.new(count, fill), the tabulate overload, Bytes.new(count, fill),
   // the [v; N] repeat literal: the fill family. The count is a LENGTH here
   // (a negative traps with the kind-9 located record); only the one-argument

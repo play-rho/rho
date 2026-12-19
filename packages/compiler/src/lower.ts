@@ -742,6 +742,18 @@ class Lowerer {
     return entry;
   }
 
+  /**
+   * Intern a non-literal string in the static pool: the debug build's
+   * shadow-call-stack names (lowerModule interning every lowered function's
+   * name). The pool is shared with the source literals — same-string names
+   * dedupe against them — and the immortality law is the same one, which is
+   * exactly what a trace entry wants: the name bytes stay readable any time
+   * after a trap.
+   */
+  addPoolString(value: string): { offset: number; len: number } {
+    return this.addString(value);
+  }
+
   /** Read a local's current value into a fresh temp. */
   private readLocal(local: IrLocal, label: string): IrLocal | undefined {
     if (local.wasm === "none") return undefined;
@@ -1426,6 +1438,8 @@ class Lowerer {
     retType: RhoType,
     dst: IrLocal | undefined,
     slotBias = 0,
+    /** The call expression's source span, when the caller is a user-written call — the debug build's shadow entry stamps it. Compiler-introduced dispatch (a `show` call, a fill closure) carries none. */
+    span?: Span,
   ): void {
     // The table slot lives at env+12; an i32 read needs no RC involvement.
     let slot = this.newTemp(I32_TYPE, "fnslot");
@@ -1465,6 +1479,7 @@ class Lowerer {
       args,
       paramWasm,
       retWasm,
+      ...(span !== undefined ? { span: { start: span.start } } : {}),
     };
     if (dst !== undefined && dst.wasm !== "none" && retWasm !== "none") {
       (instr as Extract<IrInstr, { k: "callIndirect" }>).dst = dst.index;
@@ -8754,9 +8769,9 @@ class Lowerer {
             this.evalExpr(expr.args[i]!, undefined);
           }
           if (dst !== undefined && dst.wasm !== "none") {
-            this.emit({ k: "call", dst: dst.index, func: sig.name, args, borrowRecv: true });
+            this.emit({ k: "call", dst: dst.index, func: sig.name, args, borrowRecv: true, span: expr.span });
           } else {
-            this.emit({ k: "call", func: sig.name, args, borrowRecv: true });
+            this.emit({ k: "call", func: sig.name, args, borrowRecv: true, span: expr.span });
           }
           return;
         }
@@ -8775,9 +8790,9 @@ class Lowerer {
           this.evalExpr(expr.args[i]!, undefined);
         }
         if (dst !== undefined && dst.wasm !== "none") {
-          this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+          this.emit({ k: "call", dst: dst.index, func: sig.name, args, span: expr.span });
         } else {
-          this.emit({ k: "call", func: sig.name, args });
+          this.emit({ k: "call", func: sig.name, args, span: expr.span });
         }
         return;
       }
@@ -8803,7 +8818,7 @@ class Lowerer {
       for (let i = count; i < expr.args.length; i++) {
         this.evalExpr(expr.args[i]!, undefined);
       }
-      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex);
+      this.emitCallIndirect(recvTemp, args, dynCall.paramTypes, dynCall.returnType, dst, dynCall.methodIndex, expr.span);
       return;
     }
 
@@ -8911,7 +8926,7 @@ class Lowerer {
         for (let i = count; i < expr.args.length; i++) {
           this.evalExpr(expr.args[i]!, undefined);
         }
-        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst);
+        this.emitCallIndirect(envArg, args, fnCall.paramTypes, fnCall.retType, dst, 0, expr.span);
         return;
       }
       // Ill-typed callee (compile already failed): evaluate for completeness.
@@ -8954,11 +8969,13 @@ class Lowerer {
     // argument slots' ownership exactly as it found it (`borrowArgs`, the
     // same law the borrowed string/bytes runtime twins carry). The call
     // site's span rides along for the cold path where a rich result came
-    // back 0: the trap record names this offset (see wasm/emit.ts). A rich
-    // result in a discarded position still gets a throwaway temp — the
-    // host-allocated object needs an owner so the RC pass releases it, and
-    // the call site's zero-check needs a slot to test (the closure path
-    // does the same for the same reason).
+    // back 0: the trap record names this offset (see wasm/emit.ts) — and,
+    // in a debug build, every user call's shadow entry names this offset (a
+    // release build's emitter never reads it). A rich result in a discarded
+    // position still gets a throwaway temp — the host-allocated object needs
+    // an owner so the RC pass releases it, and the call site's zero-check
+    // needs a slot to test (the closure path does the same for the same
+    // reason).
     const isExtern = sig.extern !== undefined;
     const target =
       isExtern && dst === undefined && richExternResult(sig.returnType)
@@ -8970,14 +8987,16 @@ class Lowerer {
         dst: target.index,
         func: sig.name,
         args,
-        ...(isExtern ? { borrowArgs: true, span: expr.span } : {}),
+        ...(isExtern ? { borrowArgs: true } : {}),
+        span: expr.span,
       });
     } else {
       this.emit({
         k: "call",
         func: sig.name,
         args,
-        ...(isExtern ? { borrowArgs: true, span: expr.span } : {}),
+        ...(isExtern ? { borrowArgs: true } : {}),
+        span: expr.span,
       });
     }
   }
@@ -10423,6 +10442,25 @@ export function lowerModule(
   }
   funcs.push(...lowerer.hoistedFuncs);
 
+  // The debug build's shadow call stack names every frame: intern each
+  // lowered function's name as a pool literal (deduplicated — same-string
+  // names share one object, and a name that collides with a source literal
+  // shares that literal's object; only the bytes are ever read) and record
+  // where the bytes live. The emitter reads the map when the trace
+  // instrumentation is on; a release build interns nothing and pushes no
+  // entries, keeping the module byte-identical to the unchecked shape.
+  const traceNames = opts?.debug === true ? new Map<string, { ptr: number; len: number }>() : undefined;
+  if (traceNames !== undefined) {
+    for (const fn of funcs) {
+      if (traceNames.has(fn.name)) continue;
+      const entry = lowerer.addPoolString(fn.name);
+      // +20 skips the pool string object's header (strong_rc, weak_rc, type
+      // tag, len, capacity — the layout addString lays out) to the UTF-8
+      // bytes the trace entry names.
+      traceNames.set(fn.name, { ptr: STRING_POOL_BASE + entry.offset + 20, len: entry.len });
+    }
+  }
+
   return {
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
@@ -10440,6 +10478,7 @@ export function lowerModule(
       ),
     },
     heapStart: align16(STRING_POOL_BASE + lowerer.poolBytes.length),
+    ...(traceNames !== undefined ? { traceNames } : {}),
   };
 }
 

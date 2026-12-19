@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, rhoClockGroupFor, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -967,6 +967,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   // offset, and — for kind 5 — the message bytes at the record's msgPtr.
   // `reentry` checks the SECOND main call's record (fresh depth), and
   // `zeroRecord` pins a trap that leaves the record untouched (kind 0).
+  // A debug build's shadow call stack rides `traceFrames` (the innermost
+  // frames' names, line:col against the probe source when given),
+  // `traceCount` (exact depth) and `traceCountAtLeast`.
   if (wantOut === "TRAP-KIND") {
     if (!c.ok) {
       red++; reds.push(name);
@@ -1050,6 +1053,39 @@ for (const [name, src, wantOut, wantRet] of P) {
         }
       } else if (wantRet.kind !== 0 && wantRet.zeroRecord !== true && (wantRet.msg === undefined && msgLen !== 0 && kind !== 5)) {
         why.push("unexpected message words");
+      }
+      // The debug build's shadow call stack (readTraceStack): `traceFrames`
+      // pins the innermost frames' names (and their line:col against the
+      // probe's own source when given), `traceCountAtLeast` pins the depth.
+      // A release build leaves the cells zero, so an empty list answers both.
+      if (wantRet.traceFrames !== undefined || wantRet.traceCountAtLeast !== undefined || wantRet.traceCount !== undefined) {
+        const frames = readTraceStack(record);
+        if (wantRet.traceCountAtLeast !== undefined && frames.length < wantRet.traceCountAtLeast) {
+          why.push("trace depth " + frames.length + ", want at least " + wantRet.traceCountAtLeast);
+        }
+        if (wantRet.traceCount !== undefined && frames.length !== wantRet.traceCount) {
+          why.push("trace depth " + frames.length + ", want exactly " + wantRet.traceCount);
+        }
+        if (wantRet.traceFrames !== undefined) {
+          for (let t = 0; t < wantRet.traceFrames.length; t++) {
+            const wantFrame = wantRet.traceFrames[t];
+            const gotFrame = frames[t];
+            if (gotFrame === undefined) {
+              why.push("trace frame " + t + " missing (depth " + frames.length + ")");
+              continue;
+            }
+            if (gotFrame.name !== wantFrame.fn) {
+              why.push("trace frame " + t + " is " + JSON.stringify(gotFrame.name) + ", want " + JSON.stringify(wantFrame.fn));
+            }
+            if (wantFrame.line !== undefined) {
+              const at = offsetToLineCol(src, gotFrame.offset);
+              const colOk = wantFrame.col === undefined || at.col === wantFrame.col;
+              if (at.line !== wantFrame.line || !colOk) {
+                why.push("trace frame " + t + " at " + at.line + ":" + at.col + ", want " + wantFrame.line + ":" + (wantFrame.col ?? "?"));
+              }
+            }
+          }
+        }
       }
       if (why.length > 0) {
         red++; reds.push(name);
