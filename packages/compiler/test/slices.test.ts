@@ -1382,3 +1382,4 @@ describe("slices: the security review's hostile probes", () => {
     assert.equal(liveObjects, 0);
   });
 });
+});
