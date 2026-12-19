@@ -354,6 +354,89 @@ describe("LSP path dependencies", () => {
     }
   });
 
+  it("an npm dependency that was never installed drops out quietly, no crash, the import unresolved", () => {
+    // The npm spelling with no node_modules on disk (a fresh clone before
+    // `npm install`): the manifest reader drops the entry, the server keeps
+    // analyzing, and the import is unresolved — never a thrown failure.
+    const project = depProject();
+    try {
+      put(
+        project.dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = { npm = "^1.0.0" }'].join("\n"),
+      );
+      const main = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+      ].join("\n");
+      put(project.dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.ok(
+        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        "the import is unresolved with the package never installed",
+      );
+      // The server still answers the other features on the same document.
+      const hover = h.request("textDocument/hover", {
+        textDocument: { uri: mainUri },
+        position: { line: 3, character: 2 },
+      });
+      assert.ok(hover !== undefined);
+    } finally {
+      project.close();
+    }
+  });
+
+  it("a project file deleted after being cached keeps the server answering", () => {
+    // The disk race: a dependency file the reader cached is deleted before
+    // the next analysis re-reads it. The read failure drops the cache entry
+    // (and the resolution) instead of throwing out of the analysis —
+    // diagnostics still publish, now with the import unresolved.
+    const project = depProject();
+    try {
+      const main = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+      ].join("\n");
+      put(project.dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const first = h.lastDiagnostics(mainUri);
+      assert.ok(first !== undefined);
+      assert.equal(first.diagnostics.length, 0, "the dependency resolves before the deletion");
+
+      rmSync(project.vecPath);
+      h.notify("textDocument/didChange", {
+        textDocument: { uri: mainUri, version: 2 },
+        contentChanges: [{ text: `${main}\n` }],
+      });
+      const second = h.lastDiagnostics(mainUri);
+      assert.ok(second !== undefined, "diagnostics still publish after the deletion");
+      assert.ok(
+        second.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        "the deleted dependency file now leaves the import unresolved",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
   it("a dependency directory that does not exist drops out quietly, no crash, the import unresolved", () => {
     const project = depProject();
     try {

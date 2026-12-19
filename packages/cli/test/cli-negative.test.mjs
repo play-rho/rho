@@ -9,7 +9,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -274,3 +274,104 @@ describe("CLI refusal paths", () => {
       assert.match(result.stderr, /is a wasmtime binary installed and on PATH\?/);
     }));
 });
+
+describe("CLI runtime trap reports and remaining read/render edges (round three)", () => {
+  // trapWhat's arms the earlier suites never reached: Option::unwrap on None
+  // (the fixed-pool message, no operand), and a Result main's Err on both
+  // `rho run` (the module prints the pointed line itself; the host adds
+  // nothing) and `rho test` (the generic trapWhat voice names the family).
+  it("run: unwrap on None reports the fixed-pool message at the call site", () =>
+    inScratch((dir) => {
+      const file = join(dir, "none.rho");
+      writeFileSync(
+        file,
+        "fn main() -> i32 {\n  let o: Option[i32] = Option::None;\n  let v = o.unwrap();\n  return v;\n}\n",
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, `error: unwrap on None at ${file}:3:11\n`);
+    }));
+
+  it("run: a Result main's Err prints the module's own pointed line, exit 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "reserr.rho");
+      writeFileSync(
+        file,
+        'fn main() -> Result[i32, string] {\n  print("about to fail");\n  return Result::Err("boom");\n}\n',
+      );
+      const result = rho("run", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "about to fail");
+      assert.equal(result.stderr, `error: boom at ${file}:3:3\n`);
+    }));
+
+  it("test: a Result main's Err fails with the generic 'main returned Err' voice", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "reserr.test.rho"),
+        '// title: reserr boom\n// expect: 7\nfn main() -> Result[i32, string] {\n  return Result::Err("boom");\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /✘ reserr boom — main returned Err\('boom'\) at .*reserr\.test\.rho:4:3/);
+      assert.match(result.stdout, /0 passed, 1 failed/);
+    }));
+
+  // readSource's non-ENOENT/EISDIR arm: a permission-denied read names the
+  // OS error (skipped for root, which reads through 000 files).
+  it("run: an unreadable (permission-denied) source names the OS read error", () =>
+    inScratch((dir) => {
+      if (typeof process.getuid === "function" && process.getuid() === 0) return;
+      const file = join(dir, "locked.rho");
+      writeFileSync(file, OK_MAIN);
+      chmodSync(file, 0o000);
+      try {
+        const result = rho("run", file);
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /^error: failed to read .*locked\.rho': EACCES: permission denied/);
+      } finally {
+        chmodSync(file, 0o644);
+      }
+    }));
+
+  // The diff builder's deletion arm: formatting removed lines only (trailing
+  // blank lines), so the hunk carries `-` rows with no `+` twin.
+  it("fmt --diff shows a pure deletion hunk for trailing blank lines, exit 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "trail.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  0\n}\n\n\n\n");
+      const result = rho("fmt", "--diff", file);
+      assert.equal(result.status, 1);
+      assert.match(result.stdout, /--- .*trail\.rho/);
+      assert.match(result.stdout, /\+\+\+ .*trail\.rho/);
+      assert.match(result.stdout, /@@ -1,6 \+1,3 @@/);
+      assert.match(result.stdout, /^-\n-\n-\n$/m);
+    }));
+
+  // doc.ts's type-expression arms no other doc test reaches: dyn, tuple and
+  // fixed-array type expressions in a pub signature's rendered text.
+  it("doc renders dyn, tuple and fixed-array parameter types exactly", () =>
+    inScratch((dir) => {
+      const file = join(dir, "docfn.rho");
+      writeFileSync(
+        file,
+        [
+          "pub trait Area {",
+          "  fn area(self) -> i32;",
+          "}",
+          "pub fn shape(v: dyn Area, xs: (i32, string), a: [i32; 4]) -> string {",
+          '  return "";',
+          "}",
+          "fn main() -> i32 {",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const result = rho("doc", file);
+      assert.equal(result.status, 0);
+      assert.match(result.stdout, /pub fn shape\(v: dyn Area, xs: \(i32, string\), a: \[i32; 4\]\) -> string/);
+      assert.match(result.stdout, /`fn area\(self\) -> i32`/);
+    }));
+});
+

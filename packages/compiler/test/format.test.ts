@@ -719,6 +719,62 @@ describe("formatter: adversarial comment positions", () => {
     });
   }
 
+  // The big three "own comment lines inside a wrapped list" classes — an
+  // array literal's element list, a struct literal's field list and a fn
+  // declaration's parameter list — have no printer slots, so the whole file
+  // comes back untouched with the count reported (the same escape hatch the
+  // token-adjacent cases above take). Pinned as the current law: a file with
+  // such comments is left alone entirely, never formatted with them lost.
+  it("leaves the source untouched: comment lines inside an array literal's element list", () => {
+    assertLeftUntouched(
+      "fn main() -> i32 {\n  let a: Array[i32] = [\n    // lead\n    1,\n    // mid\n    2,\n  ];\n  return a.len() as i32 - 2;\n}\n",
+    );
+  });
+
+  it("leaves the source untouched: comment lines between a struct literal's fields", () => {
+    assertLeftUntouched(
+      "struct P { x: i32, y: i32 }\nfn main() -> i32 {\n  let p = P {\n    // the x\n    x: 1,\n    // the y\n    y: 2,\n  };\n  return p.x;\n}\n",
+    );
+  });
+
+  it("leaves the source untouched: comment lines inside a fn declaration's parameter list", () => {
+    assertLeftUntouched(
+      "fn f(\n  // the x\n  x: i32,\n  // the y\n  y: i32,\n) -> i32 {\n  x + y\n}\nfn main() -> i32 { f(1, 2) }\n",
+    );
+  });
+
+  // The placeable EOF classes: a final comment without a trailing newline
+  // gains the newline (and stays there on the next pass); a comment after
+  // the last closing brace keeps its trailing-line placement and gains the
+  // newline; a comment line before a block's tail expression stays put
+  // unchanged.
+  it("gives an EOF comment its newline, idempotently", () => {
+    const source = "fn main() -> i32 {\n  return 0;\n}\n// trailing at eof";
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.changed, true);
+    assert.equal(result.text, "fn main() -> i32 {\n  return 0;\n}\n// trailing at eof\n");
+    assert.equal(format(result.text), result.text, "the second pass is a no-op");
+  });
+
+  it("keeps a comment trailing the last closing brace and adds the final newline", () => {
+    const source = "fn main() -> i32 {\n  0\n} // after everything";
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text, "fn main() -> i32 {\n  0\n} // after everything\n");
+    assert.equal(format(result.text), result.text, "the second pass is a no-op");
+  });
+
+  it("keeps a comment line before a block's tail expression, unchanged", () => {
+    const source = "fn main() -> i32 {\n  let x = 1;\n  // before the tail\n  x\n}\n";
+    const result = formatResult(source);
+    assert.equal(result.changed, false);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text, source);
+  });
+
   it("a comment splits the `..=` token, so a range pattern reports a real parse error", () => {
     // `0../* c */=5` lexes as `0`, `..`, `=`, `5` — comments are token
     // separators — so the formatter reports the parse error and leaves the
