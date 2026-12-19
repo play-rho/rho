@@ -598,17 +598,16 @@ describe("literals: malformed shapes are parse errors", () => {
   });
 });
 
-describe("literals: collection-literal routing (cov4's dead-code list — the defensive RBrace arm was removed 2026-12-18, this battery is the guard)", () => {
-  // parseCollectionLiteral's set branch USED to keep a defensive arm for
-  // "first element parsed, next token is `}`" — unreachable as claimed,
-  // because looksLikeCollectionLiteral only promises a literal when a `,` or
-  // `:` sat at depth 0, and no expression consumes a depth-0 comma, so a
-  // bare `{a}` is refused by the scan and parsed as a block. The arm firing
-  // would have been observable: it rewound and returned the EMPTY map,
-  // silently turning a one-element set into an empty one. Proven unreachable
-  // (cov5's routing battery), it was then removed outright (2026-12-18): a
-  // scan that ever lied now lands in the rewind-block path, whose
-  // diagnostics are loud. The battery drives every shape the scan promises
+describe("literals: collection-literal routing (no defensive RBrace arm in the set branch — this battery is the guard)", () => {
+  // parseCollectionLiteral's set branch keeps no defensive arm for
+  // "first element parsed, next token is `}`": looksLikeCollectionLiteral
+  // only promises a literal when a `,` or `:` sat at depth 0, and no
+  // expression consumes a depth-0 comma, so a bare `{a}` is refused by the
+  // scan and parsed as a block. Such an arm's firing would have been
+  // observable: it rewound and returned the EMPTY map, silently turning a
+  // one-element set into an empty one — so none exists, and a scan that
+  // ever lied lands in the rewind-block path, whose diagnostics are loud.
+  // The battery drives every shape the scan promises
   // (comma/colon at depth 0, including the corners where the depth
   // accounting and the parser's consumption could diverge) plus the
   // block-refusal shapes, and pins the parsed AST kinds — any divergence

@@ -28,8 +28,8 @@
  *   flat or inside a subtree — stops the scan; reads past it keep reading the
  *   copy, which still holds the same value.
  * - The copy instruction is deleted only when EVERY read renamed; a partial
- *   fold keeps the copy (its remaining readers are still correct), which is
- *   today's spelling — the sound fallback, byte-identical to not running.
+ *   fold keeps the copy (its remaining readers are still correct) — the
+ *   sound fallback, byte-identical to not running.
  * - `drop` / `dup` / `dupReg` / field loads borrow heap bases the copies can
  *   never name (a non-heap temp), so heap traffic is untouched by
  *   construction; the operand kinds that DO rename mirror the pass's read
@@ -385,7 +385,7 @@ function coalesceFunc(fn: IrFunc): void {
       // stops further RENAMES (reads past a rewrite of the source keep the
       // copy's slot); once every read renamed, the copy is dead regardless of
       // what the veto saw after them. Partially folded: the copy stays —
-      // today's exact spelling for the readers it could not prove.
+      // the original spelling for the readers it could not prove.
       if (renamed === totalReads) {
         list.splice(i, 1);
         reads.set(s, (reads.get(s) ?? 0) - 1); // the copy's own read of s left with it

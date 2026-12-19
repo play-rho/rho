@@ -1,8 +1,8 @@
-// BUG 3 (formatter token merge, found by fuzz lane campaign B2 seed 78383,
-// minimized from a mutation of examples/30-collection-literals.rho, 2026-12-19)
+// BUG 3 (formatter token merge, fuzzer campaign B2 seed 78383,
+// minimized from a mutation of examples/30-collection-literals.rho)
 // class: formatter changes the AST and the program's meaning (the AST-equality
 //   oracle fires; the run-based semantic oracle fires too when main runs)
-// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(({parse, formatResult}) => {
+// repro: node -e 'import("packages/compiler/dist/src/index.js").then(({parse, formatResult}) => {
 //          const src = "fn n() -> i32 {\n  let a: Array[f64] = [1. 0];\n  return 0;\n}\n";
 //          const before = JSON.stringify(parse(src).module);
 //          const after = JSON.stringify(parse(formatResult(src).text).module);

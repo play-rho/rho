@@ -47,7 +47,7 @@
  * 4. A non-unit callee produces its result through `return` instructions and
  *    ends its top level with `return` or the lowerer's unreachable
  *    stack-shape filler; a site whose destination local disagrees with the
- *    callee's result arity (never produced by today's lowerer) is skipped.
+ *    callee's result arity (never produced by the lowerer) is skipped.
  *
  * Early returns and drop timing: EVERY site becomes a `blockScope` region (a
  * void Wasm block). That does two jobs. First, rc-insert homes the mapped

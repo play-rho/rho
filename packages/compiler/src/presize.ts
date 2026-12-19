@@ -20,7 +20,7 @@
  * fir kernel measured +685 pages against the ~256 its algorithm minimally
  * needs; fnv +45 against ~17). The rewrite replaces the allocation call with
  * the preallocating constructor the language already exposes
- * (`Type.new(n)` — `rho_array_new_cap*` / `rho_bytes_new_cap`, landed with the
+ * (`Type.new(n)` — the `rho_array_new_cap*` / `rho_bytes_new_cap`
  * prealloc constructors), and each push with the bounds-proven
  * `*_set_unchecked` element store the elision family uses; the length word is
  * written once after the loop from the counter's final value, which is
@@ -40,7 +40,7 @@
  * exact-capacity family accepts: under a host-pinned `maxPages`, one big
  * allocation and the doubling sequence can disagree about WHICH of them
  * succeeds at the margin (perf10 surveyed this for fir's fill and refused an
- * unguarded rewrite; the landed bulk-fill helper carries the same boundary,
+ * unguarded rewrite; the bulk-fill helper carries the same boundary,
  * and the accepted resolution is that a program too big for its ceiling
  * traps under either allocation strategy). The laws:
  *

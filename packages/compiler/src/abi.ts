@@ -419,7 +419,7 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * payload, an Option's inner value): the error-throwing `Result` mapping
  * only works at a signature's top level — a nested `Err` has no throw to
  * ride — so a nested `Result` (and an `Option` whose inner is one) is
- * outside the boundary set for now. For the same round-trip reason an
+ * outside the boundary set. For the same round-trip reason an
  * `Option` may not wrap another `Option`: both read as `null` in JS and the
  * arms would collide. Weak fields and payloads stay outside too (a weak
  * reference is not an owned value; the host would free what it does not

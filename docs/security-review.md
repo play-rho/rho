@@ -233,7 +233,8 @@ stay green with the fixes in place, as does `tools/claimcheck.mjs`
 
 ## Re-verification against the slice-view surface (2026-12-19)
 
-Today's surface changed materially: field-path slice views (`img.data[a..b]`,
+The surface changed materially after the first review: field-path slice views
+(`img.data[a..b]`,
 a borrowed owner read through any depth of heap-struct hops), the scoped
 freeze that guards the path while a view lives, builtin `Slice[T] ==`,
 the `Bytes` ordering helper (`rho_bytes_cmp_borrow`), the lazy iterator's
@@ -347,7 +348,7 @@ on a 3-vs-1 compare) then a cursor walk whose every element read goes
 through the view's own bounds-checked read, not the unchecked hatch. The
 module import section still names exactly the review's list
 (`rho.oom` hook-mode only, `wasi_snapshot_preview1.fd_write`/`fd_read`/
-`proc_exit`, plus declared externs). Re-run green after today's changes:
+`proc_exit`, plus declared externs). Re-run green with the new surface:
 `tools/reliability.test.mjs` (55/55 — the iovec law on both shims, the
 hostile-header ABI walk, the four record classes on their benchmark
 shapes), `tools/boundary-fuzz.test.mjs` (7/7), `packages/cli/test/web.test.mjs`

@@ -2203,7 +2203,7 @@ class Lowerer {
    * the borrowed element pointer (`items[0].n = v`'s write place), zero RC
    * operations on the chain. Undefined — and the caller falls back to the
    * ordinary owned evaluation — for every chain without a heap-Array index
-   * step (those keep today's exact IR) or the lowerer cannot walk.
+   * step (those keep their exact IR) or the lowerer cannot walk.
    */
   private resolveBorrowedIndexedFieldObject(object: Expr): IrLocal | undefined {
     if (!this.chainHasHeapIndexStep(object)) return undefined;

@@ -68,12 +68,12 @@ page are the sources of truth.
 - **Kernel performance (≤ 1.5x of Rust on V8).** Met by all four
   kernels on the committed record — fir runs at 0.60x of Rust (12.8 ms)
   and fnv at 0.63x on the 2026-12-19 re-take, taken with the house
-  min-of-9 churn-guarded method under visible parallel lanes (the
+  min-of-9 churn-guarded method under visible parallel load (the
   record's `load_note` and `churn_guard` say so; `lab/README.md`'s
-  baseline section carries the same statement). The quiet-window re-take per
-  `lab/notes/wall-measurement-recipe.md` stays owed for the published
-  numbers, and a red line in the runner's perf report remains this
-  record's failure signal.
+  baseline section carries the same statement). The quiet-window
+  preconditions in `lab/notes/wall-measurement-recipe.md` are the bar for
+  the published numbers, and a red line in the runner's perf report
+  remains this record's failure signal.
 - **The engine matrix.** Published on the website's `/bench` page: the
   engines the committed record actually exercised (Node/V8 and wasmtime,
   versions as recorded), and the WebAssembly feature surface rho's output
@@ -84,7 +84,7 @@ page are the sources of truth.
   than borrowing numbers. A "stated bound on the other engines" is still
   an owner decision (the last section below).
 - **Interop adoption outside the repository (≥ 3 projects).** Not met: the
-  count today is zero. Nothing can be done about it inside the repo except
+  count is zero. Nothing can be done about it inside the repo except
   publish, which is an owner step.
 - **Security review of the boundary.** Done (2026-12) as
   `docs/security-review.md`, scoped to the host/CLI/glue boundary: module

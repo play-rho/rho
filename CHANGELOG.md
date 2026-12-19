@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- **`rho init`'s scaffold reads like today's language** — the generated
+- **`rho init`'s scaffold reads like the language's own code** — the generated
   `src/main.rho` prints the way the language does now: the builtin `println`
   on a plain string (`println("hello, world")`), where it used to spell the
   pre-interpolation workaround (`let mut spec = fmt::spec(); spec.prec = 0;
@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and a new pin holds the clean-first-run law: a fresh scaffold's check,
   build, run and test all succeed with empty stderr — zero warnings of any
   severity — and `rho run` prints exactly the pinned line.
-- **two behavior fixes from the coverage audit of the week's own landings** —
+- **two behavior fixes from the coverage audit** —
   a chained re-slice (`xs[0..4][0..2]`) now answers the outlives law exactly
   as the two-step spelling does (the conditional-assigned chained form was
   refused with E0216 while its semantically identical two-step twin compiled:
@@ -197,7 +197,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `while let`, match guards, destructures, `for` iterables, closures,
   interpolated strings, struct-literal bases, deferred declarations,
   broken-document error recovery).
-- **std's second practicality round** — the integer-scalar shapes get their
+- **std's integer-scalar shapes, ASCII predicates and find/flatMap** — the integer-scalar shapes get their
   home (math 1.3: `abs`/`absI64`/`min`/`max`/`minI64`/`maxI64`/`clamp`/
   `clampI64`/`clampF64` — the clamp laws stated, the `abs(MIN)` wrap corner
   pinned, ties answer the first arg, NaN and −0.0 pass through), text 1.8
@@ -272,7 +272,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   capacity up to the allocator class boundary the allocation lands in anyway,
   so a 64 KiB `+=`-grown string fills its 128 KiB block exactly instead of
   straddling into a 256 KiB one (the growth probe measures 13 → 7 peak
-  pages); the fine band keeps today's doubling byte-for-byte, the ASCII flag
+  pages); the fine band keeps its doubling byte-for-byte, the ASCII flag
   and the exact-class reuse law are untouched.
 - **bool-parameter exports are callable from the playground** — the panel
   rendered a checkbox but parsed HTML's "on" as the value, so every bool-arg
@@ -303,7 +303,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pointed E0200 unify refusal and wrong arity the E0206 — no implicit
   widening, no mixed-sign comparison. Constant folding covers the four
   comparisons at both widths (the fold is bit-exact against the instruction).
-- **the ergonomics survey's top S/M fixes** — `Option[T]::unwrap()` lands as the
+- **the ergonomics fixes** — `Option[T]::unwrap()` lands as the
   trapping builtin (Some answers the payload, None ends the run with a kind-8
   trap record naming the operation; method form only, Result keeps its
   unwrapOr vocabulary); `?` now rides `Option[T]` in an Option-returning
@@ -357,10 +357,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Chinese twin across all copy layers. Skip-to-content is every page's first
   Tab stop, every run output is aria-live=polite, and the playground gains a
   status line (position, tab size, compiler version, last-run time).
-- **the cov7 coverage-audit fixes** — the interpolation format-spec knobs are
+- **the coverage-audit fixes** — the interpolation format-spec knobs are
   bounded and honest: a width digit run past 1024 or a precision run past 27
   is refused at parse with a pointed E0100 naming the bound (ending the two
-  wrong outputs the audit proved); the typed scalar-array boundary fuzz caught
+  wrong outputs); the typed scalar-array boundary fuzz caught
   a real glue hole — a missing or null argument crashed the count read before
   the shape check could raise the pointed TypeError, and the glue now
   null-guards the read; the collection NaN/-0.0 law is pinned (contains(NaN)
@@ -403,11 +403,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   real: qpdf `--check` clean, pdftotext extracts the quick-text strings and
   not the glyph-outline ones, and every pinned emission is compared byte-exact
   against an independent twin writer.
-- **the website's rewrite plan, and the first proof of it** —
+- **the website's information architecture, and the first proof of it** —
   docs/site-plan.md lays out the go.dev-inspired information architecture
   (Docs / Lib / Playground / Changelog / Repo), the URL map with static
-  redirect pages, and the site's budgets and page contracts; the proof rides
-  the same landing: design tokens (light+dark), a new chrome (topbar, grouped
+  redirect pages, and the site's budgets and page contracts; the same change
+  ships the proof: design tokens (light+dark), a new chrome (topbar, grouped
   nav, drawer, footer), and the landing page rewritten in the new system with
   the zh surface intact.
 - **one home per std function** — the compat-alias layer is deleted before
@@ -429,8 +429,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `a[i]`, `xs[a..b]` and `fns[0](x)` keep their meaning — and every callee the
   list cannot mean refuses in the new E0220 family naming what it is and the
   spelling that works.
-- **std's own code dogfoods its own sugar** — the dogfood audit's remaining
-  findings land across pqueue/deque/random/math, and seven new runnable std
+- **std's own code dogfoods its own sugar** — std's own code adopts its idioms
+  across pqueue/deque/random/math, and seven new runnable std
   demo drivers (base64, checked, deque, inflate, parse, time, wav) join the
   suite.
 - **ParseErr.pos names the crossing digit** — an integer out of range now
@@ -481,7 +481,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   masking, `f32` through `Math.fround`, `-1.0 * 0.0` to bit-exact `-0.0`);
   trap-shaped divisions never fold; floats fold only when every operand and
   the result are finite; only non-heap scalars are rewritten, so the RC
-  discipline is untouched. The survey's motivating shape — `x += k()` where
+  discipline is untouched. The motivating shape — `x += k()` where
   `k() = 360.0 * pi() / 180.0` — folds to one `f64` constant.
 - **std/color: the color unit the showcases hand-rolled around** —
   `Color { r, g, b }` with the strict constructor (`rgb(r, g, b) ->
@@ -612,7 +612,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `advance`/`kern` in font units, and `pathPoly`/`pathPolyT` — the Path
   flattens through `geom::flattenQuad` into a `geom::Poly` ready for
   `geom::fillRings`.
-- **std/geom + std/svg round 2: arcs and stroking land** — std/geom's
+- **std/geom + std/svg: arcs and stroking** — std/geom's
   `strokeOutline`/`strokePath` turn one polyline into the filled outline a
   stroke covers: `LineCap::Butt/Round/Square` on an open path's two ends,
   `LineJoin::Miter/Round/Bevel` at every corner, SVG's miter-limit law, and
@@ -735,7 +735,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   per call and import a rounding bug class above 2^53 — there is no opt-in
   switch; the guarded recipe (`BigInt(x)` in; `Number(y)` out exact while
   |y| ≤ 2^53 − 1) is documented on the interop page in English and Chinese.
-- **examples: the std-coverage survey's honest round** — six showcases land:
+- **examples: the showcase reaches honest std coverage** — six showcases land:
   `68-bigint` (34-digit exact arithmetic past the i64 wall),
   `69-json` (strict parse, the Int-vs-Float number law, structural equality),
   `70-text-encodings`, `71-random-shapes`, `72-sort-once`, and
@@ -897,7 +897,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Character classes, anchors, greedy and lazy repetition, the control escapes,
   and the split-keeps-trailing-empties law are pinned against a host-RegExp
   oracle. The unit joins the versions table as row 37 at 1.0.0.
-- **The CLI's developer-experience round** — `rho test` gains `--filter
+- **The CLI's developer experience** — `rho test` gains `--filter
   <name>` (repeatable, OR semantics, exit 1 with a named error when nothing
   matches — a typo can never produce an empty green run) and `-q` (quiet);
   `rho fmt` gains `--diff` (a unified diff of the would-be formatting, the
@@ -905,7 +905,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   stops hiding errors after the first — every file's diagnostics print, then a
   per-file tally closes the run; and `rho new <dir>` scaffolds a runnable
   minimal project verified green out of the box.
-- **The dead-code and legacy audit of record** — every deletion carries its
+- **The dead-code and legacy removals, each with its proof** — every deletion carries its
   proof: the parser's set-path defensive arm and the wasm scanner's
   never-occurring `v128.const`/`i8x16.shuffle` arms go, seven orphaned barrel
   re-exports leave the compiler's index; kept deliberately with proofs: the
@@ -933,27 +933,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the search index gains one entry per documented item; the index page
   groups the unit cards into 7 bilingual labeled sections; and the stale
   spelled counts die from the ledes — the cards are the count.
-- **The documentation gets the profiles round and the list-item census** —
+- **The build-profiles guide verified claim by claim** —
   every claim in the guide's build-profiles stop verified against the code,
   and TWO real discrepancies fixed in `rho build --help` (the build-options
   paragraph missed `simd` and `debug`; profiles carry the same 9 keys as
   `[build]`); README gains the Build profiles section.
 - **Written in rho: a LaTeX-math typesetter — the large-project proof, with
-  the honest usability survey** — `showcase/mathpaper/` is 2,477 lines of pure
+  the usability survey it carried** — `showcase/mathpaper/` is 2,477 lines of pure
   rho that parses a LaTeX-math subset, lays it out on a metrics-driven box
   model, and renders stroke-path SVG (no `<text>` ever). The landing page
   renders SIX formulas at build time through the real pipeline (the build
-  FAILS on drift). THE SURVEY is the deliverable the bar was really asking
-  for — 8 ranked findings with file:line evidence: the formatter prints
+  FAILS on drift). The project's usability survey is a deliverable in its own right —
+  8 ranked findings with file:line evidence: the formatter prints
   `'\0'` as a RAW NUL byte, `return` cannot be a match arm's body, there is no
   divergence-typed loop, no top-level constants, single-line `if` expressions
   never survive the formatter, `pub` on types means three things by position,
   std/text's char predicates take `i32` not `char`, and std/fmt nearly
   provides the fixed-decimal `-0`-snapping emitters need.
-- **The owed walls re-take, taken honestly — and fir's win confirmed** — every
+- **The kernel walls re-measured, and fir's win confirmed** — every
   kernel re-measured by the real harness with checksums bit-identical across
   all 24 fields: **fir runs at 0.57x of Rust** since the constant-trip unroll,
-  fnv at 0.66x after the presize landing; all four kernels meet the 1.5x law.
+  fnv at 0.66x with the pre-sized fill in place; all four kernels meet the 1.5x law.
   The fresh run also corrected three stale records in the committed baseline.
 - **The playground's media view** — a run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas, and a run
@@ -1227,7 +1227,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The allocator's small-object footprint drops** — size classes below 256 B
   step by 8 and 16 bytes instead of only powers of two, so a 21-character
   string lands in a 24-byte block instead of a 64-byte one; peak memory for
-  the live-string surveys falls 29-34%. Landing this exposed and fixed a
+  the live-string surveys falls 29-34%. It also exposed and fixed a
   latent capacity-word bug: `rho_str_concat_n`'s ASCII-flag accumulator was
   initialized to a bare 1, so every all-scalar interpolation stored `total |
   1` into the capacity word — power-of-two classes masked it; the fine band
@@ -1305,7 +1305,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `char` argument must be a Unicode scalar value, an `Array[byte]` argument is
   bounded in elements, and a `Uint8Array` over a detached `ArrayBuffer` is
   refused up front with a `TypeError` naming the parameter.
-- **Fixed a shipped rich-boundary bug the view work surfaced** —
+- **The shipped rich-boundary bug the view mode surfaced is fixed** —
   `rho_abi_alloc(len, 3)` sized an `Array[byte]` parameter's data buffer in
   bytes while the module's own array law reads elements at the 4-byte slot
   stride — every element access past the second walked past the buffer. The
@@ -1492,7 +1492,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   record the Node engine writes for the same bytes, and two instances in one
   page keep independent heaps. Firefox and Safari are out of scope of this
   harness, and the file says so.
-- **Contracts the coverage audit found unpinned are pinned** — all five
+- **The export-limit diagnostics' contracts are pinned** — all five
   export-restriction diagnostics hold message, code and span, plus both
   closure-move assign errors and the check-order law; two OOM-adjacent
   reliability contracts (an OOM abort inside a NON-main exported call leaves a
@@ -1584,9 +1584,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pinned live by the render-twice-encode-twice replay. The landing page
   embeds the four designs as data URIs at build time (an unexpanded marker
   fails the build).
-- **the showcase survey's std-ergonomics rows land as std work** — survey
-  rows 7 and 8, both hit by the mathpaper typesetter, become real std
-  surface.
+- **the mathpaper typesetter's std-ergonomics gaps become real std
+  surface** — the two gaps it hit (char-typed text predicates, fixed-decimal
+  emitters) are the std work that follows.
 - **std/text's character predicates take `char`** (text 1.4.0 → 1.5.0,
   breaking — the signature change rides the minor under the 0.x law, nothing
   is published yet) — `isAsciiDigit`, `isAsciiHex` and `isAsciiWhitespace`
@@ -1609,7 +1609,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a binding in scope (one pointed error instead of the longhand pair). The
   written form is preserved (punned prints punned, longhand does not
   normalize); struct patterns keep their own shorthand.
-- **the collection-ergonomics landing: builtin Array equality, the eight
+- **collection ergonomics: builtin Array equality, the eight
   Array methods, and std/arrays + std/iter** — builtin structural equality
   (`==`/`!=`) now answers for `Array[T]`, `[T; N]` and `Bytes` under the
   tuple comparison's own element law (unequal lengths false; strings by
@@ -1649,7 +1649,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   env-argument consumption; RC insert and the balance verifier see an
   ordinary call), the dead slot load is deleted with it, and the resulting
   direct calls are ordinary inlining fuel for the wasm engine. Measured on
-  the lab trio (interleaved A/B, same session): the eager `map`/`filter`
+  the lab trio (interleaved A/B, one run): the eager `map`/`filter`
   pipeline's two per-element indirect calls become direct calls its loops
   run 40% faster (eager/loop 2.85 -> 1.78, wall best-of interleaved
   passes), eager module bytes 4648 -> 4600; the lazy view's fused loop and
@@ -1727,8 +1727,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the card's own shown source in a `?code=` query (it works without
   JavaScript), plus a Copy button; the guide and spec overview render their
   prose in the full text ink.
-- **The showcased examples get a quality pass** — every file audited for a
-  title that says what it teaches, single-topic shape, and idiomatic std
+- **The showcased examples meet the quality bar** — every file carries a
+  title that says what it teaches, a single-topic shape, and idiomatic std
   usage; Result-match pyramids collapse into `?` chains (main cannot return
   `Result`, and the examples now teach that shape); the defensive
   `0 - 1` / `math::acos(0.0 - 1.0)` spellings disappear everywhere (`-1` and
@@ -1747,8 +1747,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sections (6349 px tall at a 1280-wide window against 9175 before); and the
   topbar's version tag is no longer hand-copied — it derives from the
   workspace root package.json.
-- **The std library's API documentation is complete, and stays that way** — a
-  survey found 65 empty doc cells across 25 units (std/checked's whole
+- **The std library's API documentation is complete, and stays that way** — 65
+  doc cells across 25 units were empty (std/checked's whole
   arithmetic surface, the error shapes of the codecs and parsers, the value
   shapes, `text::compare`, `bytesio::loadBE`); every cell now carries a
   precise `///` run, trait and impl methods carry their own doc field, and
@@ -1796,16 +1796,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   overloads, `rho doc`, the formatter, Modules and WASI), adapted from
   spec/overview.md and mirrored 1:1 in Chinese; the stale wordings go (the
   pipeline says a default build imports nothing in the `rho` namespace).
-- **Coverage audit round 5 works the same discipline over the newest
-  surfaces** — the typed-array boundary's edges close (payloads landing
+- **The newest surfaces get the same contract discipline** — the typed-array boundary's edges close (payloads landing
   exactly on the 64 KiB page bound, depth-two composites with the refusal
   naming the full field path, zero-length views, release ordering, strict
   `[web.views]` spellings), the pre-sizing pass fills its recognition edges
   (every slot width fires; the LCG composition is PROVEN firing), and the std
   edges join (bitset's 64 edge, an all-ones-seeded XXH64, splitmix64's
   counter wrap).
-- **Coverage audit round 4 pins the newest surfaces' negative and edge
-  laws** — the V128 windows get their second half (checked STORES record the
+- **The newest surfaces' negative and edge laws are pinned** — the V128 windows get their second half (checked STORES record the
   same OOB shape as loads, a negative index cannot slip past, Bytes windows
   round-trip at unaligned indexes, the `+Unchecked` spellings are
   bit-identical twins); the web glue's remaining cells close (an Option
@@ -1843,7 +1841,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   collisions; the error's runtime `name` property stays `"RhoError"`. Callers:
   `load` → `loadApp`, the error class → `AppRhoError`. Nothing is published
   yet, so this is a clean break, not a deprecation cycle.
-- **Audit round-2 std cleanups, behavior-identical and driver-pinned** — fmt
+- **std cleanups, behavior-identical and driver-pinned** — fmt
   and props cut through std/text's substring (private copies deleted), text::
   padStart repeats its pad column once, dsp's fft/ifft and parse's
   parseI32/parseI32In use `?`, omapKeys and omapValues iterate for-in, and
@@ -1867,12 +1865,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   address walkers sharing one register with the delta folded into the memarg
   offset. Two further transforms measured real but could not fit under the
   compiler bundle's size cap and were reverted, documented for a re-land.
-- **The coverage audit's ranked gaps close** — the language server answers
+- **The coverage gaps close** — the language server answers
   identifier completions only outside prose; std/json's, std/time's and
   std/csv's error positions pin their exact `msg@pos`; `rho test`'s
   semantics are pinned (without an `// expect:` header a non-zero `main`
-  return never fails a run); and the two audit suspicions the compiler
-  survived are pinned (an overload set called inside a generic body picks per
+  return never fails a run); and the two compiler suspicions
+  are pinned (an overload set called inside a generic body picks per
   instance; the weak-aware last-use veto holds when a closure env carries a
   `weak[S]`).
 - **The website is re-platformed onto React 19 and React Router v8 with
@@ -1951,7 +1949,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not its code** — the tree-shaking law holds, but `import "hash.rho";` with
   no call keeps hash's pull on `text`'s literal pool (~+0.3 KB per unused
   import of the three modules that gained a `text::utf8Push` dependency).
-- **The dogfood pass: `std` now speaks the idioms it ships** — `?` arms,
+- **std speaks the idioms it ships** — `?` arms,
   deferred init, direct returns, the arity overload json's parseLit collapses
   into; and six `pub` functions with zero consumers since birth are gone
   (`ini`'s `sectionCount`/`keyCount`/`sectionNameBytes`, `props`'s
@@ -1995,7 +1993,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calls** — a two-heap-operand call (string equality, `str.len`, array push)
   whose argument is a call result, a static string or a concatenation temp
   now rides the borrowed twin with one explicit post-call drop. Five
-  white-box shape probes pin the landed elisions (a regression that reverts
+  white-box shape probes pin the elisions as shipped (a regression that reverts
   an elision goes RED even though the program still runs clean).
 - **`@play-rho/vite-plugin` becomes publishable** — the `private` flag is
   gone, and a new release gate (`tools/publish.test.mjs`) packs all five
@@ -2059,7 +2057,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   full trap-record surface alongside the bounds-elision and unchecked escape
   hatch, and the float instruction surface; the Written-in-rho section now
   leads with the standard library.
-- **The docs-truth audit** — every planned item's documented status states
+- **The docs tell the truth** — every planned item's documented status states
   the real one; the stale prose goes with it (README's std table, the
   leftover "production" spellings, the LSP paragraph, the spec's zh mirror).
 - **The import-surface law is stated where the story is sold, and the
@@ -2116,8 +2114,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `rho fmt` changed the program's meaning; on the assign-target spelling the
   mangled output failed to re-parse and the whole file fell back untouched.
   The printer now emits `1. 0` — a space after the dot — for exactly the one
-  shape whose lexer scan absorbs dot+digit; the sibling sweep found no other
-  fusable token pair.
+  shape whose lexer scan absorbs dot+digit; no other sibling token pair
+  is fusable.
 - **the counting law no longer lets a loop counter past its bound** — a
   counter write in the post-step position (`i += 1` after the body's last
   use) or inside a nested `while` unlocked the renamed bound, and indexed
@@ -2179,8 +2177,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   missing-import error; the runner now binds a deterministic constant clock
   for modules that declare the pair, keeping the nondeterminism oracle's
   meaning.
-- **The csvjson suite's UTF-8 decoder test came out of the decoder-gap days
-  as a `describe.skip` and stayed skipped** — it runs again, unskipped,
+- **The csvjson suite's UTF-8 decoder test runs again, unskipped** —
   pinning the clean path end to end; the neighboring stale "what readLine
   produces" voices are retired everywhere else they survived.
 - **The temp-local coalescing pass's read enumeration missed the three SIMD

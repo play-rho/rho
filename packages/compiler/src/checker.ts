@@ -1320,7 +1320,7 @@ function exportSignatureDiagnostics(
  * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
  * `enum`, `Option`, `Result`) and the typed scalar arrays (`Array[i32]` and
  * friends) cross on the EXPORT side (rho_abi v1 / collections by copy) but
- * stay rejected here for now: an extern's composite or array parameter would
+ * stay rejected here: an extern's composite or array parameter would
  * hand the host a borrow of a whole object tree (or of a slot-strided
  * element buffer) and its result would ask the host to build one — both
  * valid future mappings, not yet wired through the glue's import wrappers.
@@ -1950,7 +1950,7 @@ export type IntCmpOp = "lt_u" | "le_u" | "gt_u" | "ge_u" | "ucmp";
  *   the same sign convention the `Cmp` trait's `cmp` returns, so
  *   `a.ucmp(b) < 0` reads exactly like the user-type spelling. The
  *   branchless `ugt - ult` expansion (three instructions, no branches, no
- *   traps) replaces the XOR-bias emulation std/bits used to bless.
+ *   traps) needs no XOR-bias emulation.
  *
  * Same placement law as INT_BIT_METHODS: the receiver type is the argument
  * type (same width in — `1i32.ult(1i64)` is a type error, not a widening;
@@ -2576,7 +2576,7 @@ class Checker {
    * nothing, so a forgotten `import "std/text";` produces the pointed
    * "unknown name 'text' — std/text exists but is not imported" instead of
    * the blind "unknown enum 'text'". Undefined when the host enumerated no
-   * units: a typo keeps today's wording, and never earns a false hint.
+   * units: a typo keeps the plain wording, and never earns a false hint.
    */
   readonly moduleHints: ReadonlyMap<string, string> | undefined;
 
@@ -3921,7 +3921,7 @@ class Checker {
           const ft = this.resolveTypeExpr(field.type);
           // A value struct runs the eligibility law on every field: non-heap
           // only, no self-containment, V128 keeps its refusal. A plain
-          // struct keeps today's V128-only field check. Both refuse a slice
+          // struct keeps its V128-only field check. Both refuse a slice
           // field (E0216): a field lives as long as its containing object,
           // and a borrowing view cannot ride a life no one scope protects.
           if (isValue) {
@@ -4548,7 +4548,7 @@ class Checker {
     // and the pinned bindings steer the argument check — a parameter type
     // mentioning only pinned parameters resolves concretely, so literal
     // adaptation runs against the pinned type. The unpinned tail keeps
-    // today's inference from the arguments; the caller's expectation still
+    // the ordinary inference from the arguments; the caller's expectation still
     // never binds anything.
     let pinned: Set<string> | undefined;
     if (expr.typeArgs !== undefined) {
@@ -6788,7 +6788,7 @@ class Checker {
         // Not a scalar: the piece renders through the Show trait when the
         // type carries it (a user impl, or a default printer a site
         // materializes); the refusal names Show for every type that could
-        // implement it, and keeps today's wording where implementing it is
+        // implement it, and keeps the plain wording where implementing it is
         // not a thing (`unit`, `V128`, `weak`, function values, a foreign
         // trait object) so the pins stay put.
         const show = this.resolveShow(type, part.expr.span);
@@ -6852,8 +6852,8 @@ class Checker {
    * or undefined when implementing `Show` for it is not a thing. The
    * eligible set: every named or container type (struct, enum, tuple,
    * Array, Map, Set, Bytes — an Option/Result instance is an enum).
-   * `unit`, `V128`, `weak[...]`, function types and trait objects stay on
-   * today's wording: a weak reference has no object to print, V128 is the
+   * `unit`, `V128`, `weak[...]`, function types and trait objects keep
+   * their own wording: a weak reference has no object to print, V128 is the
    * SIMD primitive, and a trait object of another trait carries that
    * trait's contract, not Show's.
    */
@@ -11162,7 +11162,7 @@ class Checker {
             // Not a scalar: the value renders through the Show trait when
             // the type carries it (a user impl, or a default printer a site
             // materializes); the refusal names Show for every type that
-            // could implement it, and keeps today's wording where
+            // could implement it, and keeps the plain wording where
             // implementing it is not a thing (`unit`, `V128`, `weak`,
             // function values, a foreign trait object) so the pins stay put.
             const show = this.resolveShow(argType, expr.args[0]!.span);
@@ -11783,7 +11783,7 @@ class Checker {
     // array's only construction form — the array literal's spelling is
     // unchanged, but the element count must equal N exactly and every
     // element checks against T the way array literals' elements do. Without
-    // the expectation the same spelling stays today's heap `Array[T]`
+    // the expectation the same spelling stays the heap `Array[T]`
     // literal (rho infers nothing into a fixed array).
     if (expected !== undefined && isFixArray(expected)) {
       const fa = expected.def.fixArray!;

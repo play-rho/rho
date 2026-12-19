@@ -154,8 +154,7 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           // i8x16.shuffle (13) — its whole 0xFD vocabulary is pinned by
           // scan.test.ts's emitted-body sweep, and if it ever did, this
           // walk would mis-decode and the structural checksum below would
-          // throw (removed 2026-12-18 as cov4's dead-code list asked, with
-          // that sweep as the guard).
+          // throw, with that sweep as the guard.
           const [sub, next] = readU32(b, pc);
           pc = next;
           if (sub === 0 || sub === 11) {

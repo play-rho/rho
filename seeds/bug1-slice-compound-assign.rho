@@ -1,11 +1,10 @@
-// BUG 1 (compiler throw, found by fuzz lane worktree verify pass, 2026-12-19)
-// STATUS: FIXED — the compound read now emits the lawful three-arg
-//   rho_array_get*_unchecked shape (lane-bug1, same day); this file compiles
-//   and main() returns 101, pinned by bounds/slice-compound-assign in
-//   tools/claimcheck.mjs and the slices.test.ts run pins. Kept as the
-//   regression's historical record.
+// BUG 1 (compiler throw, minimized from the fuzzer's compound `t[i] += v` seed)
+// STATUS: FIXED — the compound read emits the lawful three-arg
+//   rho_array_get*_unchecked shape; this file compiles and main() returns
+//   101, pinned by bounds/slice-compound-assign in tools/claimcheck.mjs and
+//   the slices.test.ts run pins. Kept as a regression record.
 // class: compile-time internal throw (not a diagnostic)
-// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(async ({compile, instantiateRho}) => {
+// repro: node -e 'import("packages/compiler/dist/src/index.js").then(async ({compile, instantiateRho}) => {
 //          const fs = await import("node:fs");
 //          const src = fs.readFileSync("seeds/bug1-slice-compound-assign.rho", "utf8");
 //          console.log(compile(src).ok, "expect a throw before this line");

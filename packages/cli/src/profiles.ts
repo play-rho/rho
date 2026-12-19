@@ -173,7 +173,7 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
  * one table at manifest parse time; here it fires when the profile and
  * `[build]` disagree across layers, where no single table parse could see
  * it. (A CLI flag stays an override — `--fixed-memory` over a spelled
- * maximum is today's documented flag law and does not regress.) Returns the
+ * maximum is the documented flag law and does not regress.) Returns the
  * full `error: …` message, or undefined when the combination is clean.
  */
 function crossLayerConflict(base: BuildConfig, profile: ProfileTable, profileName: string): string | undefined {
