@@ -6,7 +6,10 @@
  * instead of a hand-maintained one, so adding a helper or editing a body can
  * never silently desync the inclusion sets. A final validation pass re-scans
  * every included body and fails loudly when a call points at a helper that was
- * left out.
+ * left out. The same decoding machinery answers the stack-budget emitter's
+ * other per-body question — the peak operand-stack depth (`scanBodyMaxStack`)
+ * — so the frame-size constant in every prologue is measured from the body's
+ * own bytes, never estimated by hand.
  *
  * Zero Node-only dependencies for browser compatibility.
  */
@@ -176,4 +179,330 @@ export function scanBodyCalls(body: Uint8Array): number[] {
     throw new Error("internal: runtime body scan did not end where the body does");
   }
   return calls;
+}
+
+// ---------------------------------------------------------------------------
+// The peak operand-stack depth walk (the stack-budget emitter's frame-size
+// measurement).
+//
+// The emitter manages the operand stack by hand across thousands of emit
+// sites, so the honest peak of a body is a property of its bytes, not of any
+// plan structure. This walk decodes the same vocabulary `scanBodyCalls` does,
+// tracking the stack height in 8-byte units (an i32/f32 slot is 1 unit, an
+// i64/f64/v128 slot 2) and answers the maximum any point of any path reaches.
+// Branches make an exact per-path maximum a path-sensitive question; this walk
+// is deliberately path-insensitive and errs upward — a dead branch's transient
+// heights can add phantom units, which only makes the budget fire marginally
+// earlier, never later, and the engine's own static frame sizing reads the
+// same way.
+//
+// Opcodes outside the emitter's known vocabulary throw: the walk doubles as a
+// checksum of the instruction streaming, exactly like `scanBodyCalls`, and
+// `scan.test.ts`'s emitted-body sweep pins that vocabulary.
+// ---------------------------------------------------------------------------
+
+/** Valtype bytes, mirrored from encoder.ts to keep this module standalone. */
+const VT_I32 = 0x7f;
+const VT_I64 = 0x7e;
+const VT_F32 = 0x7d;
+const VT_F64 = 0x7c;
+const VT_V128 = 0x7b;
+
+/** The stack-slot weight of one wasm value type, in 8-byte units. */
+function weightOf(type: number): number {
+  return type === VT_I32 || type === VT_F32 ? 1 : 2;
+}
+
+const OP_ELSE = 0x05;
+const OP_BR_IF = 0x0d;
+const OP_DROP = 0x1a;
+const OP_SELECT = 0x1b;
+const OP_TABLE_GET = 0x25;
+const OP_TABLE_SET = 0x26;
+const OP_BR_TABLE = 0x0e;
+
+/**
+ * Numeric opcodes that pop TWO operands and push one result (net -1 unit for
+ * i32/f32 arithmetic and comparisons). Everything else in the numeric space
+ * 0x45..0xc4 pops one operand and pushes one result of some width — a net of
+ * 0 units, since the popped and pushed slots weigh the same. The families:
+ * i32 comparisons 0x46..0x4f, i64 0x51..0x5a, f32 0x5b..0x60, f64 0x61..0x66;
+ * i32 binary 0x6a..0x78, i64 0x7c..0x8a; f32 binary 0x92..0x98, f64 0xa0..0xa6.
+ */
+function isPop2Push1Numeric(op: number): boolean {
+  return (
+    (op >= 0x46 && op <= 0x4f) ||
+    (op >= 0x51 && op <= 0x5a) ||
+    (op >= 0x5b && op <= 0x60) ||
+    (op >= 0x61 && op <= 0x66) ||
+    (op >= 0x6a && op <= 0x78) ||
+    (op >= 0x7c && op <= 0x8a) ||
+    (op >= 0x92 && op <= 0x98) ||
+    (op >= 0xa0 && op <= 0xa6)
+  );
+}
+
+/** Load widths by opcode (0x28..0x35), in units. */
+function loadWeight(op: number): number {
+  // i64-family loads 0x29, 0x30..0x35; everything else answers 1.
+  return op === 0x29 || (op >= 0x30 && op <= 0x35) ? 2 : 1;
+}
+
+/** Store stack footprints by opcode (0x36..0x3e): the value plus the address. */
+function storeWeight(op: number): number {
+  return op === 0x37 || op === 0x39 || op >= 0x3c ? 3 : 2;
+}
+
+/**
+ * The SIMD (0xfd) sub-opcodes the emitter writes, with their unit deltas.
+ * Loads pop an i32 address and push a v128 (+1), splats push over a scalar
+ * (+1), stores pop a v128 and an address (-3), the lane extracts trade a
+ * vector for a scalar (-1), the replaces fold a scalar in (-1), and the
+ * binary families (and/or/xor, the lane arithmetic) pop two vectors for one
+ * (-1); the unary f32x4 families (abs/neg/sqrt) keep the height (-0).
+ */
+function simdDelta(sub: number): number {
+  switch (sub) {
+    case 0: // v128.load
+    case 17: // i32x4.splat
+    case 19: // f32x4.splat
+      return 1;
+    case 11: // v128.store
+      return -3;
+    case 27: // i32x4.extract_lane
+    case 28: // i32x4.replace_lane
+    case 31: // f32x4.extract_lane
+    case 32: // f32x4.replace_lane
+    case 78: // v128.and
+    case 80: // v128.or
+    case 81: // v128.xor
+    case 174: // i32x4.add
+    case 177: // i32x4.sub
+    case 181: // i32x4.mul
+    case 228: // f32x4.add
+    case 229: // f32x4.sub
+    case 230: // f32x4.mul
+    case 231: // f32x4.div
+    case 232: // f32x4.min
+    case 233: // f32x4.max
+      return -1;
+    case 224: // f32x4.abs
+    case 225: // f32x4.neg
+    case 227: // f32x4.sqrt
+      return 0;
+    default:
+      throw new Error(`internal: the stack-depth scan met the SIMD sub-opcode ${sub}, outside the emitter's known set`);
+  }
+}
+
+export interface WasmFuncSig {
+  params: number[];
+  results: number[];
+}
+
+/**
+ * Walk one emitted body (locals declaration, then code) and answer its peak
+ * operand-stack height in 8-byte units. The caller supplies the context the
+ * bytes alone cannot carry: the entry signature's parameter and result types
+ * (parameters are stack-frame slots and their `local.get`s push), the module's
+ * global types, a resolver for `call` targets (imports included), and one for
+ * `call_indirect` type indices. Throws when the body does not decode exactly
+ * to its end, or when an opcode outside the emitter's vocabulary appears.
+ */
+export function scanBodyMaxStack(
+  body: Uint8Array,
+  paramTypes: number[],
+  localTypes: number[],
+  globalTypes: number[],
+  fnResults: number[],
+  callSig: (funcIndex: number) => WasmFuncSig,
+  indirectSig: (typeIndex: number) => WasmFuncSig,
+): number {
+  const b = body;
+  let pc = 0;
+  const [localGroups, afterLocals] = readU32(b, 0);
+  pc = afterLocals;
+  const declared: number[] = [];
+  for (let g = 0; g < localGroups; g++) {
+    const [count, afterCount] = readU32(b, pc);
+    const type = b[afterCount]!;
+    pc = afterCount + 1;
+    for (let i = 0; i < count; i++) declared.push(type);
+  }
+  // The local index space: parameters first (they ride the signature), then
+  // the declared locals — the order FuncEmitter assigns slots in.
+  const slotTypes = [...paramTypes, ...declared];
+  const globalWeight = globalTypes.map(weightOf);
+
+  let height = 0;
+  let peak = 0;
+  const note = (): void => {
+    if (height > peak) peak = height;
+  };
+  // Entry heights of the enclosing control blocks (void-typed: the emitter
+  // writes no value-carrying block type), plus the function body's own frame.
+  const entries: number[] = [0];
+  const end = b.length;
+  while (pc < end) {
+    const op = b[pc++]!;
+    if (op === 0x00) {
+      // unreachable: stack-polymorphic from here to the block's end — the
+      // real height is unknowable, so the walk restarts from the floor and
+      // the block markers restore the true heights.
+      height = 0;
+    } else if (op === 0x01) {
+      // nop
+    } else if (op === 0x02 || op === 0x03) {
+      // block / loop (void block type)
+      entries.push(height);
+      const [, next] = readS32(b, pc);
+      pc = next;
+    } else if (op === 0x04) {
+      // if (void): the condition pops first
+      height -= 1;
+      entries.push(height);
+      const [, next] = readS32(b, pc);
+      pc = next;
+    } else if (op === OP_ELSE) {
+      const top = entries[entries.length - 1];
+      if (top === undefined) throw new Error("internal: the stack-depth scan met an else with no enclosing block");
+      height = top;
+    } else if (op === 0x0b) {
+      const h = entries.pop();
+      if (h === undefined) throw new Error("internal: the stack-depth scan met an end with no enclosing block");
+      height = h;
+    } else if (op === 0x0c) {
+      const [, next] = readU32(b, pc);
+      pc = next;
+      // br: the branch unwinds to its target's height; the bytes that follow
+      // in the walk are unreachable, and the block markers restore. Popping
+      // cannot raise the peak, so no height change.
+    } else if (op === 0x0f) {
+      // return: pops the results at run time; the bytes that follow in the
+      // walk are unreachable. No height change (a pop cannot raise the peak).
+    } else if (op === OP_BR_IF) {
+      height -= 1;
+    } else if (op === OP_BR_TABLE || op === OP_TABLE_GET || op === OP_TABLE_SET) {
+      throw new Error(`internal: the stack-depth scan met opcode 0x${op.toString(16)}, which the emitter never writes`);
+    } else if (op === 0x10) {
+      const [target, next] = readU32(b, pc);
+      pc = next;
+      const sig = callSig(target);
+      for (const p of sig.params) height -= weightOf(p);
+      for (const r of sig.results) height += weightOf(r);
+      note();
+    } else if (op === 0x11) {
+      const [typeIdx, afterType] = readU32(b, pc);
+      pc = afterType + 1; // type index LEB, then table index byte
+      const sig = indirectSig(typeIdx);
+      height -= 1; // the table slot index
+      for (const p of sig.params) height -= weightOf(p);
+      for (const r of sig.results) height += weightOf(r);
+      note();
+    } else if (op === OP_DROP) {
+      height -= 1; // one slot at least — under-shooting the pop keeps the walk conservative
+    } else if (op === OP_SELECT) {
+      height -= 2; // two same-typed values plus an i32 condition, one back — i32/f32 shaped
+    } else if (op >= 0x20 && op <= 0x22) {
+      const [idx, next] = readU32(b, pc);
+      pc = next;
+      const w = weightOf(slotTypes[idx]!);
+      if (op === 0x20) {
+        height += w; // local.get
+        note();
+      } else if (op === 0x21) {
+        height -= w; // local.set
+      } // local.tee: pop and push the same slot, no net change
+    } else if (op >= 0x23 && op <= 0x24) {
+      const [idx, next] = readU32(b, pc);
+      pc = next;
+      if (op === 0x23) {
+        height += globalWeight[idx]!; // global.get
+        note();
+      } else {
+        height -= globalWeight[idx]!; // global.set
+      }
+    } else if (op >= 0x28 && op <= 0x3e) {
+      // loads and stores: align + offset immediate
+      const [, afterAlign] = readU32(b, pc);
+      const [, afterOffset] = readU32(b, afterAlign);
+      pc = afterOffset;
+      if (op <= 0x35) {
+        height += loadWeight(op) - 1; // pop the i32 address, push the value
+      } else {
+        height -= storeWeight(op); // pop the value and the address
+      }
+      note();
+    } else if (op === 0x3f) {
+      const [, next] = readU32(b, pc);
+      pc = next;
+      height += 1; // memory.size
+      note();
+    } else if (op === 0x40) {
+      const [, next] = readU32(b, pc);
+      pc = next;
+      // memory.grow: pop the request, push the old size
+    } else if (op === 0x41) {
+      const [, next] = readS32(b, pc);
+      pc = next;
+      height += 1;
+      note();
+    } else if (op === 0x42) {
+      for (;;) {
+        const x = b[pc++]!;
+        if ((x & 0x80) === 0) break;
+      }
+      height += 2;
+      note();
+    } else if (op === 0x43) {
+      pc += 4;
+      height += 1;
+      note();
+    } else if (op === 0x44) {
+      pc += 8;
+      height += 2;
+      note();
+    } else if (op >= 0x45 && op <= 0xc4) {
+      if (isPop2Push1Numeric(op)) height -= 1;
+    } else if (op === 0xfc) {
+      const [sub, next] = readU32(b, pc);
+      pc = next;
+      if (sub === 0x0a) {
+        pc += 2; // memory.copy: dst + src memory indices
+        height -= 3;
+      } else if (sub === 0x0b) {
+        pc += 1; // memory.fill: memory index
+        height -= 3;
+      } else if (sub <= 0x07) {
+        // The saturating truncations: float popped, integer pushed, no
+        // immediate. The delta is the width crossing — f64 popped is 2
+        // units, i64 pushed is 2.
+        const popped = sub >= 0x02 && sub <= 0x03 || sub >= 0x06 ? 2 : 1; // f32 or f64
+        const pushed = sub >= 0x04 ? 2 : 1; // i64 or i32
+        height += pushed - popped;
+        note();
+      } else {
+        throw new Error(`internal: the stack-depth scan met the 0xfc sub-opcode ${sub}, outside the emitter's known set`);
+      }
+    } else if (op === 0xfd) {
+      const [sub, next] = readU32(b, pc);
+      pc = next;
+      if (sub === 0 || sub === 11) {
+        const [, afterAlign] = readU32(b, pc);
+        const [, afterOffset] = readU32(b, afterAlign);
+        pc = afterOffset;
+      } else if (sub >= 21 && sub <= 34) {
+        const [, afterLane] = readU32(b, pc);
+        pc = afterLane;
+      }
+      height += simdDelta(sub);
+      note();
+    } else {
+      throw new Error(`internal: the stack-depth scan met opcode 0x${op.toString(16)}, outside the emitter's known set`);
+    }
+  }
+  if (entries.length !== 0) {
+    throw new Error("internal: the stack-depth scan left control blocks open");
+  }
+  return peak;
 }

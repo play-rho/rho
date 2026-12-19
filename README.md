@@ -1042,7 +1042,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 A project can name a whole build configuration once and select it per command. `rho.toml`
 takes a `[build]` section — `oom`, `initial-pages`, `max-pages`, `fixed-memory`,
-`depth-limit`, `module-name`, `dts`, `simd`, `debug` — and any number of
+`stack-budget`, `module-name`, `dts`, `simd`, `debug` — and any number of
 `[profiles.<name>]` tables with the same keys; a command picks one with `--profile <name>`:
 
 ```toml

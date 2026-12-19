@@ -81,6 +81,28 @@ export class ByteWriter {
     return this.buf.subarray(0, this.len);
   }
 
+  /** How many bytes have been written (an offset into `bytes`). */
+  get length(): number {
+    return this.len;
+  }
+
+  /**
+   * Overwrite a previously written `i32.const` immediate with `value`, in the
+   * same fixed-width 5-byte padded signed LEB128 form `constPlaceholder`
+   * wrote — the patch can never shift the bytes after it, so a body whose
+   * prologue needs a constant only known after the body exists (the stack
+   * budget's per-function frame size, measured from the emitted bytes) keeps
+   * its byte layout. The value must fit s32.
+   */
+  patchS32(offset: number, value: number): void {
+    let v = value | 0;
+    for (let group = 0; group < 5; group++) {
+      let byte = (v >> (7 * group)) & 0x7f;
+      if (group < 4) byte |= 0x80;
+      this.buf[offset + group] = byte;
+    }
+  }
+
   /** Grow to fit `extra` more bytes, doubling the capacity. */
   private ensure(extra: number): void {
     const needed = this.len + extra;
@@ -143,6 +165,23 @@ export class ByteWriter {
       }
       this.buf[this.len++] = byte;
     }
+    return this;
+  }
+
+  /**
+   * A placeholder `i32.const` immediate in the fixed-width 5-byte padded
+   * signed LEB128 form — the shape `patchS32` overwrites in place. It decodes
+   * as 0, so a body holding unpatched placeholders is valid wasm; the emitter
+   * patches every placeholder before assembling the module and asserts the
+   * patch list is fully consumed.
+   */
+  constPlaceholder(): this {
+    this.ensure(5);
+    this.buf[this.len++] = 0x80;
+    this.buf[this.len++] = 0x80;
+    this.buf[this.len++] = 0x80;
+    this.buf[this.len++] = 0x80;
+    this.buf[this.len++] = 0x00;
     return this;
   }
 

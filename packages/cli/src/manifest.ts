@@ -53,13 +53,13 @@ export interface BuildConfig {
   /** Fixed-size mode: the maximum is pinned at the initial size, growth takes the OOM path. */
   fixedMemory: boolean;
   /**
-   * The call-depth limit, spelled as the `depth-limit` key: a positive
-   * integer (the compiler's default is 5000), or 0 to disable the check
-   * entirely — TOML has no spelling for the compiler API's `false`, so 0 is
-   * the one documented way to turn the check off. Absent: the compiler's
-   * default applies.
+   * The stack-byte budget, spelled as the `stack-budget` key: a positive
+   * integer in bytes (the compiler's default is 524288 — 512 KiB), or 0 to
+   * disable the check entirely — TOML has no spelling for the compiler API's
+   * `false`, so 0 is the one documented way to turn the check off. Absent:
+   * the compiler's default applies.
    */
-  depthLimit?: number;
+  stackBudget?: number;
   /** The module's name, written into the wasm `name` section; absent: none written. */
   moduleName?: string;
   /**
@@ -535,21 +535,30 @@ function parseBuildTable(
         );
       }
       build.moduleName = value;
-    } else if (key === "depth-limit") {
+    } else if (key === "stack-budget") {
       if (typeof value !== "number") {
         throw new ManifestError(
-          `${disp(filePath)}: 'depth-limit' must be an integer, found ${typeName(value)}`,
+          `${disp(filePath)}: 'stack-budget' must be an integer, found ${typeName(value)}`,
         );
       }
-      // 0 disables the call-depth check (TOML has no spelling for the
+      // 0 disables the stack-budget check (TOML has no spelling for the
       // compiler API's `false`); anything above i32::MAX could never be a
-      // limit the prologue's compare carries.
+      // budget the prologue's compare carries.
       if (!Number.isInteger(value) || value < 0 || value > 0x7fffffff) {
         throw new ManifestError(
-          `${disp(filePath)}: invalid depth-limit '${value}' — must be an integer from 0 to 2147483647 (0 disables the check)`,
+          `${disp(filePath)}: invalid stack-budget '${value}' — must be an integer from 0 to 2147483647 (0 disables the check)`,
         );
       }
-      build.depthLimit = value;
+      build.stackBudget = value;
+    } else if (key === "depth-limit") {
+      // The old call-count knob was replaced by the byte budget (the depth
+      // check fired at 5000 calls regardless of frame size, so a frame-heavy
+      // program died on the engine's stack before its own check). Renamed,
+      // not aliased: a manifest spelling the old key is refused with the
+      // replacement named, the way every rename in this file reads.
+      throw new ManifestError(
+        `${disp(filePath)}: 'depth-limit' was renamed to 'stack-budget' — spell the stack-byte budget instead (stack-budget = 524288 is the default; 0 disables the check)`,
+      );
     } else if (key === "dts") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
@@ -573,7 +582,7 @@ function parseBuildTable(
       build.debug = value;
     } else {
       throw new ManifestError(
-        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug`,
       );
     }
   }
@@ -854,9 +863,10 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# max-pages = 16",
       "# true pins the maximum at initial-pages: memory never grows.",
       "# fixed-memory = false",
-      "# The call-depth check's limit (default 5000): a function prologue traps",
-      "# when the call depth passes it. 0 disables the check entirely.",
-      "# depth-limit = 5000",
+      "# The stack-budget check's budget in bytes (default 524288): a function",
+      "# prologue traps when its frame would take the charged stack past it.",
+      "# 0 disables the check entirely.",
+      "# stack-budget = 524288",
       "# The module's name, written into the wasm name section for profilers.",
       '# module-name = "hello"',
       "# Write TypeScript declarations for the module's exported functions next",

@@ -4,7 +4,7 @@
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
- * fixed-memory, depth-limit, module-name, dts, simd, debug), layered over
+ * fixed-memory, stack-budget, module-name, dts, simd, debug), layered over
  * `[build]` when a command selects it with `--profile <name>`. The
  * precedence law is one chain, each layer overriding the previous:
  *
@@ -149,8 +149,8 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("max-pages", config.maxPages, base.maxPages) !== undefined
       ? { maxPages: pick("max-pages", config.maxPages, base.maxPages)! }
       : {}),
-    ...(pick("depth-limit", config.depthLimit, base.depthLimit) !== undefined
-      ? { depthLimit: pick("depth-limit", config.depthLimit, base.depthLimit)! }
+    ...(pick("stack-budget", config.stackBudget, base.stackBudget) !== undefined
+      ? { stackBudget: pick("stack-budget", config.stackBudget, base.stackBudget)! }
       : {}),
     ...(pick("module-name", config.moduleName, base.moduleName) !== undefined
       ? { moduleName: pick("module-name", config.moduleName, base.moduleName)! }

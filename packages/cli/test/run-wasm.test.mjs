@@ -194,7 +194,7 @@ describe("rho run on a compiled module", () => {
       for (const [flag, value] of [
         ["--initial-pages", "2"],
         ["--max-pages", "3"],
-        ["--depth-limit", "10"],
+        ["--stack-budget", "10"],
         ["--fixed-memory", undefined],
         ["--oom-hook", undefined],
         ["--profile", "small"],

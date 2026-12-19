@@ -393,26 +393,41 @@ describe("rho CLI", () => {
       assert.equal(result.stderr, `error: assertion failed: n is always 1 at ${file}:2:27\n`);
     }));
 
-  it("run: runaway recursion traps at the call-depth limit with the function's location", () =>
+  it("run: runaway recursion traps at the stack budget with the function's location", () =>
     inScratch((dir) => {
       const file = join(dir, "deep.rho");
       writeFileSync(file, "fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n");
       const result = rho("run", file);
       assert.equal(result.status, 1);
-      assert.equal(result.stderr, `error: call depth overflow (limit 5000, depth 5001) at ${file}:1:4\n`);
+      assert.match(
+        result.stderr,
+        new RegExp(`^error: stack budget exceeded \\(used \\d+ of 524288 bytes\\) at ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:4\\n$`),
+      );
     }));
 
-  it("run: --depth-limit overrides the default, and 0 disables the check", () =>
+  it("run: --stack-budget is honored, 0 disables the check, and a bad value is a clean error", () =>
     inScratch((dir) => {
+      // A based recursion 101 frames deep: a 16 KiB budget cannot hold it,
+      // a 1 MiB one fits it with room to spare.
       const file = join(dir, "deep.rho");
-      writeFileSync(file, "fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n");
-      const limited = rho("run", file, "--depth-limit", "50");
+      writeFileSync(file, "fn spin(n: i32) -> i32 {\n  if n <= 0 { 0 } else { 1 + spin(n - 1) }\n}\nfn main() -> i32 {\n  spin(100);\n  0\n}\n");
+      const limited = rho("run", file, "--stack-budget", "16384");
       assert.equal(limited.status, 1);
-      assert.equal(limited.stderr, `error: call depth overflow (limit 50, depth 51) at ${file}:1:4\n`);
+      assert.match(limited.stderr, /^error: stack budget exceeded \(used \d+ of 16384 bytes\) at .*deep\.rho:1:4\n$/);
+      const fits = rho("run", file, "--stack-budget", "1048576");
+      assert.equal(fits.status, 0, `spin(100) fits a 1 MiB budget: ${fits.stderr}`);
+      // 0 disables the check entirely: the runaway form runs until the
+      // engine's own stack gives out, with no rho record.
+      const wild = join(dir, "wild.rho");
+      writeFileSync(wild, "fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n");
+      const off = rho("run", wild, "--stack-budget", "0");
+      assert.equal(off.status, 1);
+      assert.match(off.stderr, /Maximum call stack size exceeded/);
+      assert.doesNotMatch(off.stderr, /stack budget exceeded/);
       // A bad value is a clean error.
-      const bad = rho("run", file, "--depth-limit", "x");
+      const bad = rho("run", file, "--stack-budget", "x");
       assert.equal(bad.status, 1);
-      assert.match(bad.stderr, /--depth-limit must be an integer/);
+      assert.match(bad.stderr, /--stack-budget must be an integer/);
     }));
 
   it("test: a trapping division is a failed test carrying the record's message", () =>

@@ -8,7 +8,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_ASSERT,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
@@ -113,8 +113,8 @@ export function compileProgram(api: CompilerApi, source: string): CompileOutcome
  * checked site fills the fixed record in the module's exported memory just
  * before trapping, so the kinds decode from there: out-of-bounds with the
  * failing site's source offset, out of memory with the refused size,
- * division faults with the divisor, call-depth overflow with the limit,
- * assertions with their message living in the string pool. An engine trap
+ * division faults with the divisor, stack-budget overflow with the budget
+ * and charged bytes, assertions with their message living in the string pool. An engine trap
  * the compiler did not instrument — a stack overflow with the depth check
  * off, say — leaves the kind word zero, and the engine's own message is the
  * honest text then. `source`, when given, resolves record offsets to
@@ -150,8 +150,8 @@ function describeTrap(
       // site offset resolves below.
       what = "integer overflow";
       break;
-    case TRAP_KIND_DEPTH:
-      what = `call depth overflow (limit ${index}, depth ${length})`;
+        case TRAP_KIND_STACK:
+      what = `stack budget exceeded (used ${length} of ${index} bytes)`;
       break;
     case TRAP_KIND_ASSERT: {
       const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);

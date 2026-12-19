@@ -1039,6 +1039,8 @@ for (const [name, src, wantOut, wantRet] of P) {
         }
       }
       if (wantRet.length !== undefined && length !== wantRet.length) why.push("length " + length + ", want " + wantRet.length);
+      if (wantRet.lengthAtMost !== undefined && length > wantRet.lengthAtMost) why.push("length " + length + ", want at most " + wantRet.lengthAtMost);
+      if (wantRet.lengthAtMost !== undefined && length <= 0) why.push("length " + length + ", want a positive charged-bytes count");
       if (wantRet.kind !== 0 && offset === 0) why.push("no site offset");
       if (wantRet.msg !== undefined) {
         const bytes = new Uint8Array(record.exports.memory.buffer, msgPtr, msgLen);

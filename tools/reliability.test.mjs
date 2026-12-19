@@ -54,12 +54,12 @@
  *     time and space, reported as "no section").
  * 10. The instance contract after a trap (reusable, never pristine), per
  *     trap class — out-of-bounds, division
- *     fault, call-depth overflow, out-of-memory abort: the trap escapes as
+ *     fault, stack-budget overflow, out-of-memory abort: the trap escapes as
  *     exactly a WebAssembly.RuntimeError; the record stays pending (only
  *     main's prologue clears the kind flag, and the operand words survive
  *     it); the trapped call's objects stay stranded; and the instance is
  *     reusable — clean calls compute bit-identically and the next export's
- *     prologue resets the depth counter, so re-entry is never poisoned.
+ *     prologue resets the stack counter, so re-entry is never poisoned.
  *     Reusable, never pristine: a host wanting a clean slate (the
  *     playground's exports panel) instantiates fresh.
  * 11. Host-driven soak: a loop of exported calls
@@ -86,7 +86,7 @@ import {
   instantiateRho,
   RHO_ABI_VERSION,
   readRhoAbiVersion,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
@@ -1829,7 +1829,7 @@ describe("reliability: the ABI version walk on hostile bytes", () => {
 //     and main() does not reclaim them either.
 //   - The instance is REUSABLE for clean calls: results stay bit-identical,
 //     the live count does not move, and every export's prologue resets the
-//     frame-depth global, so re-entry after a depth trap is not poisoned.
+//     frame-charged global, so re-entry after a budget trap is not poisoned.
 //
 // It is reusable, never pristine — which is why the playground's exports
 // panel instantiates a fresh module per call instead of reusing one.
@@ -1890,7 +1890,7 @@ describe("reliability: the instance contract after a trap", () => {
   /**
    * The reuse half of the contract, shared by all four trap classes: a
    * clean call computes identically, re-entry is not poisoned (the next
-   * export resets the depth counter, exercised past half the limit), the
+   * export resets the stack counter, exercised past half the budget), the
    * record stays pending, and clean calls neither reclaim nor add to the
    * stranded set.
    */
@@ -1900,7 +1900,7 @@ describe("reliability: the instance contract after a trap", () => {
     assert.equal(
       E.cleanDeep(3000),
       3000,
-      "re-entry is not poisoned: the next export's prologue resets the depth counter",
+      "re-entry is not poisoned: the next export's prologue resets the stack counter",
     );
     const record = trapRecord(instance);
     assert.equal(record.kind, recordAfterTrap.kind, "the record stays pending across clean calls");
@@ -1955,19 +1955,20 @@ describe("reliability: the instance contract after a trap", () => {
     );
   });
 
-  it("a call-depth overflow traps with the kind-4 record and leaves the frame counter reset for the next export", async () => {
+  it("a stack-budget overflow traps with the kind-4 record and leaves the frame counter reset for the next export", async () => {
     const instance = await instantiateRho(wasm.slice());
     assert.throws(() => instance.exports.trapDepth(0), WebAssembly.RuntimeError);
     const record = trapRecord(instance);
-    assert.equal(record.kind, TRAP_KIND_DEPTH, "the record names the depth overflow");
-    assert.equal(record.index, 5000, "the record carries the limit");
-    assert.equal(record.length, 5001, "the record carries the depth reached");
+    assert.equal(record.kind, TRAP_KIND_STACK, "the record names the stack-budget overflow");
+    assert.equal(record.index, 524288, "the record carries the budget in bytes");
+    assert.ok(record.length > 0 && record.length <= 524288, "the record carries the charged bytes, at or under the budget");
     assert.ok(record.offset > 0, "the record carries the recursive function's declaration");
     // The reuse law is the interesting one here: a trap unwinds the whole
-    // wasm stack without running any return path, so the frame-depth global
-    // stays wherever the trap found it — but every export's prologue resets
-    // it, and cleanDeep(3000) proves re-entry is not poisoned (the record's
-    // own kind-4 check would trip immediately on a poisoned counter).
+    // wasm stack without running any return path, so the charged-bytes
+    // global stays wherever the trap found it — but every export's prologue
+    // resets it, and cleanDeep(3000) proves re-entry is not poisoned (the
+    // record's own kind-4 check would trip immediately on a poisoned
+    // counter).
     await assertReusable(instance, 1, record);
   });
 

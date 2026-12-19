@@ -59,7 +59,7 @@ const FLAGS = [
   "--profile",
   "--initial-pages",
   "--max-pages",
-  "--depth-limit",
+  "--stack-budget",
   "--fixed-memory",
   "--oom-hook",
   "--wasmtime",

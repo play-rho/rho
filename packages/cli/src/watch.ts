@@ -145,8 +145,8 @@ function emitOptions(build: BuildConfig): EmitOptions {
     ...(build.initialPages !== undefined ? { initialPages: build.initialPages } : {}),
     ...(build.fixedMemory ? { fixedMemory: true } : {}),
     ...(build.maxPages !== undefined ? { maxPages: build.maxPages } : {}),
-    ...(build.depthLimit !== undefined
-      ? { depthLimit: build.depthLimit === 0 ? false : build.depthLimit }
+    ...(build.stackBudget !== undefined
+      ? { stackBudget: build.stackBudget === 0 ? false : build.stackBudget }
       : {}),
     ...(build.moduleName !== undefined ? { moduleName: build.moduleName } : {}),
     ...(build.simd !== undefined ? { simd: build.simd } : {}),

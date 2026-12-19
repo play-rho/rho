@@ -171,7 +171,7 @@ describe("rho build options", () => {
       "--max-pages N",
       "--fixed-memory",
       "--oom-hook",
-      "--depth-limit N",
+      "--stack-budget N",
       "--dts",
       "[build]",
       'oom = "hook"',
@@ -190,7 +190,7 @@ describe("rho build options", () => {
         "# initial-pages = 1",
         "# max-pages = 16",
         "# fixed-memory = false",
-        "# depth-limit = 5000",
+        "# stack-budget = 524288",
         '# module-name = "hello"',
       ]) {
         assert.ok(manifest.includes(`${line}\n`), `scaffold should document '${line}'`);
@@ -347,11 +347,13 @@ describe("rho build options", () => {
         ],
         ["[build]\nfixed-memory = 1\n", `'fixed-memory' must be true or false, found integer`],
         ['[build]\nfixed-memory = "yes"\n', `'fixed-memory' must be true or false, found string`],
-        ["[build]\ndepth-limit = \"many\"\n", `'depth-limit' must be an integer, found string`],
-        ["[build]\ndepth-limit = -1\n", `invalid depth-limit '-1' — must be an integer from 0 to 2147483647 (0 disables the check)`],
+        ["[build]\nstack-budget = \"many\"\n", `'stack-budget' must be an integer, found string`],
+        ["[build]\nstack-budget = -1\n", `invalid stack-budget '-1' — must be an integer from 0 to 2147483647 (0 disables the check)`],
         // TOML itself rejects floats before the manifest sees them; the range
         // check is exercised with an integer past the i32 cap instead.
-        ["[build]\ndepth-limit = 99999999999\n", `invalid depth-limit '99999999999' — must be an integer from 0 to 2147483647 (0 disables the check)`],
+        ["[build]\nstack-budget = 99999999999\n", `invalid stack-budget '99999999999' — must be an integer from 0 to 2147483647 (0 disables the check)`],
+        // The retired call-count key is refused with its replacement named.
+        ["[build]\ndepth-limit = 5000\n", `'depth-limit' was renamed to 'stack-budget' — spell the stack-byte budget instead (stack-budget = 524288 is the default; 0 disables the check)`],
         ["[build]\ndts = 1\n", `'dts' must be true or false, found integer`],
         ['[build]\ndts = "yes"\n', `'dts' must be true or false, found string`],
         [
@@ -360,7 +362,7 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug`,
         ],
         [
           "[builds]\n",

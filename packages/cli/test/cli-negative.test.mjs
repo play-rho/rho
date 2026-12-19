@@ -1,7 +1,7 @@
 /**
  * Black-box tests of the `rho` command line's refusal paths that no other
  * CLI test reaches: the build-flag value validations, the manifest
- * `depth-limit` bounds, a source that escapes the project directory on
+ * `stack-budget` bounds and the retired `depth-limit` key, a source that escapes the project directory on
  * `rho package`, a non-ASCII archive entry name, and `rho test` on a file
  * that does not compile. Each run starts the built CLI as a new process.
  */
@@ -43,17 +43,17 @@ async function inScratch(body) {
 const OK_MAIN = "fn main() -> i32 {\n  0\n}\n";
 
 describe("CLI refusal paths", () => {
-  it("rejects a --depth-limit beyond 2^31-1, naming the flag and the bound", () =>
+  it("rejects a --stack-budget beyond 2^31-1, naming the flag and the bound", () =>
     inScratch((dir) => {
       const file = join(dir, "ok.rho");
       writeFileSync(file, OK_MAIN);
-      const result = rho("run", "--depth-limit", "99999999999", file);
+      const result = rho("run", "--stack-budget", "99999999999", file);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error: --depth-limit must be at most 2147483647, found 99999999999/);
-      assert.equal(rho("run", "--depth-limit", "abc", file).stderr, "error: --depth-limit must be an integer, found 'abc'\n");
+      assert.match(result.stderr, /error: --stack-budget must be at most 2147483647, found 99999999999/);
+      assert.equal(rho("run", "--stack-budget", "abc", file).stderr, "error: --stack-budget must be an integer, found 'abc'\n");
       // The boundary values themselves are legal.
-      assert.equal(rho("run", "--depth-limit", "0", file).status, 0);
-      assert.equal(rho("run", "--depth-limit", "2147483647", file).status, 0);
+      assert.equal(rho("run", "--stack-budget", "0", file).status, 0);
+      assert.equal(rho("run", "--stack-budget", "2147483647", file).status, 0);
     }));
 
   it("rejects bad --initial-pages / --max-pages values, naming the constraint", () =>
@@ -74,26 +74,39 @@ describe("CLI refusal paths", () => {
       );
     }));
 
-  it("refuses a manifest depth-limit outside 0..2^31-1 and a non-integer one", () =>
+  it("refuses a manifest stack-budget outside 0..2^31-1 and a non-integer one", () =>
     inScratch((dir) => {
       const project = join(dir, "proj");
       mkdirSync(project, { recursive: true });
       writeFileSync(join(project, "main.rho"), OK_MAIN);
       const manifest = join(project, "rho.toml");
-      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\ndepth-limit = 99999999999\n');
+      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\nstack-budget = 99999999999\n');
       const run = rhoIn(project, "run");
       assert.equal(run.status, 1);
       assert.match(
         run.stderr,
-        /invalid depth-limit '99999999999' — must be an integer from 0 to 2147483647 \(0 disables the check\)/,
+        /invalid stack-budget '99999999999' — must be an integer from 0 to 2147483647 \(0 disables the check\)/,
       );
-      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\ndepth-limit = "fast"\n');
-      assert.match(rhoIn(project, "run").stderr, /'depth-limit' must be an integer, found string/);
+      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\nstack-budget = "fast"\n');
+      assert.match(rhoIn(project, "run").stderr, /'stack-budget' must be an integer, found string/);
       // The boundary value is legal, and 0 disables the check.
-      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\ndepth-limit = 2147483647\n');
+      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\nstack-budget = 2147483647\n');
       assert.equal(rhoIn(project, "run").status, 0);
-      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\ndepth-limit = 0\n');
+      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\nstack-budget = 0\n');
       assert.equal(rhoIn(project, "run").status, 0);
+    }));
+
+  it("refuses the retired depth-limit key with the replacement named", () =>
+    inScratch((dir) => {
+      const project = join(dir, "proj");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(project, "main.rho"), OK_MAIN);
+      const manifest = join(project, "rho.toml");
+      writeFileSync(manifest, '[package]\nname = "proj"\nentry = "main.rho"\n\n[build]\ndepth-limit = 5000\n');
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /'depth-limit' was renamed to 'stack-budget'/);
+      assert.match(run.stderr, /spell the stack-byte budget instead/);
     }));
 
   it("package refuses a source imported from outside the project directory", () =>

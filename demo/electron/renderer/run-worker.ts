@@ -32,7 +32,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_ASSERT,
   TRAP_KIND_RESULT_ERR,
 } from "../vendor/compiler.js";
@@ -103,8 +103,8 @@ function describeTrap(
     case TRAP_KIND_DIV_FAULT:
       what = `integer division fault (divisor ${index})`;
       break;
-    case TRAP_KIND_DEPTH:
-      what = `call depth overflow (limit ${index}, depth ${length})`;
+    case TRAP_KIND_STACK:
+      what = `stack budget exceeded (used ${length} of ${index} bytes)`;
       break;
     case TRAP_KIND_ASSERT: {
       const msgPtr = view.getUint32(TRAP_RECORD_ADDR + 16, true);

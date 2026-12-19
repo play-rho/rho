@@ -674,9 +674,10 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/debug-assert-off`
 - `trap/debug-assert-on`
 - `trap/unreachable-record`
-- `trap/depth-overflow-record`
-- `trap/depth-reentry-fresh`
-- `trap/depth-off-engine-trap`
+- `trap/stack-budget-record`
+- `trap/stack-budget-scaled`
+- `trap/stack-budget-reentry-fresh`
+- `trap/stack-budget-off-engine-trap`
 - `trap/assert-template-message`
 - `trap/assert-template-passes`
 - `trap/i32-add-overflow-debug`

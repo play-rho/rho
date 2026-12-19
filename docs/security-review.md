@@ -186,10 +186,10 @@ refused loudly when the versions disagree.
 
 - **Traps are records, and records are readable.** The reliability suite
   pins all four checked trap classes (out-of-bounds, division fault,
-  call-depth overflow, OOM abort) to escape as exactly a
+  stack-budget overflow, OOM abort) to escape as exactly a
   `WebAssembly.RuntimeError` with the record's kind word filled, the
   stranded-object law per class, and instance reuse with bit-identical
-  results after any trap. The call-depth limit (default 5000, per-export
+  results after any trap. The stack-budget check (default 512 KiB, per-export
   reset) and the memory-cap OOM abort are pinned there; this review found
   no way past them from hostile bytes.
 - **F6 — the CLI's trap-record read had a bounds corner.** `readTrapRecord`
@@ -312,8 +312,9 @@ and the slices suite stays green with the replay gate's current gating.
   type arguments from a slice argument refuses outright (E0207).
 
 **Depth limits — containment holds; the record contract is
-shape-dependent (new accepted risk 7).** The kind-4 call-depth record
-still fires exactly at the limit for the benchmark shape (i32-only
+shape-dependent (accepted risk 7, since resolved by the stack budget).**
+At this review's date the kind-4 call-depth record
+still fired exactly at the limit for the benchmark shape (i32-only
 frames: depth 5000 → record index 5000, length 5001). But frames heavier
 than that shape exhaust the engine's native call stack FIRST: a
 non-tail recursion taking a `Slice[i32]` parameter dies at V8's
@@ -423,8 +424,9 @@ Each with the reason accepting it is the right call.
    were not re-run for this review — they are the pre-existing slow legs
    and their surface (the same APIs, a different event loop) gained nothing
    this review changed without pinning in-process first.
-7. **The call-depth record is shape-dependent; heavy frames die at the
-   engine's stack first.** The kind-4 record fires at the limit for the
+7. **(Resolved by the stack budget.)** The call-depth record was
+   shape-dependent; heavy frames died at the
+   engine's stack first. The kind-4 record fired at the limit for the
    benchmark frame (i32-only); frames heavier than it — a `Slice`
    parameter's slot expansion (native death from ~4000 non-tail frames),
    a few hundred locals (the pre-existing member of this class), a ~5000
@@ -451,6 +453,7 @@ accepted as risk 7 with its measurements, and the bounds/freeze/leak/shim
 claims carry fresh probe evidence. What would reopen it: a new boundary
 surface (a new shim, a new glue flavor, a new value kind), an ABI version
 bump, an engine-level change to how imports, traps or memory growth
-behave, a change to the payload-slot sizing for value structs, or a
-depth-limit redesign (per-function frame budgets, an engine-agnostic
-stack guard).
+behave, or a change to the payload-slot sizing for value structs. (The
+depth-limit redesign this review named as a reopener — per-function frame
+budgets, an engine-agnostic stack guard — has since landed as the
+stack-budget check; risk 7's shape dependence is gone with it.)

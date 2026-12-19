@@ -1101,9 +1101,8 @@ fn main() -> i32 {
             </li>
             <li>
               单态自递归可以编译（同一个 <code>T</code> 就是同一个实例）；没有基础情形的
-              调用在运行时栈溢出——深度限制是宿主的（Node.js 在 7,000 帧附近溢出；wasmtime
-              在 32,750 附近陷入陷阱）。持续实例化新类型的递归由检查器在深度 64 处叫停，
-              错误指名该类型。
+              调用在运行时，一旦计入的栈越过构建的预算就陷入 rho 自己的陷阱，而不是引擎的。
+              持续实例化新类型的递归由检查器在深度 64 处叫停，错误指名该类型。
             </li>
           </ul>
 
@@ -1467,7 +1466,7 @@ fn main() -> i32 {
               <code>.show()</code> 调用），每个被打印的类型一个函数，从不需要的类型分文不花。
               成员完全无法渲染的类型（<code>weak</code>、<code>V128</code>、<code>unit</code>、
               函数值、外来 trait 对象）没有默认实现：站点被拒绝，诊断点名 <code>Show</code>。
-              运行期的环一路打印到调用深度陷阱为止——泄漏检查仍然是环的探测器。
+              运行期的环一路打印到栈预算陷阱为止——泄漏检查仍然是环的探测器。
               <code>dyn Show</code> 是对象安全规则的必然结果（签名只在接收者位置提到
               <code>Self</code>），该 trait 也进入 <code>rho doc --builtins</code> 与编辑器的
               各个表面。
@@ -1622,7 +1621,10 @@ geom = "vendor/geom"</code></pre>
             </li>
           </ul>
           <p>
-            运行期失败有固定的形状。除零或对零取模在运行时陷入陷阱，无界递归溢出宿主的栈。
+            运行期失败有固定的形状。除零或对零取模在运行时陷入陷阱；无界递归在某帧将计入的
+            栈推过构建预算时，以 kind-4 记录陷入陷阱——<code>stack budget exceeded (used N of
+            B bytes) at file:line:col</code>，指名递归函数；默认预算 512 KiB
+            （<code>stack-budget = 0</code> 关闭检查）。
             超过线性内存上限的分配不是裸陷阱：每个模块导入一个 <code>rho.oom</code> 宿主
             函数，分配器在 <code>memory.grow</code> 拒绝时调用它，宿主以一个
             <code>out of memory</code> 错误结束运行（<code>rho run</code> 在 stderr 打印它并

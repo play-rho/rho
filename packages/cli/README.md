@@ -152,7 +152,7 @@ initial-pages = 1
 ```
 
 `rho build`, `rho run`, `rho test` and `rho package` accept
-`--initial-pages N`, `--max-pages N`, `--depth-limit N`, `--fixed-memory`
+`--initial-pages N`, `--max-pages N`, `--stack-budget N`, `--fixed-memory`
 and `--oom-hook`; each flag overrides its manifest key. An `oom = "hook"`
 module needs the in-process engine — `rho run --wasmtime` refuses it,
 because wasmtime cannot provide the hook.
@@ -162,7 +162,7 @@ because wasmtime cannot provide the hook.
 The optional `[profiles.<name>]` tables name whole build shapes and a
 command selects one with `--profile <name>` (`rho build`, `rho run`,
 `rho test`, `rho package`). A profile carries the same keys as `[build]` —
-`oom`, `initial-pages`, `max-pages`, `fixed-memory`, `depth-limit`,
+`oom`, `initial-pages`, `max-pages`, `fixed-memory`, `stack-budget`,
 `module-name`, `dts`, `simd`, `debug` — where `simd = false` rejects every
 SIMD call at its site with E0213 (for engines without wasm SIMD support)
 and `debug = true` compiles the `debug_assert` checks. The precedence law

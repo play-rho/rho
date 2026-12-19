@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **the recursion limit is a stack-byte budget, not a call count** — the
+  depth check counted calls and fired at 5000 regardless of frame size, so a
+  frame-heavy program died on the ENGINE's stack first: a frame-heavy
+  recursion produced V8's raw `RangeError: Maximum call stack size exceeded`
+  with a `wasm://` stack instead of rho's record, and `std/json` had to become
+  an explicit-stack state machine to stay under it. The check now charges
+  bytes: at emit time every function's frame is measured — its slots plus its
+  emitted body's peak operand-stack depth (a mechanical walk over the bytes,
+  `scanBodyMaxStack`), plus a fixed 448-byte overhead standing in for the
+  engine's own per-frame cost — the prologue charges that size against one
+  mutable global and traps with kind 4 when the charge would pass the budget,
+  and every return path discharges it. The trap reads `error: stack budget
+  exceeded (used 520192 of 524288 bytes) at fib.rho:3:3`, naming the
+  overflowing function's declaration — rho's record on Node, JavaScriptCore
+  and wasmtime alike, where the old check let the engine go first. The
+  default budget is 524288 (512 KiB), the smallest native wasm stack across
+  the three engines (wasmtime's 512 KiB fiber stack is the floor) minus a
+  margin; `rho.toml [build] stack-budget = N` sets it in bytes and
+  `stack-budget = 0` disables the check (the compiler API spells `stackBudget:
+  false`). A frame-light recursion now runs to ~900 frames under the default
+  where a frame-heavy one stops near 230 — measured, not assumed: the
+  compiler suite pins the proportionality (doubling the budget doubles the
+  frames that fit), the light-vs-heavy gap, and the balance of every
+  early-return path under a deliberately small budget. **`depth-limit` is
+  removed**: the manifest key and the `--depth-limit` flag are refused with
+  the replacement named (`'depth-limit' was renamed to 'stack-budget'`), and
+  the compiler option is `stackBudget`. `main` and the exports still reset
+  the counter, so re-entry after a trap stays clean.
+
 ### Added
 
 - **`std/random` grows the `Rng` object — the stateful surface beside the

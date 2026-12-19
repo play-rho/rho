@@ -499,7 +499,7 @@ describe("@play-rho/cli README", () => {
           "[build]",
           "initial-pages = 1",
           "max-pages = 4",
-          "depth-limit = 4000",
+          "stack-budget = 4000",
           "dts = true",
           "debug = true",
           "",

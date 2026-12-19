@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho, TRAP_KIND_DEPTH, TRAP_RECORD_ADDR } from "../src/index.js";
+import { check, compile, instantiateRho, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../src/index.js";
 
 async function runMain(source: string, expected: number | bigint, wantOutput?: string) {
   const result = compile(source);
@@ -189,9 +189,9 @@ fn main() -> i32 {
     assert.ok(trapped, "the self-referential print must trap");
     const memory = instance.exports["memory"] as WebAssembly.Memory;
     const view = new DataView(memory.buffer);
-    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_DEPTH, "the call-depth trap");
-    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 5000, "the limit");
-    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 5001, "the depth the counter reached");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_STACK, "the stack-budget trap");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 524288, "the budget in bytes");
+    assert.ok(view.getUint32(TRAP_RECORD_ADDR + 8, true) > 0 && view.getUint32(TRAP_RECORD_ADDR + 8, true) <= 524288, "the charged bytes fit the budget");
     assert.equal(stdout, "", "the trap fires before any byte reaches fd_write");
     const live = instance.exports["__rho_live_objects"] as () => number;
     assert.equal(live(), 2, "the cycle's two boxes stay stranded — the leak check is the detector");
