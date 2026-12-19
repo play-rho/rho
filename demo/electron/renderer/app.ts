@@ -25,13 +25,44 @@ interface DemoEntry {
   file: string;
   /** One line on what the program exercises, shown under the picker. */
   blurb: string;
+  /**
+   * The run's verdict, pinned here in code (comments carry prose, never
+   * machine expectations): main()'s return as text and every stdout line
+   * that must appear.
+   */
+  pin: { value: string; lines: string[] };
 }
 
 const DEMOS: DemoEntry[] = [
-  { file: "fibonacci.rho", blurb: "recursion and if-as-an-expression — the smallest honest program" },
-  { file: "word-frequency.rho", blurb: "traits, maps and tuples together — a sorted ranking" },
-  { file: "simd-lanes.rho", blurb: "four f32 lanes in one v128 — WebAssembly SIMD instructions" },
-  { file: "picture-ppm.rho", blurb: "a PPM picture written to stdout, rendered to the pane" },
+  {
+    file: "fibonacci.rho",
+    blurb: "recursion and if-as-an-expression — the smallest honest program",
+    pin: { value: "55", lines: [] },
+  },
+  {
+    file: "word-frequency.rho",
+    blurb: "traits, maps and tuples together — a sorted ranking",
+    pin: { value: "1", lines: ["#1 the × 4", "#2 fox × 2", "#3 jumps × 1"] },
+  },
+  {
+    file: "simd-lanes.rho",
+    blurb: "four f32 lanes in one v128 — WebAssembly SIMD instructions",
+    pin: { value: "90", lines: [] },
+  },
+  {
+    file: "picture-ppm.rho",
+    blurb: "a PPM picture written to stdout, rendered to the pane",
+    pin: {
+      value: "203",
+      lines: [
+        "P6",
+        "8 8",
+        "255",
+        "!!!,!'7!-B!3M!9X!?c!En!K!,',,-7,3B,9M,?X,Ec,Kn,Q!7-,73779B7?M7EX7Kc7Qn7W!B3,B97B?BBEMBKXBQcBWnB]!M9,M?7MEBMKMMQXMWcM]nMc!X?,XE7XKBXQMXWXX]cXcnXi!cE,cK7cQBcWMc]Xccccinco!nK,nQ7nWBn]MncXnicnonnu",
+        "wrote 8x8 as a PPM: 203 bytes for the playground's canvas",
+      ],
+    },
+  },
 ];
 
 /** The std units shipped beside the app: the import closure of the demos and the probes. */
@@ -567,13 +598,6 @@ async function loadDemo(file: string): Promise<void> {
   void liveCheck();
 }
 
-/** The pins a demo's header carries, parsed like tools/examples.test.mjs reads them. */
-function parsePins(source: string): { expect?: string; expectPrint: string[] } {
-  const expect = /^\/\/ expect: (.*)$/m.exec(source)?.[1];
-  const expectPrint = [...source.matchAll(/^\/\/ expect-print: (.*)$/gm)].map((m) => m[1]);
-  return expect !== undefined ? { expect, expectPrint } : { expectPrint };
-}
-
 /* ------------------------------------------------------------------ */
 /* The new-surface probes                                              */
 /* ------------------------------------------------------------------ */
@@ -629,11 +653,12 @@ function firstByteDiff(x: string, y: string): string {
  * The smoke harness: `electron . --smoke` loads the window hidden with
  * ?smoke=1 and the main process calls this once. Every built-in demo and
  * every new-surface probe runs through the SAME path the Run button uses —
- * compile in the window, run in the worker, stream, then pin: the `// expect:`
- * value and every `// expect-print:` line must appear, and a clean run must
- * leak 0 objects; each probe's stdout must additionally match its captured
- * CLI reference byte for byte. The captured report goes to the terminal; the
- * window stays rendered so the main process can screenshot it afterwards.
+ * compile in the window, run in the worker, stream, then pin: each demo's
+ * pinned result and stdout lines come from DEMOS (in code — program comments
+ * carry prose only), and a clean run must leak 0 objects; each probe's exit
+ * status must be 0 and its stdout must match its captured CLI reference byte
+ * for byte. The captured report goes to the terminal; the window stays
+ * rendered so the main process can screenshot it afterwards.
  */
 async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
   const lines: string[] = [];
@@ -646,10 +671,9 @@ async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
     }
     await loadDemo(demo.file);
     const outcome = await runProgram();
-    const pins = parsePins(editor.value);
     const printedLines = (outcome.printed ?? "").split("\n");
-    const valueOk = pins.expect !== undefined ? outcome.value === pins.expect : outcome.ok;
-    const missing = pins.expectPrint.filter((pin) => !printedLines.includes(pin));
+    const valueOk = outcome.value === demo.pin.value;
+    const missing = demo.pin.lines.filter((pin) => !printedLines.includes(pin));
     const leaks = outcome.liveObjects ?? 0;
     const clean = outcome.ok === true && leaks === 0;
     let ok = valueOk && missing.length === 0 && clean;
@@ -703,19 +727,16 @@ async function runSmoke(): Promise<{ lines: string[]; allOk: boolean }> {
     const reference = await referenceResponse.text();
     const printed = outcome.printed ?? "";
     const identical = bytesEqual(printed, reference);
-    const pins = parsePins(source);
-    const printedLines = printed.split("\n");
-    const valueOk = pins.expect !== undefined ? outcome.value === pins.expect : outcome.ok;
-    const missing = pins.expectPrint.filter((pin) => !printedLines.includes(pin));
-    const leaks = outcome.liveObjects ?? 0;
-    const ok = valueOk && missing.length === 0 && identical && outcome.ok === true && leaks === 0;
+    const leaked = outcome.liveObjects ?? 0;
+    // The verdict: exit status 0 (main returned 0), stdout byte-identical
+    // to the captured CLI answer, nothing leaked.
+    const ok = outcome.value === "0" && identical && outcome.ok === true && leaked === 0;
     allOk &&= ok;
     lines.push(
       `== ${probe.file} — ${ok ? "ok" : "FAIL"}: main() -> ${outcome.value ?? "—"} · ` +
-        `stdout ${printed.length} chars vs CLI reference ${reference.length} · byte-identical ${identical} · ${leaks} leaked`,
+        `stdout ${printed.length} chars vs CLI reference ${reference.length} · byte-identical ${identical} · ${leaked} leaked`,
     );
     if (!identical) lines.push(`-- byte compare: ${firstByteDiff(printed, reference)}`);
-    if (missing.length > 0) lines.push(`-- pins missing: ${JSON.stringify(missing)}`);
     lines.push("-- stdout begin");
     lines.push(printed);
     lines.push("-- stdout end");

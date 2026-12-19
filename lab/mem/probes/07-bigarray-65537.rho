@@ -1,8 +1,8 @@
-// expect: 1
-
 // ONE Array[i32] pushed to 65537 — one element PAST a doubling boundary.
 // Isolates: the worst-case doubling overshoot (a fresh 512 KiB buffer on top
 // of the retired chain). Pair with 06-bigarray-65536.
+// The in-code pin: the last two elements read back what was pushed — exit 0
+// says the overshoot buffer kept them.
 fn main() -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
@@ -10,5 +10,9 @@ fn main() -> i32 {
     a.push(i);
     i += 1;
   }
-  a.get(65536) - a.get(65535)
+  if a.get(65536) == 65536 && a.get(65535) == 65535 {
+    0
+  } else {
+    1
+  }
 }

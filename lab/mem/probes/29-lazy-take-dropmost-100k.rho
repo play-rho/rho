@@ -1,4 +1,3 @@
-// expect: 1225
 import "std/iter";
 
 // LAZY TAKE EARLY-EXIT, the drop-most shape (round three): a filter that
@@ -9,6 +8,8 @@ import "std/iter";
 // root array's own footprint — a collect/take eager twin would build the
 // survivors array, the lazy chain builds nothing per element. 1225 =
 // sum(k) for k in 0..49 (survivors i = 7 + 1000k through the map i/1000).
+// The in-code pin: the chain sums to exactly that — exit 0 says the walk
+// stopped at the 50th survivor, neither early nor late.
 fn main() -> i32 {
   let mut xs: Array[i32] = Array.new(100000);
   let mut i = 0;
@@ -16,10 +17,14 @@ fn main() -> i32 {
     xs.push(i);
     i += 1;
   }
-  let total = iter::lazy(xs)
-    .filter(fn(v: i32) -> bool { v % 1000 == 7 })
-    .take(50)
-    .map(fn(v: i32) -> i32 { v / 1000 })
-    .sum();
-  total
+  let total = iter::lazy(xs).filter(fn(v: i32) -> bool {
+    v % 1000 == 7
+  }).take(50).map(fn(v: i32) -> i32 {
+    v / 1000
+  }).sum();
+  if total == 1225 {
+    0
+  } else {
+    1
+  }
 }

@@ -1,5 +1,3 @@
-// expect: 0
-
 // ONE string grown by `+=` one byte at a time past 64 KiB (65537 iterations
 // of a 1-byte append). Isolates: string growth ABOVE the fine band. Round
 // one measured 13 peak pages here — the cap straddled a pow2 class boundary
@@ -8,6 +6,8 @@
 // owned-grow branch rounds the requested capacity to FILL the class the
 // request lands in, so the 64 KiB payload now occupies its 128 KiB block
 // exactly — 7 peak pages (-46%), and this probe pins that boundary.
+// The in-code pin: the string reads back at exactly 65538 bytes — exit 0
+// says the growth kept every append, anything else marks the cap law broken.
 fn main() -> i32 {
   let mut s = "a";
   let mut i = 0;
@@ -15,5 +15,5 @@ fn main() -> i32 {
     s += "b";
     i += 1;
   }
-  (s.len() - 65538) + (s.len() - s.len())
+  s.len() - 65538
 }

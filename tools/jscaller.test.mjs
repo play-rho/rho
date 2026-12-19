@@ -13,8 +13,8 @@
  *    leak left behind.
  * 3. The declarations type the caller: `tsc -p demo/interop/js-caller` accepts it,
  *    and refuses a deliberately mis-typed call against the same surface.
- * 4. The entry program compiles and runs under `rho run`, honoring its
- *    `// expect:` / `// expect-print:` headers.
+ * 4. The entry program compiles and runs under `rho run`, its exit status
+ *    0 and its stdout pinned in code below.
  * 5. Every `.rho` source in the demo is formatter-clean.
  *
  * The build script runs the workspace CLI (packages/cli/dist/cli.js) in the
@@ -142,7 +142,7 @@ describe("js-caller demo", () => {
     }
   });
 
-  it("the entry runs under rho run and honors its expect headers", () => {
+  it("the entry runs under rho run: exit status 0, stdout pinned in code", () => {
     const proc = run(process.execPath, [cliPath, "run", join("demo", "interop", "js-caller", "src", "main.rho")], {
       cwd: rootDir,
     });
@@ -150,7 +150,7 @@ describe("js-caller demo", () => {
     assert.equal(
       proc.stdout,
       "area(r = 1) = 3.142\ncolumn(42, 6) = |    42|\n",
-      "the entry's stdout matches its expect-print lines",
+      "the entry's stdout (pinned in code)",
     );
   });
 

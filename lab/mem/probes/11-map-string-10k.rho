@@ -1,9 +1,10 @@
-// expect: 0
-
 // ONE Map[string, i32] grown to 10k live entries with DISTINCT string keys
 // built per iteration ("key-0".."key-9999"). Isolates: the table cost plus
 // the per-key string objects (header 12 + len/cap 8 + bytes, class-rounded)
 // that heap-keyed tables keep alive.
+// The in-code pin: the first and last entries read back their stored values
+// under their exact keys (0 and 9999, the `- 9999`) — exit 0 says both the
+// table and its kept-alive key strings held.
 fn main() -> i32 {
   let mut m: Map[string, i32] = Map.new();
   let mut i = 0;

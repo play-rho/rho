@@ -1,8 +1,8 @@
-// expect: 0
-
 // Churn continuity probe from lab/notes/mem-levers.md: 400k mixed-size
 // string builds dropped immediately. Expected: +0 peak pages over baseline
 // (free-list reuse is airtight); wall time reported for sanity only.
+// The in-code pin: the 400k built strings read back at their exact lengths
+// (21 + 61 per iteration) — exit 0 says every append landed before the drop.
 fn main() -> i32 {
   let mut base1 = "aaaaaaaaaaaaaaaaaaaa";
   let mut base2 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -14,5 +14,9 @@ fn main() -> i32 {
     sum += s.len() + t.len();
     i += 1;
   }
-  sum * 0
+  if sum == 200000 * (21 + 61) {
+    0
+  } else {
+    1
+  }
 }

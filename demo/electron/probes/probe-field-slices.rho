@@ -1,11 +1,12 @@
 // title: Probe — field-path slice views and the region compare
-// expect: 0
 
 // `img.data[a..b]` roots the view at the OWNER object: one root view per
 // field path while it lives, every further window a re-slice of it (the
 // view is three scalar words, freely copied). Slice `==` / `!=` compare
 // the two WINDOWS structurally — a length gate, then the element walk —
 // and a `Slice[byte]` (a window of a Bytes field) obeys the same law.
+// Every printed line states the answer it expects; the verdict is main()'s
+// exit status (0) plus stdout matching the captured CLI answer byte for byte.
 
 struct Img {
   w: i32,

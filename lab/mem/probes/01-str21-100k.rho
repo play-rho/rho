@@ -1,9 +1,10 @@
-// expect: 42
-
 // 100k LIVE 21-char strings (request align8(20 + 21) = 41 -> the 48 B class).
 // Isolates: per-string block cost = header 12 + len/cap 8 + bytes + class
 // rounding. Continuity probe with lab/notes/mem-levers.md (fine-band lever
 // landed: 64-class there, 48-class now).
+// The in-code pin: both pinned strings read back at the full 21 characters
+// (21 + 21) — exit 0 says the 48 B class holds them, anything else marks the
+// layout pin broken.
 fn main() -> i32 {
   let mut keep: Array[string] = Array.new();
   let mut base = "aaaaaaaaaaaaaaaaaaaa";
@@ -12,5 +13,9 @@ fn main() -> i32 {
     keep.push(base + "x");
     i += 1;
   }
-  keep.get(0).len() + keep.get(99999).len()
+  if keep.get(0).len() == 21 && keep.get(99999).len() == 21 {
+    0
+  } else {
+    1
+  }
 }

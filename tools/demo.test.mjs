@@ -9,9 +9,10 @@
  *    compile as multi-file projects (over std/json.rho) and leave no
  *    heap objects behind. The fixture suite (`json.test.rho`) asserts
  *    its own expectations in code — its verdict is its run's exit
- *    status — and `rho test demo/tools/json` judges it; the drivers
- *    under `demo/std/` keep the `// expect:` / `// expect-print:`
- *    headers this file checks.
+ *    status — and `rho test demo/tools/json` judges it; the showcase
+ *    drivers (`demo/std/`, the JSON entry) print their unit's headline
+ *    laws, the exit status judges (0), and the printed lines are pinned
+ *    in code below (comments carry prose, never machine expectations).
  * 2. Every touched `.rho` source (std/json.rho included) is
  *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).
@@ -45,21 +46,86 @@ const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 const jsonSource = () => readFileSync(join(stdDir, "json.rho"), "utf8");
 
 /**
- * The std-exercise drivers (`demo/std/<unit>/main.rho`): self-contained
- * roots that put the std units with no other demo presence — base64,
- * checked, deque, inflate, parse, time, wav — on the runnable showcase,
- * each pinning its unit's headline laws in its `// expect-print:` header.
- * Same law as the roots below: compile as a multi-file project, run in
- * wasm, honor the headers, end with zero live heap objects.
+ * The showcase roots: the JSON demo's entry and the std-exercise drivers
+ * (`demo/std/<unit>/main.rho`) — self-contained roots that put the std
+ * units with no other demo presence — base64, checked, deque, inflate,
+ * parse, time, wav — on the runnable showcase, each printing its unit's
+ * headline laws. `stdout` is the exact output a clean run writes, pinned
+ * here in code (`null` for the fixture suite, whose verdict is its exit
+ * status and whose stdout is the test runner's own report). Same law for
+ * every root: compile as a multi-file project, run in wasm, answer exit
+ * status 0, end with zero live heap objects.
  */
-const STD_EXERCISE_ROOTS = [
-  "std/base64/main.rho",
-  "std/checked/main.rho",
-  "std/deque/main.rho",
-  "std/inflate/main.rho",
-  "std/parse/main.rho",
-  "std/time/main.rho",
-  "std/wav/main.rho",
+const SHOWCASE_ROOTS = [
+  {
+    file: join("tools", "json", "main.rho"),
+    stdout: [
+      `canonical: {"name":"rho JSON demo","nums":[0,0.5,-0,1e999,100000000000000000000],"ok":true,"tags":["json","wasm"]}`,
+      "roundtrip: ok",
+      "depth 600: ok",
+      "error demo at byte 4: expected ':' after object key",
+    ],
+  },
+  { file: join("tools", "json", "json.test.rho"), stdout: null },
+  {
+    file: join("std", "base64", "main.rho"),
+    stdout: [
+      "enc f/fo/foo/foob/foobar = Zg== / Zm8= / Zm9v / Zm9vYg== / Zm9vYmFy",
+      "dec Zm9vYmFy -> foobar",
+      "dec Zg= -> refused (invalid base64 length) at 3",
+    ],
+  },
+  {
+    file: join("std", "checked", "main.rho"),
+    stdout: [
+      "add 2147483646+1 = Some(2147483647), 2147483647+1 = None",
+      "sub -2147483648-1 = None, mul 65536*65536 = None",
+      "add64 9223372036854775807+1 = None",
+      "wrappingAdd 2147483647+1 = -2147483648, saturatingAdd 2147483647+1 = 2147483647",
+    ],
+  },
+  {
+    file: join("std", "deque", "main.rho"),
+    stdout: [
+      "fifo 1..5 = 1 2 3 4 5",
+      "peek front=1 back=5, len=5",
+      "lifo 1..5 = 5 4 3 2 1",
+      "pop empty = None, front empty = None",
+    ],
+  },
+  {
+    file: join("std", "inflate", "main.rho"),
+    stdout: [
+      "doc 360 bytes -> zlib 56, gzip 68",
+      "zlib round trip true, gzip round trip true, raw round trip true",
+    ],
+  },
+  {
+    file: join("std", "parse", "main.rho"),
+    stdout: [
+      "parseI32 2147483647 = ok 2147483647, 2147483648 = refused",
+      "parseI64In ff/16 = ok 255, parseI64 -9223372036854775808 = ok -9223372036854775808",
+      "parseF64 2.5e3 = ok 2500, 1e999 = inf, abc = refused",
+    ],
+  },
+  {
+    file: join("std", "time", "main.rho"),
+    stdout: [
+      "epoch = (1970,1,1 0:0:0), 2026-12-18 -> day 20805, back (2026,12,18 0:0:0)",
+      "leap 1900=false 2000=true 2100=false, Feb 2024 = 29 days",
+      "2 days = 172800.0, rfc3339(0) = 1970-01-01T00:00:00Z",
+      "addChecked max+1s = None, subChecked min-1s = None",
+    ],
+  },
+  {
+    file: join("std", "wav", "main.rho"),
+    stdout: [
+      "32-bit mono, 8 frames -> 76 bytes (44-byte header + 32 data)",
+      "read ch=1 rate=8000 bits=32 frames=8, first=-3500 last=3500",
+      "write-read-write stable = true",
+      "8-bit mono, 3 samples -> 48 bytes (odd data size pads to even)",
+    ],
+  },
 ];
 
 /** A compileProject resolver reading imports from disk, like the CLI. */
@@ -94,24 +160,6 @@ async function runProject(entryPath) {
   return { value, live, stdout: stdout.text, wasmBytes: result.wasm.length };
 }
 
-/** Read `// expect:` and `// expect-print:` from the top of a source. */
-function readHeader(source) {
-  const expectPrint = [];
-  const header = {};
-  let rest = source;
-  for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
-    if (!match) break;
-    if (match[1] === "expect-print") {
-      expectPrint.push(match[2].trim());
-    } else {
-      header[match[1]] = match[2].trim();
-    }
-    rest = rest.slice(match[0].length);
-  }
-  return { ...header, expectPrint };
-}
-
 function runCli(args) {
   return spawnSync("node", [cliPath, ...args], { encoding: "utf8" });
 }
@@ -119,25 +167,19 @@ function runCli(args) {
 // ------------------------------------------------------------- programs --
 
 describe("demo programs", () => {
-  for (const file of [
-    join("tools", "json", "main.rho"),
-    join("tools", "json", "json.test.rho"),
-    ...STD_EXERCISE_ROOTS,
-  ]) {
-    it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, file), "utf8");
-      const header = readHeader(source);
-      const { value, live, stdout, wasmBytes } = await runProject(
+  for (const { file, stdout } of SHOWCASE_ROOTS) {
+    it(`${file}: compiles, runs clean, answers 0, leaks nothing`, async () => {
+      const { value, live, stdout: printed, wasmBytes } = await runProject(
         join(demoDir, file),
       );
-      if (header.expect !== undefined) {
-        assert.equal(String(value), header.expect, "main() return value");
-      }
-      if (header.expectPrint.length > 0) {
+      // The verdict is the exit status: every root answers 0 — the showcase
+      // drivers by construction, the fixture suite through test::exitCode.
+      assert.equal(value, 0, "main() return value (the exit status)");
+      if (stdout !== null) {
         assert.equal(
-          stdout,
-          header.expectPrint.join("\n") + "\n",
-          "stdout lines",
+          printed,
+          stdout.join("\n") + "\n",
+          "stdout lines (pinned in code)",
         );
       }
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
@@ -152,7 +194,7 @@ describe("demo programs", () => {
       join(demoDir, "tools", "json", "json.test.rho"),
       join(demoDir, "tools", "json", "bench-json.rho"),
       join(demoDir, "tools", "json", "bench-build.rho"),
-      ...STD_EXERCISE_ROOTS.map((f) => join(demoDir, f)),
+      ...SHOWCASE_ROOTS.map(({ file }) => join(demoDir, file)),
     ]) {
       const source = readFileSync(file, "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);

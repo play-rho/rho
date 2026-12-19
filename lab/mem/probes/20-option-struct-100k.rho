@@ -1,5 +1,3 @@
-// expect: 0
-
 // 100k LIVE Option[S3] = Some — the measured basis for the nullable-
 // pointer Option repr (round-one candidate 4, still design-note-gated):
 // a heap-struct payload wraps in a 16 B object (packed tag, pointer
@@ -9,6 +7,9 @@
 // shape Option[i32] cannot take (0 is a valid scalar payload) — that
 // ABI split by payload heapness is exactly the design cost the note
 // must settle.
+// The in-code pin: the unwrapped head and tail read back their stored
+// fields (0 and 99999) — exit 0 says the wrapper plus its owned pointee
+// held them.
 fn main() -> i32 {
   let mut keep: Array[Option[S3]] = Array.new();
   let mut i = 0;
@@ -24,7 +25,11 @@ fn main() -> i32 {
     Some(v) => v.c,
     None => -1,
   };
-  a + b - a - b
+  if a == 0 && b == 99999 {
+    0
+  } else {
+    1
+  }
 }
 
 struct S3 {

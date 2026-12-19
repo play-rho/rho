@@ -1,10 +1,9 @@
 // title: js-caller — the rho library the JS caller loads
-// expect: 0
-// expect-print: area(r = 1) = 3.142
-// expect-print: column(42, 6) = |    42|
 //
 // The demo's entry module. Its pub fns are the wasm exports the JS caller
-// in ../caller.mjs calls; its main runs the report a `rho run` shows. The
+// in ../caller.mjs calls; its main runs the report a `rho run` shows
+// (`area(r = 1) = 3.142`, then `column(42, 6) = |    42|` — the lines
+// tools/jscaller.test.mjs pins in code, judged by the exit status). The
 // two units are imported by relative path, the formatting rules come from
 // the toolchain's std — the same first-class std import every host routes.
 // Build the caller's side with ../build.mjs; the story is in ../README.md.

@@ -1,12 +1,13 @@
 // title: Probe — the lazy view's fused sum
-// expect: 0
 
 // `iter::lazy(xs)` wraps the array in a view; `.filter` / `.map` / `.take`
 // rebuild the view (no per-element allocation, no intermediate array), and
 // each terminal — `.sum()`, `.count()`, `.first()`, `.collect()` — runs ONE
 // fused loop over the raw elements. A `.filter` after a `.map` still tests
 // the RAW element (the view's own law); the one stage that changes the
-// element type is the free function `iter::lazyMap`.
+// element type is the free function `iter::lazyMap`. Every printed line
+// states the answer it expects; the verdict is main()'s exit status (0)
+// plus stdout matching the captured CLI answer byte for byte.
 
 import "std/iter";
 

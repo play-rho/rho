@@ -89,9 +89,6 @@ pub fn digitChar(d: i32, upper: bool) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 00ff
-/// // expect-print: 00FF
-/// // expect-print: 72686f
 /// import "std/hex";
 ///
 /// fn main() -> i32 {
@@ -107,6 +104,8 @@ pub fn digitChar(d: i32, upper: bool) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `00ff`, `00FF`, then `72686f`.
 pub fn encode(b: Bytes, upper: bool) -> string {
   let mut out = "";
   let mut i = 0;
@@ -140,9 +139,6 @@ pub fn encodeStr(s: string, upper: bool) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: fo
-/// // expect-print: err at 3: odd length
-/// // expect-print: err at 1: invalid hex digit
 /// import "std/hex";
 ///
 /// fn main() -> i32 {
@@ -169,6 +165,8 @@ pub fn encodeStr(s: string, upper: bool) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `fo`, then `err at 3: odd length` and `err at 1: invalid hex digit`.
 pub fn decode(s: string) -> Result[Bytes, HexErr] {
   let cs = s.chars();
   let n = cs.len();

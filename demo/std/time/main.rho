@@ -1,14 +1,10 @@
 // title: std/time — the civil calendar, RFC 3339 and checked Durations
-// expect: 0
-// expect-print: epoch = (1970,1,1 0:0:0), 2026-12-18 -> day 20805, back (2026,12,18 0:0:0)
-// expect-print: leap 1900=false 2000=true 2100=false, Feb 2024 = 29 days
-// expect-print: 2 days = 172800.0, rfc3339(0) = 1970-01-01T00:00:00Z
-// expect-print: addChecked max+1s = None, subChecked min-1s = None
 //
 // The std-exercise driver for std/time.rho: the civil calendar in both
 // directions, the leap rule, the Duration builders with checked
 // arithmetic, and the RFC 3339 stamp. tools/demo.test.mjs compiles and
-// runs this file and pins the lines above.
+// runs this file and pins the printed lines in code; the verdict is the
+// exit status (0).
 
 import "../../../std/time.rho";
 

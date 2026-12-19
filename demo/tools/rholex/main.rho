@@ -1,5 +1,4 @@
 // title: rholex — the rho tokenizer, written in rho
-// expect: 0
 //
 // Run with: rho run demo/tools/rholex/main.rho < file.rho
 //

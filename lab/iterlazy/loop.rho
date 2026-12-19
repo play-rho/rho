@@ -1,11 +1,12 @@
 // title: iterLazyLoop(100_000)
-// expect: 2503024
 
 // The hand-rolled spelling of the measurement pipeline: the same map +
 // filter + sum over the same 100k LCG elements as one while loop — the
 // shape the std docs tell the reader to beat. No import: the whole point
 // is that the loop needs nothing. The lab note
-// (lab/notes/std-iter-lazy.md) carries the method and the caveat.
+// (lab/notes/std-iter-lazy.md) carries the method and the caveat. All three
+// spellings answer the same checksum (2503024) — the agreement run.mjs
+// gates on before anything is recorded.
 fn fill(xs: Array[i32], n: i32) -> Array[i32] {
   let mut state = 12345;
   let mut i = 0;

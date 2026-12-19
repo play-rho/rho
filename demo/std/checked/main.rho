@@ -1,14 +1,10 @@
 // title: std/checked — the overflow boundary, the wrap and the saturate
-// expect: 0
-// expect-print: add 2147483646+1 = Some(2147483647), 2147483647+1 = None
-// expect-print: sub -2147483648-1 = None, mul 65536*65536 = None
-// expect-print: add64 9223372036854775807+1 = None
-// expect-print: wrappingAdd 2147483647+1 = -2147483648, saturatingAdd 2147483647+1 = 2147483647
 //
 // The std-exercise driver for std/checked.rho: the exact-width Option
 // arithmetic at the i32/i64 boundaries, next to the wrapping and
 // saturating forms the same module ships. tools/demo.test.mjs compiles
-// and runs this file and pins the lines above.
+// and runs this file and pins the printed lines in code; the verdict is
+// the exit status (0).
 
 import "../../../std/checked.rho";
 

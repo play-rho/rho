@@ -1,4 +1,3 @@
-// expect: 176
 import "std/sort";
 import "std/text";
 
@@ -11,8 +10,9 @@ import "std/text";
 // the string spelling's one block (26 sorts the same keys as
 // Array[string]: 32 B class + 4 B slot = 36 B). The 8-byte delta per key
 // is the boxing/representation difference made visible at 100k scale.
-// The return pins the sort's order: both lens, the first/last key's
-// deciding byte ('0' vs '9', a 9-byte spread) and the shared 'k' head.
+// The in-code pin: 176 = (8 + 8) * 10 + ('9' - '0') + 'k' % 100 — both
+// lens, the first/last key's deciding byte ('0' vs '9', a 9-byte spread)
+// and the shared 'k' head. Exit 0 says the sort's order held.
 fn main() -> i32 {
   let mut keys: Array[Bytes] = Array.new();
   let mut i = 0;
@@ -21,7 +21,12 @@ fn main() -> i32 {
     i += 1;
   }
   let sorted = sort::sortBy(keys, fn(a, b) => a < b);
-  (sorted.get(0).len() + sorted.get(99999).len()) * 10
-    + (sorted.get(99999)[7] as i32 - sorted.get(0)[7] as i32)
-    + sorted.get(0)[0] as i32 % 100
+  let pin = (sorted.get(0).len() + sorted.get(99999).len()) * 10 +
+    (sorted.get(99999)[7] as i32 - sorted.get(0)[7] as i32) +
+    sorted.get(0)[0] as i32 % 100;
+  if pin == 176 {
+    0
+  } else {
+    1
+  }
 }

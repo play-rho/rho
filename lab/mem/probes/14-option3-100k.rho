@@ -1,11 +1,11 @@
-// expect: 0
-
 // 100k LIVE Option[Option[Option[i32]]] — three nested Some wrappers around
 // one i32. Each level is its own heap object (16 B class under the packed
 // variant tag), so one carried scalar costs 3 x 16 = 48 B plus 3 x 4 B of
 // pointer slots. Isolates: the per-level wrapper multiplication that deep
 // optional nesting pays. (Array.get returns the element itself, so this
 // unwraps all three levels.)
+// The in-code pin: the fully unwrapped head and tail read back their stored
+// scalars (0 and 99999) — exit 0 says all three wrapper levels held.
 fn main() -> i32 {
   let mut keep: Array[Option[Option[Option[i32]]]] = Array.new();
   let mut i = 0;
@@ -33,5 +33,9 @@ fn main() -> i32 {
     },
     None => -1,
   };
-  a + b - a - b
+  if a == 0 && b == 99999 {
+    0
+  } else {
+    1
+  }
 }

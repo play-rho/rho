@@ -1,4 +1,3 @@
-// expect: 168
 import "std/sort";
 import "std/text";
 
@@ -8,8 +7,9 @@ import "std/text";
 // The per-key law under measurement: align8(20 + 8) = 28 -> the 32 B
 // class, ONE heap object per key, + 4 B slot = 36 B — 8 B/key under the
 // Bytes twin's 44 B (its separate data buffer rounds 8 bytes into a 16 B
-// class). The return pins the sorted order by identity: both lens, the
-// first key spelled equal ("k0000000") and the last ("k0099999").
+// class). The in-code pin: 168 = (8 + 8) * 10 + 5 + 3 — both lens and the
+// sorted order's identity, the first key spelled "k0000000" and the last
+// "k0099999". Exit 0 says the sort's order held.
 fn main() -> i32 {
   let mut keys: Array[string] = Array.new();
   let mut i = 0;
@@ -18,7 +18,12 @@ fn main() -> i32 {
     i += 1;
   }
   let sorted = sort::sortBy(keys, fn(a, b) => text::compare(a, b) < 0);
-  (sorted.get(0).len() + sorted.get(99999).len()) * 10
-    + (if sorted.get(0) == "k0000000" { 5 } else { 0 })
-    + (if sorted.get(99999) == "k0099999" { 3 } else { 0 })
+  let pin = (sorted.get(0).len() + sorted.get(99999).len()) * 10 +
+    if sorted.get(0) == "k0000000" { 5 } else { 0 } +
+    if sorted.get(99999) == "k0099999" { 3 } else { 0 };
+  if pin == 168 {
+    0
+  } else {
+    1
+  }
 }
