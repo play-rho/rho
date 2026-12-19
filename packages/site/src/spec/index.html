@@ -1569,13 +1569,35 @@ fn main() -> i32 {
               and <code>\xNN</code> with two hex digits; character literals understand the same
               escapes. <code>\u</code> spells a Unicode scalar value in two shapes —
               <code>\uXXXX</code> with four hex digits, or <code>\u{...}</code> with one to six
-              (a surrogate half is rejected). <code>\xNN</code> is the Latin-1 scalar with that
-              code point, re-encoded as UTF-8: <code>"\xFF"</code> is a two-byte string that
-              equals <code>"ÿ"</code>, not a raw byte. The formatter prints a literal holding a
-              C0 control as an escape spelling — <code>\t</code>, <code>\r</code>,
+              (a surrogate half is rejected). <code>\xNN</code> is ASCII only (00–7F, Rust's
+              rule): a byte spelling never silently means a code point, so <code>"\xFF"</code>
+              is a compile error (E0005) whose fix names both spellings — write
+              <code>"\u00FF"</code> for the <code>ÿ</code> scalar, or the bytes literal
+              <code>b"\xFF"</code> below for the raw byte. Character literals keep
+              <code>\xNN</code> as the scalar with that code point (a single <code>char</code>
+              has no bytes/text ambiguity to conflate). The formatter prints a literal holding
+              a C0 control as an escape spelling — <code>\t</code>, <code>\r</code>,
               <code>\n</code> and <code>\0</code> keep their short forms, every other C0 control
               takes <code>\u{...}</code> — so a formatted file stays text, never a raw control
               byte.
+            </li>
+            <li>
+              <strong>Bytes literals</strong> <code>b"\xFF\x00"</code> spell raw content, never
+              text: <code>b</code> must sit directly against the quote (<code>b"x"</code> — a
+              spaced <code>b "x"</code> is the identifier <code>b</code> beside a string), and
+              the literal builds a fresh <code>Bytes</code> whose buffer is exactly the content
+              bytes. The escape set is the byte-flavored subset — <code>\xNN</code> with any
+              byte value 00–FF (the spell that justifies the literal), <code>\\</code>,
+              <code>\"</code>, <code>\n</code>, <code>\t</code>, <code>\r</code> and
+              <code>\0</code> — while <code>\u</code> and <code>${...}</code> interpolation have
+              no meaning here: bytes are not text, so a bytes literal carries no interpolations
+              and no Unicode escapes, and an unknown escape is refused (E0005). The literal IS
+              a <code>Bytes</code>: <code>b"\xFF".get(0)</code> is <code>255</code>,
+              <code>len()</code>, indexing, <code>==</code>, iteration and <code>Bytes</code>
+              keys all answer it like any other <code>Bytes</code> value — and every mention is
+              a fresh object, since a <code>Bytes</code> is mutable and reference-counted,
+              unlike an immortal string literal. <code>b""</code> is the empty
+              <code>Bytes</code>.
             </li>
             <li>
               A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the

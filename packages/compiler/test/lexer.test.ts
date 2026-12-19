@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, splitInterpolation, tokenize, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
+import { check, splitInterpolation, tokenize, unescapeBytesLiteral, unescapeCharLiteral, unescapeStringLiteral } from "../src/index.js";
 
 describe("lexer", () => {
   it("tokenizes all keywords with accurate spans", () => {
@@ -686,5 +686,110 @@ describe("lexer: \\u unicode escapes", () => {
   it("the escape compiles and runs end to end", () => {
     const res = check('fn main() -> i32 {\n  let s = "\\u{1F600}";\n  return s.len() * 10 + s.charsCount();\n}\n');
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+});
+
+describe("lexer: \\x escapes are ASCII only in string literals", () => {
+  /** The exact refusal text for one out-of-range hex spelling. */
+  function expectXRefusal(digits: string, cp: string): void {
+    const { diagnostics } = tokenize(`"\\x${digits}"`);
+    assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+    assert.equal(diagnostics[0]!.code, "E0005");
+    assert.equal(
+      diagnostics[0]!.message,
+      `hex escape '\\x${digits}' is out of range: string escapes are ASCII (00-7F), and '\\x' never spells a code point — write '\\u00${digits}' for U+00${cp}, or a bytes literal b"\\x${digits}" for the raw byte`,
+    );
+  }
+
+  it("E0005: a byte spelling above 0x7F is refused, naming \\uNNNN and b\"…\"", () => {
+    expectXRefusal("80", "80");
+    expectXRefusal("FF", "FF");
+    expectXRefusal("e9", "E9");
+  });
+
+  it("the refusal span covers the whole escape", () => {
+    const src = '"x\\xFFy"';
+    const { diagnostics } = tokenize(src);
+    assert.equal(diagnostics.length, 1);
+    const d = diagnostics[0]!;
+    assert.equal(src.slice(d.start, d.end), "\\xFF");
+  });
+
+  it("the 0x7F boundary stays legal, and \\x41 still spells 'A'", () => {
+    assert.deepEqual(tokenize('"\\x7f\\x41\\x00"').diagnostics, [], JSON.stringify(tokenize('"\\x7f\\x41\\x00"').diagnostics));
+    const res = check('fn main() -> i32 {\n  let s = "\\x41b";\n  return s.len();\n}\n');
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("a char literal's \\xNN is untouched: it names one scalar value", () => {
+    // The ASCII law scopes to string literals, where a byte spelling sits
+    // beside text; a char literal has no bytes/text ambiguity to conflate.
+    assert.deepEqual(tokenize("'\\xff'").diagnostics, [], JSON.stringify(tokenize("'\\xff'").diagnostics));
+    assert.equal(unescapeCharLiteral("'\\xff'"), 0xff);
+  });
+});
+
+describe("lexer: bytes literals b\"...\"", () => {
+  it("scans the token whole, quotes included", () => {
+    const { tokens, diagnostics } = tokenize('b"\\xFF\\x00ab\\n"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.deepEqual(tokens.map((t) => t.kind), ["BytesLit", "Eof"]);
+    assert.equal(tokens[0]!.text, 'b"\\xFF\\x00ab\\n"');
+  });
+
+  it("decodes the byte-flavored escape set", () => {
+    const { tokens } = tokenize('b"a\\n\\r\\t\\\\\\"\\0\\xFF\\x80"');
+    assert.equal(tokens[0]!.kind, "BytesLit");
+    assert.deepEqual(unescapeBytesLiteral(tokens[0]!.text), [
+      0x61, 0x0a, 0x0d, 0x09, 0x5c, 0x22, 0x00, 0xff, 0x80,
+    ]);
+  });
+
+  it("every two-digit hex byte is legal, 0x00 through 0xFF — the spell that justifies the literal", () => {
+    assert.deepEqual(tokenize('b"\\x00\\x7f\\x80\\xff"').diagnostics, []);
+  });
+
+  it("the string escape set's text-only members are refused", () => {
+    function expectBytesEscapeRefusal(src: string, message: string): void {
+      const { diagnostics } = tokenize(src);
+      assert.equal(diagnostics.length, 1, JSON.stringify(diagnostics));
+      assert.equal(diagnostics[0]!.code, "E0005");
+      assert.equal(diagnostics[0]!.message, message);
+    }
+    expectBytesEscapeRefusal(
+      'b"\\q"',
+      "unknown escape sequence '\\q' in bytes literal; bytes literals support \\xNN, \\\\, \\\", \\n, \\t, \\r and \\0",
+    );
+    expectBytesEscapeRefusal(
+      'b"\\u{41}"',
+      "unknown escape sequence '\\u' in bytes literal; bytes literals support \\xNN, \\\\, \\\", \\n, \\t, \\r and \\0",
+    );
+    expectBytesEscapeRefusal('b"\\x1"', "invalid hex escape sequence in bytes literal");
+    expectBytesEscapeRefusal('b"\\xZZ"', "invalid hex escape sequence in bytes literal");
+  });
+
+  it("an unterminated bytes literal is E0006", () => {
+    const { diagnostics } = tokenize('b"abc');
+    assert.equal(diagnostics.length, 1);
+    assert.equal(diagnostics[0]!.code, "E0006");
+    assert.equal(diagnostics[0]!.message, "unterminated bytes literal");
+  });
+
+  it("`${` inside is just two bytes: bytes carry no interpolation", () => {
+    const { tokens, diagnostics } = tokenize('b"a${x}b"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens[0]!.kind, "BytesLit");
+    assert.deepEqual(unescapeBytesLiteral(tokens[0]!.text), [..."a${x}b"].map((c) => c.charCodeAt(0)));
+  });
+
+  it("`b \"x\"` with a space is the identifier b beside a string", () => {
+    const { tokens, diagnostics } = tokenize('b "x"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.deepEqual(tokens.map((t) => t.kind), ["Ident", "StringLit", "Eof"]);
+  });
+
+  it("an identifier ending in b before a quote keeps the identifier whole", () => {
+    const { tokens } = tokenize('fab "x"');
+    assert.deepEqual(tokens.map((t) => t.kind), ["Ident", "StringLit", "Eof"]);
   });
 });

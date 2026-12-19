@@ -19,6 +19,7 @@ import {
   DestructureElem,
   DestructurePattern,
   Expr,
+  BytesLitExpr,
   FieldExpr,
   FnDecl,
   ForStmt,
@@ -321,6 +322,7 @@ const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: fals
 const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
 const F64_TYPE: RhoType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
 const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
+const BYTES_TYPE: RhoType = { kind: "bytes" };
 
 /** Closure object offset of the hoisted body's funcref-table slot. */
 const CLOSURE_SLOT_OFFSET = 12;
@@ -4229,6 +4231,10 @@ class Lowerer {
         return;
       }
 
+      case "BytesLitExpr":
+        this.lowerBytesLit(expr, dst);
+        return;
+
       case "InterpStringExpr":
         this.lowerInterpString(expr, dst);
         return;
@@ -5855,6 +5861,31 @@ class Lowerer {
   }
 
   /**
+   * A bytes literal `b"\xFF\x00"`: one preallocated Bytes object, then one
+   * push per content byte. `Bytes.new(n)` sizes the buffer for the content
+   * up front (the runtime's 8-byte starter clamp keeps the growth law), so
+   * no push ever regrows. Every mention is a fresh object — a Bytes is
+   * mutable and reference-counted, so unlike a string literal it can never
+   * share one immortal pool copy. Each push reads the receiver through the
+   * loadLocal temp shape the method sugar produces, so the RC pass's
+   * borrowed-call rewrite applies exactly as it does to a written
+   * `b.push(v)` chain: the object moves once, into the destination.
+   */
+  private lowerBytesLit(expr: BytesLitExpr, dst: IrLocal | undefined): void {
+    if (dst === undefined) return;
+    const obj = this.newTemp(BYTES_TYPE, "bytes.lit");
+    const len = this.emitConstI32(expr.bytes.length, "bytes.litLen");
+    this.emit({ k: "call", dst: obj.index, func: "rho_bytes_new_cap", args: [len.index] });
+    for (const byte of expr.bytes) {
+      const recv = this.readLocal(obj, "bytes.litRecv");
+      if (recv === undefined) return;
+      const value = this.emitConstI32(byte, "bytes.litByte");
+      this.emit({ k: "call", func: "rho_bytes_push", args: [recv.index, value.index] });
+    }
+    this.emit({ k: "storeLocal", dst: dst.index, src: obj.index, wasm: "i32" });
+  }
+
+  /**
    * `"a${x}b"`: evaluate every piece into a temp (text pieces are static
    * immortal strings, so they cost no allocation) and join them with one
    * n-ary concat — one size pass, one allocation, one copy per piece.
@@ -6142,6 +6173,38 @@ class Lowerer {
         // evaluated (it must be side-effect-free — see the checker's message
         // law). assert and unreachable check in every build.
         if (info.kind === "debug_assert" && !this.debugEnabled) return;
+        if (info.msgTemplate === true) {
+          // A template message: the pieces format at trap time. The static
+          // parts ride the pool (lowerInterpString loads them as immortals);
+          // the values are evaluated lazily — only on the failure path — and
+          // formatted exactly the way an ordinary `"${...}"` would print
+          // them, then joined into one heap string. `__rho_assert_template`
+          // fills the same record shape the pool path does (msgPtr at the
+          // string's data, msgLen from its header) and traps; the object is
+          // abandoned by the trap the way every trap abandons its frame.
+          const template = expr.args[info.kind === "unreachable" ? 0 : 1]! as InterpStringExpr;
+          const cond =
+            info.kind === "unreachable" ? undefined : this.evalToTemp(expr.args[0]!, "assert.cond");
+          if (info.kind !== "unreachable" && cond === undefined) return;
+          const formatInstrs: IrInstr[] = [];
+          this.intoList(formatInstrs, () => {
+            const msg = this.newTemp(STRING_TYPE, "assert.msg");
+            this.lowerInterpString(template, msg);
+            const offset = this.emitConstI32(expr.span.start, "assert.offset");
+            this.emit({ k: "call", func: "__rho_assert_template", args: [msg.index, offset.index] });
+          });
+          if (cond === undefined) {
+            // unreachable(template): the trap is unconditional; fill the
+            // expected value slot with a dead zero exactly like the pool path.
+            for (const instr of formatInstrs) this.emit(instr);
+            if (dst !== undefined && dst.wasm !== "none") {
+              this.emit({ k: "const", dst: dst.index, wasm: dst.wasm as WasmVal, value: 0 });
+            }
+            return;
+          }
+          this.emit({ k: "if", cond: cond.index, then: [], else: formatInstrs });
+          return;
+        }
         // The message's bytes live in the static string pool forever
         // (immortal literals), so the trap record can carry the data
         // address and byte length for the host to read after the trap —

@@ -752,6 +752,7 @@ export {
   scanComments,
   splitInterpolation,
   unescapeStringLiteral,
+  unescapeBytesLiteral,
   unescapeCharLiteral,
 } from "./lexer.js";
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";

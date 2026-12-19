@@ -1100,6 +1100,11 @@ fn main() -> i32 {
   // the low eight bits: 250 + 8 wraps to 2 inside a loop (the shape the hoist
   // guards), and the loop ends at zero live objects.
   ["bytes/index-compound-loop", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(250);\n  b.push(10);\n  let mut i = 0;\n  while i < 2 {\n    b[i] += 8;\n    i += 1;\n  }\n  return b[0] * 100 + b[1];\n}\n', "", 218],
+  // The bytes literal b"\xFF": a Bytes value spelled byte by byte. get(0)
+  // answers 255 (the acceptance law), the byte-flavored escape set decodes
+  // to its content bytes with 0x00 and the 0x7f/0x80 boundary exact, and two
+  // content-equal spellings compare equal as fresh objects.
+  ["bytes/literal-get-255", 'fn main() -> i32 {\n  let lit = b"\\xFF";\n  if lit.get(0) != 255 { return 1; }\n  if lit.len() != 1 { return 2; }\n  let mixed = b"\\x00\\x7f\\x80\\xff";\n  if mixed.len() != 4 { return 3; }\n  if mixed.get(0) != 0 || mixed.get(1) != 127 || mixed.get(2) != 128 || mixed.get(3) != 255 { return 4; }\n  let twin = b"\\x00\\x7f\\x80\\xff";\n  if mixed != twin { return 5; }\n  let empty = b"";\n  if empty.len() != 0 { return 6; }\n  return 9;\n}\n', "", 9],
 
   // ---- closures & function values ----
   // Method value: `h.op` is a closure over a by-value copy of the receiver.
@@ -1429,6 +1434,13 @@ fn main() -> i32 {
   ["lex/char-escape-set", "fn main() -> i64 {\n  let a = '\\0';\n  let b = '\\x41';\n  let c = '\\'';\n  let d = '\\\\';\n  let bi = (b as i32) as i64 * 10;\n  let ci = (c as i32) as i64;\n  let di = (d as i32) as i64;\n  return (a as i32) as i64 * 1000 + bi + ci + di;\n}\n", "", 781n],
   ["lex/separator-law", 'fn main() -> i32 {\n  return 1__2 + 1_ + 0x_FF;\n}\n', "", 268],
   ["lex/nul-string-len", 'fn main() -> i32 {\n  let s = "a\\x00b";\n  return s.len();\n}\n', "", 3],
+  // "\xFF" is refused (E0005): a byte spelling never silently means a code
+  // point, and the pointed fix names both spellings — '\u00FF' for the
+  // scalar, the bytes literal b"\xFF" for the raw byte. The 0x7F boundary
+  // stays legal.
+  ["lex/x-high-byte-refusal", 'fn main() -> i32 {\n  let s = "\\xFF";\n  return s.len();\n}\n',
+    "DIAG", { message: "hex escape '\\xFF' is out of range: string escapes are ASCII (00-7F), and '\\x' never spells a code point — write '\\u00FF' for U+00FF, or a bytes literal b\"\\xFF\" for the raw byte" }],
+  ["lex/x-ascii-boundary-ok", 'fn main() -> i32 {\n  let s = "a\\x7fb";\n  return s.len();\n}\n', "", 3],
   ["lit/i32-wrap-window", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  let y: i32 = 4294967295;\n  if x == -2147483648 && y == -1 { return 1; }\n  return 0;\n}\n', "", 1],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 
@@ -3339,6 +3351,17 @@ fn main() -> i32 {
   ["trap/assert-passes", 'fn main() -> i32 {\n  assert(2 + 2 == 4, "math holds");\n  7\n}\n', "", 7],
   ["trap/assert-fails-with-message", 'fn main() -> i32 {\n  let x = 5;\n  assert(x > 10, "x must be greater than 10");\n  0\n}\n',
     "TRAP-KIND", { kind: 5, msg: "x must be greater than 10" }],
+  // The template message: the static parts ride the pool, the values format
+  // at trap time into the bytes the record points at — the host reads the
+  // FORMATTED text through the same msgPtr/msgLen pair a plain literal uses,
+  // and a passing template evaluates none of its pieces.
+  ["trap/assert-template-message", 'fn main() -> i32 {\n  let x = 10;\n  let n = 5;\n  assert(x < n, "${x} >= ${n}");\n  0\n}\n',
+    "TRAP-KIND", { kind: 5, msg: "10 >= 5" }],
+  ["trap/assert-template-passes", 'fn main() -> i32 {\n  let x = 1;\n  assert(x == 1, "${x} wrong");\n  7\n}\n', "", 7],
+  // A computed string has no compile-time parts to place: the refusal names
+  // the template law with the fix spelled out.
+  ["assert/msg-computed-refused", 'fn main() -> i32 {\n  let m = "computed";\n  assert(1 == 1, m);\n  return 0;\n}\n',
+    "DIAG", { message: "assert messages must be string templates" }],
   // debug_assert is silent by default — and its condition is NOT evaluated
   // (boom() would itself trap out-of-bounds if it ran).
   ["trap/debug-assert-off", 'fn boom() -> bool {\n  let a: Array[i32] = Array.new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',

@@ -545,6 +545,7 @@ export type Expr =
   | BoolLitExpr
   | CharLitExpr
   | StringLitExpr
+  | BytesLitExpr
   | InterpStringExpr
   | UnitLitExpr
   | IdentExpr
@@ -599,6 +600,17 @@ export interface CharLitExpr {
 export interface StringLitExpr {
   kind: "StringLitExpr";
   value: string;
+  span: Span;
+}
+
+/**
+ * A bytes literal `b"\xFF\x00"`: raw content bytes, never text. `bytes` holds
+ * the escaped content as one number per byte (0-255); the literal builds a
+ * fresh `Bytes` object at run time, so every mention owns its buffer.
+ */
+export interface BytesLitExpr {
+  kind: "BytesLitExpr";
+  bytes: number[];
   span: Span;
 }
 

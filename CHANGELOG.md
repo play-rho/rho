@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **bytes literals `b"\xFF\x00"` — raw content bytes, never text** — the
+  literal the `\x` restriction above makes room for: `b` sits directly
+  against the quote (`b"x"`; a spaced `b "x"` stays the identifier beside a
+  string), the escape set is the byte-flavored subset — `\xNN` with any
+  byte value 00–FF (the spell that justifies the literal), `\\`, `\"`,
+  `\n`, `\t`, `\r`, `\0` — and `\u`/`${...}` have no meaning here: bytes
+  are not text, so a bytes literal carries no interpolations and no
+  Unicode escapes, and an unknown escape is refused (E0005). The literal
+  IS a `Bytes`: `b"\xFF".get(0)` is `255`, and `len()`, indexing, `==`,
+  iteration, mutation and `Bytes` keys all answer it like any other
+  `Bytes` value. Every mention is a fresh object — a `Bytes` is mutable
+  and reference-counted, so unlike a string literal it can never share one
+  immortal pool copy — and `b""` is the empty `Bytes`.
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.
@@ -1884,6 +1897,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rides the playground's examples tree.
 
 ### Changed
+
+- **BREAKING: `\xNN` in a string literal is ASCII only (00–7F)** — Rust's
+  rule, closing the conflation where a byte spelling silently meant a code
+  point: today's `"\xFF"` is `ÿ`, a two-byte string that reads as a byte.
+  Now the spelling is refused with E0005 and the pointed fix names both
+  legal spellings — `"\u00FF"` for the scalar, the new bytes literal
+  `b"\xFF"` for the raw byte. Character literals keep `\xNN` as the scalar
+  with that code point (a single `char` has no bytes/text ambiguity), and
+  every `\xNN` at or below `\x7F` keeps working. The tree's own sources
+  needed no migration — the only `\xNN` escapes in std, examples and tests
+  were already ASCII.
+- **`assert(cond, msg)` (and `debug_assert`, `unreachable`) take an
+  interpolated message** — the message people want is
+  `assert(x < n, "${x} >= ${n}")`, and now it compiles: the static parts go
+  to the string pool exactly as a plain literal's do, and the interpolated
+  values are formatted at trap time into the message bytes the trap record
+  points at, so the host prints the formatted text through the same
+  msgPtr/msgLen pair as before — `assertion failed: 10 >= 5` — with no host
+  change on any surface (CLI, in-process runner, playground, web worker).
+  Interpolations type-check under the ordinary template law (each piece's
+  type, its `Show` dispatch and its format spec), pieces are evaluated only
+  on the failure path, and a plain literal message behaves exactly as
+  before. The message must still be a template expression: a computed
+  (runtime-built) string has no compile-time parts to place, and is refused
+  with E0200 naming the law and the template spelling.
 
 - **the two fir transforms reverted for their byte cost re-land on the
   current pass architecture: the accumulator-chain fusion and the

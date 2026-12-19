@@ -755,6 +755,11 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
       return escapeChar(expr.value);
     case "StringLitExpr":
       return escapeString(expr.value);
+    case "BytesLitExpr":
+      // Printed as written: the byte escapes are the canonical spelling of
+      // their own content, and re-escaping could only move it away from the
+      // author's `b"\xFF\x00"`.
+      return ctx.source.slice(expr.span.start, expr.span.end);
     case "InterpStringExpr":
       // Printed as written: its expressions and any comment in them live inside
       // one string token, where the printer cannot see them.

@@ -518,17 +518,17 @@ fn main() -> i32 {
     assert.ok(result.diagnostics.some((d) => d.message.includes("debug_assert condition")));
   });
 
-  it("the message law: a computed message is a compile error", async () => {
+  it("the message law: a computed message is a compile error naming the template law", async () => {
     const result = compile(`fn main() -> i32 {
   let m = "computed";
   assert(1 == 1, m);
   0
 }`);
     assert.equal(result.ok, false);
-    assert.ok(
-      result.diagnostics.some((d) => d.message.includes("assert messages must be string literals")),
-      JSON.stringify(result.diagnostics),
-    );
+    const diag = result.diagnostics.find((d) => d.message.includes("assert messages must be string templates"));
+    assert.ok(diag, JSON.stringify(result.diagnostics));
+    assert.equal(diag.code, "E0200", "the refusal names the template law, not a call-arity voice");
+    assert.ok(diag.message.includes("${x} out of range"), "the fix names the template spelling");
   });
 
   it("the message law applies to debug_assert and unreachable too", () => {
@@ -538,6 +538,7 @@ fn main() -> i32 {
   0
 }`);
     assert.equal(a.ok, false);
+    assert.ok(a.diagnostics.some((d) => d.message.includes("debug_assert messages must be string templates")));
     const b = compile(`fn pick(n: i32) -> i32 {
   match n {
     1 => 1,
@@ -548,7 +549,110 @@ fn main() -> i32 {
   0
 }`);
     assert.equal(b.ok, false);
-    assert.ok(b.diagnostics.some((d) => d.message.includes("unreachable messages must be string literals")));
+    assert.ok(b.diagnostics.some((d) => d.message.includes("unreachable messages must be string templates")));
+  });
+
+  /** Compile, run main to its trap, and decode the record's message bytes. */
+  async function trappedMsg(
+    source: string,
+    opts?: { build?: Record<string, unknown> },
+  ): Promise<{ kind: number; msg: string }> {
+    const result = compile(source, opts as never);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // The trap is the point.
+    }
+    const rec = readRecord(instance);
+    const bytes = new Uint8Array((instance.exports["memory"] as WebAssembly.Memory).buffer, rec.msgPtr, rec.msgLen);
+    return { kind: rec.kind, msg: new TextDecoder().decode(bytes) };
+  }
+
+  it("a template message traps with the interpolated values formatted", async () => {
+    const { kind, msg } = await trappedMsg(`fn main() -> i32 {
+  let x = 10;
+  let n = 5;
+  assert(x < n, "\${x} >= \${n}");
+  0
+}`);
+    assert.equal(kind, TRAP_KIND_ASSERT);
+    assert.equal(msg, "10 >= 5");
+  });
+
+  it("a template message formats each type the ordinary template law prints", async () => {
+    // Strings raw, floats through their shortest form, bools as words, chars
+    // decoded — the same rendering a printed "..." of the same pieces gives.
+    const { kind, msg } = await trappedMsg(`fn main() -> i32 {
+  let name = "wheel";
+  let i = 7;
+  let v = 2.5;
+  let ok = false;
+  let c = 'z';
+  assert(i < 3, "\${name}: index \${i} past end, v=\${v} ok=\${ok} c=\${c}");
+  0
+}`);
+    assert.equal(kind, TRAP_KIND_ASSERT);
+    assert.equal(msg, "wheel: index 7 past end, v=2.5 ok=false c=z");
+  });
+
+  it("a format spec inside a template message follows the ordinary template law", async () => {
+    const { kind, msg } = await trappedMsg(`fn main() -> i32 {
+  let v = 2.5;
+  assert(v > 9.0, "v = \${v:.2} too small");
+  0
+}`);
+    assert.equal(kind, TRAP_KIND_ASSERT);
+    assert.equal(msg, "v = 2.50 too small");
+  });
+
+  it("an unknown spec inside a template message is refused by the spec law", () => {
+    const result = compile(`fn main() -> i32 {
+  let f = 1.5;
+  assert(f > 9.0, "v = \${f:q} too small");
+  0
+}`);
+    assert.equal(result.ok, false);
+    assert.ok(result.diagnostics.length > 0, "the message's own spec law refuses it");
+  });
+
+  it("a template value is evaluated only on the failure path", async () => {
+    // bump() would push the count to 1 if the message's interpolation ran on
+    // the passing path; the assert holds, so the count stays 0.
+    const value = await runMain(`fn main() -> i32 {
+  let mut count = 0;
+  let bump = fn() -> i32 {
+    count += 1;
+    return count;
+  };
+  let x = 1;
+  assert(x == 1, "x was \${bump()}");
+  count
+}`);
+    assert.equal(value, 0, "the template's pieces never ran when the assertion held");
+  });
+
+  it("debug_assert with a template message checks when the build sets debug: true", async () => {
+    const { kind, msg } = await trappedMsg(`fn main() -> i32 {
+  let n = 3;
+  debug_assert(n == 2, "n was \${n}");
+  0
+}`, { build: { debug: true } });
+    assert.equal(kind, TRAP_KIND_ASSERT);
+    assert.equal(msg, "n was 3");
+  });
+
+  it("unreachable with a template message formats its values", async () => {
+    const { kind, msg } = await trappedMsg(`fn must(n: i32) -> i32 {
+  if n == 1 { 10 } else { unreachable("n was \${n}") }
+}
+fn main() -> i32 {
+  must(2)
+}`);
+    assert.equal(kind, TRAP_KIND_ASSERT);
+    assert.equal(msg, "n was 2");
   });
 
   it("arity and condition-type errors are positioned diagnostics", () => {

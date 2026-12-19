@@ -831,8 +831,9 @@ Works today:
   not stack bytes, and `depth-limit = 0` in rho.toml (or `depthLimit: false`) turns it off;
   and the assertion builtins `assert(cond, msg)`, `debug_assert(cond, msg)` (emitted only
   in debug builds) and `unreachable(msg)` trap as `assertion failed: <msg>` — the message
-  must be a string literal, because the host reads it from the module's string pool after
-  the trap
+  must be a string template (a literal, or a literal with `${...}` interpolations whose
+  values the trap formats into the message: `assert(x < n, "${x} >= ${n}")` reports
+  `assertion failed: 10 >= 5`), because the host reads it from the module after the trap
 - Bounds checks the compiler proves away: where a loop provably reads in range — the
   canonical `for i in 0..a.len() {
   ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, a
@@ -853,8 +854,9 @@ Works today:
   corrupt the heap, or trap, so the record carries nothing reliable for such a trap
 - `weak[T]` with `weak_new` and `weak_upgrade`
 - String concatenation with `+`, interpolation `"${expr}"` for the primitive types,
-  string equality and `.len()`. In literals `\xNN` spells the Latin-1 scalar re-encoded
-  as UTF-8, so `"\xFF"` has length 2, not 1
+  string equality and `.len()`. In literals `\xNN` is ASCII only (00–7F): a byte spelling
+  never silently means a code point, and raw bytes spell a `Bytes` literal instead —
+  `b"\xFF\x00"` with the byte-flavored escapes, so `b"\xFF".get(0)` is `255`
 - Printing: `print`, `println`, `eprint` and `eprintln` over WASI `fd_write`, in `rho run`
   (Node.js and `--wasmtime`) and in the playground
 - Input: `readLine()` returns one line of stdin without the newline; `rho run` reads
