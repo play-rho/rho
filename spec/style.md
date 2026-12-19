@@ -133,10 +133,12 @@ through `rho build --web`.
   contract: arguments, the return, the error members, the bounds. What
   `rho doc` renders is this contract, so write it for the reader of the
   API, not the reader of the file.
-- A module opens with `// name — one line.` and, when the module has
-  laws worth pinning, CAPS section headers (`// GRAMMAR.`, `// STRICTNESS.`,
-  `// LAW (pinned by std/tests/…)`) stating the law. Comments state law,
-  not mechanics — the code shows the mechanics.
+- A module opens with its unit-version header, `// version: X.Y.Z` (the
+  line spec/versions.md audits), and its first `///` doc comment names the
+  module — `/// sort — stable merge sort and ordered-array helpers, …`.
+  Where a module has laws worth pinning, CAPS section headers (`// SIZE
+  LAW.`, `// DETERMINISM.`, `// LAW (pinned by std/tests/…)`) state the
+  law. Comments state law, not mechanics — the code shows the mechanics.
 
 ## Tests and examples
 
@@ -144,9 +146,11 @@ through `rho build --web`.
   and cover the whole public surface plus its error paths, compiled
   through the real pipeline.
 - `examples/*.rho` are the only place showcased programs live, each
-  starting `// title:` and `// expect:` (plus `// expect-print:` when it
-  prints). Anything the README, the site or a benchmark claims about the
-  language must trace to one of these programs.
+  starting `// title:` (display metadata only — comments are comments, and
+  no machine-readable expectation lives in any comment; what an example
+  computes is pinned by a real program under `tests/examples/`). Anything
+  the README, the site or a benchmark claims about the language must trace
+  to one of these programs.
 
 ## Formatting
 

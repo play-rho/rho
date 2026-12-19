@@ -106,18 +106,21 @@
 - `///` 文档注释写在 `pub` 项上——一行摘要，然后是契约：参数、返回值、
   错误成员、界限。`rho doc` 渲染的就是这份契约，所以为 API 的读者而写，
   而不是为这个文件的读者而写。
-- 模块以 `// name — one line.` 开头；当模块有值得钉住的法则时，用大写
-  节标题（`// GRAMMAR.`、`// STRICTNESS.`、
-  `// LAW (pinned by std/tests/…)`）陈述法则。注释陈述法则，不陈述
-  机制——机制由代码展示。
+- 模块以单元版本头 `// version: X.Y.Z` 开头（即 spec/versions.md 审计的
+  那一行），首个 `///` 文档注释命名模块——`/// sort — stable merge sort
+  and ordered-array helpers, …`。当模块有值得钉住的法则时，用大写节标题
+  （`// SIZE LAW.`、`// DETERMINISM.`、`// LAW (pinned by std/tests/…)`）
+  陈述法则。注释陈述法则，不陈述机制——机制由代码展示。
 
 ## 测试与示例 {#tests-and-examples}
 
 - 标准库模块的 API 测试放在 `std/tests/<module>_api.rho`，覆盖全部
   公共表面及其错误路径，经由真实流水线编译。
-- `examples/*.rho` 是展示程序唯一的居所，每个都以 `// title:` 和
-  `// expect:` 开头（打印的程序再加 `// expect-print:`）。README、网站
-  或基准测试对语言作出的任何断言，都必须能追溯到这些程序之一。
+- `examples/*.rho` 是展示程序唯一的居所，每个都以 `// title:` 开头
+  （仅作展示元数据——注释只是注释，任何注释中都不存在机器可读的
+  期望约定；示例计算出的结果由 `tests/examples/` 下的真实程序钉住）。
+  README、网站或基准测试对语言作出的任何断言，都必须能追溯到这些
+  程序之一。
 
 ## 格式化 {#formatting}
 

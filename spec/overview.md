@@ -1124,6 +1124,9 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   matched). An arm may carry a guard, `pat if cond => body`: `cond` is a bool
   expression over the arm's bindings, evaluated only after the pattern matches; when
   it is false the arm falls through to the next one.
+- The scrutinee evaluates exactly once, before any arm runs: the arms test the value
+  it produced and never re-run the expression (a side-effecting scrutinee call is the
+  count the `evalorder/match-scrutinee-once` probe pins).
 - Diverging arm bodies: an arm whose body is a bare `return` needs no braces —
   `0 => return -1,` is the arm the explicit `_ => { return -1; }` block arm spells.
   An arm that provably diverges (`return`, `break` or `continue` — in the shorthand

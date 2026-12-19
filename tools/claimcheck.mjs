@@ -7167,6 +7167,36 @@ fn main() -> i32 {
 }
 `, "", 0],
 
+  // ---- spec-law pins: the "evaluated exactly once" and snapshot laws ----
+  // Each probe holds one sentence of spec/overview.md to an exact value: a
+  // lowering that re-evaluates or re-reads what the spec names "once" flips
+  // the digit that counts the observations. The side-effect counter is a
+  // pushed element (no call-counting closure machinery beyond a light fn).
+  // `for x in lo..hi`: both bounds evaluate exactly once before the loop.
+  // The sum is 0+1+2 = 6, two pushes (lo, hi) -> 302.
+  ["evalorder/range-bounds-once", 'fn main() -> i32 {\n  let calls: Array[i32] = Array.new();\n  let lo = fn() -> i32 { calls.push(1); 0 };\n  let hi = fn() -> i32 { calls.push(1); 3 };\n  let mut s = 0;\n  for x in lo()..hi() {\n    s += x;\n  }\n  return s * 100 + calls.len();\n}\n', "", 302],
+  // A match evaluates its scrutinee once: the arms read the value, they do
+  // not re-run the expression. arm 7 taken, one call -> 21.
+  ["evalorder/match-scrutinee-once", 'fn main() -> i32 {\n  let calls: Array[i32] = Array.new();\n  let mk = fn() -> i32 { calls.push(1); 7 };\n  let v = match mk() {\n    0 => 1,\n    7 => 2,\n    _ => 3,\n  };\n  return v * 10 + calls.len();\n}\n', "", 21],
+  // Set iteration visits ONE snapshot of the live elements: adds and the
+  // removal of the current element inside the body cannot extend or shift
+  // what the running loop visits. Three original elements -> 3.
+  ["evalorder/set-snapshot-under-mutation", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(1);\n  s.add(2);\n  s.add(3);\n  let mut n = 0;\n  for x in s {\n    n += 1;\n    s.add(100 + n);\n    s.remove(x);\n  }\n  return n;\n}\n', "", 3],
+  // Array iteration reads the element count once at loop entry: pushes
+  // inside the body do not extend the walk. 1+2+3 = 6, 3+3 elements -> 606.
+  ["evalorder/array-count-once-at-entry", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  let mut n = 0;\n  for x in a {\n    n += x;\n    a.push(10 * x);\n  }\n  return n * 100 + a.len();\n}\n', "", 606],
+  // Bytes iteration: the same count-once law ("like for arrays"). Bytes are
+  // pushed inside the body and the walk stays at the entry length.
+  ["evalorder/bytes-count-once-at-entry", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(1);\n  b.push(2);\n  b.push(3);\n  let mut n = 0;\n  for v in b {\n    n += v as i32;\n    b.push(10);\n  }\n  return n * 100 + b.len();\n}\n', "", 606],
+  // Shadowing: the new binding's initializer evaluates in the OLD scope, so
+  // a closure written there captures the shadowed binding. get() reads x=1,
+  // the new x is 2 -> 12.
+  ["shadow/initializer-captures-shadowed", 'fn main() -> i32 {\n  let x = 1;\n  let get = fn() -> i32 { x };\n  let x = x + 1;\n  return get() * 10 + x;\n}\n', "", 12],
+  // An immutable capture of a mutable collection takes a second owning
+  // reference to the SAME table: a set/push through the closure is visible
+  // through the outer binding. got=5, both reads 5, one element -> 551.
+  ["closure/immutable-capture-aliases-table", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let put = fn(k: string, v: i32) -> i32 { m.set(k, v); 0 };\n  put("a", 5);\n  let got = match m.get("a") {\n    Some(v) => v,\n    None => 0,\n  };\n  let xs: Array[i32] = Array.new();\n  let push1 = fn(v: i32) -> i32 { xs.push(v); 0 };\n  push1(7);\n  return got * 100 + m.get("a").unwrapOr(0) * 10 + xs.len();\n}\n', "", 551],
+
 ];
 
 function typeEq(a, b) {
