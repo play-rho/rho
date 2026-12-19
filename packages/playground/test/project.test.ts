@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as api from "@play-rho/compiler";
 import {
   checkProjectProgram,
@@ -33,6 +35,53 @@ describe("invalidFileNameReason", () => {
     // A keyword stem passes here on purpose: the compiler's project driver
     // refuses it with its own diagnostic when a file imports it.
     assert.equal(invalidFileNameReason("let.rho"), undefined);
+  });
+
+  it("accepts a *.test.rho name with an identifier stem, and no other dotted shape", () => {
+    // A test suite is never imported, and as a project's root its dotted
+    // stem compiles — the `rho test` convention, valid as a tab name.
+    assert.equal(invalidFileNameReason("main.test.rho"), undefined);
+    assert.equal(invalidFileNameReason("odds.test.rho"), undefined);
+    assert.ok(invalidFileNameReason("9bad.test.rho")?.includes("must be an identifier"));
+    assert.ok(invalidFileNameReason(".test.rho")?.includes("must be an identifier"));
+    // Any other dotted stem is still refused: only the test convention
+    // bends the law.
+    assert.ok(invalidFileNameReason("a.b.rho")?.includes("not a usable module name"));
+  });
+
+  it("compiles and runs a *.test.rho file as the project's root", async () => {
+    // The shape the Tests tab drives: a std/test suite as `main`, its
+    // sibling import resolving across the map. The exit value carries the
+    // pass/fail law — the text "0" when every check passed, "1" with the
+    // failure line printed when one did not (report() lists only the
+    // failures, so a passing suite prints an empty report).
+    const unit = readFileSync(
+      fileURLToPath(new URL("../../../cli/std/test.rho", import.meta.url)),
+      "utf8",
+    );
+    const std = new Map([["std/test.rho", unit]]);
+    const suiteOf = (want: number) =>
+      `import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqI32(s, "triple", ${want}, comb::triple(2));\n  println(test::report(s));\n  test::exitCode(s)\n}\n`;
+    const filesOf = (suite: string) =>
+      new Map([
+        ["comb.rho", VEC],
+        ["main.test.rho", suite],
+      ]);
+    const passing = await runProjectProgram(api, {
+      files: filesOf(suiteOf(6)),
+      main: "main.test.rho",
+      std,
+    });
+    assert.equal(passing.ok, true, passing.diagnostics.map((d) => d.message).join("\n"));
+    assert.equal(passing.value, "0");
+    const failing = await runProjectProgram(api, {
+      files: filesOf(suiteOf(7)),
+      main: "main.test.rho",
+      std,
+    });
+    assert.equal(failing.ok, true);
+    assert.equal(failing.value, "1");
+    assert.match(failing.printed ?? "", /triple: want 7, got 6/);
   });
 });
 

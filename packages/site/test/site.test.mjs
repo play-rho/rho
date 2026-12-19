@@ -2562,10 +2562,13 @@ describe("built website", () => {
     // when a playground affordance grows.
     assert.ok(gzipKb("playground") < 328, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
-    // the dropdown (the one consumer of the whole set). Raise when an
-    // example joins the gallery; the margin stays a few percent over the
-    // measurement, not byte golfing.
-    assert.ok(gzipKb("playground-examples") < 58, "playground-examples grew past its budget");
+    // the Explorer's examples tree (the one consumer of the whole set),
+    // plus the shipped example projects (examples/projects/*/rho.toml,
+    // loaded through the real manifest walk) with every module's source —
+    // the multi-file programs the tree opens and the Tests tab runs. Raise
+    // when an example joins the gallery or a project ships; the margin
+    // stays a few percent over the measurement, not byte golfing.
+    assert.ok(gzipKb("playground-examples") < 66, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -4305,22 +4308,26 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the page is an IDE — title bar, rail, sidebar views, tabbed editor, panel tabs, status bar", { skip }, async () => {
+  it("playground: the page is an IDE — title bar, collapsible sidebar sections, tabbed editor, panel tabs, status bar", { skip }, async () => {
     // The IDE shell's law, asserted in the live DOM: a TITLE BAR carries
     // the program's name and the page's actions (Run, Format, Share,
-    // Download); an ACTIVITY RAIL switches the SIDEBAR's views (Explorer,
-    // Examples, Std, Outline, Share) and every module of the old stacked
-    // page lives in one of them; the WORKBENCH reads tab strip, editor,
-    // separator, panel from top to bottom; the PANEL carries one tab per
-    // tool (Output, Problems, Input, Exports, Module), each view present;
-    // the STATUS BAR carries the page's notes and the quiet strip. The
-    // Load-file control stays inside the input view it feeds, the help
-    // block stays gone, and the page carries exactly ONE Run button.
+    // Download); the SIDEBAR is a stack of COLLAPSIBLE sections — EXPLORER
+    // (the project's files, the examples: single files and whole projects,
+    // and the std library, each a collapsible group), OUTLINE, and TOOLS
+    // (share link, download, the wrap setting) — every header carrying a
+    // chevron and an aria-expanded state; the WORKBENCH reads tab strip,
+    // editor, separator, panel from top to bottom; the PANEL carries one
+    // tab per tool (Output, Problems, Input, Exports, Module, Tests), each
+    // view present; the STATUS BAR carries the page's notes and the quiet
+    // strip. The Load-file control stays inside the input view it feeds,
+    // the help block stays gone, and the page carries exactly ONE Run
+    // button (the suites' buttons say "Run suite"/"Run all", the exports'
+    // say "Call" — none wears Run's name).
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const shape = await page.evaluate(`(() => {
-        const ids = ["pg-app", "run", "pg-rail", "pg-sidebar", "file-tabs", "editor", "pg-split", "pg-lower", "panel-tabs", "output", "diagnostics", "stdin-box", "stdin-load", "stdin", "status"];
+        const ids = ["pg-app", "run", "pg-sidebar", "pg-sec-explorer", "file-tabs", "editor", "pg-split", "pg-lower", "panel-tabs", "output", "diagnostics", "stdin-box", "stdin-load", "stdin", "status"];
         const nodes = ids.map((id) => document.getElementById(id));
         if (nodes.some((node) => node === null)) return null;
         return {
@@ -4331,15 +4338,28 @@ describe("website in a real browser", () => {
           formatInTitlebar: document.getElementById("format-tb") !== null,
           shareInTitlebar: document.getElementById("share-tb") !== null,
           downloadInTitlebar: document.getElementById("download").closest(".pg-titlebar") !== null,
-          railViews: [...document.querySelectorAll(".pg-rail [data-view]")].map((node) => node.dataset.view),
-          sidebarViews: [...document.querySelectorAll(".pg-sidebar .pg-view")].map((node) => node.dataset.view),
+          sections: [...document.querySelectorAll(".pg-sidebar > .pg-sec")].map((sec) => ({
+            sec: sec.dataset.sec,
+            ariaExpanded: sec.querySelector(".pg-sec-toggle")?.getAttribute("aria-expanded"),
+            chevron: sec.querySelector(".pg-sec-toggle .pg-chev") !== null,
+            open: sec.classList.contains("is-open"),
+          })),
+          groups: [...document.querySelectorAll(".pg-sidebar .pg-xgroup")].map((group) => ({
+            group: group.dataset.group,
+            ariaExpanded: group.querySelector(".pg-xgroup-toggle")?.getAttribute("aria-expanded"),
+            chevron: group.querySelector(".pg-xgroup-toggle .pg-chev") !== null,
+            open: group.classList.contains("is-open"),
+          })),
           explorerTree: document.getElementById("file-tree") !== null,
           galleryList: document.getElementById("example-list") !== null,
           stdList: document.getElementById("std-list") !== null && document.getElementById("std-filter") !== null,
           outlineInSidebar: document.getElementById("outline").closest(".pg-sidebar") !== null,
           shareInSidebar: document.getElementById("share-link").closest(".pg-sidebar") !== null,
+          downloadInSidebar: document.getElementById("download-side").closest(".pg-sidebar") !== null,
+          wrapSetting: document.getElementById("wrap-toggle") !== null,
           panelTabs: [...document.querySelectorAll("#panel-tabs [data-tab]")].map((node) => node.dataset.tab),
           panelViews: [...document.querySelectorAll(".pg-panel-views > [data-view]")].map((node) => node.dataset.view),
+          testsView: document.getElementById("tests") !== null && document.getElementById("tests-run-all") !== null,
           problemsBadge: document.querySelector("[data-badge='problems']") !== null,
           wasmReadout: document.querySelector("[data-role='status-wasm']") !== null,
           problemsButton: document.getElementById("problems-toggle") !== null,
@@ -4359,22 +4379,38 @@ describe("website in a real browser", () => {
       assert.equal(shape.shareInTitlebar, true, "Share must be reachable from the title bar");
       assert.equal(shape.downloadInTitlebar, true, "Download must sit in the title bar");
       assert.deepEqual(
-        shape.railViews,
-        ["explorer", "examples", "std", "outline", "share"],
-        "the rail must switch exactly the sidebar's five views",
+        shape.sections.map((sec) => sec.sec),
+        ["explorer", "outline", "tools"],
+        "the sidebar must stack exactly the three collapsible sections",
       );
-      assert.deepEqual(shape.sidebarViews, shape.railViews, "every rail view must have a sidebar view");
-      assert.equal(shape.explorerTree, true, "the Explorer view must carry the file tree");
-      assert.equal(shape.galleryList, true, "the Examples view must carry the gallery");
-      assert.equal(shape.stdList, true, "the Std view must carry the unit list and its filter");
-      assert.equal(shape.outlineInSidebar, true, "the Outline must be a sidebar view");
-      assert.equal(shape.shareInSidebar, true, "the share link must be a sidebar view");
+      for (const sec of shape.sections) {
+        assert.equal(sec.chevron, true, `the ${sec.sec} section header must carry a chevron`);
+        assert.equal(sec.ariaExpanded, "true", `the ${sec.sec} section must start expanded`);
+        assert.equal(sec.open, true, `the ${sec.sec} section must start open`);
+      }
+      assert.deepEqual(
+        shape.groups.map((group) => group.group),
+        ["project", "examples", "std"],
+        "the Explorer must carry exactly the three collapsible groups",
+      );
+      for (const group of shape.groups) {
+        assert.equal(group.chevron, true, `the ${group.group} group header must carry a chevron`);
+        assert.equal(group.ariaExpanded, "true", `the ${group.group} group must start expanded`);
+      }
+      assert.equal(shape.explorerTree, true, "the Explorer's project group must carry the file tree");
+      assert.equal(shape.galleryList, true, "the Examples group must carry the gallery tree");
+      assert.equal(shape.stdList, true, "the Std group must carry the unit list and its filter");
+      assert.equal(shape.outlineInSidebar, true, "the Outline must be a sidebar section");
+      assert.equal(shape.shareInSidebar, true, "the share link must live in the Tools section");
+      assert.equal(shape.downloadInSidebar, true, "the Tools section must carry the .wasm download");
+      assert.equal(shape.wrapSetting, true, "the Tools section must carry the wrap setting");
       assert.deepEqual(
         shape.panelTabs,
-        ["output", "problems", "input", "exports", "module"],
-        "the panel must carry exactly the five tool tabs",
+        ["output", "problems", "input", "exports", "module", "tests"],
+        "the panel must carry exactly the six tool tabs",
       );
       assert.deepEqual(shape.panelViews, shape.panelTabs, "every panel tab must have a view");
+      assert.equal(shape.testsView, true, "the Tests tab must carry the suite list and its Run-all control");
       assert.equal(shape.problemsBadge, true, "the Problems tab must wear the count badge");
       assert.equal(shape.wasmReadout, true, "the status bar must carry the module's size readout");
       assert.equal(shape.problemsButton, true, "the status bar must carry the problems shortcut");
@@ -4407,15 +4443,16 @@ describe("website in a real browser", () => {
         const sidebar = box(".pg-sidebar");
         const workbench = box(".pg-workbench");
         const panel = box(".pg-panel");
-        const rail = box(".pg-rail");
         const app = document.querySelector(".pg-app");
+        const explorer = box(".pg-sec[data-sec='explorer']");
+        const tools = box(".pg-sec[data-sec='tools']");
         return {
           viewport: { w: window.innerWidth, h: window.innerHeight },
           editor: editor.height,
           editorTop: editor.top,
           sidebarRight: sidebar.right,
           workbenchLeft: workbench.left,
-          railVisible: rail.width > 0 && rail.height > 0,
+          sectionsVisible: explorer.width > 0 && explorer.height > 0 && tools.bottom <= app.getBoundingClientRect().bottom + 1,
           panelOpen: !app.classList.contains("is-panel-collapsed"),
           panelH: panel.height,
           frameH: box(".pg-frame").height,
@@ -4437,7 +4474,7 @@ describe("website in a real browser", () => {
         geo.sidebarRight <= geo.workbenchLeft + 1,
         `the sidebar must sit beside the workbench, not above it (${geo.sidebarRight} vs ${geo.workbenchLeft})`,
       );
-      assert.equal(geo.railVisible, true, "the activity rail must be visible at desktop width");
+      assert.equal(geo.sectionsVisible, true, "the stacked sections must all be visible at desktop width");
       assert.equal(geo.panelOpen, true, "the first run must open the bottom panel");
       assert.equal(geo.pageScroll, 0, "the framed page must not scroll at 1440x900");
       assert.equal(geo.sideways, 0, "the page must not overflow sideways");
@@ -4535,6 +4572,32 @@ describe("website in a real browser", () => {
         collapse.editorTaller > collapse.editorBefore,
         `a collapsed panel must hand its height to the editor, ${collapse.editorBefore} -> ${collapse.editorTaller}`,
       );
+
+      // A collapsed SECTION is gone the same way: the header's chevron
+      // takes the body off the page (display:none, so its rows leave the
+      // tab order too), aria-expanded follows, a second click restores,
+      // and the choice persists in the shell's storage — a reload lands
+      // in the shape the visitor left.
+      const sections = await page.evaluate(`(() => {
+        const section = document.querySelector('.pg-sec[data-sec="tools"]');
+        const toggle = section.querySelector('.pg-sec-toggle');
+        const body = section.querySelector('.pg-sec-body');
+        const before = { open: section.classList.contains('is-open'), aria: toggle.getAttribute('aria-expanded'), bodyH: body.getBoundingClientRect().height };
+        toggle.click();
+        const closed = { open: section.classList.contains('is-open'), aria: toggle.getAttribute('aria-expanded'), bodyH: body.getBoundingClientRect().height, display: getComputedStyle(body).display };
+        const stored = window.localStorage.getItem('rho.playground.shell') ?? '';
+        toggle.click();
+        const restored = { open: section.classList.contains('is-open'), aria: toggle.getAttribute('aria-expanded'), bodyH: body.getBoundingClientRect().height };
+        return { before, closed, restored, storedHasTools: stored.includes('"tools":false') };
+      })()`);
+      assert.equal(sections.before.open, true, "the Tools section must start open");
+      assert.equal(sections.before.aria, "true", "the open section's aria-expanded is true");
+      assert.equal(sections.closed.open, false, "the chevron must close the section");
+      assert.equal(sections.closed.aria, "false", "the closed section's aria-expanded is false");
+      assert.equal(sections.closed.display, "none", "a closed section's body must leave the layout");
+      assert.equal(sections.closed.bodyH, 0, "a closed section's body must hold no height");
+      assert.equal(sections.storedHasTools, true, "the closed choice must persist in the shell's storage");
+      assert.equal(sections.restored.open, true, "a second click must reopen the section");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -4624,15 +4687,22 @@ describe("website in a real browser", () => {
       const outline = await bigPage.evaluate(`(async () => {
         window.rhoPlayground.ui.setView('outline');
         await new Promise((resolve) => setTimeout(resolve, 120));
-        const view = document.querySelector('.pg-view[data-view="outline"]');
+        const section = document.querySelector('.pg-sec[data-sec="outline"]');
         const body = document.getElementById('outline');
-        const box = view.getBoundingClientRect();
-        return { h: box.height, sh: body.scrollHeight, ch: body.clientHeight, active: view.classList.contains('is-active') };
+        const box = section.querySelector('.pg-sec-body').getBoundingClientRect();
+        return {
+          h: box.height,
+          sh: body.scrollHeight,
+          ch: body.clientHeight,
+          open: section.classList.contains('is-open'),
+          aria: section.querySelector('.pg-sec-toggle').getAttribute('aria-expanded'),
+        };
       })()`);
-      assert.equal(outline.active, true, "the outline view must show when the shell switches to it");
+      assert.equal(outline.open, true, "the outline section must be open when the shell reveals it");
+      assert.equal(outline.aria, "true", "the outline header's aria-expanded must follow");
       assert.ok(
         outline.h >= 140,
-        `the outline view must hold real height beside a long program, got ${outline.h}px`,
+        `the outline section must hold real height beside a long program, got ${outline.h}px`,
       );
       assert.ok(
         outline.sh > outline.ch,
@@ -5460,7 +5530,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
       // The tree mirrors the single file to start.
       assert.deepEqual(await page.evaluate("window.rhoPlayground.ui.tree()"), ["main.rho"]);
-      assert.equal(await page.evaluate("window.rhoPlayground.ui.view()"), "explorer", "the Explorer starts showing");
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.ui.section('explorer')"),
+        true,
+        "the Explorer section starts open",
+      );
 
       // Add a file through the tree's own inline input; the tree and the
       // tab strip agree; removing from the tree removes the tab.
@@ -5486,7 +5560,7 @@ describe("website in a real browser", () => {
       // A std row opens the unit as its own project: two files, the unit's
       // tab showing, and the run compiles through the embedded sources.
       await page.evaluate("window.rhoPlayground.ui.setView('std')");
-      await page.waitFor("document.querySelector('.pg-view[data-view=\"std\"]').classList.contains('is-active')");
+      await page.waitFor("document.querySelector('.pg-xgroup[data-group=\"std\"]').classList.contains('is-open')");
       // The filter narrows the list; the row click opens the unit.
       await page.evaluate("(() => { const f = document.getElementById('std-filter'); f.value = 'hex'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
       const stems = await page.evaluate(
@@ -5507,6 +5581,129 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('#file-name').textContent"),
         /std\/hex\.rho/,
         "the title bar names the unit's tab",
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: an example project loads whole from the Explorer's tree, and the Tests tab runs its suite", { skip }, async () => {
+    // The Explorer's Examples group lists the shipped projects under
+    // `projects/`; a project's row loads the whole multi-file project (the
+    // entry is the root, the entry leads the tabs, the title bar names the
+    // project), and the Tests tab lists the project's own *.test.rho
+    // suites: running one compiles it as the project's root in the same
+    // worker under the same limit and reads the pass/fail law off the exit
+    // value. A broken expectation fails the row with the suite's printed
+    // line; a suite that does not compile is an error row with the
+    // compiler's lines — never a silent nothing.
+    const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
+      // The Examples group carries the projects: heads under `projects/`,
+      // their files nested beneath.
+      const tree = await page.evaluate(
+        `(() => ({
+          heads: [...document.querySelectorAll('#example-list .pg-proj-head')].map((n) => n.dataset.project),
+          files: document.querySelectorAll('#example-list .pg-proj-row:not(.pg-proj-head)').length,
+          labels: [...document.querySelectorAll('#example-list .pg-group-label')].map((n) => n.textContent),
+        }))()`,
+      );
+      assert.ok(tree.heads.includes("odds"), `the projects must be listed, got ${tree.heads.join(", ")}`);
+      assert.ok(tree.files >= 4, `the projects' files must be listed, got ${tree.files}`);
+      assert.deepEqual(tree.labels, ["examples/", "projects/"], "the tree carries the two world labels");
+
+      // The odds project's head row loads the whole project.
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('#example-list .pg-proj-head')].find((n) => n.dataset.project === 'odds').click(); return true; })()",
+      );
+      await page.waitFor("window.rhoPlayground.project.files().length === 3", 30000);
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.project.files()"),
+        ["main.rho", "comb.rho", "main.test.rho"],
+        "the entry must lead the tabs, the suite file riding last",
+      );
+      assert.equal(await page.evaluate("window.rhoPlayground.project.main()"), "main.rho");
+      assert.equal(
+        await page.evaluate("document.querySelector('#file-name').textContent"),
+        "odds",
+        "the title bar names the loaded project",
+      );
+      // The project tree groups the dependency-shaped files; here the
+      // project is flat, so three rows under Project.
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.ui.tree()"),
+        ["main.rho", "comb.rho", "main.test.rho"],
+      );
+      await page.waitFor("document.querySelector('#output .value') !== null", 30000);
+
+      // The Tests tab lists the suite; running it passes (exit 0).
+      await page.evaluate("window.rhoPlayground.ui.openPanel('tests')");
+      await page.waitFor(
+        "document.querySelector('.pg-panel-view[data-view=\"tests\"]').classList.contains('is-active')",
+      );
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.tests.entries()"),
+        [{ name: "main.test.rho", state: "idle" }],
+        "the suite must be listed, not run yet",
+      );
+      await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
+      await page.waitFor(
+        "document.querySelector('.pg-test-row').dataset.state === 'pass'",
+        60000,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.pg-test-state').textContent"),
+        /passed/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.pg-test-detail')?.textContent ?? ''"),
+        /exit 0/,
+        "the row names the exit value the law is read from",
+      );
+
+      // A broken expectation fails the row, with the suite's own printed
+      // failure line under it.
+      await page.evaluate(
+        `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
+          'import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqStr(s, "the odds", "wrong", comb::text(49, 6));\n  println(test::report(s));\n  test::exitCode(s)\n}\n',
+        )})`,
+      );
+      await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
+      await page.waitFor(
+        "document.querySelector('.pg-test-row').dataset.state === 'fail'",
+        60000,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.pg-test-report')?.textContent ?? ''"),
+        /the odds: want \"wrong\", got \"13983816\"/,
+        "the suite's printed failure line must show under the row",
+      );
+
+      // A suite that does not compile: an error row carrying the
+      // compiler's line.
+      await page.evaluate(
+        `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
+          'import "comb.rho";\n\nfn main() -> i32 {\n  let bad: string = 3;\n  0\n}\n',
+        )})`,
+      );
+      await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
+      await page.waitFor(
+        "document.querySelector('.pg-test-row').dataset.state === 'error'",
+        60000,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.pg-test-report')?.textContent ?? ''"),
+        /expected 'string', found 'i32'/,
+      );
+      // The program's own Output tab and the compiled module were never
+      // the suite's: a suite run leaves them standing.
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /13983816/,
+        "the program's own run (C(49,6)) must survive the suite runs",
       );
       assert.deepEqual(page.problems, []);
     } finally {
@@ -6150,7 +6347,7 @@ describe("website in a real browser", () => {
       await phone.evaluate("document.getElementById('tb-sidebar').click()");
       await phone.waitFor("document.querySelector('.pg-sidebar').getBoundingClientRect().left >= 0");
       await phone.waitFor(
-        '(() => { const view = document.querySelector(".pg-view[data-view=outline]"); return view !== null && view.offsetHeight > 0; })()',
+        '(() => { const section = document.querySelector(".pg-sec[data-sec=outline]"); return section !== null && section.classList.contains("is-open") && section.offsetHeight > 0; })()',
       );
       assert.equal(
         await phone.evaluate(
@@ -6529,16 +6726,16 @@ describe("website in a real browser", () => {
       try {
         await playground.waitFor("document.documentElement.lang === 'zh-CN'");
         await playground.waitFor(
-          "document.querySelector('[data-i18n=\"pg.example\"]').textContent.includes('示例程序')",
+          "document.querySelector('[data-i18n=\"pg.exp.examples\"]').textContent.includes('示例')",
         );
         // The switch works both ways there too.
         await playground.click(".lang-btn[data-lang-choice='en']");
         await playground.waitFor("document.documentElement.lang === 'en'");
         assert.match(
           await playground.evaluate(
-            "document.querySelector('[data-i18n=\"pg.example\"]').textContent",
+            "document.querySelector('[data-i18n=\"pg.exp.examples\"]').textContent",
           ),
-          /Example program/,
+          /Examples/,
         );
       } finally {
         await playground.close();
@@ -6594,12 +6791,13 @@ describe("website in a real browser", () => {
       // playground's first segment: the skip link, the brand and the
       // chrome tools (search, theme, the two language buttons), then the
       // page's own controls in reading order — the title bar's sidebar
-      // toggle and the actions Run, Format, Share, Download. Run is the
-      // walk's landmark: the page's one Run button is keyboard-first. The
-      // editor itself sits later in the order (its hover toolbar's buttons
-      // are visibility:hidden while the editor is not hovered or focused,
-      // so they take no stop), so the second segment below walks the Input
-      // view's strip in the bottom panel.
+      // toggle and the actions Run, Format, Share, Download, then the
+      // sidebar's first collapsible header (the Explorer's chevron). Run
+      // is the walk's landmark: the page's one Run button is
+      // keyboard-first. The editor itself sits later in the order (its
+      // hover toolbar's buttons are visibility:hidden while the editor is
+      // not hovered or focused, so they take no stop), so the second
+      // segment below walks the Input view's strip in the bottom panel.
       ["/docs/guide/", 9, ["#skip-link", "#search-open", "#theme-toggle"]],
       ["/playground/", 13, ["#skip-link", "#search-open"]],
     ]) {

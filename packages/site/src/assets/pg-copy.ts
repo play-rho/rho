@@ -18,12 +18,16 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho source",
     "pg.file.edited": "edited program",
     "pg.file.shared": "shared program",
-    // The IDE shell: the sidebar's views (the activity bar's rail), the
-    // bottom panel's tabs, the two separators and the status bar. Every
-    // module of the old stacked page lives in one of these regions now.
-    "pg.rail.aria": "Sidebar views",
+    // The IDE shell: the sidebar's collapsible sections (each header's
+    // chevron), the bottom panel's tabs, the two separators and the status
+    // bar. Every module of the old stacked page lives in one of these
+    // regions now.
     "pg.view.explorer": "Explorer",
     "pg.view.std": "Std library",
+    "pg.sec.toggle": "Collapse or expand this section",
+    "pg.exp.project": "Project",
+    "pg.exp.examples": "Examples",
+    "pg.sec.tools": "Tools",
     "pg.sidebar.toggle": "Toggle the sidebar (drag its edge, or press Arrow Left / Arrow Right, to resize it)",
     "pg.side.split": "Resize the sidebar",
     "pg.side.split.title": "Drag, or press Arrow Left / Arrow Right, to resize the sidebar",
@@ -82,7 +86,26 @@ export const PG_COPY: Copy = {
     "pg.panel.result": "Result",
     "pg.panel.diagnostics": "Diagnostics",
     "pg.panel.module": "Module",
+    "pg.panel.tests": "Tests",
     "pg.panel.share": "Share",
+    // The Tests tab: the project's own *.test.rho suites. A suite runs in
+    // the same worker under the same limit as the program; the pass/fail
+    // law is the exit value (std/test's exitCode), and the suite's printed
+    // report (its failure lines) shows under the row.
+    "pg.tests.empty": "No test files in this project. Add a name.test.rho file and write a std/test suite.",
+    "pg.tests.runAll": "Run all",
+    "pg.tests.runSuite": "Run suite",
+    "pg.tests.runSuite.title": "Compile {file} as the project's root and run its std/test suite",
+    "pg.tests.open.title": "Open {file} in the editor",
+    "pg.tests.idle": "not run",
+    "pg.tests.running": "running…",
+    "pg.tests.pass": "passed",
+    "pg.tests.fail": "failed",
+    "pg.tests.error": "compile error",
+    "pg.tests.exit": "exit {code}",
+    // The Tools section's editor setting: soft line wrapping, off the way a
+    // code editor starts.
+    "pg.wrap": "Wrap long lines",
     "pg.exports.empty":
       "No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.",
     "pg.exports.arg": "{type} value",
@@ -143,11 +166,15 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho 源码",
     "pg.file.edited": "编辑过的程序",
     "pg.file.shared": "分享的程序",
-    // 与英文侧一致：IDE 外壳——侧边栏的各个视图（活动栏）、底部面板的页签、
-    // 两条分隔条和状态栏。旧堆叠页面的每个模块现在都住进其中一个区域。
-    "pg.rail.aria": "侧边栏视图",
+    // 与英文侧一致：IDE 外壳——侧边栏的可折叠分区（每个分区头部的折叠钮）、
+    // 底部面板的页签、两条分隔条和状态栏。旧堆叠页面的每个模块现在都住进
+    // 其中一个区域。
     "pg.view.explorer": "资源管理器",
     "pg.view.std": "标准库",
+    "pg.sec.toggle": "折叠或展开此分区",
+    "pg.exp.project": "项目",
+    "pg.exp.examples": "示例",
+    "pg.sec.tools": "工具",
     "pg.sidebar.toggle": "切换侧边栏（拖动边缘，或按左/右方向键，调整其大小）",
     "pg.side.split": "调整侧边栏大小",
     "pg.side.split.title": "拖动，或按左/右方向键，调整侧边栏大小",
@@ -202,7 +229,24 @@ export const PG_COPY: Copy = {
     "pg.panel.result": "结果",
     "pg.panel.diagnostics": "诊断",
     "pg.panel.module": "模块",
+    "pg.panel.tests": "测试",
     "pg.panel.share": "分享",
+    // 与英文侧一致：Tests 页签——项目自己的 *.test.rho 套件。套件与程序走
+    // 同一个 worker、同一个时限；通过与否看退出码（std/test 的 exitCode），
+    // 套件打印的报告（失败行）显示在行下。
+    "pg.tests.empty": "项目中没有测试文件。添加一个 name.test.rho 文件，写一个 std/test 套件。",
+    "pg.tests.runAll": "全部运行",
+    "pg.tests.runSuite": "运行套件",
+    "pg.tests.runSuite.title": "把 {file} 作为项目根编译并运行其 std/test 套件",
+    "pg.tests.open.title": "在编辑器中打开 {file}",
+    "pg.tests.idle": "未运行",
+    "pg.tests.running": "运行中…",
+    "pg.tests.pass": "已通过",
+    "pg.tests.fail": "已失败",
+    "pg.tests.error": "编译错误",
+    "pg.tests.exit": "退出码 {code}",
+    // 与英文侧一致：Tools 分区里的编辑器设置——长行软换行，默认关闭。
+    "pg.wrap": "自动换行",
     "pg.exports.empty":
       "还没有导出——顶层的 pub fn（标量参数）会出现在这里，可以从 JavaScript 调用。",
     "pg.exports.arg": "{type} 参数值",

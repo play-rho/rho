@@ -31,7 +31,7 @@ export function meta() {
 }
 
 export default function Playground() {
-  usePageEngine(() => mountPlayground(exampleData.examples));
+  usePageEngine(() => mountPlayground(exampleData.examples, exampleData.projects ?? []));
   // A full-app page: no footer.
   return <PageFrame page="playground" body={playgroundData} footer={false} />;
 }

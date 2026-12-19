@@ -84,8 +84,22 @@ export function stdDependencyUnits(
  * The reason `name` cannot be a tab, or undefined when it can. A stem that
  * is a keyword or `Option`/`Result` passes here and is caught later by the
  * compiler's project driver, which refuses the stem with its own diagnostic.
+ *
+ * A `*.test.rho` name is the one exception to the identifier-stem law: a
+ * test suite is never imported (its stem is dotted, and the compiler only
+ * accepts identifier stems on imports), and as a project's root file a
+ * dotted stem compiles — the root's items stay unqualified. That is what
+ * `rho test` runs on disk, and what the playground's Tests tab runs here.
  */
 export function invalidFileNameReason(name: string): string | undefined {
+  const testSuffix = ".test.rho";
+  if (name.endsWith(testSuffix)) {
+    const stem = name.slice(0, -testSuffix.length);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) {
+      return `'${stem}' is not a usable test name: the stem before '.test.rho' must be an identifier`;
+    }
+    return undefined;
+  }
   if (!name.endsWith(".rho")) return `'${name}' must name a .rho file`;
   const stem = name.slice(0, -".rho".length);
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) {

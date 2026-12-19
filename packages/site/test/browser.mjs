@@ -468,9 +468,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
           );
           await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
-          // The IDE's reading order as pixels — title bar, rail, sidebar,
-          // tab strip, editor, panel, status bar — recorded beside the
-          // pictures for the visual check.
+          // The IDE's reading order as pixels — title bar, sidebar (its
+          // Explorer section), tab strip, editor, panel, status bar —
+          // recorded beside the pictures for the visual check.
           const geometry = await page.evaluate(
             `(() => {
               const row = (sel) => {
@@ -479,7 +479,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
                 const r = node.getBoundingClientRect();
                 return sel + " " + Math.round(r.top + window.scrollY) + "+" + Math.round(r.height);
               };
-              return [".pg-titlebar", ".pg-rail", ".pg-sidebar", "#file-tabs", "#editor", ".pg-panel", "#output", ".pg-statusbar"]
+              return [".pg-titlebar", ".pg-sidebar", ".pg-sec[data-sec='explorer']", "#file-tabs", "#editor", ".pg-panel", "#output", ".pg-statusbar"]
                 .map(row).join("  ");
             })()`,
           );
