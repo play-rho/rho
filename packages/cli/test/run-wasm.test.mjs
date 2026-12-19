@@ -239,11 +239,11 @@ describe("rho run on a compiled module", () => {
   it("names the module acceptance in the manual", async () => {
     const help = rho("help", "run");
     assert.equal(help.status, 0);
-    assert.match(help.stdout, /\[<file\.rho>\|<module\.wasm>\]/);
+    assert.match(help.stdout, /\[<file\.rho>\|<dir>\|<module\.wasm>\]/);
     assert.match(help.stdout, /rho run app\.wasm/);
     assert.match(help.stdout, /rho_abi/);
     const usage = rho("--help");
     assert.equal(usage.status, 0);
-    assert.match(usage.stdout, /\[<file\.rho>\|<module\.wasm>\]/);
+    assert.match(usage.stdout, /\[<file\.rho>\|<dir>\|<module\.wasm>\]/);
   });
 });
