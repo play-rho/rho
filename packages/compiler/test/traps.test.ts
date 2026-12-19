@@ -1162,6 +1162,9 @@ describe("traps: integer overflow in debug builds (kind 9)", () => {
     assert.ok(debug.ok);
     assert.ok(debug.wasm !== undefined);
     assert.equal(debug.wasm!.length > release.wasm!.length, true, "the debug module is the one that grows");
+  });
+});
+
 describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () => {
   it("a set() inside the loop fills the record: kind 11, both generations, the loop's site, the fixed message", async () => {
     const source = `fn main() -> i32 {
