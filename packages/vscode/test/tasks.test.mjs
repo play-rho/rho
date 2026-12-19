@@ -172,6 +172,80 @@ describe("task discovery over real workspace layouts", () => {
     }
   });
 
+  it("offers the bare test task without a manifest when *.test.rho suites exist under the folder", () => {
+    // The CLI's law this rides on: bare `rho test` runs every suite under
+    // the current directory, manifest or not (verified against the real CLI
+    // below), and refuses when none exists — so the task is offered only
+    // when the run would find one.
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-tasktests-"));
+    try {
+      writeFileSync(join(folder, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [
+        { type: TASK_TYPE, command: "build", file: "main.rho" },
+      ], "no suite, no test task");
+      writeFileSync(join(folder, "math.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [
+        { type: TASK_TYPE, command: "build", file: "main.rho" },
+        { type: TASK_TYPE, command: "build", file: "math.test.rho" },
+        { type: TASK_TYPE, command: "test" },
+      ], "the bare test task rides beside the per-file builds (the suite is a top-level .rho too)");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("finds the suite nested under the folder, the way bare rho test searches", () => {
+    const { mkdirSync } = require("node:fs");
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-tasknested-"));
+    try {
+      mkdirSync(join(folder, "src", "deep"), { recursive: true });
+      writeFileSync(join(folder, "src", "deep", "suite.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [{ type: TASK_TYPE, command: "test" }]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves suites under tool directories out of the task list", () => {
+    const { mkdirSync } = require("node:fs");
+    const folder = mkdtempSync(join(tmpdir(), "rho-vscode-tasktool-"));
+    try {
+      for (const tool of ["node_modules", ".git", "target"]) {
+        mkdirSync(join(folder, tool, "pkg"), { recursive: true });
+        writeFileSync(join(folder, tool, "pkg", "suite.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      }
+      writeFileSync(join(folder, "main.rho"), "fn main() -> i32 {\n  0\n}\n");
+      assert.deepEqual(discoverTasksIn(folder), [
+        { type: TASK_TYPE, command: "build", file: "main.rho" },
+      ], "a suite under node_modules/.git/target is not a workspace test task");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("grounds the test-task gate in the real CLI: bare rho test passes with a suite and refuses without one", () => {
+    const withSuite = mkdtempSync(join(tmpdir(), "rho-vscode-clitest-"));
+    const withoutSuite = mkdtempSync(join(tmpdir(), "rho-vscode-clinotest-"));
+    try {
+      writeFileSync(
+        join(withSuite, "suite.test.rho"),
+        'fn main() -> i32 {\n  assert(1 == 1, "holds");\n  0\n}\n',
+      );
+      const passing = spawnSync(process.execPath, [CLI, "test"], { cwd: withSuite, encoding: "utf8" });
+      assert.equal(passing.status, 0, `a suite passes bare rho test: ${passing.stdout} ${passing.stderr}`);
+      const refusing = spawnSync(process.execPath, [CLI, "test"], { cwd: withoutSuite, encoding: "utf8" });
+      assert.equal(refusing.status, 1, "no suite anywhere is a refusal, not an empty pass");
+      assert.match(
+        (refusing.stdout ?? "") + (refusing.stderr ?? ""),
+        /no '\*\.test\.rho' test files found/,
+        "the refusal names the missing suites",
+      );
+    } finally {
+      rmSync(withSuite, { recursive: true, force: true });
+      rmSync(withoutSuite, { recursive: true, force: true });
+    }
+  });
+
   it("offers nothing in an empty or missing folder", () => {
     const folder = mkdtempSync(join(tmpdir(), "rho-vscode-taskepty-"));
     try {

@@ -16,9 +16,11 @@ typed language that compiles to plain WebAssembly.
 - Snippets for the shapes every program starts with — `fn`, `pub fn`, `main`,
   `struct`, `enum`, `trait`, `impl` (inherent and `impl Trait for Type`),
   `match`, `for`, `loop`, `const`, a `*.test.rho` entry point, and a
-  recording test suite over `std/test.rho`. Every snippet expands into code
-  that type-checks and is already in the formatter's canonical form — no
-  snippet ever inserts code `rho fmt` would rewrite.
+  recording test suite over the toolchain's `std/test` unit. Every snippet
+  expands into code that type-checks and is already in the formatter's
+  canonical form — no snippet ever inserts code `rho fmt` would rewrite, and
+  the test snippets spell today's toolchain (`import "std/test";`, the
+  `// title:` header `rho test` names runs by).
 
 **Language intelligence** (powered by the `rho-lsp` language server, which the
 extension starts and talks to over stdio)
@@ -32,11 +34,18 @@ extension starts and talks to over stdio)
   types, functions, methods, fields, variables (mutable ones marked), if they
   resolve — an unresolved name stays uncolored rather than miscolored.
 - Quick fixes for the diagnostics that have a mechanical repair: the
-  `f[T](x)` turbofish removal, a rename to a single close candidate, and an
+  `f[T](x)` turbofish removal, a rename to a single close candidate, an
   `import "file.rho";` insertion when exactly one sibling file exports the
   name — or, when the directory offers no exporter, one file under the
   project dependency roots, spelled the way the build routes it
-  (`import "geom/vec.rho";`).
+  (`import "geom/vec.rho";`) — and an unresolved `import "json";` re-spelled
+  to the toolchain's unit (`import "std/json";`). When a method call's
+  receiver has no method but exactly one imported unit ships the name as a
+  free function, the E0206 refusal carries a one-click rewrite of the dot
+  call into the qualified call with the receiver first
+  (`b.split(44)` → `text::split(b, 44)`); an impl block that misses trait
+  methods gets an **Implement the N missing methods** action whose stub
+  bodies compile.
 - Hover: signatures for functions, fields, variants and built-ins; a `std`
   unit's fn carries the unit's doc comment with it.
 - Go to Definition — within a file, to imported modules, and into the files
@@ -70,16 +79,20 @@ extension starts and talks to over stdio)
 - A `rho` task type. Where a `rho.toml` manifest exists, **rho build** and
   **rho test** project tasks appear in the task list (and under the
   `rho: Build Project` / `rho: Run Tests` commands); in a manifest-less
-  folder, one single-file **rho build** task per top-level `.rho` file. The
-  commands run in the folder the focused document belongs to, so a
-  multi-root workspace builds the project you are looking at, and a
-  manifest-less folder falls back to the focused file.
+  folder, one single-file **rho build** task per top-level `.rho` file, and
+  a bare **rho test** task when `*.test.rho` suites exist under the folder —
+  `rho test` with no paths runs every suite under the current directory,
+  manifest or not, and refuses when none exists, so the task is offered only
+  when the run would find one. The commands run in the folder the focused
+  document belongs to, so a multi-root workspace builds the project you are
+  looking at, and a manifest-less folder falls back to the focused file.
 - The `$rho` problem matcher maps the compiler's
   `file:line:col: error[CODE]: message` output onto the Problems panel with
   exact positions, and `$rho-test` maps `rho test`'s failing-test lines
-  (`✘ file — assertion failed: … at file:line:col`) the same way. Both are
-  attached to the tasks the extension provides automatically; when you write
-  your own tasks, add `"problemMatcher": ["$rho", "$rho-test"]`.
+  (`✘ <title> — <reason> at file:line:col`, the title from the test's
+  `// title:` comment) the same way. Both are attached to the tasks the
+  extension provides automatically; when you write your own tasks, add
+  `"problemMatcher": ["$rho", "$rho-test"]`.
 - A status bar item shows the rho toolchain version. When the CLI is missing
   it turns into a `rho not found` warning that offers the install command
   (`npm install -g @play-rho/cli`) and opens the `rho.cli.path` setting.
@@ -204,6 +217,10 @@ pnpm --filter rho smoke    # the real-host smoke (see below)
 
 - `test/grammar.test.mjs` — manifest and TextMate grammar, checked against
   the compiler's lexer and type checker.
+- `test/tm-tokenize.test.mjs` — the same grammar driven through the real
+  tokenizer engine VS Code runs (vscode-textmate + vscode-oniguruma) over
+  the newer shapes: slice views, field-path views, `dyn Trait`, match
+  patterns and string interpolation.
 - `test/language-config.test.mjs` — the indentation rules, kept in step with
   the formatter and the playground's indent twin.
 - `test/snippets.test.mjs` — every snippet expanded through the real
@@ -215,14 +232,17 @@ pnpm --filter rho smoke    # the real-host smoke (see below)
   (healthy, missing, failing, hanging) and the status bar rendering.
 - `test/extension.test.mjs` — the client module against the real spawned
   server with a stand-in VS Code API (handshake, diagnostics, hover,
-  definition, references, symbols, rename, format-on-save, restart).
+  definition, references, symbols, rename, format-on-save, restart, and the
+  code-action echo carrying the diagnostic's code).
 - `test/server.test.mjs` — `resolveServerCommand` against real layouts, plus
   a raw LSP JSON-RPC conversation with the spawned `rho-lsp`.
 - `test/smoke.test.mjs` — a real VS Code (your installed one when present,
   otherwise a downloaded stable build) running the full editing experience:
-  diagnostics, completions, hover, outline, references, definition,
-  format-on-save on disk, a `rho build` task mapping stderr onto Problems,
-  and the status bar version.
+  diagnostics, completions, hover, outline, references, definition, the
+  quick fixes applied for real (the E0206 qualified-call rewrite among
+  them), the slice-view shapes, format-on-save on disk, `rho build` and
+  `rho test` tasks mapping the real CLI's output onto Problems, and the
+  status bar version.
 
 The smoke test is opt-in (`pnpm --filter rho smoke`); it prefers
 `RHO_VSCODE_PATH` or the standard macOS VS Code location and only downloads

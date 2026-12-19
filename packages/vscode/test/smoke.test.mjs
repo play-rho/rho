@@ -12,7 +12,11 @@
  * completion with the receiver pre-filled and its doc-comment hover, an
  * imported-but-closed file's diagnostics publishing under their own URI and
  * clearing through the real file watcher, and the status bar naming
- * the toolchain version.
+ * the toolchain version. The newer language shapes have their own legs: the
+ * E0206 qualified-call rewrite applied from the lightbulb, the slice-view
+ * shapes (hover naming `Slice[i32]`, the slice surface after a dot), the
+ * E0216 slice-return refusal under its own code, and the bare `rho test`
+ * task running a passing exit-status suite in the manifest-less workspace.
  *
  * The run is opt-in so the regular `pnpm test` loop stays short:
  *
@@ -131,6 +135,90 @@ const SUGAR_SOURCE = [
 const IMPORTER_SOURCE = 'import "sibling.rho";\n\nfn main() -> i32 {\n  sibling::broken()\n}\n';
 const SIBLING_BROKEN = "pub fn broken() -> i32 {\n  return ghost;\n}\n";
 const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
+
+/**
+ * The qualified-call rewrite leg: a Bytes receiver calling a method only the
+ * imported text unit ships. The E0206 refusal's singular hint names the one
+ * qualified spelling, and the lightbulb's rewrite moves the receiver into
+ * argument 1 — the no-method voice is gone, and the qualified call's own
+ * verdict (the real argument mismatch) stands afterwards.
+ */
+const QUALIFIED_SOURCE = [
+  'import "std/text";',
+  "",
+  "fn main() -> i32 {",
+  "  let b: Bytes = Bytes.new();",
+  "  let t = b.split(44);",
+  "  return 0;",
+  "}",
+].join("\n");
+
+/**
+ * The slice-view leg: one compiling program over the view shapes — a root
+ * slice `xs[0..3]`, a field-path view `img.data[0..2]`, a member call on the
+ * view. The runner asks the real providers over it: hover on each view
+ * binding names `Slice[i32]`, and the after-dot completion offers the slice
+ * surface.
+ */
+const SLICES_SOURCE = [
+  "struct Image {",
+  "  w: i32,",
+  "  h: i32,",
+  "  data: Array[i32],",
+  "}",
+  "",
+  "fn total(v: Slice[i32]) -> i32 {",
+  "  let mut acc = 0;",
+  "  for x in v {",
+  "    acc += x;",
+  "  }",
+  "  acc",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };",
+  "  let xs: Array[i32] = [3, 1, 4, 1, 5];",
+  "  let v = xs[0..3];",
+  "  let view = img.data[0..2];",
+  "  let n = v.len();",
+  "  total(v) + total(view) + n",
+  "}",
+].join("\n");
+
+/**
+ * The E0216 leg: the slice-return refusal, with its code and its closing
+ * advice as the pinned surface — the diagnostic family's own code arrives in
+ * the editor like every other rho code does.
+ */
+const E216_SOURCE = [
+  "fn make(xs: Array[i32]) -> Slice[i32] {",
+  "  xs[0..1]",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  0",
+  "}",
+].join("\n");
+
+/**
+ * The exit-status suite the manifest-less workspace's bare `rho test` task
+ * runs in the editor: a std/test Suite whose main returns the suite's exit
+ * code — passing, so the executed task must exit 0.
+ */
+const TEST_SUITE_SOURCE = [
+  "// title: editor smoke suite",
+  "",
+  'import "std/test";',
+  "",
+  "fn main() -> i32 {",
+  "  let s = test::suiteNew();",
+  '  let s = test::eqI32(s, "two", 1 + 1, 2);',
+  "  if test::failed(s) {",
+  "    println(test::report(s));",
+  "  }",
+  "  test::exitCode(s)",
+  "}",
+].join("\n");
 
 /**
  * The semantic-surface leg: one compiling program carrying a declared struct
@@ -276,6 +364,10 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const sugarFile = join(workspace, "std-sugar.rho");
     const importerFile = join(workspace, "importer.rho");
     const siblingFile = join(workspace, "sibling.rho");
+    const qualifiedFile = join(workspace, "qualified.rho");
+    const slicesFile = join(workspace, "slices.rho");
+    const e216File = join(workspace, "e216.rho");
+    const testSuiteFile = join(workspace, "math.test.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
@@ -291,6 +383,10 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(sugarFile, SUGAR_SOURCE, "utf8");
     writeFileSync(importerFile, IMPORTER_SOURCE, "utf8");
     writeFileSync(siblingFile, SIBLING_BROKEN, "utf8");
+    writeFileSync(qualifiedFile, QUALIFIED_SOURCE, "utf8");
+    writeFileSync(slicesFile, SLICES_SOURCE, "utf8");
+    writeFileSync(e216File, E216_SOURCE, "utf8");
+    writeFileSync(testSuiteFile, TEST_SUITE_SOURCE, "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -406,6 +502,10 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_STD_SUGAR: sugarFile,
           RHO_SMOKE_IMPORTER: importerFile,
           RHO_SMOKE_SIBLING: siblingFile,
+          RHO_SMOKE_QUALIFIED: qualifiedFile,
+          RHO_SMOKE_SLICES: slicesFile,
+          RHO_SMOKE_E216: e216File,
+          RHO_SMOKE_TEST_SUITE: testSuiteFile,
           // The server's legend lives in the checkout's built lsp package;
           // the runner decodes the editor's token grid against it.
           RHO_SMOKE_LSP: join(HERE, "..", "lsp", "dist", "src", "handlers.js"),

@@ -577,6 +577,55 @@ describe("VS Code extension against the real language server", () => {
     );
   });
 
+  it("carries the echoed diagnostic's code into the code-action request, so the E0206 rewrite answers", async () => {
+    // VS Code echoes the diagnostics it holds into every code-action
+    // request's context. The server takes the echo first (its dedupe key —
+    // line, character, message — matches the document's own finding), and
+    // the E0206 qualified-call rewrite keys on the diagnostic's CODE: the
+    // echo must carry it, or the rewrite dies in exactly the real-editor
+    // path while surviving a request whose context carries no diagnostics.
+    const qualifiedUri = "file:///workspace/examples/qualified.rho";
+    const qualifiedSource = [
+      'import "std/text";',
+      "",
+      "fn main() -> i32 {",
+      "  let b: Bytes = Bytes.new();",
+      "  let t = b.split(44);",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    fake.events.open.emit(document(qualifiedUri, qualifiedSource));
+    await waitFor(
+      () =>
+        (fake.diagnostics.get(qualifiedUri) ?? []).some(
+          (d) => d.code === "E0206" && /is a free function of an imported unit/.test(d.message),
+        ),
+      "the E0206 no-method refusal with the singular hint",
+    );
+    const published = fake.diagnostics.get(qualifiedUri);
+    const doc = document(qualifiedUri, qualifiedSource);
+    const actions = await fake.providers.codeActions[0].provideCodeActions(
+      doc,
+      new fake.vscode.Range(new fake.vscode.Position(0, 0), new fake.vscode.Position(99, 0)),
+      { diagnostics: published },
+    );
+    const rewrite = (actions ?? []).find((a) => a.title.startsWith("Rewrite as the qualified call"));
+    assert.ok(
+      rewrite,
+      `the rewrite is offered through the echoed diagnostics (got: ${(actions ?? []).map((a) => a.title).join(" | ") || "nothing"})`,
+    );
+    assert.match(rewrite.title, /'text::split\(b, \.\.\.\)'/);
+    // The fake WorkspaceEdit records the replaces the server's edit carried.
+    const replacements = rewrite.edit.replacements;
+    assert.equal(replacements.length, 1, `one replace: ${JSON.stringify(replacements)}`);
+    assert.equal(replacements[0].newText, "text::split(b, 44)");
+    assert.deepEqual(
+      [replacements[0].range.start.line, replacements[0].range.start.character],
+      [4, 10],
+      "the rewrite spans the receiver through the call",
+    );
+  });
+
   it("answers hover with the signature under the cursor", async () => {
     const doc = document(uri, source);
     const hover = await fake.providers.hover[0].provideHover(doc, new fake.vscode.Position(0, 4), {});

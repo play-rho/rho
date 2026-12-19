@@ -74,17 +74,21 @@
   "test main": {
     "prefix": "test",
     "body": [
+      "// title: ${1:test name}",
+      "",
       "fn main() -> i32 {",
-      "\tassert(${1:1 == 1}, \"${2:holds}\");",
+      "\tassert(${2:1 == 1}, \"${3:holds}\");",
       "\t0",
       "}"
     ],
-    "description": "A main() for a *.test.rho file, asserting with the builtin assert"
+    "description": "A main() for a *.test.rho file, asserting with the builtin assert (the verdict is the exit status)"
   },
   "test suite": {
     "prefix": "suite",
     "body": [
-      "import \"${1:../std/test.rho}\";",
+      "// title: ${1:suite name}",
+      "",
+      "import \"std/test\";",
       "",
       "fn main() -> i32 {",
       "\tlet s = test::suiteNew();",
@@ -95,6 +99,6 @@
       "\ttest::exitCode(s)",
       "}"
     ],
-    "description": "A recording test suite over std/test.rho (every failure counted, exit status from the suite)"
+    "description": "A recording test suite over the std/test unit (every failure counted, exit status from the suite)"
   }
 }

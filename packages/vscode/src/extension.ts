@@ -1314,6 +1314,13 @@ class RhoLspClient implements vscode.Disposable {
               },
             },
             message: diagnostic.message,
+            // The echoed diagnostic is the one the server's fix layer sees
+            // first (its dedupe key — line, character, message — matches the
+            // document's own finding, so the echo shadows it), and the
+            // fixes key on the family's code: without the code here, the
+            // E0206 qualified-call rewrite dies in exactly the real-editor
+            // path where VS Code passes the diagnostics it holds.
+            code: diagnostic.code,
           })),
         },
       })) as LspCodeAction[] | null;
