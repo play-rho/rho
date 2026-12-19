@@ -188,7 +188,7 @@ export const LANDING_COPY: Copy = {
     "bench.lab.th.js": "JavaScript (ms)",
     "bench.lab.th.ratio": "rho ÷ Rust",
     // 测量日期来自数据而非文案：prepare.mjs 从 lab/results/baseline.json 生成
-    // 单元格与日期，文案里不再手写日期（此前 zh 文案里漂移的 2026-12-13 就是教训）。
+    // 单元格与日期，文案不手写日期。
     "bench.lab.measured": "测量于",
     "bench.lab.note":
       "每个实现先预热 3 次，再取 9 次挂钟时间（<code>performance.now</code>）中的最小值，并做抖动复查（3 次复测须落在最小值的 1.5 倍以内）；计时段包含输入生成与校验和。机器承载并行负载时测得的挂钟时间是上界——记录中的负载说明写明了哪些次运行如此——安静窗口的复测会让它们更精确。机器记录与完整方法见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",

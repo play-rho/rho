@@ -2291,7 +2291,7 @@ function allocString(w: ByteWriter, len: number, ptr: number, ascii: { always: t
  * own bound); and re-entry reuse keeps working (a request that names the
  * full class size recycles exactly-class LIFO blocks, tighter than ever).
  *
- * Below class 14 (the 224 B fine-band top) today's doubling stands unchanged
+ * Below class 14 (the 224 B fine-band top) the doubling stands unchanged
  * — the fine classes make the straddle at most 7 bytes, and the fine-band
  * cap sequence is pinned behavior. At class 32+ (requests of 32 MiB and up)
  * the table is skipped and the oversized path reserves the request exactly,
@@ -8085,7 +8085,7 @@ function planFunc(fn: IrFunc): FnPlan {
       // in the rhs position and the primary's in the lhs position. Exact when
       // that matches the IR operand order; otherwise a commutative op accepts
       // the swap (bit-identical modulo NaN payload permutation, the same law
-      // the single-pair second fold uses). Anything else keeps today's
+      // the single-pair second fold uses). Anything else keeps the plain
       // spelling: the link's own `local.set` empties the frame before the
       // consumer runs, so the primary cannot fold past it alone.
       if (links.length === 1) {
@@ -10280,8 +10280,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // a depth-checked prologue or an assert builtin — is in the module.
     ["__rho_trap", [I, I, I, I, I, I], [], false],
     // Unchecked Bytes element access (`getUnchecked`/`setUnchecked` builtins
-    // and the range-analysis-elided sites): the exact body the checked helper
-    // had before bounds checks landed — no compare, no trap path. (Array
+    // and the range-analysis-elided sites): the checked helper's body with
+    // the compare and trap path removed. (Array
     // access has no unchecked runtime twin: it always expands in place.)
     ["rho_bytes_get_unchecked", [I, I], [I], true],
     // The rich boundary's host-side allocator (see wasm/abiwrappers.ts):

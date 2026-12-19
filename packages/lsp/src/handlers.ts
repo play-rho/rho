@@ -2444,7 +2444,7 @@ export class LspServer {
    * The inferred-type hints for the requested range: `: T` after every
    * `let` binding the checker resolved without a written annotation. An
    * unseen document answers null (the client asked before the didOpen
-   * landed); the analysis layer returns an empty list for a document whose
+   * arrived); the analysis layer returns an empty list for a document whose
    * checker could not run, so a broken file hints nothing rather than
    * guessing.
    */

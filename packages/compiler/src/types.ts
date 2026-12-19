@@ -104,8 +104,8 @@ export interface StructDef {
   slice?: { elem: RhoType };
   /**
    * Lazy name -> field-index memo over `fields`, built on first lookup by
-   * `structFieldIndex`. Struct literals used to rescan the field list per
-   * written field, O(F^2) per literal; the memo keeps the common small struct
+   * `structFieldIndex`. Struct literals address fields by index and never
+   * consult it, so the common small struct stays
    * allocation-free until something actually looks a field up by name. The
    * field list never changes after layout, so the memo never goes stale.
    */

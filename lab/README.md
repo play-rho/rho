@@ -55,21 +55,21 @@ baseline never paid: it predates bounds-checked element access entirely
 length, and the exclusion pass only elides checks its analysis can prove —
 `for`-over-array and snapshot-length loops — which the FIR and luma kernels'
 `xs.get(idx - k2)`-shaped index arithmetic is not (the counting and interval
-range analysis, landed since this re-measure, is what proves those). Net: fir 104 -> 135 ms, luma 276 -> 338 ms against a
+range analysis is what proves those). Net: fir 104 -> 135 ms, luma 276 -> 338 ms against a
 Rust reference whose LLVM proves the same ranges, and modules that shrank
 (fir 6366 -> 4583 bytes, the `f32_bits` reconstruction gone). The reclaim
 path is the range analysis, not fewer checks.
 
-## Method (2026-12-13, same method as 2026-12-12)
+## Method
 
 - Machine: Apple M4 Pro, darwin arm64 25.2.0. Node v26.15.0 (V8
   14.6.202.34-node.58) for rho-on-V8 and JavaScript; rustc/cargo 1.92.0 for
   the Rust reference (`cargo build --release --offline --target
   wasm32-unknown-unknown`); wasmtime 40.0.0 for the rho CLI column.
-- Timing (2026-12-19 method): 3 warm-up calls, then the MIN of 9
+- Timing: 3 warm-up calls, then the MIN of 9
   wall-clock times (`performance.now`) per implementation, churn-guarded —
   3 further runs whose min must stay within 1.5x of the batch min (a
-  machine carrying parallel lanes answers with medians that lie; the min
+  machine carrying parallel jobs answers with medians that lie; the min
   with a re-check is the house method, and the guard's verdict is recorded
   beside the numbers). The timed unit is identical everywhere:
   deterministic input generation + kernel + checksum (rho prints the
@@ -122,11 +122,11 @@ regression test are the checksum goldens and the module size budgets
 
 Min of 9 after 3 warm-ups, churn-guarded (3 re-runs within 1.5x of the batch
 min — every column's guard passed; see `results/baseline.json`'s
-`churn_guard`). Machine load during the run averaged ~20 (parallel lanes on
+`churn_guard`). Machine load during the run averaged ~20 (parallel jobs on
 the box): the min-of-N method keeps the columns mutually comparable — all
-four implementations measured in the same session — and the quiet-window
-re-take per `notes/wall-measurement-recipe.md` remains owed for the
-published site numbers. The timed unit includes input generation and the
+four implementations measured in the same run — and the quiet-window
+preconditions in `notes/wall-measurement-recipe.md` are the bar for quoting
+the published site numbers without a load caveat. The timed unit includes input generation and the
 checksum. rho ÷ X is rho's time divided by the other implementation's.
 
 | Kernel | DEFAULT params | rho (V8) | Rust→wasm (V8) | JavaScript | rho ÷ Rust | rho ÷ JS | rho bytes |
@@ -141,7 +141,7 @@ comparable load): luma 95.92 → 78.96 ms (-17.7% — the LCG group-clone
 coalescing, the store-value reposition and the widened chain ride stack
 there), fnv 1.43 → 1.35 ms, fir 12.60 → 12.79 ms (its tap loop dominates
 and no lever touches it), mandel 218.93 → 224.91 ms (code untouched; the
-±3% band is the session noise, not a lever).
+±3% band is run-to-run noise, not a lever).
 
 rho through the wasmtime CLI (process start included): mandel 217.35 ms,
 fir 26.00 ms, luma 96.22 ms, fnv 6.06 ms. Startup on V8 (compile /

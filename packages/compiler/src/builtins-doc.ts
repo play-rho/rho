@@ -733,8 +733,8 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
 ];
 
 /**
- * The `Option[T]` method surface — the vocabulary the two-arm `match` used to
- * spell, at the call sites where a match was the only word. The receiver keeps
+ * The `Option[T]` method surface — the vocabulary for reading or unwrapping
+ * an `Option` without spelling the two-arm `match`. The receiver keeps
  * its value through the reading methods (a tag read or a payload copy), so
  * `o` after `o.unwrapOr(0)` is exactly the `o` it was; `unwrap` is the one
  * exception — on None it ends the run with the kind-8 trap record, the
@@ -924,8 +924,8 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
  * spec's builtin-type list by the LSP suite — V128 is a raw machine type (a
  * 16-byte value like f64), not a language-level builtin with its own literal
  * syntax, so it does not belong in that table. Until the pin grows a V128
- * entry deliberately, the SIMD surface is documented where this lane owns
- * text: std/simd.rho's module documentation and spec/overview.md's SIMD
+ * entry deliberately, the SIMD surface is documented in its two homes:
+ * std/simd.rho's module documentation and spec/overview.md's SIMD
  * subsection. The checker's own resolution tables live in checker.ts
  * (SIMD_METHOD_NAMES and friends) and are unaffected by this file.
  */

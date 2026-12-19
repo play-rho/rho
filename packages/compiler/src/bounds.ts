@@ -4,8 +4,8 @@
  * The emitter bounds-checks every array/bytes access against the collection's
  * length. Inside a loop whose shape proves the index in range, the check is
  * dead weight, so this pass renames the provably-in-bounds sites to the
- * `*_unchecked` runtime helpers — the exact bodies the checked helpers had
- * before checks landed — and leaves every other site checked. Running before
+ * `*_unchecked` runtime helpers — the checked helpers' bodies with only the
+ * range check removed — and leaves every other site checked. Running before
  * rc-insert means the shapes below are the lowerer's; rc-insert then picks
  * borrowed variants for the renamed calls exactly as it would for checked ones
  * (see BORROW_RECEIVER in rc.ts).
@@ -1262,7 +1262,7 @@ function deleteSliceRuns(
 //   The zip conjunction `i < a.len() && i < b.len()`: the sketch recorded
 //   here for years ("every body entry observed BOTH comparisons true, so
 //   i <= min(len(a), len(b)) - 1 and each array's own length bounds its
-//   sites") is now landed as `recognizeZip` below — a structural min law
+//   sites") is `recognizeZip` below — a structural min law
 //   (either bound's length dominates the min; pre-step bare-counter sites
 //   only), not a general min FORM in the fold algebra. What stays refused,
 //   deliberately: a counter clamped by an `if` inside the loop
@@ -1961,7 +1961,7 @@ function recognizeInduction(
 /**
  * Recognize the zip conjunction: `while k < a.len() && k < b.len()` — the
  * shape the section comment sketches under "What stays refused, deliberately",
- * landed as the min law the sketch asked for. The `&&` lowers to one
+ * spelled as the min law the sketch asked for. The `&&` lowers to one
  * short-circuit `if` inside the condition block:
  *
  *   declare dst

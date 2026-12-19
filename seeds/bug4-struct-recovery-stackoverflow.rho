@@ -1,15 +1,15 @@
-// BUG 4 (compiler stack-overflow throw, found by fuzz lane campaign B2 seed
+// BUG 4 (compiler stack-overflow throw, fuzzer campaign B2 seed
 // 89070, minimized from a mutation of examples/30-collection-literals.rho's
+// sibling corpus sources)
 // STATUS: FIXED — both seeds crashed in the boundary walk over recovered
-//   self-referential structs, not in parser recovery (the parser audit found
-//   progress guards everywhere); boundaryAbiValue now carries the active def
-//   set and refuses cycles with E0201/E0202 (lane-recovery, same day). Both
+//   self-referential structs, not in parser recovery (the parser carries
+//   progress guards everywhere); boundaryAbiValue carries the active def
+//   set and refuses cycles with E0201/E0202. Both
 //   seeds end in diagnostics and exit cleanly, pinned in nesting-limits.test.ts.
-// sibling corpus sources, 2026-12-19)
 // class: compile-time internal throw — unbounded parser error recovery
 //   (RangeError: Maximum call stack size exceeded), NOT the documented
 //   nesting-depth diagnostic (E0100's 600-level guard never fires)
-// repro: node -e 'import("/private/tmp/rho-lane-fuzz/packages/compiler/dist/src/index.js").then(({compile}) => {
+// repro: node -e 'import("packages/compiler/dist/src/index.js").then(({compile}) => {
 //          compile("struct Vec2 b Vec2\npub fn(a Vec2");
 //        })'  — expect the RangeError, not a diagnostic.
 //

@@ -2789,14 +2789,12 @@ class Parser {
       // Set literal: `{a, b, ...}`. The scan promises a set only when a
       // depth-0 comma came first, so `kind` is `Comma` here; `{a}` (single
       // element, no comma) never reaches this method — the scan refuses it
-      // and it parses as a block with a tail. (A former defensive arm
-      // rewound and returned the empty map when `kind` was `RBrace`; it was
-      // unreachable by the scan's promise — a depth-0 separator precedes
-      // every promised literal — and its firing would have silently dropped
-      // the element. Removed 2026-12-18 per cov4's dead-code list; the
-      // routing battery in collection-literals.test.ts is the guard, and a
-      // scan that ever lied now lands in the rewind-block path below, whose
-      // diagnostics are loud.)
+      // and it parses as a block with a tail. No defensive arm handles
+      // `kind === "RBrace"`: the scan's promise — a depth-0 separator
+      // precedes every promised literal — makes one unreachable, and its
+      // firing would silently drop the element. The routing battery in
+      // collection-literals.test.ts is the guard, and a scan that ever lied
+      // lands in the rewind-block path below, whose diagnostics are loud.
       const elems: Expr[] = [first];
       while (this.eat("Comma")) {
         if (this.at("RBrace")) break; // tolerate a trailing comma

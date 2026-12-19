@@ -5718,7 +5718,7 @@ function dotCompletionsForReceiver(
  * patched source text with the document's own import resolution. The pure
  * analysis stays Node-free — the closure carries the disk resolver, the
  * manifest scopes and the dependency units; the playground passes none and
- * keeps today's answer for the shapes only the repair can reach.
+ * keeps the plain answer for the shapes only the repair can reach.
  */
 export interface DotRepairHook {
   /** Re-check patched source; undefined when the check cannot run at all. */
