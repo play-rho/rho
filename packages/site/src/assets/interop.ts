@@ -78,7 +78,7 @@ function expectedOf(value: RhoAbiValueType): string {
       case "i32":
         return "an i32 (integer in [-2147483648, 2147483647])";
       case "i64":
-        return "an i64 (bigint in [-9223372036854775808, 9223372036854775807])";
+        return "an i64 (bigint, or a safe integer number)";
       case "f32":
       case "f64":
         return "a number (NaN and ±Infinity pass through exactly)";
@@ -104,7 +104,14 @@ function validateArg(value: RhoAbiValueType, arg: unknown): string | undefined {
         }
         return undefined;
       case "i64":
-        if (!(typeof arg === "bigint" && arg >= -9223372036854775808n && arg <= 9223372036854775807n)) {
+        // The generated glue's law: a bigint in range, or a safe integer
+        // number (the worker converts with BigInt(v) before the call).
+        if (
+          !(
+            (typeof arg === "bigint" && arg >= -9223372036854775808n && arg <= 9223372036854775807n) ||
+            (typeof arg === "number" && Number.isSafeInteger(arg))
+          )
+        ) {
           return expectedOf(value);
         }
         return undefined;

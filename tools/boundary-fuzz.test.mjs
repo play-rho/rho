@@ -268,7 +268,7 @@ const MAX_WIDE = Math.floor(MAX_BYTES / 8);
 // The element phrases, named once so the array rows below spell the exact
 // same text the glue builds by calling expectedOf per element kind.
 const PHRASE_I32 = "an i32 (integer in [-2147483648, 2147483647])";
-const PHRASE_I64 = "an i64 (bigint in [-9223372036854775808, 9223372036854775807])";
+const PHRASE_I64 = "an i64 (bigint, or a safe integer number)";
 const PHRASE_F = "a number (NaN and ±Infinity pass through exactly)";
 const PHRASE_CHAR =
   "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)";
@@ -326,8 +326,13 @@ function malformedOf(kind, value) {
         ? undefined
         : "type";
     case "i64":
-      return typeof value === "bigint" &&
-        value >= -9223372036854775808n && value <= 9223372036854775807n
+      // The glue's i64 law: a bigint in range, or a safe integer number
+      // (|v| <= 2^53 - 1, inside the i64 range by construction).
+      return (
+        (typeof value === "bigint" &&
+          value >= -9223372036854775808n && value <= 9223372036854775807n) ||
+        (typeof value === "number" && Number.isSafeInteger(value))
+      )
         ? undefined
         : "type";
     case "f32":
@@ -408,8 +413,8 @@ const ARRAY_JUNK = JUNK.filter((v) => !Array.isArray(v));
 const GARBAGE = {
   i32: [...JUNK, "42", "NaN", "Infinity", "-Infinity", 1.5, NaN, Infinity, -Infinity,
     2 ** 31, -(2 ** 31) - 1, 2 ** 53, 42n, 2n ** 31n, -(2n ** 63n)],
-  i64: [...JUNK, "42", "1e999", 0, 1, 42, -2147483648, 1.5, NaN, Infinity, -Infinity,
-    2n ** 63n, -(2n ** 63n) - 1n, 2n ** 64n, 2n ** 100n, -(2n ** 100n)],
+  i64: [...JUNK, "42", "1e999", 1.5, 2.5, NaN, Infinity, -Infinity,
+    2 ** 53, 1e20, -(2 ** 53) - 2, 2n ** 63n, -(2n ** 63n) - 1n, 2n ** 64n, 2n ** 100n, -(2n ** 100n)],
   f32: [...JUNK, "1.5", "NaN", "Infinity", "-Infinity", 1n, 2n ** 64n],
   f64: [...JUNK, "1.5", "NaN", "Infinity", "-Infinity", 1n, 2n ** 64n],
   byte: [...JUNK, "128", "255", -1, 256, 1.5, 255.5, NaN, Infinity, -Infinity,
@@ -437,7 +442,7 @@ const GARBAGE = {
   "Array[i64]": [...ARRAY_JUNK, "rows", 42, NaN, true, 1,
     new Uint8Array(4), new Int32Array(2), new Float32Array(2), new BigUint64Array(2),
     new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), { length: 1, 0: 0n },
-    [1], [2n ** 63n], [-(2n ** 63n) - 1n], [0n, 1.5], ["x"],
+    [2 ** 53], [2n ** 63n], [-(2n ** 63n) - 1n], [0n, 1.5], ["x"], [7, 2.5],
     shadowedPlain(MAX_WIDE), makeDetachedOf(BigInt64Array)],
   "Array[f32]": [...ARRAY_JUNK, "rows", 42, true, 1n,
     new Int32Array(2), new Float64Array(2), new BigInt64Array(2),
@@ -466,7 +471,8 @@ const GARBAGE = {
 // stated NaN/Infinity rule — and malformed for every other kind.
 const VALID = {
   i32: [0, -0, 1, -1, 7, 2147483647, -2147483648],
-  i64: [0n, -1n, 1n, 42n, (1n << 63n) - 1n, -(1n << 63n)],
+  i64: [0n, -1n, 1n, 42n, (1n << 63n) - 1n, -(1n << 63n),
+    0, 5, -5, 2 ** 53 - 1, -(2 ** 53) + 1],
   f32: [0, -0.0, 1.5, -2.25, NaN, Infinity, -Infinity, 5e-324],
   f64: [0, -0.0, 1.5, -2.25, NaN, Infinity, -Infinity, 5e-324],
   byte: [0, 1, 127, 200, 255],
@@ -476,7 +482,8 @@ const VALID = {
   Bytes: [new Uint8Array([1, 2, 3]), new Uint8Array(0), new Uint8Array([255, 0, 128])],
   "Array[byte]": [new Uint8Array([9, 8, 7, 0]), new Uint8Array(1)],
   "Array[i32]": [new Int32Array([1, -2, 3]), new Int32Array(0), [4, 5, -2147483648, 2147483647]],
-  "Array[i64]": [new BigInt64Array([1n, -2n]), new BigInt64Array(0), [7n, -(1n << 63n)]],
+  "Array[i64]": [new BigInt64Array([1n, -2n]), new BigInt64Array(0), [7n, -(1n << 63n)],
+    [7, 15], [7n, 8, -(2 ** 53) + 1]],
   "Array[f32]": [new Float32Array([1.5, -2.25]), new Float32Array(0), [0.5, NaN, Infinity]],
   "Array[f64]": [new Float64Array([1.5, -2.25]), new Float64Array(0), [0.5, NaN, -Infinity, 5e-324]],
   "Array[bool]": [[true, false], [], [true]],
@@ -760,6 +767,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
   function assertCanonical(where) {
     assert.equal(m.addI32(2, 3), 5, `${where}: addI32`);
     assert.equal(m.addI64(2n, 3n), 5n, `${where}: addI64`);
+    assert.equal(m.addI64(2, 3), 5n, `${where}: addI64 with safe integers`);
     assert.equal(m.halfF64(5), 2.5, `${where}: halfF64`);
     assert.equal(m.halfF32(1), 0.5, `${where}: halfF32`);
     assert.equal(m.wrapByte(254), 255, `${where}: wrapByte wraps at the top`);
@@ -978,7 +986,11 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     raise("sumI32", { length: 2, 0: 1, 1: 2 }, `sumI32: parameter 'xs' must be ${PHRASE["Array[i32]"]}`);
     // A plain array's out-of-law element is named at its index.
     raise("sumI32", [1, 1.5], `sumI32: parameter 'xs[1]' must be ${PHRASE_I32}`);
-    raise("xorI64", [1], `xorI64: parameter 'xs[0]' must be ${PHRASE_I64}`);
+    // The element law is the i64 parameter law: a fractional number is
+    // refused at its index, a safe integer crosses.
+    raise("xorI64", [1.5], `xorI64: parameter 'xs[0]' must be ${PHRASE_I64}`);
+    raise("xorI64", [2 ** 53], `xorI64: parameter 'xs[0]' must be ${PHRASE_I64}`);
+    assert.equal(m.xorI64([7, 3]), 4n, "a plain number[] element crosses");
     raise("countTrue", [true, 0], "countTrue: parameter 'xs[1]' must be a boolean");
     raise("sumChars", [0xd800], `sumChars: parameter 'xs[0]' must be ${PHRASE_CHAR}`);
     // A shadowed plain-array length past the element bound: refused up

@@ -1447,6 +1447,15 @@
   `mapErr`），tests/language/error-from.test.rho 把语言形状钉进代码：
   桥接的 `?` 提前返回、内层变体穿过两层包装仍按名字匹配、`Show` 文本
   逐字符钉死。
+- **JS 胶水为 `i64` 接受安全整数** —— `i64` 参数（标量、`Array[i64]` 元素，
+  或组合类型内部的 i64 槽）接收 `bigint`，也接收满足
+  `Number.isSafeInteger` 的 `number`（以 `BigInt(v)` 转换）；其余照旧得到
+  点名参数的 `TypeError`，措辞为 "an i64 (bigint, or a safe integer
+  number)"。结果保持 `bigint`——超过 2^53 的精确性是成文的法律，
+  `Number(bigint)` 仍由调用方自行选择。生成的 `.d.ts` 在 i64 参数上写
+  `bigint | number`，结果上写 `bigint`（裸的 `rho build --dts` 风味两个
+  方向都保留引擎的 `bigint` 行）；互通页的现场演示按同一条法律接受
+  number 写法。
 - **当年因字节成本被回退的两个 fir 变换，在现在的 pass 架构上重新落地：
   累加链融合与 while 条件取反** —— 逼它们退场的站点包体上限已是废止的
   政策（模块大小只记录事实，从不是目标），两者带着回退信息里承诺的

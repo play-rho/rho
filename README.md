@@ -541,7 +541,11 @@ refuses to type-check), and a rich result comes back host-owned: copy what
 you need, release with `rho_abi_free`. The `--web` glue's declarations are
 the flavor that spells the JS rows (`string`, `Uint8Array`,
 `number[] | Int32Array`, the composite interfaces) — there a generated
-wrapper implements the protocol for the caller. Plus, when the module declares
+wrapper implements the protocol for the caller. That flavor's `i64` row
+carries the parameter law: an `i64` parameter is `bigint | number` — a safe
+integer (|v| ≤ 2^53 − 1) crosses, converted with `BigInt(v)`, and anything
+else raises the `TypeError` naming the parameter — while an `i64` result
+stays `bigint`, exact past 2^53 where `number` would round. Plus, when the module declares
 externs, an imports interface naming the host functions the import section
 carries, keyed by module (its name carries the module's own name as a prefix —
 `AppRhoImports` for module `app` — so two modules' files never collide): a rich

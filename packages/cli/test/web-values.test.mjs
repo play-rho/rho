@@ -211,11 +211,15 @@ describe("web glue: the composite mappings through load()", () => {
         );
       }
       // i64 edges as exact bigints: past 2^53 both ways, and the i64 range
-      // ends (the minimal value has no positive twin).
+      // ends (the minimal value has no positive twin). The parameter law
+      // rides scalars and slots alike: a safe integer number converts with
+      // BigInt(v) on the way in, and the result answers bigint either way.
       assert.equal(app.id64(2n ** 53n + 1n), 2n ** 53n + 1n);
       assert.equal(app.id64(-(2n ** 53n) - 1n), -(2n ** 53n) - 1n);
       assert.equal(app.id64(-9223372036854775808n), -9223372036854775808n);
       assert.equal(app.id64(9223372036854775807n), 9223372036854775807n);
+      assert.equal(app.id64(2 ** 53 - 1), 9007199254740991n);
+      assert.equal(app.id64(-5), -5n);
       // A struct Err payload: the thrown RhoError carries the converted
       // object; the Ok arm answers with the scalar.
       try {
@@ -287,6 +291,7 @@ describe("web glue: the composite mappings through load()", () => {
       assert.match(dts, /@throws ModRhoError<string>/, "the Err arm rides a @throws doc");
       assert.match(dts, /@throws ModRhoError<ModPoint>/, "a struct Err payload names the prefixed struct");
       assert.match(dts, /relay\(r: number \| ModRhoError<string>\): number;/, "a Result parameter takes T | ModRhoError<E>");
+      assert.match(dts, /id64\(v: bigint \| number\): bigint;/, "the i64 row: the safe-integer union on the parameter, the exact bigint on the result");
       assert.match(dts, /export declare class ModRhoError<E = unknown> extends Error/, "the typed error class, named after the module");
       assert.equal(dts.includes("any"), false, "no any anywhere");
     });
@@ -408,6 +413,16 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(app.wideOpt(-1n), null);
       assert.equal(app.wideOptParam(null, 7n), 7n);
       assert.equal(app.wideOptParam(-(2n ** 63n) + 1n, 7n), -(2n ** 63n) + 1n, "the i64 minimum rides Some exactly");
+      // The i64 parameter law inside the composites too: a safe integer
+      // number converts with BigInt(v) in an Option inner, a Result Ok arm,
+      // and an enum payload slot; reads answer bigint.
+      assert.equal(app.wideOptParam(5, 7n), 5n);
+      assert.equal(app.wideRes(14), 42n);
+      assert.deepEqual(
+        app.wideEcho({ tag: "A", f0: 7, f1: 2.5, f2: 7 }),
+        { tag: "A", f0: 7n, f1: 2.5, f2: 7 },
+      );
+      assert.equal(app.wideRead({ tag: "A", f0: 7, f1: 2.5, f2: 7 }), 2.5 + 7 + 7);
       // Option[f64]: result and parameter.
       assert.equal(app.f64Opt(1.25), 2.5);
       assert.equal(app.f64Opt(0.0), null);

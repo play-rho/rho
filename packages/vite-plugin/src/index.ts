@@ -214,7 +214,9 @@ function diagnosticsMessage(
 /**
  * Generate the `.d.ts` written beside a `.rho` source: one `export declare
  * const` per exported `pub fn` (typed exactly by the boundary table the
- * `rho_abi` section records — scalars as numbers/bigint/boolean, a char as
+ * `rho_abi` section records — scalars as numbers/bigint/boolean, an i64
+ * parameter `bigint | number` by the glue's safe-integer law, results
+ * staying `bigint`, a char as
  * its code point number, strings as `string`, buffers as `Uint8Array`),
  * `main` when the module has one (no parameters; its status: `number`,
  * `bigint` or `void`), plus `liveObjects` and `setWrite`. A module whose

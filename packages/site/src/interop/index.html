@@ -63,8 +63,8 @@
               </tr>
               <tr>
                 <th scope="row"><code>i64</code></th>
-                <td><code>bigint</code></td>
-                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding — the d.ts says <code>bigint</code>, and a <code>number</code> argument is refused (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). Convert at the edge: <code>BigInt(x)</code> on the way in; <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.</td>
+                <td><code>bigint | number</code> in, <code>bigint</code> out</td>
+                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding. A parameter takes a <code>bigint</code> or a safe integer <code>number</code> (|v| ≤ 2<sup>53</sup> − 1 — the glue converts with <code>BigInt(v)</code>); anything else is refused by name (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). A result stays <code>bigint</code>: <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.</td>
               </tr>
               <tr>
                 <th scope="row"><code>bool</code></th>
@@ -88,7 +88,7 @@
               </tr>
               <tr>
                 <th scope="row"><code>Array[i32]</code> <code>Array[i64]</code> <code>Array[f32]</code> <code>Array[f64]</code> <code>Array[bool]</code> <code>Array[char]</code></th>
-                <td><code>number[]</code> <code>bigint[]</code> <code>boolean[]</code> or the matching typed arrays</td>
+                <td><code>number[]</code> <code>(bigint | number)[]</code> <code>boolean[]</code> or the matching typed arrays</td>
                 <td data-i18n-html="boundary.note.arrays">Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, or — under the same <code>[web.views]</code> opt-in — as a zero-copy view: the exact class (<code>Int32Array</code>, <code>BigInt64Array</code>, <code>Float32Array</code>, <code>Float64Array</code>, <code>Uint32Array</code>) over module memory, valid until a call that may grow memory, host-owned until <code>release(view)</code>. <code>Array[bool]</code> takes <code>boolean[]</code> both ways and cannot view — JS has no boolean typed array, and a <code>boolean[]</code> cannot alias module memory; <code>Array[char]</code> carries code points.</td>
               </tr>
               <tr>
@@ -215,7 +215,7 @@ fn main() -> i32 {
 const lib = await loadLibrary();
 
 lib.add(6, 7);                        // 13
-lib.fib(30n);                         // 832040n — a bigint, exact
+lib.fib(30);                          // 832040n — a safe integer in, a bigint out
 lib.shout("rho");                     // "Hello, rho!"
 lib.checksum(new Uint8Array([1, 2, 3])); // 6
 
