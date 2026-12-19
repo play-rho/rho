@@ -144,9 +144,13 @@ through `rho build --web`.
   and cover the whole public surface plus its error paths, compiled
   through the real pipeline.
 - `examples/*.rho` are the only place showcased programs live, each
-  starting `// title:` and `// expect:` (plus `// expect-print:` when it
-  prints). Anything the README, the site or a benchmark claims about the
-  language must trace to one of these programs.
+  carrying one metadata comment only: the leading `// title:` display
+  line the site reads. What an example computes is pinned by real rho
+  tests under `tests/examples/*.test.rho` — a std/test Suite whose exit
+  code is the verdict; a multi-file example project pins itself with its
+  own `src/*.test.rho`, compiled with the project's manifest. Anything
+  the README, the site or a benchmark claims about the language must
+  trace to one of these programs or the tests that pin them.
 
 ## Formatting
 

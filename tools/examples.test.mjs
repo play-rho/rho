@@ -132,8 +132,8 @@ describe("showcased examples (examples/)", () => {
       const rest = example.text.slice(example.text.indexOf("\n") + 1);
       assert.doesNotMatch(
         rest,
-        /^\/\/ (title|expect|expect-print|externs): /,
-        `${example.file}: machine expectations belong in tests/examples/, not in the shown program's comments`,
+        /^\/\/ [A-Za-z][\w-]*: /,
+        `${example.file}: the title line is an example's only metadata comment — what the program computes is pinned by real tests in tests/examples/, never by a comment`,
       );
     }
   });

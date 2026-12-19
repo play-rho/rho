@@ -58,7 +58,7 @@ function assertLeftUntouched(source: string): void {
 describe("formatter: comments", () => {
   it("keeps file-leading, item, statement and trailing-line comments", () => {
     const messy = `// A program.
-// expect: 3
+// three, computed below
 
 /// Adds one.
 fn inc(x: i32) -> i32 {
@@ -74,7 +74,7 @@ fn main() -> i32 {
     assertWellFormatted(
       messy,
       `// A program.
-// expect: 3
+// three, computed below
 
 /// Adds one.
 fn inc(x: i32) -> i32 {
@@ -921,8 +921,8 @@ describe("formatter: import runs", () => {
 
   it("keeps the comments above the run above it", () => {
     assertRunFormatted(
-      '// title: demo\n// expect: 0\n\nimport "std/wav";\nimport "std/dsp";\n',
-      '// title: demo\n// expect: 0\n\nimport "std/dsp";\nimport "std/wav";\n',
+      '// title: demo\n// the shown program\n\nimport "std/wav";\nimport "std/dsp";\n',
+      '// title: demo\n// the shown program\n\nimport "std/dsp";\nimport "std/wav";\n',
     );
   });
 
@@ -961,8 +961,8 @@ describe("formatter: import runs", () => {
 
   it("keeps an example's metadata and module paragraph above the sorted run", () => {
     assertRunFormatted(
-      '// title: t\n// expect: 32\n\n// paragraph about the module\n// more paragraph\nimport "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
-      '// title: t\n// expect: 32\n\n// paragraph about the module\n// more paragraph\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
+      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
+      '// title: t\n\n// paragraph about the module\n// more paragraph\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
     );
   });
 

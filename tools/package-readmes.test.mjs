@@ -450,7 +450,7 @@ describe("@play-rho/cli README", () => {
       assert.equal(run.stdout, "hello, world\n");
     });
 
-    it("rho test runs the scaffold's *.test.rho with its // expect: header", () => {
+    it("rho test runs the scaffold's *.test.rho smoke suite green out of the box", () => {
       const run = rho(["test"], join(s.dir, "my-project"));
       assert.equal(run.status, 0, run.stderr || run.stdout);
       assert.match(run.stdout, /smoke/);

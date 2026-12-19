@@ -115,9 +115,11 @@
 
 - 标准库模块的 API 测试放在 `std/tests/<module>_api.rho`，覆盖全部
   公共表面及其错误路径，经由真实流水线编译。
-- `examples/*.rho` 是展示程序唯一的居所，每个都以 `// title:` 和
-  `// expect:` 开头（打印的程序再加 `// expect-print:`）。README、网站
-  或基准测试对语言作出的任何断言，都必须能追溯到这些程序之一。
+- `examples/*.rho` 是展示程序唯一的居所，每个只携带一条元数据注释：开头的
+  `// title:` 展示行（网站读取它）。示例计算出什么，由 `tests/examples/*.test.rho`
+  下的真实 rho 测试钉住——一个 std/test Suite，其退出码即裁决；多文件示例
+  项目用自己的 `src/*.test.rho`（按项目清单编译）钉住自己。README、网站或
+  基准测试对语言作出的任何断言，都必须能追溯到这些程序或钉住它们的测试。
 
 ## 格式化 {#formatting}
 

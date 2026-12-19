@@ -78,7 +78,7 @@ caught it). The convention is repo law, commented at the splice sites.
 | `/docs/spec/` | `spec/overview.md` via `prepare.mjs` | docs-cards + outline | cards run, outline lands and sticks, EN/zh heading-hash pins |
 | `/docs/spec/style/` | `spec/style.md` | docs-cards | renders the repo's style guide |
 | `/docs/interop/` | `src/interop/index.html` + generated glue/d.ts | interop demo (worker) | real vite-plugin build; rows from `rho_abi`; edited module recompiles; extern-bound card is `data-static` |
-| `/docs/examples/` | generated from `examples/` | docs-cards | every example runs, matches `// expect:` |
+| `/docs/examples/` | generated from `examples/` | docs-cards | every example compiles, runs clean and leak-free; its computed values are pinned under `tests/examples` |
 | `/spec/` | same fragment as `/docs/spec/` | docs-cards + outline | the alias payload at its own depth; not in the search index |
 | `/std/` | `src/std/index.html` + generated cards | docs-cards | flagship cards compile against real units |
 | `/std/<unit>/` ×45 | generated (`rho doc` + unit source) | source panel, toc | module doc intro + doc sections + doc blocks per unit; source `?std=` deep link; per-unit chunk budgets |

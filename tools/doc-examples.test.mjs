@@ -125,10 +125,23 @@ describe("doc examples compile and run clean (std)", () => {
     assert.deepEqual(carrying, STD_UNITS);
   });
 
-  it("no std doc fence carries a machine-parsed expectation line (expectations live in code)", () => {
+  it("no std doc fence opens with a machine-parsed expectation header (expectations live in code)", () => {
     for (const unit of STD_UNITS) {
-      const source = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8");
-      assert.doesNotMatch(source, /^(\s*)\/\/\/\s*\/\/ expect-print:/m, `std/${unit}.rho carries an expect-print line`);
+      // The doc comments' own text, with the `///` presentation prefix
+      // stripped: a fence whose first code line is a `// word:` header is
+      // an expectation in a comment — the fence's computed values belong
+      // in the tests that pin this unit instead.
+      const doc = readFileSync(join(STD_DIR, `${unit}.rho`), "utf8")
+        .split("\n")
+        .map((line) => line.replace(/^\s*\/\/\/ ?/, ""))
+        .join("\n");
+      for (const [, body] of doc.matchAll(/```rho\n([\s\S]*?)```/g)) {
+        const first = body.split("\n").find((line) => line.trim() !== "");
+        assert.ok(
+          first === undefined || !/^\s*\/\/\s*[A-Za-z][\w-]*:\s/.test(first),
+          `std/${unit}.rho opens a doc fence with a machine-parsed header comment`,
+        );
+      }
     }
   });
 });
