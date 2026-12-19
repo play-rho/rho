@@ -47,14 +47,24 @@ pnpm build           # esbuild: vendor/compiler.js + renderer bundles
 npx electron .       # the window, interactive
 ```
 
-The pinned headless proof — compiles and runs every built-in through the same
-path the Run button uses, asserts each demo's `// expect:` value and every
-`// expect-print:` line, checks 0 leaked objects, screenshots the window, and
-exits 0 only when everything pinned:
+The pinned headless proof — compiles and runs every built-in and every
+new-surface probe through the same path the Run button uses, asserts each
+demo's `// expect:` value and every `// expect-print:` line, checks 0 leaked
+objects, compares each probe's stdout BYTE FOR BYTE against the CLI answer
+captured beside it, screenshots the window, and exits 0 only when everything
+pinned:
 
 ```sh
 npx electron . --smoke
 ```
+
+The probes are the new-surface half of that proof: each `probes/<name>.rho`
+exercises one piece of the current language (Bytes equality and the `<`
+ordering, field-path slice views with the builtin region `==`, iter::lazy's
+fused terminals, method sugar over a generic call's result), and each
+`probes/<name>.rho.stdout` holds the byte-exact stdout `rho run` printed for
+the same source — refresh a reference by running the CLI on the probe file
+with stdout redirected.
 
 ## How it is put together
 
@@ -73,8 +83,11 @@ renderer/run-worker.ts  the run Worker: instantiateRho + live fd_write
                         core carries
 renderer/index.html, renderer/app.css     the shell the bundles load into
 programs/*.rho          the built-in programs (verbatim examples/, pins intact)
-std/*.rho               the import closure of the programs (image, simd and the
-                        five units they pull in), served under the same origin
+probes/*.rho            the new-surface probes, run and byte-compared by the smoke
+probes/*.stdout         each probe's byte-exact CLI answer, captured from `rho run`
+std/*.rho               the import closure of the programs and probes (image, simd,
+                        iter and the five units they pull in), served under the
+                        same origin
 ```
 
 The renderer and the worker share ONE compiler file (`vendor/compiler.js`,

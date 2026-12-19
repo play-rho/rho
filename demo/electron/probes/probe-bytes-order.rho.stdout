@@ -1,0 +1,9 @@
+equal: true false
+order-agrees: true true false false
+unsigned: true true true true
+asymmetric: false false
+prefix: true true true
+empties: true true true false false
+empty-vs-one: true true
+chain: true true true
+high-byte: false

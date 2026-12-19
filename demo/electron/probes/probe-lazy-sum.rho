@@ -1,0 +1,48 @@
+// title: Probe — the lazy view's fused sum
+// expect: 0
+
+// `iter::lazy(xs)` wraps the array in a view; `.filter` / `.map` / `.take`
+// rebuild the view (no per-element allocation, no intermediate array), and
+// each terminal — `.sum()`, `.count()`, `.first()`, `.collect()` — runs ONE
+// fused loop over the raw elements. A `.filter` after a `.map` still tests
+// the RAW element (the view's own law); the one stage that changes the
+// element type is the free function `iter::lazyMap`.
+
+import "std/iter";
+
+fn main() -> i32 {
+  let xs = [3, 1, 4, 1, 5, 2, 8];
+
+  // The fused pipeline: filter drops the odds, map doubles the evens, and
+  // sum answers 8 + 4 + 16 = 28 without materializing either stage.
+  let evens = iter::lazy(xs).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }).map(fn(v: i32) -> i32 {
+    v * 2
+  });
+  println("sum: ${evens.sum()}");
+  println("count: ${evens.count()}");
+
+  // take bounds the SURVIVORS: the first two evens, not the first two raw
+  // slots — the walk stops once the bound is met.
+  println("take2: ${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}");
+  println(
+    "take2 first: ${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).first()}",
+  );
+
+  // The raw-element filter law: this filter runs AFTER the map, but it
+  // tests the raw xs values (3, 1, 4, 1, 2 pass — five of them), not the
+  // mapped x10 answers (none would pass).
+  println("raw-filter: ${iter::lazy(xs).map(fn(v: i32) -> i32 { v * 10 }).filter(fn(v: i32) -> bool { v < 5 }).count()}");
+
+  // The cross-type projection is the free function lazyMap (a generic impl
+  // method cannot declare its own type parameters); sumF64 consumes it in
+  // one fused walk.
+  println("f64: ${iter::lazyMap(iter::lazy(xs), fn(v: i32) -> f64 { v as f64 / 2.0 }).sumF64()}");
+
+  // An empty root answers zero, not an error.
+  let none: Array[i32] = [];
+  println("empty: ${iter::lazy(none).filter(fn(v: i32) -> bool { v > 0 }).sum()} ${iter::lazy(none).count()}");
+
+  return 0;
+}

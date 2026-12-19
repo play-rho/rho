@@ -1,0 +1,41 @@
+// title: Probe — method sugar on a generic call's result
+// expect: 0
+
+// `recv.name(args)` where the receiver's own surface has no `name` resolves
+// to an imported unit's free function whose first parameter takes the
+// receiver. The receiver here is a GENERIC call's result
+// (`iter::map(xs, closure)`), and the closure argument carries only a style
+// warning (the snake_case parameter names W0201) — the sugar still resolves,
+// the program compiles and runs, and the warning fires once.
+
+import "std/iter";
+import "std/text";
+
+fn main() -> i32 {
+  let xs: Array[i32] = [1, 2, 3];
+
+  // iter::map(xs, f).sum() is iter::sum(iter::map(xs, f)): the sugar rides
+  // the call machinery (generic inference with a light closure included).
+  let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+  println("total: ${total}");
+
+  // A chained sugar: iter::filter over iter::map's result, then a real
+  // method (Array's own len) on the filtered array.
+  let kept = iter::map(xs, fn(snake_y) => snake_y + 1).filter(fn(v: i32) -> bool {
+    v > 2
+  });
+  println("kept: ${kept.len()} ${kept[0]} ${kept[1]}");
+
+  // The sugar over std/text's free functions: s.split(sep) is
+  // text::split(s, sep), on a string literal receiver.
+  let parts = "a,b,c".split(",");
+  println("parts: ${parts.len()} ${parts[1]}");
+
+  // And on a binding receiver, composed with iter's sugar end to end:
+  // the words' lengths, summed through the generic-result sugar again.
+  let words = "the quick fox".split(" ");
+  let letters = iter::map(words, fn(wd) => wd.len()).sum();
+  println("letters: ${letters}");
+
+  return 0;
+}

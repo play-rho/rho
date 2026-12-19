@@ -1,60 +1,80 @@
-// simd — explicit 128-bit SIMD over the wasm vector instructions, written as
-// the language's total std surface.
-//
-// THE REPRESENTATION. One primitive type `V128`: sixteen raw bytes carried in
-// a wasm v128 local — four f32 lanes or four i32 lanes, named per operation
-// (`f32x4Add` versus `i32x4Add`) because a V128 itself carries no lane type,
-// exactly like the wasm instructions underneath. A V128 is a pure value, like
-// f64: it never lives on the heap, never holds a reference, and never crosses
-// the host boundary — Array/Map/Set elements, struct fields, enum payloads,
-// tuple elements, closure captures and extern/export signatures all refuse it
-// loudly at compile time. Locals, parameters, returns and the operand stack
-// between them are its whole world, so every function here compiles to a
-// straight-line SIMD instruction sequence: splat, the arithmetic, and the
-// window loads/stores lower to ONE wasm instruction (or one checked window
-// expansion) each, and the wrappers below are one-liners the inliner folds
-// away — a hot loop calling this module carries zero runtime calls.
-//
-// THE LANES. There are no vector literals and no patterns; `f32x4Splat` /
-// `i32x4Splat` are the only scalar-to-vector constructors. Lane indexing
-// (`f32x4ExtractLane(v, 1)`-shaped reads and their replace twins) is a
-// method on the V128 value itself and takes the lane as a compile-time
-// integer literal 0..3 — the wasm instruction carries it as an immediate —
-// so those two methods are the one piece of the surface this module wraps
-// only in documentation: a runtime lane cannot lower to one instruction.
-// The `*Unchecked` window spellings are methods on the collections for the
-// same reason the element access escape hatches are.
-//
-// THE WINDOWS. The loads and stores here move whole 4-lane windows between
-// linear memory and v128 locals. Over Array[f32]/Array[i32] the index is an
-// ELEMENT index and the window is four elements; over Bytes it is a BYTE
-// index and the window is sixteen bytes. Every checked window traps exactly
-// like element access when the whole window does not fit (`index + 4 <= len`,
-// or `index + 16 <= lenBytes`) — same trap kind, same file:line:col record —
-// and the compiler's ordinary range analysis elides the check where a loop
-// proves the whole window in range (`while p < n - 4` shapes; a stride-4
-// block loop keeps its checks by the analysis's wrap-safety law, which is
-// where the Unchecked spellings earn their keep).
-//
-// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
-// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
-// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
-// bit ops are the lane-blind v128.and/or/xor. The one determinism note:
-// reassociating a sum ACROSS lanes or over a loop rounds differently from
-// the scalar left-to-right order — a reassociated SIMD sum is not
-// bit-identical to its scalar twin, and code that needs the exact scalar
-// order keeps the scalar loop.
-//
-// Deterministic behavior: every function is a pure function of its input;
-// no function traps except where the bounds law says a window does not fit;
-// every run is leak-free (a V128 is not a heap object, so leak checks see
-// nothing new).
 // version: 1.0.0
+/// simd — explicit 128-bit SIMD over the wasm vector instructions, written as
+/// the language's total std surface.
+///
+/// THE REPRESENTATION. One primitive type `V128`: sixteen raw bytes carried in
+/// a wasm v128 local — four f32 lanes or four i32 lanes, named per operation
+/// (`f32x4Add` versus `i32x4Add`) because a V128 itself carries no lane type,
+/// exactly like the wasm instructions underneath. A V128 is a pure value, like
+/// f64: it never lives on the heap, never holds a reference, and never crosses
+/// the host boundary — Array/Map/Set elements, struct fields, enum payloads,
+/// tuple elements, closure captures and extern/export signatures all refuse it
+/// loudly at compile time. Locals, parameters, returns and the operand stack
+/// between them are its whole world, so every function here compiles to a
+/// straight-line SIMD instruction sequence: splat, the arithmetic, and the
+/// window loads/stores lower to ONE wasm instruction (or one checked window
+/// expansion) each, and the wrappers below are one-liners the inliner folds
+/// away — a hot loop calling this module carries zero runtime calls.
+///
+/// THE LANES. There are no vector literals and no patterns; `f32x4Splat` /
+/// `i32x4Splat` are the only scalar-to-vector constructors. Lane indexing
+/// (`f32x4ExtractLane(v, 1)`-shaped reads and their replace twins) is a
+/// method on the V128 value itself and takes the lane as a compile-time
+/// integer literal 0..3 — the wasm instruction carries it as an immediate —
+/// so those two methods are the one piece of the surface this module wraps
+/// only in documentation: a runtime lane cannot lower to one instruction.
+/// The `*Unchecked` window spellings are methods on the collections for the
+/// same reason the element access escape hatches are.
+///
+/// THE WINDOWS. The loads and stores here move whole 4-lane windows between
+/// linear memory and v128 locals. Over Array[f32]/Array[i32] the index is an
+/// ELEMENT index and the window is four elements; over Bytes it is a BYTE
+/// index and the window is sixteen bytes. Every checked window traps exactly
+/// like element access when the whole window does not fit (`index + 4 <= len`,
+/// or `index + 16 <= lenBytes`) — same trap kind, same file:line:col record —
+/// and the compiler's ordinary range analysis elides the check where a loop
+/// proves the whole window in range (`while p < n - 4` shapes; a stride-4
+/// block loop keeps its checks by the analysis's wrap-safety law, which is
+/// where the Unchecked spellings earn their keep).
+///
+/// THE ARITHMETIC. f32x4 add/sub/mul/div/min/max/abs/neg/sqrt are the scalar
+/// IEEE methods applied per lane; min/max keep the wasm zero/NaN law the
+/// scalar methods pin. i32x4 add/sub/mul wrap per lane like scalar i32; the
+/// bit ops are the lane-blind v128.and/or/xor. The one determinism note:
+/// reassociating a sum ACROSS lanes or over a loop rounds differently from
+/// the scalar left-to-right order — a reassociated SIMD sum is not
+/// bit-identical to its scalar twin, and code that needs the exact scalar
+/// order keeps the scalar loop.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// no function traps except where the bounds law says a window does not fit;
+/// every run is leak-free (a V128 is not a heap object, so leak checks see
+/// nothing new).
 
 // ------------------------------------------------------------- splat ---
 
 /// Broadcast one f32 into all four lanes of a fresh V128: the only way to
 /// build a float vector from scalars (there are no vector literals).
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2 2 2 2
+/// // expect-print: 1 4 9 16
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // Splat is the only scalar-to-vector constructor; the lane reads
+///   // are compile-time literals on the value itself (the wasm
+///   // immediate). The arithmetic is the scalar IEEE method per lane.
+///   let twos = simd::f32x4Splat(2.0);
+///   println("${twos.f32x4ExtractLane(0)} ${twos.f32x4ExtractLane(1)} ${twos.f32x4ExtractLane(2)} ${twos.f32x4ExtractLane(3)}");
+///   let x = simd::loadF32x4([1.0, 2.0, 3.0, 4.0], 0);
+///   let sq = simd::f32x4Mul(x, x);
+///   println("${sq.f32x4ExtractLane(0)} ${sq.f32x4ExtractLane(1)} ${sq.f32x4ExtractLane(2)} ${sq.f32x4ExtractLane(3)}");
+///   0
+/// }
+/// ```
 pub fn f32x4Splat(x: f32) -> V128 {
   x.f32x4Splat()
 }
@@ -151,6 +171,24 @@ pub fn i32x4Xor(a: V128, b: V128) -> V128 {
 /// element access, naming the index and the length in the record); the
 /// ordinary range analysis elides the check where a loop proves the whole
 /// window in range.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 11 22 33 44
+/// import "std/simd";
+///
+/// fn main() -> i32 {
+///   // The window moves four lanes in one instruction: load two
+///   // windows, add lane-wise, store the window back into the array.
+///   let a: Array[f32] = [1.0, 2.0, 3.0, 4.0, 10.0, 20.0, 30.0, 40.0];
+///   let x = simd::loadF32x4(a, 0);
+///   let y = simd::loadF32x4(a, 4);
+///   simd::storeF32x4(a, 0, simd::f32x4Add(x, y));
+///   println("${a[0]} ${a[1]} ${a[2]} ${a[3]}");
+///   0
+/// }
+/// ```
 pub fn loadF32x4(a: Array[f32], index: i32) -> V128 {
   a.loadF32x4(index)
 }

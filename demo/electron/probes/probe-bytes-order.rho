@@ -1,0 +1,63 @@
+// title: Probe — Bytes equality and the total order
+// expect: 0
+
+// `Bytes` compares by content: `==` / `!=` are the bytewise equality, and
+// `<` `<=` `>` `>=` extend it to a total order — the first differing
+// UNSIGNED byte decides, and a prefix tie orders the shorter buffer first
+// (the standard byte-string order).
+
+fn main() -> i32 {
+  let mut a = Bytes.new();
+  a.push(0x72);
+  a.push(0x68);
+  a.push(0x6F);
+  let mut b = Bytes.new();
+  b.push(0x72);
+  b.push(0x68);
+  b.push(0x6F);
+
+  // Equal buffers: == answers true, the order operators all agree.
+  println("equal: ${a == b} ${a != b}");
+  println("order-agrees: ${a <= b} ${a >= b} ${a < b} ${a > b}");
+
+  // The unsigned law: 0x7f < 0x80 — a signed reading of the byte words
+  // (127 vs -128) would answer every arm the other way around.
+  let mut lo = Bytes.new();
+  lo.push(0x7f);
+  let mut hi = Bytes.new();
+  hi.push(0x80);
+  println("unsigned: ${lo < hi} ${hi > lo} ${lo <= hi} ${hi >= lo}");
+  println("asymmetric: ${hi < lo} ${lo > hi}");
+
+  // The prefix tie: the shorter buffer orders first, even when the longer
+  // buffer's extra byte is 0x00.
+  let mut one = Bytes.new();
+  one.push(0x01);
+  let mut oneZero = Bytes.new();
+  oneZero.push(0x01);
+  oneZero.push(0x00);
+  println("prefix: ${one < oneZero} ${oneZero > one} ${one <= oneZero}");
+
+  // Two empties answer equal on every operator.
+  let e1 = Bytes.new();
+  let e2 = Bytes.new();
+  println("empties: ${e1 == e2} ${e1 <= e2} ${e1 >= e2} ${e1 < e2} ${e1 > e2}");
+  println("empty-vs-one: ${e1 < one} ${one > e1}");
+
+  // Longer buffers order lexicographic: "01" < "01 ff" < "01 ff 00" < "02".
+  let mut x01 = Bytes.new();
+  x01.push(0x01);
+  let mut x01ff = Bytes.new();
+  x01ff.push(0x01);
+  x01ff.push(0xff);
+  let mut x01ff00 = Bytes.new();
+  x01ff00.push(0x01);
+  x01ff00.push(0xff);
+  x01ff00.push(0x00);
+  let mut x02 = Bytes.new();
+  x02.push(0x02);
+  println("chain: ${x01 < x01ff} ${x01ff < x01ff00} ${x01ff00 < x02}");
+  println("high-byte: ${x01ff > x02}");
+
+  return 0;
+}

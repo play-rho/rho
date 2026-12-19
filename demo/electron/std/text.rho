@@ -1,129 +1,205 @@
-// text — string helpers, written in rho on top of the language's built-in
-// string access (`len`, `chars`, `charAt`, `charsCount`).
-//
-// Units of measurement: every index this module takes or returns is a
-// CHARACTER index (the positions `chars()` yields), not a byte offset —
-// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
-// passes through every function untouched, because the work happens on
-// Unicode scalar values: a well-formed string comes back well-formed, and a
-// byte that was already ill-formed UTF-8 reaches this code as the language's
-// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
-//
-// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
-// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
-// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
-// never trimmed.
-//
-// Case rule (toUpper / toLower): ASCII takes the fast path, and the
-// LATIN-1 Supplement's accented letters take the one-delta path —
-// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
-// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
-// gain 32 going back; both moves stay inside the byte range, so the
-// byte-cast can name them and the mapping costs no table. Every other
-// character passes through untouched: the rest of Unicode's simple case
-// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
-// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
-// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
-// sigma) are out of scope everywhere.
-//
-// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
-// point by code point, shorter-prefix first. For well-formed UTF-8 that is
-// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
-// preserves code-point order in the byte sequence, so `compare` is the
-// byte order of the encoded text. (It is NOT always JavaScript's `<`,
-// which compares UTF-16 code units: an astral character such as U+1F600
-// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
-// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
-// byte, see above), so the comparison is over the decoded scalars.
-//
-// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
-// characters come back in last-to-first order and the result is again
-// well-formed text (a byte-level reversal would shred every multibyte
-// character). Grapheme clusters are out of scope: a combining sequence
-// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
-// attached to the following character, same as code-point reversal
-// everywhere else (JS `[...s].reverse().join("")`).
-//
-// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
-// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
-// continuation masks (80..BF everywhere), and the special second-byte
-// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
-// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
-// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
-// end of the buffer are rejected. The empty buffer is valid.
-//
-// Encoding rule (utf8Push): the encoder half of the same grammar — one
-// code point onto a `Bytes`, 1..4 bytes by the width table above, the
-// width returned so a caller walking byte offsets per character counts
-// as it appends. The bytes are exactly the ones `.chars()` carries for
-// the same code point. `utf8Width` is the same table as a pure query:
-// the width utf8Push answers is utf8Width's answer for the same code
-// point, and the drivers pin the two side by side so they cannot drift.
-//
-// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
-// isAsciiWhitespace): the character tests the token grammars share
-// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
-// takes a `char` — the character shape is the point, and a caller
-// holding a string's characters hands them over cast-free (`cs[i]`).
-// The one i32 spelling the module keeps is a caller's own: a BYTE-level
-// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
-// -1) converts at the interpretation point with `c as byte as char` —
-// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
-// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
-// so every documented answer survives the conversion. `std/hex::digitVal`
-// is the deliberately-kept i32 spelling: it is not a predicate but a
-// DECIMAL-VALUE table lookup (a character code in, a number out), the
-// shape bytes flow through naturally. The whitespace law is the FOUR
-// layout characters — space, \t, \n, \r — the set RFC 8259 and the
-// language's own lexer skip between tokens; it is deliberately NOT the
-// trim family's six-character rule above (\v and \f are ordinary bytes
-// to those grammars).
-//
-// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
-// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
-// socket, a file chunk, a serial line), shaped like random.rho's state
-// threading — the feed is an ordinary value, every push takes it in and
-// returns the advanced feed alongside its result. The push law: bytes are
-// consumed in order; every COMPLETE code point is appended to the push's
-// `cps` output; the first byte sequence that violates RFC 3629 stops the
-// push with `err = Option::Some(...)` (mirroring `Result::Err`, an errored
-// push carries NO code points — the error is the whole story), positioned at the
-// FIRST byte of the offending sequence. The offending byte itself counts as
-// consumed (the feed's offset moves past it and the interrupted sequence is
-// abandoned), so a caller that wants to resynchronize keeps feeding from the
-// next byte; bytes of the SAME push after the violation are not fed.
-// Reaching the end of the stream with bytes still pending is the one error
-// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
-// first byte); finish on a clean feed succeeds and never changes state.
-// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
-// sequence and decodes to U+FEFF wherever it appears — first or middle —
-// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
-// decoder cannot know whether a leading BOM is a mark or content, and this
-// module refuses to guess (the one offset-dependent rule a strip-at-start
-// law would add is not worth it; callers that want the mark gone can drop a
-// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
-// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
-// "bare continuation" (80..BF where a sequence could start), "overlong
-// encoding" (an E0/F0 second byte under its special bound), "surrogate
-// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
-// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
-// byte that cannot continue it, or pending bytes at end of stream). `pos`
-// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
-// offending sequence's first byte.
-//
-// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
-// program already has — `as char` is defined only from `byte` (Latin-1),
-// so no pure-rho code can synthesize a character above U+00FF, and a
-// decoder cannot hand back multibyte text as a `string`. The push therefore
-// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
-// whose text stays Latin-1 builds the string with `"${cp as byte as
-// char}"` — the exact law `toUpper` and friends use in reverse.
-//
-// Deterministic behavior (stated once, holds for every function):
-// - No function ever traps. Empty inputs, empty separators and out-of-range
-//   indices each have a documented result below.
-// - Every function returns a NEW string; strings are immutable in rho.
-// version: 1.5.0
+// version: 1.8.0
+/// text — string helpers, written in rho on top of the language's built-in
+/// string access (`len`, `chars`, `charAt`, `charsCount`).
+///
+/// Units of measurement: every index this module takes or returns is a
+/// CHARACTER index (the positions `chars()` yields), not a byte offset —
+/// rho strings are UTF-8 and `.len()` counts bytes. Multi-byte content
+/// passes through every function untouched, because the work happens on
+/// Unicode scalar values: a well-formed string comes back well-formed, and a
+/// byte that was already ill-formed UTF-8 reaches this code as the language's
+/// one U+FFFD-per-bad-byte decoding, the same law everywhere else.
+///
+/// Whitespace rule: ASCII whitespace ONLY — space (0x20) and the five
+/// control characters \t (0x09), \n (0x0A), \v (0x0B), \f (0x0C), \r (0x0D).
+/// Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
+/// never trimmed.
+///
+/// Case rule (toUpper / toLower): ASCII takes the fast path, and the
+/// LATIN-1 Supplement's accented letters take the one-delta path —
+/// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
+/// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
+/// gain 32 going back; both moves stay inside the byte range, so the
+/// byte-cast can name them and the mapping costs no table. Every other
+/// character passes through untouched: the rest of Unicode's simple case
+/// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
+/// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
+/// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
+/// sigma) are out of scope everywhere.
+///
+/// Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
+/// point by code point, shorter-prefix first. For well-formed UTF-8 that is
+/// exactly BYTE-WISE lexicographic order — UTF-8's leading-byte structure
+/// preserves code-point order in the byte sequence, so `compare` is the
+/// byte order of the encoded text. (It is NOT always JavaScript's `<`,
+/// which compares UTF-16 code units: an astral character such as U+1F600
+/// sorts BELOW U+FFFD by UTF-16 surrogates but ABOVE it by code point.)
+/// Ill-formed bytes reach this module already decoded (one U+FFFD per bad
+/// byte, see above), so the comparison is over the decoded scalars.
+///
+/// Reversal rule (reverse): reverses CODE POINTS, never bytes — the
+/// characters come back in last-to-first order and the result is again
+/// well-formed text (a byte-level reversal would shred every multibyte
+/// character). Grapheme clusters are out of scope: a combining sequence
+/// ("e" + U+0301) does NOT survive reversal as a unit; the marks end up
+/// attached to the following character, same as code-point reversal
+/// everywhere else (JS `[...s].reverse().join("")`).
+///
+/// Validation rule (isValidUtf8): the full RFC 3629 grammar over a `Bytes`
+/// buffer — lead-byte table (00..7F, C2..DF, E0..EF, F0..F4), the right
+/// continuation masks (80..BF everywhere), and the special second-byte
+/// bounds that exclude overlong forms (E0 needs A0.., C0/C1 are invalid
+/// leads entirely), surrogates (ED needs ..9F) and anything above U+10FFFF
+/// (F4 needs ..8F, F5..FF are invalid leads). Truncated sequences at the
+/// end of the buffer are rejected. The empty buffer is valid.
+///
+/// Encoding rule (utf8Push): the encoder half of the same grammar — one
+/// code point onto a `Bytes`, 1..4 bytes by the width table above, the
+/// width returned so a caller walking byte offsets per character counts
+/// as it appends. The bytes are exactly the ones `.chars()` carries for
+/// the same code point. `utf8Width` is the same table as a pure query:
+/// the width utf8Push answers is utf8Width's answer for the same code
+/// point, and the drivers pin the two side by side so they cannot drift.
+///
+/// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
+/// isAsciiWhitespace, and since 1.8 the case split isAsciiUpper /
+/// isAsciiLower with the combined isAsciiAlnum): the character tests the
+/// token grammars share (std/json, the rho lexer itself). THE SIGNATURE
+/// LAW: every predicate
+/// takes a `char` — the character shape is the point, and a caller
+/// holding a string's characters hands them over cast-free (`cs[i]`).
+/// The one i32 spelling the module keeps is a caller's own: a BYTE-level
+/// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
+/// -1) converts at the interpretation point with `c as byte as char` —
+/// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
+/// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
+/// so every documented answer survives the conversion. `std/hex::digitVal`
+/// is the deliberately-kept i32 spelling: it is not a predicate but a
+/// DECIMAL-VALUE table lookup (a character code in, a number out), the
+/// shape bytes flow through naturally. The whitespace law is the FOUR
+/// layout characters — space, \t, \n, \r — the set RFC 8259 and the
+/// language's own lexer skip between tokens; it is deliberately NOT the
+/// trim family's six-character rule above (\v and \f are ordinary bytes
+/// to those grammars).
+///
+/// Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
+/// byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
+/// socket, a file chunk, a serial line), shaped like random.rho's state
+/// threading — the feed is an ordinary value, every push takes it in and
+/// returns the advanced feed alongside its result. The push law: bytes are
+/// consumed in order; every COMPLETE code point is appended to the push's
+/// `cps` output; the first byte sequence that violates RFC 3629 stops the
+/// push with `err = Option::Some(...)` (mirroring `Result::Err`, an errored
+/// push carries NO code points — the error is the whole story), positioned at the
+/// FIRST byte of the offending sequence. The offending byte itself counts as
+/// consumed (the feed's offset moves past it and the interrupted sequence is
+/// abandoned), so a caller that wants to resynchronize keeps feeding from the
+/// next byte; bytes of the SAME push after the violation are not fed.
+/// Reaching the end of the stream with bytes still pending is the one error
+/// `utf8FeedFinish` reports ("truncated sequence" at the pending sequence's
+/// first byte); finish on a clean feed succeeds and never changes state.
+/// The BOM law: BOM IS DATA. EF BB BF is a perfectly good three-byte
+/// sequence and decodes to U+FEFF wherever it appears — first or middle —
+/// matching `TextDecoder("utf-8", {fatal: true, ignoreBOM: true})`. A stream
+/// decoder cannot know whether a leading BOM is a mark or content, and this
+/// module refuses to guess (the one offset-dependent rule a strip-at-start
+/// law would add is not worth it; callers that want the mark gone can drop a
+/// leading U+FEFF code point). Utf8Err's `msg` is one short reason tag:
+/// "invalid lead byte" (C0, C1, F5..FF where a sequence could start),
+/// "bare continuation" (80..BF where a sequence could start), "overlong
+/// encoding" (an E0/F0 second byte under its special bound), "surrogate
+/// encoding" (an ED second byte at A0..BF), "above U+10FFFF" (an F4 second
+/// byte at 90..BF) and "truncated sequence" (a sequence interrupted by a
+/// byte that cannot continue it, or pending bytes at end of stream). `pos`
+/// is the byte offset WITHIN THE FED STREAM (across all pushes) of the
+/// offending sequence's first byte.
+///
+/// THE STRING LIMIT (rho 0.1): strings can only be built from characters a
+/// program already has — `as char` is defined only from `byte` (Latin-1),
+/// so no pure-rho code can synthesize a character above U+00FF, and a
+/// decoder cannot hand back multibyte text as a `string`. The push therefore
+/// emits the decoded UNICODE SCALAR VALUES as `Array[i32]` (`cps`); a caller
+/// whose text stays Latin-1 builds the string with `"${cp as byte as
+/// char}"` — the exact law `toUpper` and friends use in reverse.
+///
+/// LINE BREAKING RULE (isCjkChar / breakPoints / lineBreaks): a CURATED
+/// subset of UAX #14 — the small explicit rule set the showcase
+/// typesetting needs, NOT the full algorithm (its thousands of pair
+/// classes stay out; this header is the boundary statement). A break MAY
+/// sit immediately before position i (0 < i < charsCount(text)) when the
+/// pair either side admits it:
+///   - SPACE-RUN END: text[i-1] is ' ' and text[i] is not — exactly one
+///     opportunity per run of spaces, at its end (the run collapses into
+///     the break; a run never splits).
+///   - CJK ADJACENCY: neither side is ' ' and at least one side is
+///     `isCjkChar` — every pair inside a Han/Hiragana/Katakana stretch
+///     (the mid-run breaks) and the boundary where such a stretch meets
+///     any non-space neighbor, so Latin and CJK flow into each other at
+///     the script line. A Latin-Latin pair is never a base opportunity:
+///     no rule allows it, and a word is never split.
+/// The NO-BREAK PUNCTUATION guards veto every opportunity above: no break
+/// immediately AFTER an opening bracket — ( [ { （ ［ ｛ ｟ 「 『 【 《 〈 〔 —
+/// and none immediately BEFORE a closing bracket or the comma/period
+/// family — ) ] } , . : ; ! ? ） ］ ｝ ， ． ： ； ！ ？ 。 、 」 』 】 》 〉 〕 ｠ —
+/// so （漢字） never opens mid-bracket and no line starts with ） or ，.
+/// A line may START with an opening bracket (the guard is after-only),
+/// and breaking resumes directly after a close (漢。次 may break between
+/// 。 and 次 — the base rule's own answer, since the close keeps its
+/// no-break-BEFORE guard only).
+///
+/// THE SCRIPT SET is the three blocks `isCjkChar` names — Han
+/// (U+4E00..U+9FFF), Hiragana (U+3041..U+309F), Katakana (U+30A1..U+30FF),
+/// whole blocks by code point: the prolonged mark ー and the unassigned
+/// slots behave as their block (kinsoku for ー is out), while 、 。 and
+/// friends are CJK punctuation by CODE POINT and live outside the three —
+/// they carry their guards but are not script members. Hangul, the
+/// fullwidth Latin forms and everything astral take the ordinary non-CJK
+/// side. The two guard lists above are the complete no-break inventory;
+/// U+30FB (・) stays a plain Katakana character and U+2026 (…) stays
+/// ordinary.
+///
+/// `breakPoints` answers the raw list. `lineBreaks` is greedy first-fit
+/// over it with a CALLER-SUPPLIED measurer (`(string) -> i32` — a
+/// character grid, the caller's own scale, or std/font's advance and kern
+/// summed over the string for real type; this unit carries no font
+/// dependency), trimming each line's trailing ASCII whitespace and
+/// answering the LINES as strings. No hyphenation anywhere in 1.0 — a
+/// word never splits, a hyphen never invites a break, soft hyphens are
+/// not read; that is the named boundary. Hard breaks are not a rule here
+/// either: the caller splits paragraphs first (split), and a \n rides as
+/// an ordinary non-CJK character. Deterministic by construction — pure
+/// functions of (text, maxWidth, measure's answers), no traps, and the
+/// chunk walk terminates for every input: a chunk wider than maxWidth
+/// gets its own line (the honest greedy overflow), never a loop.
+///
+/// THE PATTERN SEAM (split / replaceAll). One home per operation, the
+/// text-side half of std/regex's TEXT SEAM paragraph: the literal-string
+/// spellings live HERE — `split` cuts `s` on a literal `sep` substring,
+/// `replaceAll` splices a literal `to` over every occurrence of a literal
+/// `from` — while the pattern-taking spellings of the same names live in
+/// std/regex, because they need the engine: the pieces BETWEEN matches of
+/// a compiled Regex, `$n`-expanded replacements, a positioned RegexErr.
+/// The Regex-typed first argument keeps the two signatures unconfusable,
+/// and neither unit re-exports the other's spelling.
+///
+/// EVERYDAY SPELLINGS (since 1.7): the parsing conveniences callers kept
+/// re-spelling by hand — `lastIndexOf` (the search that answers where an
+/// occurrence ENDS: extension cuts, rsplit shapes), `stripPrefix` /
+/// `stripSuffix` (the startsWith/endsWith test and the rest in one step),
+/// `splitWhitespace` (the tokenize shape split's empty-pieces law cannot
+/// give), `lines` (the read-a-text cut at \n with a \r\n pair folded),
+/// and `eqIgnoreCase` (the comparison the case rule answers without
+/// building two new strings). 1.8 completed the predicate split the
+/// tokenizers kept re-deriving from raw ranges: `isAsciiUpper` /
+/// `isAsciiLower` (which CASE the letter already is) and `isAsciiAlnum`
+/// (the identifier-continuation test). Each is a small exact walk carrying
+/// the same laws as the function it twins — nothing here replaces a
+/// std/regex pattern, and nothing traps.
+///
+/// Deterministic behavior (stated once, holds for every function):
+/// - No function ever traps. Empty inputs, empty separators and out-of-range
+///   indices each have a documented result below.
+/// - Every function returns a NEW string; strings are immutable in rho.
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -152,6 +228,32 @@ pub fn isAsciiDigit(c: char) -> bool {
 /// identifier-alphabet test; every other character answers false.
 pub fn isAsciiAlpha(c: char) -> bool {
   c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+/// Is `c` an ASCII upper-case letter, 'A'..'Z'? The case-sensitive side
+/// of the alphabet test: keyword scanners and format checkers that ask
+/// whether a token's letter is ALREADY upper (the `isAsciiAlpha` walk
+/// cannot answer — it accepts both cases). Lower case, digits,
+/// punctuation, non-ASCII and a byte scanner's EOF ride
+/// (`(0 - 1) as byte as char` is U+00FF) answer false.
+pub fn isAsciiUpper(c: char) -> bool {
+  c >= 'A' && c <= 'Z'
+}
+
+/// Is `c` an ASCII lower-case letter, 'a'..'z'? `isAsciiUpper`'s twin at
+/// the other end of the alphabet; every other character answers false.
+pub fn isAsciiLower(c: char) -> bool {
+  c >= 'a' && c <= 'z'
+}
+
+/// Is `c` an ASCII letter or digit — the identifier-CONTINUATION and
+/// alphanumeric-token test? `isAsciiAlpha` and `isAsciiDigit` answered in
+/// one call (the body is their disjunction, so the three predicates
+/// cannot drift). The underscore is NOT a member — an identifier law
+/// spells `isAsciiAlnum(c) || c == '_'` on top. Every other character,
+/// the EOF ride included, answers false.
+pub fn isAsciiAlnum(c: char) -> bool {
+  isAsciiAlpha(c) || isAsciiDigit(c)
 }
 
 // Is `c` an ASCII hex digit — '0'..'9', 'A'..'F' or 'a'..'f', either
@@ -203,6 +305,24 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 /// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
 /// as a NEW string. Both bounds are clamped into 0..charsCount(s); a start
 /// at or past the end yields the empty string.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: éllo
+/// // expect-print: é
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // Indices are CHARACTER indices, not byte offsets: "héllo" holds
+///   // five characters (six bytes), so 'é' sits at index 1 and a slice
+///   // never splits a code point.
+///   let s = "héllo";
+///   println(text::substring(s, 1, s.charsCount()));
+///   println(text::substring(s, 1, 2));
+///   0
+/// }
+/// ```
 pub fn substring(s: string, start: i32, end: i32) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -238,6 +358,26 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 /// Split `s` on every occurrence of `sep`, empty pieces included:
 /// "a,,b" gives ["a", "", "b"]. An EMPTY separator yields [s] — this
 /// module refuses to guess a per-character split. Never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: alpha|beta
+/// // expect-print: x-y-z
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // split keeps empty pieces; trim removes the six ASCII whitespace
+///   // characters at both ends (spaces here are data, not separators);
+///   // join is the inverse with its own separator.
+///   let parts = text::split(" alpha , beta ", ",");
+///   println(parts.len());
+///   println(text::trim(parts[0]) + "|" + text::trim(parts[1]));
+///   println(text::join(["x", "y", "z"], "-"));
+///   0
+/// }
+/// ```
 pub fn split(s: string, sep: string) -> Array[string] {
   let out: Array[string] = Array.new();
   let cs = s.chars();
@@ -261,6 +401,112 @@ pub fn split(s: string, sep: string) -> Array[string] {
     }
   }
   out.push(piece);
+  out
+}
+
+/// The whitespace-separated tokens of `s`, empty pieces dropped: runs of
+/// the module's six ASCII whitespace characters act as ONE separator, and
+/// leading or trailing whitespace produces nothing. The tokenize shape —
+/// splitWhitespace("  a  b ") is ["a", "b"] — that split cannot spell,
+/// because split keeps empty pieces and a double space or a trailing
+/// newline would litter the answer with them; spelling it by hand costs a
+/// filter-and-trim pass at every call site. Non-ASCII spaces are ordinary
+/// characters here, the trim family's rule. Empty or whitespace-only in,
+/// empty out; never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: a|b
+/// // expect-print: 0
+/// import "std/text";
+///
+/// fn show(parts: Array[string]) -> string {
+///   text::join(parts, "|")
+/// }
+///
+/// fn main() -> i32 {
+///   // Runs of whitespace are ONE separator; the edges produce nothing.
+///   let toks = text::splitWhitespace("  a  b ");
+///   println(toks.len());
+///   println(show(toks));
+///   println(text::splitWhitespace(" \t\r\n ").len());
+///   0
+/// }
+/// ```
+pub fn splitWhitespace(s: string) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let cs = s.chars();
+  let n = cs.len();
+  let mut i = 0;
+  while i < n {
+    // Skip one whitespace run, then cut the token that follows it.
+    while i < n && isAsciiWs(cs[i]) {
+      i += 1;
+    }
+    let start = i;
+    while i < n && !isAsciiWs(cs[i]) {
+      i += 1;
+    }
+    if i > start {
+      out.push(substring(s, start, i));
+    }
+  }
+  out
+}
+
+/// The lines of `s`, cut at each '\n': every piece WITHOUT its '\n', and a
+/// '\r' immediately before a cut '\n' dropped (Windows text reads like
+/// Unix text). A final '\n' ENDS the last line and never adds a trailing
+/// empty line, so "a\n" is ["a"] and the empty string holds no lines at
+/// all; a lone "\n" holds one empty line. A '\r' anywhere else is data
+/// (an old-Mac \r-only file stays one line — this module refuses to guess
+/// a second line convention). The read-a-text-input shape that split
+/// cannot spell without post-processing every piece. Never traps.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 2
+/// // expect-print: a|b
+/// // expect-print: 0
+/// import "std/text";
+///
+/// fn show(parts: Array[string]) -> string {
+///   text::join(parts, "|")
+/// }
+///
+/// fn main() -> i32 {
+///   // The \r before the cut \n is dropped; the final \n adds no line,
+///   // and the empty string holds no lines at all.
+///   println(text::lines("a\r\nb\n").len());
+///   println(show(text::lines("a\r\nb\n")));
+///   println(text::lines("").len());
+///   0
+/// }
+/// ```
+pub fn lines(s: string) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let cs = s.chars();
+  let n = cs.len();
+  let mut start = 0;
+  let mut i = 0;
+  while i < n {
+    if cs[i] == '\n' {
+      let mut end = i;
+      if end > start && cs[end - 1] == '\r' {
+        end -= 1;
+      }
+      out.push(substring(s, start, end));
+      start = i + 1;
+    }
+    i += 1;
+  }
+  // No trailing '\n': the tail after the last cut is the last line.
+  if start < n {
+    out.push(substring(s, start, n));
+  }
   out
 }
 
@@ -368,6 +614,34 @@ pub fn endsWith(s: string, suffix: string) -> bool {
   true
 }
 
+/// `s` without its leading `prefix`, as an Option: Some(rest) exactly when
+/// `s` begins with `prefix`, None when it does not. The two questions
+/// every keyword/command scanner asks — "does it start with X?" and
+/// "give me the rest" — answered in one call, instead of a startsWith
+/// test whose YES branch re-derives the same bounds for substring. An
+/// empty prefix is a prefix of everything, so it strips to `s` itself.
+/// The rest keeps the module's character-index law: prefix.charsCount()
+/// characters off the front, nothing else touched.
+pub fn stripPrefix(s: string, prefix: string) -> Option[string] {
+  if startsWith(s, prefix) {
+    Option::Some(substring(s, prefix.charsCount(), s.charsCount()))
+  } else {
+    Option::None
+  }
+}
+
+/// `s` without its trailing `suffix`, as an Option — stripPrefix's twin
+/// at the other end: Some(rest) exactly when `s` ends with `suffix`
+/// (extension and line-ending cuts), None otherwise. An empty suffix
+/// strips to `s` itself.
+pub fn stripSuffix(s: string, suffix: string) -> Option[string] {
+  if endsWith(s, suffix) {
+    Option::Some(substring(s, 0, s.charsCount() - suffix.charsCount()))
+  } else {
+    Option::None
+  }
+}
+
 /// First position where `needle` occurs in `s`, as a character index, or
 /// None when it does not occur. Naive O(n*m) scan — plenty for the text
 /// sizes rho programs handle; no skip tables, no failure function. An empty
@@ -421,6 +695,37 @@ pub fn indexOfFrom(s: string, needle: string, from: i32) -> Option[i32] {
       return Option::Some(start);
     }
     start += 1;
+  }
+  Option::None
+}
+
+/// Last position where `needle` occurs in `s`, as a character index, or
+/// None. indexOf answers where a search STARTS; the parsers' question is
+/// where it ENDS — the extension cut ("file.tar.gz" wants the last dot),
+/// the rsplit shape — and spelling that by hand meant walking every
+/// position while keeping the last hit. The scan is indexOf's twin run
+/// right to left: the first match found from the end answers (positions
+/// are distinct, so "last" is unambiguous). An empty needle occurs at
+/// every position and answers charsCount(s) — the LAST one, the law
+/// indexOf states as "position 0 of every string" seen from the other
+/// end. Same naive O(n*m) scan, no skip tables.
+pub fn lastIndexOf(s: string, needle: string) -> Option[i32] {
+  let cs = s.chars();
+  let cn = needle.chars();
+  let qn = cn.len();
+  let n = cs.len();
+  if qn == 0 {
+    return Option::Some(n);
+  }
+  if qn > n {
+    return Option::None;
+  }
+  let mut start = n - qn;
+  while start >= 0 {
+    if matchesAt(cs, start, cn, qn) {
+      return Option::Some(start);
+    }
+    start -= 1;
   }
   Option::None
 }
@@ -539,6 +844,23 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
 /// Greek, Cyrillic) is returned untouched; the module header's case rule
 /// carries the law, and std/case answers the rest of Unicode's simple
 /// mappings for callers that opt in.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: HÉLLO
+/// // expect-print: ω ж
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // The one-delta path: Latin-1 accented letters upper-case here
+///   // (à..þ, the division sign excepted). Greek and Cyrillic are
+///   // beyond the byte range and pass through — std/case answers them.
+///   println(text::toUpper("héllo"));
+///   println(text::toUpper("ω ж"));
+///   0
+/// }
+/// ```
 pub fn toUpper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -615,6 +937,49 @@ pub fn compare(a: string, b: string) -> i32 {
     return 1;
   }
   0
+}
+
+// The one step of toUpper's mapping, as a comparison fold: ASCII a-z and
+// the Latin-1 one-delta pairs (à..þ, the division sign excepted) move,
+// every other code point compares as itself. Private helper for
+// eqIgnoreCase — the case law lives in toUpper, stated once on the
+// module's case rule.
+fn upperFold(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 0x61 && v <= 0x7A {
+    v - 32
+  } else {
+    if v >= 0xE0 && v <= 0xFE && v != 0xF7 {
+      v - 32
+    } else {
+      v
+    }
+  }
+}
+
+/// Case-insensitive equality under the module's case rule: ASCII a-z and
+/// the Latin-1 one-delta pairs compare as their upper case, every other
+/// character compares exactly (so "Straße" never equals "STRASSE" — there
+/// is no case folding here, only the toUpper mapping — and Greek or
+/// Cyrillic text compares case-SENSITELY; std/case's tables are the
+/// opt-in for those). The allocation-free answer to the comparison
+/// toLower(a) == toLower(b) spells: the fold rides i32s, no new string is
+/// built at any point. Lengths must match, then one walk; never traps.
+pub fn eqIgnoreCase(a: string, b: string) -> bool {
+  let ca = a.chars();
+  let cb = b.chars();
+  let n = ca.len();
+  if n != cb.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < n {
+    if upperFold(ca[i]) != upperFold(cb[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
 }
 
 /// `s` with its characters in last-to-first order. CODE POINTS are
@@ -948,13 +1313,12 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           } else {
             "invalid lead byte"
           };
-          let err = Utf8Err { msg: msg, pos: pos };
           pos += 1;
           utf8PendClear(pend);
           return Utf8Fed {
-            feed: Utf8Feed { pend: pend, start: start, pos: pos },
+            feed: Utf8Feed { pend, start, pos },
             cps: cps,
-            err: Option::Some(err),
+            err: Option::Some(Utf8Err { msg, pos: pos - 1 }),
           };
         }
         start = pos;
@@ -986,19 +1350,18 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
         } else {
           "truncated sequence"
         };
-        let err = Utf8Err { msg: msg, pos: start };
         pos += 1;
         utf8PendClear(pend);
         return Utf8Fed {
-          feed: Utf8Feed { pend: pend, start: start, pos: pos },
+          feed: Utf8Feed { pend, start, pos },
           cps: cps,
-          err: Option::Some(err),
+          err: Option::Some(Utf8Err { msg, pos: start }),
         };
       }
     }
   }
   let none: Option[Utf8Err] = Option::None;
-  Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: none }
+  Utf8Fed { feed: Utf8Feed { pend, start, pos }, cps, err: none }
 }
 
 /// End of stream: Ok (no error, no code points) when nothing is pending, the
@@ -1008,12 +1371,13 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
 pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
   let cps: Array[i32] = Array.new();
   if feed.pend.len() > 0 {
-    let err = Utf8Err { msg: "truncated sequence", pos: feed.start };
-    let some: Option[Utf8Err] = Option::Some(err);
-    Utf8Fed { feed: feed, cps: cps, err: some }
+    Utf8Fed {
+      feed: feed,
+      cps: cps,
+      err: Option::Some(Utf8Err { msg: "truncated sequence", pos: feed.start }),
+    }
   } else {
-    let none: Option[Utf8Err] = Option::None;
-    Utf8Fed { feed: feed, cps: cps, err: none }
+    Utf8Fed { feed: feed, cps: cps, err: Option::None }
   }
 }
 
@@ -1151,4 +1515,192 @@ pub fn latin1Decode(b: Bytes) -> string {
     i += 1;
   }
   out
+}
+
+// ------------------------------------------------------- line breaking --
+//
+// The line breaker: the curated UAX #14 subset the module header's LINE
+// BREAKING RULE spells out. The private helpers work on the pair's code
+// POINTS (i32) — the shape breakPoints' per-position scan already holds,
+// one `as i32` per character instead of two char re-casts — and the one
+// public predicate spells the `char` the unit's signature law takes.
+
+// The three CJK blocks over a code point value: Han U+4E00..U+9FFF,
+// Hiragana U+3041..U+309F, Katakana U+30A1..U+30FF (module header's
+// script set; whole blocks, unassigned slots included).
+fn cjkV(v: i32) -> bool {
+  v >= 0x4E00 && v <= 0x9FFF || v >= 0x3041 && v <= 0x309F || v >= 0x30A1 && v <= 0x30FF
+}
+
+// The OPEN guard set: an opening bracket may not leave a break right
+// after itself. ASCII ( [ {, the fullwidth twins （ ［ ｛ plus ｟, and the
+// CJK corner/angle/summit brackets 「 『 【 《 〈 〔.
+fn noBreakAfterV(v: i32) -> bool {
+  v == 0x28 || v == 0x5B || v == 0x7B || v == 0xFF08 || v == 0xFF3B || v == 0xFF5B || v == 0xFF5F ||
+    v == 0x3008 ||
+    v == 0x300A ||
+    v == 0x300C ||
+    v == 0x300E ||
+    v == 0x3010 ||
+    v == 0x3014
+}
+
+// The CLOSE guard set: a closing bracket or the comma/period family may
+// not take a break right before itself. ASCII ) ] } , . : ; ! ?, the
+// fullwidth twins ） ］ ｝ ， ． ： ； ！ ？ ｠, and the CJK marks 、 。 」 』 】 》 〉 〕.
+fn noBreakBeforeV(v: i32) -> bool {
+  v == 0x29 || v == 0x5D || v == 0x7D || v == 0x2C || v == 0x2E || v == 0x3A || v == 0x3B ||
+    v == 0x21 ||
+    v == 0x3F ||
+    v == 0xFF09 ||
+    v == 0xFF3D ||
+    v == 0xFF5D ||
+    v == 0xFF0C ||
+    v == 0xFF0E ||
+    v == 0xFF1A ||
+    v == 0xFF1B ||
+    v == 0xFF01 ||
+    v == 0xFF1F ||
+    v == 0xFF60 ||
+    v == 0x3001 ||
+    v == 0x3002 ||
+    v == 0x3009 ||
+    v == 0x300B ||
+    v == 0x300D ||
+    v == 0x300F ||
+    v == 0x3011 ||
+    v == 0x3015
+}
+
+// Does the pair (left, right) — the code points at i-1 and i — admit a
+// break between them? The guards first (no-break punctuation vetoes every
+// opportunity), then the two base rules of the module header's LINE
+// BREAKING RULE: the space-run end, then CJK adjacency (neither side a
+// space, at least one side CJK — mid-run pairs and script boundaries).
+fn breakableBetween(left: i32, right: i32) -> bool {
+  if noBreakAfterV(left) || noBreakBeforeV(right) {
+    return false;
+  }
+  if left == 0x20 && right != 0x20 {
+    return true;
+  }
+  left != 0x20 && right != 0x20 && (cjkV(left) || cjkV(right))
+}
+
+/// Is `c` one of the three CJK blocks this module's line breaker reads —
+/// Han (U+4E00..U+9FFF), Hiragana (U+3041..U+309F) or Katakana
+/// (U+30A1..U+30FF)? The whole blocks answer, unassigned code points and
+/// ー included: the breaker treats them all as the breakable script run.
+/// Everything else — Hangul, the fullwidth Latin forms, CJK punctuation
+/// (、 and 。 sit outside these blocks by code point), emoji, Latin —
+/// answers false and takes the non-CJK side of the break rules.
+pub fn isCjkChar(c: char) -> bool {
+  cjkV(c as i32)
+}
+
+/// The raw opportunity list: every character position where a line MAY
+/// break — break BEFORE the position, so breakPoints("aa bb") answers
+/// [3], where the next line would start. Ascending, never 0, never
+/// charsCount(text): the empty string and single-character strings
+/// answer the empty array. Exactly one opportunity per run of spaces
+/// (its end — the run collapses), the module header's LINE BREAKING
+/// RULE carries the rest, and `lineBreaks` cuts its chunks exactly here.
+pub fn breakPoints(text: string) -> Array[i32] {
+  let out: Array[i32] = Array.new();
+  let cs = text.chars();
+  let n = cs.len();
+  let mut i = 1;
+  while i < n {
+    if breakableBetween(cs[i - 1] as i32, cs[i] as i32) {
+      out.push(i);
+    }
+    i += 1;
+  }
+  out
+}
+
+/// Greedy first-fit over those opportunities: the text is cut at
+/// `breakPoints` into chunks (each chunk keeps the space run it ends
+/// with), chunks append to the current line while
+/// `measure(line + chunk)` stays within `maxWidth`, and the line flushes
+/// — trailing ASCII whitespace trimmed — at the first chunk that does
+/// not fit. The answer is the LINES as strings, trailing-space-free.
+///
+/// THE MEASURE CONTRACT. `measure` receives the candidate line exactly
+/// as the input text would sit on it (trailing space run included; a
+/// caller that wants visible width trims before measuring) and answers
+/// its width in the caller's units — `charsCount` for a character grid,
+/// the caller's own scale, or std/font's advance (+ kern) summed over
+/// the string for real type; the unit carries no font dependency.
+///
+/// THE TERMINATION LAW. Every chunk holds at least one character and the
+/// points ascend, so the walk consumes the text chunk by chunk
+/// unconditionally: `lineBreaks` terminates for every `maxWidth` and
+/// every `measure`, and never splits a chunk. A chunk wider than
+/// `maxWidth` — one CJK character against a smaller width, a long Latin
+/// word — gets its own line that may EXCEED `maxWidth`; that is the
+/// greedy answer, never an infinite loop. A `maxWidth` of zero or below
+/// simply makes every chunk its own line. The empty text answers one
+/// empty line (the split law's one-piece shape); whitespace-only text
+/// collapses to the same answer, and a line may come out empty the same
+/// way when a space run alone overflows.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: The quick|brown fox|jumps
+/// // expect-print: 漢字|テス|ト
+/// // expect-print: aa bb|cc
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   // A character-grid measurer, width 10: Latin words keep whole.
+///   let lines = text::lineBreaks("The quick brown fox jumps", 10,
+///     fn(s) => s.charsCount());
+///   println(text::join(lines, "|"));
+///   // Width 2 forces mid-CJK breaks the Latin run never takes.
+///   let cjk = text::lineBreaks("漢字テスト", 2, fn(s) => s.charsCount());
+///   println(text::join(cjk, "|"));
+///   // Trailing spaces ride their chunk and never survive a flush.
+///   let tight = text::lineBreaks("aa bb cc", 6, fn(s) => s.charsCount());
+///   println(text::join(tight, "|"));
+///   0
+/// }
+/// ```
+pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Array[string] {
+  let lines: Array[string] = Array.new();
+  let pts = breakPoints(text);
+  let n = text.charsCount();
+  let mut start = 0;
+  let mut cur = "";
+  let mut k = 0;
+  while k < pts.len() {
+    let chunk = substring(text, start, pts[k]);
+    let cand = cur + chunk;
+    if measure(cand) <= maxWidth {
+      cur = cand;
+    } else {
+      // Flush what sits on the line (nothing pushes for the empty
+      // start — the overflow law gives the oversized chunk its own
+      // line without a phantom line before it).
+      if cur != "" {
+        lines.push(trimEnd(cur));
+      }
+      cur = chunk;
+    }
+    start = pts[k];
+    k += 1;
+  }
+  let tail = substring(text, start, n);
+  let cand = cur + tail;
+  if measure(cand) <= maxWidth {
+    cur = cand;
+  } else {
+    if cur != "" {
+      lines.push(trimEnd(cur));
+    }
+    cur = tail;
+  }
+  lines.push(trimEnd(cur));
+  lines
 }

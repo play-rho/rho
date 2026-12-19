@@ -1,0 +1,72 @@
+// title: Probe — field-path slice views and the region compare
+// expect: 0
+
+// `img.data[a..b]` roots the view at the OWNER object: one root view per
+// field path while it lives, every further window a re-slice of it (the
+// view is three scalar words, freely copied). Slice `==` / `!=` compare
+// the two WINDOWS structurally — a length gate, then the element walk —
+// and a `Slice[byte]` (a window of a Bytes field) obeys the same law.
+
+struct Img {
+  w: i32,
+  data: Array[i32],
+}
+
+struct Tag {
+  name: Bytes,
+}
+
+/** A slice parameter is the free crossing: the caller's owner outlives the call. */
+fn windowSum(v: Slice[i32]) -> i32 {
+  let mut total = 0;
+  for x in v {
+    total += x;
+  }
+  return total;
+}
+
+fn main() -> i32 {
+  let img = Img { w: 4, data: [1, 2, 3, 4, 1, 2, 3, 5] };
+
+  // The root view through the field path; while it lives the path is
+  // frozen (no rewrite of img.data, no element writes through the path),
+  // but reads observe in place and sibling slots stay legal.
+  let full = img.data[0..img.data.len()];
+
+  // Re-slices: pure word copies of the view, per row.
+  let row0 = full[0..img.w];
+  let row1 = full[img.w..2 * img.w];
+
+  // The region compare: structural equality over the two windows.
+  println("row0 == row1: ${row0 == row1}");
+  println("row0 != row1: ${row0 != row1}");
+  println("row0 == row0: ${row0 == row0}");
+  println("sums: ${windowSum(row0)} ${windowSum(row1)}");
+  println("lens: ${row0.len()} ${row1.len()}");
+
+  // The length gate: unequal lengths answer false without touching an
+  // element (head has 3 elements, row0 has 4).
+  let head = full[0..3];
+  println("head == row0: ${head == row0} ${head.len()}");
+
+  // Element access through the view, then the compare again — the view
+  // reads and writes live memory, so the write is visible through the
+  // sibling window re-sliced from the same root.
+  row0[0] = 30;
+  let row0Again = full[0..img.w];
+  println("after write: ${row0Again[0]} ${row0Again == row1}");
+
+  // A Bytes field views as Slice[byte]; the same structural == over its
+  // windows, element type byte.
+  let tag = Tag { name: Bytes.new() };
+  tag.name.push(0x72);
+  tag.name.push(0x68);
+  tag.name.push(0x6F);
+  tag.name.push(0x00);
+  let whole = tag.name[0..tag.name.len()];
+  let stem = whole[0..3];
+  println("byte windows: ${stem == whole} ${stem.len()} ${whole.len()}");
+  println("byte stem twice: ${stem == whole[0..3]}");
+
+  return 0;
+}
