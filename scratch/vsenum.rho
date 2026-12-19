@@ -1,3 +1,0 @@
-value struct Point2 { x: i32, y: i32 }
-enum E { P(Point2), None2 }
-fn main() -> i32 { 0 }

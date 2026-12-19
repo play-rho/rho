@@ -1,8 +1,0 @@
-fn parseIt(s: string) -> Result[i32, string] {
-  if s == "good" { Ok(42) } else { Err("bad input: ${s}") }
-}
-
-fn main() -> Result[i32, string] {
-  let v = parseIt("nope")?;
-  Ok(v)
-}

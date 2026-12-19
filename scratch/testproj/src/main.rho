@@ -1,5 +1,0 @@
-import "geom/math.rho";
-
-fn main() -> i32 {
-  math::add(2, 4)
-}

@@ -1,9 +1,0 @@
-trait Tag {}
-struct T1 {}
-impl Tag for T1 {}
-struct T2 {}
-fn tagged[T: Tag](v: T) -> i32 { 1 }
-
-fn main() -> i32 {
-  tagged(T2 {})
-}

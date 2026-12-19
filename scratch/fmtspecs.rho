@@ -1,9 +1,0 @@
-fn main() -> i32 {
-  let pi = 3.14159;
-  let code = 42;
-  let mask = 250;
-  println("[${pi:5.2}]");
-  println("[${code:08}]");
-  println("[${mask:x}]");
-  0
-}

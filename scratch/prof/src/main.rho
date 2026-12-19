@@ -1,6 +1,0 @@
-import "std/simd";
-
-fn main() -> i32 {
-  let v = simd::i32x4Splat(3);
-  0
-}

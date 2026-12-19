@@ -1,9 +1,0 @@
-struct Counter { n: i32 }
-struct Box2 { c: Counter }
-impl Counter {
-  fn bump(mut self) -> i32 { self.n += 1; self.n }
-}
-fn main() -> i32 {
-  let mut b = Box2 { c: Counter { n: 1 } };
-  b.c.bump() + b.c.n
-}

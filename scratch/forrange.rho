@@ -1,7 +1,0 @@
-fn main() -> i32 {
-  let mut t = 0;
-  for i, v in 0..3 {
-    t += v;
-  }
-  t
-}

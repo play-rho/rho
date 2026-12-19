@@ -1,5 +1,0 @@
-import "lib.rho";
-
-pub fn probe() -> i32 {
-  lib::SECRET
-}

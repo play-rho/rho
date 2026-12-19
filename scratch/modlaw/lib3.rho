@@ -1,2 +1,0 @@
-import "lib.rho";
-pub fn three() -> i32 { lib::pubfn() + 2 }

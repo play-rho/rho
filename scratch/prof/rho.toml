@@ -1,9 +1,0 @@
-[package]
-name = "prof"
-version = "0.1.0"
-
-[build]
-max-pages = 8
-
-[profiles.release]
-fixed-memory = true

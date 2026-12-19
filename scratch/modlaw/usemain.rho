@@ -1,5 +1,0 @@
-import "lib2.rho";
-
-fn main() -> i32 {
-  lib2::pubfn()
-}

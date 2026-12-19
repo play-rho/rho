@@ -1,2 +1,0 @@
-const SUM: i32 = 2 + 3;
-fn main() -> i32 { SUM }

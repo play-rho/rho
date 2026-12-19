@@ -1,5 +1,0 @@
-fn main() -> i32 {
-  let s = "x";
-  println("${s:z9}");
-  0
-}

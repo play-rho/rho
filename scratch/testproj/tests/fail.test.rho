@@ -1,5 +1,0 @@
-// title: failing suite
-fn main() -> i32 {
-  println("check add: wanted 5, got 6");
-  1
-}

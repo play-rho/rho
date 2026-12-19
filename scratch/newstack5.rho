@@ -1,9 +1,0 @@
-struct Stack[T] { items: Array[T] }
-
-fn newStack[T]() -> Stack[T] {
-  Stack[T] { items: [] }
-}
-
-fn main() -> i32 {
-  newStack[i32]().items.len() + newStack[string]().items.len()
-}

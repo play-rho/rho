@@ -1,7 +1,0 @@
-value struct Pair2[T] { a: T, b: T }
-struct Heap { n: i32 }
-fn main() -> i32 {
-  let h = Heap { n: 1 };
-  let p = Pair2[Heap] { a: h, b: h };
-  0
-}

@@ -1,4 +1,0 @@
-fn main() -> i32 {
-  let arr = [1]; println("${arr:08}");
-  0
-}

@@ -1,2 +1,0 @@
-pub const SCALE: i32 = 10;
-const SECRET: i32 = 3;

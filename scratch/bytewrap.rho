@@ -1,6 +1,0 @@
-fn main() -> i32 {
-  let mut b = Bytes.new(2);
-  b.push(300);
-  b.push(0);
-  b[0] + b[1] * 10 + b.len()
-}
