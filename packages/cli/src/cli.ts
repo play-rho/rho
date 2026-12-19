@@ -52,6 +52,8 @@ import {
   TRAP_KIND_RESULT_ERR,
   TRAP_RECORD_ADDR,
   VERSION,
+  DIAGNOSTIC_BLOCKS,
+  DIAGNOSTIC_CODES,
   Diagnostic,
   EmitOptions,
   ProjectCompileResult,
@@ -59,6 +61,8 @@ import {
   ProjectOptions,
   ProjectScope,
   WasiRead,
+  errorsAnchor,
+  registryEntry,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
 import { unifiedDiff } from "./diff.js";
@@ -100,6 +104,7 @@ const USAGE_LINES: string[] = [
   "  rho new [<dir>] [--force]                  Alias for rho init",
   "  rho package [<dir>]                        Zip the project for distribution",
   "  rho help [<command>]                       One command's manual",
+  "  rho --explain <CODE>                       Explain a diagnostic code (rho --explain E0200)",
   "  rho --version                              Print version (also 'rho version', 'rho -v', 'rho -V')",
 ];
 
@@ -181,6 +186,12 @@ interface CommandManual {
 /** The `rho help` paragraph (the full manual's own reading guide). */
 const HELP_HELP =
   "rho help: with no command, the full manual — every command and every topic paragraph. A command name gives just that command's usage, summary and topics, and 'rho <command> --help' prints the same thing; a `--` in the arguments ends the flags first, so a path named '--help' still reaches the compiler.";
+/**
+ * The `--explain` paragraph: what a diagnostic code's registry entry says
+ * and where the generated page lives.
+ */
+const HELP_EXPLAIN =
+  "rho --explain <CODE>: prints one diagnostic code's registry entry — the short name, the phase and family, what the family covers, the rule behind the code (its cause), the repair (its fix), a representative message and a minimal reproducer — plus the link to the generated errors page (docs/errors.md), where every code has the same text under its own anchor. 'rho check' prints that link under every report; the LSP attaches it to each diagnostic as the code's 'more information' URL. The registry lives in the compiler (@play-rho/compiler/diagnostics), and a raise site without a registry entry fails the census test, so the page, the explain text and the compiler's codes can never drift apart.";
 
 /**
  * Every command's manual, in help order. One row per usage line (init and
@@ -356,6 +367,7 @@ function printHelp(): void {
   console.log(HELP_WEB_IMPORTS);
   console.log(HELP_LIB);
   console.log(HELP_HELP);
+  console.log(HELP_EXPLAIN);
   console.log("");
   console.log(HELP_PROJECTS);
   console.log("");
@@ -438,6 +450,25 @@ function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[]
   console.error(`${plural(errors, "error")} in ${plural(order.length, "file")}${split}:`);
   for (const label of order) {
     console.error(`  ${label}: ${counts.get(label)}`);
+  }
+}
+
+/**
+ * The code notes a `rho check` report closes with, pretty mode only: one
+ * line per distinct registry code the report carries, in first-appearance
+ * order — the code's short name and the anchor of the generated errors page
+ * that explains it (`docs/errors.md#E0200`), with `rho --explain E0200`
+ * named as the offline route to the same text. Stderr, so stdout stays the
+ * diagnostics' channel; `--diagnostics json` output is untouched.
+ */
+function printCheckCodeNotes(diagnostics: Diagnostic[]): void {
+  const seen = new Set<string>();
+  for (const d of diagnostics) {
+    if (d.code === undefined || seen.has(d.code)) continue;
+    const entry = registryEntry(d.code);
+    if (entry === undefined) continue;
+    seen.add(d.code);
+    console.error(`note: ${d.code} ${entry.name} — ${errorsAnchor(d.code)} (rho --explain ${d.code})`);
   }
 }
 
@@ -2309,6 +2340,64 @@ async function runCommand(): Promise<void> {
     process.exit(0);
   }
 
+  if (cmd === "--explain") {
+    const code = args[1];
+    if (code === undefined || code === "--help" || code === "-h") {
+      if (code !== undefined) {
+        console.log(HELP_EXPLAIN);
+        process.exit(0);
+      }
+      console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0200'");
+      process.exit(1);
+    }
+    if (args.length > 2) {
+      console.error(`error: unexpected argument '${args[2]}' for 'rho --explain' — it takes one code`);
+      process.exit(1);
+    }
+    const normalized = code.toUpperCase();
+    const entry = registryEntry(normalized);
+    if (entry === undefined) {
+      const near = closestMatch(
+        normalized,
+        DIAGNOSTIC_CODES.map((row) => row.code),
+      );
+      const allocated = DIAGNOSTIC_CODES.map((row) => row.code).join(", ");
+      const reserved = DIAGNOSTIC_BLOCKS.filter((b) => b.reserved === true)
+        .map((b) => `${b.prefix}xx`)
+        .join(", ");
+      console.error(
+        `error: unknown diagnostic code '${code}'${
+          near !== undefined ? ` — did you mean '${near}'?` : ""
+        }`,
+      );
+      console.error(`allocated codes: ${allocated}${reserved !== "" ? `; reserved blocks: ${reserved}` : ""}`);
+      process.exit(1);
+    }
+    console.log(`${entry.code} — ${entry.name}`);
+    console.log(`${entry.phase} · family: ${entry.family}`);
+    console.log("");
+    console.log(entry.summary);
+    console.log("");
+    console.log("Cause:");
+    console.log(`  ${entry.cause}`);
+    console.log("");
+    console.log("Fix:");
+    console.log(`  ${entry.fix}`);
+    console.log("");
+    console.log("Example message:");
+    console.log(`  ${entry.example}`);
+    console.log("");
+    if (entry.repro !== undefined) {
+      console.log("Reproducer:");
+      for (const line of entry.repro.source.split("\n")) {
+        console.log(`  ${line}`);
+      }
+      console.log("");
+    }
+    console.log(`More: ${errorsAnchor(entry.code)}`);
+    process.exit(0);
+  }
+
   // `rho <command> --help` is that command's manual — intercepted before the
   // strict flag parser, which would otherwise refuse '--help' as unknown.
   // The flag is position-independent like every other flag, but a `--` ends
@@ -2395,10 +2484,17 @@ async function runCommand(): Promise<void> {
         console.log(projectDiagnosticsJson(project.diagnostics, project.modules, checkPath));
       } else {
         // The machine mode keeps stdout pure; the pretty mode closes with the
-        // per-file tally so a big project's failure says where the work is.
+        // per-code notes (the errors page each code is explained under) and
+        // the per-file tally, so a big project's failure says where the work
+        // is and every code says where its explanation lives.
+        printCheckCodeNotes(project.diagnostics);
         printCheckTally(project.diagnostics, project.modules, checkPath);
       }
       process.exit(1);
+    }
+    if (json !== "json" && project.diagnostics.length > 0) {
+      // A passing check with warnings still names where each code is explained.
+      printCheckCodeNotes(project.diagnostics);
     }
     console.log(`${checkPath}: ok`);
     process.exit(0);

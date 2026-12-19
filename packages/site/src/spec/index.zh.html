@@ -1879,7 +1879,9 @@ fn main() -&gt; i32 {
               <code>E0008</code> 是跨阶段的，不是族：它是任何阶段停止报告时附加的截断注记。
               <code>W0200</code> 是警告的兜底声音，<code>W0201</code> 命名命名风格 lint，
               <code>W0202</code> 是针对遗留裸构造器内建的弃用 lint，且每条消息至少由一个
-              测试钉住。
+              测试钉住。语言服务器的 lint 声音以只追加的方式延续警告块
+              （<code>W0203</code>–<code>W0206</code>），下一个 lint 族取下一个空闲的
+              警告编号。
             </li>
           </ul>
           <div class="table-scroll">
@@ -2097,6 +2099,30 @@ fn main() -&gt; i32 {
                   <td>类型检查器</td>
                   <td>弃用</td>
                   <td>被弃用的内建别名：遗留裸构造器拼法 <code>array_new</code>/<code>map_new</code>/<code>set_new</code>/<code>bytes_new</code>，已被 <code>Type.new()</code> 语法糖（<code>Array.new()</code>、<code>Map.new()</code>、<code>Set.new()</code>、<code>Bytes.new()</code>）取代</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0203</code></th>
+                  <td>语言服务器</td>
+                  <td>camelCase 法则</td>
+                  <td>以大写开头的值或函数名——spec/style.md 的 camelCase 法则，由语言服务器的 lint 声音在打开的缓冲区上执行</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0204</code></th>
+                  <td>语言服务器</td>
+                  <td>被丢弃的语句值</td>
+                  <td>表达式语句的非 unit 值被计算后被丢弃——lint 声音把检查器的 <code>if</code>-无-<code>else</code> 警告延续到其他语句形状上</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0205</code></th>
+                  <td>语言服务器</td>
+                  <td>浮点相等</td>
+                  <td>两个计算出的浮点操作数之间的精确 <code>==</code>/<code>!=</code>——舍入使相等几乎永不成立</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0206</code></th>
+                  <td>语言服务器</td>
+                  <td>引用循环</td>
+                  <td>把引用计数的对象系到自身上的存储——<code>a.next = Option.Some(a)</code>、<code>a.kids.push(a)</code>——写点能检查的那一个自引用</td>
                 </tr>
               </tbody>
             </table>

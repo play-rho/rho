@@ -8,13 +8,14 @@
  * `fs`/`path`/`child_process`, and the compiler's machinery is passed in
  * rather than imported: the analysis calls the compiler through the injected
  * `AnalysisCompiler` api, so a browser bundle that includes this module (the
- * playground imports it) pulls none of the compiler's passes along. The one
- * runtime import from `@play-rho/compiler` is the `builtins-doc` subpath —
- * the pure-data builtin tables (types, functions, method surfaces, the
- * `Type.new()` constructor sugar) shared with `rho doc --builtins` and the
- * website's API reference; that module has zero imports of its own, so it
- * adds data, not code. The LSP server passes the real compiler module in;
- * the playground passes the lazily loaded `CompilerApi`.
+ * playground imports it) pulls none of the compiler's passes along. The
+ * runtime imports from `@play-rho/compiler` are pure-data subpaths, each
+ * with zero imports of its own, so they add data, not code: `builtins-doc`
+ * (the builtin tables shared with `rho doc --builtins` and the website's API
+ * reference) and `diagnostics` (the diagnostic registry, whose rows carry
+ * the errors-page URL every published diagnostic links to). The LSP server
+ * passes the real compiler module in; the playground passes the lazily
+ * loaded `CompilerApi`.
  *
  * Positions are LSP 3.17 style: 0-based `line`/`character` pairs. Spans are
  * the compiler's half-open 0-based offsets. `spanToRange` and
@@ -22,6 +23,7 @@
  */
 
 import type * as Compiler from "@play-rho/compiler";
+import { errorsUrl, registryEntry } from "@play-rho/compiler/diagnostics";
 
 // The AST and checker types this module works on, all type-only: nothing in
 // this file references the compiler at run time (see the file header).
@@ -231,6 +233,13 @@ export interface LspDiagnostic {
   range: LspRange;
   severity?: number;
   code?: string | number;
+  /**
+   * The errors page's anchor for the code (`codeDescription.href` in LSP
+   * terms — the "more information" link an editor renders beside the code).
+   * Set only when the code holds a registry row, which the compiler's census
+   * keeps true for every code the compiler can emit.
+   */
+  codeDescription?: { href: string };
   source?: string;
   message: string;
 }
@@ -704,6 +713,11 @@ export function diagnosticToLsp(source: string, diag: Diagnostic): LspDiagnostic
   };
   if (diag.code !== undefined) {
     lspDiag.code = diag.code;
+    // Every allocated code has a registry row (the census pins it), and the
+    // row's errors-page anchor is the diagnostic's "more information" link.
+    if (registryEntry(diag.code) !== undefined) {
+      lspDiag.codeDescription = { href: errorsUrl(diag.code) };
+    }
   }
   return lspDiag;
 }

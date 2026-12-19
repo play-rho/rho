@@ -1,21 +1,27 @@
 /**
- * The compiler's diagnostic codes as data: one row per allocated code, with
- * the phase block it belongs to, the family it names, and what the family
- * covers. This module is the single source of truth for that surface. It is
- * pure data with zero imports (Node-free, browser-safe), so every consumer
- * can import it cheaply:
+ * The compiler's diagnostic registry: one row per allocated code, with the
+ * phase block it belongs to, the family it names, the summary/cause/fix text
+ * the tools print, and a minimal reproducer the census compiles. This module
+ * is the single source of truth for that surface. It is pure data with zero
+ * imports (Node-free, browser-safe), so every consumer can import it cheaply:
  *
  * - the drift census (`packages/compiler/test/diagnostics-codes.test.ts`)
  *   walks the compiled diagnostic surface and asserts the codes the compiler
- *   can emit match this table exactly, and that the spec pages document it;
+ *   can emit match this table exactly, that every field is filled, and that
+ *   each reproducer compiles and raises exactly its code;
+ * - `rho --explain` prints a row's text; `rho check` links each code to the
+ *   generated errors page (`docs/errors.md`, rendered from this table by
+ *   `tools/gen-errors-page.mjs`);
+ * - the LSP attaches the page's URL to every diagnostic it publishes;
  * - `rho doc`, the website and the playground read the same rows instead of
  *   a hand copy, so documentation and tooling agree by construction.
  *
  * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
  *
- * - Codes are grouped by phase into blocks: `E0001`-`E0009` lexing, `E0100`
- *   parsing, `E02xx` type checking and the project driver, `E0900` emission,
- *   `W02xx` checker warnings.
+ * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
+ *   `E0001`-`E0009` lexing, `E0100` parsing, `E02xx` type checking and the
+ *   project driver, `E03xx` capabilities and features, `E04xx` reserved,
+ *   `E0900` emission, `W02xx` checker warnings and style lints.
  * - Inside a block, each family holds exactly one code. The next new family
  *   takes the next unallocated number in its block; numbers are never
  *   reused and never skipped, so a block stays gap-free.
@@ -28,302 +34,759 @@
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
  *   checker's warning voice, `W0201` names the naming-style lint (the
  *   first warning family to split out), and `W0202` names the deprecation
- *   lint for the legacy bare constructor builtins (the second). Warning
- *   families take the next unallocated number in the warning block under
- *   the same rules.
+ *   lint for the legacy bare constructor builtins (the second). The
+ *   language server's lint voice continues the block append-only —
+ *   `W0203`-`W0206` are the server's camelCase, discarded-result,
+ *   float-equality and reference-cycle lints, rows in this table like any
+ *   other code. Lint families take the next unallocated number in the
+ *   warning block under the same rules.
+ *
+ * Rule for extension: a new rule takes a new family code (the next free
+ * number of its phase's block); a code is never reused; a message joins an
+ * existing code only when the fix is identical; and the registry entry lands
+ * in the commit that adds the raise site — the census fails the build
+ * otherwise, in both directions.
  */
 
-/** One allocated diagnostic code and the family it names. */
+/**
+ * A minimal rho program that raises one code, as data. The census compiles
+ * `source` (with `files` as the in-memory import candidates, `scopes` as the
+ * dependency roots and `simd` as the `[build]` gate) and pins that the named
+ * diagnostic comes out.
+ */
+export interface DiagnosticRepro {
+  /** The root file's source. */
+  source: string;
+  /**
+   * Import candidates the resolver answers, keyed by the candidate path the
+   * driver hands the resolver (the import as written for a candidate under
+   * the importing file's directory, the joined dependency path for one under
+   * a dependency root). Absent: single-file compile.
+   */
+  files?: Record<string, string>;
+  /**
+   * Dependency scopes for a project-shaped repro, `{ dir, dependencies:
+   * [{ name, root }] }` — the same shape ProjectOptions.scopes takes.
+   */
+  scopes?: Array<{
+    dir: string;
+    dependencies?: Array<{ name: string; root: string }>;
+  }>;
+  /** The display path of the root file, when the repro is project-shaped. */
+  path?: string;
+  /** `[build].simd` for the repro's compile; absent means the default. */
+  simd?: boolean;
+}
+
+/** One allocated diagnostic code and everything the tools say about it. */
 export interface DiagnosticCodeInfo {
   code: string;
+  /** Stable short name (kebab-case) — the handle prose and pages can use. */
+  name: string;
   /** The phase block the code belongs to. */
   phase: string;
   /** Short family name (one code per family inside a block). */
   family: string;
   /** What the family covers, phrased for the docs table. */
   summary: string;
+  /** The rule behind the code: why a program trips it. */
+  cause: string;
+  /** How to repair a program the code refused. */
+  fix: string;
   /** A representative message from the family, for the docs table. */
   example: string;
+  /**
+   * A minimal rho program that raises the code; the census compiles it.
+   * Present on every compiler row except the internal one — no rho program
+   * raises E0900, so there is nothing a reproducer could pin there. The
+   * language server's lint rows carry none either: their lints ride the
+   * open buffer's analysis, not a compile, and the server's own suites pin
+   * where they fire.
+   */
+  repro?: DiagnosticRepro;
+  /**
+   * True only for compiler-internal codes no user input can raise (E0900):
+   * the census exempts exactly these from the reproducer compile, and no
+   * other row may carry the flag.
+   */
+  internal?: true;
 }
 
 export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   {
     code: "E0001",
+    name: "unterminated-block-comment",
     phase: "lexer",
     family: "comment scanning",
     summary: "unterminated block comment",
+    cause:
+      "a `/*` opened a block comment that never closes — the compiler reached the end of the file still inside it",
+    fix: "close the comment with `*/`, or drop the opener if the text is no comment",
     example: "unterminated block comment",
+    repro: { source: "fn main() -> i32 { /* } 0" },
   },
   {
     code: "E0002",
+    name: "bad-radix-literal",
     phase: "lexer",
     family: "radix literals",
     summary: "malformed hex/binary literal: missing digits or an invalid digit run",
+    cause:
+      "a `0x` or `0b` prefix is not followed by digits of its radix — nothing after the prefix, or a digit the radix does not have (`0xGH`, `0b2`)",
+    fix: "write the digits the prefix promises: `0xFF`, `0b1010`",
     example: "expected hexadecimal digits after '0x'",
+    repro: { source: "fn main() -> i32 { let x = 0x; 0 }" },
   },
   {
     code: "E0003",
+    name: "float-exponent-empty",
     phase: "lexer",
     family: "float literals",
     summary: "an exponent with no digits",
+    cause:
+      "a float literal's `e` (or `E`) is not followed by exponent digits — `1e` ends the file, or a non-digit follows",
+    fix: "write the exponent's digits: `1e21`, `1e-7`",
     example: "expected exponent digits in float literal",
+    repro: { source: "fn main() -> i32 { let x = 1e; 0 }" },
   },
   {
     code: "E0004",
+    name: "unknown-literal-suffix",
     phase: "lexer",
     family: "literal suffixes",
     summary: "unknown numeric literal suffix",
-    example: "unknown numeric literal suffix 'u32'; numeric suffixes are i32, i64, f32, f64 and byte",
+    cause:
+      "a numeric literal carries a suffix the compiler does not allocate — the numeric suffixes are i32, i64, f32, f64 and byte",
+    fix: "use one of the allocated suffixes (`5i64`, `1.5f32`, `255byte`) or drop the suffix",
+    example:
+      "unknown numeric literal suffix 'u32'; numeric suffixes are i32, i64, f32, f64 and byte",
+    repro: { source: "fn main() -> i32 { let x = 5u32; 0 }" },
   },
   {
     code: "E0005",
+    name: "bad-string-escape",
     phase: "lexer",
     family: "string escapes",
     summary: "malformed escape sequence in a string literal",
+    cause:
+      "a backslash in a string literal starts an escape the compiler does not know — a `\\x` without two hex digits, a `\\u{...}` without a code point, or a letter that names no escape",
+    fix: "use an allocated escape (`\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\xNN`, `\\u{...}`) or drop the backslash",
     example: "invalid hex escape sequence in string literal",
+    repro: { source: 'fn main() -> i32 { let s = "\\q"; 0 }' },
   },
   {
     code: "E0006",
+    name: "unterminated-string",
     phase: "lexer",
     family: "string literals",
     summary: "unterminated string literal",
+    cause:
+      "a `\"` opened a string literal that never closes — the compiler reached the end of the line (or the file) still inside it",
+    fix: "close the string with `\"`; rho strings do not span lines",
     example: "unterminated string literal",
+    repro: { source: 'fn main() -> i32 { let s = "abc; 0 }' },
   },
   {
     code: "E0007",
+    name: "bad-char-literal",
     phase: "lexer",
     family: "character literals",
     summary: "malformed char literal: bad escape, empty, multi-character or unterminated",
+    cause:
+      "a `'` opens a char literal that holds zero characters, more than one, a broken escape, or never closes",
+    fix: "put exactly one character (or one escape) between the quotes: `'a'`, `'\\n'`",
     example: "character literal may only contain a single character",
+    repro: { source: "fn main() -> i32 { let c = 'ab'; 0 }" },
   },
   {
     code: "E0008",
+    name: "report-truncated",
     phase: "all phases",
     family: "report limit",
     summary:
       "truncation note appended when a phase stops reporting at 100 diagnostics (phase-wide, not a family)",
+    cause:
+      "the input produced more than 100 diagnostics in one phase, so the phase stopped reporting at the cap — the report is bounded, the rest of the mistakes still exist",
+    fix: "fix the reported diagnostics first and recompile; the later ones surface as the early ones clear",
     example: "too many diagnostics; stopped reporting after 100",
+    repro: { source: "#\n".repeat(120) },
   },
   {
     code: "E0009",
+    name: "unknown-character",
     phase: "lexer",
     family: "unknown characters",
     summary: "a character that starts no token",
+    cause:
+      "the file contains a character no rho token can start with (outside a string or comment) — a stray `#`, `@`, control character or similar",
+    fix: "remove the character or quote it into a string literal if it is meant as text",
     example: "unexpected character '#'",
+    repro: { source: "fn main() -> i32 { # } 0" },
   },
   {
     code: "E0100",
+    name: "syntax-error",
     phase: "parser",
     family: "syntax",
     summary: "every syntax error: expected/found, misplaced tokens, nesting overflow",
+    cause:
+      "the token stream does not form rho grammar — a missing separator, a keyword out of place, an unclosed bracket, a nested construct deeper than the parser's limit",
+    fix: "repair the syntax at the reported position: the message names what it expected and what it found",
     example: "expected ';', found 'let'",
+    repro: { source: "fn main() -> i32 { let let = 1; 0 }" },
   },
   {
     code: "E0200",
+    name: "type-error",
     phase: "type checker",
     family: "types & bindings (fallback)",
     summary:
       "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched",
+    cause:
+      "the program breaks a general type or binding rule no dedicated family owns — a value of one type flows into a slot of another, a name is not defined, a literal is out of range for its type, an assignment targets an immutable binding",
+    fix: "read the message's found/expected pair and repair at the reported position — cast explicitly with `as`, define or import the missing name, or correct the value",
     example: "initializing 'x': expected 'i32', found 'string'",
+    repro: { source: 'fn main() -> i32 { let x: i32 = "s"; 0 }' },
   },
   {
     code: "E0201",
+    name: "export-boundary",
     phase: "type checker",
     family: "export boundary",
     summary: "a `pub fn` export violates the export contract",
-    example: "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+    cause:
+      "a root file's `pub fn` — the compiled module's export surface — takes or returns a type the host ABI does not carry (only scalars, bool, char, string, Bytes and the boundary's arrays cross)",
+    fix: "keep the exported signature inside the boundary's type set, or pass the value as one of the carried shapes (an `Array[byte]`, a string)",
+    example:
+      "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+    repro: {
+      source:
+        "pub fn f(m: Map[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0202",
+    name: "extern-boundary",
     phase: "type checker",
     family: "extern boundary",
     summary: "an `extern` declaration violates the host ABI boundary",
-    example: "extern 'f' takes a 'string[]' parameter — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+    cause:
+      "an `extern` declaration takes or returns a type the host ABI does not carry — the same type set as the export boundary, since the host hands raw wasm values across",
+    fix: "keep the extern's signature inside the boundary's type set, or bridge the rich value through `Array[byte]`/`string` in the host shim",
+    example:
+      "extern 'f' takes a 'string[]' parameter — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+    repro: {
+      source:
+        'extern "env" fn f(xs: Array[string]);\nfn main() -> i32 { 0 }',
+    },
   },
   {
     code: "E0203",
+    name: "use-before-init",
     phase: "type checker",
     family: "deferred init",
     summary: "use of a deferred binding before its initializing assignment",
-    example: "cannot use 'x': it is not assigned yet — a 'let x: ...' binding starts unassigned and reads only after its first assignment",
+    cause:
+      "a `let x: T;` binding starts unassigned and the program reads it before its first assignment — the deferred-init law keeps every read after an initialization",
+    fix: "assign the binding first, or initialize it in the `let` if a value exists at declaration time",
+    example:
+      "cannot use 'x': it is not assigned yet — a 'let x: ...' binding starts unassigned and reads only after its first assignment",
+    repro: {
+      source: "fn main() -> i32 { let x: i32; let y = x + 1; y }",
+    },
   },
   {
     code: "E0204",
+    name: "match-pattern-error",
     phase: "type checker",
     family: "match & patterns",
     summary:
       "match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring",
-    example: "match is not exhaustive: missing variant(s) 'None'; add arms for them, or a catch-all '_ =>'",
+    cause:
+      "a `match` breaks the pattern law — no arm covers a scrutinee variant (the match is not exhaustive), an arm can never fire, a pattern misfits its scrutinee's shape, or a destructuring targets a non-tuple",
+    fix: "add arms for the missing variants the message names (or a catch-all `_ =>`), and make each pattern's shape and bindings match the scrutinee",
+    example:
+      "match is not exhaustive: missing variant(s) 'None'; add arms for them, or a catch-all '_ =>'",
+    repro: {
+      source:
+        "enum E { A, B }\nfn f(e: E) -> i32 { match e { A => 1 } }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0205",
+    name: "call-mismatch",
     phase: "type checker",
     family: "calls & overloads",
     summary:
       "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls",
+    cause:
+      "a call does not fit any callable — the value's type is not callable, the function is not defined, the argument count or a type misfits, or no overload (and no widening path) matches",
+    fix: "match the callee's signature the message spells — correct the arity, the argument types, or pick the overload explicitly",
     example: "no overload of 'min' takes 3 argument(s); declared as min(i32, i32) -> i32",
+    repro: {
+      source:
+        "fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f(1, 2) }",
+    },
   },
   {
     code: "E0206",
+    name: "trait-impl-error",
     phase: "type checker",
     family: "traits, impls & methods",
     summary:
       "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls",
+    cause:
+      "a trait law breaks — an impl misses a required method or misfits its signature, a `dyn` object carries the wrong shape, a method (or operator overload) cannot resolve, or a reserved trait name is re-declared",
+    fix: "conform the impl to the trait: declare the missing methods with the trait's signatures, and keep the impl header's trait and target types plain",
     example: "missing method 'area' in impl 'Shape' for 'Circle'",
+    repro: {
+      source:
+        "trait T { fn area(self) -> f64; }\nstruct C { r: f64 }\nimpl T for C { }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0207",
+    name: "inference-failure",
     phase: "type checker",
     family: "generics & inference",
     summary:
       "type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation",
+    cause:
+      "the checker cannot pin a type parameter from the call's arguments, or generic instantiation ran past its limit — the parameter appears only in the result, or the program instantiates recursively without bound",
+    fix: "pass the type argument explicitly at the call (`make[T](...)`) or annotate the binding; break runaway instantiations by making the recursion's types concrete",
     example:
       "cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments",
+    repro: {
+      source:
+        "fn make[T]() -> T { return 0; }\nfn main() -> i32 { return make(); }",
+    },
   },
   {
     code: "E0208",
+    name: "closure-capture-error",
     phase: "type checker",
     family: "closures & captures",
     summary:
       "closure rules: capture/move violations into closures and method values, closure return and parameter errors",
-    example: "cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved",
+    cause:
+      "a closure breaks the capture law — a binding is moved into a closure the loop body would run again (`cannot move 'x' into a closure inside a loop`), a method value moves its receiver twice, or the closure's parameters or return misfit its expectation",
+    fix: "capture by the law the message names — copy the value into a per-iteration local before the closure, or re-shape the closure's signature to its expectation",
+    example:
+      "cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved",
+    repro: {
+      source:
+        "struct Point { x: i32 }\nfn main() -> i32 {\n  let p = Point { x: 1 };\n  let mut total = 0;\n  for i in 0..3 {\n    let f = fn() -> i32 { return p.x; };\n    total += f();\n  }\n  return total;\n}",
+    },
   },
   {
     code: "E0209",
+    name: "module-path-error",
     phase: "type checker",
     family: "modules & paths",
     summary: "checker-level module rules: unsupported imports, malformed `A::B::C` paths",
+    cause:
+      "a qualified path has more segments than the `module::Type::Variant` law allows, or an import form the checker does not support is used",
+    fix: "shorten the path to at most `module::Type::Variant` — reach methods and fields with `.` instead of deeper `::` chains",
     example: "path 'a::b::c::d' has too many segments; at most module::Type::Variant is supported",
+    repro: {
+      source: "fn main() -> i32 { let x = a::b::c::d; 0 }",
+    },
   },
   {
     code: "E0210",
+    name: "import-path-rule",
     phase: "project driver",
     family: "import paths & module names",
     summary:
       "import path and module-name errors: empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a main in an imported file",
+    cause:
+      "an import path or a module name breaks the project's naming law — an empty or absolute path, a stem that is no identifier, two modules claimed by one name, an import in a file that is not a project root, or a `main` in an imported file",
+    fix: "use a relative import path whose stem is an identifier, keep one name per module, and keep `main` and imports in the roles the project law gives them",
     example: "main is only valid in the program's root file",
+    repro: {
+      source: 'import "/abs/vec.rho";\nfn main() -> i32 { 0 }',
+      files: {},
+    },
   },
   {
     code: "E0211",
+    name: "unresolved-import",
     phase: "project driver",
     family: "unresolved imports",
     summary:
       "an import cannot be resolved to a file: the candidate law (exact path, then path + .rho, against the importing file's directory, then the named dependency's root) answered nothing",
+    cause:
+      "no location the candidate law searches holds the imported file — not beside the importing file under either spelling, and not under the named dependency's root",
+    fix: "create the file at one of the tried paths the message lists, or correct the import's spelling",
     example:
       "cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'",
+    repro: {
+      source: 'import "nope.rho";\nfn main() -> i32 { 0 }',
+      files: {},
+    },
   },
   {
     code: "E0212",
+    name: "ambiguous-import",
     phase: "project driver",
     family: "ambiguous imports",
     summary:
       "an import resolves to more than one candidate file: several of the candidate law's locations or spellings answered",
+    cause:
+      "the import resolves to more than one file — one candidate beside the importing file and another under a dependency root (or several spellings in one place) — and an import must resolve to exactly one file",
+    fix: "disambiguate the import path so exactly one candidate answers — rename one of the files, or import with the path that picks the intended one",
     example:
       "import 'util' is ambiguous: it resolves to 'util.rho', 'deps/math/util.rho'; an import must resolve to exactly one file",
+    repro: {
+      source: 'import "geom/vec.rho";\nfn main() -> i32 { 0 }',
+      path: "/proj/src/main.rho",
+      files: {
+        "geom/vec.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
+        "/proj/vendor/geom/vec.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
+      },
+      scopes: [
+        {
+          dir: "/proj",
+          dependencies: [{ name: "geom", root: "/proj/vendor/geom" }],
+        },
+      ],
+    },
   },
   {
     code: "E0213",
+    name: "feature-disabled",
     phase: "type checker",
     family: "build feature gates",
     summary:
       "a call into a compiler surface this build disabled: the SIMD builtin surface under `simd = false` (profiles, the [build] section, or the host's EmitOptions) rejects every V128 method, splat and window load/store at its call site",
+    cause:
+      "the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` feature — a profile, the manifest's `[build]` section or the host's options set `simd = false`",
+    fix: "drop the SIMD call (write the scalar path) or build with `simd` enabled — flip the manifest's `[build] simd`, the profile's, or the host's EmitOptions",
     example:
       "SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled",
+    repro: {
+      source:
+        "fn main() -> i32 { let a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }",
+      simd: false,
+    },
   },
   {
     code: "E0214",
+    name: "value-type-placement",
     phase: "type checker",
     family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
       "a `value struct` is used where an inline group of wasm locals cannot travel: as a function's return type (the wasm ABI is single-result — returning would box the value back onto the heap), as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+    cause:
+      "a `value struct` is placed where its inline group of wasm locals cannot travel — the carrier (a return, a capture, a dyn box, a collection slot, an enum payload, a weak inner, a boundary) holds one reference-sized word or a heap pointer, not the group",
+    fix: "use the workaround the diagnostic names — return a plain (heap) struct, box the value in a heap struct for collections and payloads, or keep the group inside locals and fields",
     example:
       "cannot return 'Point': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead",
+    repro: {
+      source:
+        "value struct P { x: i32 }\nfn f() -> P { P { x: 1 } }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0215",
+    name: "fixed-array-index",
     phase: "type checker",
     family: "fixed-array indexing",
     summary:
       "a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)",
+    cause:
+      "a fixed array `[T; N]` is indexed outside the compile-time law — a literal outside `0..N-1`, or an index that is not a compile-time literal, where no runtime bounds check exists to trap into",
+    fix: "index with a literal inside the declared range, iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed",
     example:
       "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from",
+    repro: {
+      source:
+        "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }",
+    },
   },
   {
     code: "E0216",
+    name: "slice-law",
     phase: "type checker",
     family: "slice laws",
     summary:
       "a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: as a function's return type (a callee's owner dies at return — the view would dangle), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)",
+    cause:
+      "a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — returns, captures, boxes, collection slots, payloads, fields and boundaries all outlive or misplace the borrow",
+    fix: "keep the view where the owner can see it — slice at the call site after the array returns, copy with `toArray()` when a value must travel, and take views only of `Array[T]`/`Bytes` bindings",
     example:
       "cannot return 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site",
+    repro: {
+      source:
+        "fn f(xs: Array[i32]) -> Slice[i32] { xs.slice(0, 1) }\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0217",
+    name: "const-law",
     phase: "type checker",
     family: "top-level constants",
     summary:
       "a top-level `const` declaration breaks the constant law: the initializer is not a scalar literal (a number, bool, char or string literal, or a number with a leading '-' — the same compile-time-value notion the fixed-array index law evaluates), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
+    cause:
+      "a top-level `const` initializer is not a compile-time scalar literal (a constant is inlined at every use site), or the constant's name breaks the naming law — a function collision, a duplicate, or the reserved `rho_` prefix",
+    fix: "initialize the constant with a literal of its annotated type; compute derived values in a zero-arg function or a local binding instead",
     example:
       "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+    repro: {
+      source: "const N = 1 + 1;\nfn main() -> i32 { N }",
+    },
   },
   {
     code: "E0218",
+    name: "mut-self-law",
     phase: "type checker",
     family: "mutating methods (`mut self`)",
     summary:
       "the mut-self design's reserved refusals, one per site naming its carrier and the workaround: `mut self` on a trait requirement or in a trait impl (requirements cannot spell receiver mutability and the dyn path's by-value payload forwarding has no borrowed slot), on an operator-trait impl method (the operator laws pin by-value `self`), on an enum (the payload cannot be rewritten in place), or on a value struct (the borrowed-receiver convention rides the pointer ABI and an inline group of scalars has no pointer); a mut call whose receiver is not a mutable place (a `let mut` binding or a field chain over one) — call results and literals, immutable roots, and paths through call or index steps; a method value of a mut method (a closure over a copy — the mutation would be lost); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut body (the borrowed view is never moveable); and a mut call on a bare type parameter (a bound cannot require receiver mutability)",
+    cause:
+      "a `mut self` call or declaration breaks the mut-self law — the receiver is not a mutable place (a `let mut` binding or a field chain over one), the carrier refuses `mut self` outright (trait requirements, operator impls, enums, value structs), or a mut method is used as a value, captured, reassigned, or called on a bare type parameter",
+    fix: "declare the receiver's root binding `let mut` (the message names it), or move the mut method off the carrier it cannot ride — the diagnostic names the workaround for each refused carrier",
     example:
       "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
+    repro: {
+      source:
+        "struct C { n: i32 }\nimpl C { fn bump(mut self) { self.n += 1; } }\nfn main() -> i32 { let c = C { n: 1 }; c.bump(); 0 }",
+    },
   },
   {
     code: "E0219",
+    name: "from-conversion-impl",
     phase: "type checker",
     family: "From conversion impls",
     summary:
       "an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — violates its header law: the trait name carries exactly one source type argument (`From[E]`), the target after `for` is a concrete user struct or enum, the block carries exactly one method `fn from(e: E) -> F` (a conversion function with no `self`), the pair is defined once, and the generic-parameter form of a target is refused (each instantiation names its own concrete pair); a user `trait From` declaration is also refused — the name is the compiler's",
+    cause:
+      "an `impl From[E] for F` breaks its header law — the source argument is missing or duplicated, the target is generic, the `from` method misfits its one-parameter no-self shape, the pair is declared twice, or `From` itself is re-declared",
+    fix: "write the header exactly as the law spells it — `impl From[E] for F { fn from(e: E) -> F { ... } }` with a concrete struct or enum target, once per pair",
     example:
       "the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call",
+    repro: {
+      source:
+        "struct Small { n: i32 }\nstruct Big { n: i64 }\nimpl From[Small] for Big {\n  fn from(self) -> Big {\n    return Big { n: 1 };\n  }\n}\nfn main() -> i32 { 0 }",
+    },
   },
   {
     code: "E0220",
+    name: "explicit-type-arguments",
     phase: "type checker",
     family: "explicit type arguments",
     summary:
       "a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the count does not match the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)",
-    example:
-      "function 'id' expects 1 type argument(s), found 2",
+    cause:
+      "a call site writes explicit type arguments (`f[T](...)`) at a callee that takes none, or writes a count its type parameters do not have",
+    fix: "drop the type-argument list at non-generic callees, or write exactly the parameter count the generic callee declares (rho infers at call sites; pass `[T]` only when inference fails)",
+    example: "function 'id' expects 1 type argument(s), found 2",
+    repro: {
+      source:
+        "fn f(a: i32) -> i32 { a }\nfn main() -> i32 { f[i32](1) }",
+    },
   },
   {
     code: "E0900",
+    name: "rc-balance-tripwire",
     phase: "emit",
     family: "RC balance tripwire",
     summary:
       "internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input",
+    cause:
+      "an internal invariant broke: the deterministic RC pass inserted increment/decrement pairs the verifier cannot balance. No rho program can cause this — it is a compiler bug",
+    fix: "report it to the compiler's maintainers with the program that tripped it; a user workaround does not exist",
     example: "internal RC balance error in 'f': slot 3 is consumed after its last use",
+    internal: true,
   },
   {
     code: "W0200",
+    name: "checker-warning",
     phase: "type checker",
     family: "warnings (fallback)",
     summary: "checker warnings: field-less structs, discarded `if` values, unreachable match arms",
+    cause:
+      "the program compiles but carries a shape the checker warns about — a struct with no fields, an `if` whose value is computed and dropped, or a match arm that can never fire",
+    fix: "give the struct a field (or make it an enum), discard the `if` value explicitly (`let _ = ...`) if the drop is intended, or remove/repair the unreachable arm",
     example: "unreachable match arm",
+    repro: { source: "struct S {}\nfn main() -> i32 { 0 }" },
   },
   {
     code: "W0201",
+    name: "naming-style",
     phase: "type checker",
     family: "naming style",
     summary:
       "a declaration breaks spec/style.md's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once",
+    cause:
+      "a declaration's name breaks spec/style.md's naming laws — an underscore inside a function, method, parameter or local name, or a type/trait/enum member that is not PascalCase with acronyms capitalized once",
+    fix: "rename to the style the message spells — camelCase for functions, methods, parameters and locals (drop the underscore), PascalCase for types, traits and enum members",
     example:
       "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')",
+    repro: {
+      source: "fn main() -> i32 { let text_sub = 1; text_sub }",
+    },
   },
   {
     code: "W0202",
+    name: "deprecated-builtin",
     phase: "type checker",
     family: "deprecation",
     summary:
       "a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces",
+    cause:
+      "the program calls a legacy bare constructor builtin — `array_new`, `map_new`, `set_new` or `bytes_new` — whose `Type.new()` spelling replaces",
+    fix: "write the constructor sugar: `Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`",
     example:
       "'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)",
+    repro: {
+      source: "fn main() -> i32 { let a = array_new(); 0 }",
+    },
+  },
+  {
+    code: "W0203",
+    name: "camelcase-law",
+    phase: "language server",
+    family: "camelCase law",
+    summary:
+      "a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer",
+    cause:
+      "a value or function binding is spelled like a type — the name starts uppercase where the camelCase law wants lowercase (single-letter names of either case, `self` and the wildcard `_` are the documented exceptions)",
+    fix: "rename to the camelCase spelling the lint suggests — shouting acronym members fold (`CSVParser` to `csvParser`), the first character lowercases (`Total` to `total`)",
+    example:
+      "'Total' is not camelCase — locals are camelCase per spec/style.md's naming laws (write 'total')",
+  },
+  {
+    code: "W0204",
+    name: "discarded-result",
+    phase: "language server",
+    family: "discarded statement values",
+    summary:
+      "an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes",
+    cause:
+      "a statement evaluates a value and discards it — no call produced it, so nothing else can read it, which is almost always a forgotten assignment (error-typed and unresolved expressions stay silent: a broken program is the checker's voice, not the lint's)",
+    fix: "assign the value, or write `let _ = ...;` if the discard is deliberate",
+    example:
+      "this statement's value of type 'i32' is discarded — no call produced it, so nothing else can read it (assign it, 'let _ = ...;', if the discard is deliberate)",
+  },
+  {
+    code: "W0205",
+    name: "float-equality",
+    phase: "language server",
+    family: "float equality",
+    summary:
+      "exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold",
+    cause:
+      "`==` or `!=` compares two computed `f32`/`f64` values — two roundings built on the way to each other, so exact equality almost never holds; the deliberate shapes stay quiet (one side a written constant, exact by construction, or the NaN probe `x != x`)",
+    fix: "compare with an epsilon — `(a - b).abs() < eps` — or anchor one side to a written constant if the exact comparison is intended",
+    example:
+      "'==' on computed 'f64' operands compares floats exactly — rounding makes it almost never hold; compare with an epsilon (e.g. '(a - b).abs() < eps'), or anchor one side to a written constant if the exact comparison is intended",
+  },
+  {
+    code: "W0206",
+    name: "reference-cycle",
+    phase: "language server",
+    family: "reference cycles",
+    summary:
+      "a store that ties a reference-counted object to itself — `a.next = Option.Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check",
+    cause:
+      "an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the README's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet",
+    fix: "break the cycle with a weak reference — store `weak_new(a)` and read it back with `weak_upgrade` — or remove the self-reference",
+    example:
+      "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)",
   },
 ];
+
+/**
+ * One phase block of the allocation policy, as data. Reserved blocks are
+ * documented skips: the policy names them before any code lands there, and
+ * the census holds them empty until a design allocates into them.
+ */
+export interface DiagnosticBlockInfo {
+  /** The block's code prefix: the letter plus the hundreds digit (`E02`). */
+  prefix: string;
+  /** The phase (or phases) the block belongs to. */
+  phase: string;
+  /** What the block is allocated (or reserved) for. */
+  purpose: string;
+  /** True while the block holds no allocated codes yet. */
+  reserved?: boolean;
+  /**
+   * The block's next free code, for blocks that still take allocations —
+   * kept in the table so the census can pin the derivation.
+   */
+  next?: string;
+}
+
+export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
+  {
+    prefix: "E00",
+    phase: "lexer",
+    purpose:
+      "lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters; E0008 is the phase-wide truncation note",
+    next: "E0010",
+  },
+  {
+    prefix: "E01",
+    phase: "parser",
+    purpose: "parsing: every syntax error carries E0100",
+    next: "E0101",
+  },
+  {
+    prefix: "E02",
+    phase: "type checker, project driver",
+    purpose:
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0220 and the next checker family takes the table's next code",
+    next: "E0221",
+  },
+  {
+    prefix: "E03",
+    phase: "capabilities & features",
+    purpose:
+      "capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet)",
+    reserved: true,
+  },
+  {
+    prefix: "E04",
+    phase: "reserved",
+    purpose:
+      "reserved for future families; nothing may allocate here until a design names the block",
+    reserved: true,
+  },
+  {
+    prefix: "E09",
+    phase: "emit",
+    purpose: "emission: the RC balance tripwire",
+    next: "E0901",
+  },
+  {
+    prefix: "W02",
+    phase: "type checker, language server",
+    purpose:
+      "checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the deprecation lint — the compiler's rows end there and the language server's lint voice continues the block append-only (the camelCase, discarded-result, float-equality and reference-cycle lints), so the next lint family takes the table's next code",
+    next: "W0207",
+  },
+];
+
+/** The generated errors page, as a path from the repository root. */
+export const ERRORS_PAGE = "docs/errors.md";
+
+/** The repository path and anchor that explains `code` on the errors page. */
+export function errorsAnchor(code: string): string {
+  return `${ERRORS_PAGE}#${code}`;
+}
+
+/** The errors page's canonical online home (the repository's default branch). */
+export const ERRORS_PAGE_URL =
+  "https://github.com/play-rho/rho/blob/master/docs/errors.md";
+
+/** The absolute URL that explains `code` — what the LSP links. */
+export function errorsUrl(code: string): string {
+  return `${ERRORS_PAGE_URL}#${code}`;
+}
+
+/** The registry row for `code`, or undefined when the code is not allocated. */
+export function registryEntry(code: string): DiagnosticCodeInfo | undefined {
+  return DIAGNOSTIC_CODES.find((row) => row.code === code);
+}
