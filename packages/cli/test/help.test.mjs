@@ -69,6 +69,8 @@ const FLAGS = [
   "--run",
   "--list",
   "--filter",
+  "--timeout",
+  "--coverage",
   "-q",
   "--quiet",
   "--check",

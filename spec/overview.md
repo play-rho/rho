@@ -1951,7 +1951,15 @@ argument — compiles with that project (the manifest's `[build]` options and
 ones `rho run` uses, a compile error or a trap is a failed test rather than a crashed
 runner, and the exit status is 0 only when every test passed. A failed test's result line
 is followed by the output the run itself printed — the suite's failure report — so a
-broken check names itself.
+broken check names itself. The files run in parallel — each on its own worker thread
+through a pool as wide as the machine's cores — while the verdict lines keep the
+discovery order (sorted paths): a file's verdict prints the moment every earlier file's
+verdict has printed, so the output reads exactly like a serial run's. `--timeout S` bounds
+each file's whole run, compile included: a file still going when the limit lapses fails
+naming it, with whatever it printed under the line — the default is 60 seconds, and
+`--timeout 0` disables the limit. `--coverage` is the reserved spelling for per-statement
+line coverage: it refuses until the debug section carries the counters, never silently
+runs without the flag.
 
 ### Debug builds
 
