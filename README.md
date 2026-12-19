@@ -217,8 +217,10 @@ The same two impls, boxed behind `dyn Shape`: the loop totals `37` again.
 
 Tuples are fixed-size products with positional elements, and the predefined operator
 traits let `+` and `==` work on your own types — dispatched at compile time like any
-trait method. `for` over a `Map` hands you `(key, value)` pairs from one snapshot taken
-at loop entry:
+trait method. `for` over a `Map` hands you `(key, value)` pairs straight from the
+table's slots — the loop walks the live table, and a `set`/`remove` on the same
+table inside the loop trips the fail-fast trap (the Java rule), so the walk is
+never ambiguous:
 
 ```rho
 struct Vec2 {

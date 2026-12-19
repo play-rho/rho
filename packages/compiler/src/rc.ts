@@ -61,6 +61,18 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_set_elems",
   "rho_map_keys",
   "rho_map_values",
+  // Per-slot walkers (the no-snapshot Map/Set `for` loops): the loop owns
+  // the receiver across the whole walk, so every walker call inside the body
+  // borrows it.
+  "rho_ht_live",
+  "rho_ht_key",
+  "rho_ht_key8",
+  "rho_ht_val",
+  "rho_ht_val8",
+  "rho_ht_val8f",
+  // The no-snapshot string `for` decode step: the loop keeps its string
+  // across the whole walk, so every per-character call borrows it.
+  "rho_str_decode_at",
   // Wide i64 (`8`) variants; `rho_map_has8` / `rho_map_remove8` serve f64
   // tables too (only the slot stride differs).
   "rho_array_push8",

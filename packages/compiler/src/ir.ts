@@ -820,6 +820,24 @@ export const TRAP_KIND_OPTION_NONE = 8;
 /** The fixed message an `unwrap()` on None puts in the trap record's pool words. */
 export const OPTION_NONE_TRAP_MESSAGE = "unwrap on None";
 /**
+ * A `for` loop over a `Map` or a `Set` found its table changed underneath it:
+ * a `set` / `add` / `remove` (or a growth-triggering insert) on the SAME table
+ * bumped its modification counter past the generation the loop recorded at
+ * entry. The fail-fast Java rule replaces the old snapshot semantics — the
+ * loop walks the live table and refuses to guess. The record's `index` carries
+ * the generation the loop recorded, `length` the counter the check read, and
+ * `offset` the LOOP's own site — the iteration check that discovered the
+ * change, the same "where the check ran" law every other record kind follows
+ * (the division site, the access site, the entry function's declaration).
+ * `msgPtr`/`msgLen` carry the fixed message's pool words. An add of an element
+ * the table already holds, a removal of an absent key and every read
+ * (`get`/`has`/`keys()`) change nothing and bump nothing, so they iterate (or
+ * run) without a trap.
+ */
+export const TRAP_KIND_MAP_MUTATED = 11;
+/** The fixed message a Map/Set iteration trap puts in the record's pool words. */
+export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are

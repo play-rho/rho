@@ -259,13 +259,16 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments).
   `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
-  snapshot of the live entries; `for (k, v) in map` iterates one snapshot of fresh
-  `(K, V)` pair values (section 3). Keys are restricted to `string`, `i32`, `i64`, `byte`,
+  snapshot of the live entries; `for (k, v) in map` iterates the live table (section 3) —
+  the fail-fast rule: a `set`, an `add` of a new element or a removal of a present key
+  on the same table while a loop iterates it is a
+  kind-9 trap ("map changed during iteration") naming the loop. Keys are restricted to `string`, `i32`, `i64`, `byte`,
   `char`, `bool` and `Bytes`. A `Bytes` key hashes and compares by content, like a string
   key; `Bytes` are mutable, so pushing to a key already in a table leaves the entry
   reachable only under its old content.
 - `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
-  `remove` and `len`. A `for` loop iterates its live elements.
+  `remove` and `len`. A `for` loop iterates its live elements under the same
+  fail-fast rule as a map loop.
 - `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`; `getUnchecked`/
   `setUnchecked`, the same law as `Array`'s). A `for` loop yields its
   bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
@@ -381,10 +384,12 @@ refused (E0218's receiver law is unchanged — the borrowed-receiver surface
 does not yet traverse collections).*
 
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
-order is unspecified and may change between releases. A `set` on a key the table
+order is unspecified and may change between releases — `keys()`/`values()` and a
+`for` loop walk the same order. A `set` on a key the table
 already holds updates that entry in place — the entry keeps its slot, so its position
 in this order survives value-only updates — and releases the replaced value exactly
-once; a key or value taken out beforehand (a snapshot pair) holds its own reference
+once; a key or value taken out beforehand (a `get`'s `Some`, a snapshot-array
+element) holds its own reference
 and is untouched.
 
 Loops the range analysis proves — counting loops, `for` loops over ranges and
@@ -918,26 +923,39 @@ list prints `mut self,` as the first line, modifier included.
     is exact at the top of `i64` — `for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64`
     runs three times instead of wrapping forever.
   - `for x in array` iterates an `Array[T]`.
-  - `for x in set` iterates a `Set[T]`. The set is snapshotted into an array of its live
-    elements once at loop entry, so adding or removing elements inside the body cannot
-    change what the running loop visits; the visit order is the hash table's slot order
-    and therefore unspecified.
-  - `for c in string` iterates a snapshot `Array[char]` of the string's Unicode scalar
-    values, materialized once at loop entry. Each byte that cannot join a well-formed
-    UTF-8 sequence yields one U+FFFD and consumes exactly one byte.
+  - `for x in set` iterates a `Set[T]` live: the loop walks the table's own slots —
+    no snapshot array — and binds each live element once. The table may not be
+    mutated while a loop iterates it: every `add` of a new element and every removal
+    of a present one bumps the table's modification counter, and the loop's
+    per-iteration check traps with the kind-9 record ("map changed during
+    iteration", the fail-fast rule Java's iterators follow) naming the loop, not
+    guessing at a half-updated table. A no-op `add` (the element is already held),
+    a removal of an absent element and every read change nothing and never trip
+    the walk; the visit order is the hash table's slot order and therefore
+    unspecified.
+  - `for c in string` iterates the string's Unicode scalar values, decoded IN PLACE:
+    one cursor rides the byte offsets and each iteration decodes one scalar under the
+    same law `chars()` applies — a byte that cannot join a well-formed UTF-8 sequence
+    yields one U+FFFD and consumes exactly one byte. Nothing is materialized: a
+    string loop allocates nothing, however long the string.
   - `for b in bytes` iterates `Bytes`, yielding a `byte` per element. The element count
     is read once at loop entry, like for arrays; the loop variable is a fresh `byte`.
-  - `for (k, v) in map` iterates a `Map[K, V]`: one snapshot pass over the table's live
-    entries builds an array of fresh `(K, V)` pair values at loop entry (each pair owning
-    its own reference to a heap key or value), and the loop iterates that array. Adding,
-    removing or overwriting entries inside the body cannot change what the
-    running loop visits; the visit order is the hash table's slot order and therefore
-    unspecified — the same order `keys()` and `values()` have. Without destructuring,
-    `for kv in map` binds the whole pair, and `kv.0` / `kv.1` read the key and value.
-    The pattern may nest and use `_`: `for (k, (a, _)) in m`.
+  - `for (k, v) in map` iterates a `Map[K, V]` live: the loop walks the table's own
+    slots and binds `k` and `v` straight from the entry — no snapshot array, no fresh
+    pair objects, so the flat form allocates nothing. The modification rule above
+    applies: any `set` (an overwrite included), an `add` of a new element or a
+    removal of a present key on the same table trips the loop's check and traps
+    (kind 9); `keys()`/`values()` remain snapshots, so a loop over them can mutate
+    the map like any array loop. The visit order is the hash table's slot order and
+    therefore unspecified — the same order `keys()` and `values()` have.
+    Without destructuring, `for kv in map` binds the whole pair — a heap tuple, so
+    each iteration allocates exactly the one pair the binding owns — and `kv.0` /
+    `kv.1` read the key and value. The pattern may nest and use `_`:
+    `for (k, (a, _)) in m` (the nested form binds the pair per iteration too).
   - `for i, v in items` binds the element's position alongside the element: `i` is a
-    fresh immutable `i32`, counting iterations from 0 — the snapshot
-    positions for a `Map` or a `Set`, character positions for a `string`, byte positions
+    fresh immutable `i32`, counting iterations from 0 — the yielded-element ordinal for
+    a `Map` or a `Set` (slot indexes skip dead slots; positions do not), character
+    positions for a `string`, byte positions
     for `Bytes` (a `continue` moves to the next position with the index). The index form
     works over collection iterables only; on a range it is
     an error, because the range's counter already is the loop variable. The index and
@@ -1734,7 +1752,10 @@ your own files always means your project.
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 `unwrap()` on `Option::None` traps with the kind-8 record (the fixed "unwrap on
-None" message in the static pool, the call site as the reported position), and
+None" message in the static pool, the call site as the reported position), a `for`
+over a `Map`/`Set` whose table changed underneath it traps with the kind-9 record
+(the fixed "map changed during iteration" message, the loop as the reported
+position, both generation words in the record), and
 unbounded recursion overflows the embedder's stack. Allocating past the linear
 memory limit does not import anything non-standard: the growth refusal compiles to a
 trap that carries the kind-2 failure record, so the module stays a plain WASI command

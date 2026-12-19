@@ -41,7 +41,7 @@ fn main() -> i32 {
   for (k, v) in scores {
     pairs += v + k.len();
   }
-  let s = test::eqI32(s, "for walks one snapshot of fresh pairs", 8, pairs);
+  let s = test::eqI32(s, "for walks the live table in slot order", 8, pairs);
 
   println(test::report(s));
   test::exitCode(s)

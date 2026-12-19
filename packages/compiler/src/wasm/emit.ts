@@ -833,6 +833,7 @@ const INPUT_BUF_CAP = 1024;
 //                  an i64 or f64 (the runtime's drop walk reads this, since
 //                  the type tag only says which of key/value are heap, not the
 //                  width)
+//   +32 mod  u32 - modification counter (see HT_MOD)
 //
 // Each slot is 16 bytes so the 64-bit key can be loaded with one i64.load:
 //   +0  ctrl u32 - 0 empty, 1 tombstone, otherwise the cached key hash (>= 2)
@@ -855,8 +856,17 @@ const HT_DATA = 20;
 const HT_USED = 24;
 /** Byte size of one hash-table slot, stored in the object at HT_SLOT_SIZE_FIELD. */
 const HT_SLOT_SIZE_FIELD = 28;
-/** Byte size of a Map/Set object (header + type tag + five payload words). */
-const HT_OBJ_SIZE = 32;
+/**
+ * Modification counter: every counted mutation (a map `set` — insert or
+ * overwrite — an `add` of a NEW element, a removal of a present key) adds one.
+ * A `for` loop over the table records the counter at entry and traps when a
+ * later check reads a different value — the fail-fast Java rule (see
+ * TRAP_KIND_MAP_MUTATED in ir.ts). Add of an existing element, removal of an
+ * absent key and every read leave it alone, so they never trip a loop.
+ */
+const HT_MOD = 32;
+/** Byte size of a Map/Set object (header + type tag + six payload words). */
+const HT_OBJ_SIZE = 36;
 /** Initial slot count and its byte size (16 bytes per slot). */
 const HT_INIT_CAP = 8;
 /** Slot layout. */
@@ -3655,6 +3665,34 @@ function emitRhoStrCharsBody(arrNew: number, arrPush: number): Uint8Array {
   return w.bytes;
 }
 
+/**
+ * Emit `rho_str_decode_at(s: i32, i: i32) -> i32`: decode ONE Unicode scalar
+ * at byte offset `i` under the chars() decode law (emitUtf8DecodeStep — a
+ * byte that cannot join a well-formed sequence yields U+FFFD and consumes
+ * exactly one byte) and return it PACKED: bits 0..20 carry the scalar
+ * (U+0000..U+10FFFF fits 21 bits), bits 21..23 the byte step (1..4) the
+ * caller advances its cursor by. The packing is what lets the no-snapshot
+ * `for c in s` loop decode in place with one zero-allocation call per
+ * character: the loop masks the scalar out and shifts the step down. No
+ * bounds check: the loop's cursor is bounded by the byte length it read at
+ * entry, and a decode step never reads past `len` (emitUtf8DecodeStep's
+ * `have` guards every continuation byte).
+ */
+function emitRhoStrDecodeAtBody(dropReceiver: boolean): Uint8Array {
+  // params: 0 = s, 1 = i (byte cursor); locals: 2 = len, 3 = cp, 4 = step, 5 = b, 6 = ok
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(5).fill(ValType.I32)));
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(2);
+  emitUtf8DecodeStep(w, { s: 0, i: 1, len: 2, cp: 3, step: 4, b: 5, ok: 6 });
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(21).byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_OR);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
 /** Emit `rho_str_char_at(s: i32, idx: i32, optTypeId: i32, optSize: i32) ->
  * i32`: walks CHARACTER indexes (the positions chars() yields) and builds the
  * Option[char] the map-get path builds; a negative or past-the-end index stays
@@ -6213,6 +6251,8 @@ function emitHashTableNewBody(wideTable: boolean): Uint8Array {
   // Record the slot size for every walker: the drop disposal reads it, since
   // the type tag says which of key/value are heap but not the slot width.
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  // Fresh table: generation 0.
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_MOD);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
   return w.bytes;
 }
@@ -6271,6 +6311,8 @@ function emitHashTableNewCapBody(wideTable: boolean): Uint8Array {
   // Record the slot size for every walker: the drop disposal reads it, since
   // the type tag says which of key/value are heap but not the slot width.
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  // Fresh table: generation 0.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_MOD);
   w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
   return w.bytes;
 }
@@ -6354,99 +6396,81 @@ function emitHashTableSnapshotBody(pickKey: boolean, entry: SlotWidth, wideTable
 }
 
 /**
- * Emit the body shared by the `rho_map_pairs` variants: the single-pass pair
- * snapshot behind `for (k, v) in m` (and `for kv in m`).
+ * Emit the body shared by the per-slot walker helpers the no-snapshot `for`
+ * loops call — `rho_ht_live`, `rho_ht_key`, `rho_ht_val` and their width
+ * twins (see the wideDefs registrations):
  *
- *   (m, arrTag, pairTypeId, pairSize, kHeap, vHeap, keyOff, valOff) -> i32
+ *   (m, i [, heap]) -> entry
  *
- * The result is a fresh word-slot Array of freshly allocated (K, V) pair
- * objects — one per live table entry, walked in slot order (hash-table order,
- * deliberately unspecified). The pair objects are plain rho structs: the type
- * id and size arrive from the lowerer (they are the interned `(K, V)` tuple
- * type's), and the field offsets too, so the body stays layout-agnostic.
- * Heap keys/values (narrow pointers — an 8-byte key/value is always a scalar)
- * are `rho_dup`'d into the pair, so each pair holds its own strong references
- * and `rho_drop` releases them through the ordinary struct-field walk when
- * the snapshot array dies. The receiver is consumed (dropped) like in every
- * other snapshot helper.
- *
- * `keySlot` picks the key load/store width (an i64 key rides the slot's
- * 8-byte key field; every other key rides it as a word), and `valueSlot`
- * picks the value width AND the table stride: a wide value implies the
- * 24-byte wide table with the value at +16, a narrow one the 16-byte table
- * with the value at +12.
+ * `pick: "ctrl"` answers 1 when slot `i` holds a live entry (control word
+ * > HT_CTRL_LIVE - 1 unsigned) and 0 for an empty slot or a tombstone;
+ * `pick: "key"` / `"val"` load the slot's entry. The slot address is
+ * `m.data + i * m.slotSize` — the stride comes from the object's own +28
+ * word, so one body serves the narrow and the wide-value layout alike (the
+ * field offsets are fixed across layouts). A narrow entry loads the key
+ * field's low half or the value word; an 8-byte entry loads the full field.
+ * A narrow heap entry is `rho_dup`'d before it returns when the `heap`
+ * parameter is 1 — the returned pointer is OWNED, exactly what the loop
+ * variable's binding consumes; an 8-byte entry is always a scalar. The
+ * receiver is dropped (the owned forms) or left with the caller (the `_b`
+ * borrowed twins — the RC pass picks them where the receiver provably
+ * outlives the call). No bounds check: the loop's cursor is bounded by the
+ * cap it read at entry, and the modification-generation check at the top of
+ * every iteration keeps the table frozen, so cap/data/slots stay valid.
  */
-function emitRhoMapPairsBody(keySlot: SlotWidth, valueSlot: SlotWidth): Uint8Array {
-  const kWide = keySlot.size === 8;
-  const vWide = valueSlot.size === 8;
-  // params: 0=m, 1=arrTag, 2=pairTypeId, 3=pairSize, 4=kHeap, 5=vHeap, 6=keyOff, 7=valOff
-  // locals: 8=arr, 9=cap, 10=data, 11=i, 12=slot, 13=pair, 14=key, 15=val
+function emitHtSlotLoad(pick: "ctrl" | "key" | "val", entry: SlotWidth, dropReceiver: boolean): Uint8Array {
+  const needsHeapFlag = pick !== "ctrl" && entry.size === 4;
+  // params: 0 = m, 1 = i, [2 = heap]; locals: slot, [entry]
   const w = new ByteWriter();
-  w.raw(encodeLocals([
-    ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32,
-    valTypeByte(keySlot.wasm), valTypeByte(valueSlot.wasm),
-  ]));
-  const stride = vWide ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
-  // The value rides slot+12 in both layouts: 4 bytes in the 16-byte slot,
-  // 8 bytes at the same offset in the 24-byte wide-value slot (the key field
-  // spans +4..+12; the 8-byte value +12..+20). Same law rho_map_values8 and
-  // the map_set8 bodies follow.
-  const valSlotOffset = HT_SLOT_VAL;
-  const keyLd = loadOp(keySlot.wasm);
-  const keySt = storeOp(keySlot.wasm);
-  const valLd = loadOp(valueSlot.wasm);
-  const valSt = storeOp(valueSlot.wasm);
-
-  // arr = rho_array_new(arrTag)
-  w.byte(OP_LOCAL_GET).u32(1).byte(OP_CALL).u32(rt(FN_RHO_ARRAY_NEW)).byte(OP_LOCAL_SET).u32(8);
-  // cap = m.cap; data = m.data; i = 0
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_CAP).byte(OP_LOCAL_SET).u32(9);
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_DATA).byte(OP_LOCAL_SET).u32(10);
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(11);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(11).byte(OP_LOCAL_GET).u32(9).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  // slot = data + i * stride; advance the cursor BEFORE any skip branch
-  w.byte(OP_LOCAL_GET).u32(10).byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(12);
-  w.byte(OP_LOCAL_GET).u32(11).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(11);
-  // skip dead slots (control <= HT_CTRL_LIVE - 1 unsigned)
-  w.byte(OP_LOCAL_GET).u32(12).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
-  w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
-  w.byte(OP_I32_GT_U);
-  w.byte(OP_I32_EQZ);
-  w.byte(OP_BR_IF).u32(0);
-  // pair = rho_alloc(pairSize, pairTypeId)
-  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(13);
-  // key = load slot.key (slot width); dup when heap
-  w.byte(OP_LOCAL_GET).u32(12).byte(keyLd.op).u32(keyLd.align).u32(HT_SLOT_KEY).byte(OP_LOCAL_SET).u32(14);
-  if (!kWide) {
-    w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_LOCAL_GET).u32(14).byte(OP_LOCAL_GET).u32(14).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(14);
-    w.byte(OP_END);
+  w.raw(encodeLocals(needsHeapFlag ? [ValType.I32, ValType.I32] : [ValType.I32]));
+  const slotL = needsHeapFlag ? 3 : 2;
+  // slot = m.data + i * m.slotSize
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_DATA);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  w.byte(OP_I32_MUL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(slotL);
+  if (pick === "ctrl") {
+    w.byte(OP_LOCAL_GET).u32(slotL).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_CTRL);
+    w.byte(OP_I32_CONST).s32(HT_CTRL_LIVE - 1);
+    w.byte(OP_I32_GT_U);
+  } else {
+    const ld = loadOp(entry.wasm);
+    w.byte(OP_LOCAL_GET).u32(slotL).byte(ld.op).u32(ld.align).u32(pick === "key" ? HT_SLOT_KEY : HT_SLOT_VAL);
+    if (needsHeapFlag) {
+      // heap = 1: hand the caller its own strong reference (rho_dup), the
+      // table keeps its own. The snapshot bodies follow the same dance.
+      const entryL = 4;
+      w.byte(OP_LOCAL_SET).u32(entryL);
+      w.byte(OP_LOCAL_GET).u32(2).byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(entryL).byte(OP_LOCAL_GET).u32(entryL).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(entryL);
+      w.byte(OP_END);
+      w.byte(OP_LOCAL_GET).u32(entryL);
+    }
   }
-  // pair[keyOff] = key (dynamic address: pair + keyOff, static offset 0)
-  w.byte(OP_LOCAL_GET).u32(13).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_ADD);
-  w.byte(OP_LOCAL_GET).u32(14);
-  w.byte(keySt.op).u32(2).u32(0);
-  // val = load slot.val; dup when narrow heap
-  w.byte(OP_LOCAL_GET).u32(12).byte(valLd.op).u32(valLd.align).u32(valSlotOffset).byte(OP_LOCAL_SET).u32(15);
-  if (!vWide) {
-    w.byte(OP_LOCAL_GET).u32(5).byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_LOCAL_GET).u32(15).byte(OP_LOCAL_GET).u32(15).byte(OP_CALL).u32(rt(FN_RHO_DUP)).byte(OP_LOCAL_SET).u32(15);
-    w.byte(OP_END);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   }
-  // pair[valOff] = val
-  w.byte(OP_LOCAL_GET).u32(13).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
-  w.byte(OP_LOCAL_GET).u32(15);
-  w.byte(valSt.op).u32(2).u32(0);
-  // push takes ownership of the pair and of a dup'd array reference
-  w.byte(OP_LOCAL_GET).u32(8).byte(OP_LOCAL_GET).u32(8).byte(OP_CALL).u32(rt(FN_RHO_DUP));
-  w.byte(OP_LOCAL_GET).u32(13).byte(OP_CALL).u32(rt(FN_RHO_ARRAY_PUSH));
-  w.byte(OP_BR).u32(0);
-  w.byte(OP_END).byte(OP_END);
-  // The receiver was handed over: release it.
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
-  w.byte(OP_LOCAL_GET).u32(8).byte(OP_END);
+  w.byte(OP_END);
   return w.bytes;
+}
+
+/**
+ * Count one mutation on the table at `objL`: `mod` += 1 — the generation
+ * word a `for` loop records at entry and compares against at the top of
+ * every iteration (the fail-fast rule behind TRAP_KIND_MAP_MUTATED in
+ * ir.ts). Called only on the paths where the table's content actually
+ * changed or was overwritten; a no-op add, an absent remove and every read
+ * leave the counter alone, so they never trip a running loop.
+ */
+function emitHtBumpMod(w: ByteWriter, objL: number): void {
+  w.byte(OP_LOCAL_GET).u32(objL);
+  w.byte(OP_LOCAL_GET).u32(objL);
+  w.byte(OP_I32_LOAD).u32(2).u32(HT_MOD);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(HT_MOD);
 }
 
 /** Emit `rho_map_set(m, kLo, kHi, v, kStr, kHeap, vHeap)`; `v` rides `valueSlot`'s width. */
@@ -6474,9 +6498,12 @@ function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   // wide body omits this branch), the incoming key dies (the table keeps the
   // key it already holds, so a Bytes key mutated after insertion stays
   // reachable under its old content), and then the receiver. A value taken
-  // out before the update (a snapshot pair, a get's Some) holds its own
-  // reference and outlives the swap untouched.
+  // out before the update (a loop's pair binding, a get's Some) holds its
+  // own reference and outlives the swap untouched.
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // An overwrite is a counted mutation too (the map's content changed — the
+  // Java rule's "set inside the loop traps" pins it), so both paths bump.
+  emitHtBumpMod(w, 0);
   if (!vWide) {
     w.byte(OP_LOCAL_GET).u32(6).byte(OP_IF).byte(BLOCK_VOID);
     w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_VAL).byte(OP_CALL).u32(rt(FN_RHO_DROP));
@@ -6505,6 +6532,7 @@ function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   w.byte(OP_END);
 
   emitHtWriteEntry(w, L, 1, 2, 3, valueSlot);
+  emitHtBumpMod(w, 0);
   if (dropReceiver) {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   }
@@ -6631,6 +6659,9 @@ function emitRhoMapRemoveBody(wideTable: boolean, dropReceiver = true): Uint8Arr
   emitHtProbe(w, L, 1, 2, 3, wideTable);
 
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // Only a PRESENT key's removal is a counted mutation: removing an absent
+  // key changes nothing, so it never trips a running loop.
+  emitHtBumpMod(w, 0);
   // Release the entry's heap parts, tombstone the slot, count it out of len.
   // (A wide value is always scalar: the vHeap drop only exists in the narrow
   // body, where the value word sits at +12.)
@@ -6690,6 +6721,9 @@ function emitRhoSetAddBody(dropReceiver = true): Uint8Array {
   w.byte(OP_END);
 
   emitHtWriteEntry(w, L, 1, 2, null, WORD_SLOT);
+  // Only a NEW element is a counted mutation: adding an element the set
+  // already holds changes nothing, so it never trips a running loop.
+  emitHtBumpMod(w, 0);
   if (dropReceiver) {
     w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   }
@@ -6718,6 +6752,8 @@ function emitRhoSetRemoveBody(dropReceiver = true): Uint8Array {
   emitHtProbe(w, L, 1, 2, 3, false);
 
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
+  // Only a present element's removal is a counted mutation.
+  emitHtBumpMod(w, 0);
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(L.slot).byte(OP_I32_LOAD).u32(2).u32(HT_SLOT_KEY).byte(OP_CALL).u32(rt(FN_RHO_DROP));
   w.byte(OP_END);
@@ -10781,6 +10817,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       calls: ["rho_array_new", "rho_array_push", "rho_dup", "rho_drop"],
       body: (indexOf) => emitRhoStrCharsBody(indexOf("rho_array_new"), indexOf("rho_array_push")),
     },
+    // The no-snapshot `for c in s` decode step (see emitRhoStrDecodeAtBody):
+    // one call per character, the scalar and its byte width packed into the
+    // one i32 answer. Zero allocation — the loop walks the string's own
+    // bytes in place instead of materializing an Array[char].
+    {
+      name: "rho_str_decode_at",
+      params: [I, I],
+      results: [I],
+      calls: ["rho_drop"],
+      body: () => emitRhoStrDecodeAtBody(true),
+    },
     {
       name: "rho_str_char_at",
       params: [I, I, I, I],
@@ -10952,26 +10999,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       body: (indexOf) => emitHashTableSnapshotBody(false, F64_SLOT, true, indexOf("rho_array_new8f"), indexOf("rho_array_push8f")),
     },
 
-    // Pair snapshots for `for (k, v) in m` / `for kv in m`: one pass over the
-    // live slots builds a fresh word-slot Array of freshly allocated (K, V)
-    // pair structs (the interned tuple type's typeId/size/offsets arrive as
-    // parameters). Variant name law: `k8` = i64 key, `_v8` = i64 value (which
-    // implies the 24-byte wide table), `_v8f` = f64 value. Pairs ride word
-    // slots in the array (pair pointers), so the base array helpers serve all.
-    ...[
-      ["rho_map_pairs", WORD_SLOT, WORD_SLOT],
-      ["rho_map_pairsk8", WIDE_SLOT, WORD_SLOT],
-      ["rho_map_pairs_v8", WORD_SLOT, WIDE_SLOT],
-      ["rho_map_pairs_v8f", WORD_SLOT, F64_SLOT],
-      ["rho_map_pairsk8_v8", WIDE_SLOT, WIDE_SLOT],
-      ["rho_map_pairsk8_v8f", WIDE_SLOT, F64_SLOT],
-    ].map(([name, keySlot, valueSlot]) => ({
-      name: name as string,
-      params: [I, I, I, I, I, I, I, I],
-      results: [I],
-      calls: ["rho_array_new", "rho_array_push", "rho_alloc", "rho_dup", "rho_drop"],
-      body: () => emitRhoMapPairsBody(keySlot as SlotWidth, valueSlot as SlotWidth),
-    })),
+    // Per-slot walkers for the no-snapshot `for` loops (see lower.ts's
+    // lowerForOverTable): the loop owns the receiver across the whole walk —
+    // the modification-generation check at the top of every iteration keeps
+    // the table frozen, so cap, data and the slot fields stay valid — and
+    // each call reads ONE field of ONE slot. `rho_ht_live` answers the live
+    // test; `rho_ht_key` / `rho_ht_val` load an entry and return it OWNED
+    // (a narrow heap entry is dup'd, the table keeps its own reference; an
+    // 8-byte entry is always a scalar). The slot stride comes from the
+    // object's own +28 word, so one body serves the narrow and the
+    // wide-value layout; the suffix is the entry's Wasm width only.
+    { name: "rho_ht_live", params: [I, I], results: [I], calls: ["rho_drop"], body: () => emitHtSlotLoad("ctrl", WORD_SLOT, true) },
+    { name: "rho_ht_key", params: [I, I, I], results: [I], calls: ["rho_dup", "rho_drop"], body: () => emitHtSlotLoad("key", WORD_SLOT, true) },
+    { name: "rho_ht_key8", params: [I, I], results: [J], calls: ["rho_drop"], body: () => emitHtSlotLoad("key", WIDE_SLOT, true) },
+    { name: "rho_ht_val", params: [I, I, I], results: [I], calls: ["rho_dup", "rho_drop"], body: () => emitHtSlotLoad("val", WORD_SLOT, true) },
+    { name: "rho_ht_val8", params: [I, I], results: [J], calls: ["rho_drop"], body: () => emitHtSlotLoad("val", WIDE_SLOT, true) },
+    { name: "rho_ht_val8f", params: [I, I], results: [F], calls: ["rho_drop"], body: () => emitHtSlotLoad("val", F64_SLOT, true) },
 
     // Borrowed-receiver twins of the wide collection helpers (`_b` suffix,
     // always last after every width suffix). Bodies are identical except they
@@ -11083,6 +11126,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_set_elems_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
     { name: "rho_map_keys_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
     { name: "rho_map_values_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(false, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
+    // Borrowed twins of the per-slot walkers: the loop's receiver stays owned
+    // across the whole walk, so rc-insert rewrites every walker call to these.
+    { name: "rho_ht_live_b", params: [I, I], results: [I], calls: [], body: () => emitHtSlotLoad("ctrl", WORD_SLOT, false) },
+    { name: "rho_ht_key_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitHtSlotLoad("key", WORD_SLOT, false) },
+    { name: "rho_ht_key8_b", params: [I, I], results: [J], calls: [], body: () => emitHtSlotLoad("key", WIDE_SLOT, false) },
+    { name: "rho_ht_val_b", params: [I, I, I], results: [I], calls: ["rho_dup"], body: () => emitHtSlotLoad("val", WORD_SLOT, false) },
+    { name: "rho_ht_val8_b", params: [I, I], results: [J], calls: [], body: () => emitHtSlotLoad("val", WIDE_SLOT, false) },
+    { name: "rho_ht_val8f_b", params: [I, I], results: [F], calls: [], body: () => emitHtSlotLoad("val", F64_SLOT, false) },
+    // Borrowed twin of the single-scalar UTF-8 decode step (see textHelpers).
+    { name: "rho_str_decode_at_b", params: [I, I], results: [I], calls: [], body: () => emitRhoStrDecodeAtBody(false) },
   ];
 
   // A helper is put in when the program calls it, or when a helper that is in

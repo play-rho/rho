@@ -268,18 +268,22 @@ describe("borrow: IR shape of the selection", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = callsOf(result.ir!).map((c) => c.func);
-    // The for-loop's len/get receivers and the snapshot helpers all borrow;
-    // only the constructors (no receiver) stay owned.
+    // The for-loop's len/get receivers, the snapshot helpers and the live
+    // table walk all borrow; only the constructors (no receiver) stay owned.
     assert.equal(names.filter((n) => n === "rho_array_len").length, 0);
     assert.equal(names.filter((n) => n === "rho_array_get").length, 0);
+    // The Set loop walks the live table (no snapshot helper either way).
     assert.equal(names.filter((n) => n === "rho_set_elems").length, 0);
+    assert.equal(names.filter((n) => n === "rho_set_elems_b").length, 0);
     assert.equal(names.filter((n) => n === "rho_map_keys").length, 0);
     assert.equal(names.filter((n) => n === "rho_map_values").length, 0);
-    assert.ok(names.includes("rho_array_len_b"));
-    assert.ok(names.includes("rho_array_get_b"));
-    assert.ok(names.includes("rho_set_elems_b"));
+    // The live walk itself borrows: the loop owns the table across the walk.
+    assert.ok(names.includes("rho_ht_live_b"));
+    assert.ok(names.includes("rho_ht_key_b"));
     assert.ok(names.includes("rho_map_keys_b"));
     assert.ok(names.includes("rho_map_values_b"));
+    assert.ok(names.includes("rho_array_len_b"));
+    assert.ok(names.includes("rho_array_get_b"));
     assert.ok(names.includes("rho_bytes_len_b"));
     assert.ok(names.includes("rho_bytes_get_b"));
   });

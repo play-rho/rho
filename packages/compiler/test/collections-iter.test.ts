@@ -128,9 +128,10 @@ describe("collections: for over Set[T]", () => {
     );
   });
 
-  it("mutation during iteration cannot change the running snapshot", async () => {
-    // The snapshot is taken at loop entry: two iterations happen, the two
-    // elements added by the body only show up in the final len().
+  it("adding an element the set already holds is a no-op, so the loop completes", async () => {
+    // The fail-fast rule counts CHANGES (the modification counter moves only
+    // when the table's content does): re-adding a held element bumps
+    // nothing, so the walk never sees the generation move.
     await runMain(
       `
       fn main() -> i32 {
@@ -139,13 +140,35 @@ describe("collections: for over Set[T]", () => {
         s.add(2);
         let mut count = 0;
         for x in s {
-          s.add(100 + count);
+          s.add(x);
           count += 1;
         }
         return count * 100 + s.len();
       }
     `,
-      204,
+      202,
+    );
+  });
+
+  it("a change after the last read (mutation before break) does not trap", async () => {
+    // The check runs at the top of each iteration; a break after the last
+    // read leaves no check to fail — the fail-fast rule, not prevention.
+    // The added element is in the table when the loop is done.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s: Set[i32] = set_new();
+        s.add(1);
+        let mut count = 0;
+        for x in s {
+          count += 1;
+          s.add(9);
+          break;
+        }
+        return count * 100 + s.len();
+      }
+    `,
+      102,
     );
   });
 
@@ -551,8 +574,31 @@ describe("collections: for over Map[K, V]", () => {
     );
   });
 
-  it("mutation inside the body cannot change the running snapshot", async () => {
-    // Two iterations happen; the entries added by the body only show in len().
+  it("set() on a different map does not disturb the walk (the rule is per table)", async () => {
+    // The loop watches the modification counter of the table it iterates;
+    // another map's writes move only that map's counter.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        m.set(1, 10);
+        m.set(2, 20);
+        let other: Map[i32, i32] = map_new();
+        let mut count = 0;
+        for (k, v) in m {
+          count += k + v;
+          other.set(100 + count, count);
+        }
+        return count * 10 + other.len();
+      }
+    `,
+      // body: (1+10) + (2+20) = 33 -> 330; the other map holds 2 entries
+      332,
+    );
+  });
+
+  it("removing an absent key inside the loop is a no-op, so the loop completes", async () => {
+    // A removal that changes nothing bumps nothing; the walk stays clean.
     await runMain(
       `
       fn main() -> i32 {
@@ -561,18 +607,19 @@ describe("collections: for over Map[K, V]", () => {
         m.set(2, 20);
         let mut count = 0;
         for (k, v) in m {
-          count += k + v;
-          m.set(100 + count, count);
+          count += 1;
+          m.remove(99);
         }
-        return count * 10 + m.len();
+        return count * 100 + m.len();
       }
     `,
-      // body: (1+10) + (2+20) = 33 -> 330; map grew to 4
-      334,
+      202,
     );
   });
 
-  it("removal inside the body does not disturb the snapshot either", async () => {
+  it("draining through keys() stays legal — that loop iterates an array, not the table", async () => {
+    // keys() is a snapshot Array: removing from the map inside a loop over
+    // it is the ordinary array-loop shape, untouched by the table rule.
     await runMain(
       `
       fn main() -> i32 {
@@ -581,17 +628,15 @@ describe("collections: for over Map[K, V]", () => {
           m.set(i, i * 2);
         }
         let mut seen = 0;
-        let mut sum = 0;
-        for (k, v) in m {
+        for k in m.keys() {
           seen += 1;
-          sum += v;
           m.remove(k);
         }
-        return seen * 1000 + sum;
+        return seen * 100 + m.len();
       }
     `,
-      // 20 entries, values 0..38 even => 20000 + 380
-      20380,
+      // 20 keys drained; the map ends empty
+      2000,
     );
   });
 

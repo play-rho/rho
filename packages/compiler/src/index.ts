@@ -34,6 +34,7 @@ import {
   TRAP_KIND_EXTERN,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_MAP_MUTATED,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import { typedExternImports } from "./typedexterns.js";
@@ -598,6 +599,14 @@ function runFailureReason(
         case TRAP_KIND_OPTION_NONE:
           what = "unwrap on None";
           break;
+        case TRAP_KIND_MAP_MUTATED:
+          // The fail-fast iteration trap (kinds 9): a `for` over a Map/Set
+          // found its table's modification counter past the generation it
+          // recorded at entry. `offset` names the mutation site (the table's
+          // staged modSite word), `index`/`length` the recorded generation
+          // and the counter the check read.
+          what = "map changed during iteration";
+          break;
         case TRAP_KIND_RESULT_ERR: {
           const payload = runResultErrPayload(instance, index);
           what = payload !== undefined ? `main returned Err('${payload}')` : "main returned Err";
@@ -846,6 +855,8 @@ export {
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_OPTION_NONE,
   OPTION_NONE_TRAP_MESSAGE,
+  TRAP_KIND_MAP_MUTATED,
+  MAP_MUTATED_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";

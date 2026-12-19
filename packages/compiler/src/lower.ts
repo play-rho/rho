@@ -88,6 +88,8 @@ import {
   TRAP_KIND_OPTION_NONE,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_MAP_MUTATED,
+  MAP_MUTATED_TRAP_MESSAGE,
   IrUnOp,
 } from "./ir.js";
 import {
@@ -299,21 +301,6 @@ function wideSlotSuffix(type: RhoType | undefined): string {
   return slotSuffix(type) === "" ? "" : "8";
 }
 
-/**
- * The `rho_map_pairs` variant that builds (K, V) pair objects for a map with
- * the given key/value types. The variant encodes the two pair-field widths:
- * `k8` for an i64 key (everything hashable-but-wide), `v8`/`v8f` for an
- * i64/f64 value (which always implies the 24-byte wide table). Narrow keys
- * (i32-word scalars, string/Bytes pointers) and narrow values (word slots,
- * including f32 and heap pointers) ride the base form.
- */
-function mapPairsHelperName(key: RhoType, val: RhoType): string {
-  const kWide = wasmOf(key) === "i64" ? "k8" : "";
-  const vw = wasmOf(val);
-  const vWide = vw === "i64" ? "_v8" : vw === "f64" ? "_v8f" : "";
-  return `rho_map_pairs${kWide}${vWide}`;
-}
-
 const BOOL_TYPE: RhoType = { kind: "prim", name: "bool", wasm: "i32", heap: false };
 const I32_TYPE: RhoType = { kind: "prim", name: "i32", wasm: "i32", heap: false };
 const I64_TYPE: RhoType = { kind: "prim", name: "i64", wasm: "i64", heap: false };
@@ -321,6 +308,16 @@ const BYTE_TYPE: RhoType = { kind: "prim", name: "byte", wasm: "i32", heap: fals
 const CHAR_TYPE: RhoType = { kind: "prim", name: "char", wasm: "i32", heap: false };
 const F64_TYPE: RhoType = { kind: "prim", name: "f64", wasm: "f64", heap: false };
 const STRING_TYPE: RhoType = { kind: "prim", name: "string", wasm: "i32", heap: true };
+
+// The object words the no-snapshot `for` loops read directly (the layouts
+// live in wasm/emit.ts — HT_CAP / HT_MOD and STR_LEN there; the behavioral
+// tests pin the correspondence, so drift turns red):
+// - the table's slot count and modification counter, read once at loop entry
+//   (the counter again per iteration for the fail-fast check);
+// - the string's byte length, the decode-in-place loop's window.
+const HT_OBJ_CAP = 16;
+const HT_OBJ_MOD = 32;
+const STR_OBJ_LEN = 12;
 
 /** Closure object offset of the hoisted body's funcref-table slot. */
 const CLOSURE_SLOT_OFFSET = 12;
@@ -341,7 +338,7 @@ function cellDefOf(type: RhoType): StructDef | undefined {
  * back with `continue`.
  */
 interface LoopCtx {
-  kind: "while" | "forRange" | "forArray" | "forFixArray";
+  kind: "while" | "forRange" | "forArray" | "forFixArray" | "forTable" | "forString";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
@@ -359,6 +356,19 @@ interface LoopCtx {
    */
   brkFlag?: IrLocal | undefined;
   escapeFlags?: IrLocal[] | undefined;
+  /**
+   * forString only: the byte step the decoder answered this iteration (1..4).
+   * `emitForStep` advances the byte cursor by it, at the body end and at
+   * every `continue` site alike.
+   */
+  stepLocal?: IrLocal | undefined;
+  /**
+   * forTable / forString only: the element ordinal — the count of elements
+   * YIELDED so far (slot-index-free), which a `for i, v` binding reads. Only
+   * allocated when the loop binds an index; the dead-slot skip advances the
+   * cursor without it.
+   */
+  ordinal?: IrLocal | undefined;
 }
 
 /**
@@ -3247,6 +3257,18 @@ class Lowerer {
         this.lowerForOverSlice(stmt, varType);
         return;
       }
+      if (srcType.kind === "set") {
+        this.lowerForOverTable(stmt, srcType.elem, undefined);
+        return;
+      }
+      if (srcType.kind === "map") {
+        this.lowerForOverTable(stmt, srcType.key, srcType.val);
+        return;
+      }
+      if (srcType.kind === "prim" && srcType.name === "string") {
+        this.lowerForOverString(stmt);
+        return;
+      }
     }
 
     if (iterable.kind === "range") {
@@ -3317,74 +3339,24 @@ class Lowerer {
     // carry the iterable's span, so a failing bounds check reports the loop.
     const elemAccessSpan = iterable.kind === "expr" ? iterable.expr.span : stmt.span;
 
-    // ---- for v in array / set / string / bytes ----
+    // ---- for v in array / bytes ----
     //
     // Every source lowers to the same index loop shape, so the RC pass and the
     // balance checker see one discipline for all of them:
     // - Array[T]: the array itself is the loop's sequence.
-    // - Set[T]: a hidden snapshot Array[T] is materialized once at loop entry
-    //   (`rho_set_elems` walks the live slots in slot order — hash-table
-    //   order, deliberately unspecified). The loop then iterates the snapshot
-    //   exactly like an array, so mutating the set inside the body cannot
-    //   affect the iteration, and the snapshot holds strong refs to heap
-    //   elements taken with `rho_dup` before the set is released.
-    // - string: a hidden snapshot Array[char] is materialized once at loop
-    //   entry (`rho_str_chars` decodes the UTF-8 bytes; each invalid byte
-    //   yields U+FFFD). The loop then iterates the snapshot exactly like an
-    //   array; a string is immutable, so the snapshot is always up to date.
     // - Bytes: the buffer is read byte by byte (`rho_bytes_len` /
     //   `rho_bytes_get`); byte elements are unboxed, so no snapshot is needed.
+    // The other collection sources have their own shapes: a Set/Map walks the
+    // live table (lowerForOverTable — the fail-fast modification rule), and a
+    // string decodes in place (lowerForOverString) — neither materializes a
+    // snapshot any more.
     const srcType = this.typeOf(iterable.expr);
-    /** Pair-layout facts for the map-pairs snapshot, set for Map sources. */
-    let mapPairs:
-      | { typeId: number; size: number; keyOff: number; valOff: number; kHeap: number; vHeap: number }
-      | undefined = undefined;
     let seqType: RhoType;
     let elemType: RhoType;
     let lenFunc: string;
     let getFunc: string;
     let getNeedsHeapFlag: boolean;
-    let snapFunc: string | undefined; // set/string: the snapshot helper to run at loop entry
-    if (srcType.kind === "set") {
-      elemType = srcType.elem;
-      seqType = { kind: "array", elem: elemType };
-      lenFunc = "rho_array_len";
-      getFunc = `rho_array_get${slotSuffix(elemType)}`;
-      getNeedsHeapFlag = true;
-      snapFunc = `rho_set_elems${slotSuffix(elemType)}`;
-    } else if (srcType.kind === "map") {
-      // ---- for (k, v) in m / for kv in m ----
-      // One snapshot pass over the live slots builds a fresh Array[(K, V)] of
-      // freshly allocated pair objects (hash-table order, the same
-      // deliberately-unspecified order keys()/values() have). Every pair owns
-      // dup'd strong references to its heap key/value, so the loop iterates a
-      // stable view no matter what the body does to the map. The pairs ride a
-      // word-slot array (pair pointers), and the pair type is the loop
-      // variable's type the checker recorded.
-      elemType = varType;
-      seqType = { kind: "array", elem: elemType };
-      lenFunc = "rho_array_len";
-      getFunc = "rho_array_get";
-      getNeedsHeapFlag = true;
-      snapFunc = mapPairsHelperName(srcType.key, srcType.val);
-      mapPairs = {
-        typeId: elemType.kind === "struct" ? elemType.def.typeId : 0,
-        size: elemType.kind === "struct" ? elemType.def.size : 0,
-        keyOff: elemType.kind === "struct" ? elemType.def.fields[0]?.offset ?? 12 : 12,
-        valOff: elemType.kind === "struct" ? elemType.def.fields[1]?.offset ?? 16 : 16,
-        kHeap: isHeap(srcType.key) && wasmOf(srcType.key) !== "i64" ? 1 : 0,
-        vHeap: isHeap(srcType.val) && wasmOf(srcType.val) !== "i64" && wasmOf(srcType.val) !== "f64" ? 1 : 0,
-      };
-    } else if (srcType.kind === "prim" && srcType.name === "string") {
-      // The snapshot is Array[char]; char is a scalar, so the array is a plain
-      // word-slot array and `rho_str_chars` decodes the whole string.
-      elemType = CHAR_TYPE;
-      seqType = { kind: "array", elem: elemType };
-      lenFunc = "rho_array_len";
-      getFunc = `rho_array_get${slotSuffix(elemType)}`;
-      getNeedsHeapFlag = true;
-      snapFunc = "rho_str_chars";
-    } else if (srcType.kind === "bytes") {
+    if (srcType.kind === "bytes") {
       elemType = BYTE_TYPE;
       seqType = srcType;
       lenFunc = "rho_bytes_len";
@@ -3398,47 +3370,7 @@ class Lowerer {
       getNeedsHeapFlag = true;
     }
 
-    let seqTemp = this.evalToTemp(iterable.expr, "forSeq");
-    if (snapFunc !== undefined && seqTemp !== undefined) {
-      // Materialize the snapshot; the snapshot helper consumes its receiver
-      // (it drops it after the walk) and returns an owned array. The set
-      // helper also takes the element-heap flag (its array holds strong refs);
-      // the string helper's chars are scalars, so it takes only the tag. The
-      // map-pairs helper takes the tag plus the pair layout (typeId, size,
-      // field offsets) and the heap flags for key and value.
-      const snap = this.newTemp(seqType, "forSnap");
-      const snapArgs: number[] = [seqTemp.index];
-      if (srcType.kind === "set") {
-        snapArgs.push(this.emitConstI32(isHeap(elemType) ? 1 : 0, "forSnapHeap").index);
-      }
-      snapArgs.push(
-        this.emitConstI32(
-          isHeap(elemType)
-            ? ARRAY_HEAP_TYPE_TAG
-            : isByteType(elemType)
-              ? ARRAY_BYTE_TYPE_TAG
-              : ARRAY_TYPE_TAG,
-          "forSnapTag",
-        ).index,
-      );
-      if (mapPairs !== undefined) {
-        snapArgs.push(
-          this.emitConstI32(mapPairs.typeId, "forPairType").index,
-          this.emitConstI32(mapPairs.size, "forPairSize").index,
-          this.emitConstI32(mapPairs.kHeap, "forKeyHeap").index,
-          this.emitConstI32(mapPairs.vHeap, "forValHeap").index,
-          this.emitConstI32(mapPairs.keyOff, "forKeyOff").index,
-          this.emitConstI32(mapPairs.valOff, "forValOff").index,
-        );
-      }
-      this.emit({
-        k: "call",
-        dst: snap.index,
-        func: snapFunc,
-        args: snapArgs,
-      });
-      seqTemp = snap;
-    }
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
 
     const cursor = this.newTemp(I32_TYPE, "forIdx");
     this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
@@ -3545,6 +3477,393 @@ class Lowerer {
 
     this.unregisterLabelFlags(stmt);
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `for c in s` over a string: decode in place. One cursor rides the BYTE
+   * offsets (the byte length is read once at loop entry, like every
+   * collection loop's window), and each iteration decodes ONE scalar through
+   * `rho_str_decode_at` — the chars() decode law, one U+FFFD per byte that
+   * cannot join a well-formed sequence — then advances the cursor by the
+   * decoded step. No `Array[char]` is materialized: the loop walks the
+   * string's own bytes, so a string loop allocates nothing. `for i, c in s`
+   * binds the character ORDINAL (0, 1, 2, ... — the same numbers the old
+   * snapshot positions were), not the byte offset; the ordinal counts yielded
+   * characters, so a `continue` steps it like the loop variable's own
+   * discipline.
+   */
+  private lowerForOverString(stmt: ForStmt): void {
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
+    const seqType = this.typeOf(iterable.expr);
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (seqTemp === undefined) return;
+
+    // The byte length: the string's own word, read once at loop entry. A
+    // string is immutable, so the window is exact for the whole walk.
+    const lenTemp = this.newTemp(I32_TYPE, "forLen");
+    this.emit({ k: "loadField", dst: lenTemp.index, local: seqTemp.index, offset: STR_OBJ_LEN, wasm: "i32", heap: false });
+
+    const cursor = this.newTemp(I32_TYPE, "forByteIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+
+    // The element ordinal, only when the loop binds an index; the decoded
+    // step local, written per iteration and consumed by emitForStep.
+    const ordinal = stmt.indexName !== undefined ? this.newTemp(I32_TYPE, "forOrd") : undefined;
+    if (ordinal !== undefined) {
+      this.emit({ k: "const", dst: ordinal.index, wasm: "i32", value: 0 });
+    }
+    const stepLocal = this.newTemp(I32_TYPE, "forStep");
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const lhs = this.newTemp(I32_TYPE, "forCmpL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: "i32" });
+      const rhs = this.newTemp(I32_TYPE, "forCmpR");
+      this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forString", cursor, stepLocal, ordinal, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      // Decode one scalar in place: one zero-allocation call, then the packed
+      // answer comes apart — bits 0..20 the scalar, bits 21..23 the byte step.
+      const recv = this.newTemp(seqType, "forSeqElem");
+      this.emit({ k: "loadLocal", dst: recv.index, src: seqTemp.index, wasm: "i32" });
+      const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
+      this.emit({ k: "loadLocal", dst: idxArg.index, src: cursor.index, wasm: "i32" });
+      const packed = this.newTemp(I32_TYPE, "forDecoded");
+      this.emit({ k: "call", dst: packed.index, func: "rho_str_decode_at", args: [recv.index, idxArg.index] });
+      const cp = this.newTemp(I32_TYPE, "forCp");
+      const cpMask = this.emitConstI32(0x1fffff, "forCpMask");
+      this.emit({ k: "binop", dst: cp.index, op: "and", wasm: "i32", lhs: packed.index, rhs: cpMask.index });
+      const step = this.newTemp(I32_TYPE, "forStepVal");
+      const stepShift = this.emitConstI32(21, "forStepShift");
+      this.emit({ k: "binop", dst: step.index, op: "shr_u", wasm: "i32", lhs: packed.index, rhs: stepShift.index });
+      this.emit({ k: "storeLocal", dst: stepLocal.index, src: step.index, wasm: "i32" });
+
+      // The loop variable owns the scalar for the iteration (char is a
+      // scalar: the binding is a plain copy, no RC traffic).
+      const loopVar = this.makeLocal(CHAR_TYPE, stmt.name, false, false);
+      this.emit({ k: "declareLocal", local: loopVar.index, init: cp.index });
+
+      this.pushScope();
+      this.declareInScope(stmt.name, loopVar);
+      if (stmt.indexName !== undefined && ordinal !== undefined) {
+        const indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+        const indexVal = this.newTemp(I32_TYPE, "forIndexVal");
+        this.emit({ k: "loadLocal", dst: indexVal.index, src: ordinal.index, wasm: "i32" });
+        this.emit({ k: "declareLocal", local: indexLocal.index, init: indexVal.index });
+        this.declareInScope(stmt.indexName, indexLocal);
+      }
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `for x in set` / `for (k, v) in m`: walk the table's slots DIRECTLY —
+   * no snapshot array, no fresh pair objects per entry up front. The loop
+   * records the table's modification counter at entry and, at the top of
+   * every iteration, compares it against the counter's current word BEFORE
+   * any slot read: a `set`/`add`/`remove` on the same table bumped it, and
+   * the loop traps (the fail-fast Java rule, TRAP_KIND_MAP_MUTATED) with a
+   * record whose offset names the mutation site (the table's modSite word,
+   * staged by the mutating call), `index`/`length` the recorded generation
+   * and the counter the check read. An add of an element the set already
+   * holds, a removal of an absent key and every read bump nothing, so they
+   * never trip the loop. The check keeps the table frozen for the walk —
+   * cap, data and the slot fields stay exactly what entry read — so the
+   * iteration order is the slot order (hash-table order, deliberately
+   * unspecified), the same order the old snapshots had and `keys()`/
+   * `values()` still have.
+   *
+   * Shapes per source:
+   * - Set: the element rides the key field; `rho_ht_key` returns it owned
+   *   (a narrow heap element dup'd inside, the table keeps its own), the
+   *   loop variable binds it for the iteration. Zero allocation.
+   * - Map, flat `(k, v)` / `(k, _)` pattern: each binding reads its own
+   *   field directly (wildcards read nothing) — zero allocation.
+   * - Map, whole-pair `kv` or a nested pattern: the pair is the loop
+   *   variable's value, and a pair is a heap tuple, so each iteration
+   *   allocates exactly the one pair the binding owns (the iteration-end
+   *   drop releases it) — no entry-sized array up front any more.
+   *
+   * `for i, v` binds the element ORDINAL (the count of yielded elements —
+   * the same numbers the old snapshot positions had), not the slot index.
+   */
+  private lowerForOverTable(stmt: ForStmt, keyType: RhoType, valType: RhoType | undefined): void {
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
+    const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
+    const seqType = this.typeOf(iterable.expr);
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (seqTemp === undefined) return;
+
+    // The window words, read once at loop entry: the slot count the cond
+    // walks and the modification generation the fail-fast check compares.
+    // The check keeps the table unchanged, so both stay exact.
+    const capTemp = this.newTemp(I32_TYPE, "forLen");
+    this.emit({ k: "loadField", dst: capTemp.index, local: seqTemp.index, offset: HT_OBJ_CAP, wasm: "i32", heap: false });
+    const genTemp = this.newTemp(I32_TYPE, "forGen");
+    this.emit({ k: "loadField", dst: genTemp.index, local: seqTemp.index, offset: HT_OBJ_MOD, wasm: "i32", heap: false });
+
+    const cursor = this.newTemp(I32_TYPE, "forSlotIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+    const ordinal = stmt.indexName !== undefined ? this.newTemp(I32_TYPE, "forOrd") : undefined;
+    if (ordinal !== undefined) {
+      this.emit({ k: "const", dst: ordinal.index, wasm: "i32", value: 0 });
+    }
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const lhs = this.newTemp(I32_TYPE, "forCmpL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: "i32" });
+      const rhs = this.newTemp(I32_TYPE, "forCmpR");
+      this.emit({ k: "loadLocal", dst: rhs.index, src: capTemp.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forTable", cursor, ordinal, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      // ---- the fail-fast modification check ----
+      // Before ANY slot read: compare the counter against the recorded
+      // generation. A mismatch means the body mutated the table since the
+      // last check — the loop refuses to guess and traps, naming itself (the
+      // same "where the check ran" law every other record kind follows)
+      // plus both generation words for the host's diagnostics.
+      const modT = this.newTemp(I32_TYPE, "forMod");
+      this.emit({ k: "loadField", dst: modT.index, local: seqTemp.index, offset: HT_OBJ_MOD, wasm: "i32", heap: false });
+      const mutated = this.newTemp(BOOL_TYPE, "forMutated");
+      this.emit({ k: "binop", dst: mutated.index, op: "ne", wasm: "i32", lhs: modT.index, rhs: genTemp.index });
+      const trapList: IrInstr[] = [];
+      this.intoList(trapList, () => {
+        const kind = this.emitConstI32(TRAP_KIND_MAP_MUTATED, "forTrapKind");
+        const siteT = this.emitConstI32(iterable.expr.span.start, "forTrapSite");
+        const msgEntry = this.addString(MAP_MUTATED_TRAP_MESSAGE);
+        const msgPtr = this.emitConstI32(
+          STRING_POOL_BASE + msgEntry.offset + STATIC_STRING_DATA_OFFSET,
+          "forTrapMsgPtr",
+        );
+        const msgLen = this.emitConstI32(msgEntry.len, "forTrapMsgLen");
+        this.emit({
+          k: "call",
+          func: "__rho_trap",
+          args: [kind.index, genTemp.index, modT.index, siteT.index, msgPtr.index, msgLen.index],
+        });
+      });
+      this.emit({ k: "if", cond: mutated.index, then: trapList, else: [] });
+
+      // ---- skip dead slots (empty or tombstoned) ----
+      const live = this.newTemp(I32_TYPE, "forLive");
+      this.emitTableWalkCall("rho_ht_live", seqTemp, seqType, cursor, undefined, live, undefined);
+      const dead = this.newTemp(BOOL_TYPE, "forDead");
+      const deadZero = this.emitConstI32(0, "forDeadZero");
+      this.emit({ k: "binop", dst: dead.index, op: "eq", wasm: "i32", lhs: live.index, rhs: deadZero.index });
+      const skipList: IrInstr[] = [];
+      this.intoList(skipList, () => {
+        // The cursor steps alone here: the ordinal counts YIELDED elements,
+        // and a dead slot yields none.
+        this.emitIntStepBy(cursor, 1);
+        this.emit({ k: "continue" });
+      });
+      this.emit({ k: "if", cond: dead.index, then: skipList, else: [] });
+
+      // ---- bind the element(s) ----
+      const flat =
+        stmt.destructure !== undefined && valType !== undefined
+          ? this.flatPairNames(stmt.destructure)
+          : undefined;
+      if (valType === undefined) {
+        // Set: the element rides the key field, owned for the iteration.
+        const loopVar = this.makeLocal(keyType, stmt.name, false, false);
+        const elem = this.newTemp(keyType, "forElem");
+        this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, cursor, this.tableHeapFlag("key", keyType), elem, this.f32ResultConv(keyType));
+        this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+        this.pushScope();
+        this.declareInScope(stmt.name, loopVar);
+        this.emitTableBody(stmt, ctx, jumpSites, ordinal);
+        this.popScope();
+      } else if (flat !== undefined) {
+        // Flat (k, v) / (k, _): each binding reads its own field directly —
+        // a wildcard reads nothing, so there is nothing to own or drop. The
+        // whole path allocates nothing.
+        const fields: [RhoType, string | undefined, "key" | "val"][] = [
+          [keyType, flat[0], "key"],
+          [valType, flat[1], "val"],
+        ];
+        const bound: { name: string; local: IrLocal }[] = [];
+        for (const [elemType, name, position] of fields) {
+          if (name === undefined) continue;
+          const elem = this.newTemp(elemType, "forElem");
+          this.emitTableWalkCall(this.tableEntryFunc(position, elemType), seqTemp, seqType, cursor, this.tableHeapFlag(position, elemType), elem, this.f32ResultConv(elemType));
+          const local = this.makeLocal(elemType, name, false, false);
+          this.emit({ k: "declareLocal", local: local.index, init: elem.index });
+          bound.push({ name, local });
+        }
+        this.pushScope();
+        for (const b of bound) this.declareInScope(b.name, b.local);
+        this.emitTableBody(stmt, ctx, jumpSites, ordinal);
+        this.popScope();
+      } else {
+        // Whole-pair `kv` (or a nested pattern): the pair is the loop
+        // variable's value and a tuple is a heap struct, so each iteration
+        // allocates the one pair the binding owns (the iteration-end drop
+        // releases it).
+        const loopVar = this.makeLocal(varType, stmt.name, false, false);
+        const pair = this.newTemp(varType, "forPair");
+        const kTemp = this.newTemp(keyType, "forKey");
+        this.emitTableWalkCall(this.tableEntryFunc("key", keyType), seqTemp, seqType, cursor, this.tableHeapFlag("key", keyType), kTemp, this.f32ResultConv(keyType));
+        const vTemp = this.newTemp(valType!, "forVal");
+        this.emitTableWalkCall(this.tableEntryFunc("val", valType!), seqTemp, seqType, cursor, this.tableHeapFlag("val", valType!), vTemp, this.f32ResultConv(valType!));
+        const pairDef = varType.kind === "struct" ? varType.def : undefined;
+        const fields: IrFieldInit[] = [];
+        if (pairDef !== undefined && wasmOf(keyType) !== "none") {
+          fields.push({ offset: pairDef.fields[0]?.offset ?? 12, src: kTemp.index, wasm: wasmOf(keyType) as WasmVal });
+        }
+        if (pairDef !== undefined && wasmOf(valType!) !== "none") {
+          fields.push({ offset: pairDef.fields[1]?.offset ?? 16, src: vTemp.index, wasm: wasmOf(valType!) as WasmVal });
+        }
+        this.emit({
+          k: "allocStruct",
+          dst: pair.index,
+          typeId: pairDef?.typeId ?? 0,
+          size: pairDef?.size ?? 0,
+          fields,
+        });
+        this.emit({ k: "declareLocal", local: loopVar.index, init: pair.index });
+        this.pushScope();
+        if (stmt.destructure !== undefined) {
+          this.declareDestructuredLoopVars(stmt.destructure, loopVar);
+        } else {
+          this.declareInScope(stmt.name, loopVar);
+        }
+        this.emitTableBody(stmt, ctx, jumpSites, ordinal);
+        this.popScope();
+      }
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * The shared tail of the table loop's per-iteration body: the index
+   * binding (a copy of the yielded-elements ordinal) and the user body,
+   * inside the caller's pushed scope. `skipOrdinal` is set on the flat-pair
+   * path, which pushes its own scope around this.
+   */
+  private emitTableBody(
+    stmt: ForStmt,
+    ctx: LoopCtx,
+    jumpSites: LabeledJumpSite[],
+    ordinal: IrLocal | undefined,
+  ): void {
+    if (stmt.indexName !== undefined && ordinal !== undefined) {
+      const indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+      const indexVal = this.newTemp(I32_TYPE, "forIndexVal");
+      this.emit({ k: "loadLocal", dst: indexVal.index, src: ordinal.index, wasm: "i32" });
+      this.emit({ k: "declareLocal", local: indexLocal.index, init: indexVal.index });
+      this.declareInScope(stmt.indexName, indexLocal);
+    }
+    this.loopStack.push(ctx);
+    this.lowerStmtBlock(stmt.body);
+    this.loopStack.pop();
+  }
+
+  /**
+   * The per-slot walker name for one table entry: a set element or a map key
+   * rides the slot's key field (`rho_ht_key`, or `rho_ht_key8` when the
+   * entry is an i64 scalar); a map value rides the value word (`rho_ht_val`),
+   * an 8-byte one the full field (`rho_ht_val8` i64 / `rho_ht_val8f` f64).
+   */
+  private tableEntryFunc(position: "key" | "val", t: RhoType): string {
+    if (position === "key") {
+      return slotSuffix(t) === "8" ? "rho_ht_key8" : "rho_ht_key";
+    }
+    if (t.kind === "prim" && t.name === "f64") return "rho_ht_val8f";
+    return slotSuffix(t) === "8" ? "rho_ht_val8" : "rho_ht_val";
+  }
+
+  /**
+   * One per-slot walker call (`rho_ht_live` / `rho_ht_key*` / `rho_ht_val*`):
+   * the receiver rides a fresh temp (rc-insert's borrowed rewrite applies —
+   * the loop owns the table across the whole walk), the cursor is the slot
+   * index, and the word-width entry calls carry the entry's heap flag so the
+   * helper hands back an owned reference (the 8-byte twins carry none: a
+   * wide entry is always a scalar).
+   */
+  private emitTableWalkCall(
+    func: string,
+    seqTemp: IrLocal,
+    seqType: RhoType,
+    cursor: IrLocal,
+    heapFlag: number | undefined,
+    dst: IrLocal,
+    resultConv: IrArgConv | undefined,
+  ): void {
+    const recv = this.newTemp(seqType, "forSeqElem");
+    this.emit({ k: "loadLocal", dst: recv.index, src: seqTemp.index, wasm: "i32" });
+    const idxArg = this.newTemp(I32_TYPE, "forIdxArg");
+    this.emit({ k: "loadLocal", dst: idxArg.index, src: cursor.index, wasm: "i32" });
+    const args: number[] = [recv.index, idxArg.index];
+    if (heapFlag !== undefined) {
+      args.push(this.emitConstI32(heapFlag, "forElemHeap").index);
+    }
+    this.emit({
+      k: "call",
+      dst: dst.index,
+      func,
+      args,
+      ...(resultConv !== undefined ? { resultConv } : {}),
+    });
+  }
+
+  /**
+   * The heap flag a per-slot walker call carries, or `undefined` for the
+   * helpers that take none (`rho_ht_live`, the 8-byte twins): a narrow heap
+   * entry comes back owned (the helper dups it, the table keeps its own).
+   */
+  private tableHeapFlag(position: "key" | "val", t: RhoType): number | undefined {
+    const func = this.tableEntryFunc(position, t);
+    // Only the word-width walkers take the flag (a byte element rides them
+    // too — its table slot is a word). The 8-byte twins are always scalars.
+    return func === "rho_ht_key" || func === "rho_ht_val" ? (isHeap(t) ? 1 : 0) : undefined;
+  }
+
+  /**
+   * The flat `(a, b)` names of a destructure pattern — `undefined` when the
+   * pattern nests (the whole-pair path handles it through the ordinary
+   * destructure reads). A wildcard element answers `undefined` in its slot:
+   * the direct binding reads nothing for it.
+   */
+  private flatPairNames(pat: DestructurePattern): [string | undefined, string | undefined] | undefined {
+    if (pat.elems.length !== 2) return undefined;
+    const out: (string | undefined)[] = [];
+    for (const elem of pat.elems) {
+      if (elem.kind !== "name") return undefined;
+      out.push(elem.wildcard ? undefined : elem.name);
+    }
+    return [out[0], out[1]];
   }
 
   /**
@@ -3820,6 +4139,25 @@ class Lowerer {
   private emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
     if (ctx.kind === "forFixArray") return; // unrolled: nothing to step
+    if (ctx.kind === "forTable") {
+      // Advance the slot cursor; the element ordinal counts YIELDED elements,
+      // so it steps only here (the dead-slot skip steps the cursor alone).
+      this.emitIntStepBy(ctx.cursor!, 1);
+      if (ctx.ordinal !== undefined) this.emitIntStepBy(ctx.ordinal, 1);
+      return;
+    }
+    if (ctx.kind === "forString") {
+      // Advance the byte cursor by the step the decoder answered this
+      // iteration (1..4), and the character ordinal by one.
+      if (ctx.stepLocal === undefined) return;
+      const step = this.newTemp(I32_TYPE, "forStepVal");
+      this.emit({ k: "loadLocal", dst: step.index, src: ctx.stepLocal.index, wasm: "i32" });
+      const next = this.newTemp(I32_TYPE, "forNext");
+      this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: ctx.cursor!.index, rhs: step.index });
+      this.emit({ k: "storeLocal", dst: ctx.cursor!.index, src: next.index, wasm: "i32" });
+      if (ctx.ordinal !== undefined) this.emitIntStepBy(ctx.ordinal, 1);
+      return;
+    }
     if (ctx.kind === "forRange") {
       if (ctx.inclusive && ctx.end !== undefined) {
         const lhs = this.newTemp(ctx.cursor!.type, "forEqL");
@@ -3852,11 +4190,16 @@ class Lowerer {
       return;
     }
     // forArray: advance the element index by one.
+    this.emitIntStepBy(ctx.cursor!, 1);
+  }
+
+  /** `local += n` for an i32 cursor/ordinal local (the for-loop steppers). */
+  private emitIntStepBy(local: IrLocal, n: number): void {
     const one = this.newTemp(I32_TYPE, "forOne");
-    this.emit({ k: "const", dst: one.index, wasm: "i32", value: 1 });
+    this.emit({ k: "const", dst: one.index, wasm: "i32", value: n });
     const next = this.newTemp(I32_TYPE, "forNext");
-    this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: ctx.cursor!.index, rhs: one.index });
-    this.emit({ k: "storeLocal", dst: ctx.cursor!.index, src: next.index, wasm: "i32" });
+    this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: local.index, rhs: one.index });
+    this.emit({ k: "storeLocal", dst: local.index, src: next.index, wasm: "i32" });
   }
 
   private lowerReturn(stmt: ReturnStmt): void {
@@ -6888,6 +7231,11 @@ class Lowerer {
           `rho_map_set${slotSuffix(info.typeArgs?.[1])}`,
           [args[0]!.index, ...key.args, value.index, kStr.index, kHeap.index, vHeap.index],
           [undefined, ...key.conv, this.f32ArgConv(info.typeArgs?.[1]), undefined, undefined, undefined, undefined],
+          undefined,
+          // The mutating calls carry their site: the emitter stages it, and
+          // the helper records it in the table's modSite word — a Map/Set
+          // iteration trap names this line.
+          expr.span,
         );
         return;
       }
