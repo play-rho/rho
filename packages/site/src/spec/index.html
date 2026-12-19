@@ -704,7 +704,12 @@ fn main() -> i32 {
               Declarations: <code>let</code>, <code>let mut</code>, and assignment with
               <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>,
               <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>,
-              <code>&lt;&lt;=</code> and <code>&gt;&gt;=</code>.
+              <code>&lt;&lt;=</code> and <code>&gt;&gt;=</code>. In statement position the postfix
+              grammar stops at a block-like statement: after an <code>if</code>, a
+              <code>match</code>, a block or a closure statement, a leading <code>(</code> or
+              <code>[</code> begins a fresh statement — never a call or index glued onto the
+              statement's value; in expression position nothing changes
+              (<code>let v = (if c { a } else { b })[0];</code> still indexes the if's value).
             </li>
             <li>
               Redeclaring a name in the same scope shadows the earlier binding from that point on,
@@ -1138,6 +1143,14 @@ fn main() -> i32 {
               required except for <code>bool</code>, where matching both <code>true</code> and
               <code>false</code> is enough.
             </li>
+            <li>
+              Bare <code>None</code> yields to its siblings: an arm value written bare
+              <code>None</code> — and the same shape in an <code>if</code> branch beside one that
+              names <code>Some</code> — takes the payload type the sibling arms or branches fix, so
+              <code>Some(v) =&gt; Some(v), None =&gt; None</code> is one <code>Option[R]</code>
+              match. The <code>Option[i32]</code> default applies only where nothing constrains the
+              payload: a standalone <code>let</code> with no annotation, or arms that are all bare.
+            </li>
           </ul>
 
           <h3 id="closures">Closures and function values</h3>
@@ -1278,7 +1291,9 @@ fn main() -> i32 {
             tuple literal, a bare <code>None</code>) re-infers under a candidate's parameter, and
             exactly one accepted candidate wins — none, or more than one, is an error (so
             <code>f(1)</code> over <code>f(i32)</code> and <code>f(i64)</code> is ambiguous; write
-            <code>1i32</code>).
+            <code>1i32</code>). A negated integer literal (<code>-1</code>) never re-infers to
+            <code>byte</code> — it keeps its signed type, so a lone <code>byte</code> member
+            refuses it, while the explicit <code>let b: byte = -1</code> wrap law is unchanged.
           </p>
           <p>
             The boundaries, each with its own diagnostic: a set never mixes with a generic fn or
@@ -1642,6 +1657,13 @@ fn main() -> i32 {
             <code>main</code> takes no parameters. A file without a <code>main</code> at
             all is accepted as a library by <code>rho check</code> and <code>rho build</code>, and
             a module that defines <code>main</code> is a diagnostic: the root owns the entry point.
+            <code>rho check &lt;file&gt;</code> keys the rules on the file's own project: outside
+            one the file IS the program and the root law applies; inside one, the entry and a
+            <code>*.test.rho</code> check as the programs they are — the same root rules, the
+            manifest's <code>[dependencies]</code> routing their imports — while any other file
+            checks as a module, exactly the way an import of it compiles: <code>pub</code> stays
+            the module's public-surface notation, the export rules do not apply, and
+            <code>main</code> there is still E0210.
           </p>
           <p>
             A <code>Result</code> main makes a fallible program's whole body one <code>?</code>
@@ -1832,7 +1854,11 @@ geom = "vendor/geom"</code></pre>
             <code>rho test</code> runs those files. With no paths it discovers them under the
             current directory (skipping <code>node_modules</code>, <code>build</code>,
             <code>dist</code> and hidden directories), and each path argument is one file to run as
-            given or a directory to search the same way. Both engines are the ones
+            given or a directory to search the same way. A test reached through its project — no
+            paths while the working directory sits inside one, or a directory argument — compiles
+            with that project (the manifest's <code>[build]</code> options and
+            <code>[dependencies]</code> graph); a test file named directly stays single-file. Both
+            engines are the ones
             <code>rho run</code> uses, a compile error or a trap is a failed test rather than a
             crashed runner, and the exit status is 0 only when every test passed. A failed test's
             result line is followed by the output the run itself printed — the suite's failure
@@ -1907,7 +1933,7 @@ answers -1. The decoder's per-character test.</code></pre>
             name.
           </p>
           <p>
-            A hello-world is ~2.2&nbsp;KB and a numeric kernel can be a few hundred bytes no matter
+            A hello-world is ~2.5&nbsp;KB and a numeric kernel can be a few hundred bytes no matter
             how many unused helpers the source defines; every module exports
             <code>__rho_live_objects</code>, and a default build imports nothing at all in the
             <code>rho</code> namespace (the opt-in <code>rho.oom</code> hook is the sole exception,
@@ -2329,6 +2355,15 @@ fn main() -&gt; i32 {
             and types in single quotes, <code>expected X, found Y</code> for syntax, and a repair
             hint wherever the fix is not obvious from the span. Message wording never changes a
             code's family, and renumbering keeps messages byte-identical — the pins assert both.
+          </p>
+          <p>
+            The CLI's <code>--diagnostics json</code> (on <code>rho build</code> and
+            <code>rho check</code>) prints the report as a JSON array (file, line, col, severity,
+            code, message); a diagnostic the compiler proved derivative of an earlier error also
+            carries <code>"downstream": true</code> — additive, the list never filtered — and a
+            failed <code>rho check</code> closes with a per-file tally on stderr whose header
+            splits the count when followers exist (<code>2 errors in 2 files (1 root, 1
+            downstream)</code>).
           </p>
         </section>
 

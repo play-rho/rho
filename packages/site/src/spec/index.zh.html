@@ -607,7 +607,11 @@ fn main() -> i32 {
               声明：<code>let</code>、<code>let mut</code>，以及使用 <code>=</code>、
               <code>+=</code>、<code>-=</code>、<code>*=</code>、<code>/=</code>、
               <code>%=</code>、<code>&amp;=</code>、<code>|=</code>、<code>^=</code>、
-              <code>&lt;&lt;=</code> 与 <code>&gt;&gt;=</code> 的赋值。
+              <code>&lt;&lt;=</code> 与 <code>&gt;&gt;=</code> 的赋值。在语句位置，后缀文法在
+              块状语句处停住：<code>if</code>、<code>match</code>、块或闭包语句之后，行首的
+              <code>(</code> 或 <code>[</code> 开启一条新语句——绝不是粘到该语句值上的调用
+              或下标；表达式位置一切不变（<code>let v = (if c { a } else { b })[0];</code>
+              仍对 if 的值做下标）。
             </li>
             <li>
               在同一作用域里重新声明一个名字，从那一点起遮蔽较早的绑定，而新绑定的初始化
@@ -994,6 +998,13 @@ fn main() -> i32 {
               只对浮点被匹配值），并且需要兜底 <code>_</code>，<code>bool</code> 例外——匹配
               <code>true</code> 与 <code>false</code> 两者就足够了。
             </li>
+            <li>
+              裸 <code>None</code> 向它的兄弟低头：写为裸 <code>None</code> 的分支值——以及
+              <code>if</code> 分支里与命名 <code>Some</code> 的分支并肩的同一种形状——取其
+              兄弟分支确定的载荷类型，因此 <code>Some(v) =&gt; Some(v), None =&gt; None</code>
+              是一个 <code>Option[R]</code> 的 match。<code>Option[i32]</code> 默认只在没有
+              任何东西约束载荷时适用：没有注解的独立 <code>let</code>，或全为裸写的分支。
+            </li>
           </ul>
 
           <h3 id="closures">闭包与函数值</h3>
@@ -1113,7 +1124,10 @@ fn main() -> i32 {
             函数那样驱动实参；多个候选共享元数时，每个无类型字面量形式（不带后缀的整数或
             浮点、集合或元组字面量、裸 <code>None</code>）在候选的参数之下重新推断，恰好
             一个被接受的候选胜出——没有或超过一个都是错误（所以在 <code>f(i32)</code> 与
-            <code>f(i64)</code> 之上 <code>f(1)</code> 有歧义；写 <code>1i32</code>）。
+            <code>f(i64)</code> 之上 <code>f(1)</code> 有歧义；写 <code>1i32</code>）。带负号
+            的整数字面量（<code>-1</code>）绝不重新推断为 <code>byte</code>——它保持自己
+            的有符号类型，因此孤立的 <code>byte</code> 成员会拒绝它，而显式的
+            <code>let b: byte = -1</code> 包绕法则不变。
           </p>
           <p>
             边界各带自己的诊断：重载集不与泛型 fn 或 <code>extern</code> 混用；impl 方法
@@ -1453,6 +1467,12 @@ fn main() -> i32 {
             <code>Result[T, E]</code>——就是程序的结果；<code>main</code> 不带参数。完全没有
             <code>main</code> 的文件被 <code>rho check</code> 与 <code>rho build</code> 当作库
             接受，而定义了 <code>main</code> 的模块会产生诊断：根文件拥有入口点。
+            <code>rho check &lt;file&gt;</code> 把规则键在文件自己的项目上：项目之外，该文件
+            就是程序，适用根法则；项目之内，入口文件与 <code>*.test.rho</code> 按其本来的
+            程序身份接受检查——同样的根法则，清单的 <code>[dependencies]</code> 为它们的
+            导入路由——而任何其他文件作为模块接受检查，恰如对它的导入参与编译：
+            <code>pub</code> 仍是模块的公共表面记法，导出规则不适用，那里的
+            <code>main</code> 仍是 E0210。
           </p>
           <p>
             <code>Result</code> main 让一个可失败程序的整个主体成为一条 <code>?</code> 链。
@@ -1617,7 +1637,10 @@ geom = "vendor/geom"</code></pre>
           <p>
             <code>rho test</code> 运行这些文件。不带路径时在当前目录下发现它们（跳过
             <code>node_modules</code>、<code>build</code>、<code>dist</code> 与隐藏目录），
-            每个路径参数是一个按原样运行的文件，或以同样方式搜索的目录。两个引擎与
+            每个路径参数是一个按原样运行的文件，或以同样方式搜索的目录。经由其项目触达的
+            测试——工作目录位于项目内时的无路径运行，或目录参数——以该项目编译（清单的
+            <code>[build]</code> 选项与 <code>[dependencies]</code> 图）；直接点名的测试
+            文件保持单文件。两个引擎与
             <code>rho run</code> 使用的相同，编译错误或陷阱是失败的测试而不是崩溃的运行器，
             退出状态仅在全部测试通过时为 0。失败的测试，其结果行之下会显示运行本身打印的
             输出——套件的失败报告——坏掉的检查会自己报名字。
@@ -1685,7 +1708,7 @@ answers -1. The decoder's per-character test.</code></pre>
             不可达的闭包——从不进入函数与代码节，间接调用表只保留可达代码仍能命名的槽。
           </p>
           <p>
-            hello-world 约 2.2&nbsp;KB，数值内核可以只有几百字节，无论源码定义了多少未用
+            hello-world 约 2.5&nbsp;KB，数值内核可以只有几百字节，无论源码定义了多少未用
             助手；每个模块都导出 <code>__rho_live_objects</code>，而默认构建在
             <code>rho</code> 命名空间里什么都不导入（选装的 <code>rho.oom</code> 钩子是唯一
             的例外，见下方第 8 节）。
@@ -2082,6 +2105,14 @@ fn main() -&gt; i32 {
             运行。消息遵循一种风格：句子式大写、标识符与类型用单引号、语法用
             <code>expected X, found Y</code>，凡从 span 看不出修法的地方都带修复提示。消息
             措辞从不改变代码的族，重新编号保持消息逐字节相同——pin 断言两者。
+          </p>
+          <p>
+            CLI 的 <code>--diagnostics json</code>（<code>rho build</code> 与
+            <code>rho check</code> 上可用）把报告打印为 JSON 数组（file、line、col、severity、
+            code、message）；编译器证明由更早错误派生的诊断还带有
+            <code>"downstream": true</code>——附加字段，列表从不过滤——失败的
+            <code>rho check</code> 在 stderr 上以逐文件计数收尾，存在连带错误时头部拆分计数
+            （<code>2 errors in 2 files (1 root, 1 downstream)</code>）。
           </p>
         </section>
 

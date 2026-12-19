@@ -869,7 +869,12 @@ list prints `mut self,` as the first line, modifier included.
 ## 3. Statements, expressions and patterns
 
 - Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
-  `&=`, `|=`, `^=`, `<<=` and `>>=`.
+  `&=`, `|=`, `^=`, `<<=` and `>>=`. In statement position the postfix grammar stops at
+  a block-like statement: after an `if`, a `match`, a block or a closure statement, a
+  leading `(` or `[` begins a fresh statement — never a call or index glued onto the
+  statement's value (a call or index that means the block's value is spelled through a
+  binding); in expression position nothing changes (`let v = (if c { a } else { b })[0];`
+  still indexes the if's value).
 - Deferred initialization: `let x: T;` declares a binding without a value — the type
   annotation is required (there is nothing to infer from), and only a simple named
   binding defers (a destructuring pattern is rejected with the one-binding rule named).
@@ -1127,6 +1132,13 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   early-exit arm rides beside value-carrying arms without forcing them (the same
   never-observed law an always-returning `if` branch follows in an `if`/`else`).
   Exhaustiveness, coverage and the unreachable-arm rules are unchanged.
+- Bare `None` yields to its siblings: an arm value written bare `None` — and the same
+  shape in an `if` branch beside one that names `Some` — takes the payload type the
+  sibling arms or branches fix, so `Some(v) => Some(v), None => None` is one
+  `Option[R]` match, not a fight with a default. The `Option[i32]` default applies
+  only where nothing constrains the payload: a standalone `let` with no annotation,
+  or arms that are all bare. An argument expectation constrains it the way any
+  literal re-infers under its parameter.
 - Exhaustiveness: the arms must cover every value, or the checker reports an error.
   Wildcards and bindings cover everything; a struct pattern covers its type when every
   field it names covers — a `..` rest imposes no constraint on the unlisted fields, so
@@ -1301,7 +1313,10 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   taking its own defaults, and a candidate is accepted when every argument either
   equals its parameter type in type or is a type-less literal form that
   re-infers under the parameter: an unsuffixed integer literal
-  (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely), an
+  (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely — a negated
+  integer literal (`-1`) never re-infers to `byte`: it keeps its signed type, so a
+  lone `byte` member refuses it, while the explicit `let b: byte = -1` wrap law is
+  unchanged), an
   unsuffixed float, a collection or tuple literal whose elements re-infer
   likewise, and a bare `None` (any `Option[_]`). A light `=>` closure argument
   is one such form: it accepts a member whose fn parameter takes its arity, and
@@ -1497,7 +1512,13 @@ A program is a root file that exports a `main` function; its return value — an
 `i64` or `unit`, or a `Result[T, E]` over one of those — is the result of the program;
 `main` takes no parameters. A file without a `main` at all is accepted as a library by
 `rho check` and `rho build`, and a module that defines `main` is a diagnostic: the root
-owns the entry point.
+owns the entry point. `rho check <file>` keys the rules on the file's own project:
+outside a project the file IS the program and the root law applies; inside one, the
+entry and a `*.test.rho` check as the programs they are — the same root rules, the
+manifest's `[dependencies]` routing their imports — while any other file checks as a
+module, exactly the way an import of it compiles: `pub` stays the module's
+public-surface notation, the export rules do not apply, and `main` there is still
+E0210.
 
 A `Result` main makes a fallible program's whole body one `?` chain. The two arms
 answer the runtime contract:
@@ -1732,7 +1753,10 @@ optional leading `// title:` comment only names the test.
 
 `rho test` runs those files. With no paths it discovers them under the current directory
 (skipping `node_modules`, `build`, `dist` and hidden directories), and each path argument
-is one file to run as given or a directory to search the same way. Both engines are the
+is one file to run as given or a directory to search the same way. A test reached through
+its project — no paths while the working directory sits inside one, or a directory
+argument — compiles with that project (the manifest's `[build]` options and
+`[dependencies]` graph); a test file named directly stays single-file. Both engines are the
 ones `rho run` uses, a compile error or a trap is a failed test rather than a crashed
 runner, and the exit status is 0 only when every test passed. A failed test's result line
 is followed by the output the run itself printed — the suite's failure report — so a
@@ -1834,7 +1858,7 @@ never emit a dangling call. The same reachability walk covers user functions:
 a function nothing reachable calls — and closures whose creating code is
 unreachable — never reach the function or code sections, and the indirect-call
 table keeps only the slots reachable code can still name. A hello-world is
-~2.2 KB and a numeric kernel can be a few hundred bytes no matter how many
+~2.5 KB and a numeric kernel can be a few hundred bytes no matter how many
 unused helpers the source defines; every module exports `__rho_live_objects`, and a
 default build imports nothing at all in the `rho` namespace (the opt-in `rho.oom`
 hook is the sole exception, §7).
@@ -2063,6 +2087,13 @@ report and a bounded run. Messages follow one style: sentence case, identifiers 
 types in single quotes, `expected X, found Y` for syntax, and a repair hint wherever
 the fix is not obvious from the span. Message wording never changes a code's family,
 and renumbering keeps messages byte-identical — the pins assert both.
+
+The CLI's `--diagnostics json` (on `rho build` and `rho check`) prints the report as a
+JSON array (file, line, col, severity, code, message); a diagnostic the compiler proved
+derivative of an earlier error also carries `"downstream": true` — additive, the list
+never filtered — and a failed `rho check` closes with a per-file tally on stderr whose
+header splits the count when followers exist (`2 errors in 2 files (1 root, 1
+downstream)`).
 
 ## 6. Roadmap
 
