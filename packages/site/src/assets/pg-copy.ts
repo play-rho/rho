@@ -106,6 +106,17 @@ export const PG_COPY: Copy = {
     // The Tools section's editor setting: soft line wrapping, off the way a
     // code editor starts.
     "pg.wrap": "Wrap long lines",
+    // The Tools section's keyboard block: the chords the page answers to,
+    // listed where the settings live — the ones no control of their own
+    // names (the run and save chords from outside the editor, F8's
+    // problems walk, Escape's two ways out). The editor's tooltips and
+    // context menu name their chords at the point of use.
+    "pg.keys.title": "Keyboard",
+    "pg.keys.run": "Run the program",
+    "pg.keys.format": "Format",
+    "pg.keys.rename": "Rename at the caret",
+    "pg.keys.problem": "Next problem (Shift walks back)",
+    "pg.keys.escape": "Close the panel, leave the editor",
     "pg.exports.empty":
       "No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.",
     "pg.exports.arg": "{type} value",
@@ -125,6 +136,9 @@ export const PG_COPY: Copy = {
     "pg.result.compilerError": "The compiler could not be loaded: {error}",
     "pg.result.detail": "{wasm} wasm · compiled in {compile} · ran in {run} · {alive}",
     "pg.diag.title": "Show in the editor",
+    // The F8 walk's step marker: which problem of the tab's list the caret
+    // just landed on (the walk's own flash in the status line).
+    "pg.diag.progress": "Problem {at} of {total} — {line}:{col}: {message}",
     "pg.fix.available": "{count} quick fix{plural}",
     "pg.outline.empty": "No declarations.",
     "pg.share.link": "Link to this program",
@@ -247,6 +261,15 @@ export const PG_COPY: Copy = {
     "pg.tests.exit": "退出码 {code}",
     // 与英文侧一致：Tools 分区里的编辑器设置——长行软换行，默认关闭。
     "pg.wrap": "自动换行",
+    // 与英文侧一致：Tools 分区的快捷键块——页面响应的快捷键列在设置所在处，
+    // 收录那些没有自己控件可标明的键（编辑器外的运行/保存键、F8 的问题遍历、
+    // Esc 的两条出路）。编辑器的悬停提示与右键菜单在使用处标明各自的键。
+    "pg.keys.title": "快捷键",
+    "pg.keys.run": "运行程序",
+    "pg.keys.format": "格式化",
+    "pg.keys.rename": "重命名光标处符号",
+    "pg.keys.problem": "下一个问题（Shift 反向）",
+    "pg.keys.escape": "关闭面板、离开编辑器",
     "pg.exports.empty":
       "还没有导出——顶层的 pub fn（标量参数）会出现在这里，可以从 JavaScript 调用。",
     "pg.exports.arg": "{type} 参数值",
@@ -265,6 +288,8 @@ export const PG_COPY: Copy = {
     "pg.result.compilerError": "无法加载编译器：{error}",
     "pg.result.detail": "{wasm} wasm · 编译 {compile} · 运行 {run} · {alive}",
     "pg.diag.title": "在编辑器中定位",
+    // 与英文侧一致：F8 遍历的步进标记——光标刚落在该页签问题列表的第几个。
+    "pg.diag.progress": "第 {at}/{total} 个问题 — {line}:{col}：{message}",
     "pg.fix.available": "{count} 个快速修复",
     "pg.outline.empty": "没有声明。",
     "pg.share.link": "分享本程序的链接",

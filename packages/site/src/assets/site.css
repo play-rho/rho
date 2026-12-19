@@ -50,6 +50,7 @@
   --tk-str: #aedcff;
   --tk-fn: #dcb8ff;
   --tk-com: #7d8a99;
+  --tk-chip-fn: #dcb8ff;
 
   /* 1b. Primitives — the light palette, defined exactly once. The two
      mapping blocks at the end of this section (the OS-preference route and
@@ -82,7 +83,14 @@
   --lw-tk-num: #0550ae;
   --lw-tk-str: #0a3069;
   --lw-tk-fn: #8250df;
-  --lw-tk-com: #6e7781;
+  /* The comment token darkens past the default GitHub-light gray: code
+     comments are reading matter, and the shipped value sat under the 4.5:1
+     bar on the editor's ground (measured 4.4). */
+  --lw-tk-com: #59626c;
+  /* The kind chips (the outline's and the completion popup's fn/method
+     letter tags) are 10px bold — smaller than the editor's 14px tokens the
+     --lw-tk-* values were picked for, so the purple darkens for the chip. */
+  --lw-tk-chip-fn: #6f42c1;
 
   /* 2. Scales. */
   /* Type: one step per role; display and h2 are fluid. */
@@ -173,6 +181,7 @@
     --tk-str: var(--lw-tk-str);
     --tk-fn: var(--lw-tk-fn);
     --tk-com: var(--lw-tk-com);
+    --tk-chip-fn: var(--lw-tk-chip-fn);
   }
 }
 
@@ -207,6 +216,7 @@
   --tk-str: var(--lw-tk-str);
   --tk-fn: var(--lw-tk-fn);
   --tk-com: var(--lw-tk-com);
+  --tk-chip-fn: var(--lw-tk-chip-fn);
 }
 
 /* ---------- 2. Base ---------- */
@@ -1770,22 +1780,37 @@ footer a:hover {
   --ide-line: var(--border);
   --ide-row: 26px;
   --ide-font: 12.5px;
+  /* Accent used AS TEXT on the IDE's soft teal grounds (the logo chip, the
+     file glyphs, the root chip, the result value): dark keeps the accent;
+     the light blocks darken it, because the accent's green sits under the
+     small-text bar on those washed grounds. */
+  --ide-accent-text: var(--accent);
 }
 
 /* The light scheme's IDE steps: the editor is the brightest surface, the
    sidebar a step darker, the chrome a step darker again — the same
    relationship the dark defaults above keep, mirrored. Two blocks, one per
    light route (the OS preference and a visitor's pinned theme), matching
-   the token mapping's shape at the top of the sheet. */
+   the token mapping's shape at the top of the sheet. The two muted voices
+   darken with it: the sidebar's captions and the status bar's readouts sit
+   on light grounds that left the shipped values a hair under the 4.5:1
+   small-text bar (measured: 4.0 for captions on the sidebar, 4.4 for the
+   status readouts on the bar's teal wash). */
 :root[data-theme="light"] .pg-app {
   --ide-chrome: var(--panel-hover);
   --ide-chrome-deep: var(--panel-soft);
+  --ide-accent-text: #076a60;
+  --muted: #576579;
+  --faint: #5e6d81;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) .pg-app {
     --ide-chrome: var(--panel-hover);
     --ide-chrome-deep: var(--panel-soft);
+    --ide-accent-text: #076a60;
+    --muted: #576579;
+    --faint: #5e6d81;
   }
 }
 
@@ -1835,7 +1860,9 @@ footer a:hover {
   min-width: 0;
 }
 
-/* The product mark: the rho glyph in a rounded chip. */
+/* The product mark: the rho glyph in a rounded chip. The glyph rides the
+   IDE's accent-as-text voice (a step darker in light, where the accent's
+   green reads weakly on the chip's own teal wash). */
 .pg-logo {
   display: inline-flex;
   align-items: center;
@@ -1845,7 +1872,7 @@ footer a:hover {
   flex: none;
   border-radius: 6px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
   font-family: var(--mono);
   font-size: 0.85rem;
   font-weight: 700;
@@ -1997,10 +2024,13 @@ footer a:hover {
   color: var(--text);
 }
 
+/* The group titles speak with the section titles' voice — same size, same
+   weight, same tracking — so the sidebar reads as one hierarchy of
+   headings (SECTION > group > rows) instead of three caption styles. */
 .pg-xgroup-title {
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--faint);
   white-space: nowrap;
@@ -2126,7 +2156,7 @@ footer a:hover {
 .pg-file-ico {
   flex: none;
   width: 15px;
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -2161,7 +2191,7 @@ footer a:hover {
 }
 
 .pg-file-main.is-main {
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
 }
 
 .pg-file-close {
@@ -2317,6 +2347,8 @@ footer a:hover {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 0.8rem;
+  /* The field lines up with its Copy twin (the .btn-small row's 30px). */
+  min-height: 30px;
 }
 
 .pg-tools-btn {
@@ -2335,6 +2367,58 @@ footer a:hover {
 
 .pg-tools-check:hover {
   color: var(--text);
+}
+
+/* The Tools section's keyboard block: the chords the page answers to,
+   listed where the settings live — the same law the tooltips follow (the
+   chord is named at the point of use), gathered in one place because a
+   chord with no UI name of its own (F8, Escape) otherwise hides. Rows are
+   plain text and kbd chips — no buttons, so nothing here competes with
+   the page's one Run button. */
+.pg-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.pg-keys-title {
+  margin: 0 0 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.pg-key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.pg-key-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-key-row kbd {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--ide-chrome);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 /* The Outline section keeps the outline panel's own styles; the body is
@@ -2465,7 +2549,7 @@ footer a:hover {
   font-family: var(--mono);
   font-size: 0.72rem;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
   opacity: 0.55;
 }
 
@@ -2528,18 +2612,23 @@ footer a:hover {
 
 .pg-tab-main.is-main {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
   opacity: 1;
   font-weight: 700;
 }
 
 /* The tab's × and the strip's +: the close control appears with the hover
-   (and stays for focus), the + is always there. */
+   (and stays for focus), the + is always there. Both are bare glyphs, not
+   browser-chrome buttons — the reset lives here because the + is not inside
+   a .pg-tab span, where the strip's own `button` reset would reach it. */
 .pg-tab-close,
 .pg-tab-add {
   flex: none;
   width: 18px;
   height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2547,6 +2636,7 @@ footer a:hover {
   font-size: 0.9rem;
   line-height: 1;
   color: var(--muted);
+  cursor: pointer;
 }
 
 .pg-tab-close {
@@ -2893,6 +2983,11 @@ footer a:hover {
   border-top: 1px solid var(--ide-line);
   font-size: 12px;
   min-width: 0;
+  /* The statusbar is a <footer>, and the site footer's `color` rides the
+     --ink-soft alias — an alias whose var() substitutes at :root, before
+     the IDE's light overrides of --muted can speak. Name the voice
+     directly, so the readouts answer the IDE's own muted. */
+  color: var(--muted);
 }
 
 .pg-status-left {
@@ -3199,7 +3294,9 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
 }
 
 .panel-body .value {
-  color: var(--accent);
+  /* The result value wears the IDE's accent-as-text voice where the IDE
+     defines it (fallback keeps the docs cards' plain accent). */
+  color: var(--ide-accent-text, var(--accent));
   font-weight: 600;
 }
 
@@ -3339,6 +3436,39 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
 .editor .rho-occ {
   background: var(--hl);
   border-radius: 3px;
+}
+
+/* The problem pulse: when a Problems row (or the F8 walk) jumps to a
+   diagnostic's span, the range wears this mark for one beat — a wash that
+   fades out over ~a second, then the editor removes the decoration (the
+   keyframes run once; there is no transition to keep alive). */
+.editor .rho-pulse {
+  border-radius: 3px;
+  animation: rho-pulse 900ms ease-out;
+}
+
+@keyframes rho-pulse {
+  0% {
+    background: var(--hl);
+    box-shadow: 0 0 0 3px var(--hl);
+  }
+
+  70% {
+    background: var(--hl);
+    box-shadow: 0 0 0 3px transparent;
+  }
+
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor .rho-pulse {
+    /* A still wash: the "here" signal without the fade. */
+    animation: none;
+    background: var(--hl);
+  }
 }
 
 /* Diagnostics: wavy underlines in the diagnostic's own color. */
@@ -3906,12 +4036,9 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
   color: var(--tk-kw);
 }
 
-.completion-kind.is-function {
-  color: var(--tk-fn);
-}
-
+.completion-kind.is-function,
 .completion-kind.is-method {
-  color: var(--tk-fn);
+  color: var(--tk-chip-fn);
 }
 
 .completion-kind.is-type,
@@ -3970,7 +4097,10 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
 }
 
 .export-name {
-  color: var(--tk-fn);
+  /* The names are 12px bold — under the editor's 14px tokens' design size,
+     so they ride the chip's darker purple in light (the editor's fn color
+     sits a hair under the small-text bar on the panel's ground). */
+  color: var(--tk-chip-fn);
   font-weight: 700;
 }
 
@@ -4035,7 +4165,7 @@ body:has(.pg-app) .pg-panel-view.pg-stdin:focus-within {
 }
 
 .export-result .export-value {
-  color: var(--accent);
+  color: var(--ide-accent-text, var(--accent));
   font-weight: 600;
 }
 

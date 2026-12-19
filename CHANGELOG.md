@@ -1865,6 +1865,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   length) and 1559 -> 143 ms (one long function) — 9-11x less CPU — and
   the compile-cadence ratios at N vs 4N fall from the quadratic band
   (8.5-21.7x) into the linear one (2.8-4.4x).
+- **the IDE shell's polish round: the chords leave the editor, and a
+  measurement pass fixed what the screenshots could not show** — the
+  page's chords now answer from anywhere, not only inside the editor:
+  Ctrl/Cmd+Enter runs and Ctrl/Cmd+S formats from the sidebar, the panel
+  or a button (the save chord is claimed even before the language service
+  is up, so the browser's save dialog is unreachable from the page at
+  all); F8 walks the Problems tab's list (Shift walks it back, wrapping),
+  landing the caret on each diagnostic's span and naming the step in the
+  status line; Escape closes the bottom panel when the focus sits inside
+  it, the desktop editor's law, beside the drawer's existing one. The
+  landing is visible: a Problems row's click (and every F8 stop) pulses
+  the span — a one-beat `rho-pulse` wash in the editor that fades and
+  goes (a still wash under `prefers-reduced-motion`). The Tools section
+  grew the keyboard block the chords deserve — run, save, rename, F8,
+  Escape as text and kbd chips, both languages, so no chord hides. The
+  same measurement pass (computed styles in headless Chrome, light and
+  dark) fixed what pixels alone hid: the tab strip's `+` had default
+  browser button chrome (a gray outset square in dark, contrast 2.1:1);
+  the light scheme's sidebar captions, gutter numbers, status-bar
+  readouts and accent-as-text marks (the ρ logo, the file glyphs, the
+  root chip, the result value) all sat under the 4.5:1 small-text bar on
+  their grounds and now clear it (the IDE's own aliases darken in light
+  only — dark never moved); the light comment token and the completion
+  popup's fn chips darkened past the same bar; the Explorer's group
+  headers speak with the section headers' voice (one size, one weight,
+  one tracking); the Tools' share field lines up with its Copy twin; and
+  the code comment token is one step darker everywhere the light scheme
+  shows code, docs pages included.
 - **the packages' pre-registry consumption story is documented where an
   installer actually looks, with the module-type facts beside it** — every
   claim driven against the real packed tarballs. The root README's Packages

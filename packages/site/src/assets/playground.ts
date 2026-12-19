@@ -1111,6 +1111,17 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
   let lastResult: RunResult | undefined;
   let lastDiagnostics: LocatedDiagnostic[] = [];
   /**
+   * The problems the Problems tab is showing right now — the active tab's
+   * view, with the std prepare failures merged in — and the F8 walk's
+   * cursor into them. A fresh list keeps the cursor when it equals the old
+   * one (the debounced check re-renders the same diagnostics after a run;
+   * the visitor's place in the walk must not yank back to the start) and
+   * resets when the problems actually changed — the list is the source of
+   * truth, the cursor holds no state of its own beyond the wrap step.
+   */
+  let shownProblems: LocatedDiagnostic[] = [];
+  let problemCursor = -1;
+  /**
    * The latest project check, once the project has more than one file: the
    * per-file diagnostic views (each file its own coordinates; the root sees an
    * imported problem on the import line that pulled it in) that decide what
@@ -1201,6 +1212,26 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
         ? [...diagnostics, ...stdFailureDiagnostics(lastStdFailures)]
         : diagnostics;
     lastDiagnostics = [...diagnostics];
+    const sameList =
+      shownProblems.length === shown.length &&
+      shownProblems.every((old, i) => {
+        const next = shown[i]!;
+        return (
+          old.start === next.start &&
+          old.end === next.end &&
+          old.severity === next.severity &&
+          old.message === next.message &&
+          (old.code ?? "") === (next.code ?? "")
+        );
+      });
+    shownProblems = [...shown];
+    if (sameList) {
+      if (problemCursor >= shownProblems.length) {
+        problemCursor = shownProblems.length - 1;
+      }
+    } else {
+      problemCursor = -1;
+    }
     // The Problems tab's badge and the status bar's summary read this list:
     // one count of what the editor is showing right now, never a hidden
     // total from another tab.
@@ -1232,7 +1263,7 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
             `${diagnostic.severity === "warning" ? t("common.warning") : t("common.error")}: ${diagnostic.message}`,
           ),
         );
-        jump.addEventListener("click", () => editor.revealRange(diagnostic.start, diagnostic.end));
+        jump.addEventListener("click", () => jumpToProblem(diagnostic));
         item.append(jump);
         // The quick fixes the diagnostic carries: a strip under the entry that
         // lists them and applies the chosen one to the editor — the
@@ -1272,6 +1303,45 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
       line: (before.match(/\n/g) ?? []).length + 1,
       col: offset - (before.lastIndexOf("\n") + 1) + 1,
     };
+  }
+
+  /**
+   * The one jump every Problems row (and the F8 walk) takes: the caret to
+   * the diagnostic's span, centered, and a one-beat pulse over the range —
+   * "this one" that survives a scan of the squiggles.
+   */
+  function jumpToProblem(diagnostic: LocatedDiagnostic): void {
+    editor.revealRange(diagnostic.start, diagnostic.end);
+    editor.pulseRange(diagnostic.start, diagnostic.end);
+  }
+
+  /**
+   * The F8 walk over the Problems tab's list (Shift walks it back,
+   * wrapping at both ends): land the caret on each problem's span with its
+   * pulse, and name the step in the status line. Returns false when there
+   * is nothing to walk, so the key stays free for the browser.
+   */
+  function problemsWalk(back: boolean): boolean {
+    if (shownProblems.length === 0) return false;
+    const at =
+      problemCursor === -1
+        ? back
+          ? shownProblems.length - 1
+          : 0
+        : (problemCursor + (back ? -1 : 1) + shownProblems.length) % shownProblems.length;
+    problemCursor = at;
+    const diagnostic = shownProblems[at]!;
+    jumpToProblem(diagnostic);
+    flashStatus(
+      tf("pg.diag.progress", {
+        at: at + 1,
+        total: shownProblems.length,
+        line: diagnostic.line,
+        col: diagnostic.col,
+        message: diagnostic.message,
+      }),
+    );
+    return true;
   }
 
   /**
@@ -1911,6 +1981,33 @@ export function mountPlayground(examples: PlaygroundExample[], projects: Playgro
     } else if (event.key === "Escape") {
       event.preventDefault();
       editor.view.contentDOM.blur();
+    }
+  });
+
+  // The same chords from anywhere on the page: while the editor holds the
+  // focus its own keymap claims them (and prevents the default, which
+  // stands this document listener down — no double run, no double format);
+  // from the sidebar, the panel or a button, these carry them. The save
+  // chord is claimed even before the language service is up, so the
+  // browser's save dialog is unreachable from the playground at all. F8
+  // walks the Problems tab's list (Shift walks it back) only when there is
+  // something to walk — an empty list leaves the key untouched.
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void run();
+    } else if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "S")) {
+      event.preventDefault();
+      if (formatReady) formatProgram();
+    } else if (
+      event.key === "F8" &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      problemsWalk(event.shiftKey)
+    ) {
+      event.preventDefault();
     }
   });
 
