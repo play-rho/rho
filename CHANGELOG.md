@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`rho init`'s scaffold reads like today's language** — the generated
+  `src/main.rho` prints the way the language does now: the builtin `println`
+  on a plain string (`println("hello, world")`), where it used to spell the
+  pre-interpolation workaround (`let mut spec = fmt::spec(); spec.prec = 0;
+  println(fmt::str("hello, world", spec))`) whose body comment taught the
+  Spec's default-precision truncation of plain strings — a problem string
+  interpolation retired. The import teaching (std is a builtin dependency,
+  its items are used qualified, a relative import resolves against the
+  file's directory) stays as the header comment; the program's observable
+  behavior is unchanged (`rho run` prints `hello, world`, the smoke test
+  stays green out of the box), the scaffolded module sheds the fmt
+  flattening it no longer carries (the wasm drops from ~9 KB to ~2.5 KB),
+  and a new pin holds the clean-first-run law: a fresh scaffold's check,
+  build, run and test all succeed with empty stderr — zero warnings of any
+  severity — and `rho run` prints exactly the pinned line.
 - **two behavior fixes from the coverage audit of the week's own landings** —
   a chained re-slice (`xs[0..4][0..2]`) now answers the outlives law exactly
   as the two-step spelling does (the conditional-assigned chained form was
