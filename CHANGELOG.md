@@ -2505,6 +2505,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A wrong `::` path through a real module blamed the module with the
+  wrong kind — `unknown enum 'vec'` on a module, `unknown type
+  'vec::Point'` with no cure, and a pattern's `vec::Red` could claim an
+  import was missing that the file already had** — the resolution rows
+  that name a missing item now ask what the written name IS before
+  calling it unknown. A `::` path whose head is a module of the build
+  (`vec::Point`, `vec::Wrong::Red`, the struct literal `vec::Wrong { …
+  }`) keeps the module out of the blame: the diagnostic names what the
+  module lacks — `module 'vec' has no type 'Point'`, `module 'vec' has
+  no enum 'Wrong'`, `module 'vec' has no struct 'Wrong'` — with the
+  did-you-mean running on that module's own names and answering the
+  full path the user can paste (`vec::Iten` suggests `vec::Item`), and
+  a tail that exists but is the wrong kind says so (`'vec::helper' is a
+  function, not a type`). A pattern that skips the type level
+  (`vec::Red`) now says the head is a module and names the enum
+  carrying the variant when exactly one does (`'vec' is a module, not
+  an enum: the variant lives at 'vec::Color::Red'`) — replacing the
+  forgotten-import wording that, in the very case it fired most, was
+  false: the import was already there. A bare module in a type or
+  struct position says what it is (`'vec' is a module, not a type`,
+  `'vec' is a module, not a struct`), and the same honesty reaches the
+  non-module qualifiers: a struct or trait used where an enum was
+  written (`'Point' is a struct, not an enum`), an enum built like a
+  struct literal (`'Color' is an enum, not a struct`). A head nothing
+  answers for keeps the plain wording — `unknown enum 'Widget'`,
+  `unknown type 'nosuch::Point'` — a typo earns no module story, and
+  the make/main bar holds through the new pools (a short tail with no
+  one-edit neighbor gets no did-you-mean). E-codes and spans are
+  unchanged; the compiler's diagnostics-quality corpus pins every new
+  row, the false-hint control included.
+
 - **A builtin method's hover showed the bare signature whenever its
   documentation lived on the linked builtin — `charAt` and `getOr` (24
   siblings with them) hovered mute, and a slice view's or fixed array's

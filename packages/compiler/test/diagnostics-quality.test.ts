@@ -1106,3 +1106,158 @@ describe("corpus: cascade attribution — the write side and the destructuring l
     assert.equal(result.diagnostics.length, 0);
   });
 });
+
+describe("corpus: a wrong tail on a real module", () => {
+  // The `::` receiver the build knows about is not the blame. A module head
+  // that answered for its prefix is real — the merged table only holds a
+  // module's items once some file imported it — so the diagnostic names what
+  // the module lacks (`module 'vec' has no type 'Point'`), what the tail is
+  // (`'vec::helper' is a function, not a type`), or what the head is
+  // (`'vec' is a module, not an enum`), never an unknown enum/type/struct
+  // carrying the module's name. A head nothing answers for keeps the plain
+  // wording: a typo earns no module story. The fixture is the two-scope
+  // project shape project-deps.test.ts plays: one dependency, one module.
+  const vecModule = [
+    "pub struct Item { name: string, qty: i32 }",
+    "pub struct Main { id: i32 }",
+    "pub enum Color { Red, Green }",
+    "pub fn helper() -> i32 { 1 }",
+  ].join("\n");
+
+  function project(mainBody: string) {
+    return compileProject(`import "geom/vec.rho";\n${mainBody}`, {
+      path: "/proj/src/main.rho",
+      // Only the rooted dependency candidate answers: a resolver that also
+      // took the as-written spelling reads as an ambiguous import (E0212).
+      resolve: (p) => (p === "/proj/vendor/geom/vec.rho" ? vecModule : null),
+      scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
+    });
+  }
+
+  /** The exact diagnostic of `project(mainBody)` carrying `message`. */
+  function expectProjectExact(mainBody: string, message: string, code?: string): Diagnostic {
+    const built = project(mainBody);
+    assert.equal(built.result.ok, false, `expected '${mainBody}' to fail, it compiled`);
+    return expectProjectHit(built, message, code);
+  }
+
+  function expectProjectHit(built: ReturnType<typeof project>, message: string, code?: string) {
+    const hit = built.result.diagnostics.find((d) => d.message === message);
+    assert.ok(
+      hit !== undefined,
+      `no diagnostic saying '${message}' in: ${JSON.stringify(
+        built.result.diagnostics.map((d) => `[${d.code ?? "?"}] ${d.message}`),
+      )}`,
+    );
+    if (code !== undefined) assert.equal(hit.code, code, `wrong code for: ${hit.message}`);
+    return hit;
+  }
+
+  it("a type the module does not carry names the module and the missing tail", () => {
+    expectProjectExact("fn main() -> i32 { let x: vec::Point = 1; 0 }", "module 'vec' has no type 'Point'", "E0200");
+    // The did-you-mean runs on the module's own types and spells the full
+    // path — the prefix was spelled right, the tail carries the typo.
+    expectProjectExact(
+      "fn main() -> i32 { let x: vec::Iten = 1; 0 }",
+      "module 'vec' has no type 'Iten' — did you mean 'vec::Item'?",
+      "E0200",
+    );
+  });
+
+  it("a tail that exists but is not a type says what it is", () => {
+    expectProjectExact(
+      "fn main() -> i32 { let x: vec::helper = 1; 0 }",
+      "'vec::helper' is a function, not a type",
+      "E0200",
+    );
+    expectProjectExact("fn main() -> i32 { let x: vec = 1; 0 }", "'vec' is a module, not a type", "E0200");
+  });
+
+  it("a variant path through a missing enum blames the tail, not the module", () => {
+    expectProjectExact("fn main() -> i32 { let e = vec::Wrong::Red; 0 }", "module 'vec' has no enum 'Wrong'", "E0200");
+    expectProjectExact(
+      "fn main() -> i32 { let e = vec::Colorr::Red; 0 }",
+      "module 'vec' has no enum 'Colorr' — did you mean 'vec::Color'?",
+      "E0200",
+    );
+  });
+
+  it("a pattern that skipped the type level names the enum carrying the variant", () => {
+    const hit = expectProjectExact(
+      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Red => 1,\n  };\n  0\n}",
+      "'vec' is a module, not an enum: the variant lives at 'vec::Color::Red'",
+      "E0204",
+    );
+    // The false-hint bar: the module IS imported here, so the message must
+    // never claim the import is missing — the old wording did.
+    assert.ok(!hit.message.includes("not imported"), hit.message);
+    // The message names the head, so the span underlines `vec` alone.
+    const source = 'import "geom/vec.rho";\nfn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Red => 1,\n  };\n  0\n}';
+    const headAt = source.indexOf("vec::Red");
+    assert.deepEqual([hit.start, hit.end], [headAt, headAt + "vec".length]);
+  });
+
+  it("with no enum carrying the variant, the shape is the cure", () => {
+    expectProjectExact(
+      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Purple => 1,\n  };\n  0\n}",
+      "'vec' is a module, not an enum: the path names the enum too — 'vec::Enum::Variant'",
+      "E0204",
+    );
+  });
+
+  it("a pattern naming a missing enum under the module names the module's lack", () => {
+    expectProjectExact(
+      "fn main() -> i32 {\n  let c = vec::Color::Red;\n  let n = match c {\n    vec::Wrong::Red => 1,\n    _ => 0,\n  };\n  0\n}",
+      "module 'vec' has no enum 'Wrong'",
+      "E0204",
+    );
+  });
+
+  it("a struct literal through a module names the module and the missing struct", () => {
+    expectProjectExact(
+      'fn main() -> i32 { let p = vec::Wrong { name: "n", qty: 1 }; 0 }',
+      "module 'vec' has no struct 'Wrong'",
+      "E0200",
+    );
+    expectProjectExact(
+      'fn main() -> i32 { let p = vec::Itemm { name: "n", qty: 1 }; 0 }',
+      "module 'vec' has no struct 'Itemm' — did you mean 'vec::Item'?",
+      "E0200",
+    );
+    expectProjectExact('fn main() -> i32 { let p = vec { name: "n" }; 0 }', "'vec' is a module, not a struct", "E0200");
+  });
+
+  it("a short tail nothing sits one edit from earns no module did-you-mean", () => {
+    // The make/main bar, through the module pool: 'make' is three edits from
+    // the module's 'Main' and four from 'Item' — no one-edit neighbor, so the
+    // message stays plain.
+    expectProjectExact("fn main() -> i32 { let p = vec::make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
+    const hit = expectProjectExact("fn main() -> i32 { let p = vec::make { id: 1 }; 0 }", "module 'vec' has no struct 'make'", "E0200");
+    assert.ok(!hit.message.includes("did you mean"), hit.message);
+  });
+
+  it("a head nothing answers for keeps the plain wording, in a project too", () => {
+    expectProjectExact("fn main() -> i32 { let x: nosuch::Point = 1; 0 }", "unknown type 'nosuch::Point'", "E0200");
+    expectProjectExact("fn main() -> i32 { let p = nosuch::Wrong { x: 1 }; 0 }", "unknown struct 'nosuch::Wrong'", "E0200");
+  });
+
+  it("a head that is a declared value of another kind says what the name is", () => {
+    // Single-file shapes: the qualifier is a struct, a trait or an enum —
+    // each says so instead of carrying an unknown-kind name.
+    expectExact(
+      "struct Point { x: i32 }\nfn main() -> i32 { let e = Point::A; 0 }",
+      "'Point' is a struct, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "E0200",
+    );
+    expectExact(
+      "trait Draw { fn draw(self); }\nfn main() -> i32 { let e = Draw::X; 0 }",
+      "'Draw' is a trait, not an enum: '::' names an enum's variants, like 'Result::Ok'",
+      "E0200",
+    );
+    expectExact(
+      "enum Color { Red }\nfn main() -> i32 { let c = Color { x: 1 }; 0 }",
+      "'Color' is an enum, not a struct",
+      "E0200",
+    );
+  });
+});

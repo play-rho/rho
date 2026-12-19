@@ -1866,6 +1866,31 @@
 
 ### 修复
 
+- **指向真实模块的错误 `::` 路径用错误的种类指责模块——模块头上报
+  `unknown enum 'vec'`，`unknown type 'vec::Point'` 不带任何治愈，而
+  模式里的 `vec::Red` 会声称缺少一个文件里早已存在的 import** ——
+  命名缺失项的解析行如今先问这个名字到底是什么，再叫它未知。头是
+  构建中真实模块的 `::` 路径（`vec::Point`、`vec::Wrong::Red`、结构
+  字面量 `vec::Wrong { … }`）不再把模块拉进责任：诊断说出模块缺什么
+  —— `module 'vec' has no type 'Point'`、`module 'vec' has no enum
+  'Wrong'`、`module 'vec' has no struct 'Wrong'` —— did-you-mean 在
+  该模块自己的名字池上运行，并回答用户可以直接粘贴的完整路径
+  （`vec::Iten` 建议 `vec::Item`）；尾段存在但种类不对时直说
+  （`'vec::helper' is a function, not a type`）。跳过类型层级的模式
+  （`vec::Red`）如今说明头是模块，并在恰好一个枚举承载该变体时点名
+  （`'vec' is a module, not an enum: the variant lives at
+  'vec::Color::Red'`）——取代了那条在其最常触发的场景里本来就是假
+  话的遗忘 import 措辞：import 早已在场。出现在类型或结构位置的裸模
+  块名直说身份（`'vec' is a module, not a type`、`'vec' is a module,
+  not a struct`），同样的诚实也抵达非模块的限定符：结构或 trait 被
+  写在枚举位置（`'Point' is a struct, not an enum`），枚举被按结构字
+  面量构建（`'Color' is an enum, not a struct`）。没有任何表应答的头
+  保持平白措辞——`unknown enum 'Widget'`、`unknown type
+  'nosuch::Point'`——拼写错误得不到模块故事，make/main 的铁律在新
+  池上依旧成立（没有一个编辑距离之邻的短尾段得不到 did-you-mean）。
+  E 码与 span 不变；编译器的 diagnostics-quality 语料钉住每一条新行，
+  包括反假提示的对照。
+
 - **内置方法的悬停只要文档活在所链接的内置函数上，就只显示光杆签名——
   `charAt` 与 `getOr`（连同 24 个兄弟）悬停无声，而切片视图和定长数组
   的方法干脆悬停不出** —— builtins-doc 表用两种方式拼写一个方法：带
