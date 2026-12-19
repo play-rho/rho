@@ -131,6 +131,7 @@
 /// // expect-print: 72.000 720.000 Td
 /// // expect-print: (Hello, PDF!) Tj
 /// // expect-print: ET
+/// import "std/pdf";
 /// import "std/color";
 /// import "std/text";
 ///
