@@ -317,9 +317,9 @@ table below mirrors it.
 | `examples` | 139 |
 | `std` (the index) | 56 |
 | `std-unit-copy` (the units' generated shared copy layer) | 8 |
-| `/std/<unit>/` chunks, total over all 45 units | 650 |
-| — per-unit ceilings: geom 34, nn 29, text 39, inflate 22, json 26, regex 23, math 21 | |
-| `api` | 125 |
+| `/std/<unit>/` chunks, total over all 45 units | 655 |
+| — per-unit ceilings: geom 34, nn 29, text 40, inflate 22, json 27, regex 23, math 26 | |
+| `api` | 129 |
 | `bench` | 48 |
 | `changelog` / `changelog-zh` | 182 / 188 |
 | `interop` | 36 |
@@ -335,8 +335,8 @@ table below mirrors it.
 | `compiler.js` (esbuild bundle) | 266 |
 | `site.css` | 36 |
 
-`search-index.json` has no ceiling; postprocess reports its size in the
-build output (the whole-file fetch is a known cost, see open work).
+`search-index.json` carries its ceiling in the suite (73 KB gzip): it grows
+with pages, sections and documented std items, one entry each.
 
 ## f. Open work
 

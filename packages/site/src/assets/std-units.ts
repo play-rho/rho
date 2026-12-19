@@ -9,7 +9,7 @@
  * `import "std/<name>";` — the pages' `data-needs` are authored in that
  * spelling — while the repo's example sources may still carry the
  * historical `import "../std/<name>.rho";` and the std units' own sibling
- * imports (`import "text.rho";`, extension-less at the merge). The mapping
+ * imports (`import "text.rho";`). The mapping
  * is one law on both sides: `std/<name>` names the repo's `std/<name>.rho`
  * and ships as `assets/std/<name>.rho` (the build copies every unit, so a
  * visitor's own typed import can name any of them), and every fetched unit
@@ -94,7 +94,7 @@ export function stdUnitFileName(unit: string): string | undefined {
 /**
  * The lenient sibling spelling, used only while walking a fetched unit's
  * OWN imports: inside std/, a bare extension-less name is a sibling unit
- * (`import "text";` at the merge, `import "text.rho";` today).
+ * (`import "text";` and `import "text.rho";` both name std/text.rho).
  */
 function stdSiblingFileName(unit: string): string | undefined {
   const bare = /^([\w-]+)$/.exec(unit);

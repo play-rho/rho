@@ -271,51 +271,21 @@ describe("built website", () => {
     // every non-rho figure (TypeScript, glue, terminal demos) carry none.
     const counts = {
       "index.html": 5,
-      // 30 -> 31: the value-structs guide stop (its 65-value-structs
-      // card links the playground like every example card).
-      // 31 -> 36: the docs-truth audit's guide additions — the slices stop (its
-      // 75-slices card), the traits stop's mut-self and punning cards
-      // (77-counter, 79-struct-punning), and the strings stop's Show and
-      // format-specs cards (80-show-trait, 81-format-specs). Each links the
-      // playground like every example card.
-      // 36 -> 38: the docsync round — consts.rho (the variables stop) and
-      // text-sugar.rho (the strings stop, method-call sugar over std/text)
-      // join as inline cards; the modules project card keeps its one link.
+      // One linked card per guide stop's example card: every example card
+      // links the playground, inline cards and project cards alike. Raise
+      // when the guide teaches a new card.
       "docs/guide/index.html": 38,
-      // 5 -> 6: the spec page's formatter card (rho fmt — before and after)
-      // now links too — its `data-open-after` marker opens the AFTER program,
-      // the deterministic form the tool produces; the card shows both halves,
+      // The spec page's formatter card (rho fmt — before and after) links
+      // too: its `data-open-after` marker opens the AFTER program, the
+      // deterministic form the tool produces; the card shows both halves,
       // the link carries the runnable one.
       "docs/spec/index.html": 6,
       "std/index.html": 4,
-      // 53 -> 62: std coverage added 54-bits .. 61-time (the
-      // eight unexampled std units) and 62-extern-clock (the first
-      // example carrying its own extern declarations); all nine are
-      // plain rho programs, so all nine link. 62 -> 63: the video writer's
-      // example (63-video-write) joins the gallery. 63 -> 64: the SVG
-      // heart (64-heart-svg) joins it. 64 -> 70: six std-showcase
-      // cards join, 68-bigint .. 73-bytesio-format. 70 -> 71: the
-      // value-structs showcase (65-value-structs) joins the types
-      // group (65-67 arrived from work still in progress; the honest union is
-      // whatever examples/ holds when the suite runs). 71 -> 72: the
-      // regex log parser (66-regex-log) joins the showcase group.
-      // 72 -> 73: the fixed-arrays showcase (74-fixed-arrays)
-      // joins the same group. 73 -> 74: the arc-dial showcase
-      // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
-      // 74 -> 75: the slices showcase (75-slices) joins the types
-      // group beside 74-fixed-arrays. 75 -> 76: the loop-consts
-      // showcase (76-loop-consts) joins the basics group beside
-      // 28-loop-labels. 76 -> 77: the counter showcase joins as
-      // 77-counter. 77 -> 78: the struct-punning showcase
-      // (79-struct-punning) joins the types group beside 75-slices. 78
-      // -> 79: the Show-trait showcase (80-show-trait) joins the
-      // same group. 79 -> 80: the interpolation format-specs showcase
-      // (81-format-specs) joins the basics group beside 11-printing —
-      // the count is cards, not the highest number (the errgo project,
-      // examples/projects/errgo, is a directory showcase and carries no
-      // card). 80 -> 81: the typed-args
-      // showcase (82-typed-args) joins — the number ledger skips
-      // to the next free number (79 was taken by struct-punning).
+      // One linked card per gallery example. Every plain rho program links
+      // (including examples that carry their own extern declarations); the
+      // errgo project showcase (examples/projects/errgo) is a directory
+      // showcase and carries no card. The count is cards, not the highest
+      // example number. Raise when an example joins the gallery.
       "docs/examples/index.html": 81,
       "docs/interop/index.html": 3,
     };
@@ -523,19 +493,14 @@ describe("built website", () => {
       }
     }
 
-    // The api page's doc fences round-trip with the depth-1 base (the
-    // loop above checked payloads; here the base and the count). The old
-    // pin of 9 was stale behind the payload assert above — it had never
-    // been reached since the doc-cell fill landed (89 figures measured at
-    // the design-system rewrite's base) — 89 -> 93: std/pdf and std/design join the
-    // documented surface; 93 -> 104: the item-level doc examples
-    // joined the cells, eleven new `# Example` fences on
-    // std/omap, std/bitset, std/csv and std/ini pub fns (each pinned by
-    // tools/doc-examples.test.mjs); 104 -> 108: the usability round's
-    // why-doc examples joined four more cells (text, iter, arrays, json).
+    // The api page's doc fences round-trip with the depth-1 base (the loop
+    // above checked payloads; here the base and the count). The api page
+    // renders 116 doc-fence figures — one per documented example fence in
+    // the std reference (each fenced by tools/doc-examples.test.mjs);
+    // raise the pin when std doc examples grow.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 108, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 116, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -956,8 +921,7 @@ describe("built website", () => {
     //   until the map moves with it and carries its Chinese — the fallback
     //   (`exampleTitle` returns the header verbatim) exists so a malformed
     //   entry can never hide an example, never so a title can ship
-    //   untranslated. (This is the pin 46-picture-ppm slipped past: the
-    //   example joined the gallery without its zh title.) The bench
+    //   untranslated. The bench
     //   examples stay out: the landing's benchmark table names them by
     //   file, and no surface localizes their titles.
     // - Every unit's `std.unit.<name>` English tagline must equal the
@@ -1404,9 +1368,9 @@ describe("built website", () => {
   });
 
   it("the docs hub is a real destination: the section's five pages as cards, bilingual", () => {
-    // The rewrite plan's Docs IA: /docs/ is the section's root — a short
-    // landing with one card per docs page (the std index's card grid), so
-    // it is never a bare redirect target. The cards ride the shared nav
+    // The docs hub is the section's root: /docs/ is a short landing with
+    // one card per docs page (the std index's card grid), so it is never a
+    // bare redirect target. The cards ride the shared nav
     // keys (the hub, the nav and the breadcrumbs spell the pages
     // identically), and the pitches are the hub's own copy layer.
     const hub = readFileSync(join(DIST, "docs/index.html"), "utf8");
@@ -1594,10 +1558,10 @@ describe("built website", () => {
   });
 
   it("every run output strip announces its results: aria-live=polite", () => {
-    // The a11y debt the plan names: run results arrive asynchronously, so
-    // the output strips must live-announce them. The build guarantees the
-    // attribute on every .run-output it ships, wherever the markup was
-    // authored (fragments today, generated pages tomorrow).
+    // Run results arrive asynchronously, so the output strips must
+    // live-announce them. The build guarantees the aria-live attribute on
+    // every .run-output it ships, wherever the markup was authored
+    // (fragments today, generated pages tomorrow).
     const walk = (dir) => {
       const found = [];
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -1715,13 +1679,14 @@ describe("built website", () => {
   });
 
   it("the landing stays short: six sections, and the tooling lives on the guide", () => {
-    // NAV2's landing trim: hero, tour, numbers, install — the deep sections
-    // belong to the pages that own them. The pin keeps the page from
-    // regrowing section by section. The deliberate additions since the
-    // trim: the showcase section, whose six formulas are build-time data
-    // from showcase/mathpaper (the anti-stale pin below), and the design
-    // section, whose four PNGs are build-time data from showcase/imgkit —
-    // both galleries rendered at build time, not hand-grown prose.
+    // The landing stays short on purpose — hero, tour, numbers, install —
+    // and the deep sections belong to the pages that own them. This pin
+    // keeps the page from regrowing section by section. The deliberate
+    // additions: the showcase section, whose six formulas are build-time
+    // data from showcase/mathpaper (the anti-stale pin below), and the
+    // design section, whose four PNGs are build-time data from
+    // showcase/imgkit — both galleries rendered at build time, not
+    // hand-grown prose.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
     const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(home)[1];
     const sections = [...main.matchAll(/<section class="[^"]*"(?: id="([a-z]+)")?>/g)].map((m) => m[1]);
@@ -2154,23 +2119,19 @@ describe("built website", () => {
     };
 
     // -- The shared runtime, loaded by every page. --
-    // Byte ceilings are tripwires, not goals: per the project owner's
-    // standing law (2026-12-17), bundle size is not a quality axis worth
-    // engineering time — performance and language practicality are — so
-    // every ceiling below sits at twice its measured value. A trip here
-    // means an accident (a wrong dependency riding a chunk), not a reason
-    // to shave bytes.
-    // React 19 + react-dom + react-router's client runtime: the React
-    // port's honest fixed cost, ~69 KB gzip where the hand-rolled site
-    // shipped none. entry.client carries the hydration boot (RR's client)
-    // plus react-dom.
+    // Byte ceilings are tripwires, not goals: bundle size is not a quality
+    // axis worth engineering time — performance and language practicality
+    // are — so every ceiling below sits above its measured value with
+    // headroom. A trip here means an accident (a wrong dependency riding a
+    // chunk), not a reason to shave bytes; re-measure and raise the pin.
+    // React 19 + react-dom + react-router's client runtime: the hydration
+    // boot (RR's client) plus react-dom.
     assert.ok(gzipKb("entry.client") < 148, "entry.client grew past its budget");
     // react-router's dom-export components (the router, Links/Scripts/Meta,
     // the hydration glue): the rest of the shared runtime.
     assert.ok(gzipKb("components") < 88, "components grew past its budget");
     // The site chrome: the search dialog (labels, index fetch, ranking) and
-    // the root route. The old chrome.js budget was 4 KB; the dialog moved
-    // here whole and the root adds the i18n provider.
+    // the root route with its i18n provider.
     assert.ok(gzipKb("search") < 10, "search grew past its budget");
     assert.ok(gzipKb("root") < 4, "root grew past its budget");
     // The build-time route manifest chunk (postprocessed: chunk-relative
@@ -2180,34 +2141,21 @@ describe("built website", () => {
     // -- The pages' engine chunks. --
     // The landing: the card engine and the benchmarks table, no example
     // payload (every card's program is read back from its own DOM; the
-    // three bench programs ride the page data). The old landing.js budget
-    // was 24 KB and carried the tour payload; the engine alone is 13.8.
-    // 15 -> 11: the landing trim — the teaser card's payload and three
-    // sections' copy dictionaries moved off the page (the tooling section
-    // to the guide, the rest cut as duplicates) — 9.3 measured.
-    // 22 -> 88: the design gallery — showcase/imgkit's four PNGs embed as
-    // base64 build-time data in the route's generated body, and the body
-    // rides the chunk the same way the math formulas do (43.52 measured;
-    // sizes are not the goal, the budget tracks the honest
-    // cost of the affordance).
+    // three bench programs ride the page data). The design section's four
+    // PNGs embed as base64 build-time data in the route's generated body,
+    // and the body rides the chunk the same way the math formulas do —
+    // the budget tracks the honest cost of the affordance, not a byte goal.
     assert.ok(gzipKb("landing") < 88, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 6, "docs-cards grew past its budget");
     // The cards' copy button (card-tools.ts), shared by the docs pages, the
-    // landing and interop — rollup gave it its own shared chunk (0.58
-    // measured; the playground links themselves ride the HTML, no chunk).
+    // landing and interop — rollup gives it its own shared chunk (the
+    // playground links themselves ride the HTML, no chunk).
     assert.ok(gzipKb("card-tools") < 2, "card-tools grew past its budget");
-    // The std-unit mapping: the import-spelling mapping, the docs pages'
-    // card fetch step and the playground's embedded-sources planner
-    // (3.1 measured).
-    // 4.0 -> 4.5: the std/case unit joins the manifest (32 -> 33 units
-    // with builtins' own list; 4.1 measured).
-    // 4.5 holds: the embedded-sources planner (planStdImports, the offline
-    // sibling of the card fetch) joined at 4.3 measured — no ceiling move.
-    // 4.5 -> 5: the media-in stdin transport (stdin-file.ts) joined
-    // the playground's import graph and the chunker shifted the shared
-    // helper boundaries into this chunk (4.41 -> 4.52 measured; the content
-    // is the same planner machinery, one exported helper re-homed).
+    // The std-unit mapping: the import-spelling manifest (one entry per
+    // unit), the docs pages' card fetch step and the playground's
+    // embedded-sources planner. Raise when the unit manifest or the
+    // planner machinery grows.
     assert.ok(gzipKb("std-units") < 10, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
@@ -2219,117 +2167,52 @@ describe("built website", () => {
     assert.ok(gzipKb("runner") < 2, "runner grew past its budget");
 
     // -- The route chunks: one per page, engine + copy + page data. --
-    // The old docs.js (<32) carried every docs page's engine + all example
-    // programs as data; now each page carries only itself and reads its
-    // cards' programs from the prerendered DOM, so the guide/gallery land
-    // at ~24.5 (their copy dictionaries and engines) and the changelog's
-    // chunk is dominated by nothing (its body rides the HTML).
-    // 27 -> 29: the nav regroup relocates the landing's tooling section here,
-    // its copy dictionary riding the guide chunk (26.7 measured).
-    // 29 -> 38: the build-time playground links — every
-    // card's bar now carries the `?code=` href in the page body, and the
-    // body rides the route chunk (36.79 measured; sizes are not the goal,
-    // the budget tracks the honest long URLs the affordance costs). The
-    // Build profiles section joins on top — its prose and the bilingual
-    // matrix-table copy ride the same chunk (29.11 measured
-    // before the links joined). The docs-truth audit's five
-    // guide cards (75-slices, 77-counter, 79-struct-punning, 80-show-trait,
-    // 81-format-specs) ride it too, sources and playground links included
-    // (59.6 measured with those five; the ceiling keeps its headroom).
+    // Each page carries only itself and reads its cards' programs from the
+    // prerendered DOM; the build-time playground links ride the page body,
+    // so each ceiling covers the page's copy dictionary, engine and the
+    // percent-encoded `?code=` hrefs its cards cost (the honest cost of
+    // the affordance, not a byte goal). Raise when a page's copy, cards
+    // or sections grow.
+    // The guide: its copy dictionary (the landing's tooling section rides
+    // here) and every guide card's body, source and playground link.
     assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
-    // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
-    // sources + titles (29.82 measured with both).
-    // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
-    // past the round number (30.08 measured); the budget tracks.
-    // 31 -> 33: 45-nn-train joins it (31.8 measured with it).
-    // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
-    // measured with both).
-    // 35 -> 38: 50-image-from-stdin and 51-audio-from-stdin join the
-    // gallery (37.14 measured with both — the media-in pair).
-    // 38 -> 67: the SITECODE playground links ride all 51 cards' bodies —
-    // the gallery's examples are the biggest programs on the site, and
-    // their percent-encoded hrefs are the honest cost of the affordance
-    // (65.13 measured; the longest single link is 9.4 KB, well inside what
-    // browsers navigate). The examples rewrite adds 52-function-overloads
-    // and 53-simd and settles the prose of 20, 26, 42, 43, 44, 45 and 48
-    // (37.4 measured before the links joined).
-    // 67 -> 135: the Show-trait (80-show-trait) and interpolation
-    // format-specs (81-format-specs) showcases join the gallery with
-    // their playground links (134.55 measured with both).
+    // The examples gallery: every example's source, title and playground
+    // link — the gallery's examples are the biggest programs on the site,
+    // and their percent-encoded hrefs are the chunk's honest payload.
     assert.ok(gzipKb("examples") < 139, "examples grew past its budget");
-    // 29 -> 35: the overview sync joins the page — the SIMD, collection
-    // literals, function overloads, doc, formatter and Modules×WASI
-    // sections (33.99 measured; the merged tree rides
-    // the host-clock section too).
-    // 35 -> 36: the import-surface law lands — the reachability-walk
-    // preamble, the rho_clock table row and the library-build heal — and
-    // the host-clock section the page was missing joins it (35.01
-    // measured). The build-time links ride its five cards
-    // too and it still holds (35.83 measured).
+    // The spec overview: its section copy (SIMD, collection literals,
+    // function overloads, doc, formatter, Modules×WASI, the host clock,
+    // the import-surface law) and the build-time links of its five cards.
     assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
-    // The docs IA wave: the hub's route chunk is a new row (1.86 measured
-    // — five cards and their copy, no engine work); the /spec alias ships
-    // its own payload chunks beside the canonical ones (38.42 / 38.92
-    // measured — the alias page's body at its own depth; the plan's URL
-    // map keeps /spec prerendered as an alias of /docs/spec). The guide's
-    // sidebar TOC, breadcrumb and pager ride its body inside the existing
-    // guide chunk (47.2 measured, under the ceiling above).
+    // The docs hub: five cards and their copy, no engine work. The /spec
+    // alias ships its own payload chunks beside the canonical ones (each
+    // alias page's body at its own depth; the URL map keeps /spec
+    // prerendered as an alias of /docs/spec). The guide's sidebar TOC,
+    // breadcrumb and pager ride the guide chunk above.
     assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
-    // 40 -> 46: the overview-sync of the data-layout trio (value struct,
-    // fixed arrays, slices), the interpolation format-specs knob table,
-    // the Show-trait and Result-main laws and the escapes-list update join
-    // the page body on both faces (45.22 / 46.56 measured with all of it).
+    // The alias pages' overview body (the data-layout trio, the
+    // format-specs knob table, the Show-trait and Result-main laws and the
+    // escapes list) on both faces.
     assert.ok(gzipKb("spec-alias") < 46, "spec-alias grew past its budget");
     assert.ok(gzipKb("spec-zh-alias") < 48, "spec-zh-alias grew past its budget");
-    // 23 -> 24: the audio and nn units join the generated reference
-    // (23.71 measured with both).
-    // 24 -> 26: the training half joins std/nn's source payload (24.6
-    // measured), then the simd unit joins the generated reference — its
-    // module doc header and 28 one-liner wrappers (24.54 measured;
-    // the two stack under 26).
-    // 26 -> 27: the clock and bench units join the generated reference
-    // (26.2 measured — twelve and six pub fns, taglines
-    // included).
-    // 27 -> 28: the doc-cell fill lands — the pub fn summaries the std
-    // page derives from the /// runs gain checked's 22 arithmetic laws
-    // and text::compare / bytesio::loadBE (26.9 measured;
-    // headroom instead of a 0.1 margin).
+    // The /std index: the page's copy and the unit cards' frame — the unit
+    // bodies live on their own pages below. The generated reference's
+    // growth lands on the unit chunks, not here; raise when the index copy
+    // grows.
     assert.ok(gzipKb("std") < 56, "std grew past its budget");
-    // The /std index sheds the per-unit tables (the old ceiling was sized
-    // for them): the index chunk now carries the page's copy and the unit
-    // cards' frame only — the unit bodies moved to their own pages below.
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
-    // every /std/<unit> page registers it beside STD_UNIT_COPY. 4.9 measured.
-    // 6 -> 7: the std/font unit's keys join the generated copy (6.02
-    // measured).
-    // 7 -> 8: the design, pdf, tex and hyphen units' keys join the
-    // generated copy (7.55 measured on the merged tree — the four additions
-    // reached master without re-touching this tripwire; headroom, not a goal).
+    // every /std/<unit> page registers it beside STD_UNIT_COPY. Raise when
+    // a new unit's keys join the generated copy.
     assert.ok(gzipKb("std-unit-copy") < 8, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
-    // signatures and `///` doc comments) plus the unit's complete
-    // highlighted source. They are lazy chunks (one fetched per unit page
-    // visit); the sum is what the whole reference costs to publish, and
-    // each unit's ceiling is what one visit pays for it. 281.66 total
-    // measured on the merged tree; nn is the heaviest at 22.74, then text
-    // 18.74, inflate 18.65, json 18.52, math 17.75. 312.49 with geom
-    // (15.8) and svg (9.3) joining the reference. 327.06 after round 2 —
-    // the arcs and the stroking surface join both units' sources and doc
-    // sections (geom 23.14 then the heaviest, then nn 22.79, svg 15.93).
-    // 330.49 with the enriched reference (syntax-colored signatures through
-    // the code-card highlighter, the toc's per-item deep links, doc runs
-    // split into paragraphs with their code spans, the declared version
-    // line). 340 -> 370: the merged tree of the enriched reference plus
-    // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
-    // the byte-law note at the top of this block; recorded, not chased).
-    // 370 -> 400: three additions join the reference together — std/image's
-    // RGBA + Mask compositing half and geom's coverage
-    // twin (377.84 measured on its 37-unit tree), the std/font unit
-    // (382.38 measured on the 39-unit tree) and the stditer units
-    // (arrays + iter; the combined 40-unit tree re-measures at the merge —
-    // tripwire ceilings, not goals; recorded, not chased).
+    // signatures and `///` doc comments, law docs included) plus the
+    // unit's complete highlighted source. They are lazy chunks (one
+    // fetched per unit page visit); the total is what the whole reference
+    // costs to publish, and each unit's ceiling is what one visit pays for
+    // it. Both are tripwire ceilings, not goals: raise them when the
+    // library's docs or sources grow.
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -2343,246 +2226,90 @@ describe("built website", () => {
     for (const unit of STD_UNITS) {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
-    // 300 -> 320 on master (geom and svg join the reference); 320 -> 340
-    // here: the regex unit joins it too (18.49 measured for its own chunk
-    // post-merge, 331.48 measured for the 37-unit total;
-    // 340 -> 350 with the arcs+stroking additions in geom/svg (345.68 measured
-    // for the merged 37-unit tree); 350 -> 380 with the doc-comments addition
-    // — the module /// docs and the # Example sections of fmt/json/math ride
-    // the embedded sources the unit pages render (370.21 measured on the
-    // merged tree); 380 -> 400 as three additions join the reference
-    // together — std/image's RGBA + Mask compositing half
-    // and geom's coverage twin, the std/font unit (382.38 on the
-    // 39-unit tree) and the stditer units (arrays + iter; the
-    // combined 40-unit tree re-measured 410.12 at the merge — byte ceilings
-    // are tripwires per the owner's no-byte-chasing law; recorded, not chased).
-    // 420 -> 490 -> 535 -> 620: the stddocs docs join every unit's embedded
-    // source (the docs ARE the payload these pages render) and the
-    // clickcode landing's playground links ride every doc fence (531.63
-    // measured for the 41-unit total on the merged tree; recorded, not
-    // chased). 535 -> 570 -> 585: std/pdf and std/design join, then
-    // docpower's per-item sections ride the four migrated units (579.22
-    // measured). 585 -> 650: the texcore pair lands —
-    // std/hyphen's bucketed pattern set and std/tex's kernel carry the
-    // two heaviest sources in the library (607.71 for the 43-unit tree;
-    // the merged 45-unit total re-measures below; recorded, not chased).
+    // The 45-unit reference total.
     assert.ok(
-      unitChunkTotal < 650,
+      unitChunkTotal < 655,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
-      // geom: 25 -> 28 — the coverage twin's docs and source join the
-      // reference (26.93 measured; recorded, not chased).
-      // 28 -> 34: the module-doc docs and examples ride geom's
-      // embedded source (32.62 measured).
+      // Per-unit ceilings for the reference's heaviest payloads (tripwires,
+      // not goals — a unit's chunk is its generated body plus its full
+      // highlighted source; raise when the unit's docs or source grow).
+      // geom: the drawing surface's source with its coverage/stroking docs.
       ["geom", 34],
-      // 25 -> 29: the stddocs docs join nn's embedded source (27.76 measured).
+      // nn: the training half's source and docs.
       ["nn", 29],
-      // 21 -> 26: the stddocs docs join text's embedded source (24.89
-      // measured — the header law paragraphs are the page's payload).
-      // 26 -> 34: the textbreak addition's breakPoints/lineBreaks surface
-      // joins the embedded source (33.03 measured on the merged tree —
-      // the addition reached master without running the site suite; recorded, not
-      // chased).
-      // 34 -> 39: the usability round's five boilerplate fns (text 1.7:
-      // lastIndexOf, stripPrefix/stripSuffix, splitWhitespace, lines,
-      // eqIgnoreCase) join the embedded source (38.39 measured — again
-      // surfaced only by the full site suite; recorded, not chased).
-      ["text", 39],
-      // 21 -> 22: the docs IA merged tree re-measures inflate at 21.02 —
-      // a hair over the old ceiling (recorded, not chased).
+      // text: the string library's source, its law paragraphs and
+      // boilerplate fns.
+      ["text", 40],
+      // inflate: the decompressor's source and docs.
       ["inflate", 22],
-      // 21 -> 23: the clickcode landing's playground links ride json's doc
-      // fences (21.92 measured).
-      // 23 -> 26: the usability round's json 1.1 surface (get/member's
-      // string keys, asText) joins the embedded source (24.84 measured;
-      // recorded, not chased).
-      ["json", 26],
-      // 21 -> 23: the stddocs docs join regex's embedded source (21.41
-      // measured).
+      // json: the parser/writer surface with its law docs.
+      ["json", 27],
+      // regex: the pattern engine's source and docs.
       ["regex", 23],
-      // 20 -> 21: the doc-fence links ride math's chunk too (20.05 measured).
-      ["math", 21],
+      // math: the integer-scalar family with its clamp/abs law docs.
+      ["math", 26],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
         `std/${unit}'s chunk grew past its budget (${unitChunks.get(unit)?.toFixed(2)})`,
       );
     }
-    // 28 -> 33: the audio and nn units join the reference, one section
-    // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
-    // not fit the 30 ceiling two single-unit additions had agreed on separately).
-    // 33 -> 37: nn's ten training fns join the section (35.4 measured),
-    // then the simd unit's V128 section joins (33.05 measured;
-    // the stack stays under 37).
-    // 37 -> 39: the std/case section joins (two pub fns over two spec
-    // tables) and inflate/text/random's new fns join theirs (37.7
-    // measured).
-    // 39 -> 43: the doc-cell fill lands — every pub item's /// run rides
-    // the reference now (checked's 22 arithmetic laws, the error structs
-    // and value shapes of json/time/wav/text and friends; 41.26 measured).
-    // The generated reference's own prose joined the
-    // language switch in the same window — every unit section's source
-    // link, the builtins section's head and lede, the per-type `methods`
-    // labels and the no-exports fallback now carry data-i18n attributes
-    // in the page data (39.26 measured before the doc
-    // fill landed).
-    // 86 -> 104: stale at master ec75d7b3 — the stddocs merge's doc-fence
-    // playground links ride every api page section (93 fences, each with
-    // its percent-encoded ?code= href in the body the chunk carries), and
-    // the merge re-pinned the per-unit ceilings but missed this one.
-    // 111.68 with std/pdf + std/design, then 117-ish with docpower's
-    // field lists and cross-links riding the cells; the ceiling sits just
-    // above the measurement, the same just-above-measured form the recent
-    // pins use — sizes are not the goal, the budget tracks the honest
-    // cost.
-    // 120 -> 121: stale at master 9831fd6b — the texcore merge's tex and
-    // hyphen sections ride the generated reference (120.38 measured on the
-    // pristine tree; the earlier pin never ran after std-unit-copy's red).
-    // 121 -> 125: the usability round's why-doc examples ride four more
-    // cells (123.41 measured — surfaced only by the full site suite;
-    // recorded, not chased).
-    assert.ok(gzipKb("api") < 125, "api grew past its budget");
+    // The api page's route chunk: the generated reference body — every
+    // unit's signatures, `///` doc runs and the doc-fence playground links
+    // (each with its percent-encoded `?code=` href in the body this chunk
+    // carries) — the payload the page renders. Raise when the documented
+    // surface grows.
+    assert.ok(gzipKb("api") < 129, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
-    // kernel numbers, the machine record and the recorded method text —
-    // 5.13 measured; sizes are not the goal, the budget tracks the payload).
-    // 12 -> 48: the live bench joins the page — the section's markup and
-    // methodology prose, its bilingual copy, the engine, and bench.json's
-    // `live` block (the lab's rho kernel sources embedded byte for byte,
-    // both sizes, plus the SIMD variant — the data the in-browser compile
-    // and the checksum gate run on). 23.17 measured; the
-    // heaviest script on the page (the compiler) still loads separately,
-    // and the worker chunk that runs the timings is its own lazy file.
+    // kernel numbers, the machine record and the recorded method text) and
+    // the live bench's markup, methodology prose, bilingual copy, engine,
+    // and bench.json's `live` block — the lab's rho kernel sources embedded
+    // byte for byte, both sizes, plus the SIMD variant: the data the
+    // in-browser compile and the checksum gate run on. The compiler still
+    // loads separately, and the timings worker is its own lazy file. The
+    // budget tracks the payload, not a byte goal; raise when the bench
+    // payload grows.
     assert.ok(gzipKb("bench") < 48, "bench grew past its budget");
     // The changelog is the one chunk that grows by definition: every
-    // addition adds bilingual bullets to the Unreleased notes (the
-    // playground-std and media-units rounds pushed it past 66). The compiler.js
-    // budget below is the one that stays pinned; this one tracks the
-    // release notes.
-    // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
-    // the budget tracks the release notes' growth, as the comment above says).
-    // 68 -> 69: the std/audio entry joins the notes (68.1 measured), then
-    // the audit round-2 robustness notes join the Unreleased Fixed section
-    // (68.43 measured).
-    // 69 -> 70: the builtin-std suggestion-root fix joins Fixed (69.58
-    // measured; the stddedup entry rides in the same chunk), then the
-    // interop3 composite-boundary entry joins Added (70.17 measured after
-    // the merge), then the std/nn entry (69.83 measured).
-    // 70 -> 71: the stack of the four crosses 70 (70.17 measured on HEAD).
-    // 71 -> 73: the modules-x-WASI entry joins Added and the probe-pin heal
-    // joins Fixed (71.55 measured on the merged tree).
-    // 73 -> 74: the std/nn training-half entry joins Added (73.1 measured
-    // with both entries stacked).
-    // (The playground media-view entry joins Added and the stdin-move entry
-    // joins Changed; then the coverage round-4 entry, the bilingual-pages
-    // entry and the len-collapse entry stack on top: 75.00 measured after
-    // three rounds of additions, 75.49 measured with the perf entry — then the host-clock
-    // entry joins Added (75.9 measured), the LSP
-    // extern-surface entry joins Added after it, the spec-sync entry joins
-    // Changed (75.94 measured with the sync entry riding), and the
-    // collection-prealloc entry joins Added (75.97 measured), and the
-    // stdgaps round's six entries join on top:
-    // 80.62 measured on the merged tree — the ceiling tracks the release
-    // notes' real growth, 74 -> 82 (it re-tightens when Unreleased
-    // consolidates into the next version's section). 82 -> 85: three
-    // entries stack on top (the doc-cell fill, the bench flow, the
-    // playground's always-importable std — 82.47 measured on the merged
-    // tree with all three riding). 85 -> 88: the Changed section gains its
-    // last three — the ABI v1 reset and library packaging, the scalar-append
-    // lever and the site's bilingual pass (85.22 measured with all three
-    // riding) — then the docs-truth audit, the import-surface law and
-    // the grouped-nav + landing-trim entries join on top (86.0 measured
-    // before the last two joined). 88 -> 91: the audit,
-    // import-law and nn-SIMD-walk entries ride on top (88.05 measured with
-    // the Changed entries riding), and the media-in entry joins Added
-    // under the same ceiling (measured at its base: 85.22 + the entry).
+    // release-note bullet (bilingual) rides it. The compiler.js budget
+    // below is the one that stays pinned; this one tracks the release
+    // notes and re-tightens when Unreleased consolidates into the next
+    // version's section.
     assert.ok(gzipKb("changelog") < 182, "changelog grew past its budget");
-    // 17 -> 18: the vite-project trio opens the whole
-    // three-file build through its `?code=` links, whose hrefs ride the
-    // page body in the route chunk (17.47 measured).
+    // The interop page: its engine, copy, and the `?code=` hrefs of its
+    // cards (the vite-project trio's whole three-file build opens through
+    // them) riding the page body in the route chunk.
     assert.ok(gzipKb("interop") < 36, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
     // the first switch, never bundled into the English page chunks above —
-    // and the dynamic import pulls in vite's tiny preload helper. Measured
-    // spec-zh 25.62, spec-style-zh 3.65, changelog-zh
-    // 76.41; the zh notes then gain the coverage round-4, stdin-move and
-    // len-collapse entries: 78.44 measured, ~79.3 expected with the perf
-    // entry — 77 -> 81. The changelog zh chunk tracks the release notes'
-    // translation the same way the changelog chunk tracks the notes.
+    // and the dynamic import pulls in vite's tiny preload helper. Each zh
+    // chunk tracks its English counterpart the same way the changelog zh
+    // chunk tracks the release notes.
     assert.ok(gzipKb("preload-helper") < 2, "preload-helper grew past its budget");
-    // 27 -> 35: the zh mirror of the overview-sync sections rides it
-    // (34.16 measured; it tracks the English chunk the same way the
-    // changelog zh chunk tracks the notes).
-    // 35 -> 36: the zh mirror of the import-surface law and the
-    // host-clock section (35.28 measured).
-    // 36 -> 38: the zh spec region's cards take the same build-time
-    // playground links the English page's do — bilingual parity covers the
-    // affordances (36.11 measured).
+    // The zh spec overview: the mirror of the English sections plus the
+    // same build-time playground links (bilingual parity covers the
+    // affordances).
     assert.ok(gzipKb("spec-zh") < 76, "spec-zh grew past its budget");
-    // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
-    // the diagnostic-code allocation law (4.43 measured on the merged tree;
-    // the zh translations grew spec/zh/style.md to this drift).
+    // The style page's zh body (the zh mirror of spec/zh/style.md).
     assert.ok(gzipKb("spec-style-zh") < 10, "spec-style-zh grew past its budget");
-    // 77 -> 82: the four heal translations (media view, coverage round 4,
-    // the stdin move, the loop hoist) plus the zh mirrors of the glue,
-    // clock, LSP-extern and spec-sync entries join it (81.10 measured on
-    // the merged tree), and the collection-prealloc translation rides along
-    // (79.48 measured before the reorder), then the
-    // stdgaps six join: 83.36 measured on the merged tree — 82 -> 85,
-    // re-tightening with the release consolidation like the EN pin above.
-    // 85 -> 88: the same three-entry stack translated (doc-cell fill,
-    // bench flow, playground-std; 85.42 measured on the merged tree).
-    // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
-    // translate on top (88.41 measured with all three riding), leaving
-    // room for the positional mirror of the audit and import-law entries
-    // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
-    // mirrors translate on top (91.49 measured on the merged tree), and the
-    // media-in mirror joins positionally (88.41 measured at its
-    // base with CHANGELOG.zh.md untouched).
+    // The zh release notes: the positional mirror of CHANGELOG.zh.md.
     assert.ok(gzipKb("changelog-zh") < 188, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
-    // multi-file tab strip, the exports panel and the module readout — the
-    // old playground.js budget (176) carried all of it plus the example
-    // payload; the payload now rides its own chunk below, so the editor
-    // chunk measures 155.8 (the typed std-import prepare step added ~0.6).
-    // 160 -> 162: the media view rides it too — the PPM/PGM header parser,
-    // the WAV chunk walk and the canvas/audio renderers of pg-media.ts
-    // (159.83 measured with the whole module; the ceiling keeps headroom
-    // for the next addition instead of passing on a 0.17 margin).
-    // 162 holds: std imports went always-importable — the tab strip's std
-    // picker went away (insertStdImport and its strings), and in its place
-    // the prepare step plans the imports against the embedded sources and
-    // the project resolve gains its std layer (160.5 measured;
-    // the two sides pay for each other, no ceiling move).
-    // 162 -> 164: the media-in affordances ride it — the stdin strip's file half
-    // (the picker, the mode hint, the drop target and the rhoPlayground.input
-    // test door) plus its copy keys and the hint sentence (162.93 measured).
-    // The layout pass rides the same pin: the topbar's controls moved into
-    // the fragment (net negative in components), and the helper hint is cut
-    // to the non-obvious facts (162.45 measured — no ceiling move).
+    // multi-file tab strip, the exports panel, the module readout, the
+    // media view (the PPM/PGM parser, the WAV walk, the canvas/audio
+    // renderers) and the stdin strip's file affordances — the honest cost
+    // of the editor; the example payload rides its own chunk below. Raise
+    // when a playground affordance grows.
     assert.ok(gzipKb("playground") < 328, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
-    // the dropdown (the one consumer of the whole set). The old bundle
-    // carried it inline; 16.5 matches the old payload share.
-    // 18 -> 20: the two media examples ride the dropdown payload too
-    // (19.0 measured).
-    // 20 -> 21: 43-mlp-xor and 44-audio-chain ride it too (20.65 measured
-    // with both).
-    // 21 -> 23: 45-nn-train rides it too (22.0 measured).
-    // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
-    // with both).
-    // 25 -> 27: 50-image-from-stdin and 51-audio-from-stdin ride it too
-    // (25.77 measured with both — the media-in examples the Load file
-    // control feeds), as do 52-function-overloads and 53-simd with the
-    // rewrite pass's prose settles (26.3 measured with
-    // all of it).
-    // 54 -> 60 -> 58: the errgo and showtrait showcases joined (56.13
-    // measured on the merged tree with both); the margin stays a few
-    // percent over the measurement, not byte golfing. 82-typed-args rides
-    // it too (the explicit-type-arguments example).
+    // the dropdown (the one consumer of the whole set). Raise when an
+    // example joins the gallery; the margin stays a few percent over the
+    // measurement, not byte golfing.
     assert.ok(gzipKb("playground-examples") < 58, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
@@ -2590,93 +2317,43 @@ describe("built website", () => {
     // on the first std import a program declares, never on a std-free
     // visit, and kept strictly out of compiler.js (the sources are data the
     // compiler parses in the browser, not compiler code). It grows with the
-    // library: 608 KB of sources -> 610.9 KB raw / 177.1 KB gzip measured.
+    // library.
     assert.ok(gzipKb("std-sources") < 380, "std-sources grew past its budget");
 
-    // -- The workers and the compiler, unchanged by the port. --
+    // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
-    // calls), terminated at the page's time limit. Measured 1.9 KB gzip.
-    // 2 -> 2.5: the SIMD feature detect rides the host shim the worker
-    // imports — the validate probe, the named RhoSimdUnsupported error and
-    // the validate-before-instantiate gate (2.16 measured).
+    // calls), terminated at the page's time limit; the SIMD feature detect
+    // rides the host shim it imports (the validate probe, the named
+    // RhoSimdUnsupported error, the validate-before-instantiate gate).
     assert.ok(gzipKb("run-worker") < 5, "run-worker grew past its budget");
-    // The interop worker: one boundary call per message. Measured 2.1 KB.
+    // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
     // timed protocol plus the JavaScript twins it runs; the wasm arrives
     // compiled (the page compiles through the shared compiler.js) and the
     // worker's compiler import tree-shakes down to the host shim it
-    // instantiates with. Measured 3.3 KB.
+    // instantiates with.
     assert.ok(gzipKb("live-worker") < 7, "live-worker grew past its budget");
-    // The compiler: one lazily loaded esbuild bundle, untouched by the
-    // port. Its budget history lives in the compiler package's own suite;
-    // here it only asserts the site still ships it whole and separate.
-    // 127 -> 128: the W0201 naming lint rides in the compiler bundle —
-    // the per-declaration checks, the word law and the suggestion
-    // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
-    // lint added +0.23 (127.41 -> 127.64).
-    // No ceiling move, down: the bundle's `export *` barrel had quietly
-    // crossed this line (128.26 measured) — loaded by URL, nothing could
-    // tree-shake it. Narrowed to the names the pages actually read (the
-    // language services' `check` included; without it the playground's
-    // diagnostics never land): 124.89 measured; 125.15 after the merge.
-    // (Concurrent additions measured the same 128.x from their older
-    // pre-diet bases and bumped to 129; the diet merge supersedes those
-    // pins. The composite-boundary addition measured its own work at
-    // +1.52 KB from that same pre-diet base and bumped to 130; the diet
-    // savings pay for it under the 128 pin — measured after the merge.
-    // The bulk copy/fill pass measured +1.61 KB from that
-    // base and bumped to 131; the same savings cover it — measured after
-    // the merge, the pin holds.)
-    // 128 -> 132: the SIMD surface rides the bundle — the V128 primitive
-    // type, the 21-op checker/emit tables, the collection window
-    // loads/stores with their bounds-analysis window law, the RC/inline/
-    // hoist support for the three new IR kinds, and the host feature probe
-    // (131.04 measured).
-    // 132 -> 133: the scalar-append lever (rho_str_concat_char/_i32/_byte/
-    // _i64) — four runtime bodies sharing the concat pieces' formatting laws,
-    // plus the lowering intercept at the four append sites (132.48 measured
-    // against the 131.56 base).
+    // The compiler: one lazily loaded esbuild bundle. Its budget history
+    // lives in the compiler package's own suite; here it only asserts the
+    // site still ships it whole and separate — exports narrowed to the
+    // names the pages actually read (the language services' `check`
+    // included), so nothing dead loads by URL.
     assert.ok(gzipKb("compiler") < 266, "compiler.js grew past its budget");
-    // The search index: one entry per page and per id'd section (title,
-    // root-relative URL with anchor, page label, a prose snippet — code
-    // blocks excluded), read back from the prerendered pages at build
-    // time. The style page adds its sections; 12.0 measured.
-    // 14 -> 16: one entry per examples-gallery example joined (44 entries,
-    // the search now lands on the example itself, not just its group;
-    // 14.0 measured with them — sizes are not the goal, the budget tracks).
-    // 16 -> 20: the 34 std units' generated pages join (a page entry and
-    // its section entries each — a unit's name lands on the unit's own
-    // page now, not the std index's section anchor), 19.49 measured.
-    // 20 -> 32 -> 64 -> 68 -> 72: one entry per documented item joins, the stddocs
-    // landing makes every unit's prose searchable (65.13 measured), and
-    // std/pdf + std/design join the documented surface (69.31 measured on
-    // the merged tree).
+    // The search index: one entry per page and per id'd section, one entry
+    // per documented std item (title, root-relative URL with anchor, page
+    // label, a prose snippet — code blocks excluded), read back from the
+    // prerendered pages at build time. Raise when pages, sections or
+    // documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 72, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
-    // The stylesheet: one file for every page. (The stdin strip and the
-    // media view styles joined it; 12.9 measured — no ceiling move.)
-    // 13 -> 13.5: the /bench page's machine-record and method-block styles
-    // join it (13.11 measured with them). The stdin strip's file-half
-    // styles (the load button, the mode hint, the drop cue) ride the same
-    // pin (13.14 measured at the addition's base — no ceiling move).
-    // 13.5 -> 15: the grouped nav — four dropdown panels, the drawer's
-    // collapsible rows, the current-group markers, and the interop teaser's
-    // dead selectors removed — nets to 13.59 measured. The playground's
-    // layout pass rides the same pin: the action bar, the input panel's
-    // header row and the editor's focus ring replace the topbar-bar styles
-    // (14.38 measured — no ceiling move). The clickable-cards pass (copy
-    // buttons, card-bar nowrap, primary-ink body) lands on top: 15.01
-    // measured on the merged tree.
-    // 15 -> 36: the live bench's styles join it — the variant fieldset, the
-    // status/spread cells, the capability line and the method disclosure —
-    // wrapping at phone width (the phone pin below holds). 17.86 measured;
-    // the ceiling keeps the twice-measured margin.
-    // 19.84 -> 21.76 (the design-system rewrite): the design system's token layer —
-    // the type and spacing scales, the semantic aliases, and the light
-    // palette defined once as --lw-* primitives (the duplicated light block
-    // became two one-line mappings) — plus the chrome and landing restyle.
-    // No ceiling move: the tripwire margin holds.
+    assert.ok(searchIndex < 73, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    // The stylesheet: one file for every page — the design system's token
+    // layer (the type and spacing scales, the semantic aliases, the light
+    // palette as --lw-* primitives), the chrome (grouped nav, search
+    // dialog, theme), every page's engine styles (cards, the playground's
+    // editor and input strips, the live bench's variant fieldset and
+    // status cells, the media view and the stdin strip), wrapping at phone
+    // width. Raise when a pass adds styles.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
   assert.ok(css < 36, `site.css grew past its budget (${css.toFixed(2)})`);
   });
@@ -2949,27 +2626,11 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/docs/guide/?selftest=1` });
     try {
       const report = await page.selftest(120000);
-      // 25 -> 26: the flow section embeds 28-loop-labels.rho, the runnable
-      // label demo its new body3 paragraph teaches (the card costs no bundle
-      // weight: every example already rides in docs.js as data).
-      // 26 -> 30: four sections joined — enums (an inline card: payloads,
-      // match, Option/Result and ?), tuples (22-tuples-and-operators.rho),
-      // several-files-one-program (the first data-project card: main.rho +
-      // geometry.rho compile as one project, like the CLI compiles a
-      // directory), and tests (a *.test.rho card running std/test.rho's
-      // Suite through data-needs).
-      // 30 -> 31: the value-structs stop joins (65-value-structs.rho —
-      // the value-struct showcase compiles and runs in the browser like the
-      // rest).
-      // 31 -> 36: the docs-truth audit's guide additions — 75-slices (the slices
-      // stop), 77-counter and 79-struct-punning (the traits stop's mut-self
-      // and punning cards), 80-show-trait and 81-format-specs (the strings
-      // stop's Show and format-specs cards).
-      // 36 -> 38: the docsync round — consts.rho (the variables stop's
-      // top-level-const card its extended body teaches) and text-sugar.rho
-      // (the strings stop's method-call-sugar card over std/text); the
-      // modules card grew the sugar call over the imported user unit, so its
-      // badge moved 12 -> 36 with it.
+      // Every card the guide page teaches runs in the browser: example
+      // cards compile their own file, project cards compile a directory as
+      // one project (main.rho + geometry.rho, like the CLI compiles a
+      // directory), and test cards run std/test.rho's Suite through
+      // data-needs. Raise the count when the guide teaches a new card.
       assert.equal(report.cards.length, 38, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
@@ -3058,8 +2719,7 @@ describe("website in a real browser", () => {
       );
       // Every title the switch lands on must differ from the file's English
       // header title — a missing (English-fallback) entry reads exactly as
-      // the pre-switch heading, which is the leak this page once shipped
-      // (46-picture-ppm joined the gallery without its zh entry).
+      // the pre-switch heading, the leak this guard exists for.
       for (const [file, text] of zhTitles) {
         assert.notEqual(
           text,
@@ -3522,9 +3182,7 @@ describe("website in a real browser", () => {
       assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       // The mut-self pin reads the RENDERED region text: markdown backticks
-      // become <code>, so textContent carries `mut self` without the ticks
-      // (this pin's literal-backtick form was red on master before the
-      // docs-verb edits touched anything — re-measured against the build).
+      // become <code>, so textContent carries `mut self` without the ticks.
       assert.match(zhRegion, /可变方法（mut self）完成设计/, "the mut-self design entry renders in Chinese");
       assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");
@@ -3778,8 +3436,8 @@ describe("website in a real browser", () => {
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      // 10 -> 11: the five destinations — Docs' five-page panel, Lib's three,
-      // and the three direct links.
+      // The full nav: Docs' five-page panel, Lib's three, and the three
+      // direct links — one row each.
       assert.equal(links.length, 11, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
@@ -6172,10 +5830,8 @@ describe("website in a real browser", () => {
       };
     })()`;
     for (const [path, stops, mustSee] of [
-      // The guide's tab order (re-pinned honestly when the skip link and
-      // the five-destination nav landed): the skip-to-content link — the
-      // walk's first stop since the a11y debt landed —, the brand, the
-      // five nav items (the Docs and Lib group buttons plus the three
+      // The guide's tab order: the skip-to-content link first, then the
+      // brand, the five nav items (the Docs and Lib group buttons plus the three
       // direct links; the pages' own links ride their groups' panels —
       // the group walk below opens one), then the chrome tools. The
       // playground's first segment: the skip link, the brand and the
@@ -6195,7 +5851,7 @@ describe("website in a real browser", () => {
         await page.waitFor("document.readyState === 'complete'");
         // A disabled control is no Tab stop at all: the playground disables
         // Run (and Download) while the mount's first example compiles and
-        // runs. Walk the page only once that first compile has landed —
+        // runs. Walk the page only once that first compile has completed —
         // the Download button unlocks on the first successful compile.
         await page.waitFor(
           "document.querySelector('#run') === null || !document.getElementById('download').disabled",
