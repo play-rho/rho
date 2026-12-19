@@ -1,6 +1,6 @@
 // version: 1.4.0
-/// iter — eager combinators over Array[T] plus the lazy view, written in
-/// rho.
+/// iter — eager combinators over Array[T] plus the lazy view (the
+/// per-element zero-allocation fused pipeline), written in rho.
 ///
 /// THE EAGER SHAPE, stated honestly up front: every free-function
 /// combinator is EAGER. `map` allocates its answer array and walks the

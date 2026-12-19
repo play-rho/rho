@@ -630,26 +630,45 @@ fn main() -> i32 {
             (the view's own word — a group read, no call), element access <code>s[i]</code> /
             <code>s[i] = v</code>, re-slicing <code>s[a..b]</code>, <code>for v in s</code> (and
             <code>for i, v in s</code>), and the <code>getUnchecked</code>/<code>setUnchecked</code>
-            spellings with their present meaning. Slices expose no fields, take no user impls,
+            spellings with their present meaning. Equality is builtin: <code>==</code> /
+            <code>!=</code> compares the two windows structurally — a length gate, then the
+            element walk — under the element law the <code>Array[T]</code>/<code>Bytes</code>
+            comparisons spell. Slices expose no fields, take no user impls,
             and have no literal: <code>Slice[i32] { ... }</code>, <code>Slice.new()</code> and
             <code>impl Slice[i32]</code> are refused (E0216) — the view's spellings are the
             compiler's own.
           </p>
           <p>
             The source law: <code>xs</code> must name a binding of <code>Array[T]</code>,
-            <code>Bytes</code> or <code>Slice[T]</code> — a view holds no reference of its own,
-            so the owner must be a named binding whose scope the view lives inside. A call
-            result, a field path (<code>self.data[a..b]</code>) or a literal has no such owner
-            and is refused (E0216), the message naming the owning-snapshot workaround
-            (<code>let xs = self.data;</code> takes a second owning reference and the view moves
-            that binding). Safety is move-based: slicing an <code>Array</code>/<code>Bytes</code>
-            binding moves it — <code>let s = xs[a..b];</code> silences <code>xs</code> for every
-            later use (reads included), while the binding keeps holding its owned reference, so
-            the reference count cannot reach zero while <code>s</code> lives. Re-slicing a slice
-            moves nothing — the view is three scalar words, freely copied. The outlives law is
-            one scope comparison — the source's owner scope must contain the slice's; the one
-            refusal fires at a view assigned into a binding whose scope is shallower than the
-            owner's (the view would dangle after the owner's drop).
+            <code>Bytes</code> or <code>Slice[T]</code> — or a field path rooted at one
+            (<code>img.data[a..b]</code>, the field-path law below). A view holds no reference
+            of its own, so the owner must be a named binding — or a named binding's field
+            chain — whose scope the view lives inside. A call result, an index result or a
+            literal has no such owner and is refused (E0216), the message naming the
+            owning-snapshot workaround (<code>let xs = f();</code> binds the region and the
+            view moves that binding). Safety is move-based: slicing an
+            <code>Array</code>/<code>Bytes</code> binding moves it — <code>let s = xs[a..b];</code>
+            silences <code>xs</code> against every mutating or moving use (a second root view
+            included), while the binding keeps holding its owned reference, so the reference
+            count cannot reach zero while <code>s</code> lives. The observing reads stay legal:
+            <code>xs.len()</code>, <code>xs[i]</code>, <code>xs.get(i)</code> read through the
+            binding's own slot (a read inside a closure body still refuses). Re-slicing a
+            slice moves nothing — the view is three scalar words, freely copied.
+          </p>
+          <p>
+            The field-path law: the view roots at the OWNER OBJECT — its owner word is a
+            borrowed read of the field's reference, so the region's lifetime is the field
+            slot's, and the path freezes while a view over it is live: no root reassignment,
+            no rewrite of the viewed chain, no element write, no mutating call through it, no
+            owning reference leaving the field. Reads observe in place, and sibling slots
+            stay writable. The freeze is scoped — it ends when the view's scope ends, so a
+            loop body can take a fresh per-iteration view of an outer root with no loop rule
+            of its own — and one field path yields one root view (re-slice the view
+            instead); sibling fields can hold views at the same time. The outlives law is
+            one scope comparison — the source's owner scope must contain the slice's; the
+            refusal fires at a view assigned into a binding whose scope is shallower than
+            the owner's (a binding view would dangle after the owner's drop, a field-path
+            view outlives its creating scope).
           </p>
           <p>
             The bounds law adopts the SIMD window's: creation traps with the kind-1 record
@@ -669,10 +688,12 @@ fn main() -> i32 {
             payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple
             field, <code>Slice[T]</code> itself as a slice element, the
             <code>pub fn</code> export / <code>extern</code> boundary, literal construction —
-            and the source-law, loop-rule and outlives refusals above. Bounds elision keys on
-            named helper calls, so slice accesses keep their checks everywhere except the
-            explicit <code>*Unchecked</code> hatch; closing that gap for proven loops is named
-            follow-up.
+            and the source-law, loop-rule and outlives refusals above. Range analysis and the
+            interval analysis key on slice receivers too, so proven loops over a view run
+            with their check groups deleted; the pre-sizing pass never meets a slice, and
+            bulk fill/copy still refuse slice-store loops — named follow-ups. Outside a
+            proven loop every slice access keeps its check, and the explicit
+            <code>*Unchecked</code> hatch is unchanged.
           </p>
         </section>
 
@@ -832,10 +853,12 @@ fn main() -> i32 {
               tuples whose every element type supports it — element-wise, recursing through nested
               tuples, with string elements compared by content; and the builtin structural
               collections under the same element law — <code>Array[T]</code>, a fixed array
-              (above) and <code>Bytes</code>. Array equality is element-wise after a length gate
+              (above), <code>Bytes</code> and <code>Slice[T]</code>. Array equality is
+              element-wise after a length gate
               (unequal lengths answer false without touching an element), recursing through
               nested arrays and tuples; a fixed array compares member-wise (no loop: the length
-              is part of the type); <code>Bytes</code> compares bytewise. An element type that
+              is part of the type); <code>Bytes</code> compares bytewise; a slice view compares
+              the two windows (the slices section's law). An element type that
               itself does not support <code>==</code> — a struct or enum, even one with an
               <code>impl Eq</code> — refuses at compile time with the tuple wording's own
               message. <code>unit</code>, function values and the remaining aggregates
@@ -850,7 +873,8 @@ fn main() -> i32 {
               the builtin lexicographic byte order: the first differing byte decides by its
               unsigned value, and a prefix tie orders the shorter buffer first — the standard
               byte-string order, the content law <code>==</code> spells bytewise.
-              <code>Array[T]</code> and tuples cannot be ordered; spell out the element comparison
+              <code>Array[T]</code>, a fixed array, a slice view and tuples cannot be ordered;
+              spell out the element comparison
               you need.
             </li>
             <li>
@@ -2244,7 +2268,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0216</code></th>
                   <td>type checker</td>
                   <td>slice laws</td>
-                  <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop)</td>
+                  <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0217</code></th>

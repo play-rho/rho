@@ -2404,11 +2404,14 @@ describe("built website", () => {
     // prerendered as an alias of /docs/spec). The guide's sidebar TOC,
     // breadcrumb and pager ride the guide chunk above.
     assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
-    // The alias pages' overview body (the data-layout trio, the
-    // format-specs knob table, the Show-trait and Result-main laws and the
-    // escapes list) on both faces.
-    assert.ok(gzipKb("spec-alias") < 46, "spec-alias grew past its budget");
-    assert.ok(gzipKb("spec-zh-alias") < 48, "spec-zh-alias grew past its budget");
+    // The alias pages' overview body (the data-layout trio, the slices
+    // field-path law, the format-specs knob table, the Show-trait and
+    // Result-main laws and the escapes list) on both faces. Re-measured
+    // 2026-12-19 when the field-path law, the observing reads and the
+    // builtin slice `==` joined both faces: spec-alias 46.49,
+    // spec-zh-alias 47.83.
+    assert.ok(gzipKb("spec-alias") < 48, "spec-alias grew past its budget");
+    assert.ok(gzipKb("spec-zh-alias") < 50, "spec-zh-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
     // bodies live on their own pages below. The generated reference's
     // growth lands on the unit chunks, not here; raise when the index copy
