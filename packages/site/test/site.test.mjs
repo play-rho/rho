@@ -1015,14 +1015,14 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // ed62c9fd46ae478b is the 46-heading pin: 0367b96fc460bc13 (45)
-      // carried the constprop subsection; the npm-packaging landing adds
-      // the "npm dependencies" subsection after "Path dependencies" in §6
-      // (46), and the zh twin mirrors it 1:1 (parity 46=46 over the
-      // union). When the English headings change, this fails with the
-      // full list below — update spec/zh/overview.md to match, then
-      // re-pin the hash.
-      "ed62c9fd46ae478b",
+      // 875ee4cd843cd5c4 is the 47-heading pin: ed62c9fd46ae478b (46)
+      // carried the npm-packaging subsection; the default-parameters
+      // landing adds the "Default parameter values" subsection after
+      // "Function overloads" in §3 (47), and the zh twin mirrors it 1:1
+      // (parity 47=47 over the union). When the English headings change,
+      // this fails with the full list below — update spec/zh/overview.md
+      // to match, then re-pin the hash.
+      "875ee4cd843cd5c4",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

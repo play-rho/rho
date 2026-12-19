@@ -44,6 +44,7 @@
  */
 
 import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, type RhoAbiValueType } from "./abi.js";
+import type { ParamDefault } from "./types.js";
 
 /** Options for `generateDeclarations` — all optional. */
 export interface DeclarationOptions {
@@ -194,6 +195,13 @@ interface DeclaredMethod {
   name: string;
   params: string[];
   paramNames: string[];
+  /**
+   * The parameters' trailing defaults (ABI v4), parallel to `params`: a
+   * defined row means the parameter is optional in the rho source — the
+   * declaration spells it `width?: number`, and the ABI row carries the
+   * folded constant the glue fills an omitted argument with.
+   */
+  paramDefaults?: (ParamDefault | undefined)[];
   result: string;
   rawParams: RhoAbiValueType[];
   rawResult?: RhoAbiValueType;
@@ -289,6 +297,7 @@ function declarableMethods(
       name: exp.name,
       params: paramTypes as string[],
       paramNames: exp.paramNames,
+      ...(exp.paramDefaults !== undefined ? { paramDefaults: exp.paramDefaults } : {}),
       result: resultType,
       rawParams: exp.params,
       ...(exp.result !== undefined ? { rawResult: exp.result } : {}),
@@ -406,6 +415,10 @@ export function generateDeclarations(
     // The pointer law, visible in every raw artifact: the rows below spell
     // what the wasm exports take, not what the JS glue converts.
     "// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.",
+    // The optional-parameter law, beside it: a `?` documents the rho source's
+    // trailing default; the wasm export still takes every slot, and the glue
+    // is what fills an omitted argument with the ABI-recorded constant.
+    "// A `?` parameter is optional in the rho source (its '= expr' default fills rho call sites): the wasm export still takes every slot — pass all of them, or call through the rho build --web glue, which fills an omitted argument with the default.",
   ];
   if (opts?.moduleName !== undefined) {
     lines.push(`// Module: ${opts.moduleName}.`);
@@ -419,7 +432,15 @@ export function generateDeclarations(
   const declared = walked.methods.map((method) => {
     const paramTaken = new Set<string>();
     const params = method.rawParams
-      .map((raw, i) => `${tsParamName(method.paramNames[i], i, paramTaken)}: ${rawTsType(raw)}`)
+      .map((raw, i) => {
+        // ABI v4's trailing default: the parameter is optional in the rho
+        // source, so the declaration spells `width?: number`. The wasm export
+        // still takes every slot — the module's header note names that law,
+        // and a host that wants the filling done reads the glue (whose
+        // wrapper substitutes the ABI-recorded constant).
+        const optional = method.paramDefaults?.[i] !== undefined ? "?" : "";
+        return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${rawTsType(raw)}`;
+      })
       .join(", ");
     const result = method.rawResult === undefined ? "void" : rawTsType(method.rawResult);
     return `export declare function ${method.name}(${params}): ${result};`;

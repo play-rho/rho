@@ -69,7 +69,7 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as the section (ABI v3) encodes it. */
+/** One boundary value's payload bytes, as the section (ABI v4) encodes it. */
 function valueBytes(value: RhoAbiValueType): number[] {
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
   const name = (text: string): void => {
@@ -125,7 +125,7 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** An ABI v3 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v4 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
@@ -145,13 +145,16 @@ function abiPayload(parts: {
       if (value === 0) break;
     }
   };
-  const sig = (params: RhoAbiValueType[], paramNames: string[] | undefined, result?: RhoAbiValueType): void => {
+  const sig = (params: RhoAbiValueType[], paramNames: string[] | undefined, result?: RhoAbiValueType, exportSide = false): void => {
     u32(params.length);
     // ABI v2: each VALUE is followed by its parameter's source name — empty
     // strings here, the hand-built default for a producer with no names.
+    // ABI v4 (export side only): the source name is followed by the
+    // has-default byte; these hand-built sections carry no defaults.
     params.forEach((p, i) => {
       out.push(...valueBytes(p));
       name(paramNames?.[i] ?? "");
+      if (exportSide) out.push(0);
     });
     out.push(result !== undefined ? 1 : 0);
     if (result !== undefined) out.push(...valueBytes(result));
@@ -162,9 +165,11 @@ function abiPayload(parts: {
   for (const exp of parts.exports) {
     name(exp.name);
     out.push(exp.kind);
-    sig(exp.params, exp.paramNames, exp.result);
+    sig(exp.params, exp.paramNames, exp.result, true);
   }
-  // The import table; the hand-built sections default to none.
+  // The import table; the hand-built sections default to none. The import
+  // signature keeps the v2 shape: an extern refuses defaults, so no
+  // has-default bytes ride the import side.
   const imps = parts.imports ?? [];
   u32(imps.length);
   for (const imp of imps) {

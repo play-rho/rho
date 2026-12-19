@@ -762,6 +762,11 @@ registry disagree, so the page cannot drift from the probes.
 - `inline/closure-callee-in-loop`
 - `inline/over-budget-stays-call`
 
+## fn
+
+- `fn/defaults-omit-and-pass`
+- `fn/defaults-generic-method-enum`
+
 ## ovl
 
 - `ovl/two-members-dispatch`

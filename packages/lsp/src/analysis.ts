@@ -766,6 +766,52 @@ export function isIdentCharCode(ch: number): boolean {
 // Formatting Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * The text of a default parameter value, `= expr`'s expression, for the
+ * hover/completion lines that mirror a written declaration. Defaults are
+ * constant expressions (literals, `const` names, enum constructors — the
+ * checker's E0200 law), and each of those forms renders from its own node
+ * fields, so this local renderer spells exactly what the compiler's
+ * formatter (`formatConstDefault` in the compiler's format.js) would — kept
+ * local because this module references no compiler value at run time (see
+ * the file header); the resolved-signature branches carry the checker's own
+ * `defaultText` and never consult this.
+ */
+function formatConstDefaultText(expr: Expr): string {
+  switch (expr.kind) {
+    case "IntLitExpr":
+    case "FloatLitExpr":
+      return expr.raw;
+    case "BoolLitExpr":
+      return expr.value ? "true" : "false";
+    case "CharLitExpr":
+      return `'${escapeCharBody(expr.value)}'`;
+    case "StringLitExpr":
+      return JSON.stringify(expr.value);
+    case "IdentExpr":
+      return expr.name;
+    case "PathExpr":
+      return expr.segments.join("::");
+    case "UnaryExpr":
+      return `-${formatConstDefaultText(expr.operand)}`;
+    case "CallExpr":
+      return `${formatConstDefaultText(expr.callee)}(${expr.args.map(formatConstDefaultText).join(", ")})`;
+    default:
+      return "<error>";
+  }
+}
+
+/** One char literal's body, escaped the way the source spells it. */
+function escapeCharBody(value: number): string {
+  if (value === 39) return "\\'";
+  if (value === 92) return "\\\\";
+  if (value === 10) return "\\n";
+  if (value === 9) return "\\t";
+  if (value === 13) return "\\r";
+  if (value < 32 || value > 126) return `\\u{${value.toString(16)}}`;
+  return String.fromCharCode(value);
+}
+
 export function formatTypeExpr(typeExpr: TypeExpr): string {
   switch (typeExpr.kind) {
     case "NamedType":
@@ -845,13 +891,16 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   const pubPrefix = fn.isPub ? "pub " : "";
   if (sig !== undefined) {
     // The receiver carries its mut-ness in the resolved spelling too: a
-    // `mut self` method hovers as `fn C__bump(mut self: C) -> ()`.
+    // `mut self` method hovers as `fn C__bump(mut self: C) -> ()`. A
+    // trailing default rides its spelled value (`width: i32 = 0`), the same
+    // text the formatter would print.
     const params = sig.params
-      .map((p, i) =>
-        sig.mutSelf === true && i === 0 && p.name === "self"
+      .map((p, i) => {
+        const type = sig.mutSelf === true && i === 0 && p.name === "self"
           ? `mut self: ${formatRhoType(p.type)}`
-          : `${p.name}: ${formatRhoType(p.type)}`,
-      )
+          : `${p.name}: ${formatRhoType(p.type)}`;
+        return p.defaultText !== undefined ? `${type} = ${p.defaultText}` : type;
+      })
       .join(", ");
     const ret = formatRhoType(sig.returnType);
     return `${pubPrefix}fn ${sig.name}(${params}) -> ${ret}`;
@@ -862,13 +911,11 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   // source the author never wrote). The resolved branch above stays the
   // display of the checker's answer, unit included.
   const params = fn.params
-    .map((p) =>
-      p.isSelf
-        ? p.mutSelf === true
-          ? "mut self"
-          : "self"
-        : `${p.name}: ${formatTypeExpr(p.type)}`,
-    )
+    .map((p) => {
+      if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+      const type = `${p.name}: ${formatTypeExpr(p.type)}`;
+      return p.defaultValue !== undefined ? `${type} = ${formatConstDefaultText(p.defaultValue)}` : type;
+    })
     .join(", ");
   const name = `${fn.name}${typeParamsText(fn.typeParams, fn.typeParamBounds)}`;
   const ret =
@@ -879,23 +926,22 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
 export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
   if (sig !== undefined) {
     const params = sig.params
-      .map((p, i) =>
-        sig.mutSelf === true && i === 0 && p.name === "self"
+      .map((p, i) => {
+        const type = sig.mutSelf === true && i === 0 && p.name === "self"
           ? `mut self: ${formatRhoType(p.type)}`
-          : `${p.name}: ${formatRhoType(p.type)}`,
-      )
+          : `${p.name}: ${formatRhoType(p.type)}`;
+        return p.defaultText !== undefined ? `${type} = ${p.defaultText}` : type;
+      })
       .join(", ");
     return `(${params}) -> ${formatRhoType(sig.returnType)}`;
   }
   // The written-declaration mirror: the return spelled only when written.
   const params = fn.params
-    .map((p) =>
-      p.isSelf
-        ? p.mutSelf === true
-          ? "mut self"
-          : "self"
-        : `${p.name}: ${formatTypeExpr(p.type)}`,
-    )
+    .map((p) => {
+      if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+      const type = `${p.name}: ${formatTypeExpr(p.type)}`;
+      return p.defaultValue !== undefined ? `${type} = ${formatConstDefaultText(p.defaultValue)}` : type;
+    })
     .join(", ");
   const ret =
     fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
@@ -6395,7 +6441,12 @@ function labelFromCheckerSig(
   for (let i = 0; i < sig.params.length; i++) {
     if (i > 0) label += ", ";
     const start = label.length;
-    label += `${sig.params[i]!.name}: ${formatRhoType(sig.params[i]!.type)}`;
+    // A trailing default rides its spelled value (`width: i32 = 0`) — the
+    // checker wrote the text, the same the formatter would print — so the
+    // help names the defaulted parameter AND shows what omission fills.
+    const type = `${sig.params[i]!.name}: ${formatRhoType(sig.params[i]!.type)}`;
+    label +=
+      sig.params[i]!.defaultText !== undefined ? `${type} = ${sig.params[i]!.defaultText}` : type;
     params.push([start, label.length]);
   }
   label += `) -> ${formatRhoType(sig.returnType)}`;
@@ -6405,7 +6456,7 @@ function labelFromCheckerSig(
 /** The AST half of `labelFromCheckerSig`, for programs the checker could not run on. */
 function labelFromAstParams(
   spelling: string,
-  params: ReadonlyArray<{ name: string; type: TypeExpr }>,
+  params: ReadonlyArray<{ name: string; type: TypeExpr; defaultValue?: Expr }>,
   returnType: TypeExpr | undefined,
 ): LabeledSignature {
   let label = spelling;
@@ -6413,7 +6464,11 @@ function labelFromAstParams(
   for (let i = 0; i < params.length; i++) {
     if (i > 0) label += ", ";
     const start = label.length;
-    label += `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+    const type = `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+    label +=
+      params[i]!.defaultValue !== undefined
+        ? `${type} = ${formatConstDefaultText(params[i]!.defaultValue!)}`
+        : type;
     spans.push([start, label.length]);
   }
   label += `) -> ${returnType !== undefined ? formatTypeExpr(returnType) : "unit"}`;

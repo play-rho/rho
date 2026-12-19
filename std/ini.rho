@@ -660,8 +660,8 @@ fn pushEscapedByte(out: Bytes, c: i32) {
               } else {
                 if c < 0x20 {
                   pushStr(out, "\\u00");
-                  out.push(hex::digitChar(c >> 4 & 0xF, false));
-                  out.push(hex::digitChar(c & 0xF, false));
+                  out.push(hex::digitChar(c >> 4 & 0xF));
+                  out.push(hex::digitChar(c & 0xF));
                 } else {
                   out.push(c);
                 }

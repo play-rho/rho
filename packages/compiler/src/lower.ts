@@ -824,7 +824,14 @@ class Lowerer {
     this.resultMain = undefined;
     // `pub fn` on a root-module top-level function: the emitter exports it
     // and roots the dead-code walk at it. The checker validated the shape.
-    if (sig.isExport === true) fn.exported = true;
+    if (sig.isExport === true) {
+      fn.exported = true;
+      // The export's folded trailing defaults ride the IR so the emitter
+      // records them in the rho_abi section (the generated glue fills an
+      // omitted JS argument with the spelled constant).
+      const defaults = sig.params.map((p) => p.defaultValue);
+      if (defaults.some((d) => d !== undefined)) fn.paramDefaults = defaults;
+    }
     // The Show printer the Result-main Err epilogue renders through keeps its
     // calls: the epilogue sits on main's trap path, where the printer's
     // splice cannot be proven balanced (see IrFunc.noInline).
@@ -8752,15 +8759,22 @@ class Lowerer {
           : undefined;
         if (recvArg !== undefined) {
           const args: number[] = [recvArg];
-          const count = Math.min(expr.args.length, sig.params.length - 1);
+          // Trailing defaults lower like a plain call's (see the regular-call
+          // path): the checker's clones evaluate at the call site, after the
+          // written arguments. The receiver slot is never defaulted.
+          const fills = this.check.defaultArgs.get(expr) ?? [];
+          const argCount = expr.args.length + fills.length;
+          const count = Math.min(argCount, sig.params.length - 1);
           for (let i = 0; i < count; i++) {
             const paramType = sig.params[i + 1]!.type;
+            const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
             const argTemp = this.newTemp(paramType, `arg${i}`);
-            this.evalExpr(expr.args[i]!, argTemp);
+            this.evalExpr(arg, argTemp);
             args.push(argTemp.index);
           }
-          for (let i = count; i < expr.args.length; i++) {
-            this.evalExpr(expr.args[i]!, undefined);
+          for (let i = count; i < argCount; i++) {
+            const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+            this.evalExpr(arg, undefined);
           }
           if (dst !== undefined && dst.wasm !== "none") {
             this.emit({ k: "call", dst: dst.index, func: sig.name, args, borrowRecv: true });
@@ -8773,15 +8787,21 @@ class Lowerer {
         const recvTemp = this.newTemp(sig.params[0]!.type, "selfArg");
         this.evalExpr((expr.callee as FieldExpr).object, recvTemp);
         args.push(recvTemp.index);
-        const count = Math.min(expr.args.length, sig.params.length - 1);
+        // Trailing defaults, same as the plain-call path: the checker's
+        // clones evaluate at the call site, after the written arguments.
+        const fills = this.check.defaultArgs.get(expr) ?? [];
+        const argCount = expr.args.length + fills.length;
+        const count = Math.min(argCount, sig.params.length - 1);
         for (let i = 0; i < count; i++) {
           const paramType = sig.params[i + 1]!.type;
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
           const argTemp = this.newTemp(paramType, `arg${i}`);
-          this.evalExpr(expr.args[i]!, argTemp);
+          this.evalExpr(arg, argTemp);
           args.push(argTemp.index);
         }
-        for (let i = count; i < expr.args.length; i++) {
-          this.evalExpr(expr.args[i]!, undefined);
+        for (let i = count; i < argCount; i++) {
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          this.evalExpr(arg, undefined);
         }
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({ k: "call", dst: dst.index, func: sig.name, args });
@@ -8850,15 +8870,22 @@ class Lowerer {
       const sig = this.check.functions.get(genericTarget);
       if (sig !== undefined) {
         const args: number[] = [];
-        const count = Math.min(expr.args.length, sig.params.length);
+        // Trailing defaults lower like a plain call's (see the regular-call
+        // path below): the checker's clones evaluate at the call site, right
+        // after the written arguments.
+        const fills = this.check.defaultArgs.get(expr) ?? [];
+        const argCount = expr.args.length + fills.length;
+        const count = Math.min(argCount, sig.params.length);
         for (let i = 0; i < count; i++) {
           const paramType = sig.params[i]!.type;
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
           const argTemp = this.newTemp(paramType, `arg${i}`);
-          this.evalExpr(expr.args[i]!, argTemp);
+          this.evalExpr(arg, argTemp);
           args.push(argTemp.index);
         }
-        for (let i = count; i < expr.args.length; i++) {
-          this.evalExpr(expr.args[i]!, undefined);
+        for (let i = count; i < argCount; i++) {
+          const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+          this.evalExpr(arg, undefined);
         }
         if (dst !== undefined && dst.wasm !== "none") {
           this.emit({ k: "call", dst: dst.index, func: sig.name, args });
@@ -8946,15 +8973,26 @@ class Lowerer {
     }
 
     const args: number[] = [];
-    const count = Math.min(expr.args.length, sig.params.length);
+    // Trailing defaults: the checker recorded this call's omitted slots (see
+    // `defaultArgs`) as fresh clones of the declaration's default
+    // expressions. They lower right after the written arguments, in
+    // parameter order — the default evaluates AT the call site with the same
+    // copy/move law a written argument carries (a defaulted string literal
+    // allocates a fresh object per omitting call, exactly like the written
+    // literal it stands for), so the RC discipline sees nothing new.
+    const fills = this.check.defaultArgs.get(expr) ?? [];
+    const argCount = expr.args.length + fills.length;
+    const count = Math.min(argCount, sig.params.length);
     for (let i = 0; i < count; i++) {
       const paramType = sig.params[i]!.type;
+      const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
       const argTemp = this.newTemp(paramType, `arg${i}`);
-      this.evalExpr(expr.args[i]!, argTemp);
+      this.evalExpr(arg, argTemp);
       args.push(argTemp.index);
     }
-    for (let i = count; i < expr.args.length; i++) {
-      this.evalExpr(expr.args[i]!, undefined);
+    for (let i = count; i < argCount; i++) {
+      const arg = i < expr.args.length ? expr.args[i]! : fills[i - expr.args.length]!;
+      this.evalExpr(arg, undefined);
     }
 
     // An extern call only READS its heap arguments: the host borrows the

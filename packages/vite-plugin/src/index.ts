@@ -87,7 +87,7 @@ import {
   VERSION,
   RHO_ABI_VERSION,
 } from "@play-rho/compiler";
-import type { Diagnostic, ProjectModuleInfo, RhoAbiValueType } from "@play-rho/compiler";
+import type { Diagnostic, ProjectModuleInfo, RhoAbiValueType, ParamDefault } from "@play-rho/compiler";
 import { generateGlue } from "@play-rho/cli/glue";
 import type { ModuleImport } from "@play-rho/cli/glue";
 import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
@@ -298,17 +298,35 @@ export function generateModuleDeclarations(
     lines.push("}");
   }
 
-  const methods: { name: string; params: string[]; paramNames: string[]; result: string }[] = walked.methods.map(
-    (method) => ({ name: method.name, params: method.params, paramNames: method.paramNames, result: method.result }),
-  );
+  const methods: {
+    name: string;
+    params: string[];
+    paramNames: string[];
+    paramDefaults?: (ParamDefault | undefined)[];
+    result: string;
+  }[] = walked.methods.map((method) => ({
+    name: method.name,
+    params: method.params,
+    paramNames: method.paramNames,
+    ...(method.paramDefaults !== undefined ? { paramDefaults: method.paramDefaults } : {}),
+    result: method.result,
+  }));
   // `main` rides the walk itself (`includeMain`): the section declares it
   // like any other export, in the section's own order.
 
   if (methods.length > 0) lines.push("");
   for (const method of methods) {
     const paramTaken = new Set<string>();
+    // ABI v4's trailing defaults: the parameter is optional in the rho
+    // source (`width?: number`); the plugin's dev wrapper fills an omitted
+    // argument with the same ABI-recorded constant the CLI glue's wrapper
+    // carries (see generateModuleRuntime's method bindings).
+    const defaults = method.paramDefaults ?? [];
     const params = method.params
-      .map((t, i) => `${tsParamName(method.paramNames[i], i, paramTaken)}: ${t}`)
+      .map((t, i) => {
+        const optional = defaults[i] !== undefined ? "?" : "";
+        return `${tsParamName(method.paramNames[i], i, paramTaken)}${optional}: ${t}`;
+      })
       .join(", ");
     lines.push(`export declare const ${method.name}: (${params}) => ${method.result};`);
   }

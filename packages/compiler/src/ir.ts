@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, ParamDefault, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -606,6 +606,17 @@ export interface IrFunc {
    * bodies, thunks, methods and monomorphized instances never carry it.
    */
   exported?: boolean;
+  /**
+   * An exported `pub fn`'s trailing parameter defaults, parallel to `params`
+   * (each row `undefined` for an ordinary required parameter): the folded
+   * constant VALUE the `rho_abi` section spells per defaulted parameter, so
+   * the generated glue fills an omitted JS argument with the same constant
+   * the rho source's call sites evaluate. Rho-side call sites never read
+   * this — their fills are the checker's cloned expressions, lowered into
+   * the call's own argument list. Carried only when at least one parameter
+   * carries a default.
+   */
+  paramDefaults?: (ParamDefault | undefined)[];
   /**
    * Present for an `extern` declaration: the wasm import the call sites bind.
    * The function has NO body — the emitter places it in the import section

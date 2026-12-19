@@ -83,6 +83,7 @@ import {
   SetType,
   FnSignature,
   FnType,
+  ParamDefault,
   PrimName,
   PrimType,
   SimdLanes,
@@ -106,6 +107,7 @@ import {
   typesEqual,
 } from "./types.js";
 import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
+import { formatConstDefault } from "./format.js";
 import { KEYWORDS } from "./lexer.js";
 
 export interface TryInfo {
@@ -605,6 +607,13 @@ export interface CheckResult {
    * single declaration has no entry.
    */
   overloads: Map<string, readonly FnSignature[]>;
+  /**
+   * Default-argument fills per call site (see the checker's `defaultArgs`):
+   * the CallExprs that omitted trailing arguments, each with the cloned
+   * default expressions the lowerer lowers right after the written
+   * arguments, in parameter order.
+   */
+  defaultArgs: Map<CallExpr, Expr[]>;
 }
 
 export interface EnumCtorInfo {
@@ -2464,6 +2473,20 @@ class Checker {
    * written callee name).
    */
   readonly overloadCalls = new Map<CallExpr, string>();
+  /**
+   * Default-argument fills, keyed by the CallExpr that omitted trailing
+   * arguments: the cloned default EXPRESSIONS of the callee's trailing
+   * parameters, in parameter order, one fresh clone per call site. The
+   * checker checked each clone as the call's own arguments (expectation =
+   * the parameter's resolved type), and the lowerer lowers them right after
+   * the written arguments — the default evaluates AT the call site, in
+   * argument order, with the same copy/move law a written argument carries.
+   * No hidden thunk exists: a defaulted string literal allocates a fresh
+   * object per omitting call, exactly like the written literal it stands
+   * for. Overload members, trait requirements, externs and closures refuse
+   * defaults, so only the plain / generic / method call shapes consult this.
+   */
+  readonly defaultArgs = new Map<CallExpr, Expr[]>();
   /**
    * Top-level constants (`const NAME: T = LITERAL;`), keyed by the merged
    * name — the root file's plain name, an imported module's `module::NAME`.
@@ -4774,6 +4797,7 @@ class Checker {
       name: param.name,
       type: this.resolveTypeExpr(param.type),
       nameSpan: param.nameSpan,
+      ...(param.defaultValue !== undefined ? { defaultText: formatConstDefault(param.defaultValue) } : {}),
     }));
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
@@ -4902,13 +4926,33 @@ class Checker {
       });
     }
 
-    if (expr.args.length !== decl.params.length) {
+    // Trailing defaults fill at the call site (the same law a plain call
+    // lives by): the omitted slots take fresh clones of the declaration's
+    // default expressions, checked with the instantiated parameter types
+    // below, and recorded for the lowerer. A default never mentions a type
+    // parameter (the declaration law refuses that), but its PARAMETER's type
+    // may: the clones sit after the written arguments in the loop, so the
+    // bindings the written arguments pinned resolve their expectations.
+    const genericRequired = Checker.requiredArgCount(decl.params);
+    if (expr.args.length < genericRequired || expr.args.length > decl.params.length) {
+      const firstDefault = decl.params.findIndex((p) => p.defaultValue !== undefined);
       this.error(
-        `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
+        firstDefault >= 0
+          ? `function '${decl.name}' expects between ${firstDefault} and ${decl.params.length} argument(s), found ${expr.args.length} — the trailing parameters with '= expr' defaults may be omitted`
+          : `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
         "E0205",
       );
     }
+    let genericFills: Expr[] | undefined;
+    if (
+      expr.args.length >= genericRequired &&
+      expr.args.length < decl.params.length
+    ) {
+      genericFills = decl.params.slice(expr.args.length).map((p) => deepCloneAst(p.defaultValue!));
+      this.defaultArgs.set(expr, genericFills);
+    }
+    const allArgs = genericFills !== undefined ? [...expr.args, ...genericFills] : expr.args;
 
     const unpinnedNames =
       pinned === undefined ? paramNames : paramNames.filter((p) => !pinned!.has(p));
@@ -4922,8 +4966,8 @@ class Checker {
     // becomes the closure's expected fn type (`(T) -> U` reads `(i32) -> ?`),
     // and the closure's inferred return binds the still-open parameter (U).
     const deferred: number[] = [];
-    for (let i = 0; i < expr.args.length; i++) {
-      const arg = expr.args[i]!;
+    for (let i = 0; i < allArgs.length; i++) {
+      const arg = allArgs[i]!;
       const paramDecl = decl.params[i];
       const te = paramDecl?.type;
       const mentions = te !== undefined && typeExprMentionsAny(te, paramNames);
@@ -4960,8 +5004,8 @@ class Checker {
         this.checkExpr(arg, undefined);
       }
     }
-    for (let i = decl.params.length; i < expr.args.length; i++) {
-      this.checkExpr(expr.args[i]!, undefined);
+    for (let i = decl.params.length; i < allArgs.length; i++) {
+      this.checkExpr(allArgs[i]!, undefined);
     }
 
     for (const i of deferred) {
@@ -5487,6 +5531,24 @@ class Checker {
           );
           continue;
         }
+        // Defaults never take part in overload resolution: resolution reads
+        // only the written arguments, so a defaulted member's default could
+        // never fill (the set's arity law matches exact argument counts), and
+        // the one shape a default seems to serve next to an overload — a
+        // member whose required prefix equals a sibling's full list — is
+        // exactly the redundancy one function with trailing defaults
+        // expresses. Either side carrying a default refuses the join.
+        if (
+          decl.params.some((p) => p.defaultValue !== undefined) ||
+          priorMembers.some((m) => m.decl.params.some((p) => p.defaultValue !== undefined))
+        ) {
+          this.error(
+            `cannot overload '${decl.name}' while default parameters are in play: resolution reads only the written arguments, so a default inside a set would never fill — write one function whose trailing parameters carry '= expr' and every call omits them there`,
+            decl.nameSpan,
+            "E0205",
+          );
+          continue;
+        }
         if (
           (decl.isPub && !decl.name.includes("::")) ||
           priorMembers.some((m) => m.sig.isExport === true)
@@ -5738,6 +5800,289 @@ class Checker {
       default:
         return false;
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Default parameter values (`fn pad(s: string, width: i32 = 0)`)
+  //
+  // A trailing parameter may carry `= expr`; a call may omit the argument,
+  // and the CALL SITE fills the slot by evaluating the default expression
+  // there (the checker clones the expression per omitting call into
+  // `defaultArgs`; the lowerer lowers it right after the written arguments).
+  // The declaration-time laws live in `checkParamDefaults` below:
+  //
+  // - the constant law (E0200): the default is one of the forms that name a
+  //   compile-time value — a literal (int, float, bool, char, string, or a
+  //   leading `-` on a numeric literal), a `const` item, or an enum
+  //   constructor (a unit variant, or a payload variant over constant
+  //   arguments). Anything with a side effect or a runtime-only name is
+  //   refused: the default is inlined into every omitting call site, so it
+  //   must have one fixed value to inline.
+  // - the type law: the default type-checks against its parameter's type
+  //   (literals adapt, exactly like a written argument). On a GENERIC
+  //   function the default is checked only for constant shape at the
+  //   declaration — the type check runs per call site against the
+  //   INSTANTIATED parameter type (`id[i32]()` accepts `= 0`,
+  //   `id[string]()` refuses it), because a template has no concrete
+  //   parameter type yet. A default that mentions a type parameter is
+  //   refused outright: it is one fixed constant shared by every
+  //   instantiation.
+  // - the surface law: defaults are a function's own call-site surface.
+  //   Trait requirements, trait impl methods and externs refuse them (a
+  //   call through the trait or across the host boundary reads a fixed
+  //   signature that carries no default), closures cannot even spell them
+  //   (the closure parameter grammar has no `=`), and an overload set
+  //   refuses a defaulted member (resolution reads only the written
+  //   arguments, so a default inside a set could never fill — one function
+  //   with trailing defaults serves both arities).
+  // ------------------------------------------------------------------
+
+  /** The declaration-time default laws, run after the constants register. */
+  checkParamDefaults(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind === "FnDecl") {
+        this.checkDeclParamDefaults(item);
+      } else if (item.kind === "ImplDecl") {
+        // A trait impl's methods must match the trait's requirement exactly
+        // (the existing arity law already refuses a count change); the
+        // refusal here keeps a same-arity default from splitting the surface
+        // a bound call or a dyn receiver reads.
+        const traitImpl = item.traitName !== undefined;
+        for (const method of item.methods) {
+          if (traitImpl) {
+            this.refuseParamDefaults(
+              method.params,
+              "a trait impl's method signature must match the trait's requirement — a call through the trait (a bound or a dyn receiver) reads the requirement, which carries no default",
+            );
+          } else {
+            this.checkDeclParamDefaults(method);
+          }
+        }
+      } else if (item.kind === "TraitDecl") {
+        for (const method of item.methods) {
+          this.refuseParamDefaults(
+            method.params,
+            "a trait requirement's signature is the surface every impl and every bound call must match — defaults are one function's own call-site law, so they have no meaning here",
+          );
+        }
+      } else if (item.kind === "ExternDecl") {
+        this.refuseParamDefaults(
+          item.params,
+          "an extern imports one fixed host function — the wasm import takes every parameter, so an omitted argument has no default to fill",
+        );
+      }
+    }
+  }
+
+  /** One declaration's default laws: shape, type, display text, export fold. */
+  private checkDeclParamDefaults(decl: FnDecl): void {
+    const isGeneric = this.isGenericDecl(decl.typeParams);
+    // The registered signature (a generic template has none — instances
+    // build their rows at instantiation, copying `defaultText` through).
+    const sig = isGeneric ? undefined : this.functions.get(decl.name);
+    // Duplicate names already reported: the signature may hold fewer rows
+    // than the declaration, so index-aligned fills only run when the two
+    // line up.
+    const aligned = sig !== undefined && sig.params.length === decl.params.length;
+    const prevModule = this.currentModule;
+    this.currentModule = moduleOfName(decl.name);
+    for (let i = 0; i < decl.params.length; i++) {
+      const param = decl.params[i]!;
+      const dflt = param.defaultValue;
+      if (dflt === undefined) continue;
+      if (param.isSelf) {
+        this.error(
+          "the receiver cannot take a default value — 'self' is written by every call's receiver, never omitted",
+          dflt.span,
+        );
+        continue;
+      }
+      const what = `the default of parameter '${param.name}' of '${decl.name}'`;
+      if (!this.constDefaultShape(dflt, what)) continue;
+      if (isGeneric) {
+        // A default that names a type parameter has no fixed value across
+        // instantiations; the constant forms can only carry one through an
+        // explicit type-argument list on a constructor call.
+        let offender: string | undefined;
+        walkDefaultCtorTypeArgs(dflt, (te) => {
+          for (const tp of decl.typeParams!) {
+            if (typeExprMentionsAny(te, [tp])) offender = tp;
+          }
+        });
+        if (offender !== undefined) {
+          this.error(
+            `${what} cannot mention type parameter '${offender}' — a default is one fixed constant shared by every instantiation, so its type must not depend on the call's type arguments`,
+            dflt.span,
+          );
+        }
+        continue;
+      }
+      // Type law: checked against the declared parameter type, the same
+      // expectation-literal-adaptation a written argument lives by.
+      this.pushScope();
+      const paramType = aligned ? sig!.params[i]!.type : this.resolveTypeExpr(param.type);
+      const initType = this.checkExpr(dflt, paramType);
+      if (initType.kind !== "error" && paramType.kind !== "error") {
+        this.unify(initType, paramType, dflt.span, what);
+      }
+      this.popScope();
+      if (!aligned) continue;
+      sig!.params[i]!.defaultText = formatConstDefault(dflt);
+      // The export fold: the value the `rho_abi` section spells so the
+      // generated glue fills an omitted JS argument with the same constant.
+      if (sig!.isExport === true) {
+        const folded = this.foldConstDefault(dflt, paramType, decl.name, what);
+        if (folded !== undefined) sig!.params[i]!.defaultValue = folded;
+      }
+    }
+    this.currentModule = prevModule;
+  }
+
+  /**
+   * The constant law for a default expression (E0200): literals (int, float,
+   * bool, char, string, or a leading `-` on a numeric literal), a `const`
+   * item (bare or module-qualified), or an enum constructor — a `Enum::Variant`
+   * path, or a call to one whose every payload argument is itself constant.
+   * These are exactly the forms that name one compile-time value, which is
+   * what inlining into every omitting call site needs. The enum-constructor
+   * arms accept the SHAPE (any `X::Y` path or call to one); resolving the
+   * enum is the type law's business (`checkExpr` against the parameter type
+   * reports an unknown enum or variant there, and at a generic function the
+   * per-call-site clones do).
+   */
+  private constDefaultShape(expr: Expr, what: string): boolean {
+    switch (expr.kind) {
+      case "IntLitExpr":
+      case "FloatLitExpr":
+      case "BoolLitExpr":
+      case "CharLitExpr":
+      case "StringLitExpr":
+        return true;
+      case "UnaryExpr":
+        if (expr.op === "-" && (expr.operand.kind === "IntLitExpr" || expr.operand.kind === "FloatLitExpr")) {
+          return true;
+        }
+        break;
+      case "IdentExpr":
+        if (this.consts.has(expr.name)) return true;
+        this.error(
+          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.name}' names no constant (E0200)`,
+          expr.span,
+        );
+        return false;
+      case "PathExpr": {
+        if (this.consts.has(expr.segments.join("::"))) return true;
+        if (expr.segments.length >= 2) return true;
+        this.error(
+          `${what} must be a constant expression — a literal, a 'const' item or an enum constructor; '${expr.segments.join("::")}' names no constant (E0200)`,
+          expr.span,
+        );
+        return false;
+      }
+      case "CallExpr":
+        if (expr.callee.kind === "PathExpr" && expr.callee.segments.length >= 2) {
+          for (const arg of expr.args) {
+            if (!this.constDefaultShape(arg, what)) return false;
+          }
+          return true;
+        }
+        break;
+    }
+    this.error(
+      `${what} must be a constant expression — a literal, a 'const' item or an enum constructor (E0200): a default is inlined into every call site that omits the argument, so a form with a side effect or a runtime value has nothing to inline`,
+      expr.span,
+    );
+    return false;
+  }
+
+  /**
+   * The export fold (E0201): a `pub fn`'s default must fold to a scalar or a
+   * string — the `rho_abi` section spells each default's exact value so the
+   * generated glue can fill an omitted JS argument, and only these two rows
+   * have a boundary spelling. An enum-constructor default stays legal on
+   * non-exported functions (the rho-side clones inline it); on an export it
+   * is refused with the boundary's own voice.
+   */
+  private foldConstDefault(
+    expr: Expr,
+    paramType: RhoType,
+    exportName: string,
+    what: string,
+  ): ParamDefault | undefined {
+    switch (expr.kind) {
+      case "IntLitExpr":
+      case "FloatLitExpr":
+      case "BoolLitExpr":
+      case "CharLitExpr":
+        return { kind: "scalar", name: this.defaultScalarName(paramType), value: this.literalScalarValue(expr) };
+      case "StringLitExpr":
+        return { kind: "string", value: expr.value };
+      case "UnaryExpr":
+        if (expr.op === "-") {
+          const inner = this.foldConstDefault(expr.operand, paramType, exportName, what);
+          if (inner !== undefined && inner.kind === "scalar" && typeof inner.value !== "boolean") {
+            return { kind: "scalar", name: inner.name, value: -inner.value };
+          }
+        }
+        return undefined;
+      case "IdentExpr": {
+        const cnst = this.consts.get(expr.name);
+        return cnst !== undefined ? this.foldConstDefault(cnst.init, paramType, exportName, what) : undefined;
+      }
+      case "PathExpr": {
+        const cnst = this.consts.get(expr.segments.join("::"));
+        if (cnst !== undefined) return this.foldConstDefault(cnst.init, paramType, exportName, what);
+        // An enum-constructor path: no boundary spelling (the error below).
+        break;
+      }
+    }
+    this.error(
+      `exported '${exportName}' takes a parameter whose default is an enum constructor — an export's default must be a scalar or string constant (E0201): the rho_abi section spells each default's value so hosts fill an omitted argument, and a constructor has no value spelling; drop the default from the export or give it a constant one`,
+      expr.span,
+      "E0201",
+    );
+    return undefined;
+  }
+
+  /** The boundary scalar row a folded default rides: the parameter's own prim name. */
+  private defaultScalarName(paramType: RhoType): string {
+    return paramType.kind === "prim" && paramType.name !== "unit" ? paramType.name : "i32";
+  }
+
+  /** The JS-side value of one literal node (the fold's leaf rows). */
+  private literalScalarValue(expr: Expr): number | bigint | boolean {
+    switch (expr.kind) {
+      case "IntLitExpr":
+        return expr.value;
+      case "FloatLitExpr":
+        return expr.value;
+      case "BoolLitExpr":
+        return expr.value;
+      case "CharLitExpr":
+        return expr.value;
+      default:
+        return 0;
+    }
+  }
+
+  /** Refuse every default in a signature that cannot carry them. */
+  private refuseParamDefaults(params: Param[], why: string): void {
+    for (const param of params) {
+      if (param.defaultValue !== undefined) {
+        this.error(`a parameter default has no meaning here: ${why}`, param.defaultValue.span);
+      }
+    }
+  }
+
+  /**
+   * The number of arguments a call must write: everything before the first
+   * defaulted parameter. A call may pass between this and `params.length`;
+   * the omitted trailing arguments fill from the defaults at the call site.
+   */
+  private static requiredArgCount(params: Param[]): number {
+    let count = 0;
+    while (count < params.length && params[count]!.defaultValue === undefined) count += 1;
+    return count;
   }
 
   /**
@@ -8406,23 +8751,61 @@ class Checker {
       return { kind: "error" };
     }
 
-    if (expr.args.length !== sig.params.length) {
-      this.error(
-        `function '${name}' expects ${sig.params.length} argument(s), found ${expr.args.length}`,
-        expr.span,
-        "E0205",
-      );
+    // Trailing defaults: a call may omit the callee's defaulted trailing
+    // parameters. The missing slots fill with FRESH CLONES of the
+    // declaration's default expressions, checked here as the call's own
+    // arguments (expectation = the parameter's resolved type, so a literal
+    // adapts exactly as it would to a written argument) and recorded in
+    // `defaultArgs` for the lowerer, which lowers them right after the
+    // written arguments. The default evaluates AT the call site — no hidden
+    // thunk, one fresh value per omitting call.
+    const decl = this.fnDecls.get(name);
+    const required =
+      decl !== undefined && decl.params.length === sig.params.length
+        ? Checker.requiredArgCount(decl.params)
+        : sig.params.length;
+    if (expr.args.length < required || expr.args.length > sig.params.length) {
+      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0205");
     }
-    const count = Math.min(expr.args.length, sig.params.length);
+    let fills: Expr[] | undefined;
+    if (
+      decl !== undefined &&
+      decl.params.length === sig.params.length &&
+      expr.args.length >= required &&
+      expr.args.length < sig.params.length
+    ) {
+      fills = decl.params.slice(expr.args.length).map((p) => deepCloneAst(p.defaultValue!));
+      this.defaultArgs.set(expr, fills);
+    }
+    const allArgs = fills !== undefined ? [...expr.args, ...fills] : expr.args;
+    const count = Math.min(allArgs.length, sig.params.length);
     for (let i = 0; i < count; i++) {
       const param = sig.params[i]!;
-      const argType = this.checkExpr(expr.args[i]!, param.type);
-      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${name}'`);
+      const argType = this.checkExpr(allArgs[i]!, param.type);
+      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${name}'`);
     }
-    for (let i = count; i < expr.args.length; i++) {
-      this.checkExpr(expr.args[i]!, undefined);
+    for (let i = count; i < allArgs.length; i++) {
+      this.checkExpr(allArgs[i]!, undefined);
     }
     return sig.returnType;
+  }
+
+  /**
+   * The plain call's arity message. A callee with trailing defaults accepts
+   * a range of argument counts (everything before the first default is
+   * required), so the message names the range and the omission law instead
+   * of a single expected count.
+   */
+  private plainCallArityMessage(name: string, sig: FnSignature, found: number): string {
+    const decl = this.fnDecls.get(name);
+    const firstDefault =
+      decl !== undefined && decl.params.length === sig.params.length
+        ? decl.params.findIndex((p) => p.defaultValue !== undefined)
+        : -1;
+    if (firstDefault < 0) {
+      return `function '${name}' expects ${sig.params.length} argument(s), found ${found}`;
+    }
+    return `function '${name}' expects between ${firstDefault} and ${sig.params.length} argument(s), found ${found} — the trailing parameters with '= expr' defaults may be omitted`;
   }
 
   // ------------------------------------------------------------------
@@ -10252,23 +10635,48 @@ class Checker {
     // (e.g. `fn area}self)`), so treat it as "expects nothing" rather than
     // letting -1 drive the loop bounds below.
     const expectedArgCount = Math.max(0, sig.params.length - 1);
-    if (expr.args.length !== expectedArgCount) {
+    // Trailing defaults, the same call-site law a plain call lives by: the
+    // omitted slots take fresh clones of the method declaration's default
+    // expressions (the receiver already lowered as argument 0 — a default
+    // never rides `self`), checked here as the call's own arguments and
+    // recorded for the lowerer. Inherent methods only: trait requirements
+    // and trait impls refuse defaults, so a bound call or a dyn receiver
+    // never reads one.
+    const methodDecl = this.fnDecls.get(sig.name);
+    const methodRequired =
+      methodDecl !== undefined && methodDecl.params.length === sig.params.length
+        ? Math.max(0, Checker.requiredArgCount(methodDecl.params) - 1)
+        : expectedArgCount;
+    if (expr.args.length < methodRequired || expr.args.length > expectedArgCount) {
       this.error(
         sig.params.length === 0
           ? `method '${tName}::${methodName}' must take 'self' (its declaration carries no parameters)`
-          : `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
+          : this.methodArityMessage(tName, methodName, sig, expectedArgCount, expr.args.length),
         expr.span,
         "E0206",
       );
     }
-    const count = Math.min(expr.args.length, expectedArgCount);
+    const methodFillable =
+      methodDecl !== undefined &&
+      methodDecl.params.length === sig.params.length &&
+      expr.args.length < expectedArgCount &&
+      expr.args.length >= methodRequired;
+    let methodFills: Expr[] | undefined;
+    if (methodFillable) {
+      methodFills = methodDecl.params
+        .slice(expr.args.length + 1)
+        .map((p) => deepCloneAst(p.defaultValue!));
+      this.defaultArgs.set(expr, methodFills);
+    }
+    const allArgs = methodFills !== undefined ? [...expr.args, ...methodFills] : expr.args;
+    const count = Math.min(allArgs.length, expectedArgCount);
     for (let i = 0; i < count; i++) {
       const param = sig.params[i + 1]!;
-      const argType = this.checkExpr(expr.args[i]!, param.type);
-      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${methodName}'`);
+      const argType = this.checkExpr(allArgs[i]!, param.type);
+      this.unify(argType, param.type, allArgs[i]!.span, `argument ${i + 1} of '${methodName}'`);
     }
-    for (let i = count; i < expr.args.length; i++) {
-      this.checkExpr(expr.args[i]!, undefined);
+    for (let i = count; i < allArgs.length; i++) {
+      this.checkExpr(allArgs[i]!, undefined);
     }
 
     // The mut call's place law: the receiver must be a mutable place — a
@@ -10286,6 +10694,29 @@ class Checker {
     }
     this.methodCalls.set(expr, sig.name);
     return sig.returnType;
+  }
+
+  /**
+   * The method call's arity message. A method with trailing defaults accepts
+   * a range of argument counts, so the message names the range and the
+   * omission law instead of one expected count.
+   */
+  private methodArityMessage(
+    tName: string,
+    methodName: string,
+    sig: FnSignature,
+    expectedArgCount: number,
+    found: number,
+  ): string {
+    const decl = this.fnDecls.get(sig.name);
+    const firstDefault =
+      decl !== undefined && decl.params.length === sig.params.length
+        ? decl.params.findIndex((p) => p.defaultValue !== undefined)
+        : -1;
+    if (firstDefault <= 0) {
+      return `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${found}`;
+    }
+    return `method '${tName}::${methodName}' expects between ${firstDefault - 1} and ${expectedArgCount} argument(s), found ${found} — the trailing parameters with '= expr' defaults may be omitted`;
   }
 
   /**
@@ -16387,6 +16818,29 @@ function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
 }
 
 /**
+ * Visit every explicit type-argument list written inside a default parameter
+ * expression. Defaults are constant expressions (literals, `const` names,
+ * enum constructors), so the only type positions they can carry are the
+ * explicit type arguments on a constructor call (`Tree::Leaf[T](v)`) — the
+ * walk a generic function's default law uses to refuse a default that
+ * mentions one of the function's type parameters.
+ */
+function walkDefaultCtorTypeArgs(node: unknown, visit: (te: TypeExpr) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) walkDefaultCtorTypeArgs(item, visit);
+    return;
+  }
+  if (node === null || typeof node !== "object") return;
+  const obj = node as Record<string, unknown>;
+  if (obj.kind === "CallExpr" && Array.isArray(obj.typeArgs)) {
+    for (const te of obj.typeArgs as TypeExpr[]) visit(te);
+  }
+  for (const value of Object.values(obj)) {
+    if (value !== null && typeof value === "object") walkDefaultCtorTypeArgs(value, visit);
+  }
+}
+
+/**
  * Type check a parsed module. Never throws; collects diagnostics.
  */
 export function checkModule(
@@ -16412,6 +16866,10 @@ export function checkModule(
   // Constants register before any body checks, so every function body (and
   // every initializer's own literals) resolves against the full table.
   checker.collectConsts(module);
+  // Default parameter values validate after the constants register (a
+  // default may name one) and before any body check (a call site's fill
+  // reads the declaration's validated shape).
+  checker.checkParamDefaults(module);
 
   // Top-level bodies. The list is snapshotted: checking a body may register
   // monomorphized instances, whose bodies are checked afterwards from the
@@ -16476,6 +16934,7 @@ export function checkModule(
     mainErrShow: checker.mainErrShow,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
+    defaultArgs: checker.defaultArgs,
     collectionEqs: checker.collectionEqs,
     collectionCmps: checker.collectionCmps,
     flow: checker.flow,

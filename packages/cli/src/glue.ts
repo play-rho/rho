@@ -184,6 +184,7 @@ import {
   type RhoAbiImport,
   type RhoAbiValueType,
   type RhoTsNames,
+  type ParamDefault,
 } from "@play-rho/compiler";
 
 /** One declared import of the module, as `WebAssembly.Module.imports` reports it. */
@@ -900,6 +901,16 @@ export function generateGlueDeclarations(
       if (raw !== undefined && isObjectValue(raw)) return types.type(raw);
       return charInfo !== undefined && charInfo.params.includes(i) && t === "number" ? "string" : t;
     });
+    // ABI v4's trailing defaults: the declaration marks the parameter
+    // optional (`width?: number`) and the wrapper's JS binding carries the
+    // same constant as its own parameter default, so an omitted argument
+    // fills before validation — the same value the module's rho call sites
+    // inline.
+    const paramDefaults = method.paramDefaults ?? [];
+    const paramsDeclared = params.map((t, i) => {
+      const optional = paramDefaults[i] !== undefined ? "?" : "";
+      return `${paramNames[i]}${optional}: ${t}`;
+    });
     const viewInfo = opts?.views?.get(method.name);
     // A view-mode result keeps its copy-mode type's identity (a typed array
     // over module memory) but spells the shape the payload's own law gives
@@ -956,7 +967,7 @@ export function generateGlueDeclarations(
         "   */",
       );
     }
-    return [...docs, `  ${method.name}(${params.map((t, i) => `${paramNames[i]}: ${t}`).join(", ")}): ${result};`];
+    return [...docs, `  ${method.name}(${paramsDeclared.join(", ")}): ${result};`];
   });
 
   if (types.decls.length > 0 || types.hasResult) {
@@ -1990,7 +2001,26 @@ export function generateGlue(
     const labels = exp.params.map((_, i) => tsParamName(exp.paramNames[i], i, labelTaken));
     const labelOf = (i: number): string => labels[i]!;
 
-    emit(`  const ${exp.name} = (${exp.params.map((_, i) => `arg${i}`).join(", ")}) => {`);
+    // The wrapper's JS bindings carry the ABI v4 defaults as their own
+    // parameter defaults: an omitted argument fills with the folded
+    // constant BEFORE validation runs, so the parameter law (shape, bounds,
+    // detached probes) judges the value that actually crosses. A char in
+    // the string mapping fills as its one-character string.
+    const expDefaults = exp.paramDefaults ?? [];
+    const jsDefaultLiteral = (d: ParamDefault): string => {
+      if (d.kind === "string") return JSON.stringify(d.value);
+      if (d.name === "bool") return d.value ? "true" : "false";
+      if (d.name === "i64") return `${d.value}n`;
+      if (d.name === "char") {
+        return charString ? JSON.stringify(String.fromCodePoint(Number(d.value))) : String(d.value);
+      }
+      if (d.name === "f32" || d.name === "f64") return String(d.value);
+      return String(d.value);
+    };
+    const wrapperParams = exp.params
+      .map((_, i) => (expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`))
+      .join(", ");
+    emit(`  const ${exp.name} = (${wrapperParams}) => {`);
     // Validate everything first: no allocation, no crossing on a wrong call.
     // A composite parameter validates recursively (the descriptor's phrases
     // name the parameter plus the field/variant path that failed); a typed

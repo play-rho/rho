@@ -106,8 +106,8 @@ fn main() -> i32 {
   // approx's own failure message: the ulp count when computable, the plain
   // line when a NaN is involved, and silence when the check passes.
   let a = test::suiteNew();
-  let a = test::approx(a, "norm", 1.0, 1.0000001, 4, 0.0);
-  let a = test::approx(a, "ok", 1.0, 1.0000000000000002, 4, 0.0);
+  let a = test::approx(a, "norm", 1.0, 1.0000001);
+  let a = test::approx(a, "ok", 1.0, 1.0000000000000002);
   let a = test::approx(a, "nan msg", 1.0, 0.0 / 0.0, 4, 0.0);
   println(test::report(a));
 

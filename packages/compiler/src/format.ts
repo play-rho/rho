@@ -413,11 +413,52 @@ function formatTypeExpr(t: TypeExpr): string {
 /** One parameter of a declaration or closure header, without separators. */
 function paramText(p: Param): string {
   if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
-  return `${p.name}: ${formatTypeExpr(p.type)}`;
+  const dflt = p.defaultValue !== undefined ? ` = ${formatConstDefault(p.defaultValue)}` : "";
+  return `${p.name}: ${formatTypeExpr(p.type)}${dflt}`;
 }
 
 function formatParams(params: Param[]): string {
   return params.map(paramText).join(", ");
+}
+
+/**
+ * The text of a default parameter value, `= expr`'s expression. Defaults are
+ * constant expressions (literals, `const` names, enum constructors — the
+ * checker's E0200 law), and every one of those forms prints from the node's
+ * own fields, with no comment placement involved: a comment written inside a
+ * default expression has no slot here, and the ordinary never-lose-a-comment
+ * law responds by leaving the whole source untouched. Shared with the LSP's
+ * signature renderer, which spells the same text the formatter would.
+ */
+export function formatConstDefault(expr: Expr): string {
+  switch (expr.kind) {
+    case "IntLitExpr":
+    case "FloatLitExpr":
+      return expr.raw;
+    case "BoolLitExpr":
+      return expr.value ? "true" : "false";
+    case "CharLitExpr":
+      return escapeChar(expr.value);
+    case "StringLitExpr":
+      return escapeString(expr.value);
+    case "IdentExpr":
+      return expr.name;
+    case "PathExpr":
+      return expr.segments.join("::");
+    case "UnaryExpr":
+      return `-${formatConstDefault(expr.operand)}`;
+    case "CallExpr": {
+      const tyArgs =
+        expr.typeArgs !== undefined && expr.typeArgs.length > 0
+          ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
+          : "";
+      return `${formatConstDefault(expr.callee)}${tyArgs}(${expr.args.map(formatConstDefault).join(", ")})`;
+    }
+    default:
+      // Unreachable for a checked module (E0200 refuses every other shape);
+      // the span's source text is the honest fallback for recovery parses.
+      return "<error>";
+  }
 }
 
 /**

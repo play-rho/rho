@@ -4154,6 +4154,22 @@ fn main() -> i32 {
   ["lit/map-loop-leak-clean",
     'fn main() -> i32 {\n  let mut n = 0;\n  while n < 300 {\n    let m: Map[i32, Array[i32]] = {1: [1, 2], 2: [3]};\n    n += m.len();\n  }\n  return n;\n}\n',
     "", 300],
+  // ---- default parameter values ----
+  // A trailing default fills at the call site: the omitted call allocates a
+  // fresh string per evaluation and the run still ends leak-free (the fill
+  // is an ordinary argument expression to the RC pass). Explicit passing
+  // skips the default; the defaulted string default rides every omitting
+  // call.
+  ["fn/defaults-omit-and-pass",
+    'const WIDE: i32 = 8;\n\nfn pad(s: string, width: i32 = WIDE, punct: string = "!") -> string {\n  let mut out = s;\n  while out.len() < width {\n    out = out + ".";\n  }\n  out + punct\n}\n\nfn main() -> i32 {\n  let mut n = 0;\n  let mut acc = 0;\n  while n < 500 {\n    acc += pad("ab").len();\n    acc += pad("ab", 2).len();\n    acc += pad("ab", 2, "?").len();\n    n += 1;\n  }\n  return acc;\n}\n',
+    "", 7500],
+  // Defaults on a generic function (the default type-checks against the
+  // instantiated signature), on an inherent method (the receiver is written,
+  // the trailing step may be omitted), and an enum-constructor default whose
+  // payload allocates per omitting call.
+  ["fn/defaults-generic-method-enum",
+    'enum Shade {\n  Pale,\n  Deep(i32),\n}\n\nfn id[T](x: T, pad: i32 = 0) -> T {\n  x\n}\n\nstruct Counter {\n  n: i32,\n}\n\nimpl Counter {\n  fn bump(self, step: i32 = 2) -> Counter {\n    Counter { n: self.n + step }\n  }\n}\n\nfn score(c: Shade = Shade::Deep(5)) -> i32 {\n  match c {\n    Shade::Pale => 1,\n    Shade::Deep(n) => n,\n  }\n}\n\nfn main() -> i32 {\n  if id(41) != 41 { return 1; }\n  if id[i64](41i64, 1) != 41 { return 2; }\n  let a = Counter { n: 5 }.bump();\n  let b = Counter { n: 5 }.bump(4);\n  if a.n != 7 { return 3; }\n  if b.n != 9 { return 4; }\n  if score() != 5 { return 5; }\n  if score(Shade::Deep(9)) != 9 { return 6; }\n  return 0;\n}\n',
+    "", 0],
   // ---- function overloads ----
   // Two candidates, two call sites: each call lands on the member whose exact
   // parameter types match (the i32 member and the string member return

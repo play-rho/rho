@@ -1265,10 +1265,42 @@ export class TypeContext {
   }
 }
 
+/**
+ * The folded VALUE of an exported function's default parameter: what the
+ * `rho_abi` section spells so the generated glue can fill an omitted JS
+ * argument with the same constant the rho source's call sites evaluate.
+ * Scalars and strings only — a const item's initializer is itself a scalar
+ * or string literal (E0217's law), so every constant a default can name
+ * folds to one of these rows; an enum-constructor default is a legal
+ * non-export default but has no boundary spelling (E0201 refuses it on an
+ * export).
+ */
+export type ParamDefault =
+  | { kind: "scalar"; name: string; value: number | bigint | boolean }
+  | { kind: "string"; value: string };
+
+/**
+ * One parameter row of a resolved function signature. `defaultText` spells a
+ * trailing parameter's `= expr` default the way the formatter would (the
+ * checker writes it from the declaration's expression), so the editor
+ * surfaces — signature help, hover — name the defaulted parameter and show
+ * its value; `defaultValue` carries the folded VALUE the `rho_abi` section
+ * spells for an EXPORTED function's default (see `ParamDefault`). Both are
+ * absent on an ordinary required parameter, and a default never participates
+ * in overload matching: resolution reads only these rows' types.
+ */
+export interface FnParamSig {
+  name: string;
+  type: RhoType;
+  nameSpan: Span;
+  defaultText?: string;
+  defaultValue?: ParamDefault;
+}
+
 export interface FnSignature {
   name: string;
   nameSpan: Span;
-  params: { name: string; type: RhoType; nameSpan: Span }[];
+  params: FnParamSig[];
   returnType: RhoType;
   declSpan: Span;
   /**

@@ -71,8 +71,10 @@ pub fn digitVal(c: i32) -> i32 {
 // string limit: rho builds characters from byte values).
 /// One hex digit (0..15) as its ASCII character CODE, lower or upper case —
 /// the exact bytes `encode` emits. Defined for every i32 by that arithmetic;
-/// callers mask to a nibble first.
-pub fn digitChar(d: i32, upper: bool) -> i32 {
+/// callers mask to a nibble first. `upper` defaults to false — the lower-case
+/// spelling every digest and escape encoder writes — so the common form is
+/// `hex::digitChar(n)`.
+pub fn digitChar(d: i32, upper: bool = false) -> i32 {
   if d < 10 {
     d + 0x30
   } else {
@@ -179,8 +181,10 @@ fn width32(v: i32) -> i32 {
 /// ```
 ///
 /// Prints `DE00`, `02`, `1f600`, then `ffffffff` — the pattern is unsigned
-/// even where the value is negative.
-pub fn encodeI32(v: i32, digits: i32, upper: bool) -> string {
+/// even where the value is negative. `digits` defaults to 8 (the full word,
+/// the digest spelling) and `upper` to false, so `hex::encodeI32(v)` is the
+/// one-line word form.
+pub fn encodeI32(v: i32, digits: i32 = 8, upper: bool = false) -> string {
   let sig = width32(v);
   let mut k = if digits > sig {
     digits
@@ -228,8 +232,9 @@ fn width64(v: i64) -> i32 {
 /// }
 /// ```
 ///
-/// Prints `ffffffffffffffff`, then `1234`.
-pub fn encodeI64(v: i64, digits: i32, upper: bool) -> string {
+/// Prints `ffffffffffffffff`, then `1234`. The defaults mirror encodeI32's:
+/// `digits` is 16 (the full double word), `upper` false.
+pub fn encodeI64(v: i64, digits: i32 = 16, upper: bool = false) -> string {
   let sig = width64(v);
   let mut k = if digits > sig {
     digits

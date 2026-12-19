@@ -166,6 +166,7 @@ const INDEX = [
     sections: ["Generics"],
   },
   { file: "overloads.rho", spec: ["overload", "overload set"], sections: ["Function overloads"] },
+  { file: "defaults.rho", spec: ["default parameter values", "= expr"], sections: ["Default parameter values"] },
   {
     file: "closures.rho",
     spec: ["captures", "captures are by value", "shared cell"],

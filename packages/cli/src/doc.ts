@@ -58,7 +58,7 @@ import {
   RHO_BUILTIN_TRAITS,
   RHO_BUILTIN_TYPES,
 } from "@play-rho/compiler/builtins-doc";
-import { type FnDecl } from "@play-rho/compiler";
+import { formatConstDefault, type FnDecl } from "@play-rho/compiler";
 import { type ResolvedBuiltinMethod } from "@play-rho/compiler/builtins-doc";
 
 // ---------------------------------------------------------------------------
@@ -204,7 +204,14 @@ function typeText(t: TypeExpr): string {
 /** A parameter list, `self` spelled bare (`mut self` when the receiver mutates): `b: Bytes, upper: bool`. */
 function paramsText(params: Param[]): string {
   return params
-    .map((p) => (p.isSelf ? (p.mutSelf === true ? "mut self" : "self") : `${p.name}: ${typeText(p.type)}`))
+    .map((p) => {
+      if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
+      // A trailing default rides its spelled value, the same text the
+      // compiler's formatter prints (formatConstDefault is the law; the
+      // twin-drift harness pins both printers to it).
+      const type = `${p.name}: ${typeText(p.type)}`;
+      return p.defaultValue !== undefined ? `${type} = ${formatConstDefault(p.defaultValue)}` : type;
+    })
     .join(", ");
 }
 

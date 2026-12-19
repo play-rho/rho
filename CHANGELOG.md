@@ -292,6 +292,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   read). Compiler surface: `EmitOptions.onReport` receives the whole
   report as an `EmitReport` object and `EmitOptions.counters` turns the
   instrumentation on — a host can consume the report directly.
+- **Default parameter values — a trailing parameter may carry `= expr` and a
+  call may omit the argument** — `fn pad(s: string, width: i32 = 8)` needs no
+  overload pair and no `Spec`-with-`..base` object for the one-knob case. The
+  default evaluates AT each omitting call site (the expression compiles into
+  every call that omits it, exactly like a written argument — a defaulted
+  string literal allocates a fresh object per omitting call, and the RC law
+  is the written argument's), never in a hidden thunk. The default must be a
+  constant expression — a literal, a `const` item or an enum constructor
+  (E0200) — and type-checks against its parameter; on a generic function the
+  type check runs per call site against the instantiated signature, and a
+  default mentioning a type parameter is refused. Defaults are trailing (the
+  parser refuses a required parameter after a defaulted one), never ride
+  `self`, and never take part in overload resolution: an overload member
+  cannot carry one, and neither can a trait requirement, a trait impl method
+  or an `extern` (E0200); closures cannot spell them. On an exported `pub fn`
+  the folded default VALUE rides the `rho_abi` section (ABI v3 -> v4: one
+  has-default byte plus the value per export parameter), the generated
+  `.d.ts` spells the parameter optional (`width?: number`) in the raw and the
+  glue flavor alike, and the glue's wrapper fills an omitted JS argument with
+  the same constant (an export's default must fold to a scalar or string — an
+  enum-constructor default stays legal on non-exported functions, E0201).
+  Signature help names the defaulted parameter and shows its value
+  (`fn pad(s: string, width: i32 = 8) -> string`); hover and `rho doc` mirror
+  the written declaration. std collapses its first knob sites:
+  `hex::digitChar(d, upper = false)`, `hex::encodeI32(v, digits = 8, upper =
+  false)`, `hex::encodeI64(v, digits = 16, upper = false)`, and
+  `test::approxF64(a, b, maxUlps = 4, absTol = 0.0)` /
+  `test::approx(s, label, want, got, maxUlps = 4, absTol = 0.0)` — call sites
+  that spelled `false`/`8`/`16`/`4, 0.0` drop them.
 
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
