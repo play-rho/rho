@@ -12505,7 +12505,7 @@ class Checker {
     // control (return/break/continue) contributes vacuous truth — control
     // never reaches the join from it.
     const flowBefore = new Set(this.assignedFlow);
-    const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
+    let thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
     const thenDiv = blockDiverges(expr.thenBranch);
     const thenFlow = this.assignedFlow;
     this.assignedFlow = flowBefore;
@@ -12533,6 +12533,36 @@ class Checker {
     }
     if (elseDiv) {
       return thenType;
+    }
+    // The branch join's empty-literal law (the match-arm join's sibling): a
+    // bare `None` in a branch's value position took the default
+    // instantiation (`Option[i32]`) only because no expected type reached it;
+    // when the sibling branch names a different Option instantiation, THAT
+    // type is the fixed one and the literal re-anchors onto it instead of
+    // failing the join. With both sides bare, or no Option sibling to
+    // anchor to, the default stands — diagnostic included, unchanged.
+    if (!typesEqual(thenType, elseType)) {
+      const thenNone = this.bareOptionNoneValue(expr.thenBranch);
+      const elseNone =
+        expr.elseBranch !== undefined && expr.elseBranch.kind === "BlockExpr"
+          ? this.bareOptionNoneValue(expr.elseBranch)
+          : undefined;
+      if (
+        thenNone !== undefined &&
+        elseNone === undefined &&
+        this.isBuiltinOptionType(thenType) &&
+        this.isBuiltinOptionType(elseType)
+      ) {
+        this.retypeBareNone(thenNone, expr.thenBranch, elseType);
+        thenType = elseType;
+      } else if (
+        elseNone !== undefined &&
+        this.isBuiltinOptionType(thenType) &&
+        this.isBuiltinOptionType(elseType)
+      ) {
+        this.retypeBareNone(elseNone, expr.elseBranch as BlockExpr, thenType);
+        elseType = thenType;
+      }
     }
     if (typesEqual(thenType, elseType)) {
       return thenType;
@@ -12638,7 +12668,7 @@ class Checker {
     this.pushScope();
     this.assignedFlow = new Set(flowBefore);
     this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
-    const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
+    let thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
     this.popScope();
     const thenDiv = blockDiverges(expr.thenBranch);
     const thenFlow = sawPatternError ? new Set(flowBefore) : this.assignedFlow;
@@ -12663,6 +12693,36 @@ class Checker {
     if (elseDiv) {
       return thenType;
     }
+    // The branch join's empty-literal law (the match-arm join's sibling): a
+    // bare `None` in a branch's value position took the default
+    // instantiation (`Option[i32]`) only because no expected type reached it;
+    // when the sibling branch names a different Option instantiation, THAT
+    // type is the fixed one and the literal re-anchors onto it instead of
+    // failing the join. With both sides bare, or no Option sibling to
+    // anchor to, the default stands — diagnostic included, unchanged.
+    if (!typesEqual(thenType, elseType)) {
+      const thenNone = this.bareOptionNoneValue(expr.thenBranch);
+      const elseNone =
+        expr.elseBranch !== undefined && expr.elseBranch.kind === "BlockExpr"
+          ? this.bareOptionNoneValue(expr.elseBranch)
+          : undefined;
+      if (
+        thenNone !== undefined &&
+        elseNone === undefined &&
+        this.isBuiltinOptionType(thenType) &&
+        this.isBuiltinOptionType(elseType)
+      ) {
+        this.retypeBareNone(thenNone, expr.thenBranch, elseType);
+        thenType = elseType;
+      } else if (
+        elseNone !== undefined &&
+        this.isBuiltinOptionType(thenType) &&
+        this.isBuiltinOptionType(elseType)
+      ) {
+        this.retypeBareNone(elseNone, expr.elseBranch as BlockExpr, thenType);
+        elseType = thenType;
+      }
+    }
     if (typesEqual(thenType, elseType)) {
       return thenType;
     }
@@ -12671,6 +12731,49 @@ class Checker {
       expr.span,
     );
     return { kind: "error" };
+  }
+
+  /**
+   * The bare empty-variant literal spellings the checker defaults: `None` and
+   * `Option::None` name the built-in Option's zero-payload variant. A branch's
+   * value can ride a block, so a value-carrying block whose tail is the bare
+   * literal counts too. Returns the literal node, or undefined when the
+   * expression is anything else — anything carrying its own payload or whose
+   * type was fixed by its own construct.
+   */
+  private bareOptionNoneValue(expr: Expr): PathExpr | IdentExpr | undefined {
+    if (expr.kind === "IdentExpr" && expr.name === "None") return expr;
+    if (
+      expr.kind === "PathExpr" &&
+      expr.segments.length === 2 &&
+      expr.segments[0] === "Option" &&
+      expr.segments[1] === "None"
+    ) {
+      return expr;
+    }
+    if (expr.kind === "BlockExpr" && expr.tail !== undefined) {
+      return this.bareOptionNoneValue(expr.tail);
+    }
+    return undefined;
+  }
+
+  /** The built-in generic Option instantiations — the only enums the bare `None` literals default over. */
+  private isBuiltinOptionType(t: RhoType): t is EnumType {
+    return t.kind === "enum" && t.def.genericBase === "Option";
+  }
+
+  /**
+   * Re-anchor a defaulted bare `None` literal (and the branch value wrapping
+   * it) onto the Option instantiation a sibling branch fixed: the literal's
+   * constructor allocates that layout from here on, and the recorded node
+   * types follow so lowering and RC see one consistent type. The literal is
+   * zero-payload, so no subexpression needs re-checking — only these map
+   * entries move.
+   */
+  private retypeBareNone(noneNode: PathExpr | IdentExpr, valueNode: Expr, fixed: EnumType): void {
+    this.enumCtors.set(noneNode, { def: fixed.def, variantIndex: 1, payloadTypes: [] });
+    this.typeOf.set(noneNode, fixed);
+    if (valueNode !== (noneNode as Expr)) this.typeOf.set(valueNode, fixed);
   }
 
   private checkMatchExpr(expr: MatchExpr, expected: RhoType | undefined): RhoType {
@@ -12696,6 +12799,14 @@ class Checker {
     const infos: PatternInfo[] = [];
     let resultType: RhoType | undefined;
     let sawError = false;
+    // A bare empty-variant literal arm (`None`, `Option::None`) fixes no
+    // payload of its own: unannotated it takes the default instantiation
+    // `Option[i32]`, which must not LEAD the arm join — a later arm naming
+    // `Option[string]` would then be read as the disagreement. The first such
+    // arm waits here until a concrete arm fixes the type (the literal is
+    // re-anchored onto it) or the arms run out (the default stands, the
+    // documented default-payload law unchanged).
+    let deferredNone: { type: EnumType; none: PathExpr | IdentExpr; body: Expr } | undefined;
 
     // Definite assignment across arms: each arm starts from the pre-match
     // state, and the match's exit state is the intersection of the
@@ -12753,16 +12864,54 @@ class Checker {
         continue;
       }
       if (armDiverges) continue;
+      const noneNode = this.bareOptionNoneValue(arm.body);
+      if (resultType === undefined && deferredNone !== undefined) {
+        // The defaulted literal waited; this arm fixes the type the arms
+        // share. An Option sibling re-anchors it — the sibling fixed the
+        // payload, so the default never had a voice. Anything else keeps the
+        // default leading the join (exactly as when the literal's arm came
+        // first), and this arm takes the ordinary disagreement diagnostic
+        // below.
+        if (this.isBuiltinOptionType(armType)) {
+          this.retypeBareNone(deferredNone.none, deferredNone.body, armType);
+          resultType = armType;
+          deferredNone = undefined;
+        } else {
+          resultType = deferredNone.type;
+          deferredNone = undefined;
+        }
+      }
       if (resultType === undefined) {
+        if (noneNode !== undefined && this.isBuiltinOptionType(armType)) {
+          deferredNone = { type: armType, none: noneNode, body: arm.body };
+          continue;
+        }
         resultType = armType;
       } else if (!typesEqual(resultType, armType)) {
-        this.error(
-          `match arm types disagree: expected '${typeName(resultType)}', found '${typeName(armType)}'`,
-          arm.body.span,
-          "E0204",
-        );
-        sawError = true;
+        // Disagreement — but a bare literal arm yields to an established
+        // Option sibling instead of erroring: its payload follows the arms
+        // that fixed theirs.
+        if (
+          noneNode !== undefined &&
+          this.isBuiltinOptionType(armType) &&
+          this.isBuiltinOptionType(resultType)
+        ) {
+          this.retypeBareNone(noneNode, arm.body, resultType);
+        } else {
+          this.error(
+            `match arm types disagree: expected '${typeName(resultType)}', found '${typeName(armType)}'`,
+            arm.body.span,
+            "E0204",
+          );
+          sawError = true;
+        }
       }
+    }
+    // Every value arm was a bare literal (or the rest diverge): the default
+    // instantiation the literals took IS the match's type — the documented
+    // default-payload law, diagnostic included, unchanged.
+    if (resultType === undefined && deferredNone !== undefined) {
+      resultType = deferredNone.type;
     }
     this.assignedFlow = armJoinFlow ?? matchFlowBefore;
 
