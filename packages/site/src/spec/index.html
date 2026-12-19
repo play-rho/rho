@@ -560,15 +560,24 @@ fn main() -> i32 {
             the compound <code>p.x += 1</code>, whole-field writes <code>p.a = q</code>), inline
             fields of containing objects (<code>o.a.x = v</code> stores through the object
             pointer at the member's absolute offset), tuple elements, rho function parameters
-            (the ABI is the flattened members), and method receivers (<code>self</code> copies
-            field-wise). Refused, each with a pointed E0214 diagnostic naming the carrier and
-            the workaround: function returns — including method and closure returns — closure
-            captures and their method-value twin, <code>dyn Trait</code> boxing,
+            (the ABI is the flattened members), method receivers (<code>self</code> copies
+            field-wise), and — since the multi-value return ABI landed — function, method and
+            closure returns. A return is the flattened member list mirrored: the callee pushes
+            one wasm value per member (member 0 at the operand stack's bottom), the caller
+            collects into the destination group's consecutive locals popping top-down, and
+            both sides cost zero RC operations. The same ABI carries fixed arrays and opens
+            the operator traits for value structs (<code>impl Add for Vec2</code> makes
+            <code>a + b</code> read as math); a heap struct returning through the same ABI is
+            untouched, its result list still one <code>i32</code>. Refused, each with a pointed
+            E0214 diagnostic naming the carrier and the workaround: closure captures and their
+            method-value twin, <code>dyn Trait</code> boxing,
             <code>Array</code>/<code>Map</code>/<code>Set</code> elements and keys, enum payloads
             (<code>Option[P]</code> and <code>Result[_, P]</code> included), <code>weak[T]</code>,
-            and the <code>pub fn</code> export / <code>extern</code> boundary. Out of scope for
-            0.1.x, each a named follow-up: lifting the return refusal, <code>V128</code> fields,
-            and inline enums.
+            and the <code>pub fn</code> export / <code>extern</code> boundary (a
+            <code>pub fn</code> export returning a value struct keeps its pointed host-ABI
+            refusal). Slices keep their own return refusal (E0216 — the phase-2 lifetime law).
+            Out of scope for 0.1.x, each a named follow-up: slice returns, <code>V128</code>
+            fields, and inline enums.
           </p>
 
           <h3 id="types-fixed-arrays">Fixed-size arrays: <code>[T; N]</code></h3>
@@ -609,7 +618,9 @@ fn main() -> i32 {
             <code>Array[T]</code> — one allocation, then one <code>push</code> per element in
             order; the source keeps its elements. Allowed placements mirror the value-struct
             list (locals, element and member writes through the index, inline fields, flattening
-            parameters); refused with E0214: function returns, closure captures,
+            parameters, and — since the multi-value return ABI landed — function, method and
+            closure returns, one flattened wasm result per element); refused with E0214:
+            closure captures,
             <code>dyn Trait</code> boxing, <code>Array</code>/<code>Map</code>/<code>Set</code>
             elements and keys (the message names <code>toArray()</code>), enum payloads,
             <code>weak[T]</code>, and the export boundary. Zero heap allocations are pinned by
@@ -2314,7 +2325,7 @@ fn main() -&gt; i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0215</code></th>

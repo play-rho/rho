@@ -684,9 +684,8 @@ export function valueStructFieldSpan(def: StructDef, fieldName: string): { start
  * contributes its N element members where the parameter sits, depth-first
  * in element order (`p: [[i32; 2]; 2]` contributes four i32s, `p[0][0]`
  * first); as a field, the same N words are inline at the field's offsets
- * (`layoutStructFields`). Function returns never flatten (a value struct or
- * fixed array cannot be a return type — the refusal is the checker's
- * E0214), so every wasm signature stays single-result.
+ * (`layoutStructFields`). Function returns flatten by the same law through
+ * `flattenWasmResults` — the multi-value return ABI below.
  */
 export function flattenWasmParams(types: RhoType[]): WasmVal[] {
   const out: WasmVal[] = [];
@@ -702,6 +701,27 @@ export function flattenWasmParams(types: RhoType[]): WasmVal[] {
   };
   for (const t of types) walk(t);
   return out;
+}
+
+/**
+ * The wasm RESULT types a rho function signature lowers to — the return half
+ * of the multi-value ABI, the exact mirror of `flattenWasmParams`: a
+ * value-struct (or fixed-array) result FLATTENS into its member list
+ * (`valueStructMembers` order, depth-first), so the callee's `return` pushes
+ * one wasm value per scalar member in this order and the caller collects the
+ * call's answers into the destination group's consecutive locals in the same
+ * order — both ends read this one list, so they can never disagree. Every
+ * other type answers one wasm value (or none for unit and the empty group)
+ * exactly as before: a heap struct's result list stays `[i32]`, so the heap
+ * return path's signatures and codegen are untouched by the ABI.
+ */
+export function flattenWasmResults(type: RhoType): WasmVal[] {
+  if (isValueStruct(type)) {
+    if (wasmOf(type) === "none") return []; // an empty group returns nothing
+    return valueStructMembers(type.def).map((m) => m.wasm);
+  }
+  const wasm = wasmOf(type);
+  return wasm === "none" ? [] : [wasm];
 }
 
 /**

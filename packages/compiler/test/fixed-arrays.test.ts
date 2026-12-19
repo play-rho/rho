@@ -569,13 +569,6 @@ describe("fixed arrays: the E0215 index law", () => {
 });
 
 describe("fixed arrays: the E0214 refusal set", () => {
-  it("refuses a function return, naming the single-result ABI", () => {
-    expectE0214(
-      "fn f() -> [i32; 2] { [1, 2] }\nfn main() -> i32 { 0 }",
-      "cannot return '[i32; 2]': a fixed array is an inline group",
-    );
-  });
-
   it("refuses a closure capture, naming the parameter workaround", () => {
     expectE0214(
       "fn main() -> i32 {\n  let a: [i32; 2] = [1, 2];\n  let c = fn() -> i32 { a[0] };\n  c()\n}",
@@ -811,5 +804,61 @@ describe("fixed arrays: identity and spelling", () => {
       "fn main() -> i32 { let a = [i32; 2] { 0: 1, 1: 2 }; a[0] }",
       "expected ';' after let statement",
     );
+  });
+});
+
+describe("fixed arrays: the multi-value return ABI", () => {
+  it("a fixed array is a legal return: the call collects the elements, order pinned", async () => {
+    // The checksum is order- and width-sensitive: a collect that swapped the
+    // flattened members (an i64 into an i32 slot) fails validation outright,
+    // and a same-width swap changes the answer.
+    const src = `
+      fn pair(x: i32, y: i64) -> [i64; 2] { [x as i64, y] }
+      fn main() -> i32 {
+        let a = pair(3, 40);
+        (a[0] * 100 + a[1]) as i32
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    // (3, 40): 3*100 + 40 = 340; a swapped collect reads 40 into a[0].
+    assert.equal(ret, 340);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a returned fixed array keeps the zero-allocation law", async () => {
+    const src = `
+      value struct P { x: i32, y: i32 }
+      fn row() -> [P; 2] { [P { x: 1, y: 2 }, P { x: 3, y: 4 }] }
+      fn main() -> i32 {
+        let r = row();
+        let mut t = 0;
+        for p in r { t = t * 10 + p.x + p.y; }
+        t
+      }
+    `;
+    const compiled = compile(src, { path: "test-fixarr-return.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    assert.ok(compiled.ir !== undefined);
+    let n = 0;
+    const walk = (instrs: { k: string }[]): void => {
+      for (const ins of instrs) {
+        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+        if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") n++;
+        for (const key of ["then", "else", "body", "condInstrs"] as const) {
+          const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+          if (sub !== undefined) walk(sub);
+        }
+        if (ins.k === "blockScope") walk((ins as unknown as { body: { k: string }[] }).body);
+      }
+    };
+    for (const f of compiled.ir.funcs) {
+      if (f.extern !== undefined) continue;
+      walk(f.body);
+    }
+    assert.equal(n, 0, "a fixed array never allocates, a return included");
+    const { ret, liveObjects } = await run(src);
+    // (1+2), then (3+4): 0*10+3 = 3 -> 3*10+7 = 37.
+    assert.equal(ret, 37);
+    assert.equal(liveObjects, 0);
   });
 });

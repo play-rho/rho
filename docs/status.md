@@ -943,3 +943,11 @@ registry disagree, so the page cannot drift from the probes.
 ## fixarr
 
 - `fixarr/repeat-literal`
+
+## vsret
+
+- `vsret/return-zero-rc-law`
+- `vsret/add-impl-runs`
+- `vsret/method-closure-return`
+- `vsret/fixarr-return`
+- `vsret/host-boundary-refused`

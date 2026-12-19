@@ -39,6 +39,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **value structs and fixed arrays are returnable — the multi-value wasm
+  ABI** — `fn add(a: Vec2, b: Vec2) -> Vec2` compiles. The old single-result
+  ABI was the one wall the value lane kept: E0214 refused every function,
+  method and closure return of a `value struct` or a `[T; N]` ("returning it
+  would box it straight back onto the heap"), so vector math allocated or
+  wrote through out-parameters and `impl Add for Vec2` stayed closed. The
+  wasm multi-value result list (baseline in every engine since 2021) carries
+  the group instead of boxing it: a group result flattens to ONE wasm result
+  per scalar member (`flattenWasmResults`, the exact mirror of the parameter
+  ABI's flattening) — the callee's `return` pushes the members first-to-last
+  (member 0 lands at the operand stack's bottom), and the caller's call
+  collects the answers into the destination group's consecutive locals
+  popping top-down, so the collect order is pinned by the same member list
+  both ends read. The RC law is the value lane's own: a group is unboxed
+  locals, so the return path moves it with ZERO RC operations — no dup, no
+  drop, no allocation on either side of the call (the compiler suite's IR
+  scan pins the workload at zero `dup`/`drop`/`dupReg` instructions and zero
+  allocation shapes, and the `vsret/return-zero-rc-law` probe holds the law
+  through the real pipeline). What opens: functions, methods (a `mut self`
+  method on a heap struct returning a value struct included) and closures
+  (the hoisted body's `call_indirect` type carries the flattened results;
+  the checker's fn-type law opens with it), fixed arrays `[T; N]`, and the
+  operator traits for value structs — `impl Add/Sub/Mul/... for Vec2`
+  compiles and `a + b` lowers to the impl's mangled method, its `Self`
+  return an ordinary group return. What does NOT move: the host boundary
+  keeps its refusal (a `pub fn` export taking or returning a value struct
+  is still E0214 with the pointed host-ABI message, externs the same), and
+  slices keep the E0216 return refusal — slice returns are item 11's phase
+  2, a lifetime law, not an ABI one. The heap lane is untouched by
+  construction and pinned: a heap struct returning through the same ABI
+  keeps its single-result signature (`(i32) -> (i32)` in the type section),
+  its `return` one `local.get`, and its call site the two-byte `call;
+  local.set` collect — the compiler suite's white-box `vsret-abi` pins
+  decode the type section and the call/return byte streams for both shapes.
+  The registry's E0214 row loses the return carrier; the wording of every
+  surviving carrier is unchanged.
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

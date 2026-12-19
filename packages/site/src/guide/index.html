@@ -467,12 +467,14 @@ fn main() -> i32 {
             the field.
           </p>
           <p data-i18n-html="guide.valuestructs.body2">
-            The placements an inline group cannot travel are compile errors naming the workaround:
-            a function return (the wasm ABI is single-result), a closure capture, a
+            A value struct is a legal return of functions, methods and closures — the
+            multi-value wasm ABI carries the group out as one flattened value per member at
+            zero RC cost, so <code>impl Add for Vec2</code> opens and <code>a + b</code> reads
+            as math. The placements an inline group still cannot travel are compile errors
+            naming the workaround: a closure capture, a
             <code>dyn</code> box, a collection element, an enum payload, <code>weak</code>, and
-            the export/extern boundary. Heap structs may hold value structs inline; a method
-            cannot return one, so results come back as scalars or through <code>let mut</code>
-            bindings.
+            the export/extern boundary (the host ABI keeps its refusal). Heap structs may hold
+            value structs inline.
           </p>
         </div>
         <div class="guide-cards">

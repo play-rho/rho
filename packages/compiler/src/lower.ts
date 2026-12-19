@@ -116,6 +116,7 @@ import {
   VariantLayout,
   WasmVal,
   flattenWasmParams,
+  flattenWasmResults,
   isHeap,
   isFixArray,
   isSlice,
@@ -1456,8 +1457,15 @@ class Lowerer {
     // the callee's own wasm signature uses, so the call_indirect type
     // matches. Group ARGS were already evaluated one temp per rho value;
     // the emitter expands each into its members' operands in this order.
+    // The RESULT half is the same mirror: a value-struct result records its
+    // flattened member widths on `retWasmList` (the signature the hoisted
+    // body was built with), and the emitter collects the answers into the
+    // destination group's consecutive locals in that order.
     const paramWasm = flattenWasmParams(paramTypes);
     const retWasm = wasmOf(retType);
+    const retWasmList = isValueStruct(retType) && retWasm !== "none"
+      ? flattenWasmResults(retType)
+      : undefined;
     const instr: IrInstr = {
       k: "callIndirect",
       callee: callee.index,
@@ -1465,6 +1473,7 @@ class Lowerer {
       args,
       paramWasm,
       retWasm,
+      ...(retWasmList !== undefined ? { retWasmList } : {}),
     };
     if (dst !== undefined && dst.wasm !== "none" && retWasm !== "none") {
       (instr as Extract<IrInstr, { k: "callIndirect" }>).dst = dst.index;

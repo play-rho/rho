@@ -55,7 +55,7 @@ export const GUIDE_COPY: Copy = {
     "guide.valuestructs.body":
       "A <code>value struct</code> is a struct stored inline — no heap object, no reference counting, nothing for the leak counter to see. A value rides one wasm local per scalar field, and every copy — assignment, argument pass, method receiver — is those fields' plain copies, so writing a copy never touches the original. Fields must be non-heap themselves — numbers, <code>bool</code>, <code>byte</code>, <code>char</code>, or other value structs — and a generic one refuses a heap argument at the instantiation, naming the field.",
     "guide.valuestructs.body2":
-      "The placements an inline group cannot travel are compile errors naming the workaround: a function return (the wasm ABI is single-result), a closure capture, a <code>dyn</code> box, a collection element, an enum payload, <code>weak</code>, and the export/extern boundary. Heap structs may hold value structs inline; a method cannot return one, so results come back as scalars or through <code>let mut</code> bindings.",
+      "A value struct is a legal return of functions, methods and closures — the multi-value wasm ABI carries the group out as one flattened value per member at zero RC cost, so <code>impl Add for Vec2</code> opens and <code>a + b</code> reads as math. The placements an inline group still cannot travel are compile errors naming the workaround: a closure capture, a <code>dyn</code> box, a collection element, an enum payload, <code>weak</code>, and the export/extern boundary (the host ABI keeps its refusal). Heap structs may hold value structs inline.",
 
     "guide.tuples.title": "Tuples",
     "guide.tuples.body":
@@ -235,7 +235,7 @@ export const GUIDE_COPY: Copy = {
     "guide.valuestructs.body":
       "<code>value struct</code> 是内联存储的结构体——没有堆对象、没有引用计数、泄漏计数器看不见任何东西。一个值每个标量字段占一个 wasm 局部变量，每一次复制——赋值、实参传递、方法接收者——都是那些字段的普通复制，因此改写副本绝不碰原件。字段自身必须非堆——数字、<code>bool</code>、<code>byte</code>、<code>char</code>，或其他值结构体——泛型值结构体在实例化到堆实参时拒绝并点名该字段。",
     "guide.valuestructs.body2":
-      "内联组去不了的位置都是编译错误，并各自点名变通：函数返回（wasm ABI 是单结果）、闭包捕获、<code>dyn</code> 装箱、集合元素、枚举载荷、<code>weak</code>，以及导出/extern 边界。堆结构体可以内联地持有值结构体；方法不能返回值结构体，因此结果以标量或经 <code>let mut</code> 绑定带回。",
+      "值结构体是函数、方法与闭包的合法返回——多值 wasm ABI 把组按每成员一个摊平的值带出去，零 RC 成本，因此 <code>impl Add for Vec2</code> 打开，<code>a + b</code> 读作数学。内联组仍然去不了的位置都是编译错误，并各自点名变通：闭包捕获、<code>dyn</code> 装箱、集合元素、枚举载荷、<code>weak</code>，以及导出/extern 边界（宿主 ABI 保持其拒绝）。堆结构体可以内联地持有值结构体。",
 
     "guide.tuples.title": "元组",
     "guide.tuples.body":

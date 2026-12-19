@@ -469,23 +469,37 @@ object pointer at the member's absolute offset), tuple elements (a tuple is
 a heap struct, so a value-struct element is inline words inside it), rho
 function parameters (the ABI is the flattened members — each field becomes
 one wasm parameter in the member order above; instantiations are
-monomorphic, so the expansion stays local to the signature), and method
-receivers (`self` copies field-wise). Refused, each with a pointed E0214
-diagnostic naming the carrier and the workaround: function returns —
-including method and closure returns (the wasm ABI is single-result;
-returning would box the value straight back onto the heap), closure captures
-(the env object is a heap box) and the method-value twin of the same law,
-`dyn Trait` boxing (a dyn box stores one reference), `Array`/`Map`/`Set`
-elements and keys (slots are reference-sized words), enum payloads (payload
-slots live inside a heap object's tagged layout — `Option[P]` and
-`Result[_, P]` included), `weak[T]` (a weak reference needs a heap object to
-point at), and the `pub fn` export / `extern` boundary (the host ABI carries
-single values and heap pointers). E0214 is the family's allocated code; the
-operator-impl `Add` route stays closed for the same reason (a trait method
-returning `Self` is a refused return). Out of scope for 0.1.x, each named
-follow-up rather than a commitment: lifting the return refusal (a
-multi-result wasm ABI change), `V128` fields (awaiting field layout's
-16-byte admission), and inline enums (a named follow-up of their own).
+monomorphic, so the expansion stays local to the signature), method
+receivers (`self` copies field-wise), and — landed 2026-12-20, the
+multi-value return ABI — function, method and closure returns. A return is
+the flattened member list mirrored: the callee's `return` pushes one wasm
+value per member in the member order above (member 0 lands at the operand
+stack's bottom) and the caller's call collects the answers into the
+destination group's consecutive locals, popping top-down, with ZERO RC
+operations on both sides — the group is unboxed locals, so a returned value
+struct costs no allocation, no count, no drop (pinned by the compiler
+suite's IR scan and the `vsret/return-zero-rc-law` probe). The same ABI
+carries fixed arrays, opens the operator traits for value structs (`impl
+Add for Vec2` makes `a + b` read as math — a trait method returning `Self`
+is an ordinary group return), and rides `call_indirect` for closures and
+method values unchanged. A heap struct returning through the same ABI is
+untouched: its result list stays one `i32`, its `return` one
+`local.get` — the wasm type section pins both shapes. Refused, each with a
+pointed E0214 diagnostic naming the carrier and the workaround: closure
+captures (the env object is a heap box) and the method-value twin of the
+same law, `dyn Trait` boxing (a dyn box stores one reference),
+`Array`/`Map`/`Set` elements and keys (slots are reference-sized words),
+enum payloads (payload slots live inside a heap object's tagged layout —
+`Option[P]` and `Result[_, P]` included), `weak[T]` (a weak reference needs
+a heap object to point at), and the `pub fn` export / `extern` boundary
+(the host ABI carries single values and heap pointers; a `pub fn` export
+returning a value struct keeps its pointed host-ABI refusal). E0214 is the
+family's allocated code. Slices keep their own return refusal (E0216 — a
+returned view would outlive the owner its frame protected; the phase-2 law
+makes a view returnable only over a parameter). Out of scope for 0.1.x,
+each named follow-up rather than a commitment: slice returns (phase 2),
+`V128` fields (awaiting field layout's 16-byte admission), and inline enums
+(a named follow-up of their own).
 
 ### Fixed-size arrays: `[T; N]`
 
@@ -565,10 +579,13 @@ placements mirror the value-struct list: locals (deferred init included),
 `pts[0].x = v` — the place laws walk value-struct and fixed-array chains to
 the binding's own members or the containing object's inline words),
 inline fields of containing objects (a heap struct's fixed-array field
-embeds its members; exactly one object allocates), and parameters (the ABI
-is the flattened element members, depth-first in element order). Refused,
+embeds its members; exactly one object allocates), parameters (the ABI
+is the flattened element members, depth-first in element order), and —
+since the multi-value return ABI landed (2026-12-20) — function, method and
+closure returns: one flattened wasm result per element, the value-struct
+return law with `N` same-typed members, zero RC ops on the move. Refused,
 each with a pointed E0214 diagnostic naming the carrier and the workaround:
-function returns, closure captures, `dyn Trait` boxing (the printed
+closure captures, `dyn Trait` boxing (the printed
 `[T; N]` spelling reaches no impl header, so a composite carrying one is
 the refusable route), `Array`/`Map`/`Set` elements and keys (the message
 names `toArray()`), enum payloads, `weak[T]`, and the `pub fn` export /
@@ -2213,7 +2230,7 @@ The allocation policy:
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
-| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
+| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary (function, method and closure returns are legal since the multi-value return ABI — the group flattens to one wasm result per member) — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`) — or the fill constructors' sharing law (`Array.new(count, fill)`'s fill and the `[v; N]` repeat literal's value refuse a mutable reference type: every slot would alias one object; the diagnostic names the tabulate spelling as the fix); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
 | `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |

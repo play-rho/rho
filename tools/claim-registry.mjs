@@ -7527,4 +7527,73 @@ fn main() -> i32 {
   ["array/new-fill-count-zero-and-clamp",
     'fn main() -> i32 {\n  let empty: Array[i32] = Array.new(0, 5);\n  let hinted: Array[i32] = Array.new(0 - 5);\n  hinted.push(3);\n  let bempty = Bytes.new(0, 7);\n  let bhinted = Bytes.new(0 - 5);\n  bhinted.push(3);\n  return (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len();\n}\n',
     "", 2],
+
+  // ---- Value structs and fixed arrays as return values: the multi-value
+  // wasm ABI (todo item 11, phase 1). A group result flattens to one wasm
+  // result per member; the return path moves it with ZERO RC operations.
+  // The default probe path checks stdout, main()'s value AND the leak law
+  // (zero live objects) on every probe below; the first probe pins the IR
+  // half. ----
+  // The zero-RC return law, white-box: a workload whose every call and
+  // return carries value structs (a plain fn, an operator-impl method, an
+  // immutable method, and a fixed-array return) compiles to ZERO dup/drop/
+  // dupReg instructions, ZERO rho_alloc/rho_dup/rho_drop call sites, and
+  // ZERO allocation shapes module-wide — the group crosses each call as
+  // unboxed locals, nothing for the RC pass or the disposal walk to see.
+  ["vsret/return-zero-rc-law",
+    'value struct Vec2 { x: f64, y: f64 }\nimpl Add for Vec2 {\n  fn add(self, other: Vec2) -> Vec2 { Vec2 { x: self.x + other.x, y: self.y + other.y } }\n}\nimpl Sub for Vec2 {\n  fn sub(self, other: Vec2) -> Vec2 { Vec2 { x: self.x - other.x, y: self.y - other.y } }\n}\nimpl Vec2 {\n  fn scaled(self, k: f64) -> Vec2 { Vec2 { x: self.x * k, y: self.y * k } }\n}\nfn make(x: f64, y: f64) -> Vec2 { Vec2 { x, y } }\nfn neg(p: Vec2) -> Vec2 { Vec2 { x: -p.x, y: -p.y } }\nfn quad() -> [f64; 4] { [1.5, 2.5, 3.0, 4.0] }\nfn main() -> i32 {\n  let a = make(1.0, 2.0);\n  let b = make(10.0, 20.0);\n  let c = (a + b - a).scaled(2.0);\n  let d = neg(a);\n  let mut acc = c.x + c.y + d.x + d.y;\n  for v in quad() { acc += v; }\n  acc as i64 as i32\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        let dupDrop = 0;
+        let rcCalls = 0;
+        let allocShapes = 0;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "dup" || instr.k === "drop" || instr.k === "dupReg" || instr.k === "dropField") dupDrop += 1;
+            if (instr.k === "call") {
+              const f = instr.func ?? "";
+              if (f === "rho_alloc" || f === "rho_dup" || f === "rho_drop" || f === "rho_weak_dup" || f === "rho_weak_drop") rcCalls += 1;
+            }
+            if (instr.k === "allocStruct" || instr.k === "allocEnum" || instr.k === "allocClosure" || instr.k === "allocDyn") allocShapes += 1;
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const f of ir.funcs) {
+          if (f.extern !== undefined) continue;
+          walk(f.body);
+        }
+        expect(dupDrop, 0, "zero dup/drop/dupReg/dropField instructions module-wide");
+        expect(rcCalls, 0, "zero rho_alloc/rho_dup/rho_drop call sites module-wide");
+        expect(allocShapes, 0, "zero allocation shapes module-wide");
+      } }],
+  // The operator traits open: `a + b` over a value struct lowers to the
+  // impl's mangled method, its Self return an ordinary group return. The
+  // checksum is order-sensitive (the collect order a buggy emitter could
+  // swap changes the answer, and mixed member widths fail validation on a
+  // swap outright).
+  ["vsret/add-impl-runs",
+    'value struct Vec2 { x: f64, y: f64 }\nimpl Add for Vec2 {\n  fn add(self, other: Vec2) -> Vec2 { Vec2 { x: self.x + other.x, y: self.y + other.y } }\n}\nimpl Sub for Vec2 {\n  fn sub(self, other: Vec2) -> Vec2 { Vec2 { x: self.x - other.x, y: self.y - other.y } }\n}\nfn vec(x: f64, y: f64) -> Vec2 { Vec2 { x, y } }\nfn main() -> i32 {\n  let a = vec(1.0, 2.0);\n  let b = vec(10.0, 20.0);\n  let s = a + b;\n  let d = b - a;\n  let acc = (s.x * 100.0 + s.y) * 1000.0 + d.x * 100.0 + d.y;\n  acc as i64 as i32\n}\n',
+    "", 1122918],
+  // Methods and closures return value structs: an immutable and a `mut self`
+  // method on a HEAP struct (the receiver stays borrowed, the group answer
+  // is the flattened result list), plus a typed closure through a fn-typed
+  // parameter (the call_indirect path collects the members).
+  ["vsret/method-closure-return",
+    'value struct Pair { lo: i32, hi: i64 }\nstruct Acc { total: i32 }\nfn build() -> Acc { Acc { total: 4 } }\nimpl Acc {\n  fn bounds(self) -> Pair { Pair { lo: self.total, hi: self.total as i64 * 100 } }\n  fn take(mut self) -> Pair { Pair { lo: self.total + 1, hi: 7 } }\n}\nfn apply(f: (i32) -> Pair, v: i32) -> Pair { f(v) }\nfn main() -> i32 {\n  let mut owner = build();\n  let taken = owner.take();\n  let bounds = owner.bounds();\n  let viaParam = apply(fn(k: i32) -> Pair { Pair { lo: k + 1, hi: k as i64 * 3 } }, 10);\n  (taken.lo * 10 + bounds.lo) * 1000 + taken.hi as i32 * 10 + (bounds.hi / 100) as i32 * 10 + viaParam.lo * 100 + viaParam.hi as i32\n}\n',
+    "", 55240],
+  // A fixed array is a legal return: the flattened element list crosses the
+  // call, order- and width-sensitive (an i64 into an i32 slot fails
+  // validation outright; a same-width swap changes the answer).
+  ["vsret/fixarr-return",
+    'fn pair(x: i32, y: i64) -> [i64; 2] { [x as i64, y] }\nfn main() -> i32 {\n  let a = pair(3, 40);\n  (a[0] * 100 + a[1]) as i32\n}\n',
+    "", 340],
+  // The host boundary keeps its refusal: a `pub fn` export returning a
+  // value struct is E0214 with the pointed host-ABI message, an extern the
+  // same — the multi-value ABI is rho-internal only.
+  ["vsret/host-boundary-refused",
+    'value struct V { x: i32 }\npub fn go() -> V { V { x: 1 } }\nfn main() -> i32 { 0 }\n',
+    "DIAG",
+    { message: "exported functions cannot take or return 'V': a value struct is an inline group of wasm locals and the host ABI carries single values and heap pointers" }],
 ];
