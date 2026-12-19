@@ -289,6 +289,11 @@ describe("compile scaling cadence", () => {
     // (7518ms -> 4589ms at 32000 use-functions, 2026-12-13). This shape at
     // 8000 use-functions (~24k instances) checks the queue machinery at a
     // size where a re-introduced quadratic would still be visible.
+    // The absolute ceiling is a wall claim like any other: under parallel
+    // load even a healthy queue breaches it, so the churn guard runs
+    // first and the pin skips-and-returns on a loaded machine
+    // (RHO_WALLPINS=1 forces it on a quiet leg).
+    if (scalingWallGate(t)) return;
     const start = performance.now();
     const result = compile(manyInstances(8000));
     const ms = performance.now() - start;
