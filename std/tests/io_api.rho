@@ -1,0 +1,199 @@
+// std/io test driver: the Reader and Writer law table — every width's
+// endian round trip through the objects, the end-is-an-Option law, the
+// positioned truncations at every asking position, readUntil's delimiter
+// law, readAll's drain, skip and seek bounds, the overArray copy law,
+// the negative-length refusals, and the Writer's append order. JS
+// asserts the exact lines and cross-checks the byte spellings against
+// its own DataView encodings.
+import "../bytesio.rho";
+import "../hex.rho";
+import "../io.rho";
+
+// A read's text for the law table: the value, or ERR(reason) — the
+// failure never hides.
+fn readI(v: Result[i32, io::IoErr]) -> string {
+  match v {
+    Result::Ok(x) => "${x}",
+    Result::Err(e) => "ERR(${io::errMsg(e)})",
+  }
+}
+
+fn readL(v: Result[i64, io::IoErr]) -> string {
+  match v {
+    Result::Ok(x) => "${x}",
+    Result::Err(e) => "ERR(${io::errMsg(e)})",
+  }
+}
+
+fn main() -> i32 {
+  // Every width, written through the Writer in LE and BE spellings,
+  // hex-printed, then read back in order through the Reader.
+  let mut w = io::writer();
+  w.writeByte(0x01);
+  w.writeI8(0 - 1);
+  w.writeU16LE(0x1234);
+  w.writeU16BE(0x1234);
+  w.writeI16LE(0 - 2);
+  w.writeI16BE(0 - 2);
+  w.writeU32LE(0 - 19088744);
+  w.writeU32BE(0 - 19088744);
+  w.writeI32LE(0 - 559038737);
+  w.writeI32BE(0 - 559038737);
+  w.writeU64LE(0 - 1i64);
+  w.writeU64BE(0 - 1i64);
+  w.writeI64LE(0 - 1i64);
+  w.writeStr("rho");
+  println("w=${w.len()} " + hex::encode(w.intoBytes(), false));
+  let mut r = io::overBytes(w.intoBytes());
+  let mut line = "";
+  line += " " + readI(r.readByte());
+  line += " " + readI(r.readI8());
+  line += " " + readI(r.readU16LE());
+  line += " " + readI(r.readU16BE());
+  line += " " + readI(r.readI16LE());
+  line += " " + readI(r.readI16BE());
+  line += " " + readI(r.readU32LE());
+  line += " " + readI(r.readU32BE());
+  line += " " + readI(r.readI32LE());
+  line += " " + readI(r.readI32BE());
+  line += " " + readL(r.readU64LE());
+  line += " " + readL(r.readU64BE());
+  line += " " + readL(r.readI64LE());
+  match r.readAll() {
+    Result::Ok(x) => {
+      line += " " + string::from_bytes(x).unwrapOr("?");
+    },
+    Result::Err(e) => {
+      line += " ERR(${io::errMsg(e)})";
+    },
+  }
+  println("r=${line}");
+  // The end is an Option: an exact read answers Some, the end answers
+  // None, a zero-length read never reports it.
+  let mut b = Bytes.new();
+  b.push(9);
+  b.push(8);
+  let mut r2 = io::overBytes(b);
+  match r2.read(2) {
+    Result::Ok(Option::Some(bytes)) => println("read2=${bytes.len()}"),
+    _ => println("read2=BAD"),
+  }
+  match r2.read(1) {
+    Result::Ok(Option::None) => println("end=none"),
+    _ => println("end=BAD"),
+  }
+  match r2.read(0) {
+    Result::Ok(Option::Some(bytes)) => println("read0=${bytes.len()}"),
+    _ => println("read0=BAD"),
+  }
+  // The truncation ladder: a read of 4 over i bytes left fails at the
+  // position it was ASKED at, for every i.
+  let mut full = Bytes.new();
+  bytesio::writeU32LE(full, 305419896);
+  let mut ladder = "";
+  let mut i = 0;
+  while i <= full.len() {
+    let mut part = Bytes.new();
+    let mut k = 0;
+    while k < i {
+      part.push(full[k]);
+      k += 1;
+    }
+    let mut rp = io::overBytes(part);
+    ladder += " " + readI(rp.readU32LE());
+    i += 1;
+  }
+  println("ladder=${ladder}");
+  // The negative laws.
+  let mut r3 = io::overBytes(full);
+  match r3.read(0 - 1) {
+    Result::Err(e) => println("neg=${io::errMsg(e)}@${io::errPos(e)}"),
+    _ => println("neg=BAD"),
+  }
+  match r3.skip(0 - 1) {
+    Result::Err(e) => println("negskip=${io::errMsg(e)}@${io::errPos(e)}"),
+    _ => println("negskip=BAD"),
+  }
+  // readUntil: through the delimiter, delimiter consumed, then the next
+  // scan fails at the exhausted cursor.
+  let mut f = Bytes.new();
+  f.push(3);
+  f.push(0);
+  f.push(4);
+  f.push(0);
+  let mut r4 = io::overBytes(f);
+  match r4.readUntil(0) {
+    Result::Ok(x) => println("until=${x.len()}@${r4.position()}"),
+    Result::Err(e) => println("until=BAD ${io::errMsg(e)}"),
+  }
+  match r4.readUntil(0) {
+    Result::Ok(x) => println("until2=${x.len()}@${r4.position()}"),
+    Result::Err(e) => println("until2=${io::errMsg(e)}@${io::errPos(e)}"),
+  }
+  match r4.readUntil(0) {
+    Result::Ok(_) => println("until3=BAD"),
+    Result::Err(e) => println("until3=${io::errMsg(e)}@${io::errPos(e)}"),
+  }
+  // readAll drains, including the empty drain past the last byte.
+  let mut r5 = io::overBytes(f);
+  let _ = r5.skip(2);
+  match r5.readAll() {
+    Result::Ok(x) => println("drain=${x.len()}@${r5.position()}"),
+    Result::Err(e) => println("drain=BAD ${io::errMsg(e)}"),
+  }
+  match r5.readAll() {
+    Result::Ok(x) => println("drain2=${x.len()}"),
+    Result::Err(e) => println("drain2=BAD ${io::errMsg(e)}"),
+  }
+  // skip answers the new position; seek refuses past the end.
+  let mut r6 = io::overBytes(full);
+  match r6.skip(3) {
+    Result::Ok(at) => println("skip=${at} left=${r6.remaining()}"),
+    Result::Err(e) => println("skip=BAD ${io::errMsg(e)}"),
+  }
+  match r6.seek(5) {
+    Result::Err(e) => println("seek=${io::errMsg(e)}@${io::errPos(e)}"),
+    Result::Ok(_) => println("seek=BAD"),
+  }
+  // overArray copies: writes to the source never show.
+  let xs: Array[byte] = [1, 2, 3];
+  let mut r7 = io::overArray(xs);
+  xs[0] = 200;
+  let _ = r7.readByte();
+  match r7.readAll() {
+    Result::Ok(x) => println("array=${x.len()} first=${x[0]}"),
+    Result::Err(e) => println("array=BAD ${io::errMsg(e)}"),
+  }
+  // overBytes aliases: writes through the source show.
+  let shared = Bytes.new();
+  shared.push(5);
+  let mut r8 = io::overBytes(shared);
+  shared.push(6);
+  match r8.readAll() {
+    Result::Ok(x) => println("alias=${x.len()} last=${x[1]}"),
+    Result::Err(e) => println("alias=BAD ${io::errMsg(e)}"),
+  }
+  // The reader shares its cursor: a copy advances with the original.
+  let mut r9 = io::overBytes(full);
+  let mut twin = r9;
+  let _ = twin.readByte();
+  match r9.readAll() {
+    Result::Ok(x) => println("twin=${x.len()}"),
+    Result::Err(e) => println("twin=BAD ${io::errMsg(e)}"),
+  }
+  // The Writer's append order and masking law.
+  let mut w2 = io::writer();
+  w2.writeByte(300);
+  w2.writeByte(0 - 1);
+  w2.writeI16LE(0 - 1);
+  w2.writeU16LE(65535);
+  w2.writeStr("héllo");
+  println("w2=" + hex::encode(w2.intoBytes(), false));
+  // intoBytes hands out the storage: later writes show through.
+  let mut w3 = io::writer();
+  w3.writeByte(1);
+  let held = w3.intoBytes();
+  w3.writeByte(2);
+  println("held=${held.len()} w3=${w3.len()}");
+  0
+}

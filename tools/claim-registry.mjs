@@ -306,6 +306,7 @@ const DESIGN_OUT = [
   "S.err width must be positive and finite",
   "S.err odd-length point run",
   "S.err the rectangle's sides must be positive",
+  "S.err-bridge non-finite coordinate",
   "X.count 204",
   "X.width 45.6",
   "X.kern 31.2",
@@ -7422,6 +7423,330 @@ fn main() -> i32 {
   let pn = random::nextIntIn(pure.state, 0, 1000000000);
   if on != pn.1 { return 6; }
   0
+}
+`, "", 0],
+
+  // std/io's driver law table: the exact stdout the io probe pins (the
+  // endian byte spellings are recomputed by the JS oracle in
+  // tools/std.test.mjs, DataView against the driver's hex line).
+  ["std-law/io-unit-surface", "PROJECT io", [
+    "w=53 01ff34121234fefffffe98badcfefedcba98efbeaddedeadbeefffffffffffffffffffffffffffffffffffffffffffffffff72686f",
+    "r= 1 -1 4660 4660 -2 -2 -19088744 -19088744 -559038737 -559038737 -1 -1 -1 rho",
+    "read2=2",
+    "end=none",
+    "read0=0",
+    "ladder= ERR(truncated) ERR(truncated) ERR(truncated) ERR(truncated) 305419896",
+    "neg=negative length@0",
+    "negskip=negative length@0",
+    "until=2@2",
+    "until2=2@4",
+    "until3=truncated@4",
+    "drain=2@4",
+    "drain2=0",
+    "skip=3 left=1",
+    "seek=out of range@3",
+    "array=2 first=2",
+    "alias=2 last=6",
+    "twin=3",
+    "w2=2cffffffffff68c3a96c6c6f",
+    "held=2 w3=2",
+  ].join("\n") + "\n", 0],
+
+  // std/codec's wire law: LEB128 unsigned and signed round trips at the
+  // width boundaries (zero, the 7-bit edge, the all-ones pattern, the
+  // i64 minimum), the canonical byte spellings, the tagged round trip
+  // over every wire type, the unknown-field skip walk, and the refusal
+  // ladder (an 11-byte varint, a 10th byte carrying value bits, a
+  // signed 10th byte that is not pure sign, field id 0, wire type 7, a
+  // length-delimited read whose varint length outruns the message).
+  // Nothing traps; every refusal is positioned.
+  ["std-law/codec-wire-laws", "STDDEP " + `import "std/codec";
+import "std/io";
+import "std/hex";
+
+fn checkL(v: Result[i64, codec::CdcErr], want: i64, code: i32) -> i32 {
+  match v {
+    Result::Ok(x) => {
+      if x != want { return code; }
+    },
+    Result::Err(_) => { return code; },
+  }
+  0
+}
+
+fn main() -> i32 {
+  let mut e = codec::encoder();
+  e.rawUvarint(0);
+  e.rawUvarint(127);
+  e.rawUvarint(128);
+  e.rawUvarint(16384);
+  e.rawUvarint(0 - 1i64);
+  if hex::encode(e.intoBytes(), false) != "007f8001808001ffffffffffffffffff01" { return 1; }
+  let mut r = io::overBytes(e.intoBytes());
+  let mut d = codec::decoder(r);
+  let c = checkL(d.uvarint(), 0, 2);
+  if c != 0 { return c; }
+  let c = checkL(d.uvarint(), 127, 3);
+  if c != 0 { return c; }
+  let c = checkL(d.uvarint(), 128, 4);
+  if c != 0 { return c; }
+  let c = checkL(d.uvarint(), 16384, 5);
+  if c != 0 { return c; }
+  let c = checkL(d.uvarint(), 0 - 1i64, 6);
+  if c != 0 { return c; }
+  let mut e2 = codec::encoder();
+  e2.rawSvarint(0);
+  e2.rawSvarint(0 - 1i64);
+  e2.rawSvarint(64);
+  e2.rawSvarint(0 - 9223372036854775807i64 - 1);
+  if hex::encode(e2.intoBytes(), false) != "007fc0008080808080808080807f" { return 7; }
+  let mut r2 = io::overBytes(e2.intoBytes());
+  let mut d2 = codec::decoder(r2);
+  let c = checkL(d2.svarint(), 0, 8);
+  if c != 0 { return c; }
+  let c = checkL(d2.svarint(), 0 - 1i64, 9);
+  if c != 0 { return c; }
+  let c = checkL(d2.svarint(), 64, 10);
+  if c != 0 { return c; }
+  let c = checkL(d2.svarint(), 0 - 9223372036854775807i64 - 1, 11);
+  if c != 0 { return c; }
+  // The tagged round trip over every wire type.
+  let mut e3 = codec::encoder();
+  let _ = e3.varint(1, 1337);
+  let _ = e3.svarint(2, 0 - 2);
+  let _ = e3.text(3, "temp");
+  let _ = e3.fixed32(4, 3300);
+  let _ = e3.fixed64(5, 1234567890123i64);
+  let mut r3 = io::overBytes(e3.intoBytes());
+  let mut d3 = codec::decoder(r3);
+  let c = checkL(d3.uvarintField(1), 1337, 12);
+  if c != 0 { return c; }
+  let c = checkL(d3.svarintField(2), 0 - 2, 13);
+  if c != 0 { return c; }
+  match d3.bytesField(3) {
+    Result::Ok(b) => {
+      if b.len() != 4 { return 14; }
+    },
+    Result::Err(_) => { return 14; },
+  }
+  match d3.fixed32Field(4) {
+    Result::Ok(v) => { if v != 3300 { return 15; } },
+    Result::Err(_) => { return 15; },
+  }
+  let c = checkL(d3.fixed64Field(5), 1234567890123i64, 16);
+  if c != 0 { return c; }
+  match d3.tag() {
+    Result::Ok(Option::None) => {},
+    _ => { return 17; },
+  }
+  // The refusal ladder: every case positioned, nothing trapping.
+  let mut e4 = codec::encoder();
+  if let Result::Ok(_) = e4.writeTag(0, codec::WIRE_VARINT) { return 18; }
+  // The encoder writes the wire type it is told (the caller's law: the
+  // WIRE_* constants); the DECODER refuses the ones the scheme does not
+  // define.
+  let mut e5 = codec::encoder();
+  if let Result::Err(_) = e5.writeTag(1, 7) { return 19; }
+  let mut r8 = io::overBytes(e5.intoBytes());
+  let mut d8 = codec::decoder(r8);
+  match d8.tag() {
+    Result::Err(codec::CdcErr::BadTag(_, 0)) => {},
+    _ => { return 19; },
+  }
+  let mut raw = Bytes.new();
+  let mut i = 0;
+  while i < 11 {
+    raw.push(0x80);
+    i += 1;
+  }
+  let mut r4 = io::overBytes(raw);
+  let mut d4 = codec::decoder(r4);
+  match d4.uvarint() {
+    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    _ => { return 20; },
+  }
+  let mut raw2 = Bytes.new();
+  let mut i2 = 0;
+  while i2 < 9 {
+    raw2.push(0x80);
+    i2 += 1;
+  }
+  raw2.push(0x7E);
+  let mut r5 = io::overBytes(raw2);
+  let mut d5 = codec::decoder(r5);
+  match d5.uvarint() {
+    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    _ => { return 21; },
+  }
+  let mut raw3 = Bytes.new();
+  let mut i3 = 0;
+  while i3 < 9 {
+    raw3.push(0x80);
+    i3 += 1;
+  }
+  raw3.push(0x40);
+  let mut r6 = io::overBytes(raw3);
+  let mut d6 = codec::decoder(r6);
+  match d6.svarint() {
+    Result::Err(codec::CdcErr::Overlong(0)) => {},
+    _ => { return 22; },
+  }
+  // The hostile length: a length-delimited field whose varint claims
+  // far more than the message holds, refused before anything is pulled.
+  let mut e6 = codec::encoder();
+  if let Result::Err(_) = e6.writeTag(2, codec::WIRE_LEN) { return 23; }
+  e6.rawUvarint(5000);
+  let mut r7 = io::overBytes(e6.intoBytes());
+  let mut d7 = codec::decoder(r7);
+  match d7.bytesField(2) {
+    Result::Err(codec::CdcErr::Truncated(1)) => {},
+    _ => { return 24; },
+  }
+  0
+}
+`, "", 0],
+
+  // THE ACCEPTANCE: a recorded serial frame — a fixed byte sequence as a
+  // UART link carries it, pinned in the source — decodes through std/io
+  // and std/codec with no manual index arithmetic: readUntil hands over
+  // the delimited frame, unframeCrc32 verifies the checksum, the typed
+  // field reads walk the payload. The frame is truncated at EVERY byte
+  // position and one byte is corrupted: every refusal is positioned,
+  // nothing traps, and the whole walk ends leak-free. The recording is
+  // the JS oracle's own rebuild (jsFrameCrc32(jsSerialPayload()) in
+  // tools/std.test.mjs), so the pinned bytes are independent of the rho
+  // implementation.
+  ["std-law/io-codec-serial-frame", "STDDEP " + `import "std/codec";
+import "std/io";
+
+fn recording() -> Array[i32] {
+  [
+    15, 8, 185, 10, 16, 7, 26, 4, 116, 101, 109, 112, 37, 228, 12, 1, 8, 41,
+    203, 4, 251, 113, 31, 1, 1, 3, 50, 3, 2, 200, 5, 119, 144, 70, 213, 0,
+  ]
+}
+
+fn main() -> i32 {
+  let rec = recording();
+  let wire = Bytes.new(rec.len());
+  for b in rec {
+    wire.push(b);
+  }
+  if wire.len() != 36 { return 1; }
+  let mut r = io::overBytes(wire);
+  let got = match r.readUntil(0) {
+    Result::Ok(f) => f,
+    Result::Err(_) => { return 2; },
+  };
+  let payload = match codec::unframeCrc32(got) {
+    Result::Ok(payload) => payload,
+    Result::Err(_) => { return 3; },
+  };
+  if payload.len() != 30 { return 4; }
+  let mut pr = io::overBytes(payload);
+  let mut d = codec::decoder(pr);
+  let seq = match d.uvarintField(1) {
+    Result::Ok(v) => v,
+    Result::Err(_) => { return 5; },
+  };
+  if seq != 1337 { return 6; }
+  let flags = match d.uvarintField(2) {
+    Result::Ok(v) => v,
+    Result::Err(_) => { return 7; },
+  };
+  if flags != 7 { return 8; }
+  let label = match d.bytesField(3) {
+    Result::Ok(b) => b,
+    Result::Err(_) => { return 9; },
+  };
+  if label.len() != 4 || label[0] != 116 { return 10; }
+  let mv = match d.fixed32Field(4) {
+    Result::Ok(v) => v,
+    Result::Err(_) => { return 11; },
+  };
+  if mv != 3300 { return 12; }
+  let us = match d.fixed64Field(5) {
+    Result::Ok(v) => v,
+    Result::Err(_) => { return 13; },
+  };
+  if us != 1234567890123i64 { return 14; }
+  let pad = match d.bytesField(6) {
+    Result::Ok(b) => b,
+    Result::Err(_) => { return 15; },
+  };
+  if pad.len() != 3 || pad[0] != 0 || pad[1] != 200 || pad[2] != 0 { return 16; }
+  // The hostile half: every truncation refused, positioned, and the
+  // corrupted checksum refused at the trailer.
+  let mut refused = 0;
+  let mut t = 0;
+  while t < wire.len() {
+    let mut prefix = Bytes.new();
+    let mut k = 0;
+    while k < t {
+      prefix.push(wire[k]);
+      k += 1;
+    }
+    match decodePrefix(prefix) {
+      Option::Some(p) => {
+        if p < 0 || p > t { return 17; }
+        refused += 1;
+      },
+      Option::None => { return 18; },
+    }
+    t += 1;
+  }
+  if refused != wire.len() { return 19; }
+  let mut bad = Bytes.new();
+  let mut k = 0;
+  while k < wire.len() {
+    if k == 4 {
+      bad.push(wire[k] ^ 0x01);
+    } else {
+      bad.push(wire[k]);
+    }
+    k += 1;
+  }
+  match decodePrefix(bad) {
+    Option::Some(_) => {},
+    Option::None => { return 20; },
+  }
+  0
+}
+
+// The full decode path over one wire buffer (the acceptance's hostile
+// harness): the frame through readUntil, unframeCrc32 and the six typed
+// field reads, None only when everything decoded.
+fn decodePrefix(wire: Bytes) -> Option[i32] {
+  let mut r = io::overBytes(wire);
+  let got = match r.readUntil(0) {
+    Result::Err(e) => { return Option::Some(io::errPos(e)); },
+    Result::Ok(f) => f,
+  };
+  let payload = match codec::unframeCrc32(got) {
+    Result::Ok(payload) => payload,
+    Result::Err(e) => { return Option::Some(codec::errPos(e)); },
+  };
+  let mut pr = io::overBytes(payload);
+  let mut d = codec::decoder(pr);
+  if let Result::Err(e) = d.uvarintField(1) {
+    return Option::Some(codec::errPos(e));
+  }
+  if let Result::Err(e) = d.uvarintField(2) {
+    return Option::Some(codec::errPos(e));
+  }
+  if let Result::Err(e) = d.bytesField(3) {
+    return Option::Some(codec::errPos(e));
+  }
+  if let Result::Err(e) = d.fixed32Field(4) {
+    return Option::Some(codec::errPos(e));
+  }
+  if let Result::Err(e) = d.fixed64Field(5) {
+    return Option::Some(codec::errPos(e));
+  }
+  if let Result::Err(e) = d.bytesField(6) {
+    return Option::Some(codec::errPos(e));
+  }
+  Option::None
 }
 `, "", 0],
 ];

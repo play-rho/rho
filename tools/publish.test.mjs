@@ -197,7 +197,7 @@ describe("publish gate", () => {
           );
         }
         // Real code ships, not just the manifest's three fixed files. std
-        // ships sources by design — its 45 units are the payload.
+        // ships sources by design — its 47 units are the payload.
         if (pkg !== "std") {
           assert.ok(
             files.some((f) => f.endsWith(".js")),

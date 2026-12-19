@@ -2679,6 +2679,444 @@ describe("std/bytesio", () => {
   });
 });
 
+
+// ------------------------------------------------------------------ io --
+
+// The io and codec oracles: every byte spelling the drivers print is
+// recomputed here independently — DataView for the endian writes,
+// BigInt arithmetic for LEB128, a table-free CRC-32, and the COBS walk —
+// so a rho-side bug cannot agree its way past the assertion.
+
+/** The hex spelling of a byte array (the driver's own law). */
+function jsHex(bytes) {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** DataView little- and big-endian encodings, as one byte array. */
+function jsEndianWrites() {
+  const parts = [];
+  const push = (n, le, width) => {
+    const view = new DataView(new ArrayBuffer(width));
+    if (width === 1) view.setUint8(0, n & 0xff);
+    else if (width === 2) le ? view.setUint16(0, n & 0xffff, true) : view.setUint16(0, n & 0xffff, false);
+    else if (width === 4) le ? view.setInt32(0, n, true) : view.setInt32(0, n, false);
+    else le ? view.setBigInt64(0, BigInt.asIntN(64, n), true) : view.setBigInt64(0, BigInt.asIntN(64, n), false);
+    parts.push(new Uint8Array(view.buffer));
+  };
+  parts.push(Uint8Array.of(0x01));
+  push(-1, true, 1);
+  push(0x1234, true, 2);
+  push(0x1234, false, 2);
+  push(-2, true, 2);
+  push(-2, false, 2);
+  push(-19088744, true, 4);
+  push(-19088744, false, 4);
+  push(-559038737, true, 4);
+  push(-559038737, false, 4);
+  push(-1n, true, 8);
+  push(-1n, false, 8);
+  push(-1n, true, 8);
+  parts.push(new TextEncoder().encode("rho"));
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return all;
+}
+
+/** The unsigned LEB128 of a bigint's bit pattern. */
+function jsUvarint(v) {
+  const out = [];
+  let x = BigInt.asUintN(64, v);
+  for (;;) {
+    const b = Number(x & 0x7fn);
+    x >>= 7n;
+    if (x === 0n) {
+      out.push(b);
+      return Uint8Array.from(out);
+    }
+    out.push(b | 0x80);
+  }
+}
+
+/** The signed LEB128 (sleb128) of a bigint. */
+function jsSvarint(v) {
+  const out = [];
+  let x = BigInt.asIntN(64, v);
+  for (;;) {
+    const b = Number(x & 0x7fn);
+    x >>= 7n;
+    if ((x === 0n && (b & 0x40) === 0) || (x === -1n && (b & 0x40) !== 0)) {
+      out.push(b);
+      return Uint8Array.from(out);
+    }
+    out.push(b | 0x80);
+  }
+}
+
+/** The COBS codeword of a payload (no delimiter). */
+function jsCobs(payload) {
+  const out = [];
+  let block = [];
+  const flush = () => {
+    out.push(block.length + 1);
+    out.push(...block);
+    block = [];
+  };
+  for (const b of payload) {
+    if (b !== 0) {
+      block.push(b);
+      if (block.length === 254) {
+        out.push(0xff);
+        out.push(...block);
+        block = [];
+      }
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return Uint8Array.from(out);
+}
+
+/** CRC-32 (the zlib table law, IEEE reflected). */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function jsCrc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** The checksummed COBS frame of a payload: payload ++ crc32 LE,
+ * stuffed, delimiter appended. */
+function jsFrameCrc32(payload) {
+  const inner = new Uint8Array(payload.length + 4);
+  inner.set(payload, 0);
+  const crc = jsCrc32(payload);
+  inner[payload.length] = crc & 0xff;
+  inner[payload.length + 1] = (crc >>> 8) & 0xff;
+  inner[payload.length + 2] = (crc >>> 16) & 0xff;
+  inner[payload.length + 3] = (crc >>> 24) & 0xff;
+  const stuffed = jsCobs(inner);
+  const frame = new Uint8Array(stuffed.length + 1);
+  frame.set(stuffed, 0);
+  frame[stuffed.length] = 0;
+  return frame;
+}
+
+/** The serial recording's payload: the six tagged fields the acceptance
+ * driver documents. */
+function jsSerialPayload() {
+  const out = [];
+  const field = (id, wire, ...bytes) => out.push(jsUvarint(BigInt((id << 3) | wire))[0], ...bytes);
+  field(1, 0, ...jsUvarint(1337n));
+  field(2, 0, ...jsUvarint(7n));
+  const label = new TextEncoder().encode("temp");
+  field(3, 2, label.length, ...label);
+  const view = new DataView(new ArrayBuffer(4));
+  view.setInt32(0, 3300, true);
+  field(4, 5, ...new Uint8Array(view.buffer));
+  const wide = new DataView(new ArrayBuffer(8));
+  wide.setBigInt64(0, 1234567890123n, true);
+  field(5, 1, ...new Uint8Array(wide.buffer));
+  field(6, 2, 3, 0, 200, 0);
+  return Uint8Array.from(out);
+}
+
+describe("std/io", () => {
+  it("covers the Reader and Writer law table with exact outputs", async () => {
+    const out = await driverLines("io_api.rho");
+    const lines = out.split("\n");
+    // The written bytes equal the JS DataView encoding of the same
+    // values; the w2 line's masking law (300 -> 2c, -1 -> ff) rides the
+    // same oracle.
+    assert.equal(lines[0], "w=53 " + jsHex(jsEndianWrites()));
+    assert.equal(
+      lines[18],
+      "w2=" +
+        jsHex(
+          Uint8Array.from([
+            ...((() => {
+              const view = new DataView(new ArrayBuffer(6));
+              view.setUint8(0, 300 & 0xff);
+              view.setUint8(1, -1 & 0xff);
+              view.setInt16(2, -1, true);
+              view.setUint16(4, 65535, true);
+              return new Uint8Array(view.buffer);
+            })()),
+            ...new TextEncoder().encode("héllo"),
+          ]),
+        ),
+    );
+    assert.deepEqual(lines.slice(1, 18), [
+      "r= 1 -1 4660 4660 -2 -2 -19088744 -19088744 -559038737 -559038737 -1 -1 -1 rho",
+      "read2=2",
+      "end=none",
+      "read0=0",
+      "ladder= ERR(truncated) ERR(truncated) ERR(truncated) ERR(truncated) 305419896",
+      "neg=negative length@0",
+      "negskip=negative length@0",
+      "until=2@2",
+      "until2=2@4",
+      "until3=truncated@4",
+      "drain=2@4",
+      "drain2=0",
+      "skip=3 left=1",
+      "seek=out of range@3",
+      "array=2 first=2",
+      "alias=2 last=6",
+      "twin=3",
+    ]);
+    assert.equal(lines[19], "held=2 w3=2");
+    assert.equal(lines[20], "");
+  });
+
+  it("serves a host stream through the rho_stream extern: chunked reads, the clean end, and the retention law", async () => {
+    // The host: two streams. Stream 1 serves nine bytes in short
+    // 3-and-1-byte chunks; stream 2 serves three bytes then ends.
+    const streams = new Map([
+      [1, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9)],
+      [2, Uint8Array.of(9, 8, 7)],
+    ]);
+    const served = new Map([
+      [1, 0],
+      [2, 0],
+    ]);
+    const makeBytes = (instance, chunk) => {
+      const { rho_abi_alloc, memory } = instance.exports;
+      const view = new DataView(memory.buffer);
+      const p = rho_abi_alloc(chunk.length, 2);
+      const at = new DataView(memory.buffer).getUint32(p + 20, true);
+      new Uint8Array(memory.buffer).set(chunk, at);
+      return p;
+    };
+    const src = `import "../io.rho";
+
+fn main() -> i32 {
+  let mut r = io::overHost(1);
+  match r.read(4) {
+    Result::Ok(Option::Some(b)) => println("a=\${b.len()}:\${b[0]},\${b[3]}"),
+    _ => println("a=BAD"),
+  }
+  match r.read(4) {
+    Result::Ok(Option::Some(b)) => println("b=\${b.len()}:\${b[0]}"),
+    _ => println("b=BAD"),
+  }
+  match r.read(1) {
+    Result::Ok(Option::Some(b)) => println("c=\${b.len()}:\${b[0]}"),
+    _ => println("c=BAD"),
+  }
+  match r.read(1) {
+    Result::Ok(Option::None) => println("d=none"),
+    _ => println("d=BAD"),
+  }
+  let mut r2 = io::overHost(2);
+  match r2.read(10) {
+    Result::Err(e) => println("e=\${io::errMsg(e)}@\${io::errPos(e)}"),
+    _ => println("e=BAD"),
+  }
+  match r2.read(3) {
+    Result::Ok(Option::Some(b)) => println("f=\${b.len()}:\${b[0]},\${b[1]},\${b[2]}"),
+    _ => println("f=BAD"),
+  }
+  match r2.read(1) {
+    Result::Ok(Option::None) => println("g=none"),
+    _ => println("g=BAD"),
+  }
+  0
+}
+`;
+    const project = compileProject(src, {
+      path: join(testsDir, "io_host_gen.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true, "compile failed");
+    assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+    const out = { text: "" };
+    const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
+      if (fd === 1) out.text += chunk;
+    }, undefined, {
+      imports: {
+        rho_stream: {
+          "io::streamRead": (id, max) => {
+            const bytes = streams.get(id);
+            let at = served.get(id);
+            const take = Math.min(max, 3, bytes.length - at);
+            const chunk = bytes.slice(at, at + take);
+            served.set(id, at + take);
+            return makeBytes(instance, chunk);
+          },
+        },
+      },
+    });
+    const ret = instance.exports.main();
+    assert.equal(ret, 0, "main() must answer 0");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the host-stream walk must end leak-free");
+    // a: the first read(4) reassembled the 3-byte and 1-byte chunks; b:
+    // the second reassembled 5,6,7 and 8; c: the last byte arrived as
+    // its own chunk; d: the next pull answered empty, so the end is
+    // Ok(None); e: stream 2's read(10) refused at the asking position
+    // with the three bytes RETAINED — f reads them, g reports the end.
+    assert.equal(
+      out.text,
+      ["a=4:1,4", "b=4:5", "c=1:9", "d=none", "e=truncated@0", "f=3:9,8,7", "g=none", ""].join("\n"),
+    );
+    // The buffered law's other half: a program whose readers are all
+    // buffered carries no rho_stream import at all (the closure lives in
+    // overHost only).
+    const plain = compileProject(readFileSync(join(testsDir, "io_api.rho"), "utf8"), {
+      path: join(testsDir, "io_api.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(plain.result.wasm))
+      .map((imp) => `${imp.module}.${imp.name}`)
+      .filter((name) => !name.startsWith("wasi_snapshot_preview1."));
+    assert.deepEqual(imports, [], "the buffered driver must carry no rho_stream import");
+  });
+});
+
+// --------------------------------------------------------------- codec --
+
+describe("std/codec", () => {
+  it("covers the varint, tag, stuffing and framing law tables with exact outputs", async () => {
+    const out = await driverLines("codec_wire.rho");
+    const lines = out.split("\n");
+    // The LEB128 ladders: the JS BigInt oracle encodes the same values.
+    const uLadder = [0n, 1n, 127n, 128n, 16383n, 16384n, 2097151n, -1n];
+    const sLadder = [0n, -1n, 1n, -64n, 63n, 64n, -8192n, -9223372036854775808n];
+    const hexOf = (arrs) => jsHex(Uint8Array.from(arrs.flatMap((a) => [...a])));
+    assert.equal(lines[0], "u=" + hexOf(uLadder.map(jsUvarint)));
+    assert.equal(lines[1], "s=" + hexOf(sLadder.map(jsSvarint)));
+    // The tagged message: the JS oracle writes the same six fields.
+    const t = [];
+    const field = (id, wire, ...bytes) => t.push(jsUvarint(BigInt((id << 3) | wire))[0], ...bytes);
+    field(1, 0, ...jsUvarint(1337n));
+    field(2, 0, ...jsSvarint(-2n));
+    const label = new TextEncoder().encode("temp");
+    field(3, 2, label.length, ...label);
+    const v4 = new DataView(new ArrayBuffer(4));
+    v4.setInt32(0, 3300, true);
+    field(4, 5, ...new Uint8Array(v4.buffer));
+    const v5 = new DataView(new ArrayBuffer(8));
+    v5.setBigInt64(0, 1234567890123n, true);
+    field(5, 1, ...new Uint8Array(v5.buffer));
+    assert.equal(lines[4], "t=" + hexOf([t]));
+    assert.deepEqual(lines.slice(5, 14), [
+      "f1=1337",
+      "f2=-2",
+      "f3=temp",
+      "f4=3300",
+      "f5=1234567890123",
+      "fend=none",
+      "wrong=ERR(expected field 1, found 9 wire 0@1)",
+      "wrongwire=ERR(expected field 1, found 1 wire 5@1)",
+      "walk= 1=7 skip9w2 2=99",
+    ]);
+    assert.deepEqual(lines.slice(14, 29), [
+      "id0=ERR(field id@0)",
+      "wire7=ERR(wire type@0)",
+      "over=ERR(overlong varint@0)",
+      "bits=ERR(overlong varint@0)",
+      "sign=ERR(overlong varint@0)",
+      "hostile=ERR(truncated@1)",
+      "len-ok=600",
+      "lens=1 1 2 10",
+      // COBS: the empty payload, a lone zero, a lone nonzero, the
+      // 254-run flushing as FF (256 with the virtual zero), the 255-run
+      // (257), 600 zeros (601 — one code byte per zero).
+      "cobs0=" + jsHex(jsCobs(new Uint8Array(0))),
+      "cobs1=" + jsHex(jsCobs(Uint8Array.of(0))),
+      "cobs2=" + jsHex(jsCobs(Uint8Array.of(7))),
+      "cobs254=len " + jsCobs(Uint8Array.from({ length: 254 }, (_, i) => (i % 254) + 1)).length,
+      "cobs255=len " + jsCobs(Uint8Array.from({ length: 255 }, (_, i) => (i % 255) + 1)).length,
+      "cobsz=len " + jsCobs(new Uint8Array(600)).length,
+      "cobs-rt=601 exact",
+    ]);
+    // The CRC frame over the 100-byte ramp: the JS oracle frames the
+    // same payload and answers the same wire length.
+    const ramp = Uint8Array.from({ length: 100 }, (_, i) => i % 256);
+    assert.equal(lines[29], "crc=true wire=" + jsFrameCrc32(ramp).length + " frame=" + jsFrameCrc32(ramp).length);
+    assert.equal(lines[30], "flip=ERR(checksum mismatch@100)");
+    assert.equal(lines[31], "");
+  });
+
+  it("refuses every truncation and every single-byte corruption, positioned, never trapping", async () => {
+    const out = await driverLines("codec_hostile.rho");
+    const lines = out.split("\n");
+    // The hostile message's frame length, recomputed by the JS oracle.
+    const blob = Uint8Array.of(0, 200, 0);
+    const inner = [];
+    inner.push(jsUvarint(BigInt((1 << 3) | 0))[0], ...jsUvarint(1337n));
+    inner.push(jsUvarint(BigInt((2 << 3) | 2))[0], blob.length + 0, ...blob);
+    inner.push(jsUvarint(BigInt((3 << 3) | 5))[0]);
+    const v = new DataView(new ArrayBuffer(4));
+    v.setInt32(0, 3300, true);
+    inner.push(...new Uint8Array(v.buffer));
+    const frameLen = jsFrameCrc32(Uint8Array.from(inner)).length;
+    assert.deepEqual(lines.slice(0, 6), [
+      `frame=${frameLen}`,
+      `trunc=${frameLen} of ${frameLen} refused, ${frameLen} positioned`,
+      `flip=${frameLen} of ${frameLen} refused`,
+      // The ten-byte all-ones varint: every prefix refused positioned,
+      // the whole encoding answering the all-ones bits.
+      "vtrunc=10 of 10 refused, 10 positioned, whole=bits-true",
+      "second=truncated@19",
+      "ok",
+    ]);
+    assert.equal(lines[6], "");
+  });
+});
+
+// --------------------------------------- io + codec: the serial frame --
+
+describe("std/io + std/codec: the recorded serial frame", () => {
+  it("decodes the recorded frame through both units with no index arithmetic, and refuses every truncation", async () => {
+    const out = await driverLines("serial_frame.rho");
+    assert.deepEqual(out.split("\n"), [
+      "seq=1337 flags=7 label=temp mv=3300 us=1234567890123 pad=3",
+      "payload=30 wire=36 at=36",
+      "next=truncated@36",
+      "truncated=36 of 36 all positioned=true",
+      "corrupt refused at 30",
+      "ok",
+      "",
+    ]);
+    // The committed recording is the JS oracle's own rebuild of the
+    // documented payload: the byte literal in the driver must equal
+    // jsFrameCrc32(jsSerialPayload()) exactly.
+    const src = readFileSync(join(testsDir, "serial_frame.rho"), "utf8");
+    const at = src.indexOf("fn recording()");
+    const start = src.indexOf("[", src.indexOf("{", at)) + 1;
+    const end = src.indexOf("]", start);
+    const literal = src.slice(start, end).match(/\d+/g).map(Number);
+    const oracle = [...jsFrameCrc32(jsSerialPayload())];
+    assert.deepEqual(literal, oracle, "the recorded bytes must be the oracle's rebuild");
+  });
+});
+
 // ---------------------------------------------------------------- bits --
 
 describe("std/bits", () => {

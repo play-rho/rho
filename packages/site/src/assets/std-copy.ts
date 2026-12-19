@@ -64,6 +64,8 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+    "std.unit.codec":
+      "the wire-format kit: LEB128 varints signed and unsigned, tagged fields, COBS byte stuffing and CRC-32 checksum framing, decoding through std/io's `Reader`.",
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
@@ -89,6 +91,8 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/tools/initool pinned, promoted unchanged.",
+    "std.unit.io":
+      "the byte-cursor objects: a `Reader` whose source is a `Bytes`, an `Array[byte]` or a host stream, and a `Writer` over a growable `Bytes`.",
     "std.unit.iter": "eager combinators over Array[T] plus the lazy view (the per-element zero-allocation fused pipeline), written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
@@ -160,6 +164,7 @@ export const STD_COPY: Copy = {
     "std.unit.bits": "架在 `Bytes` 之上的位级读取器与写入器，用 rho 写成。",
     "std.unit.bitset": "以 i64 字词存放非负 i32 位索引的集合，用 rho 写成。",
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
+    "std.unit.codec": "线格式工具箱：带符号与无符号的 LEB128 varint、带标签字段、COBS 字节填充与 CRC-32 校验和成帧，解码骑在 std/io 的 `Reader` 上。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
@@ -186,6 +191,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/tools/initool 钉住后原样晋升。",
+    "std.unit.io": "字节游标对象：读取目标是 `Bytes`、`Array[byte]` 或宿主流的 `Reader`，以及骑在可增长 `Bytes` 上的 `Writer`。",
     "std.unit.iter": "Array[T] 之上的急切组合子与惰性视图（每元素零分配的熔合管线），用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",

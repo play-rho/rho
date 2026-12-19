@@ -8,6 +8,48 @@
 
 ### 新增
 
+- **`std/io` 与 `std/codec` —— 字节游标对象与线格式工具箱
+  （todo 38）** —— 树里每个解码器都在手写 `bytesio` 调用并自备位置
+  变量；协议工作（串口/USB、容器格式）需要一个"结尾是 `Option`"的
+  读取器，以及路线图第 8 阶段假设的 varint、带标签字段与校验和成帧。
+  `std/io` 给出：读取目标为 `Bytes`、`Array[byte]` 或宿主流的
+  `Reader`——`read(n)` 回答 `Result[Option[Bytes], IoErr]`（干净结尾
+  时 `Ok(None)`，否则恰好 `n` 字节；源先结束时在请求位置回答定位过的
+  `Truncated`，失败的调用不消费任何字节），各定宽读取
+  `readByte`/`readI8`/`readU16LE`……`readI64BE` 原地复刻 bytesio 的
+  宽度，`readUntil` 读到分隔字节为止，`readAll` 排干，`skip`/`seek`
+  带边界与定位；`Writer` 骑在可增长的 `Bytes` 上，承载 bytesio 的
+  全部端序写入（`writeU8`……`writeI64BE`、`writeBytes`、
+  `writeStr`）。宿主流走 `rho_stream` extern 命名空间——但拉取
+  函数是存在读取器**内部**的函数值，只在 `overHost` 的闭包里被
+  点名，因此读取目标全为缓冲源的程序不携带任何宿主导入；绑定宿主
+  时，短分块由读取器重组并保留（std 套件对着分块的 JS 宿主驱动了
+  这条法则）。游标对象是 `mut self`（接收者扎根于 `let mut` 绑定；
+  拷贝是同一游标的另一视图），错误法则遵循风格指南：一个带定位
+  变体的 `IoErr` 枚举（`Truncated`/`OutOfRange`/`NegativeLength`），
+  `errMsg`/`errPos` 读取器，永不陷阱。`std/codec` 建于其上：无符号与
+  带符号的 LEB128 varint（编码器恒规范；解码器在 i64 的十字节预算内
+  宽容，更宽的编码或越过数值/符号位的比特以定位过的 `Overlong`
+  拒绝），带标签字段的键形状 `(field id << 3) | wire type`，字段号
+  1..=0x1FFFFFFF、线类型 0/1/2/5（组被拒绝；未知字段可跳过——前向
+  兼容法则；敌意长度在拉取任何字节之前先对着读取器的剩余量封顶），
+  0x00 分隔符上的 COBS 字节填充（每 254 字节至多一字开销、无转义，
+  帧恰好就是 `readUntil(0)` 交出的序列），以及 std/hash 上的 CRC-32
+  校验和成帧（校验和对原始载荷计算，先验证后作答）。每次解码都骑
+  `From[io::IoErr]` 桥，报告失败**元素**的起点；编码器与解码器是
+  `Encoder`/`Decoder` 的 `mut self` 方法（自由函数的参数拼不出
+  `mut`），成帧半区是对整缓冲区的全函数。验收：一帧录制的串口帧
+  ——固定的 36 字节序列、按 UART 链路原样携带、由
+  `tools/std.test.mjs` 里的 JS 神谕独立重建——经两个单元解码，
+  不含任何下标算术（`std/tests/serial_frame.rho`）；录制帧在**每一个**
+  字节位置截断、外加每个单字节损坏，都以定位过的拒绝作答，绝不
+  陷阱（`std/tests/codec_hostile.rho`）。各驱动的法则表在
+  `tools/std.test.mjs` 里对独立 JS 神谕（DataView、BigInt LEB128、
+  JS 版 COBS 与 CRC-32）逐字符钉死；claimcheck 注册表新增
+  `std-law/io-unit-surface`、`std-law/codec-wire-laws` 与
+  `std-law/io-codec-serial-frame`（状态页已再生成）；文档栅栏的输出
+  在 codecs std-docs 套件中钉死；两个单元以 1.0.0 发布并带版本
+  审计行。
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——
   教学页新增三张可运行卡片，每张都与那里的所有卡片一样，由浏览器自测
   编译并运行。`window-stats.rho` 剪出 `84-load-report.rho` 确立典范的
