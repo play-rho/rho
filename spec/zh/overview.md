@@ -214,7 +214,10 @@ instantiate 之前失败：`simdSupported()`（编译器的宿主助手）用一
   （std 钳位法则——从不陷阱也从不增长）。两个数组按运算符小节拼写的
   元素法则以 `==` 比较相等。
 - `Map[K, V]`：哈希表（FNV-1a，开放寻址）。`get` 返回 `Option[V]`；
-  `set`、`has`、`remove` 与 `len` 是其余操作，`remove` 返回键是否存在
+  `getOr(key, fallback)` 在 `key` 存在时回答其值，不存在时回答
+  `fallback`——把手写的 `m.get(k).unwrapOr(fb)` 形状收进一次调用，
+  `fallback` 是普通实参：总会被求值，命中时也不例外（rho 没有惰性
+  实参）。`set`、`has`、`remove` 与 `len` 是其余操作，`remove` 返回键是否存在
   过。`keys()` 返回 `Array[K]`，`values()` 返回 `Array[V]`，各自是存活
   条目的快照；`for (k, v) in map` 迭代一整个由新鲜 `(K, V)` 对值组成的
   快照（第 3 节）。键限定为 `string`、`i32`、`i64`、`byte`、`char`、

@@ -3451,6 +3451,7 @@ describe("LSP completion: receiver methods", () => {
     assert.deepEqual(mapItems.map((item) => item.label), [
       "set",
       "get",
+      "getOr",
       "has",
       "remove",
       "len",
@@ -3459,7 +3460,8 @@ describe("LSP completion: receiver methods", () => {
     ]);
     assert.equal(mapItems[0]!.detail, "fn set(key: string, value: i32) -> unit");
     assert.equal(mapItems[1]!.detail, "fn get(key: string) -> Option[i32]");
-    assert.equal(mapItems[5]!.detail, "fn keys() -> Array[string]");
+    assert.equal(mapItems[2]!.detail, "fn getOr(key: string, fallback: i32) -> i32");
+    assert.equal(mapItems[6]!.detail, "fn keys() -> Array[string]");
 
     const setItems = completionsAt(h, positionOf(METHODS_SOURCE, "add", "set."));
     assert.deepEqual(setItems.map((item) => item.label), ["add", "has", "remove", "len"]);
@@ -3639,6 +3641,7 @@ describe("LSP completion: receiver methods", () => {
     assert.deepEqual(items.map((item) => item.label), [
       "set",
       "get",
+      "getOr",
       "has",
       "remove",
       "len",

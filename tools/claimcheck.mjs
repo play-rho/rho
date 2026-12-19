@@ -1267,6 +1267,19 @@ fn main() -> i32 {
   ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
   ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
 
+  // ---- Map.getOr: the presence-tested read ----
+  // The hand-rolled `m.get(k).unwrapOr(fb)` shape in one call: the value on
+  // a present key, the fallback on an absent one, the receiver keeping its
+  // value (both spellings — method and bare builtin — answer the same law).
+  ["map/get-or-hit-miss", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let hit = m.getOr("a", 99);\n  let miss = m.getOr("z", 42);\n  let again = m.getOr("a", -1);\n  let bare = map_get_or(m, "z", 7);\n  if hit != 1 || again != 1 || bare != 7 {\n    return 0 - 1;\n  }\n  return hit + miss + again;\n}\n', "", 44],
+  // The fallback is an ORDINARY argument — always evaluated, on a hit
+  // included: rho has no lazy arguments. The bump closure runs twice (once
+  // for the hit, once for the miss); 122 = hit(1)*100 + miss(2)*10 + count(2).
+  ["map/get-or-eager-fallback", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  let mut count = 0;\n  let bump = fn() -> i32 { count += 1; return count; };\n  let hit = m.getOr("a", bump());\n  let miss = m.getOr("z", bump());\n  if count != 2 {\n    return 0 - 1;\n  }\n  return hit * 100 + miss * 10 + count;\n}\n', "", 122],
+  // Heap values and heap fallbacks move through the branch with the RC
+  // discipline: the temp Option dies on both arms, the map keeps its entry.
+  ["map/get-or-str-no-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("k", "hello");\n  let hit = m.getOr("k", "fallback");\n  let miss = m.getOr("missing", "fallback2");\n  if hit.charsCount() != 5 || miss != "fallback2" {\n    return 0 - 1;\n  }\n  return hit.charsCount();\n}\n', "", 5],
+
   // ---- free-list reuse (size-class recycling under the RC heap) ----
   // 200k struct alloc/drop cycles: every drop recycles the block, so the
   // checksum is computed over freshly reused memory each iteration; peak

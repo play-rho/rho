@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`Map.getOr(key, fallback)` — the presence-tested read in one call** —
+  the hand-rolled `m.get(k).unwrapOr(fb)` shape (the counting idiom the
+  showcases spelled per line) is now one builtin method answering `V`:
+  the value at `key` when present, `fallback` when not, the receiver
+  keeping its value exactly like `get` does. The name rides Option/Result's
+  `unwrapOr` voice — the `...Or` suffix is the language's "or the
+  fallback" law — and the bare `map_get_or(m, k, fb)` spelling resolves
+  beside it, wired through the same tables (`RHO_BUILTIN_FUNCTIONS`,
+  `MAP_METHODS`) so `rho doc --builtins`, the website's API reference and
+  the editors show it by construction. The fallback is an ordinary
+  argument — always evaluated, on a hit included (rho has no lazy
+  arguments; the doc says so) — and the lowering composes the two proven
+  shapes (map_get's lookup plus unwrapOr's branch), so rc-insert's
+  borrowed-receiver rewrite and the RC balance apply unchanged. Set gains
+  nothing: `has` is already its presence test, and a set holds no values
+  to default. Pins: 14 in `packages/compiler/test/map-get-or.test.ts`
+  (hit/miss, the eager-fallback law, every slot width, the generic
+  user-struct map, the bare spelling, the builtin-wins rule over an
+  imported unit's same-named fn, leak counters), three probes in
+  `tools/claimcheck.mjs`, and the spec's Map paragraph.
 - **`run(source, { stdin })` — the compiler's one-call run helper** — the JS
   API's batteries-included path: `@play-rho/compiler` now answers "compile
   this source and tell me what the program did" in one call —
