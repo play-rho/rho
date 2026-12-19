@@ -65,3 +65,22 @@ to 2.2-2.7 — the machine carried interactive use (Chrome, Spotlight mdworker,
 XProtect, mediaanalysisd) through 04:30-04:45 CST. A long-cycle watcher (5 min
 poll) stays armed; `pnpm build && node lab/run.mjs` runs the moment a window
 holds, and the goldens' own checksum assertions gate the record.
+
+## 2026-12-19 status: the record arrived churn-guarded; the quiet window stays owed
+
+The walls this file owed were re-taken on 2026-12-19 — not in a quiet
+window, but with the house min-of-9 churn-guarded method under load ~20
+(parallel lanes on the box; every column's guard passed). The committed
+record (`results/baseline.json`, with its `load_note` and `churn_guard`)
+and `lab/README.md`'s baseline section tell it: mandel 1.13x, luma 1.03x,
+fir 0.60x, fnv 0.63x of Rust on V8. Two consequences for this recipe:
+
+- The "update the baseline table only after the quiet-window run" rule
+  above predates the churn-guard house method. The table now updates
+  from a guarded run with its load note recorded; the quiet window
+  remains the bar for quoting walls without that caveat.
+- The quiet-window re-take itself stays owed for the published site
+  numbers (`lab/README.md`, "Baseline"): the preconditions above are
+  still its recipe — a window that holds — and the lever expectations
+  above are historical (the levers that landed since moved fir and luma
+  past their predicted bands).

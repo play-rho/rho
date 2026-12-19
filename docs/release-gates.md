@@ -42,7 +42,7 @@ Every entry is one of three classes, and the class decides what a red means:
 | `probes` | gate | `node tools/claimcheck.mjs` | One probe per language claim, compiled and run through the real pipeline with the leak check; the tally must read `RED=0` with `GREEN` > 0 (the runner reads the tally, since the probe script itself always exits 0). |
 | `metadata` | gate | `node --test tools/versions.test.mjs` | The release-metadata law: every package declares the compiler's `VERSION`, MIT `LICENSE` copies match the root, `files` whitelists are exact, internal ranges use the `workspace:^` protocol, non-publishable packages stay private. |
 | `bench-programs` | gate | `node lab/bench-run.mjs` | Every program in `lab/kernels/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
-| `suite` | gate | `pnpm test:all` | The whole test corpus: the compiler, CLI, LSP, playground and vite-plugin suites, std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome) and the compile-scaling soak pins (`pnpm test:soak`). |
+| `suite` | gate | `pnpm test:all` | The whole test corpus: every repo-level `tools/*.test.mjs` except the Chrome contract leg, every package's fast suite (each `test:fast` is the package's own suite minus the leg a slower script owns — the compiler's soak pins, the site's Chrome page test, the vite plugin's Chrome E2E), std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside. `pnpm test:all` composes the fast default suite (`pnpm test`) with the browser legs (`pnpm test:browser`, which skip cleanly without a Chrome) and the compile-scaling soak pins (`pnpm test:soak`). |
 | `pack` | gate | `node --test tools/publish.test.mjs` | Each of the six public packages (`@play-rho/compiler`, `cli`, `std`, `lsp`, `playground`, `vite-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
 | `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
 | `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
@@ -66,12 +66,14 @@ time this list was written. Numbers are never frozen here — the runner's
 page are the sources of truth.
 
 - **Kernel performance (≤ 1.5x of Rust on V8).** Met by all four
-  kernels on the committed record — since the constant-trip unroll fir
-  runs at 0.57x of Rust (12.6 ms, confirmed across three independent
-  load bands; fnv at 0.66x after perf12's presize). The record's
-  mandel/luma absolute walls still carry their load note; the truly
-  quiet re-run stays owed, and a red line in the runner's perf report
-  remains this record's failure signal.
+  kernels on the committed record — fir runs at 0.60x of Rust (12.8 ms)
+  and fnv at 0.63x on the 2026-12-19 re-take, taken with the house
+  min-of-9 churn-guarded method under visible parallel lanes (the
+  record's `load_note` and `churn_guard` say so; `lab/README.md`'s
+  baseline section carries the same statement). The quiet-window re-take per
+  `lab/notes/wall-measurement-recipe.md` stays owed for the published
+  numbers, and a red line in the runner's perf report remains this
+  record's failure signal.
 - **The engine matrix.** Published on the website's `/bench` page: the
   engines the committed record actually exercised (Node/V8 and wasmtime,
   versions as recorded), and the WebAssembly feature surface rho's output
@@ -111,10 +113,10 @@ mechanized form already lives in `.github/workflows/release.yml` (whose
 header is the per-release checklist):
 
 1. The gate run above, green (`node tools/release-gate.mjs`).
-2. The changelog move and the version bump across the seven packages and
+2. The changelog move and the version bump across the eight packages and
    the compiler's `VERSION` (the release workflow verifies them against the
    tag and stops on any mismatch).
-3. Tag and push; the Release workflow publishes the five npm packages with
+3. Tag and push; the Release workflow publishes the six npm packages with
    `pnpm publish` (which substitutes the `workspace:^` ranges — plain
    `npm pack` does not, so release tarballs are always pnpm-built; that is
    the law `tools/publish.test.mjs` pins), packages the VS Code extension

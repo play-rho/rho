@@ -96,14 +96,14 @@ const GATES = [
   },
   {
     id: "suite",
-    title: "the whole test corpus: compiler, CLI, LSP, playground, vite plugin, std, examples, README blocks, demo tools, reliability contracts, the browser legs (skip cleanly without a Chrome) and the compile-scaling soak pins",
+    title: "the whole test corpus: every repo-level tool test but the Chrome leg, every package's fast suite, std, examples, README blocks, demo tools, reliability contracts, the browser legs (skip cleanly without a Chrome) and the compile-scaling soak pins",
     cmd: "pnpm test:all",
     slow: true,
     record: false,
   },
   {
     id: "pack",
-    title: "the five public packages pack and audit clean; a tarball install serves the shipped std",
+    title: "the six public packages pack and audit clean; a tarball install serves the shipped std",
     cmd: "node --test tools/publish.test.mjs",
     slow: true,
     record: false,
