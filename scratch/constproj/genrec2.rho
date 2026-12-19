@@ -1,0 +1,6 @@
+trait Tag {}
+struct T2 {}
+fn tagged[T: Tag](v: T) -> i32 { 1 }
+fn main() -> i32 {
+  tagged(T2 {})
+}

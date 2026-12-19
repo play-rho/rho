@@ -1,0 +1,24 @@
+struct ParseErr { msg: string }
+struct AppErr { msg: string }
+
+impl From[ParseErr] for AppErr {
+  fn from(e: ParseErr) -> AppErr {
+    AppErr { msg: "wrapped: ${e.msg}" }
+  }
+}
+
+fn parse(s: string) -> Result[i32, ParseErr] {
+  if s == "ok" { Ok(1) } else { Err(ParseErr { msg: s }) }
+}
+
+fn run(s: string) -> Result[i32, AppErr] {
+  let v = parse(s)?;
+  Ok(v * 10)
+}
+
+fn main() -> Result[i32, string] {
+  match run("bad") {
+    Ok(v) => Ok(v),
+    Err(e) => Err(e.msg),
+  }
+}

@@ -1,0 +1,20 @@
+enum Tree[T] {
+  Leaf(T),
+  Node(Tree[T], T, Tree[T]),
+}
+
+fn depth[T](t: Tree[T]) -> i32 {
+  match t {
+    Tree::Leaf(_) => 1,
+    Tree::Node(l, _, r) => {
+      let dl = depth(l);
+      let dr = depth(r);
+      1 + (if dl > dr { dl } else { dr })
+    }
+  }
+}
+
+fn main() -> i32 {
+  let t = Tree::Node(Tree::Leaf(1), 2, Tree::Leaf(3));
+  depth(t)
+}

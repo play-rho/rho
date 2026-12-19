@@ -86,7 +86,11 @@ async function runSnippet(source, needs, externs) {
     for (const unit of needs) {
       const name = stdUnitName(unit);
       const sourceText = readFileSync(join(STD, `${name}.rho`), "utf8");
-      for (const key of [unit, `${name}.rho`, name, `std/${name}`, `std/${name}.rho`, `../std/${name}.rho`]) {
+      // Every key is .rho-formed — the same law the site's runtime fetcher
+      // implements (std-units.ts registerUnit): a bare `std/<name>` key
+      // would answer an import's `std/<name>` probe AND its `std/<name>.rho`
+      // probe, and the candidate law refuses an import with two answers.
+      for (const key of [`std/${name}.rho`, `../std/${name}.rho`, `${name}.rho`]) {
         if (!files.has(key)) files.set(key, sourceText);
       }
     }

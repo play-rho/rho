@@ -1,0 +1,6 @@
+// title: passing suite
+import "geom/math.rho";
+
+fn main() -> i32 {
+  if math::add(2, 3) == 5 { 0 } else { 1 }
+}

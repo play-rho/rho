@@ -1,0 +1,7 @@
+import "std/clock";
+
+fn main() -> i32 {
+  let t = clock::now();
+  let e = clock::epochMs();
+  if e > 0 { 1 } else { 0 }
+}

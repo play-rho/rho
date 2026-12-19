@@ -1,0 +1,7 @@
+fn main() -> i32 {
+  let x = 5;
+  if let v = x {
+    return v;
+  }
+  0
+}

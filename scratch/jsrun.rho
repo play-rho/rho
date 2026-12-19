@@ -1,0 +1,14 @@
+import "std/json";
+
+fn main() -> i32 {
+  match json::parse("{\"a\": 7}".intoBytes()) {
+    Ok(v) => match json::get(v, "a") {
+      Some(n) => match json::asInt(n) {
+        Some(k) => k as i32,
+        None => -3,
+      },
+      None => -2,
+    },
+    Err(_) => -1,
+  }
+}

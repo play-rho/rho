@@ -1,0 +1,5 @@
+// title: broken compile
+fn main() -> i32 {
+  let x: i32 = "no";
+  x
+}

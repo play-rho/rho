@@ -1,0 +1,9 @@
+fn main() -> i32 {
+  let mut ys = [1, 2, 3];
+  let alias = ys;
+  let view = ys[0..2];
+  alias.set(0, 9);
+  alias.push(4);
+  let mut score = view[0] * 100 + view.len() * 10 + alias.len();
+  score
+}

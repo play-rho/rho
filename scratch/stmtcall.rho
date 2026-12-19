@@ -1,0 +1,16 @@
+fn f() -> i32 { 1 }
+
+fn main() -> i32 {
+  let x = 1;
+  let mut t = 0;
+  if x == 1 { t = f(); }
+  (f)();
+  let a = [1, 2];
+  a.len();
+  match x {
+    1 => { t += 1; }
+    _ => { t += 2; }
+  }
+  (f)();
+  t
+}

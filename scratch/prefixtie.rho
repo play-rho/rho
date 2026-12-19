@@ -1,0 +1,5 @@
+fn main() -> i32 {
+  let a = "RH".intoBytes();
+  let b = "RHO".intoBytes();
+  (if a < b { 1 } else { 0 }) * 10 + (if b > a { 1 } else { 0 })
+}

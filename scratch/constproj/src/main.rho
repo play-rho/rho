@@ -1,0 +1,5 @@
+import "lib.rho";
+
+fn main() -> i32 {
+  lib::SCALE + lib::SECRET
+}

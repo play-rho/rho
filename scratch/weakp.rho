@@ -1,0 +1,16 @@
+struct Sensor { id: i32 }
+fn read(observer: weak[Sensor]) -> i32 {
+  if let Some(s) = weak_upgrade(observer) {
+    s.id
+  } else {
+    -1
+  }
+}
+fn main() -> i32 {
+  let mut sensor = Sensor { id: 7 };
+  let observer = weak_new(sensor);
+  let a = read(observer);
+  sensor = Sensor { id: 0 };
+  let b = read(observer);
+  a * 10 + b + 1
+}
