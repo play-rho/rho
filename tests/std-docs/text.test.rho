@@ -98,6 +98,22 @@ fn exHexEncode() -> string {
   out
 }
 
+fn exHexEncodeI32() -> string {
+  let mut out = "";
+  out += hex::encodeI32(0xDE00, 4, true) + "\n";
+  out += hex::encodeI32(0x02, 2, false) + "\n";
+  out += hex::encodeI32(0x1F600, 1, false) + "\n";
+  out += hex::encodeI32(0 - 1, 2, false) + "\n";
+  out
+}
+
+fn exHexEncodeI64() -> string {
+  let mut out = "";
+  out += hex::encodeI64(0 - 1i64, 16, false) + "\n";
+  out += hex::encodeI64(0x1234, 1, true) + "\n";
+  out
+}
+
 fn exHexDecode() -> string {
   let mut out = "";
   match hex::decode("666F") {
@@ -343,6 +359,8 @@ fn main() -> i32 {
   let s = check(s, "fmt::f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
   let s = check(s, "fmt::text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
   let s = check(s, "hex::encode", "00ff\n00FF\n72686f\n", exHexEncode());
+  let s = check(s, "hex::encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());
+  let s = check(s, "hex::encodeI64", "ffffffffffffffff\n1234\n", exHexEncodeI64());
   let s = check(
     s,
     "hex::decode",

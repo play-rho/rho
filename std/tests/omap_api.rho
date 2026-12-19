@@ -170,6 +170,16 @@ fn main() -> i32 {
     j += 1;
   }
   println("i64 ${acc2} min=${showI64Pair(omap::omapMin(b5))}");
+
+  // omapGetOr: the fallback read — a hit answers the stored value, a miss
+  // the caller's fallback (the counting read the showcases spell per
+  // line), one call per sighting through the insert-returns-the-map law.
+  let mut tally = omap::omapNew(0, lessI32);
+  for id in [7, 2, 7, 5, 7] {
+    tally = omap::omapInsert(tally, id, omap::omapGetOr(tally, id, 0) + 1);
+  }
+  println("or7=${omap::omapGetOr(tally, 7, 0 - 1)} or2=${omap::omapGetOr(tally, 2, 0 - 1)} or5=${omap::omapGetOr(tally, 5, 0 - 1)}");
+  println("orMiss=${omap::omapGetOr(tally, 9, 0 - 1)} orEmpty=${omap::omapGetOr(omap::omapNew(0, lessI32), 1, 0 - 1)}");
   0
 }
 

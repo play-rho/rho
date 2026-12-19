@@ -402,5 +402,42 @@ fn main() -> i32 {
       println("deep1=ERR ${json::errMsg(e)}@${json::errPos(e)}");
     },
   }
+
+  // --- getOr / atOr: the fallback reads ---
+  // Same answers as get/at on a hit; a miss answers the caller's value.
+  // The Null stand-in keeps every later shape question total (asInt on
+  // it answers None), and a miss whose fallback is a usable Str reads
+  // through asText with no match at the site.
+  match json::parse("{\"n\":3,\"s\":\"attic\"}".intoBytes()) {
+    Result::Ok(doc) => {
+      println("go1=${json::asInt(json::getOr(doc, "n", json::Json::Null)).unwrapOr(0 - 1)}");
+      println("go2=${json::asInt(json::getOr(doc, "absent", json::Json::Null)).unwrapOr(0 - 1)}");
+      println(
+        "go3=${json::asText(json::getOr(doc, "absent", json::Json::Str("dflt".intoBytes()))).unwrapOr("?")}",
+      );
+      println("go4=${json::asText(json::getOr(doc, "s", json::Json::Null)).unwrapOr("?")}");
+      // getOr on a non-object answers the fallback too (the getter is
+      // total over every shape).
+      println(
+        "go5=${json::asInt(json::getOr(json::Json::Int(7), "n", json::Json::Int(0 - 1))).unwrapOr(0 - 2)}",
+      );
+    },
+    Result::Err(e) => {
+      println("go=ERR ${json::errMsg(e)}@${json::errPos(e)}");
+    },
+  }
+  match json::parse("[21.5,22,20]".intoBytes()) {
+    Result::Ok(arr) => {
+      println("ao1=${json::asInt(json::atOr(arr, 1, json::Json::Null)).unwrapOr(0 - 1)}");
+      println("ao2=${json::asInt(json::atOr(arr, 9, json::Json::Null)).unwrapOr(0 - 1)}");
+      println("ao3=${json::asInt(json::atOr(arr, 0 - 1, json::Json::Null)).unwrapOr(0 - 1)}");
+      println("ao4=${json::asFloat(json::atOr(arr, 0, json::Json::Null)).unwrapOr(0.0 - 1.0)}");
+      // atOr on a non-array (and on Null) answers the fallback too.
+      println("ao5=${json::asInt(json::atOr(json::Json::Bool(true), 0, json::Json::Int(0 - 1))).unwrapOr(0 - 2)}");
+    },
+    Result::Err(e) => {
+      println("ao=ERR ${json::errMsg(e)}@${json::errPos(e)}");
+    },
+  }
   0
 }

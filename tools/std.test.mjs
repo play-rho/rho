@@ -2596,6 +2596,11 @@ describe("std/bytesio", () => {
       "efempty-dst=587",
       "efboth-empty=0",
       "efalias=7878",
+      // repeat: the plane fill — the low-8-bit mask (261 -> 5, -1 -> 255
+      // with length 2), the zero and negative counts clamped to empty.
+      "rep=777777",
+      "repmask=55 len=2 at0=255",
+      "repzero=0 0",
       "chain=3:ABC:300",
       "",
     ]);
@@ -3620,6 +3625,20 @@ describe("std/base64 and std/hex", () => {
       "dcup=48 49 50 51 52 53 54 55 56 57 65 66 67 68 69 70 ",
       "dcrt=true",
       "dcx=103 47 65",
+      // encodeI32: the single-word spellings — the byte/unit/code-point
+      // widths, zero at and beyond its width (and under a negative,
+      // never-padded request), the floor law, the unsigned pattern of a
+      // negative value and of INT_MIN, both cases of one word.
+      "ei=DE DE00 1f600",
+      "ei0=0000 0 0 0",
+      "eifloor=abc 00000abc",
+      "eineg=ffffffff ffffffff 80000000",
+      "eicase=dead DEAD",
+      // encodeI64: the sixteen-digit digest view of all ones, the minimal
+      // and padded spellings of a small value, and the unsigned pattern
+      // of i64's most negative value and of -1 under a two-digit floor.
+      "e16=ffffffffffffffff 1234 00001234",
+      "e16neg=8000000000000000 FFFFFFFFFFFFFFFF",
       "",
     ]);
     // The base64 b-cases, recomputed from the RFC 4648 rules by an
@@ -4113,6 +4132,11 @@ describe("std/omap", () => {
       "afterRm min=Some(1=one) max=Some(3=three)",
       "str Apple:0 apple:1 banana:2 pear:3", // string keys in code-point order (std/text compare)
       "i64 -9223372036854775808=20,-1=10,0=40,9223372036854775807=30 min=Some(-9223372036854775808=20)",
+      // omapGetOr: the fallback read — hits answer the stored value (the
+      // counting loop lands 7 three times, 2 and 5 once each), a miss and
+      // an empty map answer the caller's fallback.
+      "or7=3 or2=1 or5=1",
+      "orMiss=-1 orEmpty=-1",
       "",
     ]);
   });
@@ -5695,6 +5719,20 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "deep1=10001",
       "deep2=true",
       "deep3=true",
+      // getOr / atOr: the fallback reads — hits answer like get/at, misses
+      // answer the caller's value (the Null stand-in keeps the shape
+      // questions total; a usable-Str fallback reads through asText; the
+      // wrong-shape reads stay total over non-objects and non-arrays).
+      "go1=3",
+      "go2=-1",
+      "go3=dflt",
+      "go4=attic",
+      "go5=-1",
+      "ao1=22",
+      "ao2=-1",
+      "ao3=-1",
+      "ao4=21.5",
+      "ao5=-1",
       "",
     ]);
   });

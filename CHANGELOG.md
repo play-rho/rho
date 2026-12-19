@@ -8,6 +8,65 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`bytesio::repeat(value, count)` — the n-bytes-of-one-value builder** —
+  the plane fill the wire formats kept spelling by hand: a fresh `Bytes`
+  whose every byte holds `value`'s low 8 bits (`value & 0xFF`, the
+  writers' own masking law — `writeU8(buf, v)` is the one-byte twin of
+  `repeat(v, 1)`), `count` of zero or less answering the empty buffer
+  (the clamp law `arrays::repeat` states, with `Bytes.new(count)`'s
+  capacity floor still riding). The survey that landed it counted the
+  same `fn fill(n, value) -> Bytes` push loop in `42-video-motion.rho`,
+  `63-video-write.rho` and the video unit's own driver — the Y4M chroma
+  planes all three build — and every one of those sites is now one call.
+  The unit moves to 1.4.0, the module header's append-only paragraph
+  names the new starting point, and the bytesio driver pins the fill,
+  the mask (261 lands as 5, -1 as 255) and both clamp arms.
+- **`hex::encodeI32` / `hex::encodeI64` — one integer's unsigned pattern
+  as hexadecimal** — the single-word spellings the nibble loops kept
+  re-implementing: `v`'s unsigned bit pattern as hex, most significant
+  nibble first, zero-padded on the left to at least `digits` digits (a
+  floor, never a cap — exactly `text::padStart`'s law; the answer is
+  never empty, zero encodes as "0"), lower or upper case via `upper`,
+  the encoder's selectable case as everywhere else in the unit. THE WHY:
+  the survey counted hand-rolled copies in `70-text-encodings.rho`
+  (a UTF-16 unit as four digits, a code point at its minimal width),
+  `73-bytesio-format.rho` (a byte as two), both examples' test pins, and
+  the fixed-width digest pair `std/hash::u32Hex`/`u64Hex` spells on the
+  same arithmetic — one function now serves them all, the UNSIGNED
+  pattern being the law that does it: a negative i32 is its
+  two's-complement bits (`encodeI32(0 - 1, 8, false)` is "ffffffff"),
+  the same view `bits::u32Decimal` prints in decimal, and the 64-bit
+  twin answers the digest width (`encodeI64(0 - 1i64, 16, false)` is
+  "ffffffffffffffff"). The unit moves to 1.2.0; the codec driver pins
+  the word spellings, both floor arms, zero under every request,
+  `INT_MIN`'s and `i64::MIN`'s unsigned views, and both cases.
+- **`omap::omapGetOr(m, k, fallback)` — the builtin Map's `getOr` in the
+  omap* voice** — the value at `k`, or `fallback` when no equivalent key
+  is present, one call carrying the fallback law the counting reads kept
+  spelling `omapGet(m, k).unwrapOr(fb)` per line (the leaderboard's
+  totals are the shape). Same equivalence as everywhere else in the unit
+  — present exactly when the lower-bound slot holds a key neither less
+  than `k` nor greater, `less`-based, never `==`, O(log n) — and the
+  fallback is an ordinary argument, always evaluated, on a hit discarded
+  (rho has no lazy arguments; the doc says so). The unit moves to 1.2.0,
+  continuing the parity program its header records since 1.1; the omap
+  driver pins the counting loop, every hit arm, and the miss and
+  empty-map fallbacks.
+- **`json::getOr` / `json::atOr` — the fallback reads over the tree** —
+  the builtin Map's `getOr` law carried over JSON: `getOr(doc, key,
+  fallback)` answers the value under `key` (string key, `get`'s own
+  lookup and duplicate-keys law) and `atOr(arr, i, fallback)` the
+  element at `i` (`at`'s own bounds law), a miss answering the caller's
+  value — `getOr(doc, "absent", json::Json::Null)` being the spelling
+  that turns a path read into a value whose every shape question answers
+  None, no match per site. THE WHY: the doc walks kept spelling the same
+  Option-dance helper by hand (`69-json.rho`'s `value()` and its pin are
+  the shape), the same per-line tax `Map.getOr` retired on the builtin
+  tables. The fallback is an ordinary argument — always evaluated, on a
+  hit discarded. The unit moves to 1.3.0, the header's boundary history
+  names the new spellings, and the json driver pins hits, key, index,
+  wrong-shape and empty misses, the Null stand-in and the usable-Str
+  fallback.
 - **`Map.getOr(key, fallback)` — the presence-tested read in one call** —
   the hand-rolled `m.get(k).unwrapOr(fb)` shape (the counting idiom the
   showcases spelled per line) is now one builtin method answering `V`:

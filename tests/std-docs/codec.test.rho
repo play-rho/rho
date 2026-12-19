@@ -101,6 +101,14 @@ fn exBytesioU32() -> string {
   out
 }
 
+fn exBytesioRepeat() -> string {
+  let mut out = "";
+  let plane = bytesio::repeat(128, 6);
+  out += "${plane.len()} bytes, ${plane[0]} ${plane[5]}\n";
+  out += "${bytesio::repeat(300, 2)[0]} ${bytesio::repeat(7, 0).len()}\n";
+  out
+}
+
 fn exCsvFields() -> string {
   let mut out = "";
   let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
@@ -332,6 +340,40 @@ fn exJsonGet() -> string {
   out
 }
 
+// The fallback reads the doc examples spell: present and absent keys
+// answer values either way, and Null's shape questions answer None.
+fn exJsonGetOr() -> string {
+  let mut out = "";
+  let parsed = json::parse("{\"n\":3}".intoBytes());
+  match parsed {
+    Result::Ok(doc) => {
+      out += "${json::asInt(json::getOr(doc, "n", json::Json::Null)).unwrapOr(0 - 1)}\n";
+      out += "${json::asInt(json::getOr(doc, "absent", json::Json::Null)).unwrapOr(0 - 1)}\n";
+      out += "${json::asText(json::getOr(doc, "absent", json::Json::Str("dflt".intoBytes()))).unwrapOr("?")}\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exJsonAtOr() -> string {
+  let mut out = "";
+  let parsed = json::parse("[21.5,22]".intoBytes());
+  match parsed {
+    Result::Ok(arr) => {
+      out += "${json::asInt(json::atOr(arr, 1, json::Json::Null)).unwrapOr(0 - 1)}\n";
+      out += "${json::asInt(json::atOr(arr, 9, json::Json::Null)).unwrapOr(0 - 1)}\n";
+      out += "${json::asInt(json::atOr(arr, 0, json::Json::Null)).isNone()}\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
 fn exJsonAsInt() -> string {
   let mut out = "";
   let doc = "[22, 21.5]".intoBytes();
@@ -408,6 +450,7 @@ fn main() -> i32 {
   let s = check(s, "base64::encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
   let s = check(s, "base64::decode", "fo\nerr at 3: invalid base64 length\nerr at 1: invalid character\nerr at 1: non-canonical trailing bits\n", exBase64Decode());
   let s = check(s, "bytesio::writeI16LE", "-1 65535 same true\n", exBytesioI16());
+  let s = check(s, "bytesio::repeat", "6 bytes, 128 128\n44 0\n", exBytesioRepeat());
   let s = check(s, "bytesio::readU32LE", "16909060 at 4\nexhausted at 3\n", exBytesioU32());
   let s = check(s, "csv::fieldBytes", "2 records\nname=Ada lang=rho, \"wasm\"\n", exCsvFields());
   let s = check(s, "csv::fieldBytes outside", "2 records\nrho, \"wasm\"\n0\n", exCsvOutside());
@@ -431,6 +474,8 @@ fn main() -> i32 {
   let s = check(s, "json::obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());
   let s = check(s, "json::equal", "true\n", exJsonEqual());
   let s = check(s, "json::get", "attic\nnone\n", exJsonGet());
+  let s = check(s, "json::getOr", "3\n-1\ndflt\n", exJsonGetOr());
+  let s = check(s, "json::atOr", "22\n-1\ntrue\n", exJsonAtOr());
   let s = check(s, "json::asInt", "exact: true, nearest: false\n", exJsonAsInt());
   let s = check(s, "json::andThen", "attic\ntrue true\n", exJsonAndThen());
   if test::failed(s) {

@@ -1,4 +1,4 @@
-// version: 1.2.0
+// version: 1.3.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
@@ -60,10 +60,14 @@
 /// `member` for looking up and building members with `string` keys,
 /// `asText` for reading a `Json::Str` back as a `string` — while the
 /// Bytes-taking forms stay for callers already holding bytes. Since 1.2
-/// the boundary carries two more: `obj`, the sorted-construction spelling
+/// the boundary carried two more: `obj`, the sorted-construction spelling
 /// that gives a hand-built object the parsed tree's member order, and
 /// `serializeText`, the canonical bytes as a `string` (the display path
-/// the drivers kept spelling serialize-plus-decode for).
+/// the drivers kept spelling serialize-plus-decode for). Since 1.3 the
+/// reads carry the fallback spellings `getOr` and `atOr` — the builtin
+/// Map's `getOr` law over the tree: one call per lookup, a miss answering
+/// the caller's value (the `Json::Null` stand-in keeps every later shape
+/// question total without a match per site).
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same value, error, or output; no input
@@ -2128,6 +2132,77 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
 /// Prints `attic`, then `none`.
 pub fn get(v: Json, key: string) -> Option[Json] {
   findMember(v, key.intoBytes())
+}
+
+/// The value under `key`, or `fallback` when the read misses — `get`'s
+/// ...Or twin, the builtin Map's `getOr` law carried over the tree. THE
+/// WHY: the walks kept spelling the same shape per lookup — take the
+/// value or stand in a `Json::Null` whose every shape question answers
+/// None, so the rest of the walk stays total without a match per site
+/// (the doc walks and their pins carried that helper by hand). Present
+/// exactly when `get` answers Some (same lookup, same duplicate-keys
+/// law); the fallback is an ordinary argument — always evaluated, on a
+/// hit discarded — rho has no lazy arguments, and the doc says so.
+/// `getOr(doc, "absent", json::Json::Null)` is the spelling that makes a
+/// path read a value, never a None dance.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json::Json = json::parse("{\"n\":3}".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The fallback read: present and absent keys answer values either
+///   // way, and Null's shape questions answer None — no trap, no match.
+///   println("${json::asInt(json::getOr(doc, "n", json::Json::Null)).unwrapOr(0 - 1)}");
+///   println("${json::asInt(json::getOr(doc, "absent", json::Json::Null)).unwrapOr(0 - 1)}");
+///   println(json::asText(json::getOr(doc, "absent", json::Json::Str("dflt".intoBytes()))).unwrapOr("?"));
+///   Result::Ok(0)
+/// }
+/// ```
+///
+/// Prints `3`, then `-1` (the miss read the fallback Null), then `dflt`
+/// (a miss whose fallback is a usable Str).
+pub fn getOr(v: Json, key: string, fallback: Json) -> Json {
+  match findMember(v, key.intoBytes()) {
+    Option::Some(x) => x,
+    Option::None => fallback,
+  }
+}
+
+/// The element of `Json::Arr` at `i`, or `fallback` when the read misses
+/// — `at`'s ...Or twin, the same law `getOr` states over objects: one
+/// call per positional read, a miss answering the caller's value (the
+/// Null stand-in keeps the walk's shape questions total). Present exactly
+/// when `at` answers Some (v an array and i inside it); the fallback is
+/// an ordinary argument — always evaluated, on a hit discarded.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json::Json = json::parse("[21.5,22]".intoBytes())
+///     .mapErr(fn(e) => e.msg)?;
+///   // The positional read: inside and outside the array answer values
+///   // either way.
+///   println("${json::asInt(json::atOr(doc, 1, json::Json::Null)).unwrapOr(0 - 1)}");
+///   println("${json::asInt(json::atOr(doc, 9, json::Json::Null)).unwrapOr(0 - 1)}");
+///   println("${json::asInt(json::atOr(doc, 0, json::Json::Null)).isNone()}");
+///   Result::Ok(0)
+/// }
+/// ```
+///
+/// Prints `22`, then `-1` (the out-of-range read took the fallback Null),
+/// then `true` (21.5 is a Float, so asInt answers None).
+pub fn atOr(v: Json, i: i32, fallback: Json) -> Json {
+  match at(v, i) {
+    Option::Some(x) => x,
+    Option::None => fallback,
+  }
 }
 
 /// One object member built from a string key — the builder twin of `get`.

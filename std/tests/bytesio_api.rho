@@ -242,6 +242,13 @@ fn main() -> i32 {
   bytesio::extendFrom(alias, alias);
   println("efalias=${list(alias)}");
 
+  // repeat: the plane fill — every byte the value's low 8 bits (261 lands
+  // as 5, the writeU8 masking law), a count of zero or less clamped to the
+  // empty buffer (the clamp law arrays::repeat states).
+  println("rep=${list(bytesio::repeat(7, 6))}");
+  println("repmask=${list(bytesio::repeat(261, 2))} len=${bytesio::repeat(0 - 1, 2).len()} at0=${bytesio::repeat(0 - 1, 2)[0]}");
+  println("repzero=${bytesio::repeat(7, 0).len()} ${bytesio::repeat(7, 0 - 3).len()}");
+
   // Chained decode through the cursor: a little-endian length-prefixed blob.
   let mut blob = Bytes.new();
   bytesio::writeU16LE(blob, 3);
