@@ -1,0 +1,43 @@
+// title: while let — the loop whose non-match is its normal exit
+//
+// The expression re-evaluates at the top of every pass: a match runs the body
+// with fresh bindings, a non-match ends the loop with no `break`.
+
+import "std/deque";
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let text = "rho";
+  let mut i = 0;
+  let mut seen = "";
+  while let Some(c) = text.charAt(i) {
+    seen += c as string;
+    i += 1;
+  }
+  let s = test::eqStr(s, "each pass re-evaluates and binds afresh", "rho", seen);
+  let s = test::eqI32(s, "the non-match is the loop's normal exit", 3, i);
+
+  let mut line = deque::new(0);
+  line.pushBack(1);
+  line.pushBack(2);
+  line.pushBack(3);
+  let mut drained = 0;
+  while let Some(v) = line.popFront() {
+    drained += v;
+  }
+  let s = test::eqI32(s, "a drain spells while let over an Option answer", 6, drained);
+
+  let mut taken = 0;
+  outer: while let Some(c) = text.charAt(taken) {
+    if c == 'o' {
+      break outer;
+    }
+    taken += 1;
+  }
+  let s = test::eqI32(s, "labels apply to while let like any while", 2, taken);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

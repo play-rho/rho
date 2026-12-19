@@ -1,0 +1,35 @@
+// title: for i, v in items — the element's position beside the element
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let mut positions = 0;
+  let mut elements = 0;
+  for i, v in [30, 20, 10] {
+    positions += i;
+    elements += v;
+  }
+  let s = test::eqI32(s, "the index counts iterations from 0", 3, positions);
+  let s = test::eqI32(s, "the element rides beside the index", 60, elements);
+
+  let mut visits = 0;
+  let mut values = 0;
+  let pairs: Map[string, i32] = { "a": 1, "b": 2 };
+  for i, (k, v) in pairs {
+    visits += i + 1;
+    values += v;
+  }
+  let s = test::eqI32(s, "the index composes with pair destructuring", 3, visits);
+  let s = test::eqI32(s, "the pairs' values ride beside their positions", 3, values);
+
+  let mut text = "";
+  for _, c in "xy" {
+    text += c as string;
+  }
+  let s = test::eqStr(s, "the index may be _ when only the element is wanted", "xy", text);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

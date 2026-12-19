@@ -1,0 +1,39 @@
+// title: let and let mut — immutable by default, mutable by declaration
+//
+// A `let` binding cannot be assigned again; a `let mut` binding can. A
+// redeclaration in the same scope shadows the earlier binding from that point
+// on, and the new initializer still reads the old value.
+
+import "std/test";
+
+fn shadowedCapture() -> i32 {
+  let base = 10;
+  let f = fn() -> i32 {
+    base
+  };
+  let base = base + 90;
+  f() + base
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let x = 10;
+  let x = x + 1;
+  let s = test::eqI32(s, "a shadowing redeclaration reads the old binding", 11, x);
+
+  let mut total = 0;
+  total = total + 5;
+  total += 2;
+  let s = test::eqI32(s, "let mut takes plain and compound assignment", 7, total);
+
+  let s = test::eqI32(
+    s,
+    "a closure in the initializer captures the shadowed value",
+    110,
+    shadowedCapture(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,0 +1,27 @@
+// A module fixture for the syntax index: the imports entry imports this file
+// the way any program imports a sibling module. Its stem, `syntax-lib`, is
+// the module name every reference qualifies through.
+
+struct Item {
+  name: string,
+  amount: i32,
+}
+
+enum Level {
+  Low,
+  High(i32),
+}
+
+const LIB_SCALE: i32 = 10;
+
+fn total(xs: Array[Item]) -> i32 {
+  let mut sum = 0;
+  for it in xs {
+    sum += it.amount;
+  }
+  sum
+}
+
+pub fn shouted(word: string) -> string {
+  word + "!"
+}

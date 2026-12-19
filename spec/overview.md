@@ -2,8 +2,10 @@
 
 > **Status.** This overview describes the language rho 0.1.x implements: everything
 > below is compiled and run by the test suite, nothing is marked "planned" that exists.
-> [README, Status](../README.md#status) is the complete, tested list of what works
-> and what does not.
+> [docs/status.md](../docs/status.md) is the complete, tested list of what works — one
+> line per claimcheck probe — and `tests/syntax/` (compiled and run by
+> `tools/syntax-index.test.mjs`) holds one index file per construct this overview
+> documents, each checked against the wording here.
 
 ## 1. Design Principles
 
@@ -52,7 +54,17 @@
 - `byte`: unsigned 8-bit. Every arithmetic result on byte operands is masked to the low
   8 bits — `200 + 100` is `44`, `0 - 1` is `255`, `200 << 1` is `144` — and `>>` shifts
   zeros in from the left.
-- Floats: `f32`, `f64`.
+- Floats: `f32`, `f64`. Each float value carries the method surface the wasm
+  instructions spell — one WebAssembly instruction per call: `sqrt()` (correctly
+  rounded; a negative input gives NaN), `abs()`, `floor()`, `ceil()`, `trunc()`,
+  `nearest()` (rounds ties to even — not `Math.round`), and the two-argument `min(y)`,
+  `max(y)` and `copysign(y)`. `min` and `max` follow the wasm law: if either side is
+  NaN the result is NaN (the left side's payload wins), and zeros order by sign
+  (`0.0.min(-0.0)` is `-0.0`, `0.0.max(-0.0)` is `0.0`). Bit reinterps move values
+  between the float and integer worlds without touching a bit: `x.toBits()` returns
+  `i64` (from `f64`) or `i32` (from `f32`), and `f64_from_bits(b)` / `f32_from_bits(b)`
+  build a float from those bits — `i64`'s minimum and every NaN payload round-trip
+  exactly.
 - Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`,
   and `V128` (below).
 

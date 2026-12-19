@@ -1,0 +1,27 @@
+// title: deferred initialization — a binding declared before its value
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let later: i32;
+  later = 41;
+  let s = test::eqI32(s, "the first plain assignment initializes the slot", 41, later);
+
+  let mut counter: i32;
+  counter = 1;
+  counter += 1;
+  let s = test::eqI32(s, "a let mut slot takes further writes after initializing", 2, counter);
+
+  let text: string;
+  if true {
+    text = "both";
+  } else {
+    text = "branches";
+  }
+  let s = test::eqStr(s, "both branches assigning makes the read definite", "both", text);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

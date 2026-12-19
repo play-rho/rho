@@ -1,0 +1,50 @@
+// title: traits and impls — method calls resolved at compile time
+
+import "std/test";
+
+trait Area {
+  fn area(self) -> i32;
+}
+
+trait Draw {
+  fn draw(self) -> string;
+}
+
+struct Rect {
+  w: i32,
+  h: i32,
+}
+
+impl Area for Rect {
+  fn area(self) -> i32 {
+    self.w * self.h
+  }
+}
+
+struct Tag[T] {
+  inner: T,
+}
+
+impl Draw for Tag[T] {
+  fn draw(self) -> string {
+    "tag"
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let r = Rect { w: 6, h: 7 };
+  let s = test::eqI32(s, "an impl's method answers a call", 42, r.area());
+
+  let tagged = Tag[Rect] { inner: r };
+  let s = test::eqStr(
+    s,
+    "a trait impl over a generic type instantiates per use",
+    "tag",
+    tagged.draw(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

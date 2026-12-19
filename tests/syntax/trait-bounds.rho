@@ -1,0 +1,70 @@
+// title: trait bounds — what a generic needs from its parameters
+
+import "std/test";
+
+trait Area {
+  fn area(self) -> i32;
+}
+
+trait Labeled {
+  fn label(self) -> string;
+}
+
+struct Circle {
+  r: i32,
+}
+
+struct Boxed[T] {
+  inner: T,
+}
+
+impl Area for Circle {
+  fn area(self) -> i32 {
+    3 * self.r * self.r
+  }
+}
+
+impl Area for Boxed[T] {
+  fn area(self) -> i32 {
+    self.inner.area()
+  }
+}
+
+impl Labeled for Circle {
+  fn label(self) -> string {
+    "circle"
+  }
+}
+
+impl Labeled for Boxed[T] {
+  fn label(self) -> string {
+    "boxed"
+  }
+}
+
+fn describe[T: Area + Labeled](x: T) -> string {
+  x.label() + ":" + "${x.area()}"
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let c = Circle { r: 2 };
+  let s = test::eqStr(
+    s,
+    "every bound trait's methods are callable on the parameter",
+    "circle:12",
+    describe(c),
+  );
+
+  let boxed = Boxed[Circle] { inner: Circle { r: 1 } };
+  let s = test::eqStr(
+    s,
+    "an instantiation must carry an impl of every bound trait",
+    "boxed:3",
+    describe(boxed),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

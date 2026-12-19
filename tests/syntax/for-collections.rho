@@ -1,0 +1,59 @@
+// title: for over collections — arrays, sets, bytes, strings and map pairs
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let mut sum = 0;
+  for v in [10, 20, 30] {
+    sum += v;
+  }
+  let s = test::eqI32(s, "for over an Array[T] visits every element", 60, sum);
+
+  let set: Set[string] = { "a", "b" };
+  let mut joined = "";
+  for x in set {
+    joined += x;
+  }
+  let s = test::eqI32(s, "for over a Set[T] visits every live element once", 2, joined.len());
+
+  let mut byteSum = 0;
+  for b in Bytes.new() {
+    byteSum += b as i32;
+  }
+  let s = test::eqI32(s, "for over Bytes yields each byte", 0, byteSum);
+
+  let buffer = Bytes.new();
+  buffer.push(200);
+  buffer.push(55);
+  let mut byteTotal = 0;
+  for b in buffer {
+    byteTotal += b as i32;
+  }
+  let s = test::eqI32(s, "Bytes yield a byte per element in order", 255, byteTotal);
+
+  let mut chars = 0;
+  for c in "héllo" {
+    if c >= 'l' {
+      chars += 1;
+    }
+  }
+  let s = test::eqI32(s, "for over a string yields its scalars", 4, chars);
+
+  let prices: Map[string, i32] = { "rho": 4, "wasm": 9 };
+  let mut total = 0;
+  for (name, price) in prices {
+    total += price * name.len();
+  }
+  let s = test::eqI32(s, "for over a Map destructures (key, value) pairs", 48, total);
+
+  let mut pairs = 0;
+  for kv in prices {
+    pairs += kv.0.len() + kv.1;
+  }
+  let s = test::eqI32(s, "without destructuring the whole pair binds", 20, pairs);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

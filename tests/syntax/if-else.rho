@@ -1,0 +1,41 @@
+// title: if, else if, else — branches are expressions
+//
+// An `if` is a value: the branch taken is the whole expression's value, the
+// same law a block expression follows. Without an `else` the branch is unit.
+
+import "std/test";
+
+fn grade(n: i32) -> string {
+  if n >= 90 {
+    "high"
+  } else if n >= 50 {
+    "mid"
+  } else {
+    "low"
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(s, "else if chains test in order", "mid", grade(73));
+  let s = test::eqStr(s, "the else arm answers when nothing above matched", "low", grade(4));
+
+  let classified = if 7 % 2 == 1 { "odd" } else { "even" };
+  let s = test::eqStr(s, "an if expression is a value", "odd", classified);
+
+  let blockValue = {
+    let doubled = 21 * 2;
+    doubled + 1
+  };
+  let s = test::eqI32(s, "a block expression answers its tail", 43, blockValue);
+
+  let mut sideEffect = 0;
+  if sideEffect == 0 {
+    sideEffect = 9;
+  }
+  let s = test::eqI32(s, "an if without else runs its branch for the effects", 9, sideEffect);
+
+  println(test::report(s));
+  test::exitCode(s)
+}

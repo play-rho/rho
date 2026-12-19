@@ -1,0 +1,34 @@
+// title: string interpolation — "${expr}" embeds a value in the string
+
+import "std/hex";
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let n = 7;
+  let s = test::eqStr(s, "a primitive interpolates through its print form", "n=7", "n=${n}");
+  let s = test::eqStr(s, "an expression rides the braces", "n=14", "n=${n * 2}");
+  let s = test::eqStr(s, "bools and chars interpolate too", "x=true c=q", "x=${true} c=${'q'}");
+
+  let blockValue = "x=${ {5} }";
+  let s = test::eqStr(s, "braces inside the body are depth-counted", "x=5", blockValue);
+
+  let name = "rho";
+  let s = test::eqStr(
+    s,
+    "a method call on an interpolated binding",
+    "rho=3",
+    "${name}=${name.len()}",
+  );
+
+  let s = test::eqStr(
+    s,
+    "a :: path in the body never reads as a format spec",
+    "10",
+    "${hex::digitVal('a' as i32)}",
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

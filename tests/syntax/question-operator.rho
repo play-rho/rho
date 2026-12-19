@@ -1,0 +1,68 @@
+// title: the ? operator — the failure returns to the caller early
+
+import "std/test";
+
+fn parseScore(text: string) -> Result[i32, string] {
+  if text == "" {
+    return Err("empty");
+  }
+  Ok(text.len())
+}
+
+fn double(text: string) -> Result[i32, string] {
+  let n = parseScore(text)?;
+  Ok(n * 2)
+}
+
+fn findUser(id: i32) -> Option[string] {
+  if id == 1 {
+    Some("ada")
+  } else {
+    None
+  }
+}
+
+fn greet(id: i32) -> Option[string] {
+  let name = findUser(id)?;
+  Some("hi " + name)
+}
+
+fn errText(r: Result[i32, string]) -> string {
+  match r {
+    Ok(_) => "ok",
+    Err(e) => e,
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqI32(
+    s,
+    "? unwraps the ok payload exactly once per path",
+    8,
+    double("abcd").unwrapOr(0),
+  );
+  let s = test::eqStr(
+    s,
+    "an Err rides ? out of the caller untouched",
+    "empty",
+    errText(double("")),
+  );
+
+  let s = test::eqStr(
+    s,
+    "? rides Option same-kind: Some unwraps to the payload",
+    "hi ada",
+    greet(1).unwrapOr("nobody"),
+  );
+  let s = test::eqStr(
+    s,
+    "a None answers the caller's own None",
+    "nobody",
+    greet(2).unwrapOr("nobody"),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

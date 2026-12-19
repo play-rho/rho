@@ -1,0 +1,61 @@
+// title: From conversions — ? crossing error types bridges through impl From
+
+import "std/test";
+
+enum InnerErr {
+  Lost(string),
+}
+
+enum OuterErr {
+  Wrapped(string),
+  Fatal,
+}
+
+impl From[InnerErr] for OuterErr {
+  fn from(e: InnerErr) -> OuterErr {
+    match e {
+      InnerErr::Lost(what) => OuterErr::Wrapped(what),
+    }
+  }
+}
+
+fn dig() -> Result[i32, InnerErr] {
+  Err(InnerErr::Lost("shovel"))
+}
+
+fn work() -> Result[i32, OuterErr] {
+  let n = dig()?;
+  Ok(n + 1)
+}
+
+fn outcomeText(r: Result[i32, OuterErr]) -> string {
+  match r {
+    Ok(_) => "ok",
+    Err(OuterErr::Wrapped(what)) => "Wrapped(" + what + ")",
+    Err(OuterErr::Fatal) => "Fatal",
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let outcome = work();
+  let s = test::eqBool(
+    s,
+    "the ? crossing converts the error through the impl",
+    true,
+    outcome.isErr(),
+  );
+  let s = test::eqStr(
+    s,
+    "the early return carries the converted value",
+    "Wrapped(shovel)",
+    outcomeText(outcome),
+  );
+
+  let direct = Ok(2);
+  let s = test::eqI32(s, "the ok path crosses with no conversion", 2, direct.unwrapOr(0));
+
+  println(test::report(s));
+  test::exitCode(s)
+}

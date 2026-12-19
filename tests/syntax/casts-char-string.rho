@@ -1,0 +1,24 @@
+// title: char -> string — the one heap-answer cast
+
+import "std/test";
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let x = 'x' as string;
+  let s = test::eqStr(s, "char to string builds the UTF-8 of the scalar", "x", x);
+
+  let emoji = '😀' as string;
+  let s = test::eqI32(s, "a scalar outside ASCII encodes its full UTF-8", 4, emoji.len());
+
+  let joined = "x" + 'é' as string;
+  let s = test::eqStr(s, "the cast is the interpolation's char piece unwrapped", "xé", joined);
+
+  let mut appended = "a";
+  let c = 'b';
+  appended += c;
+  let s = test::eqStr(s, "s += c appends the scalar's UTF-8 bytes", "ab", appended);
+
+  println(test::report(s));
+  test::exitCode(s)
+}
