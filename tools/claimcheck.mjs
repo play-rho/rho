@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, readRhoAbi, readTraceStack, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { P, stdImportSrc } from "./claim-registry.mjs";
