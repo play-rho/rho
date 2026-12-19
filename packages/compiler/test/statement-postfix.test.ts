@@ -5,6 +5,7 @@ import {
   formatResult,
   instantiateRho,
   parse,
+  ArrayLitExpr,
   BlockExpr,
   CallExpr,
   ExprStmt,
@@ -12,18 +13,21 @@ import {
   IfExpr,
 } from "../src/index.js";
 
-// The statement-position paren law: a leading `(` after a block-like
+// The statement-position postfix law: a leading `(` or `[` after a block-like
 // statement (if, match, block, closure) always begins a fresh expression
-// statement — it never glues onto the previous statement's value as a call.
-// The bug this pins shut: the line after `if cond { }` opening with `(f())`
-// parsed as one `(ifexpr)(f())` call on the if's value, which the checker
-// answered with E0205 "value of type 'unit' is not callable" while the
-// statement after the paren line was reported as a stray token. The same
-// glue hit match statements, bare blocks and let initializers alike.
+// statement — neither glues onto the previous statement's value. The bug this
+// pins shut: the line after `if cond { }` opening with `(f())` parsed as one
+// `(ifexpr)(f())` call on the if's value, which the checker answered with
+// E0205 "value of type 'unit' is not callable" while the statement after the
+// paren line was reported as a stray token; a line opening with `[1, 2]`
+// glued the same way as an index on the if's value. The same glue hit match
+// statements, bare blocks and let initializers alike.
 //
-// In ordinary expression position the postfix call grammar is untouched: an
-// if whose branches carry function values is still callable through the
-// value-carrying spelling `(if cond { f } else { g })(x)`, and the
+// In ordinary expression position the postfix grammar is untouched: an if
+// whose branches carry function values is still callable through the
+// value-carrying spelling `(if cond { f } else { g })(x)`, an if whose
+// branches carry array values is still indexable through
+// `(if cond { a } else { b })[0]` (and the direct spelling too), and the
 // immediately-invoked closure `fn(x: i32) -> i32 { ... }(5)` keeps working
 // (pinned in interp-spec).
 
@@ -61,7 +65,7 @@ function kindsOf(stmts: { kind: string; expr?: { kind: string } }[]): string[] {
   return stmts.map((s) => (s.expr !== undefined ? `${s.kind}/${s.expr.kind}` : s.kind));
 }
 
-describe("parser: a leading '(' after a block-like statement starts a fresh statement", () => {
+describe("parser: a leading '(' or '[' after a block-like statement starts a fresh statement", () => {
   it("an if statement followed by a parenthesized call parses as two statements", () => {
     const { stmts, tail } = mainStmts(`
       fn main() -> i32 {
@@ -136,6 +140,23 @@ describe("parser: a leading '(' after a block-like statement starts a fresh stat
     assert.equal(stmts[1]!.expr.kind, "CallExpr");
     assert.notEqual((stmts[1]!.expr as CallExpr).callee.kind, "BlockExpr");
   });
+
+  it("an if statement followed by an array-literal statement parses as two statements", () => {
+    const { stmts, tail } = mainStmts(`
+      fn main() -> i32 {
+        if true { }
+        [1, 2, 3];
+        0
+      }
+    `);
+    assert.equal(stmts.length, 2, `if, array: ${JSON.stringify(kindsOf(stmts))}`);
+    assert.equal(stmts[0]!.expr.kind, "IfExpr");
+    // The load-bearing bit: the bracket line is an array literal of its own,
+    // not an index on the if's value.
+    assert.equal(stmts[1]!.expr.kind, "ArrayLitExpr");
+    assert.notEqual(stmts[1]!.expr.kind, "IndexExpr");
+    assert.equal((tail as { kind: string }).kind, "IntLitExpr");
+  });
 });
 
 describe("run: the paren statement after a block-like statement executes its call", () => {
@@ -207,6 +228,38 @@ describe("run: the paren statement after a block-like statement executes its cal
       }
     `);
     assert.equal(value, 62);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an if statement then '[1, 2, 3];' runs both statements in order", async () => {
+    // The bracket twin of the paren law: the array literal after an if
+    // statement is its own statement, never an index on the if's value.
+    const { value, stdout, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        if true { println("if ran"); }
+        [1, 2, 3];
+        println("after");
+        0
+      }
+    `);
+    assert.equal(value, 0);
+    assert.ok(stdout.includes("if ran"), `the if statement must run: ${JSON.stringify(stdout)}`);
+    assert.ok(stdout.includes("after"), `the bracket statement must not swallow the rest: ${JSON.stringify(stdout)}`);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("indexing an if's array value in expression position keeps working", async () => {
+    // The gate is a statement-position law; ordinary expression positions —
+    // paren-wrapped or the direct spelling — keep the postfix index grammar.
+    const { value, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let a = [10, 20, 30];
+        let v = (if true { a } else { a })[1];
+        let w = if true { a } else { a }[2];
+        v + w
+      }
+    `);
+    assert.equal(value, 50);
     assert.equal(liveObjects, 0);
   });
 });

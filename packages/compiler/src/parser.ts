@@ -1969,6 +1969,22 @@ class Parser {
     // charged against the nesting budget too.
     let steps = 0;
     while (true) {
+      // In statement position a leading `(` or `[` always begins a fresh
+      // statement: neither reads as a postfix on the previous statement's
+      // block-like value. The mis-glue this refuses — the line after
+      // `if cond { }` opening with `(f())` glued onto the if as
+      // `(ifexpr)(f())`, one call on the if's value that reached the checker
+      // as E0205 "unit is not callable", and the line opening with `[1, 2]`
+      // glued as an index on the if's value. A call or index that means the
+      // block's value is spelled through a binding (`let xs = if cond { a }
+      // else { b }; xs[0]`); in ordinary expression position the postfix
+      // grammar is untouched — `let v = (if cond { a } else { b })[0]` keeps
+      // indexing the if's value, and a closure keeps its immediately-invoked
+      // call.
+      if (stmtHead && (this.at("LParen") || this.at("LBracket")) && isBlockLikeExpr(expr)) {
+        break;
+      }
+
       // Explicit type arguments on a named call head: `f[T](x)`, `mod::f[T](x)`,
       // `Enum::Variant[T](x)`, `Map.new[K, V]()`. The bracketed list is consumed
       // only when it parses as type arguments AND is directly followed by the
@@ -1976,7 +1992,10 @@ class Parser {
       // postfix below, so `a[i]`, `xs[a..b]` and every other `[` shape keep
       // their meaning. The list rides the CallExpr the `(` branch builds (the
       // callee node carries it across this one iteration); the checker
-      // unifies it against the callee's type parameters.
+      // unifies it against the callee's type parameters. The statement gate
+      // above already peeled off the block-like heads this branch could never
+      // accept (isTypedCallHead is a named-value law), so the order here only
+      // keeps the two `[` readers apart.
       if (this.at("LBracket") && this.isTypedCallHead(expr)) {
         const save = this.pos;
         const args = this.tryParseExplicitTypeArgs();
@@ -2093,19 +2112,6 @@ class Parser {
           break;
         }
         continue;
-      }
-
-      // In statement position a leading `(` always begins a fresh statement:
-      // it never reads as a call on the previous statement's block-like value.
-      // The mis-glue this refuses — the line after `if cond { }` opening with
-      // `(f())` glued onto the if as `(ifexpr)(f())`, one call on the if's
-      // value that reached the checker as E0205 "unit is not callable" while
-      // the statement after it was reported as a stray token. Call shapes that
-      // mean a call on a block's value are spelled through a binding
-      // (`let h = if cond { f } else { g }; h(x)`); a closure keeps its
-      // immediately-invoked call in ordinary expression position.
-      if (stmtHead && this.at("LParen") && isBlockLikeExpr(expr)) {
-        break;
       }
 
       if (this.eat("LParen")) {
