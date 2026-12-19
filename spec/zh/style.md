@@ -106,10 +106,11 @@
 - `///` 文档注释写在 `pub` 项上——一行摘要，然后是契约：参数、返回值、
   错误成员、界限。`rho doc` 渲染的就是这份契约，所以为 API 的读者而写，
   而不是为这个文件的读者而写。
-- 模块以 `// name — one line.` 开头；当模块有值得钉住的法则时，用大写
-  节标题（`// GRAMMAR.`、`// STRICTNESS.`、
-  `// LAW (pinned by std/tests/…)`）陈述法则。注释陈述法则，不陈述
-  机制——机制由代码展示。
+- 模块以单元版本头 `// version: X.Y.Z` 开头（即 spec/versions.md 审计的
+  那一行），首个 `///` 文档注释命名模块——`/// sort — stable merge sort
+  and ordered-array helpers, …`。当模块有值得钉住的法则时，用大写节标题
+  （`// SIZE LAW.`、`// DETERMINISM.`、`// LAW (pinned by std/tests/…)`）
+  陈述法则。注释陈述法则，不陈述机制——机制由代码展示。
 
 ## 测试与示例 {#tests-and-examples}
 
