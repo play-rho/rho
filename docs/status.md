@@ -919,3 +919,8 @@ registry disagree, so the page cannot drift from the probes.
 ## assert
 
 - `assert/msg-computed-refused`
+
+## alias
+
+- `alias/two-same-stem-run`
+- `alias/collision-reject`

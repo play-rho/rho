@@ -174,10 +174,20 @@ export interface ImportDecl {
   kind: "ImportDecl";
   /**
    * The module path exactly as written between the quotes (`"vector.rho"`).
-   * It resolves relative to the importing file's directory; the module's
-   * name is the file's stem and qualifies its items (`vector::Item`).
+   * It resolves relative to the importing file's directory. The module's
+   * name — the qualifier for its items (`vector::Item`) — is the file's
+   * stem, or the alias when the import names one (`import "std/json" as j;`).
    */
   path: string;
+  /**
+   * The file-local name the import binds (`as j`): an identifier written
+   * after the path. Absent for the plain form, where the file's stem names
+   * the module. The name lives per file — another file may bind the same
+   * path (or a different file with the same stem) under any name it likes.
+   */
+  alias?: string;
+  /** Span of the alias identifier itself, in this file's coordinates. */
+  aliasSpan?: Span;
   span: Span;
 }
 

@@ -584,6 +584,79 @@ for (const [name, src, wantOut, wantRet] of P) {
     continue;
   }
 
+  // ALIAS probes: the import-alias claim through the real multi-file
+  // pipeline. "ALIAS <main-source>" compiles the source with an inline
+  // resolver answering TWO different same-stem units ("a/util.rho" and
+  // "b/util.rho"), which the source imports under two aliases — the per-file
+  // namespace law — then the usual result/leak checks.
+  if (src.startsWith("ALIAS ")) {
+    const main = src.slice("ALIAS ".length);
+    const pc = compileProject(main, {
+      path: join(claimDir, "alias-main.rho"),
+      resolve: (p) =>
+        p === "a/util.rho"
+          ? 'pub struct Point {\n  x: i32,\n  y: i32,\n}\npub enum Kind {\n  A,\n  B,\n}\npub fn dot(p: Point, q: Point) -> i32 {\n  p.x * q.x + p.y * q.y\n}\n'
+          : p === "b/util.rho"
+            ? 'pub fn unit() -> i32 {\n  7\n}\n'
+            : null,
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      const pinst = await instantiateRho(pc.result.wasm.slice(), () => {});
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", live=" + plive);
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // ALIAS-COLLIDE probes: "ALIAS-COLLIDE <needle>|<main-source>" must fail
+  // to compile with EXACTLY ONE error whose message contains the needle —
+  // the per-file collision is one diagnostic naming both lines and the `as`
+  // fix, not a cascade.
+  if (src.startsWith("ALIAS-COLLIDE ")) {
+    const split = src.slice("ALIAS-COLLIDE ".length);
+    const bar = split.indexOf("|");
+    const needle = split.slice(0, bar);
+    const main = split.slice(bar + 1);
+    const pc = compileProject(main, {
+      path: join(claimDir, "alias-collide-main.rho"),
+      resolve: (p) =>
+        p === "a/util.rho"
+          ? 'pub fn one() -> i32 {\n  1\n}\n'
+          : p === "b/util.rho"
+            ? 'pub fn two() -> i32 {\n  2\n}\n'
+            : null,
+    });
+    const errors = pc.result.diagnostics.filter((d) => d.severity === "error");
+    const first = errors[0];
+    if (pc.result.ok || errors.length !== 1 || first === undefined || !first.message.includes(needle)) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — want one error containing '" + needle + "', got: " +
+        JSON.stringify(errors.map((d) => d.message.slice(0, 90))));
+    } else {
+      green++;
+      console.log("OK  " + name + " (rejected: " + first.message.slice(0, 70) + ")");
+    }
+    continue;
+  }
   // TRAP-KIND and EXTERN-RUN probes carry their own build options.
   const c = compile(src, (wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
   // EXTERN-RUN: the module declares host functions with `extern`; the probe

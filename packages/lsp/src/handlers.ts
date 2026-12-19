@@ -1385,14 +1385,18 @@ export class LspServer {
       token.kind === "Ident" ? undefined : interpIdentSpanAt(doc.module, doc.text, offset);
     const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
 
-    // On an `import "vec.rho";` declaration (the keyword or the path
-    // string): the imported file itself. An import that did not resolve
-    // from disk has no target — null, like its diagnostic stays on the line.
-    // The imports read off the token stream: a resolved analysis's merged
-    // module folds the declarations out of its items.
+    // On an `import "vec.rho";` declaration (the keyword, the path string,
+    // or the `as` alias): the imported file itself. An import that did not
+    // resolve from disk has no target — null, like its diagnostic stays on
+    // the line. The imports read off the token stream: a resolved analysis's
+    // merged module folds the declarations out of its items, and the
+    // matching name is the one the import BINDS (the alias when spelled,
+    // else the stem) — an import whose stem collides with a sibling module's
+    // resolves to its own file, not the namesake's.
     for (const decl of importDeclsOf(doc)) {
       if (spanContains(decl.span, offset)) {
-        const module = this.importedModule(doc, importStem(decl.path));
+        const localName = decl.alias ?? importStem(decl.path);
+        const module = this.importedModule(doc, localName);
         return module !== undefined ? this.locationForModuleFile(module) : null;
       }
     }
@@ -1718,7 +1722,9 @@ export class LspServer {
   ): LspLocation | null {
     const module = this.importedModule(doc, moduleName);
     if (module === undefined) return null;
-    const qualified = `${moduleName}::${itemName}`;
+    // The merged AST keys the item under the module's internal name; the
+    // written head (an alias included) resolves through the import map.
+    const qualified = `${module.name}::${itemName}`;
     for (const item of module.ast.items) {
       if (
         (item.kind === "FnDecl" ||
@@ -1743,7 +1749,7 @@ export class LspServer {
   ): LspLocation | null {
     const module = this.importedModule(doc, moduleName);
     if (module === undefined) return null;
-    const qualified = `${moduleName}::${itemName}`;
+    const qualified = `${module.name}::${itemName}`;
     for (const item of module.ast.items) {
       if (item.kind === "EnumDecl" && item.name === qualified) {
         const variant = item.variants.find((v) => v.name === variantName);
@@ -1755,12 +1761,25 @@ export class LspServer {
     return null;
   }
 
-  /** The import of module `name` in the open document, when resolved. */
+  /**
+   * The import of module `name` in the open document, when resolved. `name`
+   * is matched in BOTH spellings a caller can hold: the name the document
+   * WRITES (the import's alias or stem — the head of a qualified reference),
+   * and the loaded module's internal name (the merged AST's rewritten nodes
+   * carry it). Only an import of this document makes a module nameable
+   * either way.
+   */
   private importedModule(doc: DocumentState, name: string): ProjectModuleInfo | undefined {
     const project = doc.project;
     if (project === undefined) return undefined;
     const root = project.modules[0];
     if (root === undefined) return undefined;
+    const bound = root.imports.find((imp) => imp.name === name);
+    if (bound !== undefined) {
+      return bound.module === undefined
+        ? undefined
+        : project.modules.find((m) => m.name === bound.module);
+    }
     return root.imports.some((imp) => imp.module === name)
       ? project.modules.find((m) => m.name === name)
       : undefined;
@@ -2187,6 +2206,32 @@ export class LspServer {
     if (target.kind === "traitMethod" && declaringPath === null) {
       return "a trait method renames only across the files the session knows on disk — this trait's declaring file is not on disk, so dispatch sites outside this buffer cannot be enumerated";
     }
+    // An import alias renames within its file, and the compiler holds the
+    // new spelling to the same name laws: it must not bind a name another
+    // import of this file already binds, nor collide with a top-level item.
+    // Refusing here names the conflict; applying the edit would only move
+    // the error from the rename dialog to the next compile.
+    if (target.kind === "importAlias") {
+      const clash = importDeclsOf(doc).find(
+        (decl) =>
+          (decl.alias ?? importStem(basename(decl.path))) === params.newName &&
+          decl.alias !== undefined,
+      );
+      if (clash !== undefined) {
+        return `'${params.newName}' is already bound by another import of this file (line ${doc.text
+          .slice(0, clash.span.start)
+          .split("\n").length}) — module names are per file and one file cannot bind a name twice`;
+      }
+      const taken =
+        findFnDecl(doc.module, params.newName) !== undefined ||
+        findStructDecl(doc.module, params.newName) !== undefined ||
+        findEnumDecl(doc.module, params.newName) !== undefined ||
+        findTraitDecl(doc.module, params.newName) !== undefined ||
+        findConstDecl(doc.module, params.newName) !== undefined;
+      if (taken) {
+        return `'${params.newName}' collides with a top-level item of this file — an alias must not shadow one`;
+      }
+    }
 
     // Per-URI edit groups; the open document carries its version so a stale
     // client edit is refused, disk files go versionless.
@@ -2304,7 +2349,9 @@ export class LspServer {
     target: RenameTarget,
     includeDeclaration: boolean,
   ): Array<{ uri: string; range: LspRange }> {
-    if (target.kind === "local") return [];
+    // A local binding and an import alias live in the one file: no importer
+    // can reach either, so the reverse walk has nothing to enumerate.
+    if (target.kind === "local" || target.kind === "importAlias") return [];
     const filePath = uriToFilePath(doc.uri);
     if (filePath === null) return [];
     const declaringModule =
@@ -3074,14 +3121,15 @@ export class LspServer {
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
     if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
     // The name must actually be used as a qualifier — `::` right after — and
-    // must not already name anything (an enum of the document, a resolved
-    // module, an import's stem): those diagnostics are about the member, and
-    // no import repairs them.
+    // must not already name anything (an enum of the document, a module this
+    // file binds by an import — through an alias or a stem): those
+    // diagnostics are about the member, and no import repairs them. Module
+    // names are per file, so a module loaded elsewhere in the project under
+    // this name is no obstacle here.
     const after = doc.tokens.find((candidate) => candidate.span.start === token.span.end);
     if (after === undefined || after.kind !== "ColonColon") return null;
     if (findEnumDecl(doc.module, name) !== undefined) return null;
-    if (doc.project?.modules.some((module) => module.name === name) ?? false) return null;
-    if (importDeclsOf(doc).some((decl) => importStem(basename(decl.path)) === name)) {
+    if (importDeclsOf(doc).some((decl) => (decl.alias ?? importStem(basename(decl.path))) === name)) {
       return null;
     }
 

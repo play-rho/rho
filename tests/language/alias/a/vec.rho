@@ -1,0 +1,17 @@
+// A same-stem unit: imported as `va` by the import-alias language test.
+// Its stem (`vec`) is shared with the sibling under b/ — the per-file
+// namespace law lets both load side by side under two aliases.
+
+pub struct Point {
+  x: i32,
+  y: i32,
+}
+
+pub enum Kind {
+  A,
+  B,
+}
+
+pub fn dot(p: Point, q: Point) -> i32 {
+  p.x * q.x + p.y * q.y
+}

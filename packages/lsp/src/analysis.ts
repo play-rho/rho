@@ -3321,14 +3321,20 @@ function structFieldItems(
   let def: StructDef | undefined;
   let decl: StructDecl | undefined;
   if (name.includes("::")) {
-    // An imported struct (`fmt::Spec`): the merged tables resolve the
-    // qualified name; the declaration lives in the module's own AST.
+    // An imported struct (`fmt::Spec`, aliased as `f::Spec`): the merged
+    // tables resolve the qualified name; the declaration lives in the
+    // module's own AST. The head may spell either the import's local name
+    // (the written text) or the module's internal name (the merged AST's
+    // rewritten node) — `importedModule` answers both, and the scan keys on
+    // the internal spelling either way.
     const looked = lookupType(doc, name);
     if (looked !== undefined && looked.kind === "struct") def = looked.def;
-    const qualifier = name.split("::")[0]!;
-    const module = importedModule(doc, qualifier);
+    const cut = name.indexOf("::");
+    const module = importedModule(doc, name.slice(0, cut));
+    const scanKey =
+      module !== undefined ? `${module.name}${name.slice(cut)}` : name;
     decl = module?.ast.items.find(
-      (item): item is StructDecl => item.kind === "StructDecl" && item.name === name,
+      (item): item is StructDecl => item.kind === "StructDecl" && item.name === scanKey,
     );
   } else {
     const looked = lookupType(doc, name);
@@ -3764,18 +3770,20 @@ function hoverFromContext(
 ): Hover | null {
   switch (ctx.kind) {
     case "type": {
-      // Qualified type (`vector::Point`): the module segment and the item
-      // resolve through the merged project tables.
+      // Qualified type (`vector::Point`, `j::Point`): the module segment and
+      // the item resolve through the merged project tables; both spell the
+      // head the document writes (an alias included).
       if (ctx.name.includes("::")) {
         const parts = ctx.name.split("::");
         if (parts.length === 2) {
-          if (word === parts[0]) {
-            const moduleHover = hoverForImportedModule(doc, parts[0]!, range);
+          const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            const moduleHover = hoverForImportedModule(doc, displayHead, range);
             if (moduleHover !== null) return moduleHover;
           }
           const itemHover = hoverForQualifiedItem(
             doc,
-            parts[0]!,
+            displayHead,
             parts[1]!,
             undefined,
             range,
@@ -3875,18 +3883,20 @@ function hoverFromContext(
       return null;
     }
     case "structLitName": {
-      // Qualified struct literal (`vec::Vec3 { ... }`): the module segment
-      // and the type resolve through the merged project tables.
+      // Qualified struct literal (`vec::Vec3 { ... }`, `j::Vec3 { ... }`):
+      // the module segment and the type resolve through the merged project
+      // tables; both spell the head the document writes.
       if (ctx.structName.includes("::")) {
         const parts = ctx.structName.split("::");
         if (parts.length === 2) {
-          if (word === parts[0]) {
-            const moduleHover = hoverForImportedModule(doc, parts[0]!, range);
+          const displayHead = writtenHeadOfSpan(doc, ctx.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            const moduleHover = hoverForImportedModule(doc, displayHead, range);
             if (moduleHover !== null) return moduleHover;
           }
           const itemHover = hoverForQualifiedItem(
             doc,
-            parts[0]!,
+            displayHead,
             parts[1]!,
             undefined,
             range,
@@ -3927,7 +3937,9 @@ function hoverFromContext(
     }
     case "path": {
       // Module-qualified references: `vector::helper`, `vector::Point`,
-      // `vector::Color::Red` — the module segment, the item, or the variant.
+      // `vector::Color::Red`, `j::parse` — the module segment, the item, or
+      // the variant. The head hovers as the name the document writes (an
+      // alias included), the item through the merged tables.
       const qualifiedSegs = plainPathSegments(ctx.expr);
       const qualifiedHead = qualifiedSegs[0];
       if (
@@ -3936,12 +3948,12 @@ function hoverFromContext(
         qualifiedSegs.length <= 3 &&
         importedModule(doc, qualifiedHead) !== undefined
       ) {
-        if (word === qualifiedHead) {
-          return hoverForImportedModule(doc, qualifiedHead, range);
+        if (onModuleHead(doc, word, qualifiedHead, qualifiedSegs.length === 3 ? qualifiedSegs[1] : undefined)) {
+          return hoverForImportedModule(doc, writtenHeadOfSpan(doc, ctx.expr.span) ?? word, range);
         }
         const itemHover = hoverForQualifiedItem(
           doc,
-          qualifiedHead,
+          writtenHeadOfSpan(doc, ctx.expr.span) ?? qualifiedHead,
           qualifiedSegs[1]!,
           qualifiedSegs.length === 3 ? qualifiedSegs[2] : undefined,
           range,
@@ -3975,17 +3987,19 @@ function hoverFromContext(
       return null;
     }
     case "variantPat": {
-      // Qualified pattern (`vector::Color::Red`): the enumName arrives
-      // pre-joined; hover names the module, the enum, or the variant.
+      // Qualified pattern (`vector::Color::Red`, `j::Color::Red`): the
+      // enumName arrives pre-joined; hover names the module, the enum, or
+      // the variant, spelling the head the document writes.
       if (ctx.pat.enumName !== undefined && ctx.pat.enumName.includes("::")) {
         const parts = ctx.pat.enumName.split("::");
         if (parts.length === 2) {
-          if (word === parts[0]) {
-            return hoverForImportedModule(doc, parts[0]!, range);
+          const displayHead = writtenHeadOfSpan(doc, ctx.pat.span) ?? parts[0]!;
+          if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+            return hoverForImportedModule(doc, displayHead, range);
           }
           const itemHover = hoverForQualifiedItem(
             doc,
-            parts[0]!,
+            displayHead,
             parts[1]!,
             ctx.pat.variantName,
             range,
@@ -4095,12 +4109,24 @@ function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
   };
 }
 
-/** The import of module `name` in the open document, when resolved. */
+/**
+ * The import of module `name` in the open document, when resolved. `name` is
+ * matched in BOTH spellings a caller can hold: the name the document WRITES
+ * (the import's alias or stem — the head of a qualified reference), and the
+ * loaded module's internal name (the merged AST's rewritten nodes carry it).
+ * Only an import of this document makes a module nameable either way.
+ */
 function importedModule(doc: AnalysisDoc, name: string): ProjectModuleInfo | undefined {
   const project = doc.project;
   if (project === undefined) return undefined;
   const root = project.modules[0];
   if (root === undefined) return undefined;
+  const bound = root.imports.find((imp) => imp.name === name);
+  if (bound !== undefined) {
+    return bound.module === undefined
+      ? undefined
+      : project.modules.find((m) => m.name === bound.module);
+  }
   return root.imports.some((imp) => imp.module === name)
     ? project.modules.find((m) => m.name === name)
     : undefined;
@@ -4134,8 +4160,12 @@ function hoverForQualifiedItem(
 ): Hover | null {
   const project = doc.project;
   if (project === undefined) return null;
-  if (importedModule(doc, moduleName) === undefined) return null;
-  const qualified = `${moduleName}::${itemName}`;
+  const owner = importedModule(doc, moduleName);
+  if (owner === undefined) return null;
+  // The merged tables key the item under the module's INTERNAL name; the
+  // hover TEXT spells the name as the document writes it (alias included).
+  const qualified = `${owner.name}::${itemName}`;
+  const display = `${moduleName}::${itemName}`;
 
   if (variantName === undefined) {
     // A module constant: the checker's table answers by the merged name.
@@ -4144,16 +4174,11 @@ function hoverForQualifiedItem(
       // The declaration lives in the MODULE's source, not the importing
       // file's: the module AST's spans are composite offsets, so the
       // initializer slices from the module's own text minus its base.
-      const moduleInfo = importedModule(doc, moduleName);
-      const decl = moduleInfo !== undefined ? findConstDecl(moduleInfo.ast, qualified) : undefined;
+      const decl = findConstDecl(owner.ast, qualified);
       const head =
-        decl !== undefined && moduleInfo !== undefined
-          ? constDeclSignature(
-              decl,
-              moduleInfo.source,
-              moduleInfo.base,
-            )
-          : `(constant) ${qualified}: ${formatRhoType(cnst.type)}`;
+        decl !== undefined
+          ? constDeclSignature(decl, owner.source, owner.base)
+          : `(constant) ${display}: ${formatRhoType(cnst.type)}`;
       return {
         contents: rhoMarkdown(
           head,
@@ -4170,17 +4195,13 @@ function hoverForQualifiedItem(
       const set = project.overloads.get(qualified);
       const lines =
         set !== undefined && set.length > 0
-          ? set.map((member) => `(function) fn ${qualified}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
-          : [`(function) fn ${qualified}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
+          ? set.map((member) => `(function) fn ${display}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
+          : [`(function) fn ${display}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
       // The declaration's doc comment (a std unit's `///` block, a project
       // module's `//` run): the same module-source scan the generic path
       // answers with, read off the imported module's own AST.
-      const owner = importedModule(doc, moduleName);
-      const decl = owner !== undefined ? findFnDecl(owner.ast, qualified) : undefined;
-      const docText =
-        owner !== undefined && decl !== undefined
-          ? moduleDocCommentAbove(owner, decl.nameSpan)
-          : undefined;
+      const decl = findFnDecl(owner.ast, qualified);
+      const docText = decl !== undefined ? moduleDocCommentAbove(owner, decl.nameSpan) : undefined;
       return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
     }
     // A generic's own signature: the checker's tables key monomorphized
@@ -4204,7 +4225,7 @@ function hoverForQualifiedItem(
     const fields = type.def.fields
       .map((f) => `${f.name}: ${formatRhoType(f.type)}`)
       .join(", ");
-    return { contents: rhoMarkdown(`(struct) ${qualified} { ${fields} }`), range };
+    return { contents: rhoMarkdown(`(struct) ${display} { ${fields} }`), range };
   }
   if (type?.kind === "enum") {
     const def = type.def;
@@ -4213,21 +4234,20 @@ function hoverForQualifiedItem(
       if (variant !== undefined) {
         const text =
           variant.payloads.length > 0
-            ? `${qualified}::${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
-            : `${qualified}::${variant.name}`;
+            ? `${display}::${variant.name}(${variant.payloads.map(formatRhoType).join(", ")})`
+            : `${display}::${variant.name}`;
         return { contents: rhoMarkdown(`(variant) ${text}`), range };
       }
       return null;
     }
     const variants = def.variants.map((v) => v.name).join(", ");
-    return { contents: rhoMarkdown(`(enum) ${qualified} { ${variants} }`), range };
+    return { contents: rhoMarkdown(`(enum) ${display} { ${variants} }`), range };
   }
 
   // A trait has no entry in the constructor tables: `dyn vec::Shape` answers
   // from the imported module's own (shifted) AST, mangled name included.
   if (variantName === undefined) {
-    const module = importedModule(doc, moduleName);
-    const trait = module !== undefined ? findTraitDecl(module.ast, qualified) : undefined;
+    const trait = findTraitDecl(owner.ast, qualified);
     if (trait !== undefined) {
       return { contents: rhoMarkdown(`(trait) ${formatTraitDecl(trait)}`), range };
     }
@@ -6223,13 +6243,12 @@ function qualifiedEnumVariants(
 ): CompletionItem[] | undefined {
   const project = doc.project;
   if (project === undefined) return undefined;
-  const root = project.modules[0];
-  if (root === undefined || !root.imports.some((imp) => imp.module === moduleName)) {
-    return undefined;
-  }
-  const module = project.modules.find((m) => m.name === moduleName);
+  const module = importedModule(doc, moduleName);
   if (module === undefined) return undefined;
-  const qualified = `${moduleName}::${enumName}`;
+  // The merged AST keys the enum under the module's internal name; the
+  // signatures spell the name the document writes (alias included).
+  const qualified = `${module.name}::${enumName}`;
+  const display = `${moduleName}::${enumName}`;
   const enumDecl = module.ast.items.find(
     (item) => item.kind === "EnumDecl" && item.name === qualified,
   );
@@ -6238,7 +6257,7 @@ function qualifiedEnumVariants(
   return enumDecl.variants.map((variant) => ({
     label: variant.name,
     kind: CompletionItemKind.EnumMember,
-    detail: formatVariantSignature(qualified, variant, enumDef),
+    detail: formatVariantSignature(display, variant, enumDef),
   }));
 }
 
@@ -6258,13 +6277,9 @@ export function projectModuleCompletions(
 ): CompletionItem[] | undefined {
   const project = doc.project;
   if (project === undefined) return undefined;
-  const root = project.modules[0];
-  if (root === undefined || !root.imports.some((imp) => imp.module === moduleName)) {
-    return undefined;
-  }
-  const module = project.modules.find((m) => m.name === moduleName);
+  const module = importedModule(doc, moduleName);
   if (module === undefined) return undefined;
-  const prefix = `${moduleName}::`;
+  const prefix = `${module.name}::`;
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
   for (const item of module.ast.items) {
@@ -7138,7 +7153,8 @@ export type RenameTargetKind =
   | "struct"
   | "enum"
   | "variant"
-  | "trait";
+  | "trait"
+  | "importAlias"; // an import's `as` name — a file-local rename of the binding
 
 /**
  * The symbol a rename or a references query resolves to. Its identity across
@@ -7202,6 +7218,55 @@ function isProjectModuleName(doc: AnalysisDoc, name: string): boolean {
 }
 
 /**
+ * The rename target for a written module head (`j` of `j::parse`): the
+ * import's `as` name, when the file binds `head` through an ALIASED import.
+ * A plain stem binding answers null — a stem names the file, not a symbol
+ * of this file, and renaming it is a file rename. The target's nameSpan is
+ * the alias identifier's own span in the import line, which is what makes
+ * the alias declaration and every head use one file-local symbol.
+ */
+function aliasTargetAt(doc: AnalysisDoc, head: string): RenameTarget | null {
+  for (const decl of importDeclsOf(doc)) {
+    if (decl.alias === head && decl.aliasSpan !== undefined) {
+      return { kind: "importAlias", name: head, nameSpan: decl.aliasSpan };
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether the identifier `word` at a qualified name sits on its MODULE head
+ * rather than the item: it spells the head the AST carries (the plain-stem
+ * case, written and internal alike), or it is the written alias that binds
+ * the module the (rewritten) internal head names. `itemName` is the segment
+ * after the head; any word matching that is the item.
+ */
+function onModuleHead(
+  doc: AnalysisDoc,
+  word: string,
+  head: string,
+  itemName: string | undefined,
+): boolean {
+  if (word === head) return true;
+  if (word === itemName) return false;
+  const module = importedModule(doc, head);
+  return module !== undefined && module.name === head && importedModule(doc, word) === module;
+}
+
+/**
+ * The module head a qualified name WRITES, read off the document's text at
+ * the name's span: the merged AST carries the internal head (an alias lives
+ * only in the importing file's text), so hover and definition spell the head
+ * the file actually writes.
+ */
+function writtenHeadOfSpan(doc: AnalysisDoc, span: Span): string | undefined {
+  const at = doc.text.indexOf("::", span.start);
+  if (at <= span.start || at >= span.end) return undefined;
+  const head = doc.text.slice(span.start, at).trim();
+  return head.length > 0 ? head : undefined;
+}
+
+/**
  * The declaration of an imported item (`vec::make`, `vec::Vec3`,
  * `vec::Color::Red`) in its own module's file, as a rename target. The
  * project rewrite mangles each module's top-level names into `module::item`,
@@ -7227,7 +7292,10 @@ function importedItemTarget(
     start: span.start - module.base,
     end: span.end - module.base,
   });
-  const qualified = `${moduleName}::${itemName}`;
+  // The merged AST's items carry the module's INTERNAL name (an import's
+  // alias lives only in the importing file), so the scan keys on it while
+  // `moduleName` stays the written spelling for the target's display name.
+  const qualified = `${module.name}::${itemName}`;
   for (const item of module.ast.items) {
     if (variantName === undefined) {
       if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
@@ -7502,11 +7570,17 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       return null;
     case "type": {
       // Qualified (`vec::Vec3`, `dyn vec::Shape`): the item resolves in the
-      // imported module; the module segment names a file stem, not a symbol.
+      // imported module; the module segment names a file stem — or, when the
+      // import spells an alias, that alias is a renamable file-local name.
+      // A resolved analysis's merged AST carries the internal head (the
+      // alias lives only in the text), so the head test accepts both
+      // spellings via the document's imports.
       if (ctx.name.includes("::")) {
         const parts = ctx.name.split("::");
         if (parts.length !== 2) return null;
-        if (word === parts[0]) return null;
+        if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+          return aliasTargetAt(doc, word);
+        }
         return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
       }
       const structDecl = findStructDecl(doc.module, word);
@@ -7531,7 +7605,9 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       if (ctx.structName.includes("::")) {
         const parts = ctx.structName.split("::");
         if (parts.length !== 2) return null;
-        if (word === parts[0]) return null;
+        if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+          return aliasTargetAt(doc, word);
+        }
         return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
       }
       const structDecl = findStructDecl(doc.module, ctx.structName);
@@ -7543,16 +7619,20 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       const plainSegs = plainPathSegments(ctx.expr);
       const seg0 = plainSegs[0];
       const seg1 = plainSegs[1];
-      // Module-qualified (`vec::make`, `vec::Color::Red`): the item and the
-      // variant resolve in the imported module; the module segment is a file
-      // stem and stays where it is.
+      // Module-qualified (`vec::make`, `vec::Color::Red`, `j::parse`): the
+      // item and the variant resolve in the imported module; the module
+      // segment is a file stem — or, under an aliased import, the renamable
+      // file-local alias. A resolved analysis carries the internal head in
+      // the (synthesized) segments, so the head test accepts both spellings.
       if (
         seg0 !== undefined &&
         plainSegs.length >= 2 &&
         plainSegs.length <= 3 &&
         importedModule(doc, seg0) !== undefined
       ) {
-        if (word === seg0) return null;
+        if (onModuleHead(doc, word, seg0, plainSegs.length === 3 ? seg1 : undefined)) {
+          return aliasTargetAt(doc, word);
+        }
         if (plainSegs.length === 3) {
           if (word === seg1) {
             return importedItemTarget(doc, seg0, seg1!, undefined);
@@ -7589,13 +7669,16 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       return plainSegs.length >= 2 ? null : undefined;
     }
     case "variantPat": {
-      // Qualified pattern (`vec::Color::Red`): the enum and the variant
-      // resolve in the imported module.
+      // Qualified pattern (`vec::Color::Red`, `j::Color::Red`): the enum and
+      // the variant resolve in the imported module; the head is renamable
+      // exactly when the import spells it as an alias.
       const enumName = ctx.pat.enumName;
       if (enumName !== undefined && enumName.includes("::")) {
         const parts = enumName.split("::");
         if (parts.length !== 2) return null;
-        if (word === parts[0]) return null;
+        if (onModuleHead(doc, word, parts[0]!, parts[1])) {
+          return aliasTargetAt(doc, word);
+        }
         if (word === parts[1]) {
           return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
         }
@@ -7691,6 +7774,13 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
       return { kind: "trait", name: item.name, nameSpan: item.nameSpan };
     }
   }
+  // An import alias is a file-local name: the `as` token in the import line
+  // is its declaration, and every qualified head the file writes through it
+  // resolves to the same target (the path, type, literal and pattern
+  // contexts above). The fallback runs last — a local or a top-level item of
+  // the same name outbinds it, exactly as the checker sees the file.
+  const aliasTarget = aliasTargetAt(doc, word);
+  if (aliasTarget !== null) return aliasTarget;
   return null;
 }
 
@@ -9294,8 +9384,12 @@ function classifyQualifiedSegment(
   if (module === undefined) return null;
   const project = doc.project;
   if (project === undefined) return null;
+  // The written qualifier resolves through the import map; the merged tables
+  // key items under the module's internal name, which the written head may
+  // or may not spell (an alias never does).
+  const internalHead = module.name;
   if (segs.length === 1) {
-    const qualified = `${qualifier}::${word}`;
+    const qualified = `${internalHead}::${word}`;
     if (project.functions.get(qualified) !== undefined) {
       return { type: "function", mods: new Set<string>() };
     }
@@ -9312,7 +9406,7 @@ function classifyQualifiedSegment(
   }
   if (segs.length === 2) {
     // `vec::Color::Red`: the variant of the imported enum.
-    const type = project.ctx.lookup(`${qualifier}::${segs[1]!}`);
+    const type = project.ctx.lookup(`${internalHead}::${segs[1]!}`);
     if (type?.kind === "enum" && type.def.variants.some((v) => v.name === word)) {
       return { type: "enumMember", mods: new Set<string>() };
     }
@@ -11013,13 +11107,16 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
       }
     }
   }
-  for (const item of doc.module.items) {
-    if (item.kind !== "ImportDecl") continue;
-    const stem = item.path.slice(
-      Math.max(item.path.lastIndexOf("/"), item.path.lastIndexOf("\\")) + 1,
+  // The names this file's imports bind — the alias when one is spelled, the
+  // stem otherwise — are taken too. Read off the token stream: the merged
+  // module folds the declarations out of its items.
+  for (const decl of importDeclsOf(doc)) {
+    const stem = decl.path.slice(
+      Math.max(decl.path.lastIndexOf("/"), decl.path.lastIndexOf("\\")) + 1,
     );
     const module = stem.endsWith(".rho") ? stem.slice(0, -".rho".length) : stem;
     if (module === suggested) return true;
+    if (decl.alias !== undefined && decl.alias === suggested) return true;
   }
   return doc.project?.modules.some((m) => m.name === suggested) ?? false;
 }
@@ -11063,14 +11160,22 @@ function namingLintFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
 
 /**
  * The open document's import declarations, read off the token stream: an
- * `import` keyword, the path string literal, the semicolon. The token
- * stream is this file's own lexing, so the answer is the same whether the
- * analysis resolved the imports — a resolved check's merged module folds
- * the declarations out of its items — or not, and it answers mid-edit
- * while the program does not parse.
+ * `import` keyword, the path string literal, an optional `as` alias, the
+ * semicolon. The token stream is this file's own lexing, so the answer is
+ * the same whether the analysis resolved the imports — a resolved check's
+ * merged module folds the declarations out of its items — or not, and it
+ * answers mid-edit while the program does not parse.
  */
 export interface DocImportDecl {
   path: string;
+  /**
+   * The alias the import spells (`j` of `import "std/json" as j;`), read off
+   * the identifier token between `as` and the semicolon. Undefined for the
+   * plain form, whose module name is the path's stem.
+   */
+  alias?: string;
+  /** The alias identifier's own span, in file coordinates. */
+  aliasSpan?: Span;
   /** The whole `import "path";` statement, in file coordinates. */
   span: Span;
 }
@@ -11081,14 +11186,31 @@ export function importDeclsOf(doc: AnalysisDoc): DocImportDecl[] {
     const token = doc.tokens[i]!;
     if (token.kind !== "Import") continue;
     const pathToken = doc.tokens[i + 1];
-    const semi = doc.tokens[i + 2];
     if (pathToken === undefined || pathToken.kind !== "StringLit") continue;
+    // The optional `as IDENT` before the semicolon: recognized only when the
+    // spelling is complete, so a half-typed alias falls back to the plain
+    // shape (its own diagnostics stay on the line).
+    let at = i + 2;
+    let alias: string | undefined;
+    let aliasSpan: Span | undefined;
+    if (doc.tokens[at]?.kind === "As" && doc.tokens[at + 1]?.kind === "Ident") {
+      const aliasToken = doc.tokens[at + 1]!;
+      alias = aliasToken.text;
+      aliasSpan = aliasToken.span;
+      at += 2;
+    }
+    const semi = doc.tokens[at];
     if (semi === undefined || semi.kind !== "Semi") continue;
     const text = pathToken.text;
-    out.push({
+    const decl: DocImportDecl = {
       path: text.startsWith('"') && text.endsWith('"') ? text.slice(1, text.length - 1) : text,
       span: { start: token.span.start, end: semi.span.end },
-    });
+    };
+    if (alias !== undefined && aliasSpan !== undefined) {
+      decl.alias = alias;
+      decl.aliasSpan = aliasSpan;
+    }
+    out.push(decl);
   }
   return out;
 }

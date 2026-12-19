@@ -569,10 +569,15 @@ class Parser {
 
   /**
    * `import "vector.rho";` — a module path written as a string literal. The
-   * path resolves relative to the importing file's directory; the module's
-   * name is the file's stem and becomes the qualifier for its items
-   * (`vector::Item`). Only a string literal is accepted: dotted or `::`-joined
-   * module paths have no meaning while modules are plain files.
+   * path resolves relative to the importing file's directory; without an
+   * alias the module's name is the file's stem and becomes the qualifier for
+   * its items (`vector::Item`). `import "std/json" as j;` names the module
+   * in this file: the alias is an ordinary identifier (a keyword cannot
+   * spell one — the identifier expectation refuses it) that the checker and
+   * the project driver hold to the module-name laws (reserved names, and no
+   * collision with this file's top-level items). Only a string literal is
+   * accepted for the path: dotted or `::`-joined module paths have no
+   * meaning while modules are plain files.
    */
   private parseImportDecl(): ImportDecl {
     const start = this.advance().span;
@@ -589,9 +594,30 @@ class Parser {
       );
     }
 
+    // `as IDENT` names the module in this file. Anything that is not an
+    // identifier (a keyword among them) refuses at the same position without
+    // a cascade: the semicolon expectation below reuses the offending token.
+    let alias: string | undefined;
+    let aliasSpan: Span | undefined;
+    if (this.eat("As")) {
+      const nameTok = this.expect(
+        "Ident",
+        "an identifier after 'as' — the alias names the module in this file (for example import \"std/json\" as j)",
+      );
+      if (nameTok !== undefined) {
+        alias = nameTok.text;
+        aliasSpan = nameTok.span;
+      }
+    }
+
     const semi = this.expect("Semi", "';'");
     const end = semi ? semi.span : this.prev().span;
-    return { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+    const decl: ImportDecl = { kind: "ImportDecl", path, span: mergeSpans(start, end) };
+    if (alias !== undefined && aliasSpan !== undefined) {
+      decl.alias = alias;
+      decl.aliasSpan = aliasSpan;
+    }
+    return decl;
   }
 
   /**
