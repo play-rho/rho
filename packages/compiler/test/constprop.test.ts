@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../src/index.js";
 import { performance } from "node:perf_hooks";
+import { churnReading, skipWallPin, wallPinsForced } from "./wall-pins.js";
 
 /**
  * Scalar constant folding/propagation + block-local GVN (constprop.ts). The
@@ -598,11 +599,20 @@ describe("constprop: the perf pin (the survey's t3/t4 law)", () => {
     // farm) inflate every round together and inflate the folded program's
     // more than the literal's (three functions to JIT, not one), so the
     // ratio drifts past the law without anything being wrong with the
-    // pass. The steady-state guard reads the same rounds' spread on the
-    // reference program — on a quiet machine the median hugs the min —
-    // and skips the assertion when the machine is visibly churning, the
-    // way the wasmtime pair skips without its engine: the pin's meaning
-    // lives on a quiet run, not in asserting against noise.
+    // pass. So the wall law runs in two guarded stages. Stage one probes
+    // churn with three cheap reps of the literal program BEFORE anything
+    // expensive runs; on a churning machine the pin skips there and returns
+    // — no full timed run, no assertion (t.skip() does not stop a test
+    // body, so asserting after a skip would still throw and still red the
+    // suite while the summary counted a skip). Stage two keeps a spread
+    // guard over the measured rounds for load that arrives mid-run; it
+    // also skips-and-returns, never asserts. RHO_WALLPINS=1 (the explicit
+    // quiet leg) bypasses both guards and always asserts.
+    const lit = await timedMain(literal);
+    // timedMain already ran main() once as a warm-up, so these three probe
+    // reps compare warm costs (median-vs-min needs two warm reps to ignore
+    // a cold first read).
+    if (skipWallPin(t, churnReading(() => { lit(); }))) return;
     const folded = await timedMain(`fn pi() -> f64 { 3.141592653589793 }
 fn deg2rad() -> f64 { 360.0 * pi() / 180.0 }
 fn main() -> i32 {
@@ -611,7 +621,6 @@ fn main() -> i32 {
   while i < ${ITER} { x += deg2rad(); i += 1; }
   if x > 1.0e30 { 1 } else { 0 }
 }`);
-    const lit = await timedMain(literal);
     const unf = await timedMain(unfolded);
     const fAll: number[] = [];
     const lAll: number[] = [];
@@ -625,22 +634,21 @@ fn main() -> i32 {
     const fMin = Math.min(...fAll);
     const lMin = Math.min(...lAll);
     const uMin = Math.min(...uAll);
-    // The steady-state guard: EVERY program's median against its own min —
-    // the first guard read only the reference's spread, and the loaded
-    // machine then red the OTHER comparison (the unfolded program caught a
-    // luckier scheduling gap than the folded one; per-program minima under
-    // full contention are arbitrary slices of it). A quiet core answers
-    // within a few percent round to round; a machine running parallel
-    // builds answers 1.5x+ apart. Skip on churn in any program, assert on
-    // quiet — never the reverse.
-    const churns = ([fAll, lAll, uAll] as const).map((reads) => {
-      const sorted = [...reads].sort((a, b) => a - b);
-      const median = sorted[sorted.length >> 1]!;
-      return { median, min: sorted[0]! };
-    });
-    const churning = churns.find(({ median, min }) => median > min * 1.5);
-    if (churning !== undefined) {
-      t.skip(`the machine is under visible parallel load (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run`);
+    // The mid-run steady-state guard: EVERY program's median against its
+    // own min — per-program minima under full contention are arbitrary
+    // slices of it, so a machine that started churning between the probe
+    // and here must skip-and-return too, exactly like the probe stage.
+    if (!wallPinsForced()) {
+      const churns = ([fAll, lAll, uAll] as const).map((reads) => {
+        const sorted = [...reads].sort((a, b) => a - b);
+        const median = sorted[sorted.length >> 1]!;
+        return { median, min: sorted[0]! };
+      });
+      const churning = churns.find(({ median, min }) => median > min * 1.5);
+      if (churning !== undefined) {
+        t.skip(`the machine started churning mid-run (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run (RHO_WALLPINS=1 forces them)`);
+        return;
+      }
     }
     assert.ok(
       fMin <= lMin * 1.15,
