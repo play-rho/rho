@@ -568,6 +568,24 @@ describe("slices: the placement refusals (E0216)", () => {
       sliceSrc("  let o: Option[Slice[i32]] = Option::None;\n  return 0;\n"),
       "enum variants cannot carry 'Slice[i32]'",
     );
+    // The inferred construction rides the same law: a bare `Some(view)` /
+    // `Ok(view)` / `Err(view)` never spells the Option/Result type, so the
+    // refusal must fire at the constructor — the spelled-type check above
+    // never runs. The security review's inferred-ctor probe found the
+    // bypass (the payload slot kept only the view's owner word, wrecking
+    // the start/len pair behind it); these pins hold the fix.
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let o = Some(img.data[0..2]);\n  return 0;\n}",
+      "enum variants cannot carry 'Slice[i32]'",
+    );
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let r = Ok(img.data[0..2]);\n  return 0;\n}",
+      "enum variants cannot carry 'Slice[i32]'",
+    );
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let r = Err(img.data[0..2]);\n  return 0;\n}",
+      "enum variants cannot carry 'Slice[i32]'",
+    );
     expectE0216(
       sliceSrc("  let w: weak[Slice[i32]] = weak(s);\n  return 0;\n"),
       "weak[Slice[i32]] is refused",
@@ -1235,5 +1253,132 @@ describe("slices: the field-path law's edges", () => {
       "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let t: Slice[i32];\n  if true {\n    t = img.data[0..4][0..2];\n  }\n  return t.len();\n}",
       "outlive the region it views",
     );
+  });
+// The security-review re-verification pins (2026-12-19): the hostile shapes
+// the boundary review's amendments run through the real pipeline. The
+// records, refusals and defined behaviors here are the probe evidence the
+// review's slice/field-path amendments cite.
+describe("slices: the security review's hostile probes", () => {
+  async function fpRecordOf(source: string): Promise<{ kind: number; index: number; length: number; offset: number }> {
+    const result = compile(source, { path: "trap-fp-slices.rho" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // The trap is the point.
+    }
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    return {
+      kind: view.getUint32(TRAP_RECORD_ADDR, true),
+      index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+      length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+      offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+    };
+  }
+
+  const fpSrc = (body: string): string =>
+    `struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n${body}  return 0;\n}\n`;
+
+  it("field-path creation traps with the signed extremes exact", async () => {
+    // Reversed: the record names the start, like the binding law's twin.
+    const reversed = await fpRecordOf(fpSrc("  let v = img.data[3..1];\n"));
+    assert.equal(reversed.kind, 1);
+    assert.equal(reversed.index, 3);
+    assert.equal(reversed.length, 4);
+    // i32::MIN as the start: the signed compare sees the true value, no wrap.
+    const minStart = await fpRecordOf(fpSrc("  let v = img.data[-2147483648..0];\n"));
+    assert.deepEqual(
+      { kind: minStart.kind, index: minStart.index, length: minStart.length },
+      { kind: 1, index: -2147483648, length: 4 },
+    );
+    // i32::MAX as the end.
+    const maxEnd = await fpRecordOf(fpSrc("  let v = img.data[0..2147483647];\n"));
+    assert.equal(maxEnd.kind, 1);
+    assert.equal(maxEnd.index, 0);
+    // Both extremes at once: the start is reported (bounds evaluate in
+    // written order, and the start compare fails first).
+    const both = await fpRecordOf(fpSrc("  let v = img.data[-2147483648..2147483647];\n"));
+    assert.equal(both.index, -2147483648);
+    assert.equal(both.length, 4);
+  });
+
+  it("field-path element access traps with the view's own window at the extremes", async () => {
+    const past = await fpRecordOf(fpSrc("  let v = img.data[1..3];\n  return v[2];\n"));
+    assert.equal(past.kind, 1);
+    assert.equal(past.index, 2);
+    // The SLICE's window (2), not the owner's (4).
+    assert.equal(past.length, 2);
+    const min = await fpRecordOf(fpSrc("  let v = img.data[1..3];\n  return v[-2147483648];\n"));
+    assert.equal(min.index, -2147483648);
+    assert.equal(min.length, 2);
+    const max = await fpRecordOf(fpSrc("  let v = img.data[1..3];\n  return v[2147483647];\n"));
+    assert.equal(max.index, 2147483647);
+    assert.equal(max.length, 2);
+    // The write path traps the same way.
+    const write = await fpRecordOf(fpSrc("  let v = img.data[1..3];\n  v[-1] = 9;\n"));
+    assert.equal(write.kind, 1);
+    assert.equal(write.index, -1);
+    assert.equal(write.length, 2);
+  });
+
+  it("a closure capturing the view variable itself refuses like any capture", () => {
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[0..2];\n  let f = fn() -> i32 {\n    return view[0];\n  };\n  return f();\n}",
+      "cannot capture a 'Slice[i32]' value in a closure",
+    );
+  });
+
+  it("an element write outside the window still refuses under a live field-path view", () => {
+    // The freeze is path-based, not window-based: the write cannot touch
+    // the chain the view borrows even where the view's window doesn't
+    // reach — the conservative refusal the review's amendment states.
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let v = img.data[0..2];\n  img.data[3] = 9;\n  return v.len();\n}",
+      "element writes under a live view are refused",
+    );
+  });
+
+  it("mutation between per-iteration views is legal, defined and leak-free", async () => {
+    // The scoped freeze ends at each iteration's scope, so the mutating
+    // call between one iteration's dead view and the next iteration's
+    // fresh view is the freeze's honest life — each view sees a consistent
+    // window of the live array.
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
+        let mut acc = 0;
+        for row in 0..2 {
+          img.data.push(row * 100);
+          let v = img.data[0..img.data.len()];
+          for x in v { acc += x; }
+        }
+        return acc;
+      }
+    `);
+    assert.equal(ret, 300);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a pre-view alias keeps the region live: growth is transparent, the window fixed", async () => {
+    // The freeze covers the field PATH, not aliases made before the view —
+    // the documented mutable-collection aliasing law. The alias's push
+    // reallocates nothing the view can see: accesses re-read the data
+    // pointer each time, the window's start/len stay fixed, and the alias's
+    // owning reference keeps the region alive.
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
+        let alias = img.data;
+        let v = img.data[1..3];
+        alias.push(99);
+        alias.push(50);
+        return v[0] * 100 + v[1];
+      }
+    `);
+    assert.equal(ret, 2030);
+    assert.equal(liveObjects, 0);
   });
 });

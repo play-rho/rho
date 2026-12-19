@@ -1874,6 +1874,12 @@ fn main() -> i32 {
   // check must fire there with the record naming both (the pre-step first
   // site still elides, pinned by the IR-shape probe below).
   ["bounds/slice-poststep-traps", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(3); a.push(1); a.push(4); a.push(1);\n  let s = a[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n    acc += s[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
+  // The field-path twin of the kept-check gate above: the view comes off a
+  // struct field (`img.data[..]`), the loop is the same post-step shape,
+  // and the kept check must fire with the same record. A red means the
+  // elision started deleting checks it cannot prove for field-path views —
+  // the security review's field-path elision probe.
+  ["bounds/slice-fieldpath-poststep-traps", 'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let v = img.data[0..4];\n  let n = v.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += v[i];\n    i += 1;\n    acc += v[i];\n  }\n  acc\n}\n', "TRAP-OOB", [4, 4]],
   // The compound element spelling through a view (`s[j] *= 2`, `v[i] += b`)
   // is the read-modify-write of the slice law: the read carries the element's
   // heap flag (the same three-arg shape `s[i]` and the for-in loop variable
@@ -4516,6 +4522,36 @@ fn main() -> i32 {
         expect(loopTraps, 0, "no check group inside any while body");
         expect(uncheckedGets >= 1, true, "the unchecked element read remains");
         expect(totalTraps, 1, "exactly the view creation's bounds check remains");
+      } }],
+  // The field-path twin of opt/slicebounds-irshape: the view comes off a
+  // struct field, and the elision must fire on it the same way — one trap
+  // total (the creation check), none inside any while body, the unchecked
+  // read surviving. A red means field-path views lost the elision (silent
+  // perf rot) or the creation check vanished (a miscompile). The kept-check
+  // twin's live trap is bounds/slice-fieldpath-poststep-traps above.
+  ["opt/slicebounds-fieldpath-irshape",
+    'struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let s = img.data[0..4];\n  let n = s.len();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    acc += s[i];\n    i += 1;\n  }\n  return acc * 10 + s.len();\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let loopTraps = 0;
+        let totalTraps = 0;
+        let uncheckedGets = 0;
+        const walk = (instrs, inLoop) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") {
+              if (ins.func === "__rho_trap") { totalTraps++; if (inLoop) loopTraps++; }
+              if (String(ins.func).startsWith("rho_array_get_unchecked")) uncheckedGets++;
+            } else if (ins.k === "if") { walk(ins.then, inLoop); walk(ins.else, inLoop); }
+            else if (ins.k === "while") { walk(ins.condInstrs, true); walk(ins.body, true); }
+            else if (ins.k === "blockScope") walk(ins.body, inLoop);
+          }
+        };
+        walk(main.body, false);
+        expect(loopTraps, 0, "no check group inside any while body");
+        expect(uncheckedGets >= 1, true, "the unchecked element read remains");
+        expect(totalTraps, 1, "exactly the field-path creation's bounds check remains");
       } }],
   ["opt/lcg-coalesced-irshape",
     'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',

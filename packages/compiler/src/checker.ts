@@ -8448,6 +8448,14 @@ class Checker {
     if (expectedInner !== undefined) {
       this.unify(argType, expectedInner, expr.args[0]!.span, "Option::Some payload");
     }
+    // The bare `Some(x)` construction infers the payload, so it never walks
+    // the spelled-type site's check (`Option[...]` above): the placement law
+    // must run here too, or an inferred `Some(view)` boxes a slice the
+    // spelled form refuses — and the payload slot keeps only the view's
+    // owner word, wrecking the start/len pair behind it.
+    if (!this.refuseValueStructPlacement(inner, expr.args[0]!.span, "enum payload")) {
+      return { kind: "error" };
+    }
     const optType = this.ctx.getOrCreateOption(inner);
     this.enumCtors.set(expr, { def: optType.def, variantIndex: 0, payloadTypes: [inner] });
     return optType;
@@ -8493,6 +8501,15 @@ class Checker {
       errType = argType;
     }
 
+    // The inferred-ctor twin of the Some check above: the placement law runs
+    // on the payload the construction settles on, not only on spelled
+    // `Result[...]` type arguments.
+    if (
+      !this.refuseValueStructPlacement(okType, expr.args[0]!.span, "enum payload") ||
+      !this.refuseValueStructPlacement(errType, expr.args[0]!.span, "enum payload")
+    ) {
+      return { kind: "error" };
+    }
     const resType = this.ctx.getOrCreateResult(okType, errType);
     this.enumCtors.set(expr, {
       def: resType.def,
