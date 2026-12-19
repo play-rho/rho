@@ -62,9 +62,11 @@ import {
   CompletionItemKind,
   importDeclsOf,
   importInsertionEdit,
+  importPathPrefixAt,
   inlayHintsOf,
   isLintDiagnostic,
   interpIdentSpanAt,
+  methodTargetOfFieldAccess,
   plainPathSegments,
   positionToOffset,
   projectDeclNameSpan,
@@ -1518,6 +1520,14 @@ export class LspServer {
             return { uri: doc.uri, range: spanToRange(doc.text, field.nameSpan) };
           }
         }
+        // A method call's callee (`recv.len(...)`): the checker's own
+        // call-site records name the impl method (or, under `dyn`, the trait
+        // method) the site dispatches to — in this file or, through the
+        // merged analysis, in the declaring module's own file.
+        const methodTarget = methodTargetOfFieldAccess(doc, ctx.fieldSpan, ctx.field);
+        if (methodTarget !== null) {
+          return this.locationForRenameTarget(doc, methodTarget);
+        }
         return null;
       }
       case "structLitName": {
@@ -1671,6 +1681,25 @@ export class LspServer {
   }
 
   /**
+   * A Location for a rename target's declaration: a target of the analyzed
+   * document carries its own coordinates, a target declared in an imported
+   * module carries that file's local coordinates (the imported-target law)
+   * plus the module index to find the file by.
+   */
+  private locationForRenameTarget(doc: DocumentState, target: RenameTarget): LspLocation | null {
+    if (target.moduleIndex === undefined || target.moduleIndex === 0) {
+      return { uri: doc.uri, range: spanToRange(doc.text, target.nameSpan) };
+    }
+    const module = doc.project?.modules[target.moduleIndex];
+    if (module === undefined) return null;
+    const base = module.base;
+    return this.locationInModule(module, {
+      start: target.nameSpan.start + base,
+      end: target.nameSpan.end + base,
+    });
+  }
+
+  /**
    * The declaration of an imported item (`vec::Vec3`, `vec::make`,
    * `vec::Shape`) inside the target module's own file. The project rewrite
    * mangles each module's top-level names into `module::item`, and
@@ -1755,6 +1784,14 @@ export class LspServer {
     if (completionRequestInProse(doc, params.position)) {
       return [];
     }
+    const offset = positionToOffset(doc.text, params.position);
+    // An import declaration's path string: the std units and the sibling
+    // files the build resolves, filtered to the segment being typed. The
+    // guard above lets the position through as a name context.
+    const importPrefix = importPathPrefixAt(doc, offset);
+    if (importPrefix !== undefined) {
+      return this.importPathCompletions(uriToFilePath(params.textDocument.uri), importPrefix.prefix);
+    }
     // Auto-imports: the project files' pub exports under the typed prefix,
     // offered when nothing in scope already answers to it (the analysis
     // drops shadowed candidates itself). Only real files: an untitled buffer
@@ -1763,7 +1800,6 @@ export class LspServer {
     // a builtin std unit that is not (yet) imported.
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
-      const offset = positionToOffset(doc.text, params.position);
       const { prefix } = identifierPrefixAt(doc.text, offset);
       const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
       return completionsAt(doc, params.position, candidates, (name) =>
@@ -1772,6 +1808,86 @@ export class LspServer {
       );
     }
     return completionsAt(doc, params.position);
+  }
+
+  /**
+   * The completions for an import declaration's path string, filtered to the
+   * segment after the last `/` the caret sits behind. Three tiers, in the
+   * order the build resolves them: a bare prefix lists `std/` and the
+   * document's sibling files; a `std/…` prefix lists the toolchain's units,
+   * each with the unit header's first line as its detail (the same
+   * mtime-cached parse the `unit::` surfaces read); the sibling tier reads
+   * the document's directory. Labels carry the path text the import line
+   * keeps, `insertText` only the segment that replaces the typed one — the
+   * client's word range at the caret is the segment after the slash.
+   */
+  private importPathCompletions(
+    filePath: string | null,
+    prefix: string,
+  ): CompletionItem[] {
+    const typed = prefix.slice(prefix.lastIndexOf("/") + 1);
+    const items: CompletionItem[] = [];
+    const seen = new Set<string>();
+    // The segment the client matches and replaces: the label's text after
+    // the last slash — the whole label for one that ends in a slash (the
+    // `std/` namespace entry, whose typed prefix sits before the slash).
+    const segmentOf = (label: string): string =>
+      label.endsWith("/") ? label : label.slice(label.lastIndexOf("/") + 1);
+    const add = (label: string, detail: string | undefined, kind: number): void => {
+      if (seen.has(label)) return;
+      const segment = segmentOf(label);
+      if (typed !== "" && !segment.toLowerCase().startsWith(typed.toLowerCase())) {
+        return;
+      }
+      seen.add(label);
+      items.push({
+        label,
+        kind,
+        ...(detail !== undefined ? { detail } : {}),
+        insertText: segment,
+        filterText: segment,
+      });
+    };
+
+    // The std tier: the `std/` namespace entry while the prefix is bare or a
+    // partial spelling of it, the units under it once the prefix enters the
+    // std namespace.
+    if (prefix === "" || prefix.startsWith("std/")) {
+      if (prefix === "") {
+        add("std/", "the toolchain's standard library units", CompletionItemKind.Module);
+      } else {
+        if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
+        const stdRoot = this.stdRoot;
+        if (stdRoot !== null) {
+          const rest = prefix.slice("std/".length);
+          const restSlash = rest.lastIndexOf("/");
+          const dirPrefix = restSlash === -1 ? "" : rest.slice(0, restSlash + 1);
+          const dir = join(stdRoot, dirPrefix);
+          for (const entry of listRhoFiles(dir)) {
+            const unit = `${dirPrefix}${entry.slice(0, -".rho".length)}`;
+            const cached = cachedFileExports(join(dir, entry));
+            const detail = cached?.exports[0]?.detail;
+            add(`std/${unit}`, detail, CompletionItemKind.Module);
+          }
+        }
+      }
+    } else if ("std".startsWith(prefix)) {
+      // A partial `std` spelling (`s`, `st`): the namespace entry completes
+      // the word.
+      add("std/", "the toolchain's standard library units", CompletionItemKind.Module);
+    }
+
+    // The sibling tier: the .rho files beside the document (a real file
+    // only; an untitled buffer has no directory). The document itself is no
+    // candidate — importing itself is a cycle the build refuses.
+    if (filePath !== null) {
+      const self = basename(filePath);
+      for (const entry of listRhoFiles(dirname(filePath))) {
+        if (entry === self) continue;
+        add(entry, undefined, CompletionItemKind.Module);
+      }
+    }
+    return items;
   }
 
   /**
@@ -2242,6 +2358,66 @@ export class LspServer {
         (module) => resolvePath(module.path) === declaringPath,
       );
       if (moduleIndex === -1) continue;
+      // A method's reverse walk runs over the importer's own check records:
+      // the declaration is the importer's fn-table entry whose span lands at
+      // the same local offset the anchor target carries, and the call sites
+      // are the importer's resolved method calls whose mangled name names
+      // exactly that entry — checker-exact identity in the importer's own
+      // coordinates, generic instances included.
+      if (target.kind === "method" && target.qualifiedName !== undefined) {
+        const declaringModule = checked.modules[moduleIndex]!;
+        const localStart = target.nameSpan.start;
+        let declMangled: string | undefined;
+        for (const [mangled, decl] of checked.check.fnDecls) {
+          const inModule =
+            decl.nameSpan.start >= declaringModule.base &&
+            decl.nameSpan.start - declaringModule.base === localStart;
+          if (inModule) {
+            declMangled = mangled;
+            break;
+          }
+        }
+        if (declMangled === undefined) continue;
+        // A site inside the open document rides its editor buffer (the
+        // freshest text); every other file's occurrence maps into that
+        // file's own coordinates.
+        const push = (modulePath: string, sourceText: string, local: Span): void => {
+          const isSelf = resolvePath(modulePath) === selfPath;
+          out.push({
+            uri: isSelf ? doc.uri : filePathToUri(modulePath),
+            range: spanToRange(isSelf ? doc.text : sourceText, local),
+          });
+        };
+        if (includeDeclaration) {
+          const decl = checked.check.fnDecls.get(declMangled)!;
+          push(declaringModule.path, declaringModule.source, {
+            start: decl.nameSpan.start - declaringModule.base,
+            end: decl.nameSpan.end - declaringModule.base,
+          });
+        }
+        for (const [call, mangled] of checked.check.methodCalls) {
+          if (mangled !== declMangled) continue;
+          const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+          if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+          // The site's file: the importer's merged coordinates decide which
+          // module carries it (the importer itself, or a module its project
+          // loads — a sibling that imports the same declaring unit).
+          const site = locateDiagnostic(
+            {
+              severity: "error",
+              message: "",
+              start: callee.fieldSpan.start,
+              end: callee.fieldSpan.end,
+            },
+            checked.modules,
+          );
+          push(site.module.path, site.module.source, {
+            start: site.local.start,
+            end: site.local.end,
+          });
+        }
+        continue;
+      }
       const moduleName = checked.modules[moduleIndex]!.name;
       const qualified = `${moduleName}::${target.name}`;
       // The declaration's own span, in the merged (composite) coordinates
