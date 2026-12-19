@@ -921,7 +921,7 @@ pub fn upper(s: string) -> string {
         if v >= 0xB5 {
           let idx = find(keys, v);
           if idx >= 0 {
-            out += text::substring(vals, idx, idx + 1);
+            out += vals.substring(idx, idx + 1);
           } else {
             out += "${c}";
           }
@@ -978,7 +978,7 @@ pub fn lower(s: string) -> string {
         if v >= 0xB5 {
           let idx = find(keys, v);
           if idx >= 0 {
-            out += text::substring(vals, idx, idx + 1);
+            out += vals.substring(idx, idx + 1);
           } else {
             out += "${c}";
           }

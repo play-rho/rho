@@ -73,7 +73,7 @@ import "../../../std/text.rho";
 // serializer's output.
 fn jsonEscapeStr(s: string) -> string {
   match string::from_bytes(json::serialize(json::Json::Str(s.intoBytes()))) {
-    Option::Some(full) => text::substring(full, 1, full.chars().len() - 1),
+    Option::Some(full) => full.substring(1, full.chars().len() - 1),
     Option::None => "",
   }
 }

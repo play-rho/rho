@@ -93,15 +93,9 @@ fn aaLayerLaws() -> Result[i32, string] {
   // device path through the coverage fill and the soft paint — the
   // layer compositing end to end over std's surface.
   let surface = image::rgbaFromImage(bgImg);
-  let mut li = 0;
-  let nl = sc.layers.len();
-  while li < nl {
-    let layer = sc.layers[li];
+  for layer in sc.layers {
     let la = image::alphaOf(layer.op);
-    let mut si = 0;
-    let ns = layer.shapes.len();
-    while si < ns {
-      let shape = layer.shapes[si];
+    for shape in layer.shapes {
       let st = shape.style;
       if st.filled {
         let flat = shapes::devicePath(shape.kind, st, 0.25).mapErr(fn(e: geom::GeomErr) -> string {
@@ -119,9 +113,7 @@ fn aaLayerLaws() -> Result[i32, string] {
         let ea = image::combineAlpha(image::alphaOf(st.op), la);
         image::maskOnto(surface, mask, 0, 0, c.r, c.g, c.b, ea);
       }
-      si += 1;
     }
-    li += 1;
   }
   // The quarter-grid law on the cut pixel (2, 2): coverage 64 composes to
   // ea 64 — r = blendChannel(255, 34, 64) = 89, g = blendChannel(204, 68,

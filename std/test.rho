@@ -198,7 +198,7 @@ pub fn eqStr(s: Suite, label: string, want: string, got: string) -> Suite {
 /// first word about a byte mismatch, and byte-exact goldens belong in a
 /// driver that prints the payload itself.
 pub fn eqBytes(s: Suite, label: string, want: Bytes, got: Bytes) -> Suite {
-  decide(s, bytesEq(want, got), "${label}: want ${want.len()} bytes, got ${got.len()} bytes")
+  decide(s, want == got, "${label}: want ${want.len()} bytes, got ${got.len()} bytes")
 }
 
 /// `got` renders exactly like `want` through the Show trait. Both operands
@@ -213,20 +213,6 @@ pub fn eqBytes(s: Suite, label: string, want: Bytes, got: Bytes) -> Suite {
 /// rendered text, so a failure message shows both sides the way they print.
 pub fn eqShow[T: Show](s: Suite, label: string, want: T, got: T) -> Suite {
   decide(s, want.show() == got.show(), "${label}: want ${want}, got ${got}")
-}
-
-// Element-wise byte equality (a two-finger walk; equal lengths or not).
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  let n = a.len();
-  if n != b.len() {
-    return false;
-  }
-  for i, _ in a {
-    if a[i] != b[i] {
-      return false;
-    }
-  }
-  true
 }
 
 // The IEEE equality law of the module header: `==` (which already unites

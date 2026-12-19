@@ -14,20 +14,6 @@ import "../inflate.rho";
 
 // -- small helpers --------------------------------------------------------
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 // The IDAT payload of an encoded PNG: walk the chunk list from the
 // signature and copy the first IDAT's data bytes.
 fn pngIdat(png: Bytes) -> Bytes {
@@ -543,9 +529,7 @@ fn main() -> i32 {
   let d = imgOf(image::decodePng(e1));
   let e2 = image::encodePng(d);
   let d2 = imgOf(image::decodePng(e2));
-  println(
-    "rt=${image::pixelsEqual(g, d)} bytes=${bytesEq(e1, e2)} again=${image::pixelsEqual(d, d2)}",
-  );
+  println("rt=${image::pixelsEqual(g, d)} bytes=${e1 == e2} again=${image::pixelsEqual(d, d2)}");
   // The encoder's exact output: real DEFLATE (LZ77 + a dynamic-Huffman
   // block) over the filtered raster, framed chunks, CRC-32 over each. The
   // JS side predicts the DEFLATE INPUT from the image spec alone and
@@ -556,7 +540,7 @@ fn main() -> i32 {
   // through the encoder's truecolor form.
   let palImg = imgOf(image::decodePng(palFix));
   let pe = image::encodePng(palImg);
-  println("palrt=${image::pixelsEqual(palImg, imgOf(image::decodePng(pe)))} bytes=${bytesEq(pe, image::encodePng(imgOf(image::decodePng(pe))))}");
+  println("palrt=${image::pixelsEqual(palImg, imgOf(image::decodePng(pe)))} bytes=${pe == image::encodePng(imgOf(image::decodePng(pe)))}");
 
   // -- the five filters, hand-built ---------------------------------------
   let want = grayIndexed(2, 2);
@@ -585,9 +569,7 @@ fn main() -> i32 {
   // -- PPM -----------------------------------------------------------------
   let ppmBytes = image::writePpm(g);
   let ppmBack = imgOf(image::readPpm(ppmBytes));
-  println(
-    "ppm=${image::pixelsEqual(g, ppmBack)} bytes=${bytesEq(ppmBytes, image::writePpm(ppmBack))}",
-  );
+  println("ppm=${image::pixelsEqual(g, ppmBack)} bytes=${ppmBytes == image::writePpm(ppmBack)}");
   // A hand-written header with a comment line between the tokens.
   let mut ppmText: Bytes = Bytes.new(64);
   pushAscii(ppmText, "P6\n# a comment line\n4 2\n255\n");
@@ -681,7 +663,9 @@ fn main() -> i32 {
   let g2 = image::flipH(sq);
   let g3 = image::flipV(sq);
   let gpng = image::encodePng(sq);
-  println("nomut=${bytesEq(snapshot, sq.pixels)} used=${g1.height + g2.height + g3.height + gpng.len() % 2}");
+  println(
+    "nomut=${snapshot == sq.pixels} used=${g1.height + g2.height + g3.height + gpng.len() % 2}",
+  );
 
   // -- error paths ---------------------------------------------------------
   // Every crafted file is legal except the one field under test (its chunk
@@ -859,7 +843,7 @@ fn main() -> i32 {
   ed.pixels[7] = 128;
   let e1 = image::erase(ed, 128);
   let e2 = image::erase(ed, 300);
-  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${bytesEq(ed.pixels, image::erase(ed, 0).pixels)}");
+  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${ed.pixels == image::erase(ed, 0).pixels}");
   // the flatten: resolve onto opaque black, alpha dropped — the one place
   // alpha is lost (a fully transparent pixel resolves to black).
   let fd = image::rgbaNew(1, 2);
@@ -942,7 +926,7 @@ fn main() -> i32 {
   let er = image::encodePngRgba(rqa);
   let dr = imgOfRgba(image::decodeRgba(er));
   let er2 = image::encodePngRgba(imgOfRgba(image::decodeRgba(er)));
-  println("rgbat=${image::rgbaPixelsEqual(rqa, dr)} bytes=${bytesEq(er, er2)}");
+  println("rgbat=${image::rgbaPixelsEqual(rqa, dr)} bytes=${er == er2}");
   // The RGBA encoder's exact output: same DEFLATE law, alpha stride. The
   // JS side predicts the DEFLATE INPUT from the recurrence alone and
   // inflates this IDAT with Node's zlib to the byte.

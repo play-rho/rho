@@ -356,25 +356,18 @@ pub fn render(scene: shapes::Scene, tol: f64) -> Result[image::Image, RenderErr]
 // geometry refusal ending the render (nothing half-renders silently —
 // the caller gets the Err and answers for it).
 fn paintLayers(canvas: image::Image, scene: shapes::Scene, tol: f64) -> Result[i32, geom::GeomErr] {
-  let mut li = 0;
-  let nl = scene.layers.len();
-  while li < nl {
-    let layer = scene.layers[li];
+  for layer in scene.layers {
     let la = image::alphaOf(layer.op);
-    let mut si = 0;
-    let ns = layer.shapes.len();
-    while si < ns {
-      match paintShape(canvas, layer.shapes[si], la, tol) {
+    for s in layer.shapes {
+      match paintShape(canvas, s, la, tol) {
         Result::Err(e) => {
           return Result::Err(e);
         },
         Result::Ok(_) => {},
       }
-      si += 1;
     }
-    li += 1;
   }
-  Result::Ok(nl)
+  Result::Ok(scene.layers.len())
 }
 
 // One shape onto the canvas: the device path, the mask boxes, the blend

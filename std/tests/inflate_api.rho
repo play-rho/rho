@@ -30,21 +30,6 @@ fn dec64(s: string) -> Bytes {
   }
 }
 
-// Byte equality: the stored-compressor round-trip law.
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 fn main() -> i32 {
   // gzip-empty: Node zlib output, verified against its gzip envelope
   println(show(inflate::inflateGzip(dec64("H4sIAAAAAAACEwMAAAAAAAAAAAA="))));
@@ -103,7 +88,7 @@ fn main() -> i32 {
   // the stored compressor round-trips the empty payload through zlib
   match inflate::inflateZlib(inflate::zlibCompressStored(Bytes.new())) {
     Result::Ok(back) => {
-      println("zrt-empty=${bytesEq(back, Bytes.new())}");
+      println("zrt-empty=${back == Bytes.new()}");
     },
     Result::Err(e) => {
       println("zrt-empty=err ${e.msg}");
@@ -118,7 +103,7 @@ fn main() -> i32 {
   hello.push(0x6F);
   match inflate::inflateGzip(inflate::gzipCompressStored(hello)) {
     Result::Ok(back) => {
-      println("grt-hello=${bytesEq(back, hello)}");
+      println("grt-hello=${back == hello}");
     },
     Result::Err(e) => {
       println("grt-hello=err ${e.msg}");
@@ -126,7 +111,7 @@ fn main() -> i32 {
   }
   match inflate::inflateRaw(inflate::deflateStoreRaw(hello)) {
     Result::Ok(back) => {
-      println("drt-hello=${bytesEq(back, hello)}");
+      println("drt-hello=${back == hello}");
     },
     Result::Err(e) => {
       println("drt-hello=err ${e.msg}");

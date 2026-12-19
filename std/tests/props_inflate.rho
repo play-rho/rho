@@ -7,37 +7,23 @@ import "../inflate.rho";
 import "../props.rho";
 import "../text.rho";
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 fn rawProp(v: Bytes) -> bool {
   match inflate::inflateRaw(inflate::deflateStoreRaw(v)) {
-    Result::Ok(back) => bytesEq(back, v),
+    Result::Ok(back) => back == v,
     Result::Err(_) => false,
   }
 }
 
 fn zlibProp(v: Bytes) -> bool {
   match inflate::inflateZlib(inflate::zlibCompressStored(v)) {
-    Result::Ok(back) => bytesEq(back, v),
+    Result::Ok(back) => back == v,
     Result::Err(_) => false,
   }
 }
 
 fn gzipProp(v: Bytes) -> bool {
   match inflate::inflateGzip(inflate::gzipCompressStored(v)) {
-    Result::Ok(back) => bytesEq(back, v),
+    Result::Ok(back) => back == v,
     Result::Err(_) => false,
   }
 }

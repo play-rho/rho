@@ -16,20 +16,17 @@ import "std/image";
 fn main() -> i32 {
   let names = scenes::galleryNames();
   let texts = scenes::galleryTexts();
-  let mut k = 0;
-  let n = names.len();
-  while k < n {
+  for k, name in names {
     match artFor(texts[k]) {
       Result::Err(msg) => {
-        println("REFUSED ${names[k]}: ${msg}");
+        println("REFUSED ${name}: ${msg}");
         return 1;
       },
       Result::Ok(png) => {
-        println("@@${names[k]} ${png.w}x${png.h}");
+        println("@@${name} ${png.w}x${png.h}");
         println(base64::encode(png.bytes));
       },
     }
-    k += 1;
   }
   0
 }

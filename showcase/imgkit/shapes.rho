@@ -287,10 +287,8 @@ pub fn shapeTransform(kind: ShapeKind, st: Style) -> geom::Mat2d {
 pub fn transformPath(m: geom::Mat2d, p: Path) -> Path {
   let s = geom::matApply(m, p.x0, p.y0);
   let mut out = pathOf(s.0, s.1, p.closed);
-  let mut i = 0;
-  let n = p.segs.len();
-  while i < n {
-    match p.segs[i] {
+  for seg in p.segs {
+    match seg {
       Seg::Ln(x, y) => {
         let q = geom::matApply(m, x, y);
         out.segs.push(Seg::Ln(q.0, q.1));
@@ -302,7 +300,6 @@ pub fn transformPath(m: geom::Mat2d, p: Path) -> Path {
         out.segs.push(Seg::Cv(q1.0, q1.1, q2.0, q2.1, q.0, q.1));
       },
     }
-    i += 1;
   }
   out
 }
@@ -318,10 +315,8 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
   out.push(p.y0);
   let mut cx = p.x0;
   let mut cy = p.y0;
-  let mut i = 0;
-  let n = p.segs.len();
-  while i < n {
-    match p.segs[i] {
+  for seg in p.segs {
+    match seg {
       Seg::Ln(x, y) => {
         out.push(x);
         out.push(y);
@@ -348,7 +343,6 @@ pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
         cy = y;
       },
     }
-    i += 1;
   }
   Result::Ok(out)
 }

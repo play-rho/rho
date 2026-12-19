@@ -17,20 +17,6 @@ fn imgOf(r: Result[image::Image, image::ImageErr]) -> image::Image {
   }
 }
 
-fn bytesEq(a: Bytes, b: Bytes) -> bool {
-  if a.len() != b.len() {
-    return false;
-  }
-  let mut i = 0;
-  while i < a.len() {
-    if a[i] != b[i] {
-      return false;
-    }
-    i += 1;
-  }
-  true
-}
-
 // The Adler-32 trailer of the encoded PNG's zlib stream: the IDAT
 // payload's last four bytes, big-endian.
 fn idatAdler(png: Bytes) -> i32 {
@@ -90,7 +76,7 @@ fn main() -> i32 {
   let e1 = image::encodePng(g);
   let d = imgOf(image::decodePng(e1));
   let e2 = image::encodePng(d);
-  println("rt=${image::pixelsEqual(g, d)} bytes=${bytesEq(e1, e2)} again=${image::pixelsEqual(d, imgOf(image::decodePng(e2)))}");
+  println("rt=${image::pixelsEqual(g, d)} bytes=${e1 == e2} again=${image::pixelsEqual(d, imgOf(image::decodePng(e2)))}");
   println("enc len=${e1.len()} crc=${hash::u32Hex(hash::crc32Bytes(e1))}");
   // The zlib trailer's Adler-32 (the IDAT payload's last 4 bytes): the JS
   // twin predicts it from the raster recurrence alone, so the compressed

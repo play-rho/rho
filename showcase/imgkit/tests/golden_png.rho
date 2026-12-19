@@ -14,10 +14,8 @@ import "std/image";
 fn main() -> i32 {
   let names = scenes::galleryNames();
   let texts = scenes::galleryTexts();
-  let mut k = 0;
-  let n = names.len();
-  while k < n {
-    match lineFor(names[k], texts[k]) {
+  for k, name in names {
+    match lineFor(name, texts[k]) {
       Result::Err(msg) => {
         println("${msg}");
         return 1;
@@ -26,7 +24,6 @@ fn main() -> i32 {
         println("${line}");
       },
     }
-    k += 1;
   }
   0
 }
