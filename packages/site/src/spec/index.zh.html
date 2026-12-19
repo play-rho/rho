@@ -1700,28 +1700,52 @@ answers -1. The decoder's per-character test.</code></pre>
               <span class="name">rho fmt — 前后对比</span>
             </figcaption>
             <pre class="code"><code>// before — as the author wrote it
-fn shout(s: string, n: i32) -> string { let mut out = s; for i in 0..n { out += s; } out }
-fn main() -> i32 { inventoryReport(warehouseLocation, carrierManifest, priorityClass, insuranceTotal, signatureRequired, deliveryDeadline, customsDeclaration) }
+fn shout(s: string, n: i32) -&gt; string { let mut out = s; for i in 1..n { out += s; } out }
+fn inventoryReport(location: i32, carrier: string, priority: i32, insurance: f64, signature: bool, deadline: i64, customs: string) -&gt; string { "crate ${location} via ${carrier}" }
+fn main() -&gt; i32 { let warehouseLocation: i32 = 40; let carrierManifest: string = "sea freight"; let priorityClass: i32 = 2; let insuranceTotal: f64 = 950.0; let signatureRequired: bool = true; let deliveryDeadline: i64 = 7; let customsDeclaration: string = "cleared"; println(shout("ahoy", 3)); println(inventoryReport(warehouseLocation, carrierManifest, priorityClass, insuranceTotal, signatureRequired, deliveryDeadline, customsDeclaration)); 0 }
 
 // after `rho fmt` — same program, deterministic reprint
-fn shout(s: string, n: i32) -> string {
+fn shout(s: string, n: i32) -&gt; string {
   let mut out = s;
-  for i in 0..n {
+  for i in 1..n {
     out += s;
   }
   out
 }
 
-fn main() -> i32 {
-  inventoryReport(
-    warehouseLocation,
-    carrierManifest,
-    priorityClass,
-    insuranceTotal,
-    signatureRequired,
-    deliveryDeadline,
-    customsDeclaration,
-  )
+fn inventoryReport(
+  location: i32,
+  carrier: string,
+  priority: i32,
+  insurance: f64,
+  signature: bool,
+  deadline: i64,
+  customs: string,
+) -&gt; string {
+  "crate ${location} via ${carrier}"
+}
+
+fn main() -&gt; i32 {
+  let warehouseLocation: i32 = 40;
+  let carrierManifest: string = "sea freight";
+  let priorityClass: i32 = 2;
+  let insuranceTotal: f64 = 950.0;
+  let signatureRequired: bool = true;
+  let deliveryDeadline: i64 = 7;
+  let customsDeclaration: string = "cleared";
+  println(shout("ahoy", 3));
+  println(
+    inventoryReport(
+      warehouseLocation,
+      carrierManifest,
+      priorityClass,
+      insuranceTotal,
+      signatureRequired,
+      deliveryDeadline,
+      customsDeclaration,
+    ),
+  );
+  0
 }</code></pre>
           </figure>
 

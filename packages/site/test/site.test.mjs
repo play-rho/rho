@@ -33,6 +33,9 @@ import { API_COPY } from "../src/assets/api-copy.ts";
 // The unit pages' per-unit layer is generated (prepare.mjs writes it next
 // to the pages' bodies); the tests read it like any hand-written layer.
 import { STD_UNIT_PAGES_COPY } from "../app/data/generated/std-unit-copy.ts";
+// The playground's embedded std sources: the bytes a ?std= link's arrival
+// resolves std imports through (std-embed.ts serves this module lazily).
+import { STD_SOURCES } from "../app/data/generated/std-sources.ts";
 import { EXAMPLE_TITLES } from "../src/assets/example-titles-data.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
@@ -551,6 +554,161 @@ describe("built website", () => {
         );
       }
     }
+  });
+
+  it("every playground deep link compiles: the program a visitor's click lands on", () => {
+    // The compile law over the round-trip laws above: SITECODE pins that a
+    // link carries its card's own source; this sweep pins that the carried
+    // source COMPILES, through the very call the playground's run makes on
+    // arrival — `compileProject` over the files the query spells (root on
+    // `code`, each further pane on `file=`), std imports resolving through
+    // the embedded units' layer, exactly src/assets/playground.ts's
+    // `?code=`/`?std=` branches and the ?std= arrival root it synthesizes.
+    // The round-trip checks alone cannot see a program the compiler
+    // refuses: the doc harness compiles a unit's doc fences with the
+    // unit's own import prepended, so a fence that relies on that
+    // implicit import round-trips byte-perfect and still lands its
+    // visitor on a compiler error (the std/pdf fence this sweep caught).
+    // CLI-shaped compiles in-process, no browser: the browser leg already
+    // compiles the guide and gallery cards live; this walk covers every
+    // OTHER population — the api page's doc fences, the std unit pages'
+    // fences and source bars, the spec/interop cards, the bench kernels —
+    // headlessly, once per unique payload.
+    const decodeEntities = (text) =>
+      text
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+    const hrefsOn = (file) =>
+      [...readFileSync(file, "utf8").matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) =>
+        decodeEntities(m[1]),
+      );
+
+    // Every built page, then the built chunks (the zh regions ship the
+    // same links inside their lazily imported route chunks; a chunk is
+    // only allowed to repeat a page's link, never to carry its own).
+    const pages = [];
+    const walk = (dir) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name);
+        if (entry.isDirectory()) walk(p);
+        else if (entry.name === "index.html") pages.push(p);
+      }
+    };
+    walk(DIST);
+    const whereOf = new Map(); // href -> the first page carrying it
+    for (const file of pages) {
+      for (const href of hrefsOn(file)) whereOf.set(href, file.slice(DIST.length + 1));
+    }
+    const assetsDir = join(DIST, "assets");
+    let chunkAnchors = 0;
+    for (const name of readdirSync(assetsDir)) {
+      if (!name.endsWith(".js")) continue;
+      for (const href of hrefsOn(join(assetsDir, name))) {
+        chunkAnchors += 1;
+        assert.ok(
+          whereOf.has(href),
+          `assets/${name}: a chunk carries a playground link no page carries: '${href.slice(0, 80)}…'`,
+        );
+      }
+    }
+
+    // The embedded std sources (app/data/generated/std-sources.ts): the
+    // bytes std-embed.ts serves and the run resolves std imports through.
+    const stdLayer = new Map();
+    for (const [stem, source] of Object.entries(STD_SOURCES)) {
+      for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
+        if (!stdLayer.has(key)) stdLayer.set(key, source);
+      }
+    }
+    const dependencyUnits = new Map([
+      ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
+    ]);
+
+    // The files map one arrival builds. A `?std=` link lands on the
+    // bootstrap's synthesized root — a main.rho that imports the unit —
+    // with the unit as the second tab; a `?code=` link lands on the root
+    // plus the file params, skipping the ones the bootstrap refuses.
+    const filesOf = (href) => {
+      const query = new URLSearchParams(href.slice(href.indexOf("?")));
+      const files = new Map();
+      const unit = query.get("std");
+      if (unit !== null) {
+        assert.ok(STD_SOURCES[unit] !== undefined, `a ?std= link names no shipped unit: '${unit}'`);
+        files.set("main.rho", `import "std/${unit}.rho";\n\nfn main() -> i32 {\n  0\n}\n`);
+        files.set(`std/${unit}.rho`, STD_SOURCES[unit]);
+        return { files, std: true };
+      }
+      const code = query.get("code");
+      assert.ok(code !== null && code !== "", `'${whereOf.get(href)}': a link without a code param`);
+      files.set("main.rho", code);
+      for (const entry of query.getAll("file")) {
+        const separator = entry.indexOf("=");
+        const name = separator <= 0 ? "" : entry.slice(0, separator);
+        const source = separator <= 0 ? "" : entry.slice(separator + 1);
+        if (name !== "" && source !== "" && name !== "main.rho") files.set(name, source);
+      }
+      return { files, std: false };
+    };
+
+    // Compile every unique payload. ~15 s for the set — the cost of
+    // running every card's program through the real pipeline once; keep
+    // the totals pinned so the sweep cannot quietly degrade into
+    // asserting nothing.
+    let stdPayloads = 0;
+    let multiFilePayloads = 0;
+    let index = 0;
+    for (const [href, where] of whereOf) {
+      index += 1;
+      const { files, std } = filesOf(href);
+      if (std) stdPayloads += 1;
+      if (files.size > 1) multiFilePayloads += 1;
+      const compiled = compiler.compileProject(files.get("main.rho"), {
+        path: "main.rho",
+        resolve: (path) => files.get(path) ?? stdLayer.get(path) ?? null,
+        dependencyUnits,
+      });
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `${where}: deep link ${index}/${whereOf.size} does not compile on arrival` +
+          ` (${compiled.result.diagnostics.filter((d) => d.severity === "error").length} errors, first: ` +
+          `${compiled.result.diagnostics.find((d) => d.severity === "error")?.code ?? ""} ` +
+          `${compiled.result.diagnostics.find((d) => d.severity === "error")?.message ?? "?"})\n` +
+          `  href: ${href.slice(0, 120)}…`,
+      );
+    }
+    // 354 card programs (the landing, the guide's and spec's cards, the
+    // gallery, the api fences, the bench kernels, the std fences) + one
+    // arrival per shipped std unit. Raise with the populations they count.
+    assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 399, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
+
+    // The spec page's formatter demo is a real program on both halves now:
+    // the "after" its link opens is the formatter's exact reprint of the
+    // "before" — the demo's own caption claim, pinned.
+    const spec = readFileSync(join(DIST, "docs/spec/index.html"), "utf8");
+    const formatterCard = [...spec.matchAll(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g)]
+      .map((m) => m[0])
+      .find((figure) => figure.includes("data-open-after"));
+    assert.ok(formatterCard !== undefined, "the spec page lost its formatter demo card");
+    const marker = decodeEntities(/data-open-after="([^"]*)"/.exec(formatterCard)[1]);
+    const pane = decodeEntities(
+      /<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/.exec(formatterCard)[1].replace(/<\/?span[^>]*>/g, ""),
+    );
+    const lines = pane.split("\n");
+    const markerAt = lines.findIndex((line) => line.startsWith(marker));
+    assert.ok(markerAt !== -1, "the formatter demo's marker matches no shown line");
+    const beforeProgram = lines.slice(1, markerAt).join("\n");
+    const afterProgram = lines.slice(markerAt + 1).join("\n");
+    assert.equal(
+      compiler.format(`${beforeProgram}\n`),
+      `${afterProgram}\n`,
+      "the formatter demo's after half is not rho fmt's reprint of its before half",
+    );
   });
 
   it("carries no work-log or status-diary sections", () => {
