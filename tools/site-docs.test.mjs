@@ -233,7 +233,10 @@ describe("site docs: the pages only show code that is real", () => {
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
     const compiled = compile(source);
     assert.equal(compiled.ok, true, "the demo module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library" });
+    // The page shows real `rho build --web` output: the sibling module's
+    // name rides the generated declarations, as the command's own build
+    // passes it (see prepare.mjs).
+    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library", wasmName: "library.wasm" });
     assert.ok(generated !== undefined, "the demo module carries a rho_abi section");
 
     // The declarations card, verbatim.
@@ -274,15 +277,17 @@ describe("site docs: the pages only show code that is real", () => {
     const source = decodeEntities(textarea[1]).replace(/^\n/, "");
     const compiled = compile(source);
     assert.equal(compiled.ok, true, "the demo module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library" });
+    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library", wasmName: "library.wasm" });
 
     const dir = mkdtempSync(join(tmpdir(), "rho-site-glue-"));
     try {
-      const wasmPath = join(dir, "library.wasm");
-      writeFileSync(wasmPath, compiled.wasm);
+      // The usage card's call, verbatim: loadLibrary() called bare reads
+      // library.wasm from beside the glue — the wasm sits there, and no
+      // bytes are passed anywhere.
+      writeFileSync(join(dir, "library.wasm"), compiled.wasm);
       writeFileSync(join(dir, "library.js"), generated.js);
       const glue = await import(pathToFileURL(join(dir, "library.js")).href);
-      const lib = await glue.loadLibrary(readFileSync(wasmPath));
+      const lib = await glue.loadLibrary();
       assert.equal(lib.add(6, 7), 13);
       assert.equal(lib.fib(30n), 832040n);
       assert.equal(lib.shout("rho"), "Hello, rho!");
@@ -304,7 +309,8 @@ describe("site docs: the pages only show code that is real", () => {
     const usage = cardsOf(page).find((card) => card.body.includes("app.mjs"));
     assert.ok(usage, "the usage card");
     for (const line of [
-      'import { readFile } from "node:fs/promises";',
+      'import { loadLibrary } from "./library.js";',
+      "const lib = await loadLibrary();",
       "lib.add(6, 7);                        // 13",
       "lib.fib(30n);                         // 832040n — a bigint, exact",
       'lib.shout("rho");                     // "Hello, rho!"',
@@ -312,6 +318,11 @@ describe("site docs: the pages only show code that is real", () => {
     ]) {
       assert.ok(usage.code.includes(line), `the usage card no longer shows: ${line}`);
     }
+    // The card's file names no module path it has to manage: no readFile,
+    // no module-path argument — the comment may mention the sibling file,
+    // the CODE never touches it.
+    assert.ok(!usage.code.includes("readFile"), "the usage card reads no module file");
+    assert.ok(!usage.code.includes('"./library.wasm"'), "the usage card names no module path");
   });
 
   it("the vite section shows the plugin story: install line, config, externs host, app calls", () => {

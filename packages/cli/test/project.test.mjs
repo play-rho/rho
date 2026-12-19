@@ -507,7 +507,11 @@ describe("rho projects", () => {
       assert.equal(result.status, 0, result.stderr);
       assert.match(
         result.stdout,
-        /wrote target\/package\/boxed-0\.1\.0\.zip \(3 entries, \d+ bytes\)\n$/,
+        /wrote target\/package\/boxed-0\.1\.0\.zip \(3 entries, \d+ bytes\)\n/,
+      );
+      assert.match(
+        result.stdout,
+        /unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run boxed\.wasm'\n$/,
       );
 
       const archive = readZip(readFileSync(join(project, "target", "package", "boxed-0.1.0.zip")));

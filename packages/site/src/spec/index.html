@@ -2566,7 +2566,11 @@ fn main() -&gt; i32 {
 
           <h3 id="modules-browser">The browser recipe</h3>
           <p>
-            A browser host does not polyfill WASI. It supplies the used surface — the shim in
+            A browser host does not polyfill WASI. The one-call form needs none:
+            <code>run(source, { stdin })</code> in <code>@play-rho/compiler</code> compiles,
+            binds the shims, calls <code>main()</code> and reports
+            <code>{ exit, stdout, stderr }</code> — no bytes handled. A host that wants the
+            module itself goes one level down and supplies the used surface — the shim in
             <code>@play-rho/compiler</code> (<code>instantiateRho</code> /
             <code>wasiImports</code>), about a hundred lines: <code>fd_write</code> decodes the
             iovec bytes and hands text to a callback, <code>fd_read</code> serves bytes from a

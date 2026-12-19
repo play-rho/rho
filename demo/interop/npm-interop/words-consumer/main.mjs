@@ -22,7 +22,6 @@
 //
 // @ts-check
 import { strictEqual, deepStrictEqual } from "node:assert";
-import { readFileSync } from "node:fs";
 import pluralize from "pluralize";
 import leven from "leven";
 import { loadApp } from "../words/build/app.js";
@@ -32,7 +31,9 @@ console.log("== words: a rho program calling real npm packages ==");
 // The rho output lands here through the `write` callback below.
 const captured = [];
 
-const app = await loadApp(readFileSync(new URL("../words/build/app.wasm", import.meta.url)), {
+// Called with only the options object, the glue reads its sibling
+// app.wasm itself — no module path in this file.
+const app = await loadApp({
   // The glue wraps these (decode strings in, allocate string results out
   // through the module's own rho_abi_alloc) — the functions below see
   // and return plain JS values, exactly what the npm packages export.
@@ -76,7 +77,7 @@ console.log(`pinned rho output: ${captured.length}/${pinned.length} lines, exact
 // The boundary refuses a bad host loudly, before anything crosses: a
 // missing npm function is a load-time TypeError naming the import pair.
 try {
-  await loadApp(readFileSync(new URL("../words/build/app.wasm", import.meta.url)), {
+  await loadApp({
     imports: {
       pluralize: {
         "words::pluralizeRaw": (word, count) => pluralize(word, count),

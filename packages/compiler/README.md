@@ -19,19 +19,51 @@ npm install @play-rho/compiler
 
 ## Use
 
-```js
-import { compileProject, instantiateRho, VERSION } from "@play-rho/compiler";
+### Run a program in one call
 
-const project = compileProject('fn main() -> i32 { 2 + 3 }\n', {
-  path: "main.rho",
-});
-if (!project.result.ok) {
-  for (const diagnostic of project.result.diagnostics) console.error(diagnostic);
+```js
+import { run } from "@play-rho/compiler";
+
+const ran = await run('fn main() -> i32 { println("hi"); 2 + 3 }');
+console.log(ran.exit); // 5 — the process status, what `rho run` would exit with
+// ran.stdout === "hi\n" — what the program wrote to stdout
+```
+
+`run` is the batteries-included path: it compiles, instantiates the module
+with the full host — the WASI shims, the built-in `rho_clock` clock, the
+`rho.oom` hook when the build options ask for one — calls `main()`, and
+reports what the program did, exactly the way `rho run` does. `exit` is the
+process status (`main()`'s return truncated to the low byte), `stdout` and
+`stderr` carry what the program wrote, `value` is the untruncated return, and
+`instance` hands back the live module for callers that go on to call its
+exports. A failure is a result, never a throw: compile errors come back as
+`diagnostics`, and a failed run as a one-line `error` with its `line:col` —
+a missing `main`, an out-of-bounds access, a division fault, a `Result`
+main's Err. `stdin` serves `readLine()` input (a string or bytes), `imports`
+binds extern declarations (`{ env: { now_ms } }`), and everything `compile`
+accepts — a multi-file project through `resolve`, the build gates through
+`build` — rides the same call.
+
+### Compile a library and call its exports
+
+```js
+import { compile, instantiateRho } from "@play-rho/compiler";
+
+const compiled = compile("pub fn add(a: i32, b: i32) -> i32 { a + b }");
+if (!compiled.ok) {
+  for (const diagnostic of compiled.diagnostics) console.error(diagnostic);
 } else {
-  const instance = await instantiateRho(project.result.wasm);
-  console.log(instance.exports.main()); // 5
+  const instance = await instantiateRho(compiled.wasm);
+  console.log(instance.exports.add(2, 3)); // 5
 }
 ```
+
+The two-step path is the embedder's escape hatch: `compile` (or
+`compileProject` for multi-file programs) returns the wasm bytes, and
+`instantiateRho` binds the WASI shims and hands back the raw instance — for a
+host that wants to manage the module itself (the default clock `run` binds
+rides `rhoClockGroupFor`). No `@play-rho/cli` needed and no wasm file named
+anywhere: source in, callable exports out.
 
 Multi-file programs: `compileProject` follows `import "file.rho";` through the
 `resolve` option (give it a function that reads a path relative to the
@@ -42,7 +74,7 @@ routes into the `std` dependency the host registers — the CLI bundles one
 npm-installed alternative); with no `std` dependency registered, a std import
 resolves — or fails — like any other relative import.
 
-The full public surface — `compile`, `check`, `compileProject`,
+The full public surface — `run`, `compile`, `check`, `compileProject`,
 `checkProject`, `formatResult`, `emitWasm`, `instantiateRho`, diagnostics with
 spans, and the individual pipeline stages — is exported from the package root;
 `VERSION` is the single source of truth for the release version.

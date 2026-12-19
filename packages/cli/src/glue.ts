@@ -1,13 +1,15 @@
 /**
  * Generation of the ES-module JS glue `rho build --web` writes beside a
- * compiled module: one async `load(source, options?)` that instantiates the
+ * compiled module: one async `load(source?, options?)` that instantiates the
  * module and returns an object with one method per exported `pub fn`, typed
  * exactly as the module's `rho_abi` section says (scalars as numbers/bigint/
  * boolean, `char` as its code point number or a one-character string by the
  * per-export configuration, strings as JS strings over UTF-8, `Bytes` and
  * `Array[byte]` as byte views — copied out by default, or as zero-copy views
  * over module memory under the per-export view configuration), plus the
- * glue's own `.d.ts`.
+ * glue's own `.d.ts`. The bytes are `load`'s first argument; when the
+ * glue's caller names the sibling module file (`wasmName`, `rho build --web`
+ * does), a bare `load()` reads that file itself — Node fs or fetch.
  *
  * The glue is the boundary's enforcement layer, so a wrong call can never
  * trap the module: every parameter is validated in JS before anything
@@ -682,6 +684,16 @@ export interface GlueDeclarationOptions {
    * `[web.views]` table, validated against the module's own signatures.
    */
   views?: Map<string, GlueResolvedViews>;
+  /**
+   * The module's file name as it sits beside the glue (`app.wasm`), spelled
+   * in the `load` declaration's doc comment and in the parameter's
+   * optionality: with it the glue reads the sibling module when `load` is
+   * called without the bytes, so the signature is
+   * `load(source?: BufferSource | null, ...)`; without it the bytes stay
+   * required (`load(source: BufferSource, ...)`), byte-identical to the
+   * text an embedded glue has always declared.
+   */
+  wasmName?: string;
 }
 
 /**
@@ -1035,9 +1047,22 @@ export function generateGlueDeclarations(
     lines.push("}");
   }
   lines.push("");
-  lines.push(
-    `export declare function ${names.load}(source: BufferSource, options?: ${names.loadOptions}): Promise<${names.module}>;`,
-  );
+  if (opts?.wasmName !== undefined) {
+    lines.push("/**");
+    lines.push(` * Instantiates the module once and returns one validated method per export.`);
+    lines.push(` * The first argument is the module's bytes — or the load options themselves:`);
+    lines.push(` * called without the bytes, ${names.load} reads ${opts.wasmName} from beside`);
+    lines.push(" * this file (Node fs or fetch), so `load({ write })` needs no positional");
+    lines.push(" * null. Pass the bytes explicitly when the module lives elsewhere.");
+    lines.push(" */");
+    lines.push(
+      `export declare function ${names.load}(source?: BufferSource | ${names.loadOptions} | null, options?: ${names.loadOptions}): Promise<${names.module}>;`,
+    );
+  } else {
+    lines.push(
+      `export declare function ${names.load}(source: BufferSource, options?: ${names.loadOptions}): Promise<${names.module}>;`,
+    );
+  }
   return { text: lines.map((line) => `${line}\n`).join(""), exports: walked.methods.length };
 }
 
@@ -1095,6 +1120,17 @@ export function generateGlue(
     compilerVersion?: string;
     views?: GlueViewSpec;
     chars?: GlueCharSpec;
+    /**
+     * The module's file name as it sits beside the glue (`app.wasm`), when
+     * the glue is written next to it — `rho build --web` passes it, so the
+     * generated `load(source, options?)` accepts a call WITHOUT the bytes:
+     * the glue then reads the sibling module itself (Node fs or fetch), the
+     * same sibling law the lib build's default export applies. Undefined
+     * keeps the bytes-required signature — an embedded glue whose host
+     * supplies the bytes itself (the vite plugin re-emits the same text with
+     * its own loader) stays byte-identical to before.
+     */
+    wasmName?: string;
   },
 ): GlueResult | undefined {
   const abi = readRhoAbi(wasm);
@@ -1304,7 +1340,53 @@ export function generateGlue(
     emit("");
   }
 
+  // The sibling reader, when the glue ships beside its module (`wasmName`):
+  // `load()` called without the bytes reads the module itself — Node fs or
+  // fetch — with the cure named when the read fails, and an options object
+  // in the first argument slot is recognized as the options (`load({ write
+  // })`, no positional null). The bytes-required signature (no `wasmName`)
+  // emits none of this.
+  if (opts?.wasmName !== undefined) {
+    emit("");
+    emit(`// The module's bytes, when ${names.load}() is called without them: read`);
+    emit(`// ${opts.wasmName} from beside this file (Node fs or fetch). A module that`);
+    emit("// lives elsewhere rides the first argument instead.");
+    emit("async function __rhoReadSibling() {");
+    emit(`  const url = new URL(${JSON.stringify(`./${opts.wasmName}`)}, import.meta.url);`);
+    emit('  if (typeof process !== "undefined" && process.versions?.node) {');
+    emit('    const { readFile } = process.getBuiltinModule("node:fs/promises");');
+    emit('    const { fileURLToPath } = process.getBuiltinModule("node:url");');
+    emit("    try {");
+    emit("      return await readFile(fileURLToPath(url));");
+    emit("    } catch (err) {");
+    emit(
+      `      throw new Error(${JSON.stringify(`${opts.wasmName} was not found beside the glue (`)} + url.href + "): " + (err instanceof Error ? err.message : String(err)) + " — pass the module bytes as ${names.load}()'s first argument");`,
+    );
+    emit("    }");
+    emit("  }");
+    emit("  const response = await fetch(url);");
+    emit("  if (!response.ok) {");
+    emit(
+      `    throw new Error(${JSON.stringify(`${opts.wasmName} was not found beside the glue (fetch `)} + url.href + ": " + response.status + " — pass the module bytes as ${names.load}()'s first argument");`,
+    );
+    emit("  }");
+    emit("  return response.arrayBuffer();");
+    emit("}");
+    emit("");
+  }
   emit(`export async function ${names.load}(source, options = {}) {`);
+  if (opts?.wasmName !== undefined) {
+    // The bytes and the options share the call's first slot: an argument
+    // that is not a buffer source IS the options — `load({ write })` needs
+    // no positional null, and the bytes still take the slot when they ride
+    // it (an ArrayBuffer or a typed array / DataView view, Node Buffer
+    // included).
+    emit("  if (source !== undefined && source !== null && !(source instanceof ArrayBuffer) && !ArrayBuffer.isView(source)) {");
+    emit("    options = source;");
+    emit("    source = undefined;");
+    emit("  }");
+    emit("  if (source === undefined || source === null) source = await __rhoReadSibling();");
+  }
   emit("  const write = options.write ?? (() => {});");
   emit("  const read = options.read ?? (() => null);");
   // The rich-import wrappers, keyed "module.field". A rich extern is
@@ -2137,6 +2219,7 @@ export function generateGlue(
     ...(opts?.moduleName !== undefined ? { moduleName: opts.moduleName } : {}),
     ...(charStrings.size > 0 ? { charStrings } : {}),
     ...(hasViews ? { views: resolved } : {}),
+    ...(opts?.wasmName !== undefined ? { wasmName: opts.wasmName } : {}),
   });
 
   return {

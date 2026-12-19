@@ -17,7 +17,7 @@ export const INTEROP_COPY: Copy = {
     "interop.head":
       "Compile a library. <em>Call it from JavaScript.</em>",
     "interop.lede":
-      "Every top-level <code>pub fn</code> becomes a wasm export whose signature travels in the module's <code>rho_abi</code> section. A host reads the section and calls the function — scalars cross directly, strings and buffers cross through the module's own allocation helpers. <code>rho build --web</code> generates the glue and the TypeScript declarations for you.",
+      "Every top-level <code>pub fn</code> becomes a typed JavaScript function, and the highest-level paths never touch the module bytes: import a <code>.rho</code> file through <code>@play-rho/vite-plugin</code>, or let <code>rho build --web</code> (and <code>--lib</code>, for npm packages) generate glue and TypeScript declarations whose <code>load()</code> reads its sibling module itself — the consumer names no <code>.wasm</code> anywhere. Under it all sits the typed contract the pages below document: signatures travel in the module's <code>rho_abi</code> section, scalars cross directly, strings and buffers cross through the module's own allocation helpers, and a hand-rolled host can read the section too.",
     "interop.guide.cta": "How the mapping works ↓",
 
     "boundary.eyebrow": "The boundary",
@@ -54,12 +54,12 @@ export const INTEROP_COPY: Copy = {
     "build.eyebrow": "The CLI flow",
     "build.title": "rho build --web",
     "build.lede":
-      "One command writes the module, the glue, and the declarations beside it. The two files below are what the command generates for the demo module above — the build compiled that module to produce them, and the test suite checks them against a fresh compile.",
+      "One command writes the module, the glue, and the declarations beside it — and the glue's load() reads its sibling library.wasm itself when called without the bytes (Node fs or fetch). The two files below are what the command generates for the demo module above — the build compiled that module to produce them, and the test suite checks them against a fresh compile.",
     "build.files.wasm": "the module — standard wasm, imports only what its shape needs",
     "build.files.js": "the glue — one validated method per export, exactly typed",
     "build.files.dts": "the declarations — compiles under <code>strict</code>, no <code>any</code>",
     "build.usage.caption":
-      "The visitor's side of the same module: three calls, one refused before it could trap.",
+      "The visitor's side of the same module: three calls, one refused before it could trap — and no module path anywhere in the file.",
 
     "contract.eyebrow": "The contract",
     "contract.title": "What a host can rely on",
@@ -139,7 +139,7 @@ export const INTEROP_COPY: Copy = {
     "interop.eyebrow": "JavaScript 互通",
     "interop.head": "编译一个库。<em>用 JavaScript 调用它。</em>",
     "interop.lede":
-      "每个顶层 <code>pub fn</code> 都成为 wasm 导出，其签名随模块的 <code>rho_abi</code> 段一起保存。宿主读取这一段就能调用函数——标量直接通过，字符串和缓冲区经由模块自带的分配辅助函数过边界。<code>rho build --web</code> 会替你生成胶水代码和 TypeScript 声明。",
+      "每个顶层 <code>pub fn</code> 都成为一个带类型的 JavaScript 函数，而最高层的路径完全不接触模块字节：通过 <code>@play-rho/vite-plugin</code> 直接 import 一个 <code>.rho</code> 文件，或让 <code>rho build --web</code>（npm 包则用 <code>--lib</code>）生成胶水代码与 TypeScript 声明——它们的 <code>load()</code> 会自己读取旁边的模块文件，消费方代码里不会出现任何 <code>.wasm</code> 路径。这一切之下是下面各页要讲的类型化契约：签名随模块的 <code>rho_abi</code> 段一起保存，标量直接通过，字符串和缓冲区经由模块自带的分配辅助函数过边界，手写宿主同样可以读取这一段。",
     "interop.guide.cta": "映射规则在下面 ↓",
 
     "boundary.eyebrow": "边界",
@@ -176,11 +176,11 @@ export const INTEROP_COPY: Copy = {
     "build.eyebrow": "命令行流程",
     "build.title": "rho build --web",
     "build.lede":
-      "一条命令把模块、胶水和声明一并写到旁边。下面两个文件就是这条命令为上方演示模块生成的产物——构建时真的编译了那个模块，测试套件也会对照一次全新的编译来检查它们。",
+      "一条命令把模块、胶水和声明一并写到旁边——调用时不传字节，胶水的 load() 会自己读取旁边的 library.wasm（Node fs 或 fetch）。下面两个文件就是这条命令为上方演示模块生成的产物——构建时真的编译了那个模块，测试套件也会对照一次全新的编译来检查它们。",
     "build.files.wasm": "模块本体——标准 wasm，只导入它的形态需要的部分",
     "build.files.js": "胶水代码——每个导出一个经过校验的方法，类型精确",
     "build.files.dts": "类型声明——在 <code>strict</code> 下通过编译，没有 <code>any</code>",
-    "build.usage.caption": "同一个模块的访客侧：三次调用，一次在造成陷阱之前就被拒绝。",
+    "build.usage.caption": "同一个模块的访客侧：三次调用，一次在造成陷阱之前就被拒绝——而整个文件里没有任何模块路径。",
 
     "contract.eyebrow": "契约",
     "contract.title": "宿主可以依赖什么",

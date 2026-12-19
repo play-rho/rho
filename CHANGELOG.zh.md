@@ -8,6 +8,48 @@
 
 ### 新增
 
+- **`run(source, { stdin })` —— 编译器的一次调用运行助手** —— JS API 的
+  全托管路径：`@play-rho/compiler` 现在能用一次调用回答"编译这段源码并
+  告诉我程序做了什么"——`await run(source)` 返回 `{ ok, exit, value,
+  stdout, stderr, diagnostics, wasm, instance, error }`，全程不接触任何
+  wasm 字节。宿主法则与 `rho run` 一致：WASI preview1 shim、由 `stdin`
+  供给的 `readLine()` 输入（字符串或字节；不给时程序读到的是空输入，而
+  不是实例化失败）、恰在模块声明时绑定的内建 `rho_clock` 时钟（
+  `rhoClockGroupFor`）、由构建选项推导的 `rho.oom` 钩子（
+  `build: { oom: "hook" }`），以及经 `imports` 绑定的 extern 声明——内建
+  命名空间合并到调用者的组之下，点名 `rho_clock` 就整体替换默认时钟，与
+  `rho run --extern` 完全一致。`exit` 是进程退出状态（`main()` 的返回截
+  断到低字节，unit main 为 0），`value` 是未截断的返回值，`instance` 是
+  活着的模块实例，供调用方继续调用它的导出。失败是结果，不是抛出：编译
+  错误只以 `diagnostics` 返回，运行失败以一行 `error` 返回，携带
+  `rho run` 打印的同一文本与 `line:col` 位置——缺 `main`、未覆盖的
+  extern（点名所缺的各对，移植自 CLI 的同一条法则）、内存耗尽，以及每一
+  类受检陷阱（越界访问、除法故障、深度溢出、携带消息的断言、携带载荷的
+  `Result` main 的 Err）——当 `resolve` 使其成为多文件运行时，位置对照
+  composite 源解析。`compile` 接受的一切都随同一次调用生效。教学路径
+  同步重排：编译器 README 先跑一次调用的 `run` 片段，把"先编译再实例
+  化"这对流程记为嵌入方的逃生舱；根 README 的 extern 法则在
+  `instantiateRho` 旁边点名了 `run`。
+  `packages/compiler/test/run.test.ts` 的二十二枚钉让助手跑过真实流水线：
+  退出状态截断法则、按 fd 捕获的 stdout/stderr、stdin 分块供给、有无覆
+  盖组两种时钟、oom 钩子、多文件运行，以及每一种失败形态。
+- **`rho build --web` 的胶水自己读旁边的模块：`load()` 不再需要 wasm
+  字节** —— 生成的 ES 模块胶水入口 `load(source, options?)` 现在接受不
+  传字节的调用：胶水自己读取旁边的 `<out>.wasm`（Node fs 或 fetch，与
+  `--lib` 构建的默认导出一直遵循的"同目录"法则相同），读取失败时说出对
+  症的补救（"pass the module bytes as loadApp()'s first argument"）。落
+  在第一个实参槽里的选项对象被识别为选项（`loadApp({ write })`，无需位
+  置性的 null——字节仍是缓冲区来源时照常占住这个槽），声明也拼出同一法
+  则：`loadApp(source?: BufferSource | AppLoadOptions | null, ...)`。对
+  由宿主自行供给字节的内嵌胶水，要求字节的签名保持不变（
+  `@play-rho/vite-plugin` 以自己的加载器重新发出同一文本——其锚点法则
+  不受影响）。面向消费者的教学在原本"readFile 再传入"的地方一律改写字
+  节自由调用：互通页的 `app.mjs` 卡片是 `await loadLibrary()`，文件里没
+  有任何模块路径；页面导语先讲无字节法则（裸 `WebAssembly.instantiate`
+  卡片保留为标注过的附录）；`js-caller` 演示的调用方与 README 直接裸调
+  `loadApp()`；CLI 的 `--help` web-glue 段写明同目录读取。
+  `packages/cli/test/web.test.mjs` 逐条钉住：裸调用经旁边模块作答、选项
+  占首槽的调用、缺模块时点名补救的拒绝，以及新的声明文本。
 - **`rho init` 的脚手架说今天的语言** —— 生成的 `src/main.rho` 以现在的写法
   打印：内建 `println` 配普通字符串（`println("hello, world")`），不再是插
   值问世之前的权宜之计（`let mut spec = fmt::spec(); spec.prec = 0;

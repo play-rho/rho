@@ -21,8 +21,20 @@ import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
-import { Diagnostic, makeError, makeSpan } from "./span.js";
-import { IrModule } from "./ir.js";
+import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
+import {
+  IrModule,
+  TRAP_RECORD_ADDR,
+  TRAP_KIND_NONE,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_OOM,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_DEPTH,
+  TRAP_KIND_ASSERT,
+  TRAP_KIND_OPTION_NONE,
+  TRAP_KIND_RESULT_ERR,
+} from "./ir.js";
+import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import {
   buildProject,
   locateDiagnostic,
@@ -287,6 +299,407 @@ export function checkProject(
   opts: ProjectOptions & { resolve: NonNullable<ProjectOptions["resolve"]> },
 ): ProjectCheck {
   return buildProject(source, opts);
+}
+
+/**
+ * The one-call run helper: compile rho source, instantiate the module with
+ * the full host, call `main()`, and report what the program did — the same
+ * shape a shell sees from `rho run`, without the caller ever touching the
+ * wasm bytes, the WASI shims, the import object or the exit-status relay.
+ *
+ * ```js
+ * const ran = await run('fn main() -> i32 { println("hi"); 7 }');
+ * ran.exit;   // 7
+ * ran.stdout; // "hi\n"
+ * ```
+ *
+ * The host law is `rho run`'s: the WASI preview1 shims (fd_write, fd_read,
+ * proc_exit), the built-in `rho_clock` clock bound exactly when the module
+ * declares it (`rhoClockGroupFor`), the `rho.oom` hook bound when the source
+ * was built with `build: { oom: "hook" }`, and `readLine()` input served
+ * from `stdin` — a string (UTF-8) or bytes, handed out as one chunk followed
+ * by end of input; with no `stdin` the program reads from an empty input.
+ * Extern declarations resolve through `imports`, keyed as the import section
+ * names them (`env.now_ms` for `extern "env" fn now_ms()`); the built-in
+ * namespaces merge UNDER it, so naming `rho_clock` replaces the default
+ * clock wholesale, exactly like `rho run --extern`. Everything `compile`
+ * accepts rides too: `resolve` makes it a multi-file run, `build` carries
+ * the emit gates.
+ *
+ * The result's law:
+ *
+ * - `ok: true` — the program completed: `main()` returned (or the program
+ *   ended itself through `proc_exit`). `exit` is the status a surrounding
+ *   process exits with, `main()`'s return truncated to the low byte
+ *   (0..255, unit main → 0) — the same relay the generated `_start` wrapper
+ *   hands to WASI. `value` is the untruncated return (`number` for i32/f32/
+ *   f64-status mains, `bigint` for i64, undefined for a unit main), and
+ *   `instance` hands back the live module for callers that go on to call its
+ *   exports (a fresh `run` per scenario, the instance contract says).
+ * - `ok: false` — the run never happened or the program failed:
+ *   compilation errors surface as `diagnostics` alone; a module without
+ *   `main`, a missing extern the `imports` object does not cover, an out of
+ *   memory, or a checked runtime failure (an out-of-bounds access, a
+ *   division fault, a depth overflow, an assertion, a Result main's Err)
+ *   surface as `error`, a one-line reason carrying the same text and
+ *   `line:col` location `rho run` prints. `exit` is 1 there — the status
+ *   `rho run` exits with — and undefined only when compilation failed,
+ *   because nothing ran. `stdout`/`stderr` carry what the program wrote
+ *   before failing; a Result main's Err line the module printed itself is
+ *   in `stderr` already, so `error` adds only the family.
+ *
+ * Traps that the compiler did not instrument (the trap record's kind word
+ * is zero — a stack overflow with the depth check off) surface with the
+ * engine's own message as `error`. The instance a failed run leaves behind
+ * is reusable but never pristine (see the safety notes); `run` returns it
+ * so a host can inspect the memory, and every clean scenario should start
+ * from a fresh `run`.
+ */
+export interface RhoRunOptions extends ProjectOptions {
+  /**
+   * The whole of the program's stdin: a string (encoded UTF-8) or raw bytes.
+   * Served as one chunk followed by end of input — `readLine()` hands it out
+   * line by line, and a chunk cut mid-line keeps its remainder for the next
+   * read. Default: the program reads from an empty input.
+   */
+  stdin?: string | Uint8Array;
+  /**
+   * The extern host functions, keyed as the import section names them (see
+   * HostImports). Built-in namespaces (the WASI shims, `rho.oom` under a
+   * hook build, the default `rho_clock` clock) merge UNDER this object, so a
+   * group named here replaces that built-in wholesale — `rho_clock` behaves
+   * exactly like `rho run --extern rho_clock=<module>`.
+   */
+  imports?: WebAssembly.Imports;
+  /**
+   * Extra observer of the program's decoded writes, called for every chunk
+   * with its fd (1 stdout, 2 stderr) as the module writes it — a streaming
+   * UI rides this while `stdout`/`stderr` accumulate as usual.
+   */
+  write?: WasiWrite;
+}
+
+/** What one `run` of a rho program did. See `run` for the field law. */
+export interface RhoRunResult {
+  /** True when the program completed; false when it failed or never ran. */
+  ok: boolean;
+  /**
+   * The process exit status: `main()`'s return truncated to the low byte on
+   * `ok`, 1 on a failed run, undefined only when compilation failed.
+   */
+  exit?: number;
+  /**
+   * `main()`'s untruncated return — `number` or `bigint`, undefined for a
+   * unit main and for every failure.
+   */
+  value?: number | bigint;
+  /** What the program wrote to stdout (fd 1), in order. */
+  stdout: string;
+  /** What the program wrote to stderr (fd 2), in order. */
+  stderr: string;
+  /** The compile's diagnostics (errors when the source does not compile; warnings ride a good one). */
+  diagnostics: Diagnostic[];
+  /** The compiled module, so a caller that wants the bytes need not recompile. */
+  wasm?: Uint8Array;
+  /**
+   * The live instance, whenever instantiation succeeded — for follow-up
+   * export calls and post-mortem memory reads. A failed run's instance is
+   * reusable but never pristine (the trap record stays pending).
+   */
+  instance?: WebAssembly.Instance;
+  /**
+   * The failure's one-line reason when `ok` is false and the source
+   * compiled: no `main`, an uncovered extern import, out of memory, or the
+   * checked runtime failure with its `line:col`. Undefined when
+   * compilation failed (the diagnostics are the story) and absent on `ok`.
+   */
+  error?: string;
+}
+
+/** `main()`'s return as the process status: the low byte, exactly as the generated `_start` wrapper hands it to `proc_exit`. */
+function runExitStatus(ret: unknown): number {
+  if (typeof ret === "number") return ret & 255;
+  if (typeof ret === "bigint") return Number(ret & 255n);
+  return 0;
+}
+
+/** The namespaces `run` binds itself, for the missing-import message. */
+function runProvidedNamespaces(oomHook: boolean, clock: boolean): ReadonlySet<string> {
+  const provided = new Set(["wasi_snapshot_preview1"]);
+  if (oomHook) provided.add("rho");
+  if (clock) provided.add("rho_clock");
+  return provided;
+}
+
+/**
+ * The friendly missing-import message when instantiation failed on an
+ * uncovered extern: the module's declared function imports outside the
+ * namespaces `run` binds itself, the same list `rho run` prints. Undefined
+ * when the error is not a missing-import link error (the engine's own
+ * message is the honest report then).
+ */
+function runMissingImports(
+  err: unknown,
+  wasm: Uint8Array,
+  provided: ReadonlySet<string>,
+): string | undefined {
+  const text = err instanceof Error ? err.message : String(err);
+  if (!/Import #\d+/.test(text)) return undefined;
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm.slice());
+  } catch {
+    return undefined;
+  }
+  const needs = WebAssembly.Module.imports(mod)
+    .filter((imp) => imp.kind === "function" && !provided.has(imp.module))
+    .map((imp) => `${imp.module}.${imp.name}`);
+  if (needs.length === 0) return undefined;
+  return `the module imports host functions (${needs.join(", ")}) the supplied imports object does not cover — pass them through the imports option`;
+}
+
+/** The exported memory's typed window, or undefined when the module exports none. */
+function runMemory(instance: WebAssembly.Instance): { view: DataView; bytes: Uint8Array } | undefined {
+  const memory = instance.exports["memory"];
+  if (!(memory instanceof WebAssembly.Memory)) return undefined;
+  const buffer = memory.buffer;
+  return { view: new DataView(buffer), bytes: new Uint8Array(buffer) };
+}
+
+/**
+ * The text of the trap record's assert-family payloads: the assertion
+ * message read from the module's string pool at the record's pointer.
+ * Undefined when the memory is gone or the span lies outside it — a host
+ * never reads past the memory's end on a record the module itself wrote.
+ */
+function runPoolString(instance: WebAssembly.Instance, ptr: number, len: number): string | undefined {
+  if (ptr <= 0 || len <= 0) return undefined;
+  const mem = runMemory(instance);
+  if (mem === undefined || ptr + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr, ptr + len));
+}
+
+/**
+ * The Err payload of a Result main's kind-7 record: a rho string OBJECT whose
+ * pointer the record carries — length in the header at +12, bytes inline at
+ * +20 (the same layout `rho run` reads). Undefined on any out-of-range span.
+ */
+function runResultErrPayload(instance: WebAssembly.Instance, ptr: number): string | undefined {
+  if (ptr <= 0) return undefined;
+  const mem = runMemory(instance);
+  if (mem === undefined) return undefined;
+  const len = mem.view.getUint32(ptr + 12, true);
+  if (len <= 0 || ptr + 20 + len > mem.bytes.length) return undefined;
+  return new TextDecoder("utf-8", { fatal: false }).decode(mem.bytes.subarray(ptr + 20, ptr + 20 + len));
+}
+
+/**
+ * The `file:line:col` half of a failure's location, resolved against the
+ * composite source the same way compile diagnostics are: the offending
+ * offset lands in the module whose base precedes it (one module for a
+ * single-file run), and the root file prints under the display path the
+ * caller gave. No offset, or one past the source's end (an out-of-memory
+ * record always reads that way — an allocation has no source site) — no
+ * location at all.
+ */
+function runSiteLabel(
+  offset: number,
+  composite: string,
+  modules: ProjectModuleInfo[] | undefined,
+  path: string | undefined,
+): string | undefined {
+  if (offset <= 0 || offset >= composite.length) return undefined;
+  if (modules === undefined) {
+    const at = offsetToLineCol(composite, offset);
+    return path === undefined ? `${at.line}:${at.col}` : `${path}:${at.line}:${at.col}`;
+  }
+  const { module, local } = locateDiagnostic(
+    { severity: "error", message: "", start: offset, end: offset },
+    modules,
+  );
+  const at = offsetToLineCol(module.source, local.start);
+  const label = module.base === 0 ? path : module.path;
+  return label === undefined ? `${at.line}:${at.col}` : `${label}:${at.line}:${at.col}`;
+}
+
+/**
+ * The one-line reason a completed-instantiation run failed on: the checked
+ * trap record's own text (the words `rho run` prints) located against the
+ * source, the hook's out of memory, or the engine's message for a trap the
+ * compiler did not instrument. `main`'s own return path never reaches here
+ * — `proc_exit` inside the program reads as a completed run, not an error.
+ */
+function runFailureReason(
+  err: unknown,
+  instance: WebAssembly.Instance,
+  composite: string,
+  modules: ProjectModuleInfo[] | undefined,
+  path: string | undefined,
+): string {
+  if (err instanceof RhoOOM) return "out of memory";
+  if (err instanceof WebAssembly.RuntimeError) {
+    const mem = runMemory(instance);
+    const kind = mem === undefined ? TRAP_KIND_NONE : mem.view.getUint32(TRAP_RECORD_ADDR, true);
+    if (kind !== TRAP_KIND_NONE) {
+      const index = mem!.view.getInt32(TRAP_RECORD_ADDR + 4, true);
+      const length = mem!.view.getUint32(TRAP_RECORD_ADDR + 8, true);
+      const offset = mem!.view.getUint32(TRAP_RECORD_ADDR + 12, true);
+      let what: string;
+      switch (kind) {
+        case TRAP_KIND_INDEX_OOB:
+          what = `index ${index} out of bounds (length ${length})`;
+          break;
+        case TRAP_KIND_OOM:
+          what = `out of memory (${index} bytes)`;
+          break;
+        case TRAP_KIND_DIV_FAULT:
+          what = `integer division fault (divisor ${index})`;
+          break;
+        case TRAP_KIND_DEPTH:
+          what = `call depth overflow (limit ${index}, depth ${length})`;
+          break;
+        case TRAP_KIND_ASSERT: {
+          const message = runPoolString(
+            instance,
+            mem!.view.getUint32(TRAP_RECORD_ADDR + 16, true),
+            mem!.view.getUint32(TRAP_RECORD_ADDR + 20, true),
+          );
+          what = `assertion failed: ${message ?? "<unreadable message>"}`;
+          break;
+        }
+        case TRAP_KIND_OPTION_NONE:
+          what = "unwrap on None";
+          break;
+        case TRAP_KIND_RESULT_ERR: {
+          const payload = runResultErrPayload(instance, index);
+          what = payload !== undefined ? `main returned Err('${payload}')` : "main returned Err";
+          break;
+        }
+        default:
+          return err.message;
+      }
+      const site = runSiteLabel(offset, composite, modules, path);
+      return site === undefined ? what : `${what} at ${site}`;
+    }
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Compile rho source and run its `main()` with the full host in one call.
+ * See `RhoRunOptions` and `RhoRunResult` for the option and result laws.
+ */
+export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunResult> {
+  // A resolved project reports per-module diagnostics and carries the
+  // composite source the trap offsets are stamped against; a single file is
+  // its own composite.
+  const project =
+    opts?.resolve !== undefined
+      ? compileProject(source, { ...opts, resolve: opts.resolve })
+      : undefined;
+  const compiled = project !== undefined ? project.result : compile(source, opts);
+  const composite = project !== undefined ? project.composite : source;
+  const stdoutParts: string[] = [];
+  const stderrParts: string[] = [];
+  if (!compiled.ok || compiled.wasm === undefined) {
+    return { ok: false, stdout: "", stderr: "", diagnostics: compiled.diagnostics };
+  }
+  const write: WasiWrite = (text, fd) => {
+    (fd === 2 ? stderrParts : stdoutParts).push(text);
+    opts?.write?.(text, fd);
+  };
+  // stdin is one chunk then end of input; with none given the program reads
+  // an empty input instead of failing to instantiate.
+  let stdinServed = false;
+  const stdinBytes =
+    opts?.stdin === undefined
+      ? undefined
+      : typeof opts.stdin === "string"
+        ? new TextEncoder().encode(opts.stdin)
+        : opts.stdin;
+  const read = (): Uint8Array | null => {
+    if (stdinServed || stdinBytes === undefined) return null;
+    stdinServed = true;
+    return stdinBytes;
+  };
+  const oomHook = opts?.build?.oom === "hook";
+  const clock = rhoClockGroupFor(compiled.wasm);
+  // The user's groups merge OVER the built-ins, per (module, field) — the
+  // wasiImports spread order keeps the WASI shims themselves unoverridable.
+  const imports =
+    clock === undefined && opts?.imports === undefined
+      ? undefined
+      : { ...(clock ?? {}), ...opts?.imports };
+  const provided = runProvidedNamespaces(oomHook, clock !== undefined);
+  let instance: WebAssembly.Instance;
+  try {
+    instance = await instantiateRho(compiled.wasm, write, read, {
+      ...(oomHook ? { oomHook: true } : {}),
+      ...(imports !== undefined ? { imports } : {}),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      exit: 1,
+      stdout: stdoutParts.join(""),
+      stderr: stderrParts.join(""),
+      diagnostics: compiled.diagnostics,
+      wasm: compiled.wasm,
+      error:
+        runMissingImports(err, compiled.wasm, provided) ??
+        (err instanceof Error ? err.message : String(err)),
+    };
+  }
+  const main = instance.exports["main"];
+  if (typeof main !== "function") {
+    return {
+      ok: false,
+      exit: 1,
+      stdout: stdoutParts.join(""),
+      stderr: stderrParts.join(""),
+      diagnostics: compiled.diagnostics,
+      wasm: compiled.wasm,
+      instance,
+      error: "the module does not define a 'main' function",
+    };
+  }
+  try {
+    const ret = (main as () => unknown)();
+    return {
+      ok: true,
+      exit: runExitStatus(ret),
+      ...(typeof ret === "number" || typeof ret === "bigint" ? { value: ret } : {}),
+      stdout: stdoutParts.join(""),
+      stderr: stderrParts.join(""),
+      diagnostics: compiled.diagnostics,
+      wasm: compiled.wasm,
+      instance,
+    };
+  } catch (err) {
+    // The program ended itself through proc_exit (a WASI extern re-declaring
+    // the shim's name): a completed run whose status is the relayed code.
+    if (err instanceof RhoExit) {
+      return {
+        ok: true,
+        exit: err.code & 255,
+        stdout: stdoutParts.join(""),
+        stderr: stderrParts.join(""),
+        diagnostics: compiled.diagnostics,
+        wasm: compiled.wasm,
+        instance,
+      };
+    }
+    return {
+      ok: false,
+      exit: 1,
+      stdout: stdoutParts.join(""),
+      stderr: stderrParts.join(""),
+      diagnostics: compiled.diagnostics,
+      wasm: compiled.wasm,
+      instance,
+      error: runFailureReason(err, instance, composite, project?.modules, opts?.path),
+    };
+  }
 }
 
 // Re-export pipeline stages and key types

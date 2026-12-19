@@ -1016,10 +1016,12 @@ pub fn scaled(area: i32, k: i32) -> i32 {
             so a test sees what the program sees; a test file named directly stays
             single-file. <code>rho doc</code> prints the project's public API as markdown, and
             <code>rho package</code> zips the built module with exactly the sources that
-            produced it. The boundary points both ways: a compiled module named to a
-            source-only command (<code>rho build</code>, <code>rho check</code>,
-            <code>rho doc</code>, <code>rho fmt</code>, <code>rho watch</code>) is refused
-            with the pointed cure —
+            produced it — the archive unpacks into a project that runs again
+            (<code>rho run</code>), and the shipped module runs as it stands
+            (<code>rho run hello.wasm</code>). The boundary points both ways: a compiled
+            module named to a source-only command (<code>rho build</code>,
+            <code>rho check</code>, <code>rho doc</code>, <code>rho fmt</code>,
+            <code>rho watch</code>) is refused with the pointed cure —
             <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.
           </p>
         </div>

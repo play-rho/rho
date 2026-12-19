@@ -2246,7 +2246,11 @@ CLI's mapping and a hand-merged group.
 
 ### The browser recipe
 
-A browser host does not polyfill WASI. It supplies the used surface — the shim
+A browser host does not polyfill WASI. The one-call form needs none of it:
+`run(source, { stdin })` in `@play-rho/compiler` compiles, binds the shims,
+calls `main()` and reports `{ exit, stdout, stderr }` — no module bytes
+handled anywhere. A host that wants the module itself goes one level down and
+supplies the used surface — the shim
 in `@play-rho/compiler` (`instantiateRho` / `wasiImports`), about a hundred
 lines: `fd_write` decodes the iovec bytes and hands text to a callback,
 `fd_read` serves bytes from a read source (an end-of-input source is
@@ -2342,6 +2346,7 @@ each engine pinned to the same stdout line and exit status):
    project that rebuilds, byte-identically.
 4. **TypeScript consumers get typed glue.** `rho build --web` writes an
    ES-module `load()` whose methods validate every argument before anything
-   crosses; the vite plugin covers the import-a-`.rho`-file flow. A consumer
-   that prefers no generated code reads the same contract from the `.d.ts` and
-   calls the exports raw.
+   crosses — called bare it reads its sibling module itself, so the consumer
+   names no `.wasm` path; the vite plugin covers the import-a-`.rho`-file
+   flow. A consumer that prefers no generated code reads the same contract
+   from the `.d.ts` and calls the exports raw.

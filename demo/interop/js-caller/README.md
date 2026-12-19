@@ -25,18 +25,19 @@ node caller.mjs
 `rho build` compiles the project (the manifest is the `rho.toml` beside this
 README) into `build/app.wasm`; `--web` writes the ES-module glue
 (`build/app.js`) that instantiates the module once at `loadApp()` and exposes
-one validated method per export, and `--dts` writes the glue's TypeScript
-declarations (`build/app.d.ts`) — the module's real surface, read from the
-binary's `rho_abi` section. Every generated name carries the module's own
-name as its prefix (the output's basename, `app`): `AppRhoModule`,
-`AppRhoError`, `AppLoadOptions`, the `loadApp` entry, composites like
-`AppVec2` — so a second module's glue imports alongside with no collisions:
+one validated method per export — called bare it reads `build/app.wasm` from
+beside itself, so no code here names the module file — and `--dts` writes the
+glue's TypeScript declarations (`build/app.d.ts`) — the module's real
+surface, read from the binary's `rho_abi` section. Every generated name
+carries the module's own name as its prefix (the output's basename, `app`):
+`AppRhoModule`, `AppRhoError`, `AppLoadOptions`, the `loadApp` entry,
+composites like `AppVec2` — so a second module's glue imports alongside with
+no collisions:
 
 ```js
-import { readFile } from "node:fs/promises";
 import { loadApp, AppRhoError } from "./build/app.js";
 
-const app = await loadApp(await readFile("./build/app.wasm"));
+const app = await loadApp(); // or: loadApp(bytes) when the module lives elsewhere
 app.distance(0, 0, 3, 4); // 5 — JS numbers in, f64 out
 app.areaReport(2.5, 4); // "19.6350" — a rho string crosses as a JS string
 app.pad("rho", 8); // "     rho"

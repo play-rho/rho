@@ -2330,7 +2330,12 @@ function benchEngineRows() {
         .join("\n")}`,
     );
   }
-  const generated = generateGlue(compiled.wasm, declaredImportsOf(compiled.wasm), { moduleName: "library" });
+  // The page shows real `rho build --web` output: the sibling module's name
+  // rides the generated declarations, exactly as the command spells them.
+  const generated = generateGlue(compiled.wasm, declaredImportsOf(compiled.wasm), {
+    moduleName: "library",
+    wasmName: "library.wasm",
+  });
   if (generated === undefined) throw new Error("the interop demo module carries no rho_abi section");
 
   const dts = esc(generated.dts);
