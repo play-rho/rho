@@ -1821,6 +1821,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test/tasks.test.mjs` drives the two new commands and the gate over real
   folders and a real missing binary, and `test/toolchain.test.mjs` pins the
   cache against traced wrapper scripts.
+- **`83-word-census.rho` — a word census over the lazy view** — the
+  text-analysis pipeline the lazy combinators were built for: one eager
+  token array (maximal ASCII-letter runs), then one fused
+  `.filter(...)`/`lazyMap(...)` chain per question — the words, the letters
+  they spend, the rare-word share, `first()` at the page's twelve-letter
+  lead, `take(3).join(" ")` over a prefix scan — so the filter that drops
+  most of the page never materializes what it drops and no intermediate
+  array exists anywhere. The pin in `tests/examples/functions.test.rho`
+  holds the printed census line for line and the view's own law on a side
+  corpus (`take` bounds the filter's survivors, `count` answers without a
+  collect).
+- **`84-load-report.rho` — paging and windows over borrowed views** — a
+  50-hour demand curve read many ways and copied never: one root view
+  (`data[0..n]`), fixed-size pages re-sliced from it (the last one runs
+  short, the empty range reads as a view of nothing), each page through a
+  `Slice[f64]` parameter that borrows, and the best six-hour window found
+  as one walk of re-slices — no window array ever built. The pin in
+  `tests/examples/structs.test.rho` holds all seven page lines, the best
+  window, and the no-copy law (the borrowed mean equals the hand walk over
+  the same slots).
+- **`85-route-ledger.rho` — the counting read in one call** — a service's
+  request log summarized through `Map.getOr`: the hits and millisecond
+  tables grow by the counting idiom (`hits.set(route, hits.getOr(route, 0)
+  + 1)`), and the error table stays deliberately sparse, so the report's
+  per-route error read is the fallback doing real work — a clean route
+  answers 0 with no presence test. The report sorts the key set once (the
+  builtin Map's pair walk promises no order) and reads every column through
+  `getOr`; the pin in `tests/examples/collections.test.rho` holds the
+  aligned table, the worst-average walk, and the eager-fallback law from
+  both sides (a hit discards the fallback's value, a miss answers it, the
+  argument ran on both reads).
+- **`examples/projects/binstore` — a record store as views over one
+  buffer** — the multi-module showcase for the byte-buffer surface: the
+  vendor dependency `binlib` exposes a fixed-width record store (id u32,
+  quantity u16, weight u16, all big-endian) over one `Bytes` buffer, and
+  the consumer cuts the record views at the call site (`all[r*8..r*8+8]`)
+  while the decoders read them borrowed — the shape E0216 forces, a
+  returned view would dangle, so the decoders take the view. The project's
+  own suite pins the exact bytes on the wire, both weight walks (the
+  library's whole-buffer walk and the report's per-record views land on
+  the same total), both lookup sides, and the rendered report line for
+  line. All four join the site gallery with bilingual titles; the project
+  rides the playground's examples tree.
 
 ### Changed
 

@@ -1,0 +1,9 @@
+[package]
+name = "binlib"
+version = "0.1.0"
+
+# The library of the binstore pair: a fixed-width record store over one
+# `Bytes` buffer. Its `pub fn`s are the exports a `rho build --lib` would
+# ship; the app's manifest maps the dependency name `binlib` to the
+# directory holding this rho.toml, so "binlib/record.rho" loads this file
+# under the module name `record`.

@@ -1,0 +1,80 @@
+// title: Word census — one lazy pass per question
+
+// A census over a page of prose. The tokenization is the only eager
+// array in the program: maximal letter runs, built once. Every question
+// after it is a lazy view — `.filter` on the raw words, `lazyMap`
+// projecting to the number the question totals — and each terminal runs
+// ONE fused loop, so no intermediate array exists anywhere: the rare-word
+// filter drops most of the page and never materializes what it drops.
+// `first()` short-circuits at the hit, and `take(n)` bounds the first n
+// SURVIVORS of the filter, not the first n raw slots. A view is consumed
+// once, so every question here builds its own chain over the same token
+// array — the eager spelling (or `.collect()`) would be the honest choice
+// only if one chain had to serve several terminals.
+
+import "std/fmt";
+import "std/iter";
+import "std/text";
+
+// Maximal ASCII-letter runs, in reading order — the census's corpus.
+fn words(doc: string) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let mut cur = "";
+  for c in doc {
+    if text::isAsciiAlpha(c) {
+      cur += c;
+    } else {
+      if cur.len() > 0 {
+        out.push(cur);
+        cur = "";
+      }
+    }
+  }
+  if cur.len() > 0 {
+    out.push(cur);
+  }
+  return out;
+}
+
+fn main() -> i32 {
+  let doc = "The census counts what a page carries: words by length, the letters they spend, and the share a reader walks before the first rare specimen. Deterministic counts keep the report honest. The same page answers the same census on every host, with no clock in sight and no intermediate array watching the walk. Through that window the readability of the vocabulary surfaces: punctuation drops, substrings stay whole, and the frequency of the everyday three-letter words grounds the average.";
+  let tokens = words(doc);
+  let total = tokens.len();
+
+  // One fused loop per question. The letter totals ride lazyMap because
+  // the stage changes the element type — that cross-type projection is
+  // the free function; the fluent `.map` composes same-type stages only.
+  let letters = iter::lazyMap(iter::lazy(tokens), fn(w: string) -> i32 {
+    w.len()
+  }).sum();
+  let rare = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }).count();
+  let rareLetters = iter::lazyMap(iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }), fn(w: string) -> i32 {
+    w.len()
+  }).sum();
+
+  let avg = letters as f64 / total as f64;
+  let share = rareLetters as f64 * 100.0 / letters as f64;
+  println("words ${total}, letters ${letters}, avg ${fmt::fixed(avg, 1)}");
+  println("rare (9+): ${rare} words, ${rareLetters} letters, ${fmt::fixed(share, 1)}% of the page");
+
+  // first() answers Option: the page's one twelve-letter-and-up lead.
+  match iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 12
+  }).first() {
+    Option::Some(w) => println("first 12+ letters: ${w}"),
+    Option::None => println("first 12+ letters: none"),
+  }
+
+  // take bounds the survivors: the first three re-words in reading
+  // order, joined by the terminal that builds the string directly.
+  let re = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    text::startsWith(w, "re")
+  }).take(3).join(" ");
+  println("re words: ${re}");
+
+  rare
+}

@@ -1,0 +1,61 @@
+// record — a fixed-width record store over one Bytes buffer.
+//
+// Eight bytes per record, big-endian: bytes [0..4) hold the record's id
+// as u32, [4..6) the quantity as u16, [6..8) the weight as u16. The
+// store grows only through append, so count is the buffer's length over
+// the stride. Reading is slice-shaped, and the shape is forced by the
+// move law: a view is three scalar words borrowed from the owner, and
+// E0216 refuses returning one (a returned view would outlive the callee's
+// frame), so this unit's decoders TAKE the view and the consumer cuts it
+// — `rec = buf[a..b]` at the call site, `idAt(rec)` borrowed, no copy of
+// any byte anywhere. The decoders read the u16/u32 fields with shifts and
+// ors; ids stay below 2^31, so the u32 read lands in a positive i32.
+
+// Append one record: every field big-endian, most significant byte
+// first. The u16 fields wrap above 65535; a ledger's quantities and
+// weights stay far below.
+pub fn append(out: Bytes, id: i32, qty: i32, weight: i32) {
+  out.push((id >> 24) as byte);
+  out.push((id >> 16 & 0xFF) as byte);
+  out.push((id >> 8 & 0xFF) as byte);
+  out.push((id & 0xFF) as byte);
+  out.push((qty >> 8) as byte);
+  out.push((qty & 0xFF) as byte);
+  out.push((weight >> 8) as byte);
+  out.push((weight & 0xFF) as byte);
+}
+
+// How many whole records the buffer holds. The store grows only through
+// append, so the length is always a multiple of the 8-byte stride.
+pub fn count(buf: Bytes) -> i32 {
+  return buf.len() / 8;
+}
+
+// The id: the record view's first four bytes, big-endian.
+pub fn idAt(rec: Slice[byte]) -> i32 {
+  return rec[0] as i32 << 24 | rec[1] as i32 << 16 | rec[2] as i32 << 8 | rec[3] as i32;
+}
+
+// The quantity: bytes 4 and 5 of the record view, big-endian.
+pub fn qtyAt(rec: Slice[byte]) -> i32 {
+  return rec[4] as i32 << 8 | rec[5] as i32;
+}
+
+// The weight: bytes 6 and 7 of the record view, big-endian.
+pub fn weightAt(rec: Slice[byte]) -> i32 {
+  return rec[6] as i32 << 8 | rec[7] as i32;
+}
+
+// The whole store's weight: one borrowed walk — a view per record,
+// re-sliced from the root view this call holds, no intermediate array.
+pub fn totalWeight(buf: Bytes) -> i64 {
+  let all = buf[0..buf.len()];
+  let records = all.len() / 8;
+  let mut total = 0i64;
+  let mut r = 0;
+  while r < records {
+    total += weightAt(all[r * 8..r * 8 + 8]) as i64;
+    r += 1;
+  }
+  return total;
+}

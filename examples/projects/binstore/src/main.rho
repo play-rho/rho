@@ -1,0 +1,82 @@
+// title: The parts ledger — one buffer, typed views, a rendered report
+
+// binstore writes a parts ledger into one `Bytes` buffer through the
+// binlib dependency and reads it back the same way. The layout is eight
+// bytes per record — id u32, quantity u16, weight u16, all big-endian —
+// and every read is a borrowing slice view cut at the call site
+// (`buf[a..b]` or a re-slice of the root view): three scalar words, never
+// a copy of the bytes. The library's decoders read the borrowed view, so
+// the report walks the ledger, sums the totals, finds the heaviest part
+// and answers id lookups with no intermediate array; the library's own
+// whole-buffer walk answers the same total the report sums, and the
+// project's suite (`rho test` here) holds both to the exact bytes.
+
+import "binlib/record.rho";
+import "std/fmt";
+
+// One id lookup over the ledger view: the row's fields, or "absent".
+fn lookup(all: Slice[byte], want: i32) -> string {
+  let records = all.len() / 8;
+  let mut r = 0;
+  while r < records {
+    let rec = all[r * 8..r * 8 + 8];
+    if record::idAt(rec) == want {
+      return "qty ${record::qtyAt(rec)}, weight ${record::weightAt(rec)}";
+    }
+    r += 1;
+  }
+  "absent"
+}
+
+fn main() -> i32 {
+  // The ledger: six parts appended through the library's encoder.
+  let buf: Bytes = Bytes.new();
+  record::append(buf, 1001, 3, 550);
+  record::append(buf, 1002, 12, 40);
+  record::append(buf, 1003, 1, 2100);
+  record::append(buf, 1004, 7, 125);
+  record::append(buf, 1005, 2, 990);
+  record::append(buf, 1006, 30, 15);
+
+  // The whole-buffer reads happen before the move: count and the
+  // library's weight walk take the buffer, the root view below takes
+  // the ownership, and after the move the buffer's name answers reads
+  // only (E0200 refuses writes).
+  let records = record::count(buf);
+  let storeWeight = record::totalWeight(buf);
+  let all = buf[0..buf.len()];
+
+  println("ledger: ${records} records, ${all.len()} bytes");
+  let idCol = fmt::Spec { width: 4, ..fmt::spec() };
+  let qtyCol = fmt::Spec { width: 2, ..fmt::spec() };
+  let weightCol = fmt::Spec { width: 4, ..fmt::spec() };
+  println("   id qty  weight");
+  let mut totalQty = 0;
+  let mut reportWeight = 0i64;
+  let mut heaviest = 0;
+  let mut heavyWeight = 0;
+  let mut r = 0;
+  while r < records {
+    let rec = all[r * 8..r * 8 + 8];
+    let id = record::idAt(rec);
+    let qty = record::qtyAt(rec);
+    let weight = record::weightAt(rec);
+    println("${fmt::i32(id, idCol)} ${fmt::i32(qty, qtyCol)} ${fmt::i32(weight, weightCol)}");
+    totalQty += qty;
+    reportWeight += weight as i64;
+    if weight > heavyWeight {
+      heavyWeight = weight;
+      heaviest = id;
+    }
+    r += 1;
+  }
+
+  // The report's sum and the library's walk answer the same total —
+  // both read the same bytes, one through per-record views, one whole.
+  println("totals: qty ${totalQty}, weight ${reportWeight} (store walk ${storeWeight})");
+  println("heaviest: ${heaviest} at ${heavyWeight}");
+  println("lookup 1004: ${lookup(all, 1004)}");
+  println("lookup 9999: ${lookup(all, 9999)}");
+
+  heaviest
+}
