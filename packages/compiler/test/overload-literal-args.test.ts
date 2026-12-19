@@ -9,9 +9,11 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * parameter type or is a type-less literal form that can re-infer under the
  * parameter (`overloadArgAccepts`). The collection literals (array, set, map,
  * tuple) re-infer element-wise — including nested elements — a negated
- * integer literal re-infers by its operand's magnitude, and a float literal
- * re-infers to f32/f64 only. Pinned both ways: the winner actually runs, and
- * the no-match/ambiguity refusals carry the exact argument-type list.
+ * integer literal re-infers by its operand's magnitude except that the
+ * unsigned-only targets (`byte`) refuse it outright — a negated literal
+ * never spells a byte — and a float literal re-infers to f32/f64 only.
+ * Pinned both ways: the winner actually runs, and the no-match/ambiguity
+ * refusals carry the exact argument-type list.
  */
 
 async function runMain(source: string, expected: number | bigint): Promise<void> {
@@ -117,13 +119,94 @@ describe("overloads: collection-literal arguments re-infer under a candidate", (
   it("a negated literal re-infers by its operand's magnitude, so -300 skips the byte member", async () => {
     // The negated-literal arm reads the operand's magnitude: 300 does not
     // fit byte, so the i64 member is the only candidate left — the call
-    // resolves and runs as i64. (The `f32`/`f64` members take any integer
-    // spelling, so a byte/f64 set stays ambiguous for a negated literal.)
+    // resolves and runs as i64.
     await runMain(
       `fn take(a: byte) -> i64 { 1000 }
       fn take(a: i64) -> i64 { a }
       fn main() -> i64 { return take(-300); }`,
       -300n,
+    );
+  });
+
+  it("a negated literal never spells a byte: -1 resolves to the i64 member and runs", async () => {
+    // byte's domain holds no negative value, so the byte candidate refuses
+    // a negated literal outright — the operand's magnitude is irrelevant.
+    // The literal names -1, an i64: exactly one member accepts and the
+    // call runs as i64.
+    await runMain(
+      `fn take(a: byte) -> i64 { 1000 }
+      fn take(a: i64) -> i64 { a }
+      fn main() -> i64 { return take(-1); }`,
+      -1n,
+    );
+  });
+
+  it("a negated literal over byte/f64 resolves to the float member (byte refuses, f64 takes the spelling)", async () => {
+    // With byte out of the running, the `f32`/`f64` members' any-integer-
+    // spelling acceptance is no longer a tie: -1 resolves to f64 and runs.
+    await runMain(
+      `fn take(a: byte) -> f64 { 1000.0 }
+      fn take(a: f64) -> f64 { a }
+      fn main() -> i32 { return (take(-1) + 1.0) as i32; }`,
+      0,
+    );
+  });
+
+  it("a negated literal inside an array element refuses Array[byte] and runs as Array[i64]", async () => {
+    // The element re-inference recurses through the same negated-literal
+    // arm, so `[-1]` cannot re-infer to Array[byte] either.
+    await runMain(
+      `fn take(xs: Array[byte]) -> i64 { 1000 }
+      fn take(xs: Array[i64]) -> i64 { xs[0] }
+      fn main() -> i64 { return take([-1]); }`,
+      -1n,
+    );
+  });
+
+  it("a negated literal inside a set element refuses Set[byte] and runs as Set[i64]", async () => {
+    // Same recursion through the same arm (the element walk is the
+    // identical `overloadArgAccepts` call the array arm makes).
+    await runMain(
+      `fn take(s: Set[byte]) -> i64 { 1000 }
+      fn take(s: Set[i64]) -> i64 { s.len() as i64 }
+      fn main() -> i64 { return take({-1, -2}); }`,
+      2n,
+    );
+  });
+
+  it("a negated literal in a tuple position refuses the byte position and runs as i64", async () => {
+    // Per-position re-inference: only the byte position must refuse; the
+    // string position matches both members so the negated element alone
+    // decides.
+    await runMain(
+      `fn take(t: (byte, string)) -> i64 { 1000 }
+      fn take(t: (i64, string)) -> i64 { t.0 }
+      fn main() -> i64 { return take((-1, "x")); }`,
+      -1n,
+    );
+  });
+
+  it("a positive literal still re-infers to byte where it fits", async () => {
+    // The byte refusal is about negation, not byte: `1` re-infers to byte
+    // (the string argument rules out the i64 member) and the call runs as
+    // byte.
+    await runMain(
+      `fn take(a: byte, s: string) -> i64 { a as i64 }
+      fn take(a: i64, b: i64) -> i64 { 1000 }
+      fn main() -> i64 { return take(1, "x"); }`,
+      1n,
+    );
+  });
+
+  it("an unsuffixed positive integer fitting byte and i64 stays ambiguous", () => {
+    // The valve the byte refusal must not close: a positive literal fits
+    // both members, so the ambiguity valve names the fix.
+    expectCheckerError(
+      `fn take(a: byte) -> i32 { 1 }
+      fn take(a: i64) -> i32 { 2 }
+      fn main() -> i32 { return take(1); }`,
+      "call to 'take' is ambiguous between 'take(byte) -> i32' and 'take(i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches",
+      "E0205",
     );
   });
 

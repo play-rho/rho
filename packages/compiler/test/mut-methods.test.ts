@@ -433,7 +433,7 @@ describe("mut methods: the formatter and the E0218 refusal family", () => {
       `enum E { A(i32) }
        impl E { fn bump(mut self) { } }
        fn main() -> i32 { return 0; }`,
-      "method 'bump' cannot declare 'mut self' on enum 'E': an enum has no payload-write surface (no payload store exists in the IR) — match on 'E' and rebuild the variant instead",
+      "method 'bump' cannot declare 'mut self' on enum 'E': an enum's payload cannot be rewritten in place — match on 'E' and rebuild the variant instead",
     );
   });
 
@@ -499,7 +499,7 @@ describe("mut methods: the formatter and the E0218 refusal family", () => {
       `enum Tree[T] { Leaf(T) }
        impl Tree[T] { fn bump(mut self) { } }
        fn main() -> i32 { return 0; }`,
-      "method 'bump' cannot declare 'mut self' on enum 'Tree': an enum has no payload-write surface (no payload store exists in the IR) — match on 'Tree' and rebuild the variant instead",
+      "method 'bump' cannot declare 'mut self' on enum 'Tree': an enum's payload cannot be rewritten in place — match on 'Tree' and rebuild the variant instead",
     );
   });
 
