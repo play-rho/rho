@@ -26,6 +26,18 @@ export interface Diagnostic {
    * the caller provided it). Single-file diagnostics leave it unset.
    */
   file?: string;
+  /**
+   * True when the failure this diagnostic reports is derivative: it was born
+   * from an earlier error (which the message names), not from an independent
+   * mistake at this span. The checker sets it only where the causal link is
+   * proven — a name use that the dropped bindings of an unresolved pattern
+   * would have satisfied. The human tally splits the count (`N errors in M
+   * files (R roots, D downstream)`) so one root cause stops reading as a wall
+   * of unrelated bugs; `--diagnostics json` carries the flag additively
+   * (present only when true) and every diagnostic stays in the list either
+   * way — nothing is hidden from tooling.
+   */
+  downstream?: boolean;
 }
 
 export function makeSpan(start: number, end: number): Span {

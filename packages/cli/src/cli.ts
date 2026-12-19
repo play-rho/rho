@@ -117,7 +117,7 @@ const HELP_RUN_WASM =
   "rho run accepts a compiled module in place of a source file: 'rho run app.wasm' runs the module the way it stands — no compilation, the same in-process engine, the same stdin streaming and byte-exact output, the same exit status. The host law is unchanged: the WASI shims, the built-in rho_clock clock and the --extern shims bind exactly as for a source run, and the rho.oom hook binds when the module's own imports declare it (the file a 'rho build --oom-hook' wrote needs no flag here). The module's rho_abi section is checked before either engine sees the bytes: a version this toolchain did not build is refused with the host's own mismatch message (recompile the module), and bytes carrying no rho_abi section at all are refused as not a rho module. The build flags and --profile shape compilation, so they refuse beside a .wasm — build with them first, then pass the module. --wasmtime runs a prebuilt module the way it runs a freshly compiled one (a hook module still refuses there, and no --extern). 'rho test' stays a source command: tests are compiled from their *.test.rho files every run.";
 /** The `--diagnostics json` paragraph. */
 const HELP_DIAGNOSTICS =
-  "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
+  "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. One additive field: a diagnostic the compiler proved derivative of an earlier error also carries \"downstream\": true (absent on every other entry, and the list is never filtered). A failed rho check also closes with a per-file error tally on stderr — its header splits the count when followers exist, `2 errors in 2 files (1 root, 1 downstream)` — and --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
   "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
@@ -406,15 +406,21 @@ function printDiagnostics(source: string, diagnostics: Diagnostic[], filename: s
  * appearance order, the order the diagnostics themselves came in — with that
  * file's error count. A triage map for a big project's wall of errors;
  * warnings count nowhere (only a failed check tallies, and a check fails on
- * an error). Stderr, so stdout stays the diagnostics' own channel.
+ * an error). When the compiler marked diagnostics as downstream of an earlier
+ * error (`Diagnostic.downstream`), the header splits the count — `4 errors in
+ * 2 files (1 root, 3 downstream)` — so one root cause stops reading as a wall
+ * of unrelated bugs; every diagnostic is still counted, in its own file's
+ * line, exactly as before. Stderr, so stdout stays the diagnostics' channel.
  */
 function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[], rootLabel: string): void {
   const order: string[] = [];
   const counts = new Map<string, number>();
   let errors = 0;
+  let downstream = 0;
   for (const d of diagnostics) {
     if (d.severity !== "error") continue;
     errors += 1;
+    if (d.downstream === true) downstream += 1;
     const { module } = locateDiagnostic(d, modules);
     const label = module.base === 0 ? rootLabel : displayPath(module.path);
     const seen = counts.get(label);
@@ -427,7 +433,9 @@ function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[]
   }
   if (errors === 0) return;
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
-  console.error(`${plural(errors, "error")} in ${plural(order.length, "file")}:`);
+  const split =
+    downstream > 0 ? ` (${plural(errors - downstream, "root")}, ${downstream} downstream)` : "";
+  console.error(`${plural(errors, "error")} in ${plural(order.length, "file")}${split}:`);
   for (const label of order) {
     console.error(`  ${label}: ${counts.get(label)}`);
   }
@@ -438,9 +446,13 @@ function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[]
  * `--diagnostics json`: one object per diagnostic, in the compiler's order,
  * carrying the same fields the pretty printer shows — the file label, the
  * true per-file line and column (1-based), the severity, the code (null when
- * the diagnostic has none) and the message. The schema is stable: tools may
- * parse `rho build --diagnostics json` and `rho check --diagnostics json`
- * output without re-checking the compiler version.
+ * the diagnostic has none) and the message. One additive extension: a
+ * diagnostic the compiler marked as downstream of an earlier error also
+ * carries `"downstream": true` (absent on every other entry, so ordinary
+ * output keeps its exact shape). The schema is stable: tools may parse
+ * `rho build --diagnostics json` and `rho check --diagnostics json` output
+ * without re-checking the compiler version, and the list is never filtered —
+ * downstream diagnostics stay in it so counts stay honest.
  */
 function projectDiagnosticsJson(
   diagnostics: Diagnostic[],
@@ -459,6 +471,7 @@ function projectDiagnosticsJson(
       severity: d.severity,
       code: d.code ?? null,
       message: d.message,
+      ...(d.downstream === true ? { downstream: true } : {}),
     });
   }
   return JSON.stringify(list, null, 2);

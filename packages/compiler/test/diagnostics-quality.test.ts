@@ -649,3 +649,90 @@ describe("corpus: one diagnostic per root cause", () => {
     );
   });
 });
+
+describe("corpus: cascade attribution", () => {
+  // When a match scrutinee's type cannot be checked (a call into a module
+  // whose fn signature failed is the common shape), the arms are checked
+  // loosely and their pattern bindings are never declared. Every use of such
+  // a binding used to report a bare `undefined variable` — far from the
+  // cause, reading as a second independent bug. The checker now proves the
+  // link (the name is one the written pattern would have bound) and the
+  // message names the cause; the diagnostic is marked `downstream` so the
+  // CLI's tally can split roots from followers.
+
+  it("an error-scrutinee match names the cause on the pattern binding it lost", () => {
+    const source =
+      "enum E { Loaded(i32), Empty }\n" +
+      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn main() -> i32 {\n  match load() {\n    E::Loaded(evs) => evs,\n    E::Empty => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["unknown type 'Bogus'"]);
+    assert.equal(root.downstream, undefined, "the root cause is not downstream");
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'evs'",
+      "the match scrutinee failed to check",
+      "did not bind 'evs'",
+    ]);
+    assert.equal(follow.code, "E0200");
+    assert.equal(follow.downstream, true, "the follower is marked downstream");
+  });
+
+  it("an error-scrutinee `if let` names the cause on the binding its pattern lost", () => {
+    const source =
+      "enum E { Loaded(i32) }\n" +
+      "fn load() -> Bogus {\n  0\n}\n" +
+      "fn main() -> i32 {\n  if let E::Loaded(evs) = load() {\n    return evs;\n  }\n  0\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'evs'",
+      "the 'if let' scrutinee failed to check",
+    ]);
+    assert.equal(follow.downstream, true);
+  });
+
+  it("an arm pattern that itself fails names the pattern, not the scrutinee", () => {
+    // The scrutinee is healthy here; the arm's variant does not exist, so the
+    // pattern resolved to nothing and its binding was lost. The cause is the
+    // pattern's own error, one line above.
+    const source =
+      "enum E { A(i32) }\n" +
+      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => evs,\n    E::A(_) => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'evs'",
+      "this arm's pattern failed to resolve",
+    ]);
+    assert.equal(follow.downstream, true);
+    assert.ok(
+      !result.diagnostics.some(
+        (d) => d.downstream === true && d !== follow,
+      ),
+      `only the binding use is downstream: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a genuine typo in a broken arm keeps the plain message", () => {
+    // The arm's pattern failed, but 'bogus' is bound by no pattern — a real
+    // mistake in its own right. No note, no downstream mark.
+    const source =
+      "enum E { A(i32) }\n" +
+      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => bogus,\n    E::A(_) => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const typo = findDiag(result.diagnostics, ["undefined variable 'bogus'"]);
+    assert.equal(typo.message, "undefined variable 'bogus'");
+    assert.equal(typo.downstream, undefined);
+  });
+
+  it("a healthy match marks nothing downstream", () => {
+    const source =
+      "enum E { Loaded(i32), Empty }\n" +
+      "fn main() -> i32 {\n  let e = E::Loaded(1);\n  match e {\n    E::Loaded(evs) => evs,\n    E::Empty => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, true);
+    assert.equal(result.diagnostics.length, 0);
+  });
+});

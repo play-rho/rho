@@ -373,6 +373,30 @@ describe("rho check error tally", () => {
       );
     }));
 
+  it("a cascade's tally splits roots from downstream errors", () =>
+    inScratch((dir) => {
+      // One root — the imported module's bad return type — poisons the call
+      // the match scrutinees, and the arm's binding use is marked downstream.
+      // The header says so; the per-file lines still count every error where
+      // it sits.
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => evs,\n    events::Empty => 0,\n  }\n}\n',
+      );
+      writeFileSync(
+        join(dir, "events.rho"),
+        "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+      );
+      const result = rho("check", join(dir, "main.rho"));
+      assert.equal(result.status, 1);
+      assert.ok(
+        result.stderr.includes(
+          `2 errors in 2 files (1 root, 1 downstream):\n  ${join(dir, "events.rho")}: 1\n  ${join(dir, "main.rho")}: 1\n`,
+        ),
+        result.stderr,
+      );
+    }));
+
   it("--diagnostics json leaves the tally out", () =>
     inScratch((dir) => {
       const file = join(dir, "errs.rho");
