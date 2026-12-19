@@ -3,7 +3,7 @@
 Measurement-only documentation: the audit states the layout laws as built,
 isolates per-shape heap costs with a probe set (structs, closures,
 Option/Result nesting, module sizes), and keeps the continuity probes the
-earlier notes pinned (see `lab/notes/mem-levers.md`, `mem-survey.md`).
+notes pin (`lab/notes/mem-levers.md`, `mem-survey.md`).
 
 - **Machine**: darwin 25.2.0 arm64, Apple M4 Pro, Node v26.15.0. Wall ms are
   load-caveated (shared machine) and reported for sanity only; every byte,

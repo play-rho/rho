@@ -13,8 +13,9 @@ the real pipeline:
   grow policy reserves `pages-short + current-size/2 + 1` pages, so peak pages
   read as ~1.25–1.5x the bump high-water (+1 page), and the initial memory is
   1 page, so churn under ~1 MB reads as +0 pages. Raw numbers:
-  `lab/results/lane-mem-before.json` (master), `lab/results/lane-mem-after.json`
-  (the refused lever state, see mem-levers.md).
+  `lab/results/memsurvey-pow2.json` (the power-of-two allocator),
+  `lab/results/memsurvey-fineband-refused.json`
+  (the refused fine-band variant, see mem-levers.md).
 
 ## Layout facts (byte-exact, master)
 
@@ -96,6 +97,6 @@ The one big, measured waste source is **class rounding on small objects**
 (strings above all: 25–49% of every heap string's block on master). The lever
 that attacks it, its measured wins, and why it is refused are in
 `lab/notes/mem-levers.md`. The guard that keeps the eventual fix honest is the
-`mem/reentry-reuse` claimcheck probe (added by this lane).
+`mem/reentry-reuse` claimcheck probe.
 
-Provenance: the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and result records — was removed from the tracked tree and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.
+Provenance: the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and result records — is not part of the tracked tree; it is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`), and the numbers above stay reproducible from that branch.

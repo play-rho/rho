@@ -17,7 +17,7 @@
       "bytes": 3763
     }
   },
-  "lane": {
+  "with-devirt": {
     "eager": {
       "bestMs": 1.062,
       "bytes": 4600
@@ -36,21 +36,21 @@
     "eager": {
       "call_indirect_total": {
         "base": 2,
-        "lane": 0
+        "with-devirt": 0
       },
       "note": "the two per-element dispatches inside main's inlined map/filter loops; the changed module's remaining fn-value machinery is the two hoisted thunks, now direct-called"
     },
     "lazy": {
       "call_indirect_total": {
         "base": 6,
-        "lane": 6
+        "with-devirt": 6
       },
       "note": "2 per element in the terminal's fused loop (field-fed, interprocedural — untouched) + 2+2 in the cold composition closures"
     },
     "loop": {
       "call_indirect_total": {
         "base": 0,
-        "lane": 0
+        "with-devirt": 0
       }
     }
   },
@@ -83,19 +83,19 @@
     "rho_wall_ms": {
       "mandel": {
         "base": 217.3,
-        "lane": 211.7
+        "with-devirt": 211.7
       },
       "fir": {
         "base": 12.5,
-        "lane": 12.2
+        "with-devirt": 12.2
       },
       "luma": {
         "base": 81.4,
-        "lane": 76.9
+        "with-devirt": 76.9
       },
       "fnv": {
         "base": 1.4,
-        "lane": 1.3
+        "with-devirt": 1.3
       }
     }
   }

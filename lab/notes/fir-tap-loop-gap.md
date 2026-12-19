@@ -10,9 +10,9 @@ kernel; best of 12 rounds, contended machine) split the base compiler's
 | tap (67.1M f32 taps) | 24.4 ms | 24.6 ms | — |
 | checksum (2.1M outputs) | 22.5 ms | ~0.5 ms | **-22 ms** |
 
-The tap loop had already been strength-reduced and 2x-unrolled by earlier
-codegen work (46 -> 23 ops/tap); further instruction-count work on it did
-NOT move its wall (see the finding below). The checksum loop was half the
+The tap loop had already been strength-reduced and 2x-unrolled by the
+codegen passes on record (46 -> 23 ops/tap); further instruction-count
+work on it did NOT move its wall (see the finding below). The checksum loop was half the
 kernel: per output it spelled the u32-widening idiom `b = bits as i64; if
 bits < 0 { b += 4294967296 }`, and `bits` is a random f32's sign bit — the
 `if` flips every iteration, ~50% mispredicted, on top of the extend/add
@@ -46,13 +46,16 @@ Net emitted shape for the tap loop's group body: 38 ops / 2 taps (was 46):
 condition 5, two taps x 10 (load cs, load xs, mul, get acc, add, set acc),
 counter 4, TWO walker bumps 8, br 1. Module bytes 4953 -> 4875.
 
-## Two transforms whose laws survive their revert
+## Two reverted transforms — available, measured, guarded
 
-The site pins compiler.js < 128 KB gzip and loosening was declined; the
-first cut with all four transforms measured 128.5 KB, so the two smallest
-wall-win-per-byte transforms came back out. Their unsound shapes are on
-record because their laws are the reason the surviving zeroExt scan's
-comments mention spans:
+The first cut with all four transforms measured 128.5 KB of compiler.js
+gzip, and the site's bundle was pinned below 128 KB at the time, so the
+two smallest transforms came back out to get under that pin. The revert
+reason is retired: module size is not a goal, so the two transforms below
+stand as available candidates for re-landing — measured, and guarded by
+the unsound-shape laws on record. Those laws are also the reason the
+surviving zeroExt scan's comments mention spans; any re-landing keeps
+them.
 
 1. **Accumulator-chain fusion** (skipStore + producer-less skipGet pairs):
    a run of `acc = acc + p` sums keeps the running value on the operand
@@ -68,11 +71,14 @@ comments mention spans:
 2. **While-condition inversion** (invertCmp): the if-less while's
    comparison producer emits inverted so the branch test drops its
    `i32.eqz` — 1 op per loop iteration in every kernel. Integers invert
-   freely; floats only eq/ne (lt and ge disagree on NaN). ~200 B for a ~2%
-   tap-loop op win that the attribution says does not move the wall anyway.
+   freely; floats only eq/ne (lt and ge disagree on NaN). Cost ~200 B of
+   module for a ~2% tap-loop op win that the attribution says does not
+   move the wall anyway (the finding below) — measure before expecting
+   wall movement.
 
-Re-landing either needs the site's compiler.js budget to move or an
-offsetting cut.
+Re-landing either is a plain pass change again: the bundle-size constraint
+that reverted them no longer applies. The two unsound-shape laws above are
+the safety rail for whoever re-lands them.
 
 ## The finding: the tap loop is not op-bound
 
@@ -91,13 +97,17 @@ representation, not the chain).
 ## Artifacts and provenance
 
 The scratch tree this note cites — its harnesses, A/B drivers, repro
-fixtures and result records — was removed from the tracked tree and is
+fixtures and result records — is not part of the tracked tree; it is
 preserved in full on the branch `backup/lab-scratch-2026-12` (branched at
-`ec75d7b3`); the numbers above stay reproducible from that branch.
+`ec75d7b3`), and the numbers above stay reproducible from that branch.
 
-- `lab/scratch/perf8/attr.mjs` — the interleaved loop attribution (fill /
-  fill+tap / full), rerunnable against any compiler build.
-- `lab/scratch/perf8/attr-fill.rho`, `attr-fill-tap.rho` — the variants.
-- `lab/scratch/perf8/irdump-full.mjs` — IR dump after the FULL pipeline
-  (the existing lab/scratch/irdump.mjs stops before unroll/strength/coalesce).
-- `lab/scratch/perf8/results-perf8-provisional.json` — the measurement run.
+- `backup/lab-scratch-2026-12:lab/scratch/perf8/attr.mjs` — the interleaved
+  loop attribution (fill / fill+tap / full), rerunnable against any
+  compiler build.
+- `backup/lab-scratch-2026-12:lab/scratch/perf8/attr-fill.rho`,
+  `attr-fill-tap.rho` — the variants.
+- `backup/lab-scratch-2026-12:lab/scratch/perf8/irdump-full.mjs` — IR dump
+  after the FULL pipeline (lab/scratch/irdump.mjs on the same branch stops
+  before unroll/strength/coalesce).
+- `backup/lab-scratch-2026-12:lab/scratch/perf8/results-perf8-provisional.json`
+  — the measurement run.

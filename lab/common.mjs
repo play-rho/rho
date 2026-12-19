@@ -148,7 +148,7 @@ export function checksumString(value) {
   return BigInt.asIntN(64, BigInt(value)).toString();
 }
 
-/** Load the committed baseline the goldens and size budgets come from. */
+/** Load the committed baseline the goldens and recorded module sizes come from. */
 export function loadBaseline() {
   return JSON.parse(readFileSync(`${LAB_DIR}results/baseline.json`, "utf8"));
 }

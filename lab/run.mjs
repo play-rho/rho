@@ -21,7 +21,7 @@
  * (performance.now) per implementation, churn-guarded — 3 further runs
  * whose min must stay within 1.5x of the batch min (the verdict is recorded
  * beside the numbers, per kernel for the rho column and globally per
- * column kind). A machine carrying parallel lanes answers with medians
+ * column kind). A machine carrying parallel jobs answers with medians
  * that lie; the min with a re-check is the house method. The timed unit is
  * the same everywhere: deterministic input generation, the kernel, and the
  * exact checksum. rho additionally prints the checksum line inside the
@@ -33,7 +33,7 @@
  * `--out <path>` records the same measurements under a different results file
  * and leaves both the committed baseline and the prebuilt Rust module alone:
  * an optimization pass measures itself against the baseline without churning
- * them (path is relative to `lab/`, e.g. `--out results/lane-perf.json`).
+ * them (path is relative to `lab/`, e.g. `--out results/<pass>.json`).
  */
 
 const outArg = process.argv.indexOf("--out");

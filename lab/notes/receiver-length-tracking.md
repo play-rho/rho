@@ -24,12 +24,12 @@ simulated unlock sizes. That roadmap is the deliverable.
 Method: `wasm2wat --enable-all` over each compiled kernel; nesting-aware
 innermost-loop extraction; instruction lines counted including the loop's own
 `br`/`br_if` (the established convention — this reproduces
-`lab/results/lane-perf11-ops.json`'s numbers exactly, so the two records are
+`lab/results/chain-ride-widened-ops.json`'s numbers exactly, so the two records are
 comparable). Header traffic is `i32.load offset=12/20` and `i32.store
 offset=12`; **f32 loads at those offsets are element loads** (fir's unrolled
 tap loop is full of them), not header loads. Counting script:
-`lab/scratch/perfrecv/count-ops.mjs` (tracked under
-`lab/scratch/perfrecv/`).
+`lab/scratch/receiver-length/count-ops.mjs` (tracked under
+`lab/scratch/receiver-length/`).
 
 | kernel | loop (per-iteration shape) | ops/iter | header loads/iter | served by |
 | --- | --- | ---: | ---: | --- |
@@ -70,8 +70,8 @@ their hot code still appears monomorphized inside the compiled examples) —
 through the real pipeline, then walk the **final** IR (post rc-insert, post
 hoist). A call site on a heap receiver inside some `while` carrying neither
 `hoistedLen` nor `hoistedPtr` nor `addrLocal` re-loads its header word(s) on
-every call. Script: `lab/scratch/perfrecv/survey-ir.mjs`. Raw data:
-`lab/results/lane-perfrecv-ops.json`.
+every call. Script: `lab/scratch/receiver-length/survey-ir.mjs`. Raw data:
+`lab/results/receiver-length-ops.json`.
 
 Totals: **1643 access sites already hoisted** in loops; **7670 un-hoisted
 site/loop pairs** (7632 distinct sites; 4766 of them get/len-shaped — the rest
@@ -145,11 +145,11 @@ goldens stand — no kernel changed, so there is no honest wall A/B to record.
 
 ## 5. Artifacts
 
-- `lab/scratch/perfrecv/count-ops.mjs` — the wasm2wat counting script
+- `lab/scratch/receiver-length/count-ops.mjs` — the wasm2wat counting script
   (established-convention ops; header-traffic census at any loop depth).
-- `lab/scratch/perfrecv/survey-ir.mjs` — the IR survey (taxonomy + stage
+- `lab/scratch/receiver-length/survey-ir.mjs` — the IR survey (taxonomy + stage
   simulation).
-- `lab/scratch/perfrecv/dump-fn.mjs` — single-function IR dumper used to pin
+- `lab/scratch/receiver-length/dump-fn.mjs` — single-function IR dumper used to pin
   the dup-temp shape by hand.
-- `lab/results/lane-perfrecv-ops.json` — the machine-readable record: per-loop
+- `lab/results/receiver-length-ops.json` — the machine-readable record: per-loop
   kernel tables, the census, the taxonomy, the stage simulations.

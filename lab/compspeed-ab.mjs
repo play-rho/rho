@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Interleaved A/B for the coalesce veto-query rewrite (lane COMPSPEED).
+ * Interleaved A/B for the coalesce veto-query rewrite.
  *
  * Times the OLD on-demand subtree walk (dist snapshot `coalesce-old.js`,
  * copied beside the built modules so its relative imports resolve) against
  * the NEW interval-query implementation (`coalesce.js`), alternating which
  * side runs first each round on a freshly lowered IR, and reports the
- * min-of-N per side. Machine carries parallel lanes: only the ratio and the
+ * min-of-N per side. The machine carries parallel jobs: only the ratio and the
  * interleaved deltas are the verdict, never an absolute wall.
  */
 

@@ -2,7 +2,7 @@
 
 The std-wide append idiom is
 `out += "${...}"`: one interpolated append per character/byte inside a
-manual while loop (31 sites when first counted; 27 after the fmt/props
+manual while loop (31 sites in the original count; 27 after the fmt/props
 substring copies were deleted and text's padStart moved to
 `repeat`). Recorded here as the lever map — the fix is a
 COMPILER lever, not a std rewrite.

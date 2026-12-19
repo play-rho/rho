@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compile-side profile harness (lane COMPSPEED, lab-only, untracked).
+ * Compile-side profile harness (lab-only, untracked).
  *
  * Mirrors the shipped pipeline phase for phase — parse, check, lower, then
  * the exact compileChecked pass sequence — timing each stage separately on a

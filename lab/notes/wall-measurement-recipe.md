@@ -25,7 +25,7 @@ any checksum drift is a miscompile, not a measurement). To measure without
 churning the committed artifacts:
 
 ```
-pnpm build && node lab/run.mjs --out results/lane-perf.json
+pnpm build && node lab/run.mjs --out results/<pass>.json
 ```
 
 ## Quoting rules

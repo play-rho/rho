@@ -110,7 +110,7 @@ the site shows carries its measured-at date and machine record, so a stale table
 is visible, and a loud-machine run must not be presented as current.
 
 An optimization pass measures itself without churning the committed artifacts:
-`node lab/run.mjs --out results/lane-perf.json` writes its own results file and
+`node lab/run.mjs --out results/<pass>.json` writes its own results file and
 leaves `baseline.json`, the dated records and `rust/prebuilt/` alone.
 
 `run.mjs` asserts the three checksums agree before recording anything. Time is
@@ -168,5 +168,5 @@ inlined and bounds-elided where the range analysis proves it, and
 `Array[byte]` storage is byte-packed. fir's remaining 1.28× is its tap loop,
 whose wall is the serial `acc = acc + c·x` f32 dependency chain (bit-exact
 op order, not breakable) plus scheduling quality — instruction-count
-reductions there did not move it (`notes/perf8-fir-gap.md`); luma's 1.14×
+reductions there did not move it (`notes/fir-tap-loop-gap.md`); luma's 1.14×
 is its own LCG fill chain and reduce body.

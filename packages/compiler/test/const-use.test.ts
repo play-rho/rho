@@ -234,7 +234,7 @@ describe("const-at-use: the measured size pin", () => {
  * single-use). Every pin below runs the real pipeline and asserts the
  * exact value the JS twin computes; the structural proof (which shapes
  * reposition, which refuse) is the wat op-count record in
- * lab/results/lane-perf11-*.json — luma's fill group dropped 76 -> 68
+ * lab/results/chain-ride-widened-ops.json — luma's fill group dropped 76 -> 68
  * (the reposition) -> 62 ops per 4-byte group (the widened walk), fnv's
  * store loop 76 -> 70, fir untouched (its mask temp is written by all
  * four clone segments, so the member law refuses it), and the size pin

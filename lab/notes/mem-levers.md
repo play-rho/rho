@@ -2,7 +2,8 @@
 
 ## The fine band (landed)
 
-Master's allocator grew 28 power-of-two size classes (16 B .. 2 GiB).
+The allocator before the fine band used 28 power-of-two size classes
+(16 B .. 2 GiB).
 Small heap objects — strings above all, whose request is `align8(20 + len)` and
 therefore hits every 8-aligned size — paid up to ~49% rounding waste at each
 class top (a 21-char string needs 41 B and got a 64 B block). The landed law:
@@ -19,7 +20,7 @@ in the same class. `rho_array_push`'s BYTE-slot realloc push guards
 `cap >= 16` explicitly, like `rho_bytes_push` and the drop walk's bytes branch.
 
 **Final numbers** (pages, peak — load-independent; before = the pre-fine-band
-allocator re-measured, after = the fine band; `lab/results/lane-mem2-after.json`):
+allocator re-measured, after = the fine band; `lab/results/memsurvey-fineband.json`):
 
 | Case | Before | After | Delta |
 |---|---|---|---|
@@ -31,10 +32,10 @@ allocator re-measured, after = the fine band; `lab/results/lane-mem2-after.json`
 | live-map-empty-50k | 158 | 158 | ±0 (map obj + table already exact classes) |
 | churn-mixed-200k / soak-strings-200k | 0 pages | 0 pages | ±0 (already flat) |
 
-**Budgets:** fir wasm 4953 B against its 5869 B budget (baseline 4695 x 1.25;
-the two shared helpers cost ~260 B of module bytes — the push sites shed their
-inlined copies in exchange); mandel/luma/fnv within budgets; compiler.js gzip
-within its site pin (no cap move). The body-count pins in
+**Module sizes:** fir wasm measured 4953 B against the pre-lever 4695 B —
+the two shared helpers cost ~260 B of module bytes, and the push sites shed
+their inlined copies in exchange; mandel/luma/fnv and compiler.js gzip were
+re-checked after the lever and no size regression was recorded. The body-count pins in
 emit-demand.test.ts / inline-access.test.ts moved +1/+2 for the two new helper
 bodies. Byte-exact staircase verified through the ABI microscope: len
 0–4/5–12/13–20/21–28/29–36/37–44/45–60/61–76/77–92/93–108/109–129 land in
@@ -121,7 +122,7 @@ to `STR_ASCII_FLAG`, the char piece shifts its `cp < 0x80` predicate into
 bit 31 before the AND; every other construction site already carried the flag
 form.
 
-**Guards.** `tools/claimcheck.mjs` gained two claims:
+**Guards.** `tools/claimcheck.mjs` carries two claims for this lever:
 - `mem/reentry-reuse` (TWICE kind): `main()` runs twice on one instance; both
   runs must return the same value, end leak-free, and NOT grow linear memory
   by one page. Red on the refused lever's state, green landed.
@@ -130,12 +131,11 @@ form.
   size reaches into a later listed block — RED with the flag re-broken
   ("block listed at class 2 (32 B) reaches into block …"), green landed.
 
-**Budget readings taken while the refused attempt was built** (for the
+**Module sizes recorded while the refused attempt was built** (for the
 record): the runtime additions cost ~1.2 KB of module bytes per program —
-`fir` went 4695 → 5885 B against its 5869 B budget (baseline x 1.25,
-tools/lab.test.mjs). Sharing the class math as two cold-path runtime helpers
-brought every lab budget back under; compiler.js gzip stayed within its site
-cap.
+`fir` went 4695 → 5885 B (tools/lab.test.mjs records the sizes). Sharing the
+class math as two cold-path runtime helpers brought every lab program's
+module back down (fir to the landed 4953 B).
 
 ## REFUSED: empty-collection trims (array starter data, lazy map table) — no beneficiary
 
@@ -180,10 +180,10 @@ second pass (churn probes sit at +0 pages). Numbers above; refused.
 - Guards: `mem/reentry-reuse`, `mem/string-cap-word-law` in
   `tools/claimcheck.mjs`.
 - Measurement harnesses and before/after JSONs:
-  `lab/results/lane-mem-before.json`, `lab/results/lane-mem-after.json` —
-  the "after" is the refused intermediate state, kept as a record of the
+  `lab/results/memsurvey-pow2.json`, `lab/results/memsurvey-fineband-refused.json` —
+  the refused file is the refused intermediate state, kept as a record of the
   corruption's numbers, not a target.
 - Provenance: the scratch tree this note cites — its harnesses, A/B drivers,
-  repro fixtures and result records — was removed from the tracked tree and
-  is preserved in full on the branch `backup/lab-scratch-2026-12` (branched
-  at `ec75d7b3`); the numbers above stay reproducible from that branch.
+  repro fixtures and result records — is not part of the tracked tree; it is
+  preserved in full on the branch `backup/lab-scratch-2026-12` (branched
+  at `ec75d7b3`), and the numbers above stay reproducible from that branch.

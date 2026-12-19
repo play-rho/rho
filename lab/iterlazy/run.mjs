@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The std/iter lazy-view lane's measurement: the map + filter + sum
+ * The std/iter lazy-view measurement: the map + filter + sum
  * pipeline over 100k LCG-filled Array[i32], spelled three ways —
  * eager combinators, the lazy view, the hand-rolled loop — each a
  * self-contained program under lab/iterlazy/*.rho, compiled by the built
@@ -19,7 +19,7 @@
  *  - checksums must agree across the three spellings before anything is
  *    recorded (a divergence is a semantic bug, not a measurement).
  *
- * The committed numbers ride lab/results/lane-stditerlazy.json; the
+ * The committed numbers ride lab/results/iter-lazy-trio.json; the
  * narrative lives in lab/notes/std-iter-lazy.md.
  *
  * Usage: pnpm build && node lab/iterlazy/run.mjs [--out results.json]
@@ -149,7 +149,7 @@ record.ratios = {
   lazyOverEager: Number((best.get("lazy") / best.get("eager")).toFixed(3)),
 };
 
-console.log("std/iter lazy-view lane — map + filter + sum over 100k i32 (checksum " + checksum + ")");
+console.log("std/iter lazy view — map + filter + sum over 100k i32 (checksum " + checksum + ")");
 console.log(`Node ${process.version}; load average ${loadAvg()} at run time (the house quiet-window threshold is 1.5 — see the note's caveat).`);
 console.log("");
 const headers = ["Spelling", "Best (ms)", "Wasm (B)", "Pages", "Live", "Checksum"];
@@ -164,7 +164,7 @@ console.log(
 );
 
 const outIdx = process.argv.indexOf("--out");
-const outPath = outIdx >= 0 ? process.argv[outIdx + 1] : join(ROOT, "lab", "results", "lane-stditerlazy.json");
+const outPath = outIdx >= 0 ? process.argv[outIdx + 1] : join(ROOT, "lab", "results", "iter-lazy-trio.json");
 const payload = {
   date: new Date().toISOString().slice(0, 10),
   machine: {
