@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **two behavior fixes from the coverage audit of the week's own landings** —
+  a chained re-slice (`xs[0..4][0..2]`) now answers the outlives law exactly
+  as the two-step spelling does (the conditional-assigned chained form was
+  refused with E0216 while its semantically identical two-step twin compiled:
+  re-slices inherit the owner's scope through `SliceExpr` sources the way
+  they always did through identifiers, and the field-path chain's refusal
+  stays — it is the freeze's honest life, pinned so the distinction cannot
+  erode); and `rho watch` keeps a deleted file in its watch set when the
+  compile that missed it ends in error, so recreating the file rebuilds
+  instead of leaving the watcher quiet until an unrelated save (a clean
+  compile's import closure still replaces the set outright). Thirty-three
+  edge pins around the new surface describe both fixes and the neighborhood
+  (three-hop field-path views, Bytes ties at interior 0x80, watch's invalid
+  manifest recovery and debounce-0, the lazy view's filter-after-map raw
+  law, the LSP repair hook's no-fire cases, and the bench validators the
+  build and the tests now share).
 - **the language server's cross-file seams: a unit's other importers, the std
   surface by name, and the toolchain's std read-only to rename** —
   references and rename key their reverse walk on the DECLARING unit, not the
