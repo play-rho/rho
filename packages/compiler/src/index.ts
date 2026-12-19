@@ -29,7 +29,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_ASSERT,
   TRAP_KIND_EXTERN,
   TRAP_KIND_OPTION_NONE,
@@ -583,8 +583,8 @@ function runFailureReason(
         case TRAP_KIND_DIV_FAULT:
           what = `integer division fault (divisor ${index})`;
           break;
-        case TRAP_KIND_DEPTH:
-          what = `call depth overflow (limit ${index}, depth ${length})`;
+        case TRAP_KIND_STACK:
+          what = `stack budget exceeded (used ${length} of ${index} bytes)`;
           break;
         case TRAP_KIND_ASSERT: {
           const message = runPoolString(
@@ -826,7 +826,7 @@ export {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_ASSERT,
   TRAP_KIND_EXTERN,
   TRAP_KIND_RESULT_ERR,
@@ -837,4 +837,4 @@ export {
 } from "./ir.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
 // builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.
-// The barrel carries only re-exports with a consumer outside their defining module: `checkModule`, `AssignmentFlow`, `elideBoundsChecks`, `hoistInvariantAccess`, `FORMAT_WIDTH`, `DEFAULT_DEPTH_LIMIT` and `TRAP_RECORD_SIZE` keep no barrel line — each symbol stays exported from its own module for internal cross-file use, and consumers import it there. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.
+// The barrel carries only re-exports with a consumer outside their defining module: `checkModule`, `AssignmentFlow`, `elideBoundsChecks`, `hoistInvariantAccess`, `FORMAT_WIDTH`, `DEFAULT_STACK_BUDGET` and `TRAP_RECORD_SIZE` keep no barrel line — each symbol stays exported from its own module for internal cross-file use, and consumers import it there. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.

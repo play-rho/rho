@@ -30,7 +30,7 @@ describe("executeProgram: trap records render the panel's messages", () => {
     assert.equal(result.runtimeError, "index 3 out of bounds (length 0) at 3:11");
   });
 
-  it("a call-depth overflow names the limit, the reached depth and the callee", async () => {
+  it("a stack-budget overflow names the budget, the charged bytes and the callee", async () => {
     // A NON-tail recursion: a tail call becomes a loop and never grows deep.
     const source = `fn deep(n: i64) -> i64 {
   return 1 + deep(n + 1i64);
@@ -44,7 +44,7 @@ fn main() -> i64 {
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, undefined, source);
     assert.equal(result.ok, false);
-    assert.equal(result.runtimeError, "call depth overflow (limit 5000, depth 5001) at 1:4");
+    assert.match(result.runtimeError ?? "", /^stack budget exceeded \(used \d+ of 524288 bytes\) at 1:4$/);
   });
 
   it("an assertion failure carries the assertion's message and its site", async () => {
@@ -127,11 +127,11 @@ fn main() -> i64 {
   });
 
   it("an engine trap the compiler did not instrument shows the engine's own words", async () => {
-    // With the depth check off, the recursion ends as a real stack overflow:
+    // With the budget check off, the recursion ends as a real stack overflow:
     // the record stays empty (kind 0), and the honest text is the engine's.
     const compiled = api.compile(
       `fn deep(n: i64) -> i64 { return 1 + deep(n + 1i64); } fn main() -> i64 { return deep(0i64); }`,
-      { build: { depthLimit: false } },
+      { build: { stackBudget: false } },
     );
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, undefined);

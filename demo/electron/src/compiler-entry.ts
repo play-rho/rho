@@ -37,7 +37,7 @@ export {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_ASSERT,
   TRAP_KIND_RESULT_ERR,
 } from "../../../packages/compiler/dist/src/index.js";

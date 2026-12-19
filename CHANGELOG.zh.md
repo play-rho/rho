@@ -6,6 +6,31 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **递归上限改为栈字节预算，不再按调用计数** —— 旧的深度检查只数调用，
+  不论帧大小一律在 5000 触发，于是帧重的程序先死在引擎自己的栈上：
+  帧重的递归抛出的是 V8 的裸 `RangeError: Maximum call stack size
+  exceeded`（`wasm://` 栈），而不是 rho 的记录；`std/json` 也不得不
+  改写成显式栈状态机来避开它。检查现在按字节计费：发射时测量每个
+  函数的帧——它的槽位加它发出的函数体的操作数栈峰值深度（对字节做
+  机械遍历，`scanBodyMaxStack`），再加一笔 448 字节的固定开销，代表
+  引擎自身每帧的成本——序言把这一大小记入一个可变全局量，当计费将
+  越过预算时以 kind 4 陷阱，每条返回路径冲销同一大小。陷阱读作
+  `error: stack budget exceeded (used 520192 of 524288 bytes) at
+  fib.rho:3:3`，指名溢出函数的声明——在 Node、JavaScriptCore 与
+  wasmtime 上都是 rho 的记录，而旧检查会让引擎抢先。默认预算
+  524288（512 KiB），是三引擎最小原生栈（wasmtime 的 512 KiB fiber
+  栈是下限）减去余量；`rho.toml [build] stack-budget = N` 以字节设定，
+  `stack-budget = 0` 关闭检查（编译器 API 写作 `stackBudget: false`）。
+  同样的默认预算下，帧轻的递归现在能跑到约 900 帧，帧重的约 230 帧
+  就停下——这是测量出来的，不是假设：编译器套件钉住了比例律（预算
+  翻倍，可容纳帧数翻倍）、轻帧与重帧的差距、以及刻意小预算下每条
+  早退路径的冲销平衡。**`depth-limit` 移除**：清单键与 `--depth-limit`
+  旗标都会被拒绝并指名替代（`'depth-limit' was renamed to
+  'stack-budget'`），编译器选项是 `stackBudget`。`main` 与各导出仍然
+  重置计数器，陷阱后的重入依旧干净。
+
 ### 新增
 
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——

@@ -322,10 +322,10 @@ describe("emitWasm option validation", () => {
     assert.throws(() => emitWasm(good.ir!, "m", { maxPages: 65537 }), /maxPages must be an integer/);
   });
 
-  it("rejects a bogus depthLimit", () => {
-    assert.throws(() => emitWasm(good.ir!, "m", { depthLimit: 0 }), /depthLimit must be a positive integer or false/);
-    assert.throws(() => emitWasm(good.ir!, "m", { depthLimit: -3 }), /depthLimit must be a positive integer or false/);
-    const wasm = emitWasm(good.ir!, "m", { depthLimit: false });
+  it("rejects a bogus stackBudget", () => {
+    assert.throws(() => emitWasm(good.ir!, "m", { stackBudget: 0 }), /stackBudget must be a positive integer or false/);
+    assert.throws(() => emitWasm(good.ir!, "m", { stackBudget: -3 }), /stackBudget must be a positive integer or false/);
+    const wasm = emitWasm(good.ir!, "m", { stackBudget: false });
     assert.ok(wasm.length > 0);
   });
 });

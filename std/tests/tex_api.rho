@@ -503,19 +503,24 @@ fn main() -> i32 {
 }
 
 // Count <path d="..."> elements and parse each `d` through std/svg.
+// A loop, not recursion: a full page's glyph outlines number in the
+// hundreds, and one frame per path would spend the build's stack budget
+// on bookkeeping (every other leg of this driver is a loop already).
 fn countPaths(svg: string, from: i32) -> i32 {
-  let at = indexOfFrom(svg, "<path d=\"", from);
-  if at < 0 {
-    return 0;
+  let mut count = 0;
+  let mut at = indexOfFrom(svg, "<path d=\"", from);
+  while at >= 0 {
+    let dStart = at + 9;
+    let dEnd = indexOfFrom(svg, "\"", dStart);
+    let d = sliceStr(svg, dStart, dEnd);
+    match svg::pathPoly(d, geom::matIdentity(), 0.25) {
+      Result::Err(e) => {
+        println("BAD PATH at ${at}: ${svg::errMsg(e)}");
+      },
+      Result::Ok(_) => {},
+    }
+    count += 1;
+    at = indexOfFrom(svg, "<path d=\"", dEnd);
   }
-  let dStart = at + 9;
-  let dEnd = indexOfFrom(svg, "\"", dStart);
-  let d = sliceStr(svg, dStart, dEnd);
-  match svg::pathPoly(d, geom::matIdentity(), 0.25) {
-    Result::Err(e) => {
-      println("BAD PATH at ${at}: ${svg::errMsg(e)}");
-    },
-    Result::Ok(_) => {},
-  }
-  1 + countPaths(svg, dEnd)
+  count
 }

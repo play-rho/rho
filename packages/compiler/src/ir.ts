@@ -709,18 +709,19 @@ export const STRING_POOL_BASE = 4096;
  * host that reads kind != 0 sees a complete record.
  *
  *   +0  kind:   0 = none pending, 1 = index out of bounds, 2 = out of memory,
- *               3 = integer division fault, 4 = call-depth overflow,
+ *               3 = integer division fault, 4 = stack budget exceeded,
  *               5 = assertion failure (future kinds share the shape: one kind
  *               word, three operands, and the message pointer/length pair)
  *   +4  index:  i32 — the offending index as the bits the program computed
  *               (a negative index reads back negative through Int32); for
  *               kind 2, the allocation size that did not fit, in bytes; for
  *               kind 3, the DIVISOR's low 32 bits (i64 divisors ride their
- *               low word — a 0 divisor still reads 0); for kind 4, the depth
- *               limit the check compared against
+ *               low word — a 0 divisor still reads 0); for kind 4, the stack
+ *               budget in bytes the check compared against
  *   +8  length: u32 — the collection length the check compared against; for
- *               kind 3, the DIVIDEND's low 32 bits; for kind 4, the depth
- *               the counter reached when the check fired (limit + 1)
+ *               kind 3, the DIVIDEND's low 32 bits; for kind 4, the bytes
+ *               charged when the check fired (at or under the budget — the
+ *               frame that would have passed it is never charged)
  *  +12  offset: u32 — 0-based byte offset of the failing access in the source
  *               the compiler was given (the composite source for multi-file
  *               programs); 0 = the compiler did not know the site's span
@@ -764,14 +765,15 @@ export const TRAP_KIND_OOM = 2;
  */
 export const TRAP_KIND_DIV_FAULT = 3;
 /**
- * Call-depth overflow: a function prologue bumped g_frame_depth past the
- * build's depth limit just before trapping. `index` carries the limit,
- * `length` the depth the counter reached (limit + 1), and `offset` the source
- * offset of the ENTRY function's declaration — the function whose prologue
- * discovered the overflow, which for runaway recursion is the recursive
- * function itself. `msgPtr`/`msgLen` stay 0.
+ * Stack budget exceeded: a function prologue found its frame's charge would
+ * take g_stack past the build's budget just before trapping. `index` carries
+ * the budget in bytes, `length` the bytes charged so far (the running total
+ * BEFORE the frame that would not fit — always at or under the budget), and
+ * `offset` the source offset of the ENTRY function's declaration — the
+ * function whose prologue discovered the overflow, which for runaway
+ * recursion is the recursive function itself. `msgPtr`/`msgLen` stay 0.
  */
-export const TRAP_KIND_DEPTH = 4;
+export const TRAP_KIND_STACK = 4;
 /**
  * Assertion failure: `assert`/`debug_assert` saw a false condition (or
  * `unreachable` was reached). `index` and `length` stay 0, `offset` names the

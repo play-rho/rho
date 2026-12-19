@@ -191,7 +191,9 @@ describe("const-at-use: the measured size pin", () => {
     // 3989 since the accumulator-chain fusion and the while-condition
     // inversion landed: the sum loop's 2x-unrolled s/j chains fuse (their
     // intermediate set/get round-trips delete) and the loop tests drop
-    // their `i32.eqz`.
+    // their `i32.eqz`. 4031 since the stack-budget check replaced the
+    // call-depth check: every prologue charges its frame's bytes against
+    // the global, and every return path discharges them.
     const wasm = compileOk(`
       fn fill(len: i32, seed: i32) -> i32 {
         let mut buf: Array[byte] = Array.new();
@@ -218,7 +220,7 @@ describe("const-at-use: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 3989);
+    assert.equal(wasm.length, 4031);
   });
 });
 
@@ -486,7 +488,7 @@ describe("set-value reposition: the measured size pin", () => {
       }
       fn main() -> i32 { return fill(64, 123456789); }
     `);
-    assert.equal(wasm.length, 3671);
+    assert.equal(wasm.length, 3713);
   });
 });
 

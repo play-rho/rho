@@ -27,12 +27,14 @@
  *   against zero (and, for `/`, the dividend/divisor pair against MIN/-1)
  *   and traps through `__rho_trap` with kind 3 before the faulting
  *   instruction could execute.
- * - Call-depth check (on by default; `depthLimit: false` restores the
- *   check-free shape): one mutable global counts the frames every function
- *   prologue pushes and every return path pops; past the limit the prologue
- *   traps with kind 4, naming the entering function's declaration. `main`
- *   and the `pub fn` exports reset the count, so a trapped call cannot
- *   poison re-entry.
+ * - Stack-budget check (on by default; `stackBudget: false` restores the
+ *   check-free shape): one mutable global counts the stack bytes every
+ *   function prologue charges (`frameBytes`, measured per function from its
+ *   locals and its emitted body's peak operand-stack depth) and every return
+ *   path discharges; past the budget the prologue traps with kind 4, naming
+ *   the budget, the bytes already charged, and the entering function's
+ *   declaration. `main` and the `pub fn` exports reset the count, so a
+ *   trapped call cannot poison re-entry.
  * - Assertion builtins: `assert`/`debug_assert`/`unreachable` lower to a
  *   compare (or nothing) plus `__rho_trap` with kind 5, carrying the
  *   message's string-pool address and byte length in the record's
@@ -126,30 +128,40 @@ export interface EmitOptions {
    */
   compilerVersion?: string;
   /**
-   * The call-depth limit the emitted check enforces, or `false` to emit no
-   * check at all. Default 5000.
+   * The stack-byte budget the emitted check enforces, or `false` to emit no
+   * check at all. Default 524288 (512 KiB) — the smallest native wasm stack
+   * across the engines this toolchain targets (wasmtime's 512 KiB fiber
+   * stack is the floor; V8's and JavaScriptCore's sit near 1 MiB), with the
+   * check's fixed per-frame overhead (`FRAME_FIXED_OVERHEAD_BYTES`) standing
+   * in the remaining margin.
    *
-   * With a limit, the module carries one extra mutable global (g_frame_depth,
-   * starting 0). Every function prologue increments it and traps with trap
-   * kind 4 (call depth overflow; the record names the limit, the depth
-   * reached, and the entering function's declaration offset) when the count
-   * passes the limit; every return path decrements it. `main` and every
-   * root-module `pub fn` export reset the count to 0 in their prologues —
-   * globals persist across calls on the instance contract, so a prior trap
-   * (which unwinds without running the decrements) must not poison re-entry.
-   * The reset is unconditional because a prologue cannot tell a host entry
-   * from an internal call, which means a call chain that passes through an
-   * exported function restarts the count — the check bounds the depth of a
-   * chain that stays inside ordinary functions.
+   * With a budget, the module carries one extra mutable global (g_stack,
+   * starting 0). At emit time every function's frame size is measured —
+   * `frameBytes = FRAME_FIXED_OVERHEAD_BYTES + 8 × (frame slots + peak
+   * operand-stack depth)`, both read from the emitted body, the peak by
+   * `scanBodyMaxStack`. Every prologue first asks whether the charge would
+   * pass the budget and traps with trap kind 4 (stack budget exceeded; the
+   * record names the budget, the bytes charged so far, and the entering
+   * function's declaration offset) before charging; every return path
+   * discharges the same frameBytes. `main` and every root-module `pub fn`
+   * export reset the count to 0 in their prologues — globals persist across
+   * calls on the instance contract, so a prior trap (which unwinds without
+   * running the discharges) must not poison re-entry. The reset is
+   * unconditional because a prologue cannot tell a host entry from an
+   * internal call, which means a call chain that passes through an exported
+   * function restarts the count — the check bounds the bytes of a chain that
+   * stays inside ordinary functions.
    *
-   * The check bounds CALL DEPTH, not stack bytes: a frame-heavy program can
-   * still exhaust the ENGINE's own stack first (Node's wasm stack fits
-   * roughly 1,900 ten-local frames), at which point the engine traps on its
-   * own before the rho check fires. `depthLimit: false` restores the
-   * check-free behavior exactly — no global, no prologue work, and runaway
-   * recursion is the engine's stack overflow alone.
+   * The fixed overhead stands in for the engine's own per-frame native cost
+   * (return address, saved registers, frame setup): it is calibrated so the
+   * budget fires while the engine still has stack to give — Node's wasm
+   * stack fits roughly 1,900 ten-local frames (about 531 bytes each), a size
+   * this check counts at 552 bytes, so a 512 KiB budget holds ~950 of them.
+   * `stackBudget: false` restores the check-free behavior exactly — no
+   * global, no prologue work, and runaway recursion is the engine's stack
+   * overflow alone.
    */
-  depthLimit?: number | false;
+  stackBudget?: number | false;
   /**
    * Emit the `debug_assert` checks (default false). With debug off a
    * `debug_assert` call compiles to nothing: its condition was type-checked
@@ -188,7 +200,7 @@ import {
   IrInstr,
   IrModule,
   STRING_POOL_BASE,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN,
   TRAP_KIND_INDEX_OOB,
@@ -229,7 +241,7 @@ import {
 } from "./encoder.js";
 import { floatHelpers } from "./fmt_float.js";
 import { specHelpers } from "./fmt_spec.js";
-import { scanBodyCalls } from "./scan.js";
+import { scanBodyCalls, scanBodyMaxStack, WasmFuncSig } from "./scan.js";
 
 // Wasm opcodes
 const OP_UNREACHABLE = 0x00;
@@ -503,24 +515,50 @@ const GLOBAL_LIVE_OBJECTS = 1;
  */
 const GLOBAL_TRAP_OFFSET = 2;
 /**
- * The call-depth counter (present only when the depth check is on — see
- * `EmitOptions.depthLimit`): every function prologue increments it, every
- * return path decrements it, and the prologue's compare traps with kind 4
- * when the count passes the limit. `main` and every `pub fn` export reset it
- * to 0 at entry, so a trapped (unwound, never-decremented) call cannot
- * poison the next host entry. Global index 3, after g_trap_offset.
+ * The stack-bytes counter (present only when the stack-budget check is on —
+ * see `EmitOptions.stackBudget`): every function prologue charges its
+ * `frameBytes`, every return path discharges the same, and the prologue's
+ * compare traps with kind 4 when the total would pass the budget. `main` and
+ * every `pub fn` export reset it to 0 at entry, so a trapped (unwound,
+ * never-discharged) call cannot poison the next host entry. Global index 3,
+ * after g_trap_offset.
  */
-const GLOBAL_FRAME_DEPTH = 3;
-
-/** The default call-depth limit (`EmitOptions.depthLimit`'s default). */
-export const DEFAULT_DEPTH_LIMIT = 5000;
+const GLOBAL_STACK_BYTES = 3;
 
 /**
- * The depth-check configuration of the module currently being emitted, read
- * by FuncEmitter's prologue/return lowering. `emitWasm` sets it before
- * emitting anything; it runs to completion before another emit starts.
+ * The default stack budget (`EmitOptions.stackBudget`'s default): 512 KiB,
+ * the smallest native wasm stack across the engines this toolchain targets —
+ * wasmtime's 512 KiB fiber stack is the floor, V8's and JavaScriptCore's
+ * default stacks sit near 1 MiB — shipped as that measured floor with the
+ * check's fixed per-frame overhead holding the margin (see
+ * `FRAME_FIXED_OVERHEAD_BYTES`). A build can raise or lower it through the
+ * option; 0 (the CLI's spelling) disables the check entirely.
  */
-let depthEmit: { on: boolean; limit: number } = { on: false, limit: DEFAULT_DEPTH_LIMIT };
+export const DEFAULT_STACK_BUDGET = 524288;
+
+/**
+ * The fixed per-frame overhead the budget check charges on top of a
+ * function's own slots and peak operand-stack depth. It stands in for the
+ * engine's native per-frame cost — return address, saved registers, frame
+ * setup and engine bookkeeping — which no portable formula reaches. The
+ * calibration point is the measurement `EmitOptions.stackBudget`'s docs
+ * cite: Node's wasm stack fits roughly 1,900 ten-local frames, about 531
+ * bytes per frame, of which the ten slots are under 100 bytes — so ~440
+ * bytes of that frame is engine overhead. Charging 448 makes the counted
+ * frame track the engine's real frame on V8 and stay well above wasmtime's
+ * leaner frames, which is what keeps rho's record (not the engine's raw
+ * overflow) the first failure a runaway recursion produces, on every engine
+ * this toolchain targets.
+ */
+const FRAME_FIXED_OVERHEAD_BYTES = 448;
+
+/**
+ * The stack-budget configuration of the module currently being emitted, read
+ * by FuncEmitter's prologue/return lowering and by the code-section loop's
+ * frame-size patching. `emitWasm` sets it before emitting anything; it runs
+ * to completion before another emit starts.
+ */
+let stackEmit: { on: boolean; budget: number } = { on: false, budget: DEFAULT_STACK_BUDGET };
 
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
@@ -8687,7 +8725,8 @@ class FuncEmitter {
   /** Shared type table, for call_indirect signature indices. */
   private readonly types: TypeTable;
   private readonly wasmLocalOf = new Map<number, number>();
-  private readonly localTypes: number[] = [];
+  /** The declared local slots' valtype bytes (the scan reads them). */
+  readonly localTypes: number[] = [];
   private readonly w = new ByteWriter();
   /** Current control-block depth relative to the function body. */
   private depth = 0;
@@ -8700,14 +8739,26 @@ class FuncEmitter {
   /** True for `main`: its prologue clears any pending trap record. */
   private readonly resetTrapRecord: boolean;
   /**
-   * True when the depth check is on and this function's prologue RESETS
-   * g_frame_depth to 0 before counting its own entry: `main` and every
+   * True when the stack-budget check is on and this function's prologue
+   * RESETS g_stack to 0 before charging its own frame: `main` and every
    * root-module `pub fn` export (instance entries — globals persist across
-   * calls, so a prior trapped call's never-decremented frames must not
+   * calls, so a prior trapped call's never-discharged frames must not
    * poison re-entry). The reset is unconditional because a prologue cannot
-   * tell a host entry from an internal call; see `EmitOptions.depthLimit`.
+   * tell a host entry from an internal call; see `EmitOptions.stackBudget`.
    */
-  private readonly resetFrameDepth: boolean;
+  private readonly resetStackBytes: boolean;
+  /**
+   * The function's frame slots in 8-byte units — every parameter slot (value
+   * structs flatten) plus every declared local slot, a v128 slot weighing two
+   * units (16 bytes) and everything else one. Combined with the emitted
+   * body's peak operand-stack depth (measured from the bytes after emission)
+   * this is the `8 × (locals + peak depth)` half of the frame size the
+   * budget check charges; `FRAME_FIXED_OVERHEAD_BYTES` adds the engine's
+   * share. Set in the constructor; read by the code-section loop.
+   */
+  readonly frameSlotUnits: number;
+  /** Byte offsets of the frameBytes placeholders this emitter wrote. */
+  private readonly frameBytePatchOffsets: number[] = [];
 
   constructor(fn: IrFunc, funcIndices: Map<string, number>, types: TypeTable, plan: FnPlan, resetTrapRecord = false) {
     this.fn = fn;
@@ -8715,7 +8766,7 @@ class FuncEmitter {
     this.types = types;
     this.plan = plan;
     this.resetTrapRecord = resetTrapRecord;
-    this.resetFrameDepth = depthEmit.on && (fn.name === "main" || fn.exported === true);
+    this.resetStackBytes = stackEmit.on && (fn.name === "main" || fn.exported === true);
 
     // Assign Wasm local indices: params first (skipping unit params), then
     // non-param locals. A VALUE STRUCT local (an inline group) takes ONE
@@ -8725,6 +8776,7 @@ class FuncEmitter {
     // the group instructions address member k at base + k. An empty value
     // struct (wasm "none") takes zero slots, like unit.
     let nextIdx = 0;
+    let frameUnits = 0;
     for (const p of fn.params) {
       if (p.wasm === "none") continue;
       if (isValueStruct(p.type)) {
@@ -8732,10 +8784,14 @@ class FuncEmitter {
         // builder) — they occupy their slots but are NOT re-declared in the
         // locals section.
         this.wasmLocalOf.set(p.index, nextIdx);
-        nextIdx += valueStructMembers(p.type.def).length;
+        for (const m of valueStructMembers(p.type.def)) {
+          frameUnits += m.wasm === "v128" ? 2 : 1;
+          nextIdx++;
+        }
         continue;
       }
       this.wasmLocalOf.set(p.index, nextIdx++);
+      frameUnits += p.wasm === "v128" ? 2 : 1;
     }
     for (const l of fn.locals) {
       if (l.isParam) continue;
@@ -8744,13 +8800,16 @@ class FuncEmitter {
         this.wasmLocalOf.set(l.index, nextIdx);
         for (const m of valueStructMembers(l.type.def)) {
           this.localTypes.push(valTypeByte(m.wasm));
+          frameUnits += m.wasm === "v128" ? 2 : 1;
           nextIdx++;
         }
         continue;
       }
       this.wasmLocalOf.set(l.index, nextIdx++);
       this.localTypes.push(valTypeByte(l.wasm));
+      frameUnits += l.wasm === "v128" ? 2 : 1;
     }
+    this.frameSlotUnits = frameUnits;
   }
 
   private wIdx(irLocalIndex: number): number | undefined {
@@ -8871,50 +8930,87 @@ class FuncEmitter {
       // (or runs it after an earlier trapped call) never reports a stale one.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
     }
-    if (depthEmit.on) {
-      if (this.resetFrameDepth) {
-        // The instance-entry reset (see resetFrameDepth): a trap unwinds the
+    if (stackEmit.on) {
+      if (this.resetStackBytes) {
+        // The instance-entry reset (see resetStackBytes): a trap unwinds the
         // whole wasm stack without running any return path, so the counter
         // would stay wherever the trap found it.
-        this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
+        this.w.byte(OP_I32_CONST).s32(0).byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
       }
-      // Prologue: push this frame, then trap (kind 4) when the count passes
-      // the limit. The record names the limit, the depth reached, and this
+      // Prologue: charge this frame, then trap (kind 4) when the charge would
+      // pass the budget. The record names the budget, the bytes charged so
+      // far (the running total BEFORE this frame — the example shape "used
+      // 520192 of 524288" leaves the failing frame's size implicit), and this
       // function's declaration — the entry whose prologue discovered the
       // overflow, which for runaway recursion is the recursive function.
-      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
-      this.w.byte(OP_I32_CONST).s32(1);
+      // frameBytes is only known after the body exists (its peak operand-
+      // stack depth is measured from the emitted bytes), so both sites carry
+      // a placeholder the code-section loop patches; the fixed-width form
+      // keeps every byte after it in place.
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+      this.frameBytesConst();
       this.w.byte(OP_I32_ADD);
-      this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
-      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
-      this.w.byte(OP_I32_CONST).s32(depthEmit.limit);
+      this.w.byte(OP_I32_CONST).s32(stackEmit.budget);
       this.w.byte(OP_I32_GT_U);
       this.w.byte(OP_IF).byte(BLOCK_VOID);
-      this.w.byte(OP_I32_CONST).s32(TRAP_KIND_DEPTH);
-      this.w.byte(OP_I32_CONST).s32(depthEmit.limit);
-      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
+      this.w.byte(OP_I32_CONST).s32(TRAP_KIND_STACK);
+      this.w.byte(OP_I32_CONST).s32(stackEmit.budget);
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
       this.w.byte(OP_I32_CONST).s32(this.fn.declSpan?.start ?? 0);
       this.w.byte(OP_I32_CONST).s32(0);
       this.w.byte(OP_I32_CONST).s32(0);
       this.w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
       this.w.byte(OP_END);
+      // The charge itself: g_stack += frameBytes (the frame that fits).
+      this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+      this.frameBytesConst();
+      this.w.byte(OP_I32_ADD);
+      this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
     }
     this.emitList(this.fn.body);
-    if (depthEmit.on) {
+    if (stackEmit.on) {
       // The implicit return path (a unit body with no tail falls off the
-      // end): pop this frame. Explicit `return`s pop in their own lowering.
-      this.popFrameDepth();
+      // end): discharge this frame. Explicit `return`s discharge in their own
+      // lowering.
+      this.popStackBytes();
     }
     this.w.byte(OP_END);
     return this.w.bytes;
   }
 
-  /** Pop one frame off the depth counter (every return path emits this). */
-  private popFrameDepth(): void {
-    this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_FRAME_DEPTH);
-    this.w.byte(OP_I32_CONST).s32(1);
+  /**
+   * `i32.const <frameBytes>` — the immediate as a fixed-width placeholder,
+   * its byte offset recorded for `patchFrameBytes` (the value is only known
+   * after the body exists). The +1 skips the opcode byte.
+   */
+  private frameBytesConst(): void {
+    this.frameBytePatchOffsets.push(this.w.length + 1);
+    this.w.byte(OP_I32_CONST).constPlaceholder();
+  }
+
+  /** Discharge one frame off the stack counter (every return path emits this). */
+  private popStackBytes(): void {
+    this.w.byte(OP_GLOBAL_GET).u32(GLOBAL_STACK_BYTES);
+    this.frameBytesConst();
     this.w.byte(OP_I32_SUB);
-    this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_FRAME_DEPTH);
+    this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+  }
+
+  /**
+   * Patch every frameBytes placeholder this emitter wrote to `frameBytes` —
+   * the code-section loop calls it after measuring the body's peak
+   * operand-stack depth from the emitted bytes. The fixed-width placeholders
+   * keep the layout stable, and the count is asserted consumed so a prologue
+   * site that forgot to record its offset cannot ship with a stale 0.
+   */
+  patchFrameBytes(frameBytes: number): void {
+    if (this.frameBytePatchOffsets.length === 0) {
+      throw new Error(`internal: function '${this.fn.name}' has no frameBytes placeholders to patch`);
+    }
+    for (const offset of this.frameBytePatchOffsets) {
+      this.w.patchS32(offset, frameBytes);
+    }
+    this.frameBytePatchOffsets.length = 0;
   }
 
   /**
@@ -9914,12 +10010,12 @@ class FuncEmitter {
             this.zeroIfHeap(instr.src);
           }
         }
-        if (depthEmit.on) {
-          // Every return path pops the frame its prologue pushed. (The
+        if (stackEmit.on) {
+          // Every return path discharges the frame its prologue charged. (The
           // inliner's rewritten early returns — storeLocal + leaveBlock —
           // never reach here: an inlined body runs inside the caller's one
-          // frame, which is exactly the depth the counter tracks.)
-          this.popFrameDepth();
+          // frame, which is exactly the frame the counter charged for.)
+          this.popStackBytes();
         }
         w.byte(OP_RETURN);
         return;
@@ -10582,13 +10678,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   oomEmit = oom;
   fixedMemoryEmit = opts?.fixedMemory === true;
-  // The depth check defaults on; `false` (or the CLI's `depth-limit = 0`)
-  // removes it entirely — no g_frame_depth global, no prologue work.
-  const depthLimit = opts?.depthLimit === undefined ? DEFAULT_DEPTH_LIMIT : opts.depthLimit;
-  if (depthLimit !== false && (!Number.isInteger(depthLimit) || depthLimit < 1 || depthLimit > 0x7fffffff)) {
-    throw new Error(`emitWasm: depthLimit must be a positive integer or false, found ${String(opts?.depthLimit)}`);
+  // The stack-budget check defaults on; `false` (or the CLI's
+  // `stack-budget = 0`) removes it entirely — no g_stack global, no prologue
+  // work, no frame-size measurement.
+  const stackBudget = opts?.stackBudget === undefined ? DEFAULT_STACK_BUDGET : opts.stackBudget;
+  if (stackBudget !== false && (!Number.isInteger(stackBudget) || stackBudget < 1 || stackBudget > 0x7fffffff)) {
+    throw new Error(`emitWasm: stackBudget must be a positive integer or false, found ${String(opts?.stackBudget)}`);
   }
-  depthEmit = depthLimit === false ? { on: false, limit: DEFAULT_DEPTH_LIMIT } : { on: true, limit: depthLimit };
+  stackEmit = stackBudget === false ? { on: false, budget: DEFAULT_STACK_BUDGET } : { on: true, budget: stackBudget };
 
   const types = new TypeTable();
   const funcTypeIndices: number[] = [];
@@ -11313,9 +11410,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `__rho_live_objects` is exported from every module (the host's exit-time
   // leak checks read it), so its helper is always in.
   called.add("__rho_live_objects");
-  // With the depth check on, every function prologue's overflow path calls
-  // `__rho_trap` directly (the emitter writes those calls, not the IR).
-  if (depthEmit.on) {
+  // With the stack-budget check on, every function prologue's overflow path
+  // calls `__rho_trap` directly (the emitter writes those calls, not the IR).
+  if (stackEmit.on) {
     called.add("__rho_trap");
   }
   // The n-ary concat helpers allocate their result and consume their pieces,
@@ -11813,10 +11910,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Global section: g_heap_ptr (mut i32 = heapStart), g_live_objects (mut i32 = 0),
   // g_trap_offset (mut i32 = 0, the staged source offset a checked access
-  // helper's trap path reads), and — with the depth check on — g_frame_depth
-  // (mut i32 = 0, the call counter the prologues push and the return paths pop)
+  // helper's trap path reads), and — with the stack-budget check on — g_stack
+  // (mut i32 = 0, the byte counter the prologues charge and the return paths discharge)
   const globalPayload = new ByteWriter();
-  globalPayload.u32(depthEmit.on ? 4 : 3);
+  globalPayload.u32(stackEmit.on ? 4 : 3);
   // Global 0: g_heap_ptr
   globalPayload
     .byte(ValType.I32)
@@ -11838,8 +11935,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     .byte(OP_I32_CONST)
     .s32(0)
     .byte(OP_END);
-  // Global 3: g_frame_depth (depth check on only; see EmitOptions.depthLimit)
-  if (depthEmit.on) {
+  // Global 3: g_stack (stack-budget check on only; see EmitOptions.stackBudget)
+  if (stackEmit.on) {
     globalPayload
       .byte(ValType.I32)
       .byte(0x01) // mutable
@@ -11962,13 +12059,54 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // Code section: runtime helpers + user functions (+ the `_start` wrapper).
   // main's prologue clears the trap record, so every entry into the program —
   // direct `main` export or the `_start` wrapper — starts with nothing pending.
+  // With the stack-budget check on, each user body is measured after emission:
+  // the globals every body may read are all i32 (g_heap_ptr, g_live_objects,
+  // g_trap_offset — and g_stack when the check is on), so the scan's push
+  // weights need the count, not a lookup table.
+  const stackEmitGlobalTypes = stackEmit.on
+    ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32]
+    : [ValType.I32, ValType.I32, ValType.I32];
+  // scanBodyMaxStack walks the bytes for the peak operand-stack depth, the
+  // frame size folds that with the frame slots and the fixed overhead, and the
+  // prologue/epilogue placeholders are patched in place. The runtime helpers
+  // carry no check of their own (they are leaf calls — the budget counts the
+  // user frames, exactly what the old call counter counted).
   for (const fn of keptFuncs) {
     const emitter = new FuncEmitter(fn, funcIndices, types, plans.get(fn)!, fn.name === "main");
     emitter.allFuncs = allFuncs;
     emitter.runtimeWithResult = runtimeWithResult;
     emitter.concatNArities = concatNArities;
     emitter.slotRemap = slotRemap;
-    bodies.push(emitter.emit());
+    const body = emitter.emit();
+    if (stackEmit.on) {
+      const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
+      const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
+      const sigOfFuncIndex = (target: number): WasmFuncSig => {
+        const typeIndex = target < importedFuncs ? imports[target]!.typeIndex : funcTypeIndices[target - importedFuncs]!;
+        return types.sigs[typeIndex]!;
+      };
+      const peakUnits = (() => {
+        try {
+          return scanBodyMaxStack(
+            body,
+            params,
+            emitter.localTypes,
+            stackEmitGlobalTypes,
+            results,
+            sigOfFuncIndex,
+            (typeIndex: number) => types.sigs[typeIndex]!,
+          );
+        } catch (err) {
+          throw new Error(`internal: stack-depth scan failed for function '${fn.name}': ${String(err instanceof Error ? err.message : err)}`);
+        }
+      })();
+      const frameBytes = FRAME_FIXED_OVERHEAD_BYTES + 8 * (emitter.frameSlotUnits + peakUnits);
+      if (!Number.isSafeInteger(frameBytes) || frameBytes > 0x7fffffff) {
+        throw new Error(`internal: function '${fn.name}' measured a frame of ${frameBytes} bytes, past the s32 range`);
+      }
+      emitter.patchFrameBytes(frameBytes);
+    }
+    bodies.push(body);
   }
   if (mainFunc !== undefined) {
     bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));

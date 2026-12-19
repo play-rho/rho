@@ -6,7 +6,7 @@ import {
   eliminateTailRecursion,
   lowerModule,
   check,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
 } from "../src/index.js";
 import type { IrInstr, IrModule } from "../src/index.js";
@@ -629,9 +629,9 @@ ${churn}
         }
         acc
       }
-      fn main() -> i32 { h(1000, 0) }
+      fn main() -> i32 { h(600, 0) }
     `);
-    assert.equal(value, 1000);
+    assert.equal(value, 600);
   });
 
   it("keeps a tail call that follows a while loop deep and correct", async () => {
@@ -974,16 +974,16 @@ describe("tailrec: mutual recursion (fallback walls)", () => {
         if n == 0 { 0 } else { even(n - 1) }
       }
       fn main() -> i32 { even(100000) }
-    `, { build: { depthLimit: 50 } });
+    `, { build: { stackBudget: 16384 } });
     assert.equal(result.ok, true);
     assert.ok(result.rcVerify?.ok, "the fallback keeps RC balance");
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     assert.throws(() => (instance.exports["main"] as () => unknown)(), /unreachable|RuntimeError/);
     const memory = instance.exports["memory"] as WebAssembly.Memory;
     const view = new DataView(memory.buffer);
-    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_DEPTH, "the trap is the depth check");
-    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 50, "the configured limit");
-    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 8, true), 51, "the reached depth");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_STACK, "the trap is the stack-budget check");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 16384, "the configured budget");
+    assert.ok(view.getUint32(TRAP_RECORD_ADDR + 8, true) > 0 && view.getUint32(TRAP_RECORD_ADDR + 8, true) <= 16384, "the charged bytes fit the budget");
   });
 });
 
@@ -1029,9 +1029,9 @@ describe("tailrec: mutual recursion (IR shape + limits)", () => {
     assert.equal(selfCalls(ping.body, "pong"), 1, "the cross-call stays a call");
   });
 
-  it("a qualified component runs deep under a small depth limit (the loop adds ~2 frames)", async () => {
+  it("a qualified component runs deep under a small stack budget (the loop adds ~2 frames)", async () => {
     // Entry: main -> ping's wrapper -> the trampoline. No per-iteration
-    // frames, so a limit of 50 admits any depth of ping/pong iteration.
+    // frames, so a 16 KiB budget admits any depth of ping/pong iteration.
     const { value } = await runMain(`
       fn ping(n: i64, acc: i64) -> i64 {
         if n == 0i64 { acc } else { pong(n - 1i64, acc + 1i64) }
@@ -1040,7 +1040,7 @@ describe("tailrec: mutual recursion (IR shape + limits)", () => {
         if n == 0i64 { acc } else { ping(n - 1i64, acc + 1i64) }
       }
       fn main() -> i64 { ping(100000i64, 0i64) }
-    `, { build: { depthLimit: 50 } });
+    `, { build: { stackBudget: 16384 } });
     assert.equal(value, 100000n);
   });
 

@@ -701,8 +701,8 @@ Works today:
 
 - Functions with typed parameters, recursion and early `return`; monomorphic
   self-recursive generic functions compile, and a runaway call overflows at run time —
-  rho's own call-depth check traps as `call depth overflow (limit 5000, depth 5001)`
-  naming the function whose entry overflowed (the default limit and its `depth-limit`
+  rho's own stack-budget check traps as `stack budget exceeded (used N of 524288 bytes)`
+  naming the function whose entry overflowed (the default budget and its `stack-budget`
   override are described with the other located failures below)
 - `let`, `let mut`, assignment and every compound assignment: `+=`, `-=`, `*=`, `/=`, `%=`,
   `&=`, `|=`, `^=`, `<<=`, `>>=`
@@ -826,10 +826,12 @@ Works today:
 - Every runtime failure carries a rho location through the same record: integer `/` and `%`
   with divisor zero — or `i32`'s MIN / -1 overflow — trap as `integer division fault
   (divisor N)` naming the division site (constant divisors never reach the check: they
-  compile to multiply-and-shift); runaway recursion traps as `call depth overflow (limit
-  5000, depth 5001)` at the function whose entry overflowed — the depth check counts calls,
-  not stack bytes, and `depth-limit = 0` in rho.toml (or `depthLimit: false`) turns it off;
-  and the assertion builtins `assert(cond, msg)`, `debug_assert(cond, msg)` (emitted only
+  compile to multiply-and-shift); runaway recursion traps as `stack budget exceeded (used
+  N of 524288 bytes)` at the function whose entry overflowed — the budget check charges
+  each frame's bytes (its slots and peak operand stack, measured at emit time) against a
+  512 KiB default, so a frame-heavy recursion traps on rho's record instead of the
+  engine's raw stack overflow, and `stack-budget = 0` in rho.toml (or `stackBudget:
+  false`) turns it off; and the assertion builtins `assert(cond, msg)`, `debug_assert(cond, msg)` (emitted only
   in debug builds) and `unreachable(msg)` trap as `assertion failed: <msg>` — the message
   must be a string literal, because the host reads it from the module's string pool after
   the trap
@@ -897,10 +899,10 @@ Works today:
   flag, and the objects the trapped call built stay stranded, because traps unwind
   without the reference-counting cleanups. The instance is reusable for clean
   calls — they compute bit-identically, and every export's prologue resets the
-  call-depth counter, so re-entry after a depth trap is never poisoned — but it is
+  stack counter, so re-entry after a budget trap is never poisoned — but it is
   never pristine: a host that needs a clean slate instantiates fresh, as the
   playground's exports panel does. All four trap classes (out-of-bounds access,
-  integer division fault, call-depth overflow, out-of-memory abort) are pinned in
+  integer division fault, stack-budget overflow, out-of-memory abort) are pinned in
   `tools/reliability.test.mjs`.
 
 Does not exist yet:
@@ -1228,7 +1230,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 A project can name a whole build configuration once and select it per command. `rho.toml`
 takes a `[build]` section — `oom`, `initial-pages`, `max-pages`, `fixed-memory`,
-`depth-limit`, `module-name`, `dts`, `simd`, `debug` — and any number of
+`stack-budget`, `module-name`, `dts`, `simd`, `debug` — and any number of
 `[profiles.<name>]` tables with the same keys; a command picks one with `--profile <name>`:
 
 ```toml

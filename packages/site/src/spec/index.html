@@ -1260,10 +1260,10 @@ fn main() -> i32 {
             </li>
             <li>
               Monomorphic self-recursion compiles (the same <code>T</code> is the same instance);
-              calling it without a base case overflows the stack at run time — the depth limit is
-              the embedder's (Node.js overflows near 7,000 frames; wasmtime traps near 32,750).
-              Recursion that keeps instantiating new types is stopped by the checker at depth 64
-              with an error naming the type.
+              calling it without a base case traps at run time once the charged stack passes the
+              build's budget — rho's own check, not the engine's. Recursion that keeps
+              instantiating new types is stopped by the checker at depth 64 with an error naming
+              the type.
             </li>
           </ul>
 
@@ -1635,7 +1635,7 @@ fn main() -> i32 {
               type, and a type never needed costs nothing. A type whose members cannot render at
               all (<code>weak</code>, <code>V128</code>, <code>unit</code>, a function value, a
               foreign trait object) has no default: the site is refused with a diagnostic naming
-              <code>Show</code>. A runtime cycle prints until the call-depth trap — the leak check
+              <code>Show</code>. A runtime cycle prints until the stack-budget trap — the leak check
               remains the cycle detector. <code>dyn Show</code> falls out of the object-safety rule
               (the signature names <code>Self</code> only in the receiver), and the trait joins
               <code>rho doc --builtins</code> and the editor surfaces.
@@ -1814,7 +1814,10 @@ geom = "vendor/geom"</code></pre>
           </ul>
           <p>
             Runtime failures have fixed shapes. A division or modulo by zero traps at run time, and
-            unbounded recursion overflows the embedder's stack. Allocating past the linear memory
+            unbounded recursion traps with the kind-4 record once a frame would take the charged
+            stack past the build's budget — <code>stack budget exceeded (used N of B bytes) at
+            file:line:col</code>, naming the recursive function; the default budget is 512 KiB
+            (<code>stack-budget = 0</code> turns the check off). Allocating past the linear memory
             limit is not a bare trap: every module imports a <code>rho.oom</code> host function,
             the allocator calls it when <code>memory.grow</code> refuses, and the host ends the run
             with an <code>out of memory</code> error (<code>rho run</code> prints that on stderr and

@@ -1831,7 +1831,7 @@ fn main() -> i32 {
   // zero live objects. The expected stdout is generated (100 lines).
   ["show/loop-no-leak", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let mut i = 0;\n  while i < 100 {\n    println(P { x: i });\n    i += 1;\n  }\n  return 0;\n}\n', SHOW_LOOP_OUT, 0],
   // A self-referential enum prints its spine; a true runtime cycle is the
-  // call-depth trap's business (the leak check stays the cycle detector).
+  // stack-budget trap's business (the leak check stays the cycle detector).
   ["show/self-referential-enum", 'enum List {\n  Nil,\n  Cons(i32, List)\n}\nfn main() -> i32 {\n  let l = List::Cons(1, List::Cons(2, List::Nil));\n  println(l);\n  return 0;\n}\n', "Cons(1, Cons(2, Nil))\n", 0],
   // The refusals: a shape whose default cannot exist (a weak member has no
   // object to print) is refused with the Show voice at both sites.
@@ -2938,26 +2938,29 @@ fn main() -> i32 {
   }
 }
 
-// Count <path d="..."> elements and parse each d.
+// Count <path d="..."> elements and parse each d — a loop: a page of
+// glyphs is one frame per path, and the stack budget is bytes, not calls.
 fn countPaths(svg: string, from: i32) -> i32 {
-  let at = indexOfFrom(svg, "<path d=\\\"", from);
-  if at < 0 {
-    return 0;
+  let mut count = 0;
+  let mut at = indexOfFrom(svg, "<path d=\\\"", from);
+  while at >= 0 {
+    let cs = svg.chars();
+    let dStart = at + 9;
+    let mut dEnd = dStart;
+    while cs[dEnd] as i32 != 34 {
+      dEnd += 1;
+    }
+    let d = sliceOf(svg, dStart, dEnd);
+    match svg::pathPoly(d, geom::matIdentity(), 0.25) {
+      Result::Err(_) => {
+        return -1000000;
+      },
+      Result::Ok(_) => {},
+    }
+    count += 1;
+    at = indexOfFrom(svg, "<path d=\\\"", dEnd);
   }
-  let cs = svg.chars();
-  let dStart = at + 9;
-  let mut dEnd = dStart;
-  while cs[dEnd] as i32 != 34 {
-    dEnd += 1;
-  }
-  let d = sliceOf(svg, dStart, dEnd);
-  match svg::pathPoly(d, geom::matIdentity(), 0.25) {
-    Result::Err(_) => {
-      return -1000000;
-    },
-    Result::Ok(_) => {},
-  }
-  1 + countPaths(svg, dEnd)
+  count
 }
 
 fn indexOfFrom(s: string, needle: string, from: i32) -> i32 {
@@ -3322,7 +3325,7 @@ fn main() -> i32 {
   // position in the source. `reentry` calls main a second time on the same
   // instance and checks the SECOND record — the globals-persist contract
   // says a trapped call must not poison re-entry. `zeroRecord` (with
-  // depthLimit: false) pins the engine-only path: the module traps without
+  // stackBudget: false) pins the engine-only path: the module traps without
   // writing any record.
   // A variable zero divisor: the record names divisor 0, dividend 7, and the
   // division site.
@@ -3349,18 +3352,25 @@ fn main() -> i32 {
   // unreachable marks impossibility and reports like an assertion.
   ["trap/unreachable-record", 'fn must(n: i32) -> i32 {\n  if n == 1 { 10 } else { unreachable("n is always 1 here") }\n}\nfn main() -> i32 {\n  must(2)\n}\n',
     "TRAP-KIND", { kind: 5, msg: "n is always 1 here" }],
-  // Runaway recursion: the default limit 5000 fires at depth 5001, and the
-  // record's offset names the recursive function's declaration.
-  ["trap/depth-overflow-record", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
-    "TRAP-KIND", { kind: 4, index: 5000, length: 5001 }],
-  // Re-entry on the same instance after a depth trap: the second main call
+  // Runaway recursion: the default budget 524288 bytes fires when the
+  // charged frames pass it, and the record's offset names the recursive
+  // function's declaration. The frame is frame-heavy (56 live slots), so
+  // the trap lands around 230 frames — well before any engine's native
+  // stack — on Node, JavaScriptCore and wasmtime alike.
+  ["trap/stack-budget-record", 'fn heavy(n: i32, b0: i32, b1: i32, b2: i32, b3: i32, b4: i32, b5: i32, b6: i32) -> i32 {\n  let a0 = n;\n  let a1 = a0 + 1;\n  let a2 = a1 + 2;\n  let a3 = a2 + 3;\n  let a4 = a3 + 4;\n  let a5 = a4 + 5;\n  let a6 = a5 + 6;\n  let a7 = a6 + 7;\n  let a8 = a7 + 8;\n  let a9 = a8 + 9;\n  let a10 = a9 + 10;\n  let a11 = a10 + 11;\n  let a12 = a11 + 12;\n  let a13 = a12 + 13;\n  let a14 = a13 + 14;\n  let a15 = a14 + 15;\n  let a16 = a15 + 16;\n  let a17 = a16 + 17;\n  let a18 = a17 + 18;\n  let a19 = a18 + 19;\n  let a20 = a19 + 20;\n  let a21 = a20 + 21;\n  let a22 = a21 + 22;\n  let a23 = a22 + 23;\n  let a24 = a23 + 24;\n  let a25 = a24 + 25;\n  let a26 = a25 + 26;\n  let a27 = a26 + 27;\n  let a28 = a27 + 28;\n  let a29 = a28 + 29;\n  let a30 = a29 + 30;\n  let a31 = a30 + 31;\n  let a32 = a31 + 32;\n  let a33 = a32 + 33;\n  let a34 = a33 + 34;\n  let a35 = a34 + 35;\n  let a36 = a35 + 36;\n  let a37 = a36 + 37;\n  let a38 = a37 + 38;\n  let a39 = a38 + 39;\n  let a40 = a39 + 40;\n  let a41 = a40 + 41;\n  let a42 = a41 + 42;\n  let a43 = a42 + 43;\n  let a44 = a43 + 44;\n  let a45 = a44 + 45;\n  let a46 = a45 + 46;\n  let a47 = a46 + 47;\n  if n <= 0 { a47 + b0 } else { 1 + heavy(n - 1, b1, b2, b3, b4, b5, b6, b0) }\n}\nfn main() -> i32 {\n  heavy(10000, 0, 0, 0, 0, 0, 0, 0)\n}\n',
+    "TRAP-KIND", { kind: 4, index: 524288, lengthAtMost: 524288 }],
+  // The budget is bytes: the same frame-heavy recursion under a quarter of
+  // the budget traps with the budget in the record's index word.
+  ["trap/stack-budget-scaled", 'fn heavy(n: i32, b0: i32, b1: i32, b2: i32, b3: i32, b4: i32, b5: i32, b6: i32) -> i32 {\n  let a0 = n;\n  let a1 = a0 + 1;\n  let a2 = a1 + 2;\n  let a3 = a2 + 3;\n  let a4 = a3 + 4;\n  let a5 = a4 + 5;\n  let a6 = a5 + 6;\n  let a7 = a6 + 7;\n  let a8 = a7 + 8;\n  let a9 = a8 + 9;\n  let a10 = a9 + 10;\n  let a11 = a10 + 11;\n  let a12 = a11 + 12;\n  let a13 = a12 + 13;\n  let a14 = a13 + 14;\n  let a15 = a14 + 15;\n  let a16 = a15 + 16;\n  let a17 = a16 + 17;\n  let a18 = a17 + 18;\n  let a19 = a18 + 19;\n  let a20 = a19 + 20;\n  let a21 = a20 + 21;\n  let a22 = a21 + 22;\n  let a23 = a22 + 23;\n  let a24 = a23 + 24;\n  let a25 = a24 + 25;\n  let a26 = a25 + 26;\n  let a27 = a26 + 27;\n  let a28 = a27 + 28;\n  let a29 = a28 + 29;\n  let a30 = a29 + 30;\n  let a31 = a30 + 31;\n  let a32 = a31 + 32;\n  let a33 = a32 + 33;\n  let a34 = a33 + 34;\n  let a35 = a34 + 35;\n  let a36 = a35 + 36;\n  let a37 = a36 + 37;\n  let a38 = a37 + 38;\n  let a39 = a38 + 39;\n  let a40 = a39 + 40;\n  let a41 = a40 + 41;\n  let a42 = a41 + 42;\n  let a43 = a42 + 43;\n  let a44 = a43 + 44;\n  let a45 = a44 + 45;\n  let a46 = a45 + 46;\n  let a47 = a46 + 47;\n  if n <= 0 { a47 + b0 } else { 1 + heavy(n - 1, b1, b2, b3, b4, b5, b6, b0) }\n}\nfn main() -> i32 {\n  heavy(10000, 0, 0, 0, 0, 0, 0, 0)\n}\n',
+    "TRAP-KIND", { kind: 4, index: 131072, lengthAtMost: 131072, build: { stackBudget: 131072 } }],
+  // Re-entry on the same instance after a budget trap: the second main call
   // starts its count from 0 again and traps with the identical record.
-  ["trap/depth-reentry-fresh", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
-    "TRAP-KIND", { kind: 4, index: 5000, length: 5001, reentry: true }],
-  // depthLimit: false removes the check entirely: the runaway recursion is
+  ["trap/stack-budget-reentry-fresh", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
+    "TRAP-KIND", { kind: 4, index: 524288, lengthAtMost: 524288, reentry: true }],
+  // stackBudget: false removes the check entirely: the runaway recursion is
   // the engine's own stack overflow, and no record was written (kind 0).
-  ["trap/depth-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
-    "TRAP-KIND", { kind: 0, zeroRecord: true, build: { depthLimit: false } }],
+  ["trap/stack-budget-off-engine-trap", 'fn spin(n: i32) -> i32 {\n  1 + spin(n - 1)\n}\nfn main() -> i32 {\n  spin(3)\n}\n',
+    "TRAP-KIND", { kind: 0, zeroRecord: true, build: { stackBudget: false } }],
 
   // ---- Result main's Err: the kind-7 record contract ----
   // The record's index word carries the payload string's address when E is
@@ -8223,6 +8233,8 @@ for (const [name, src, wantOut, wantRet] of P) {
         }
       }
       if (wantRet.length !== undefined && length !== wantRet.length) why.push("length " + length + ", want " + wantRet.length);
+      if (wantRet.lengthAtMost !== undefined && length > wantRet.lengthAtMost) why.push("length " + length + ", want at most " + wantRet.lengthAtMost);
+      if (wantRet.lengthAtMost !== undefined && length <= 0) why.push("length " + length + ", want a positive charged-bytes count");
       if (wantRet.kind !== 0 && offset === 0) why.push("no site offset");
       if (wantRet.msg !== undefined) {
         const bytes = new Uint8Array(record.exports.memory.buffer, msgPtr, msgLen);

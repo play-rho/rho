@@ -44,7 +44,7 @@ import {
   rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
@@ -135,10 +135,10 @@ const HELP_DOC =
   "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. A /// run at the top of the file — ending on the line directly above the first item — is the module's description; inside any run, a line starting with '# ' opens a named section and a fenced rho block is a code example. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.";
 /** The build-options paragraph. */
 const HELP_BUILD_OPTIONS =
-  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
+  "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --stack-budget N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug), which shapes the module\'s linear memory, how out of memory reports, and the stack-budget check in bytes (default 524288; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.";
 /** The profiles paragraph. */
 const HELP_PROFILES =
-  "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
+  "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] (oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug), and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. The compatibility matrix rejects the unsafe combinations: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).";
 /** The declarations paragraph. */
 const HELP_DECLARATIONS =
   "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.";
@@ -801,7 +801,7 @@ const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 /** The no-value build-option flags every module-building command accepts. */
 const BUILD_FLAG_FLAGS = ["--fixed-memory", "--oom-hook"];
 /** The build-option flags that take one value, same commands. */
-const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--depth-limit"];
+const BUILD_VALUE_FLAGS = ["--initial-pages", "--max-pages", "--stack-budget"];
 
 /**
  * The value of a `--initial-pages` / `--max-pages` flag: a decimal integer
@@ -824,23 +824,23 @@ function pagesFlagValue(flag: string, values: Map<string, string>): number | und
 }
 
 /**
- * The value of a `--depth-limit` flag: a decimal integer from 0 to 2^31-1,
- * where 0 disables the call-depth check, or a clean exit-1 error naming the
- * flag and the constraint. Undefined when the flag was not given.
+ * The value of a `--stack-budget` flag: a decimal integer from 0 to 2^31-1,
+ * in bytes, where 0 disables the stack-budget check, or a clean exit-1 error
+ * naming the flag and the constraint. Undefined when the flag was not given.
  */
-function depthLimitFlagValue(flag: string, values: Map<string, string>): number | undefined {
+function stackBudgetFlagValue(flag: string, values: Map<string, string>): number | undefined {
   const raw = values.get(flag);
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     console.error(`error: ${flag} must be an integer, found '${raw}'`);
     process.exit(1);
   }
-  const limit = parseInt(raw, 10);
-  if (limit > 0x7fffffff) {
+  const budget = parseInt(raw, 10);
+  if (budget > 0x7fffffff) {
     console.error(`error: ${flag} must be at most 2147483647, found ${raw}`);
     process.exit(1);
   }
-  return limit;
+  return budget;
 }
 
 /** What the command's own flags name of the build options, before merging. */
@@ -850,8 +850,8 @@ interface BuildFlagOverrides {
   initialPages?: number;
   maxPages?: number;
   fixedMemory?: boolean;
-  /** `--depth-limit N` (0 disables the check), overriding the manifest key. */
-  depthLimit?: number;
+  /** `--stack-budget N` in bytes (0 disables the check), overriding the manifest key. */
+  stackBudget?: number;
 }
 
 /** Read the command's build-option flags out of a parsed argument set. */
@@ -863,8 +863,8 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
   if (maxPages !== undefined) overrides.maxPages = maxPages;
   if (flags.has("--fixed-memory")) overrides.fixedMemory = true;
   if (flags.has("--oom-hook")) overrides.oomHook = true;
-  const depthLimit = depthLimitFlagValue("--depth-limit", values);
-  if (depthLimit !== undefined) overrides.depthLimit = depthLimit;
+  const stackBudget = stackBudgetFlagValue("--stack-budget", values);
+  if (stackBudget !== undefined) overrides.stackBudget = stackBudget;
   return overrides;
 }
 
@@ -901,8 +901,8 @@ function activeBuildBase(manifest: Manifest | undefined, values: Map<string, str
  * effective initial size is a clean error. The manifest's own cross-key laws
  * are checked when it loads, and a profile that conflicts with `[build]`
  * across layers is rejected at profile activation — a flag stays an
- * override. The depth limit spells 0 as "disabled" (TOML and flags cannot
- * write the compiler's `false`), which maps to `depthLimit: false`; an unset
+ * override. The stack budget spells 0 as "disabled" (TOML and flags cannot
+ * write the compiler's `false`), which maps to `stackBudget: false`; an unset
  * key keeps the compiler's default. The feature gates (`simd`, `debug`)
  * carry through from the active configuration; no flag overrides them.
  */
@@ -920,13 +920,13 @@ function resolveBuildOptions(
     console.error(`error: --max-pages (${maxPages}) must be at least --initial-pages (${initialPages})`);
     process.exit(1);
   }
-  const rawDepthLimit = overrides.depthLimit ?? base.depthLimit;
+  const rawStackBudget = overrides.stackBudget ?? base.stackBudget;
   return {
     oom: overrides.oomHook === true ? "hook" : base.oom,
     ...(initialPages !== undefined ? { initialPages } : {}),
     ...(fixedMemory ? { fixedMemory: true } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
-    ...(rawDepthLimit !== undefined ? { depthLimit: rawDepthLimit === 0 ? false : rawDepthLimit } : {}),
+    ...(rawStackBudget !== undefined ? { stackBudget: rawStackBudget === 0 ? false : rawStackBudget } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
     ...(base.simd !== undefined ? { simd: base.simd } : {}),
     ...(base.debug !== undefined ? { debug: base.debug } : {}),
@@ -1563,7 +1563,7 @@ function readTrapRecord(instance: WebAssembly.Instance): TrapRecord | undefined 
  * The record's own text, shared by the one-line `rho run` failure and the
  * per-test failure report: the failure the kind names, with its operands —
  * the offending index and length, the allocation size, the divisor, the
- * depth limit and reached depth, or the assertion message.
+ * stack budget and charged bytes, or the assertion message.
  */
 function trapWhat(trap: TrapRecord): string {
   switch (trap.kind) {
@@ -1575,8 +1575,8 @@ function trapWhat(trap: TrapRecord): string {
       // The divisor's low 32 bits as the program computed them: 0 for a
       // zero divisor, -1 for the MIN/-1 overflow pair.
       return `integer division fault (divisor ${trap.index})`;
-    case TRAP_KIND_DEPTH:
-      return `call depth overflow (limit ${trap.index}, depth ${trap.length})`;
+    case TRAP_KIND_STACK:
+      return `stack budget exceeded (used ${trap.length} of ${trap.index} bytes)`;
     case TRAP_KIND_ASSERT:
       return `assertion failed: ${trap.msg ?? "<unreadable message>"}`;
     case TRAP_KIND_OPTION_NONE:
@@ -2490,7 +2490,7 @@ async function runCommand(): Promise<void> {
       "build",
       args.slice(1),
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook`,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook`,
       ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -2623,7 +2623,7 @@ async function runCommand(): Promise<void> {
       "run",
       args.slice(1),
       ["--wasmtime", "--extern", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -2883,7 +2883,7 @@ async function runCommand(): Promise<void> {
       "test",
       args.slice(1),
       ["--wasmtime", "--list", "--filter", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--filter", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
@@ -3331,7 +3331,7 @@ async function runCommand(): Promise<void> {
       "package",
       args.slice(1),
       ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --depth-limit <N>, --fixed-memory, --oom-hook",
+      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
       ["--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,

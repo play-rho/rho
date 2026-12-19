@@ -6,7 +6,7 @@ import {
   offsetToLineCol,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_KIND_ASSERT,
-  TRAP_KIND_DEPTH,
+  TRAP_KIND_STACK,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_NONE,
   TRAP_KIND_OPTION_NONE,
@@ -20,8 +20,8 @@ import {
  *   always, and (for `/` only) the signed-overflow pair MIN/-1. Sites the
  *   constant-divisor strength reduction reduced away carry no check and can
  *   never fault.
- * - kind 4: the call-depth check (on by default; `depthLimit` shapes it, and
- *   `depthLimit: false` removes it entirely, globals included).
+ * - kind 4: the stack-budget check (on by default; `stackBudget` shapes it,
+ *   and `stackBudget: false` removes it entirely, globals included).
  * - kind 5: assert/debug_assert/unreachable, whose message lives in the
  *   static string pool and rides the record's msgPtr/msgLen words.
  */
@@ -299,7 +299,7 @@ fn main() -> i32 {
   });
 });
 
-describe("traps: call-depth overflow (kind 4)", () => {
+describe("traps: stack budget exceeded (kind 4)", () => {
   const RUNAWAY = `fn spin(n: i32) -> i32 {
   1 + spin(n - 1)
 }
@@ -307,28 +307,95 @@ fn main() -> i32 {
   spin(3)
 }`;
 
-  it("runaway recursion traps with the limit, the reached depth and the callee's decl", async () => {
+  // The frame-heavy twin: eight parameters plus forty-eight chained locals,
+  // every one of them live along the guarded return, so the frame carries
+  // ~56 slots where the runaway frame above carries a handful. The trap
+  // fires on the frame's BYTES, so the heavy chain must run out of budget
+  // far shallower than the light one.
+  const heavyLocals: string[] = [];
+  for (let i = 0; i < 48; i++) heavyLocals.push(`  let a${i} = ${i === 0 ? "n" : `a${i - 1}`} + ${i};`);
+  const HEAVY = `fn heavy(n: i32, b0: i32, b1: i32, b2: i32, b3: i32, b4: i32, b5: i32, b6: i32) -> i32 {
+${heavyLocals.join("\n")}
+  if n <= 0 { a47 + b0 } else { 1 + heavy(n - 1, b1, b2, b3, b4, b5, b6, b0) }
+}
+pub fn driveHeavy(n: i32) -> i32 {
+  heavy(n, 0, 0, 0, 0, 0, 0, 0)
+}
+fn main() -> i32 {
+  heavy(10000, 0, 0, 0, 0, 0, 0, 0)
+}`;
+
+  /**
+   * The largest argument the named export takes without trapping, by binary
+   * search — every call re-enters through the export's reset prologue, so
+   * the runs stay independent. One call PAST the answer traps; that trap's
+   * record is returned alongside.
+   */
+  async function maxDepthAndRecord(source: string, exportName: string, cap: number): Promise<{ depth: number; record: TrapView }> {
+    const result = compile(source);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    const f = instance.exports[exportName] as (n: number) => unknown;
+    let lo = 0;
+    let hi = cap;
+    let ok = false;
+    try {
+      f(hi);
+      lo = hi;
+      ok = true;
+    } catch {
+      // find the boundary inside (0, cap)
+    }
+    if (!ok) {
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        try {
+          f(mid);
+          lo = mid;
+        } catch {
+          hi = mid;
+        }
+      }
+    }
+    try {
+      f(lo + 1);
+      throw new Error(`internal: ${exportName}(${lo + 1}) did not trap under the budget`);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith("internal:")) throw err;
+    }
+    return { depth: lo, record: readRecord(instance) };
+  }
+
+  it("runaway recursion traps with the budget, the charged bytes and the callee's decl", async () => {
     const rec = await trapRecord(RUNAWAY);
-    assert.equal(rec.kind, TRAP_KIND_DEPTH);
-    assert.equal(rec.index, 5000, "the default limit");
-    assert.equal(rec.length, 5001, "the depth the counter reached");
+    assert.equal(rec.kind, TRAP_KIND_STACK);
+    assert.equal(rec.index, 524288, "the default budget in bytes");
+    assert.ok(rec.length > 0 && rec.length <= 524288, `the charged bytes fit the budget, got ${rec.length}`);
     assert.ok(rec.offset > 0, "the entry function's declaration offset");
     const loc = offsetToLineCol(RUNAWAY, rec.offset);
     assert.equal(loc.line, 1);
     assert.ok(RUNAWAY.slice(rec.offset, rec.offset + 4).startsWith("spin"), "offset names the overflowing function");
-    assert.equal(rec.msgLen, 0, "a depth trap carries no message");
+    assert.equal(rec.msgLen, 0, "a budget trap carries no message");
   });
 
-  it("legal recursion well under the limit returns normally", async () => {
+  it("the budget fires before the engine's stack: the record is rho's, not a RangeError", async () => {
+    // The trap record proves the prologue's check discovered the overflow —
+    // an engine-only stack overflow leaves the kind word at 0 (pinned in the
+    // check-off test below).
+    const rec = await trapRecord(RUNAWAY);
+    assert.equal(rec.kind, TRAP_KIND_STACK);
+  });
+
+  it("legal recursion well under the budget returns normally", async () => {
     assert.equal(await runMain(`fn sum(n: i32) -> i32 {
   if n == 0 { 0 } else { n + sum(n - 1) }
 }
 fn main() -> i32 {
-  sum(2000)
-}`), 2001000);
+  sum(400)
+}`), 80200);
   });
 
-  it("tail recursion is a loop: 100k iterations never grow the depth", async () => {
+  it("tail recursion is a loop: 100k iterations never charge a frame", async () => {
     assert.equal(await runMain(`fn count(n: i32, acc: i32) -> i32 {
   if n == 0 { acc } else { count(n - 1, acc + 1) }
 }
@@ -337,34 +404,105 @@ fn main() -> i32 {
 }`), 100000);
   });
 
-  it("a lowered depthLimit traps exactly there", async () => {
-    const rec = await trapRecord(RUNAWAY, { build: { depthLimit: 50 } });
-    assert.equal(rec.kind, TRAP_KIND_DEPTH);
-    assert.equal(rec.index, 50);
-    assert.equal(rec.length, 51);
+  it("a frame-light recursion runs far deeper than a frame-heavy one under the same budget", async () => {
+    // Same 512 KiB budget, both frames counted the same way: the light
+    // frame's bytes are a fraction of the heavy one's, so the light chain
+    // must run meaningfully (not marginally) deeper before the budget fires.
+    const light = await maxDepthAndRecord(`fn spin(n: i32) -> i32 {
+  if n <= 0 { 0 } else { 1 + spin(n - 1) }
+}
+pub fn drive(n: i32) -> i32 {
+  spin(n)
+}
+fn main() -> i32 {
+  spin(3)
+}`, "drive", 20000);
+    const heavy = await maxDepthAndRecord(HEAVY, "driveHeavy", 20000);
+    assert.ok(heavy.depth > 10, `the heavy chain traps on its own budget, ran ${heavy.depth}`);
+    assert.ok(light.depth > heavy.depth * 3, `light ${light.depth} must run far deeper than heavy ${heavy.depth}`);
+    for (const r of [light.record, heavy.record]) {
+      assert.equal(r.kind, TRAP_KIND_STACK);
+      assert.equal(r.index, 524288);
+      assert.ok(r.length <= 524288, "the charged bytes stay at or under the budget");
+    }
   });
 
-  it("depthLimit: false emits no depth global and no check", async () => {
-    const result = compile(RUNAWAY, { build: { depthLimit: false } });
+  it("the budget is bytes: doubling it doubles the frames that fit", async () => {
+    const depths = await Promise.all(
+      [131072, 262144, 524288].map(async (budget) => {
+        const source = `fn spin(n: i32) -> i32 {
+  if n <= 0 { 0 } else { 1 + spin(n - 1) }
+}
+pub fn drive(n: i32) -> i32 {
+  spin(n)
+}
+fn main() -> i32 {
+  spin(3)
+}`;
+        const result = compile(source, { build: { stackBudget: budget } });
+        assert.equal(result.ok, true);
+        const instance = await instantiateRho(result.wasm!.slice(), () => {});
+        const f = instance.exports["drive"] as (n: number) => unknown;
+        let lo = 0;
+        let hi = 20000;
+        let ok = false;
+        try {
+          f(hi);
+          lo = hi;
+          ok = true;
+        } catch {
+          // search inside
+        }
+        if (!ok) {
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            try {
+              f(mid);
+              lo = mid;
+            } catch {
+              hi = mid;
+            }
+          }
+        }
+        return lo;
+      }),
+    );
+    assert.ok(depths[0]! > 10 && depths[1]! > depths[0]!, "a bigger budget admits more frames");
+    // The frame count is floor(budget / frameBytes), so a doubling can land
+    // a few frames off 2x (the floor's residue), never by a frame's worth
+    // of budget — the measured pairs sit within 3 of the doubling.
+    assert.ok(Math.abs(depths[1]! - 2 * depths[0]!) <= 4, `262 KiB admits twice 131 KiB's frames: ${depths[1]} vs ${depths[0]}`);
+    assert.ok(Math.abs(depths[2]! - 2 * depths[1]!) <= 4, `512 KiB admits twice 262 KiB's frames: ${depths[2]} vs ${depths[1]}`);
+  });
+
+  it("a lowered stackBudget traps exactly there", async () => {
+    const rec = await trapRecord(HEAVY, { build: { stackBudget: 65536 } });
+    assert.equal(rec.kind, TRAP_KIND_STACK);
+    assert.equal(rec.index, 65536, "the record carries the budget");
+    assert.ok(rec.length > 0 && rec.length <= 65536, `the charged bytes fit, got ${rec.length}`);
+  });
+
+  it("stackBudget: false emits no stack global and no check", async () => {
+    const result = compile(RUNAWAY, { build: { stackBudget: false } });
     assert.equal(result.ok, true);
     assert.equal(globalCount(result.wasm!), 3, "g_heap_ptr, g_live_objects, g_trap_offset only");
     // The default build of the same program carries the counter.
     assert.equal(globalCount(compile(RUNAWAY).wasm!), 4);
   });
 
-  it("an invalid depthLimit is a loud compile-time error", () => {
-    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: 0 } }), /depthLimit/);
-    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: -5 } }), /depthLimit/);
-    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: 1.5 } }), /depthLimit/);
+  it("an invalid stackBudget is a loud compile-time error", () => {
+    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { stackBudget: 0 } }), /stackBudget/);
+    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { stackBudget: -5 } }), /stackBudget/);
+    assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { stackBudget: 1.5 } }), /stackBudget/);
   });
 
-  it("re-entry after a depth trap starts the counter from 0 again", async () => {
+  it("re-entry after a budget trap starts the counter from 0 again", async () => {
     const result = compile(RUNAWAY);
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     const main = instance.exports["main"] as () => unknown;
     // Call main twice through the same instance: both traps must report the
-    // same depth — the second call's prologue reset the counter, so a prior
-    // trap's unwound (never-decremented) frames cannot poison it.
+    // same charged bytes — the second call's prologue reset the counter, so
+    // a prior trap's unwound (never-discharged) frames cannot poison it.
     let threw = 0;
     let last: TrapView | undefined;
     for (let i = 0; i < 2; i++) {
@@ -376,17 +514,17 @@ fn main() -> i32 {
       }
     }
     assert.equal(threw, 2, "both re-entries trap");
-    assert.equal(last!.kind, TRAP_KIND_DEPTH);
-    assert.equal(last!.index, 5000);
-    assert.equal(last!.length, 5001, "the depth restarted at 0");
+    assert.equal(last!.kind, TRAP_KIND_STACK);
+    assert.equal(last!.index, 524288);
+    assert.ok(last!.length > 0 && last!.length <= 524288, "the counter restarted at 0");
   });
 
   it("an exported pub fn entry resets the counter too", async () => {
-    // main first traps in runaway recursion, stranding the counter at 5001
-    // (a trap unwinds without running the decrements). The exported `drive`
-    // then runs a ~100-deep recursion: only its prologue's RESET lets those
-    // frames fit under the limit — without it the stranded count would push
-    // the helper over 5000 immediately.
+    // main first traps in runaway recursion, stranding the counter near the
+    // budget (a trap unwinds without running the discharges). The exported
+    // `drive` then runs a ~100-deep recursion: only its prologue's RESET
+    // lets those frames fit — without it the stranded bytes would push the
+    // helper over the budget immediately.
     const source = `fn run(n: i32) -> i32 {
   if n == 0 { 42 } else { 1 + run(n - 1) }
 }
@@ -408,12 +546,62 @@ fn main() -> i32 {
       trapped += 1;
     }
     assert.equal(trapped, 1, "main's runaway recursion traps");
-    assert.equal(readRecord(instance).kind, TRAP_KIND_DEPTH);
+    assert.equal(readRecord(instance).kind, TRAP_KIND_STACK);
     // The export re-enters with a fresh counter and returns normally. (The
     // record still shows main's old trap: the record is write-on-trap and
     // only main's prologue clears it — drive's success is its return value.)
     const drive = instance.exports["drive"] as () => number;
-    assert.equal(drive(), 142, "100 carried ones + 42 — the exported entry reset the stranded depth");
+    assert.equal(drive(), 142, "100 carried ones + 42 — the exported entry reset the stranded bytes");
+  });
+
+  it("every early-return path discharges its frame: 50k calls stay balanced under a small budget", async () => {
+    // Each shape below leaves the function by a different path — a guarded
+    // early `return`, a second one, the fall-through tail. A missed
+    // discharge on any path would strand frameBytes per call, climb g_stack
+    // past this deliberately small budget, and trap the loop partway.
+    const source = `fn f(n: i32) -> i32 {
+  if n > 10 { return 1; }
+  if n > 5 { return 2; }
+  3
+}
+fn main() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 50000 {
+    s += f(i);
+    i += 1;
+  }
+  s
+}`;
+    assert.equal(await runMain(source, { build: { stackBudget: 32768 } }), 50017);
+  });
+
+  it("a `?` early return discharges too: Err-carrying calls stay balanced", async () => {
+    const source = `fn inner(n: i32) -> Result[i32, string] {
+  if n % 3 == 0 { Err("miss") } else { Ok(n) }
+}
+fn outer(n: i32) -> Result[i32, string] {
+  let v = inner(n)?;
+  if v > 40000 { return Ok(-1); }
+  Ok(v + 1)
+}
+fn main() -> Result[i32, string] {
+  let mut s = 0;
+  let mut i = 0;
+  while i < 30000 {
+    match outer(i) {
+      Ok(v) => { s += v; }
+      Err(_) => { s += 100; }
+    }
+    i += 1;
+  }
+  Ok(s)
+}`;
+    // 20000 Ok answers carry v+1 (the non-multiples of 3 sum to 300,000,000
+    // before the +1s), 10000 Err answers carry 100 — the exact sum pins that
+    // every call computed, and the small budget pins that every return path
+    // (the `?` fault, the guarded Ok, the fall-through) discharged its frame.
+    assert.equal(await runMain(source, { build: { stackBudget: 32768 } }), 300020000 + 1000000);
   });
 });
 

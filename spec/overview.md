@@ -1286,8 +1286,8 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   a method body that only works for numbers is not checked until it is called with
   numbers. A generic function that is never called is not checked at all.
 - Monomorphic self-recursion compiles (the same `T` is the same instance); calling it
-  without a base case overflows the stack at run time — the depth limit is the
-  embedder's (Node.js overflows near 7,000 frames; wasmtime traps near 32,750).
+  without a base case traps at run time once the charged stack passes the build's
+  budget — rho's own check, not the engine's (the budget below).
   Recursion that keeps
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
@@ -1503,7 +1503,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   nothing. A type whose members cannot render at all (`weak`, `V128`, `unit`, a
   function value, a foreign trait object) has no default: the site is refused with
   a diagnostic naming `Show` (`fn show(self) -> string`). A runtime cycle prints
-  until the call-depth trap — the leak check remains the cycle detector. `dyn Show`
+  until the stack-budget trap — the leak check remains the cycle detector. `dyn Show`
   falls out of the object-safety rule (the signature names `Self` only in the
   receiver), and the trait joins `rho doc --builtins` and the editor surfaces.
 - The `rho run` command wires `fd_write` up on both the Node.js and the `--wasmtime`
@@ -1722,7 +1722,17 @@ your own files always means your project.
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 `unwrap()` on `Option::None` traps with the kind-8 record (the fixed "unwrap on
 None" message in the static pool, the call site as the reported position), and
-unbounded recursion overflows the embedder's stack. Allocating past the linear
+unbounded recursion traps with the kind-4 record once a function's frame would
+take the charged stack past the build's budget: `stack budget exceeded (used N of
+B bytes) at file:line:col`, naming the recursive function's declaration. The
+budget is bytes, not calls — each frame is charged its slots plus its peak
+operand-stack depth at emit time (plus a fixed overhead standing in for the
+engine's own per-frame cost), so a frame-heavy recursion dies on rho's record
+instead of the engine's raw stack overflow. The default budget is 524288 (512
+KiB, the smallest native wasm stack across V8, JavaScriptCore and wasmtime minus
+a margin); `stack-budget = 0` in `rho.toml` — or `stackBudget: false` on the
+compiler API — removes the check entirely, leaving the engine's overflow as the
+only backstop. Allocating past the linear
 memory limit does not import anything non-standard: the growth refusal compiles to a
 trap that carries the kind-2 failure record, so the module stays a plain WASI command
 (`rho run` prints `out of memory` on stderr and exits with status 1;
@@ -2001,7 +2011,7 @@ non-tail edge between its members — a call under further computation, a call
 inside a loop body, a re-binding the argument shapes cannot admit — keeps the
 depth bound everywhere. That is the honest wall of the 0.1.x lowering: the
 fallback stays correct, and a run that needs unbounded depth through such a
-component traps at the configured depth limit rather than misexecuting, while
+component traps at the configured stack budget rather than misexecuting, while
 self-recursion inside its members still eliminates through the singleton path.
 
 The pass bails — leaving plain, correct recursion in place — when a
