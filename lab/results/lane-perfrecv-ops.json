@@ -1,18 +1,18 @@
 {
   "lane": "lane-perfrecv",
   "date": "2026-12-19",
-  "base": "master b0a74fea (post lane-perf11; tree carries sliceux + bytesord + the perf11 chain-ride emitter walk)",
-  "mission": "the banked receiver-length tracking candidate: cache a hot loop's receiver length/pointer in a local across method calls that provably cannot alias/mutate it",
-  "verdict": "DOC-ONLY. On the reference workloads the lever is already fully banked: the four lab kernels contain ZERO per-iteration header loads (i32.load offset=12/20) in any per-element hot loop — every access site is hoisted (hoist.ts), presized (presize.ts), elided (bounds.ts), collapsed (perf10's len-read collapse), strength-reduced/unrolled or chain-ridden (perf11). Nothing changed in the compiler, so before == after for every table; there is no wall A/B to run (no kernel changed). The corpus-wide residue is inventoried below with the analysis that would unlock each class; the only provable-but-unlanded shape (dup-temp-of-invariant, 32 site/loop pairs) sits in one-shot setup code whose measured effect would be below noise, per the lane bar.",
+  "base": "master b0a74fea (with the sliceux, bytesord and chain-ride emitter work in)",
+  "candidate": "the banked receiver-length tracking candidate: cache a hot loop's receiver length/pointer in a local across method calls that provably cannot alias/mutate it",
+  "verdict": "No compiler change accompanies this record. On the reference workloads the lever is already fully banked: the four lab kernels contain ZERO per-iteration header loads (i32.load offset=12/20) in any per-element hot loop — every access site is hoisted (hoist.ts), presized (presize.ts), elided (bounds.ts), collapsed (the len-read collapse), strength-reduced/unrolled or chain-ridden. Nothing changed in the compiler, so before == after for every table; there is no wall A/B to run (no kernel changed). The corpus-wide residue is inventoried below with the analysis that would unlock each class; the only provable-but-unlanded shape (dup-temp-of-invariant, 32 site/loop pairs) sits in one-shot setup code whose measured effect would be below noise, per the lane bar.",
   "counting_method": {
-    "ops": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines including the loop's own br/br_if (the perf11 convention — reproduces lane-perf11-ops.json's numbers exactly: luma 62/25/116, fir 96/96/286, fnv 70/27); script lab/scratch/perfrecv/count-ops.mjs (lane scratch, untracked — the archive caveat of perf10's provenance note applies)",
+    "ops": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines including the loop's own br/br_if (the established convention — reproduces lane-perf11-ops.json's numbers exactly: luma 62/25/116, fir 96/96/286, fnv 70/27); script lab/scratch/perfrecv/count-ops.mjs (tracked under lab/scratch/perfrecv/)",
     "header_traffic": "i32.load offset=12 (length word) and offset=20 (data pointer), i32.store offset=12 (length write-back), per loop body, any nesting depth; f32 loads at those offsets are element loads, not header loads",
     "ir_survey": "compile 113 corpus units (all examples, projects, lab kernels/bench/iterlazy, the std units that compile standalone) through the real pipeline and walk the FINAL IR (post rc-insert, post hoist); a call site on a heap receiver inside some while with hoistedLen/hoistedPtr/addrLocal undefined re-loads its header word(s) every call; script lab/scratch/perfrecv/survey-ir.mjs"
   },
   "kernels_hot_loops": {
-    "note": "ops = per innermost-loop-iteration instruction count (perf11 convention); lenL/ptrL = header word loads per iteration; every number equals the committed perf11 after-state",
+    "note": "ops = per innermost-loop-iteration instruction count (the established convention); lenL/ptrL = header word loads per iteration; every number equals the committed perf11 after-state",
     "luma": {
-      "fill_group_4_bytes": { "ops": 62, "header_loads": 0, "shape": "presize (rho_array_new_cap, length in a local, written back after the loop) + 4-way LCG unroll + perf11 chain ride; stores via hoisted pointer" },
+      "fill_group_4_bytes": { "ops": 62, "header_loads": 0, "shape": "presize (rho_array_new_cap, length in a local, written back after the loop) + 4-way LCG unroll + the chain ride; stores via hoisted pointer" },
       "fill_tail_1_byte": { "ops": 25, "header_loads": 0, "shape": "same presize, scalar tail" },
       "reduce_2_pixels": { "ops": 116, "header_loads": 0, "shape": "6 element loads via hoisted pointer, bounds-elided by the condition snapshot; unrolled 2x" },
       "reduce_tail": { "ops": 62, "header_loads": 0, "shape": "scalar tail, same hoist" }

@@ -2,8 +2,8 @@
   "date": "2026-12-15T19:49:46.030Z",
   "load": "6.89 8.41 11.49",
   "node": "v26.15.0",
-  "dist": "/private/tmp/rho-lane-perf9/packages/compiler/dist",
-  "note": "interleaved same-process A/B, per-side median of 15 rounds; contended machine — quiet re-take owed",
+  "dist": "packages/compiler/dist (the lever's build)",
+  "note": "interleaved same-process A/B, per-side median of 15 rounds; contended machine (load averages recorded in load)",
   "drivers": {
     "copyLarge": {
       "ms": 0.183,

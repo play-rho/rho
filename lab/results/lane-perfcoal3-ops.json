@@ -3,7 +3,7 @@
   "date": "2026-12-19",
   "base": "master cb99fa9c",
   "lever": "set/setBytes value reposition — the store's value operand is the tip of a straight-line single-use chain (mask `and` -> byte-cast -> store8; f32 convert -> mul -> sub -> word set); the whole chain re-emits inside the store expansion at the value operand position, after the address push, so the per-channel set/get round-trip disappears (2 ops/byte on luma's fill). Planned in planFunc (FnPlan.rideValue), emitted in emitElementAccess's set/setBytes cases; the pair walk is barred from folding into never-emitting consumers.",
-  "method": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines (perfcoal's counting pattern; nesting-aware extraction). Structural counts are the proof; wall numbers in lane-perfcoal3-*.json are direction-only (contended machine, other suites running — the wall law applies).",
+  "method": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines (the established counting pattern; nesting-aware extraction). Structural counts are the proof; wall numbers in lane-perfcoal3-*.json are direction-only (contended machine, other suites running — the wall law applies).",
   "ops_per_iteration": {
     "luma": {
       "fill_group_4_bytes": { "before": 76, "after": 68, "per_byte": { "before": 9, "after": 7 } },

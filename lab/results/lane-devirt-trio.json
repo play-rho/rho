@@ -1,6 +1,6 @@
 {
   "date": "2026-12-19",
-  "method": "3 untimed warm-ups, 8 interleaved timed passes over 2 compilers x 3 spellings in one session; wall = best; checksums asserted equal across all columns; live == 0 asserted",
+  "method": "3 untimed warm-ups, 8 interleaved timed passes over 2 compilers x 3 spellings in one run; wall = best; checksums asserted equal across all columns; live == 0 asserted",
   "loadAverageAtRun": "20.84",
   "checksum": 2503024,
   "base": {
@@ -38,7 +38,7 @@
         "base": 2,
         "lane": 0
       },
-      "note": "the two per-element dispatches inside main's inlined map/filter loops; the lane module's remaining fn-value machinery is the two hoisted thunks, now direct-called"
+      "note": "the two per-element dispatches inside main's inlined map/filter loops; the changed module's remaining fn-value machinery is the two hoisted thunks, now direct-called"
     },
     "lazy": {
       "call_indirect_total": {
@@ -55,7 +55,7 @@
     }
   },
   "kernels": {
-    "note": "no-regression pin: the four lab kernels compiled by base commit 3c5c0e1a and by this lane, same session, min-of-9 churn-guarded; module bytes and both checksums identical per kernel",
+    "note": "no-regression pin: the four lab kernels compiled by base commit 3c5c0e1a and by the lever build, interleaved in one run, min-of-9 churn-guarded; module bytes and both checksums identical per kernel",
     "checksums": {
       "mandel": [
         "99989452",

@@ -32,7 +32,7 @@
  *
  * `--out <path>` records the same measurements under a different results file
  * and leaves both the committed baseline and the prebuilt Rust module alone:
- * an optimization lane measures itself against the baseline without churning
+ * an optimization pass measures itself against the baseline without churning
  * them (path is relative to `lab/`, e.g. `--out results/lane-perf.json`).
  */
 
@@ -66,7 +66,7 @@ const DATED_JSON =
   OUT_OVERRIDE === undefined
     ? `${LAB_DIR}results/bench-${new Date().toISOString().slice(0, 10)}.json`
     : undefined;
-// A lane run writes its own results file only: the prebuilt module is a
+// A `--out` run writes its own results file only: the prebuilt module is a
 // committed artifact the regression test runs, so it is not touched unless
 // the baseline itself is being re-measured.
 const WRITE_PREBUILT = OUT_OVERRIDE === undefined;

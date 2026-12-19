@@ -1,6 +1,6 @@
-# Memory survey — where rho's heap memory goes (MEM lane, master a6581e6e)
+# Memory survey — where rho's heap memory goes
 
-Measured 2026-12-14/15 in `lane-mem`. Two measurement channels, both through
+Two measurement channels, both through
 the real pipeline:
 
 - **Byte-exact ABI microscope** (`lab/scratch/memabi.mjs`): the rich boundary's
@@ -26,7 +26,7 @@ the real pipeline:
 | Array/Bytes object | source law + ABI | 24 B (len/cap/data at +12/+16/+20) → 32 B class on master | fine (exact under a fine band) |
 | Array initial data | ABI | `raw_alloc(4 * stride)`, cap starts 4 | fine |
 | Map/Set object | source law | 32 B exactly (len/cap/data/used/slotSize) → exact class | fine |
-| Map/Set initial table | ABI + source law | eager `8 x 16 B = 128 B` (wide-value 8 x 24 B = 192 B) | **lever candidate** (lazy table would save 128 B per never-filled map; no repo workload benefits today) |
+| Map/Set initial table | ABI + source law | eager `8 x 16 B = 128 B` (wide-value 8 x 24 B = 192 B) | **lever candidate** (lazy table would save 128 B per never-filled map; no repo workload benefits from it) |
 | Struct / closure | source law | 12 B + fields (8-aligned); closure: vtable slot@12, captures after | fine |
 | Alignment | ABI, 32 ptrs | every pointer 8-aligned | fine |
 | Payload zeroing | ABI: pollute, free, realloc, read | payload zeroed before reuse on both bump and pop paths | fine |
@@ -94,8 +94,8 @@ refused lever used; the map in ir.ts documents it.
 
 The one big, measured waste source is **class rounding on small objects**
 (strings above all: 25–49% of every heap string's block on master). The lever
-that attacks it, its measured wins, and why it is REFUSED today are in
+that attacks it, its measured wins, and why it is refused are in
 `lab/notes/mem-levers.md`. The guard that keeps the eventual fix honest is the
 `mem/reentry-reuse` claimcheck probe (added by this lane).
 
-Provenance (2026-12-18, layout lane): the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and per-lane result records — was removed from the tracked tree (555 files, 39% of it compiled artifacts) and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.
+Provenance: the scratch tree this note cites — its harnesses, A/B drivers, repro fixtures and result records — was removed from the tracked tree and is preserved in full on the branch `backup/lab-scratch-2026-12` (branched at `ec75d7b3`); the numbers above stay reproducible from that branch.

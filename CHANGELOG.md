@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and a new pin holds the clean-first-run law: a fresh scaffold's check,
   build, run and test all succeed with empty stderr — zero warnings of any
   severity — and `rho run` prints exactly the pinned line.
-- **two behavior fixes from the coverage audit** —
+- **chained re-slices and `rho watch`'s watch set: two behavior fixes** —
   a chained re-slice (`xs[0..4][0..2]`) now answers the outlives law exactly
   as the two-step spelling does (the conditional-assigned chained form was
   refused with E0216 while its semantically identical two-step twin compiled:
@@ -357,7 +357,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Chinese twin across all copy layers. Skip-to-content is every page's first
   Tab stop, every run output is aria-live=polite, and the playground gains a
   status line (position, tab size, compiler version, last-run time).
-- **the coverage-audit fixes** — the interpolation format-spec knobs are
+- **bounded interpolation knobs, a null-guarded boundary read** — the interpolation format-spec knobs are
   bounded and honest: a width digit run past 1024 or a precision run past 27
   is refused at parse with a pointed E0100 naming the bound (ending the two
   wrong outputs); the typed scalar-array boundary fuzz caught
@@ -938,13 +938,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and TWO real discrepancies fixed in `rho build --help` (the build-options
   paragraph missed `simd` and `debug`; profiles carry the same 9 keys as
   `[build]`); README gains the Build profiles section.
-- **Written in rho: a LaTeX-math typesetter — the large-project proof, with
-  the usability survey it carried** — `showcase/mathpaper/` is 2,477 lines of pure
+- **Written in rho: a LaTeX-math typesetter — the large-project proof, and
+  the usability findings it surfaced** — `showcase/mathpaper/` is 2,477 lines of pure
   rho that parses a LaTeX-math subset, lays it out on a metrics-driven box
   model, and renders stroke-path SVG (no `<text>` ever). The landing page
   renders SIX formulas at build time through the real pipeline (the build
-  FAILS on drift). The project's usability survey is a deliverable in its own right —
-  8 ranked findings with file:line evidence: the formatter prints
+  FAILS on drift). The project surfaced its own usability findings —
+  8 ranked, with file:line evidence: findings with file:line evidence: the formatter prints
   `'\0'` as a RAW NUL byte, `return` cannot be a match arm's body, there is no
   divergence-typed loop, no top-level constants, single-line `if` expressions
   never survive the formatter, `pub` on types means three things by position,

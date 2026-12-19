@@ -1,8 +1,8 @@
 # rho 0.1.x Language Overview
 
-> **Status.** This overview describes the language rho 0.1.x implements today: everything
+> **Status.** This overview describes the language rho 0.1.x implements: everything
 > below is compiled and run by the test suite, nothing is marked "planned" that exists.
-> [README, Status](../README.md#status) is the complete, tested list of what works today
+> [README, Status](../README.md#status) is the complete, tested list of what works
 > and what does not.
 
 ## 1. Design Principles
@@ -392,9 +392,9 @@ element members, slices `Slice[T]` with the three view words).*
 A `value struct Name { ... }` is a user struct stored inline — no heap
 allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
 it is what makes pixel and vector work competitive" carried into a type rule.
-The grammar is one leading modifier on today's struct declaration — `value`
+The grammar is one leading modifier on the struct declaration — `value`
 before `struct` (a contextual keyword: `value` stays an ordinary identifier
-in every other position), fields and methods spelled exactly as today — so
+in every other position), fields and methods spelled exactly as in a plain struct — so
 there is no new declaration form to learn. The eligibility law: every field's
 type must itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`,
 `char`, another value struct — checked at the declaration and again at every
@@ -484,10 +484,10 @@ valid range — never a runtime trap, because there is no bounds check behind
 the store and so nothing to recover from; a non-literal index is a type
 error in the same family, naming the honest alternatives (`for v in arr`
 for element iteration, `arr.toArray()` for a computed position on a heap
-array). A fixed-array literal is today's array literal spelling under a
+array). A fixed-array literal is the array literal spelling under a
 `[T; N]` expectation: the element count must equal `N` exactly (the count
 is part of the type), and the element types unify the way array literals'
-do; without the expectation the same spelling stays today's heap `Array[T]`
+do; without the expectation the same spelling stays the heap `Array[T]`
 literal. `arr.toArray()` is the one copying escape hatch to a heap
 `Array[T]` — one allocation, then one `push` per element in order (the
 heap array literal's own shape, so RC-insert's borrowed-call rewrite
@@ -662,7 +662,7 @@ untouched; a heap element's read dups into the fresh owning reference the
 read yields, exactly like `a[i]`). A byte view rides the bytes helpers,
 whose header shape (len at +12, data pointer at +20, byte-indexed payload)
 both carriers share — `Slice[byte]` views an `Array[byte]` or a `Bytes`
-buffer identically. Writes need no `mut` (as today's `a[i] = v`), and a
+buffer identically. Writes need no `mut` (as with `a[i] = v`), and a
 slice views LIVE memory: growth is transparent (accesses re-read the data
 pointer each time — the view's own window is fixed at creation), and
 mutation through another alias made before the slice is visible — the
@@ -727,7 +727,7 @@ type-level mutability, which rho does not have: mutability is a binding
 property (`checkAssignStmt` reads the binding's `mutable` flag, never a
 type). `self: T` already means an ordinary parameter — only a bare `self`
 gets the parser's `isSelf` flag (`parseParamList`, `parser.ts`), so
-`fn grow(self: Counter)` is refused today with `must take 'self' as its
+`fn grow(self: Counter)` is refused with `must take 'self' as its
 first parameter`. `mut fn bump(self)` would mark the function rather than
 the receiver — a concept rho has no other use for, and two trait-requirement
 spellings where they need one. The call site adds no spelling:
@@ -764,7 +764,7 @@ be silently lost), immutable roots, and paths through index or
 method-call steps (`arr.get(0).grow()` — an element read hands back a
 fresh owned reference; borrowing it is the named follow-up). Aliasing and
 the move law: a mut call moves nothing — the receiver binding stays fully
-usable, as today's immutable calls leave it — and mutations through the
+usable, as immutable calls leave it — and mutations through the
 receiver are visible through every alias, the documented aliasing law user
 structs already follow (a plain `let` takes a second owning reference; a
 write through the `let mut` alias is visible through the immutable one).
@@ -783,15 +783,15 @@ from env+16).
 
 RC discipline. What the balance checker must see: the receiver enters the
 callee as a borrowed slot and leaves as it entered — zero drops in the
-callee, zero retains at the site; the object's one drop stays exactly
-where it is today, at the caller's scope end. The change is one rule in
+callee, zero retains at the site; the object's one drop stays at the
+caller's scope end. The change is one rule in
 `rc.ts`: `processFn` initializes borrowed parameters to their own slot
 state instead of `"owned"`, `collectFrameEndDrops` skips them, and the
 verifier treats a borrowed slot alive at exit as balanced (both its
 diagnoses key on owned slots). A consuming use of a borrowed slot would
 trip the `E0900`
 internal tripwire; the body law's refusals are what keep it unreachable,
-and the tripwire stays the compiler-bug backstop it is today. Nothing else
+and the tripwire remains the compiler-bug backstop. Nothing else
 moves: reads ride the existing load/dup pair, field writes ride
 `storeField`/`dropField`, and the leak check (`__rho_live_objects`) counts
 nothing new — a mut call performs two fewer RC operations than the
@@ -2133,7 +2133,7 @@ root file is the module's public surface:
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
   engines' crash reports) and rho's `rho_abi` section — format version 3
-  today (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
+  (`RHO_ABI_VERSION`; v2 added the parameter source names, v3 recorded
   the Option/Result slot offsets — the packed enum variant makes a payload
   slot's offset width-dependent) —
   carrying the compiler version, every export's boundary signature (the

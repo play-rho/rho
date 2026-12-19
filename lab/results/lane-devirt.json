@@ -12,7 +12,7 @@
     "load_15m": "34.92"
   },
   "method": "min-of-9 timed runs (performance.now) after 3 warm-ups per implementation, churn-guarded (see churn_guard); the timed unit is deterministic input generation + kernel + exact checksum (rho prints the checksum line inside the timed main, js/rust return it to the host). rho modules are compiled by @play-rho/compiler and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, min of 9) and include process start and engine compile. Rust is built with cargo --release --offline for wasm32-unknown-unknown and instantiated with empty imports on V8. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
-  "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel lanes — medians lie, the min with a re-check does not",
+  "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel load — medians lie, the min with a re-check does not",
   "kernels": {
     "mandel": {
       "description": "Mandelbrot escape counts, f64",

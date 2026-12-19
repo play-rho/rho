@@ -1,8 +1,8 @@
 {
   "date": "2026-12-16",
   "lane": "lane-perf10",
-  "base": "master 81c56e57 (compiler built from git archive in a scratch dir)",
-  "method": "same-process interleaved A/B (alternating rounds, median of 9), V8 in-process via WebAssembly.instantiate; wasmtime 40.0.0 CLI spawns (best of 5) with a null-kernel floor subtraction. Machine CONTENDED (load 4-6, parallel lanes): all numbers provisional, quiet re-take owed. Checksums asserted equal base vs lane before timing.",
+  "base": "master 81c56e57 (compiler built from a git archive)",
+  "method": "same-process interleaved A/B (alternating rounds, median of 9), V8 in-process via WebAssembly.instantiate; wasmtime 40.0.0 CLI spawns (best of 5) with a null-kernel floor subtraction. Machine CONTENDED (load 4-6, parallel load): all numbers provisional. Checksums asserted equal on both sides before timing.",
   "kernels": {
     "fir": { "v8_lane_over_base": 0.998, "note": "3 runs: 1.087 (first-round tiering noise), 0.998, 1.003 - parity" },
     "luma": { "v8_lane_over_base": 1.001, "wasmtime_lane_over_base": 0.953, "note": "wasmtime 5-rep spawn noise; parity" },

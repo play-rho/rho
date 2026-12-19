@@ -18,7 +18,7 @@
 //   node lab/mem/run.mjs --only 01-str   # substring filter on program names
 //
 // Workload examples compile with the CLI's disk resolver (import "std/x"
-// resolves against the worktree root), exactly like tools/examples.test.mjs.
+// resolves against the repository root), exactly like tools/examples.test.mjs.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -87,7 +87,7 @@ const POPULATIONS = {
   "31-qualified-pipeline-100k": { count: 100000, lawBytes: 6 },
 };
 
-// The real-workload examples the audit re-baselines (mission list).
+// The real-workload examples the audit measures.
 const WORKLOADS = [
   "examples/25-word-frequency.rho",
   "examples/40-image-pipeline.rho",

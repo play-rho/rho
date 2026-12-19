@@ -6,7 +6,7 @@ import { compile } from "../../../packages/compiler/dist/src/index.js";
 
 const [, , fileArg, fnArg] = process.argv;
 const src = readFileSync(fileArg, "utf8");
-const STD = "/private/tmp/rho-lane-perfrecv/std";
+const STD = resolve(process.cwd(), "std");
 const RESOLVE = (path, importingFile) => {
   const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
   try {

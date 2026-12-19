@@ -1,13 +1,13 @@
 # std — per-char string-append sites (the char-append lever map)
 
-Audit round 2, FINDING 9 record. The std-wide append idiom is
+The std-wide append idiom is
 `out += "${...}"`: one interpolated append per character/byte inside a
-manual while loop (31 sites at audit time; 27 after the std-dedup lane
-deleted the fmt/props substring copies and text's padStart moved to
-`repeat`). Recorded here as the lever map for a future lane — the fix is a
-COMPILER lever, not a std rewrite, so this lane changed none of the sites.
+manual while loop (31 sites when first counted; 27 after the fmt/props
+substring copies were deleted and text's padStart moved to
+`repeat`). Recorded here as the lever map — the fix is a
+COMPILER lever, not a std rewrite.
 
-## Why no site converts today (measured, not guessed)
+## Why no site converts (measured, not guessed)
 
 A plain string append and an interpolated append do NOT lower the same:
 
@@ -22,13 +22,13 @@ So every site below pays one extra formatter call and one extra allocation
 per character. No rho-source rewrite removes that: the appended value is a
 computed `char`/`i32`, rho 0.1 cannot spell a non-interpolating
 char-to-string append, and binding the value to a temp first still
-interpolates at the append (same two calls). hex.rho's encode — the audit's
-named candidate — appends `"${digitChar(...) as byte as char}"` (a computed
+interpolates at the append (same two calls). hex.rho's encode — the
+highest-traffic candidate — appends `"${digitChar(...) as byte as char}"` (a computed
 char), not a plain char variable against a lookup string, so it has no
-cheap conversion either. Nothing was churned; the honest win needs the
+cheap conversion either. The honest win needs the
 lever below.
 
-## The lever (future lane, compiler)
+## The lever (compiler work)
 
 A char-append (or scalar-append) builtin for `x += c` / `x += d` that
 formats into the accumulator's buffer in place — one call, no intermediate
@@ -36,7 +36,7 @@ one-char string — would delete one allocation per character across every
 site below. `rho_fmt_char` already knows how to spell the bytes; the lever
 is teaching the `+=` lowering to call it without the intermediate.
 
-## Sites (std/*.rho, branch lane-stddedup post-edit line numbers)
+## Sites (std/*.rho; line numbers against the current sources)
 
 | Site | Loop | Appended expression |
 |---|---|---|
