@@ -11,6 +11,31 @@
 // ordering laws, ns/op forms on a reconstructed result, and the summary
 // line's exact shape. The Node side runs this through the real compiler
 // with the host clock bound and leak-checks every run.
+//
+// WHAT THE MACHINE-DEPENDENT LINES CAN CATCH (the flake-triage contract:
+// a failing line names the host defect, and scheduling jitter cannot
+// false-fire any of them):
+// - "mono ordered", "mono monotone 500", "since nonnegative" catch a
+//   monotonicMs that steps backward (sinceMs then reads negative, and the
+//   negative Duration makes isNegative true) or is frozen (two equal reads
+//   still tie at 0 — ties are legal, every law here is NON-negative, never
+//   strictly increasing, so a quantized tick cannot false-fire them). The
+//   "since" line doubles as the std/time::isNegative tripwire: a loaded
+//   run's span from t2 lands in [1ms, 1s) on most runs — a positive
+//   sub-second Duration, the exact shape the sign bug once misread.
+// - "mono elapsed positive" catches a frozen clock: busy(50000) is real
+//   summed work (tens of microseconds measured against a sub-microsecond
+//   host tick, an ~800x margin), so the strict > 0.0 cannot read 0 on a
+//   host that moves at all — and load only ever LENGTHENS the span. The
+//   printed sum is argument-derived arithmetic, load-free.
+// - "bench stats ordered" / "bench nsop ordered" catch a harness that
+//   swaps or misreports its stats, or a negative batch span; the
+//   inequalities are exact consequences of sorting non-negative samples
+//   (total >= median by summation, no margin involved).
+// - the wall lines are floors (2020) and a shape check, far from any step
+//   a machine's wall clock can take under load.
+// Nothing here compares a wall delta to a monotonic delta — the wall view
+// is never measured across, by design.
 import "../bench.rho";
 import "../clock.rho";
 import "../time.rho";
