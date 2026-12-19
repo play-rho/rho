@@ -1316,7 +1316,7 @@ describe("reliability: ABI version mismatch fails loudly", () => {
 // then leaves the module to the engine's own validation.
 // ===========================================================================
 
-/** LEB128 unsigned, one number to bytes (hostile-module builder's helper). */
+/** LEB128 unsigned, one number to bytes (sizes, lengths, indices — u32 sites). */
 function hostileLebu(n) {
   const out = [];
   do {
@@ -1345,8 +1345,11 @@ function hostileLebs(n) {
  * A minimal hand-built module importing the named WASI field, exporting a
  * 1-page memory and a `main` of type () -> i32 whose body makes the call and
  * RETURNS THE SHIM'S ANSWER (so a test reads the errno straight off
- * `main()`). `data` is a list of [offset, bytes] active segments; offsets
- * encode as LEB128 (any in-memory address works).
+ * `main()`). `data` is a list of [offset, bytes] active segments; each offset
+ * is the operand of an `i32.const` (0x41), which the spec decodes as a
+ * SIGNED LEB128 — so it must spell `hostileLebs`, never the unsigned form
+ * whose byte at 64..127 flips sign (0x40 unsigned == -64 signed) and whose
+ * wider values (second byte 0x40..) do the same. Any in-memory address works.
  */
 function buildHostileWasiModule(field, body, data = []) {
   const section = (id, contents) => [id, ...hostileLebu(contents.length), ...contents];
@@ -1366,7 +1369,7 @@ function buildHostileWasiModule(field, body, data = []) {
   const fullBody = [0x00, ...body, 0x0b]; // no local groups, the body, end
   const code = vec([[...hostileLebu(fullBody.length), ...fullBody]]);
   const dataSec = vec(data.map(([offset, payload]) => [
-    0x00, 0x41, ...hostileLebu(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
+    0x00, 0x41, ...hostileLebs(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
   ]));
   const parts = [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -1397,6 +1400,67 @@ function hostileCall(fnIndex, fd, iovs, iovsLen, nr) {
 const HOSTILE_EBADF = 8;
 /** The stack discard, so a body can chain two calls and return the last errno. */
 const HOSTILE_DROP = 0x1a;
+
+describe("reliability: the hostile-module builder's data-offset encoding", () => {
+  // A data segment's offset is the operand of an `i32.const` (0x41 ... 0x0b),
+  // and the spec decodes THAT operand as a SIGNED LEB128 — the unsigned
+  // spelling silently corrupts: 64 encodes as the single byte 0x40, whose
+  // sign bit the signed reader sets, so the segment lands at -64 and
+  // instantiation dies of "data segment does not fit". The builder kept
+  // every test offset under 64 for a while (where both spellings agree);
+  // it now spells hostileLebs, so the harness self-tests the whole range —
+  // a generated module at each encoding class must validate, instantiate,
+  // and land its bytes at the INTENDED address.
+  const OFFSET_CLASSES = [
+    [64, "the first value where the unsigned byte (0x40) sign-flips"],
+    [96, "mid single-byte flip region 64..127"],
+    [127, "the last single-byte flip value (unsigned byte 0x7f)"],
+    [10000, "two-byte region whose unsigned second byte (0x4e) sign-flips"],
+    [65535, "the 1-page memory's last byte (three-byte signed encoding)"],
+  ];
+  for (const [offset, why] of OFFSET_CLASSES) {
+    it(`a segment at offset ${offset} round-trips through validation and lands at ${offset} (${why})`, async () => {
+      const payload = [0x41]; // one byte: 'A'
+      const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 24), [
+        [16, hostileIovec(offset, 1)], // the iovec names the intended address
+        [offset, payload], // the segment claims that same address
+      ]);
+      assert.equal(WebAssembly.validate(wasm), true, "the module must validate");
+      const seen = [];
+      const instance = await instantiateRho(wasm, (text) => seen.push(text));
+      assert.equal(instance.exports.main(), 0, "the honest call at the large offset answers SUCCESS");
+      assert.deepEqual(seen, ["A"], "the shim read the span at the intended address");
+      const bytes = new Uint8Array(instance.exports.memory.buffer);
+      assert.equal(bytes[offset], 0x41, "the segment's byte sits at exactly the intended offset");
+    });
+  }
+
+  it("the signed spelling is the fix: the unsigned one provably corrupts at 64", async () => {
+    // The byte-level truth, pinned so a revert to the unsigned helper fails
+    // HERE with the cause in the message, not three lines up in a layout
+    // test. 64 spells [0xc0 0x00] signed but [0x40] unsigned, and 0x40's
+    // sign bit makes the i32.const read -64 — so the old shape validated
+    // fine (a constant expression is a constant expression) and only died
+    // at instantiation, which is why the bug stayed silent under offsets
+    // that happened to be small.
+    assert.deepEqual(hostileLebu(64), [0x40], "unsigned: one byte, sign bit set");
+    assert.deepEqual(hostileLebs(64), [0xc0, 0x00], "signed: sign bit clear in the first byte");
+    const buggy = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 1, 24), [
+      [16, hostileIovec(64, 1)],
+      // The segment offset the unsigned helper USED to emit: its byte shape
+      // for 64 is exactly the signed encoding of -64.
+      [-64, [0x41]],
+    ]);
+    assert.equal(WebAssembly.validate(buggy), true, "the corrupt shape is well-typed — validation alone never caught it");
+    let err = null;
+    try {
+      await instantiateRho(buggy, () => {});
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err, "the unsigned spelling's -64 cannot instantiate: " + err);
+  });
+});
 
 describe("reliability: the boundary shim's iovec law", () => {
   it("fd_write with an honest iovec writes the span and answers 0 (the law's control)", async () => {
@@ -1535,13 +1599,14 @@ describe("reliability: the boundary shim's iovec law", () => {
     assert.equal(instance.exports.main(), 0, "an honest split call answers SUCCESS (0)");
     assert.deepEqual(seen, ["\u00e9"], "the two half-spans decode to the one character");
     // The astral case: '😀' is four UTF-8 bytes, each its own span. The
-    // four-entry table spans 16..48, so the payload (52..56) and the count
-    // cell (56..60) sit past it — disjoint, or the table's own bytes would
-    // lie. Every offset stays under 64: the builder spells segment offsets
-    // with an unsigned LEB the i32.const reads as signed, and 64+ flips sign.
-    const four = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 4, 56), [
-      [16, [...hostileIovec(52, 1), ...hostileIovec(53, 1), ...hostileIovec(54, 1), ...hostileIovec(55, 1)]],
-      [52, [0xf0, 0x9f, 0x98, 0x80]],
+    // four-entry table spans 16..48, so the payload (100..104) and the count
+    // cell (108..112) sit past it — disjoint, or the table's own bytes would
+    // lie. The payload sits at 100, deliberately past the 64 mark where an
+    // unsigned offset LEB would sign-flip: the builder spells i32.const
+    // operands with the spec's signed encoding, so any address lands.
+    const four = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 4, 108), [
+      [16, [...hostileIovec(100, 1), ...hostileIovec(101, 1), ...hostileIovec(102, 1), ...hostileIovec(103, 1)]],
+      [100, [0xf0, 0x9f, 0x98, 0x80]],
     ]);
     const seen4 = [];
     const instance4 = await instantiateRho(four, (text) => seen4.push(text));

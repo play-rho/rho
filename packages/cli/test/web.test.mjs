@@ -124,8 +124,12 @@ function hostileLebs(n) {
  * a test reads the errno straight off `probe()`), and `peek` of type
  * (i32) -> i32 returning the i32 cell at any address (so a test reads
  * memory bytes without a raw instance handle). `data` is a list of
- * [offset, bytes] active segments. The `rho_abi` custom section carries the
- * glue's own ABI version — the one thing the glue's load walk reads.
+ * [offset, bytes] active segments; each offset is the operand of an
+ * `i32.const` (0x41), which the spec decodes as a SIGNED LEB128 — the same
+ * law tools/reliability.test.mjs's builder pins — so the offset spells
+ * `hostileLebs` (the unsigned form sign-flips at 64). The `rho_abi` custom
+ * section carries the glue's own ABI version — the one thing the glue's
+ * load walk reads.
  */
 function buildHostileWasiModule(field, probeBody, data = []) {
   const section = (id, contents) => [id, ...hostileLebu(contents.length), ...contents];
@@ -152,7 +156,7 @@ function buildHostileWasiModule(field, probeBody, data = []) {
     [...hostileLebu(peekBody.length), ...peekBody],
   ]);
   const dataSec = vec(data.map(([offset, payload]) => [
-    0x00, 0x41, ...hostileLebu(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
+    0x00, 0x41, ...hostileLebs(offset), 0x0b, ...hostileLebu(payload.length), ...payload,
   ]));
   const parts = [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -1130,12 +1134,15 @@ describe("web glue: the WASI shims' iovec span law against hostile modules", () 
 
   it("an honest iovec writes its span and counts its bytes through the glue's fd_write (the law's control)", async () => {
     await inScratch(async (dir) => {
-      // iovs at 16: {ptr 40, len 3}; payload "rho" at 40; the count cell at
-      // 52 starts as the sentinel and must read back 3 after the call.
+      // iovs at 16: {ptr 100, len 3}; payload "rho" at 100 — deliberately
+      // past 64, where an unsigned offset LEB would sign-flip, so the
+      // signed spelling the builder must use is exercised for real; the
+      // count cell at 52 starts as the sentinel and must read back 3 after
+      // the call.
       const seen = [];
       const m = await loadHostileProbe(dir, "fd_write",
         hostileCall(1, 16, 1, 52),
-        [[16, hostileIovec(40, 3)], [40, [..."rho"].map((c) => c.charCodeAt(0))], [52, SENTINEL]],
+        [[16, hostileIovec(100, 3)], [100, [..."rho"].map((c) => c.charCodeAt(0))], [52, SENTINEL]],
         { write: (text, fd) => seen.push(text, fd) });
       assert.equal(m.probe(), 0, "an honest call answers SUCCESS (0)");
       assert.deepEqual(seen, ["rho", 1], "the span's bytes arrive decoded on fd 1");
