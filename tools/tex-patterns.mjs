@@ -964,8 +964,6 @@ const RHO_UNIT = `// version: 1.0.0
 /// # Example
 ///
 /// \`\`\`rho
-/// // expect-print: %%EX1%%
-/// // expect-print: %%EX2%%
 /// import "std/arrays";
 /// import "std/hyphen";
 ///
@@ -998,6 +996,8 @@ const RHO_UNIT = `// version: 1.0.0
 ///   0
 /// }
 /// \`\`\`
+///
+/// Prints \`%%EX1%%\`, then \`%%EX2%%\`.
 
 // --------------------------------------------------------------- data --
 

@@ -69,8 +69,6 @@ pub struct Heap[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0
-/// // expect-print: true
 /// import "std/pqueue";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -86,6 +84,8 @@ pub struct Heap[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0`, then `true`.
 pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
   let a: Array[T] = Array.new();
   Heap { a, less }
@@ -128,8 +128,6 @@ impl Heap[T] {
   /// # Example
   ///
   /// ```rho
-  /// // expect-print: 2
-  /// // expect-print: empty
   /// import "std/pqueue";
   ///
   /// fn lessInt(a: i32, b: i32) -> bool {
@@ -152,6 +150,8 @@ impl Heap[T] {
   ///   0
   /// }
   /// ```
+  ///
+  /// Prints `2`, then `empty` — the peek leaves the heap alone.
   pub fn peek(self) -> Option[T] {
     if self.a.len() == 0 {
       return Option::None;
@@ -173,8 +173,6 @@ impl Heap[T] {
   /// # Example
   ///
   /// ```rho
-  /// // expect-print: 3
-  /// // expect-print: 1
   /// import "std/pqueue";
   ///
   /// fn lessInt(a: i32, b: i32) -> bool {
@@ -195,6 +193,8 @@ impl Heap[T] {
   ///   0
   /// }
   /// ```
+  ///
+  /// Prints `3`, then `1` — the first pop under `less`.
   pub fn push(mut self, v: T) {
     self.a.push(v);
     self.siftUp(self.a.len() - 1);
@@ -218,10 +218,6 @@ impl Heap[T] {
   /// # Example
   ///
   /// ```rho
-  /// // expect-print: 2
-  /// // expect-print: 5
-  /// // expect-print: 9
-  /// // expect-print: 0
   /// import "std/pqueue";
   ///
   /// fn lessInt(a: i32, b: i32) -> bool {
@@ -245,6 +241,8 @@ impl Heap[T] {
   ///   0
   /// }
   /// ```
+  ///
+  /// Prints `2`, `5`, `9`, then `0` — ascending, and the empty pop answers None.
   pub fn pop(mut self) -> Option[T] {
     let n = self.a.len();
     if n == 0 {

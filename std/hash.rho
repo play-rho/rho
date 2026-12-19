@@ -134,8 +134,6 @@ fn fnv32Prime() -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 811c9dc5
-/// // expect-print: 4f9f2cab
 /// import "std/hash";
 ///
 /// fn main() -> i32 {
@@ -147,6 +145,8 @@ fn fnv32Prime() -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `811c9dc5` — the offset basis, empty input absorbing nothing — and `4f9f2cab`.
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
@@ -247,8 +247,6 @@ fn crcTable() -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: cbf43926
-/// // expect-print: 00000000
 /// import "std/hash";
 ///
 /// fn main() -> i32 {
@@ -260,6 +258,8 @@ fn crcTable() -> Array[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `cbf43926` — the standard's published vector — and `00000000`.
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
   let b = stringBytes(s);
@@ -448,7 +448,6 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: ef46db3751d8e999
 /// import "std/hash";
 ///
 /// fn main() -> i32 {
@@ -458,6 +457,8 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `ef46db3751d8e999` — the spec's own constant for empty input with seed 0.
 pub fn xxh64(b: Bytes) -> i64 {
   xxh64Seed(b, 0)
 }

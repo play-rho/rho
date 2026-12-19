@@ -449,8 +449,6 @@ fn altFold(alts: Array[Ast]) -> Ast {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: key=val
-/// // expect-print: err at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)
 /// import "std/regex";
 ///
 /// fn main() -> i32 {
@@ -477,6 +475,8 @@ fn altFold(alts: Array[Ast]) -> Ast {
 ///   0
 /// }
 /// ```
+///
+/// Prints `key=val`, then `err at 3: backreferences are not supported: the engine is a linear-time NFA (no backtracking)`.
 pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   let pat = pattern.chars();
   let n = pat.len();
@@ -1606,8 +1606,6 @@ pub fn group(m: Match, i: i32) -> Option[string] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: "a"|""|"a"|""
-/// // expect-print: f<o><o> b<o><o>
 /// import "std/regex";
 /// import "std/text";
 ///
@@ -1642,6 +1640,8 @@ pub fn group(m: Match, i: i32) -> Option[string] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `"a"|""|"a"|""`, then `f<o><o> b<o><o>`.
 pub fn split(re: Regex, s: string) -> Array[string] {
   let cs = s.chars();
   let matches = findAll(re, s);

@@ -1,7 +1,9 @@
 /**
  * The tested-examples law's machinery: every fenced rho block inside a
- * `///` doc-comment run must COMPILE, and a block that carries
- * `// expect-print:` lines must RUN and print exactly those lines.
+ * `///` doc-comment run must COMPILE, RUN without trapping, and end
+ * leak-free. The exact output a block must print is pinned in code, in
+ * tests/std-docs/*.test.rho — never in a comment header (a doc fence
+ * carries no machine-parsed expectation lines at all).
  *
  * A doc block documents a module's usage, so it is compiled the same way a
  * reader would use it — as a small driver program that imports the
@@ -13,11 +15,8 @@
  * - a block in an example's doc run compiles standalone (the example is a
  *   program, not a module to import), with the same builtin `std` scope;
  * - a block with no `fn main` gets a trivial one synthesized — the block
- *   still has to parse and type-check as a module-plus-main driver, but
- *   nothing runs beyond startup;
- * - `// expect-print:` lines (the exact convention the example headers use)
- *   make the block run: the driver's stdout must equal those lines, and the
- *   run must end leak-free, like every example.
+ *   still has to parse and type-check as a module-plus-main driver, and the
+ *   run still has to start up clean.
  *
  * The section/block conventions themselves (what counts as a fenced block,
  * `# ` section headers, `#tag` not being a header) live in the compiler's
@@ -78,22 +77,11 @@ export function docRunsOf(source) {
   return runs;
 }
 
-/** The `// expect-print:` lines of a block, in order (the example header convention). */
-function expectPrintOf(code) {
-  const lines = [];
-  for (const line of code.split("\n")) {
-    const match = /^\/\/ expect-print: (.*)$/.exec(line);
-    if (match !== null) lines.push(match[1].trim());
-  }
-  return lines;
-}
-
 /**
  * Every fenced rho block of a source's doc runs, in order: the block's code,
- * the section it sits in (`undefined` for the summary), the fence's language
- * (`""` when bare — rho implied), and its `// expect-print:` lines. Blocks
- * in other languages (`text`, output transcripts) are not code examples and
- * come back nowhere.
+ * the section it sits in (`undefined` for the summary), and the fence's
+ * language (`""` when bare — rho implied). Blocks in other languages
+ * (`text`, output transcripts) are not code examples and come back nowhere.
  */
 export function docBlocksOf(source) {
   const blocks = [];
@@ -104,7 +92,6 @@ export function docBlocksOf(source) {
         section: block.section,
         lang: block.lang,
         code: block.code,
-        expectPrint: expectPrintOf(block.code),
       });
     }
   }

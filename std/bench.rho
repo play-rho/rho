@@ -67,10 +67,6 @@ fn defaultBatches() -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
-/// // expect-print: true
-/// // expect-print: sum
-/// // expect-print: 5000
 /// import "std/bench";
 ///
 /// fn main() -> i32 {
@@ -92,6 +88,8 @@ fn defaultBatches() -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true`, `true`, `sum`, then `5000` — the laws hold, and the run carried 5000 iterations in all.
 pub fn bench(name: string, iters: i32, body: () -> unit) -> BenchResult {
   benchBatches(name, defaultBatches(), iters, body)
 }

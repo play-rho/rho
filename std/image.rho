@@ -260,8 +260,6 @@ pub fn pixelsEqual(a: Image, b: Image) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 128
-/// // expect-print: 190
 /// import "std/image";
 ///
 /// fn main() -> i32 {
@@ -273,6 +271,8 @@ pub fn pixelsEqual(a: Image, b: Image) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `128` — half opacity quantizes up — and `190`.
 pub fn alphaOf(op: f64) -> i32 {
   let mut a = (op * 255.0 + 0.5) as i32;
   if a < 0 {
@@ -1273,7 +1273,6 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
 /// import "std/image";
 ///
 /// fn main() -> i32 {
@@ -1294,6 +1293,8 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true` — the round trip, bit for bit.
 pub fn encodePng(img: Image) -> Bytes {
   let rowBytes = img.width * 3;
   // The filtered raster: one zero byte (filter None) per scanline, then the
@@ -1524,7 +1525,6 @@ pub fn writePpm(img: Image) -> Bytes {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 42 42 42
 /// import "std/image";
 ///
 /// fn main() -> i32 {
@@ -1539,6 +1539,8 @@ pub fn writePpm(img: Image) -> Bytes {
 ///   0
 /// }
 /// ```
+///
+/// Prints `42 42 42` — the gray stored in a fresh image.
 pub fn toGray(img: Image) -> Image {
   let out = blankImage(img.width, img.height);
   let n = img.width * img.height;

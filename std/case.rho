@@ -889,8 +889,6 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: Ω Ω Я Ж
-/// // expect-print: STRAßE
 /// import "std/case";
 ///
 /// fn main() -> i32 {
@@ -902,6 +900,8 @@ fn find(keys: Array[i32], cp: i32) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `Ω Ω Я Ж`, then `STRAßE` — ß passes through untouched.
 pub fn upper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -946,8 +946,6 @@ pub fn upper(s: string) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: ÿ ω ж я
-/// // expect-print: i
 /// import "std/case";
 ///
 /// fn main() -> i32 {
@@ -959,6 +957,8 @@ pub fn upper(s: string) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `ÿ ω ж я`, then `i`.
 pub fn lower(s: string) -> string {
   let cs = s.chars();
   let mut out = "";

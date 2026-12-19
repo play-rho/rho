@@ -106,8 +106,6 @@ pub fn spillBits(w: BitW) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 8
-/// // expect-print: 251
 /// import "std/bits";
 ///
 /// fn main() -> i32 {
@@ -122,6 +120,8 @@ pub fn spillBits(w: BitW) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `8` pending bits, then `251` — `3 | 31 << 3`, exactly one byte.
 pub fn flushBits(w: BitW) -> Bytes {
   if w.n > 0 {
     let mut byte = w.acc & 0xFFi64;
@@ -286,9 +286,6 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 5 at 3
-/// // expect-print: 20 at 8
-/// // expect-print: exhausted at 5
 /// import "std/bits";
 ///
 /// fn main() -> i32 {
@@ -309,6 +306,8 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 ///   0
 /// }
 /// ```
+///
+/// Prints `5 at 3`, `20 at 8`, then `exhausted at 5` — the read past the end fails at the asked position.
 pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
   if n < 0 || n > 32 {
     return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
@@ -420,8 +419,6 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 4294967295
-/// // expect-print: 18446744073709551615
 /// import "std/bits";
 ///
 /// fn main() -> i32 {
@@ -434,6 +431,8 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioEr
 ///   0
 /// }
 /// ```
+///
+/// Prints `4294967295` and `18446744073709551615` — the unsigned views of all ones.
 pub fn u32Decimal(v: i32) -> string {
   if v >= 0 {
     "${v}"

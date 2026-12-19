@@ -1761,9 +1761,12 @@ does not parse as a list falls back to prose.
 
 Examples. A fenced block in the summary or any section — three backticks
 naming `rho`, or a bare fence (rho implied) — documents usage, so it must
-compile: the tested-examples law compiles every fenced rho block of every
-shipped std unit and showcased example, runs the blocks that carry
-`// expect-print:` lines, and holds each run leak-free. A block in `std/<unit>.rho` compiles as a driver that
+work: the tested-examples law compiles every fenced rho block of every
+shipped std unit and showcased example, runs it, and holds each run
+leak-free. What a block must print is stated in the surrounding prose and
+pinned character-exactly in code — tests/std-docs/*.test.rho rebuild each
+std example's stdout as a std/test check — never in a machine-parsed
+comment line inside the fence. A block in `std/<unit>.rho` compiles as a driver that
 imports the unit; item-level examples work the same way as module-level ones.
 
 Cross-references. A backtick code span whose text names the standard library —

@@ -135,9 +135,6 @@ pub fn isEmpty(s: Bitset) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
-/// // expect-print: false
-/// // expect-print: false
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -150,6 +147,8 @@ pub fn isEmpty(s: Bitset) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true`, `false`, `false` — out-of-span and negative indexes answer false, never a trap.
 pub fn test(s: Bitset, i: i32) -> bool {
   if i < 0 {
     return false;
@@ -182,9 +181,6 @@ pub fn test(s: Bitset, i: i32) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: 5
-/// // expect-print: 70
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -201,6 +197,8 @@ pub fn test(s: Bitset, i: i32) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2`, `5`, `70` — one line each, ascending.
 pub fn set(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -276,8 +274,6 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 5
-/// // expect-print: 10 11 12 13 14
 /// import "std/bitset";
 ///
 /// fn show(xs: Array[i32]) -> string {
@@ -303,6 +299,8 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `5`, then `10 11 12 13 14`.
 pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
@@ -369,8 +367,6 @@ pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 3
-/// // expect-print: true
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -384,6 +380,8 @@ pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `3`, then `true` — union is commutative to the last word.
 pub fn union(a: Bitset, b: Bitset) -> Bitset {
   let n = if a.words.len() > b.words.len() {
     a.words.len()
@@ -425,8 +423,6 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1
-/// // expect-print: 2
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -440,6 +436,8 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1`, then `2`.
 pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   let n = if a.words.len() < b.words.len() {
     a.words.len()
@@ -471,9 +469,6 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0 1
-/// // expect-print: 0
-/// // expect-print: 3
 /// import "std/bitset";
 ///
 /// fn show(xs: Array[i32]) -> string {
@@ -501,6 +496,8 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0 1`, then `0`, then `3` — the difference never touches its arguments.
 pub fn difference(a: Bitset, b: Bitset) -> Bitset {
   let mut words: Array[i64] = Array.new();
   let mut i = 0;
@@ -533,8 +530,6 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 62
-/// // expect-print: true
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -548,6 +543,8 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `62`, then `true` — complementing back is the identity.
 pub fn complement(a: Bitset) -> Bitset {
   let mut words: Array[i64] = Array.new();
   let mut i = 0;
@@ -578,8 +575,6 @@ pub fn complement(a: Bitset) -> Bitset {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 5
-/// // expect-print: 1
 /// import "std/bitset";
 ///
 /// fn main() -> i32 {
@@ -593,6 +588,8 @@ pub fn complement(a: Bitset) -> Bitset {
 ///   0
 /// }
 /// ```
+///
+/// Prints `5`, then `1` allocated word.
 pub fn bits(s: Bitset) -> Array[i32] {
   let out: Array[i32] = Array.new();
   let mut w = 0;

@@ -1,0 +1,532 @@
+// title: std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort
+//
+// The std doc-comment examples, held for real. The doc fences in std/*.rho
+// describe usage in prose; this suite (and its siblings under tests/std-docs)
+// owns the machine-checkable half: every example's exact printed output is
+// rebuilt in code, pinned with a std/test check, and printed — the
+// expectation lives in code, never in a comment header. Each `ex*` function
+// reconstructs one doc example's stdout byte for byte; a drift in any unit's
+// behavior or in its documented output fails the run by exit status.
+
+import "../../std/arrays.rho";
+import "../../std/bitset.rho";
+import "../../std/deque.rho";
+import "../../std/iter.rho";
+import "../../std/omap.rho";
+import "../../std/pqueue.rho";
+import "../../std/sort.rho";
+import "../../std/test.rho";
+
+// The doc examples' space-joined display for Array[i32], as their own
+// fenced helpers spell it.
+fn joinI32(xs: Array[i32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < xs.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "${xs[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn lessInt(a: i32, b: i32) -> bool {
+  a < b
+}
+
+// The doc examples' comparators, spelled as named functions exactly where
+// their fences spell them.
+fn shorterStr(a: string, b: string) -> bool {
+  a.charsCount() < b.charsCount()
+}
+
+fn pairLess(a: (i32, string), b: (i32, string)) -> bool {
+  a.0 < b.0
+}
+
+fn evenI32(v: i32) -> bool {
+  v % 2 == 0
+}
+
+struct Row {
+  id: i32,
+  name: string,
+}
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
+  let s = test::eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+fn exArraysConcat() -> string {
+  let mut out = "";
+  let a = arrays::range(1, 3, 1);
+  let b = arrays::range(3, 4, 1);
+  out += joinI32(arrays::concat(a, b)) + "\n";
+  out += "${a.len()} + ${b.len()}\n";
+  out
+}
+
+fn exArraysZip() -> string {
+  let mut out = "";
+  let pairs = arrays::zip([1, 2, 3], ["a", "b"]);
+  let mut line = "";
+  for p in pairs {
+    if line.len() > 0 {
+      line += " ";
+    }
+    line += "(${p.0}, ${p.1})";
+  }
+  out += line + "\n";
+  let shorter = arrays::zip(["a"], [1, 2]).len();
+  out += "${shorter}\n";
+  out
+}
+
+fn exArraysFlatten() -> string {
+  let mut out = "";
+  let none: Array[i32] = Array.new();
+  let groups: Array[Array[i32]] = [[1, 2], [3], none, [4]];
+  out += joinI32(arrays::flatten(groups)) + "\n";
+  let empty: Array[Array[i32]] = Array.new();
+  out += "${arrays::flatten(empty).len()}\n";
+  out
+}
+
+fn exArraysSlice() -> string {
+  let mut out = "";
+  let a = arrays::range(1, 6, 1);
+  let s = arrays::slice(a, 1, 3);
+  out += "${s[0]} ${s[1]}\n";
+  out += "${arrays::slice(a, 9, 12).len()}\n";
+  out
+}
+
+fn exArraysRange() -> string {
+  let mut out = "";
+  out += joinI32(arrays::range(0, 10, 3)) + "\n";
+  out += joinI32(arrays::range(5, 0, -1)) + "\n";
+  out += "${arrays::range(0, 9, 0).len()}\n";
+  out
+}
+
+fn exArraysJoinChars() -> string {
+  let mut out = "";
+  out += arrays::joinChars(['a', 'b', 'c'], ".") + "\n";
+  out += arrays::joinChars("rho".chars(), "") + "\n";
+  out
+}
+
+fn exBitsetTest() -> string {
+  let mut out = "";
+  let s = bitset::set(bitset::set(bitset::new(), 3), 70);
+  out += "${bitset::test(s, 3)}\n";
+  out += "${bitset::test(s, 4)}\n";
+  out += "${bitset::test(s, -1)}\n";
+  out
+}
+
+fn exBitsetBits() -> string {
+  let mut out = "";
+  let mut s = bitset::new();
+  s = bitset::set(s, 2);
+  s = bitset::set(s, 5);
+  s = bitset::set(s, 70);
+  for x in bitset::bits(s) {
+    out += "${x}\n";
+  }
+  out
+}
+
+fn exBitsetSetRange() -> string {
+  let mut out = "";
+  let s = bitset::setRange(bitset::new(), 10, 15);
+  out += "${bitset::count(s)}\n";
+  out += joinI32(bitset::bits(s)) + "\n";
+  out
+}
+
+fn exBitsetUnion() -> string {
+  let mut out = "";
+  let a = bitset::setRange(bitset::new(), 0, 2);
+  let b = bitset::setRange(bitset::new(), 1, 3);
+  let u = bitset::union(a, b);
+  out += "${bitset::count(u)}\n";
+  out += "${u == bitset::union(b, a)}\n";
+  out
+}
+
+fn exBitsetIntersection() -> string {
+  let mut out = "";
+  let a = bitset::setRange(bitset::new(), 0, 3);
+  let b = bitset::setRange(bitset::new(), 2, 5);
+  let both = bitset::intersection(a, b);
+  out += "${bitset::count(both)}\n";
+  out += "${bitset::bits(both)[0]}\n";
+  out
+}
+
+fn exBitsetDifference() -> string {
+  let mut out = "";
+  let a = bitset::setRange(bitset::new(), 0, 3);
+  let b = bitset::setRange(bitset::new(), 2, 5);
+  out += joinI32(bitset::bits(bitset::difference(a, b))) + "\n";
+  out += "${bitset::count(bitset::difference(a, a))}\n";
+  out += "${bitset::count(a)}\n";
+  out
+}
+
+fn exBitsetComplement() -> string {
+  let mut out = "";
+  let a = bitset::setRange(bitset::new(), 0, 2);
+  let c = bitset::complement(a);
+  out += "${bitset::count(c)}\n";
+  out += "${bitset::isEmpty(bitset::difference(bitset::complement(c), a))}\n";
+  out
+}
+
+fn exBitsetTrim() -> string {
+  let mut out = "";
+  let mut s = bitset::set(bitset::set(bitset::new(), 5), 70);
+  s = bitset::clear(s, 70);
+  out += "${bitset::bits(s)[0]}\n";
+  out += "${bitset::allocatedWords(s)}\n";
+  out
+}
+
+fn exDequeNew() -> string {
+  let mut out = "";
+  let d = deque::new(0);
+  out += "${d.len()} ${d.capacity()}\n";
+  out
+}
+
+fn exDequeFrom() -> string {
+  let mut out = "";
+  let mut d = deque::from([1, 2, 3]);
+  if let Option::Some(v) = d.popBack() {
+    out += "${v}\n";
+  }
+  let rest = d.toFrontArray();
+  out += joinI32(rest) + "\n";
+  out
+}
+
+fn exDequeEnds() -> string {
+  let mut out = "";
+  let mut d = deque::new(0);
+  d.pushBack(1);
+  d.pushFront(2);
+  d.pushBack(3);
+  let arr = d.toFrontArray();
+  let mut line = "[";
+  let mut i = 0;
+  while i < arr.len() {
+    if i > 0 {
+      line += ", ";
+    }
+    line += "${arr[i]}";
+    i += 1;
+  }
+  out += line + "]\n";
+  if let Option::Some(v) = d.popFront() {
+    out += "popped ${v}, now ${d.len()} long\n";
+  }
+  out
+}
+
+fn exDequeDrain() -> string {
+  let mut out = "";
+  let mut d = deque::from([1, 2, 3]);
+  while let Option::Some(v) = d.popFront() {
+    out += "${v}\n";
+  }
+  out += "empty=${d.isEmpty()}\n";
+  out
+}
+
+fn exIterMapFilter() -> string {
+  let mut out = "";
+  let squares = iter::map([1, 2, 3, 4], fn(x) => x * x);
+  let even = iter::filter(squares, fn(v) => v % 2 == 0);
+  for v in even {
+    out += "${v}\n";
+  }
+  out += "${iter::sum(even)}\n";
+  out
+}
+
+fn exIterFold() -> string {
+  let mut out = "";
+  out += "${iter::fold([10, 20, 30], 0, fn(acc, v) => acc + v)}\n";
+  let none: Array[i32] = Array.new();
+  out += "${iter::fold(none, 0, fn(acc, v) => acc + v)}\n";
+  out
+}
+
+fn exIterMax() -> string {
+  let mut out = "";
+  out += "${iter::max([3, 5, 2]).unwrapOr(0 - 1)}\n";
+  let none: Array[i32] = Array.new();
+  out += "${iter::max(none).isNone()}\n";
+  out
+}
+
+fn exIterMaxBy() -> string {
+  let mut out = "";
+  let words: Array[string] = ["aa", "bb", "c"];
+  if let Option::Some(longest) = iter::maxBy(words, shorterStr) {
+    out += "${longest}\n";
+  }
+  let none: Array[string] = Array.new();
+  match iter::maxBy(none, shorterStr) {
+    Option::Some(_) => {
+      out += "some\n";
+    },
+    Option::None => {
+      out += "none\n";
+    },
+  }
+  out
+}
+
+fn exIterFind() -> string {
+  let mut out = "";
+  let roster: Array[Row] = [Row { id: 7, name: "Mara" }, Row { id: 2, name: "Jules" }];
+  if let Option::Some(r) = iter::find(roster, fn(r) => r.id == 7) {
+    out += "${r.name}\n";
+  }
+  let miss = iter::find(roster, fn(r) => r.id == 9);
+  out += "${miss.isNone()}\n";
+  out
+}
+
+fn exIterFlatMap() -> string {
+  let mut out = "";
+  let runs = iter::flatMap([2, 3, 0], fn(n) => arrays::range(0, n, 1));
+  out += joinI32(runs) + "\n";
+  out += "${iter::flatMap([3, 1], fn(n) => arrays::repeat(9, n)).len()}\n";
+  out
+}
+
+fn exIterLazy() -> string {
+  let mut out = "";
+  let xs = [3, 1, 4, 1, 5, 2, 8];
+  let total = iter::lazy(xs).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }).map(fn(v: i32) -> i32 {
+    v * 2
+  }).sum();
+  out += "${total}\n";
+  let doubled = iter::lazy(xs).filter(fn(v: i32) -> bool {
+    v % 2 == 0
+  }).map(fn(v: i32) -> i32 {
+    v * 2
+  }).collect();
+  out += joinI32(doubled) + "\n";
+  out += "${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}\n";
+  out
+}
+
+fn exOmapNew() -> string {
+  let mut out = "";
+  let m = omap::omapNew("", lessInt);
+  out += "${omap::omapLen(m)}\n";
+  out
+}
+
+fn exOmapPairs() -> string {
+  let mut out = "";
+  let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 5, "apple"), 2, "pear");
+  for (k, v) in omap::omapPairs(m) {
+    out += "${k} ${v}\n";
+  }
+  if let Option::Some((minK, _)) = omap::omapMin(m) {
+    out += "min ${minK}\n";
+  }
+  out
+}
+
+fn exOmapGet() -> string {
+  let mut out = "";
+  let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 7, "apple"), 2, "pear");
+  match omap::omapGet(m, 7) {
+    Option::Some(v) => {
+      out += "${v}\n";
+    },
+    Option::None => {
+      out += "none\n";
+    },
+  }
+  match omap::omapGet(m, 9) {
+    Option::Some(v) => {
+      out += "${v}\n";
+    },
+    Option::None => {
+      out += "none\n";
+    },
+  }
+  out
+}
+
+fn exOmapRemove() -> string {
+  let mut out = "";
+  let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 3, "c"), 7, "g");
+  let gone = omap::omapRemove(omap::omapRemove(m, 3), 99);
+  out += "${omap::omapLen(gone)}\n";
+  match omap::omapGet(gone, 3) {
+    Option::Some(_) => {
+      out += "some\n";
+    },
+    Option::None => {
+      out += "none\n";
+    },
+  }
+  out
+}
+
+fn exPqueueNew() -> string {
+  let mut out = "";
+  let h = pqueue::new(lessInt);
+  out += "${h.len()}\n";
+  out += "${h.isEmpty()}\n";
+  out
+}
+
+fn exPqueuePeek() -> string {
+  let mut out = "";
+  let mut h = pqueue::new(lessInt);
+  h.push(5);
+  h.push(2);
+  if let Option::Some(top) = h.peek() {
+    out += "${top}\n";
+  }
+  let e = pqueue::new(lessInt);
+  if let Option::None = e.peek() {
+    out += "empty\n";
+  }
+  out
+}
+
+fn exPqueuePushPop() -> string {
+  let mut out = "";
+  let mut h = pqueue::new(lessInt);
+  h.push(5);
+  h.push(1);
+  h.push(9);
+  out += "${h.len()}\n";
+  if let Option::Some(top) = h.pop() {
+    out += "${top}\n";
+  }
+  out
+}
+
+fn exPqueueDrain() -> string {
+  let mut out = "";
+  let mut h = pqueue::new(lessInt);
+  h.push(5);
+  h.push(9);
+  h.push(2);
+  while let Option::Some(v) = h.pop() {
+    out += "${v}\n";
+  }
+  if let Option::None = h.pop() {
+    out += "0\n";
+  }
+  out
+}
+
+fn exSortStable() -> string {
+  let mut out = "";
+  let xs: Array[(i32, string)] = [(2, "a"), (1, "b"), (2, "c")];
+  for p in sort::sortBy(xs, pairLess) {
+    out += "${p.0} ${p.1}\n";
+  }
+  out
+}
+
+fn exSortByCmp() -> string {
+  let mut out = "";
+  let xs: Array[i32] = [3, 1, 2];
+  let asc = sort::byCmp(xs, fn(a, b) => a - b);
+  let desc = sort::byCmp(xs, fn(a, b) => b - a);
+  out += "${asc[0]} ${asc[1]} ${asc[2]}\n";
+  out += "${desc[0]} ${desc[1]} ${desc[2]}\n";
+  out
+}
+
+fn exSortBounds() -> string {
+  let mut out = "";
+  let a: Array[i32] = [1, 3, 3, 7];
+  out += "${sort::lowerBound(a, 3, lessInt)}\n";
+  out += "${sort::upperBound(a, 3, lessInt)}\n";
+  match sort::binarySearch(a, 5, lessInt) {
+    Option::Some(_) => {
+      out += "some\n";
+    },
+    Option::None => {
+      out += "none\n";
+    },
+  }
+  out
+}
+
+fn exSortFillRetain() -> string {
+  let mut out = "";
+  let mut a: Array[i32] = [0, 1, 2, 4];
+  out += "${sort::fill(a, 9, 1, 3)}\n";
+  out += "${a[0]} ${a[1]} ${a[2]} ${a[3]}\n";
+  let mut b: Array[i32] = [3, 6, 5, 8];
+  let kept = sort::retain(b, evenI32);
+  out += "${b[0]} ${b[1]} (kept ${kept})\n";
+  out
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = check(s, "arrays::concat", "1 2 3\n2 + 1\n", exArraysConcat());
+  let s = check(s, "arrays::zip", "(1, a) (2, b)\n1\n", exArraysZip());
+  let s = check(s, "arrays::flatten", "1 2 3 4\n0\n", exArraysFlatten());
+  let s = check(s, "arrays::slice", "2 3\n0\n", exArraysSlice());
+  let s = check(s, "arrays::range", "0 3 6 9\n5 4 3 2 1\n0\n", exArraysRange());
+  let s = check(s, "arrays::joinChars", "a.b.c\nrho\n", exArraysJoinChars());
+  let s = check(s, "bitset::test", "true\nfalse\nfalse\n", exBitsetTest());
+  let s = check(s, "bitset::bits", "2\n5\n70\n", exBitsetBits());
+  let s = check(s, "bitset::setRange", "5\n10 11 12 13 14\n", exBitsetSetRange());
+  let s = check(s, "bitset::union", "3\ntrue\n", exBitsetUnion());
+  let s = check(s, "bitset::intersection", "1\n2\n", exBitsetIntersection());
+  let s = check(s, "bitset::difference", "0 1\n0\n3\n", exBitsetDifference());
+  let s = check(s, "bitset::complement", "62\ntrue\n", exBitsetComplement());
+  let s = check(s, "bitset::clear trims", "5\n1\n", exBitsetTrim());
+  let s = check(s, "deque::new", "0 4\n", exDequeNew());
+  let s = check(s, "deque::from", "3\n1 2\n", exDequeFrom());
+  let s = check(s, "deque ends push/pop", "[2, 1, 3]\npopped 2, now 2 long\n", exDequeEnds());
+  let s = check(s, "deque drain", "1\n2\n3\nempty=true\n", exDequeDrain());
+  let s = check(s, "iter::map/filter", "4\n16\n20\n", exIterMapFilter());
+  let s = check(s, "iter::fold", "60\n0\n", exIterFold());
+  let s = check(s, "iter::max", "5\ntrue\n", exIterMax());
+  let s = check(s, "iter::maxBy", "aa\nnone\n", exIterMaxBy());
+  let s = check(s, "iter::find", "Mara\ntrue\n", exIterFind());
+  let s = check(s, "iter::flatMap", "0 1 0 1 2\n4\n", exIterFlatMap());
+  let s = check(s, "iter::lazy", "28\n8 4 16\n2\n", exIterLazy());
+  let s = check(s, "omap::omapNew", "0\n", exOmapNew());
+  let s = check(s, "omap::omapPairs/omapMin", "2 pear\n5 apple\nmin 2\n", exOmapPairs());
+  let s = check(s, "omap::omapGet", "apple\nnone\n", exOmapGet());
+  let s = check(s, "omap::omapRemove", "1\nnone\n", exOmapRemove());
+  let s = check(s, "pqueue::new", "0\ntrue\n", exPqueueNew());
+  let s = check(s, "pqueue::peek", "2\nempty\n", exPqueuePeek());
+  let s = check(s, "pqueue push/pop", "3\n1\n", exPqueuePushPop());
+  let s = check(s, "pqueue drain", "2\n5\n9\n0\n", exPqueueDrain());
+  let s = check(s, "sort::sortBy stability", "1 b\n2 a\n2 c\n", exSortStable());
+  let s = check(s, "sort::byCmp", "1 2 3\n3 2 1\n", exSortByCmp());
+  let s = check(s, "sort bounds", "1\n3\nnone\n", exSortBounds());
+  let s = check(s, "sort::fill/retain", "2\n0 9 9 4\n6 8 (kept 2)\n", exSortFillRetain());
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
+}

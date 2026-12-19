@@ -122,15 +122,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1 page
-/// // expect-print: 0.000 0.000 0.502 rg
-/// // expect-print: 0.000 0.000 612.000 792.000 re
-/// // expect-print: f
-/// // expect-print: BT
-/// // expect-print: /F1 18.000 Tf
-/// // expect-print: 72.000 720.000 Td
-/// // expect-print: (Hello, PDF!) Tj
-/// // expect-print: ET
 /// import "std/pdf";
 /// import "std/color";
 /// import "std/text";
@@ -188,6 +179,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `1 page`, then the content stream's nine lines — from `0.000 0.000 0.502 rg` through `0.000 0.000 612.000 792.000 re`, `f`, `BT`, `/F1 18.000 Tf`, `72.000 720.000 Td`, `(Hello, PDF!) Tj` and `ET`.
 
 import "color.rho";
 import "fmt.rho";

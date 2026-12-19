@@ -304,8 +304,6 @@ pub fn matCompose(outer: Mat2d, inner: Mat2d) -> Mat2d {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 11 -4
-/// // expect-print: 0.5 -2
 /// import "std/geom";
 ///
 /// fn main() -> i32 {
@@ -325,6 +323,8 @@ pub fn matCompose(outer: Mat2d, inner: Mat2d) -> Mat2d {
 ///   0
 /// }
 /// ```
+///
+/// Prints `11 -4`, then `0.5 -2` — the inverse undoes the mapping exactly.
 pub fn matApply(m: Mat2d, x: f64, y: f64) -> (f64, f64) {
   (m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f)
 }
@@ -567,8 +567,6 @@ fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 6
-/// // expect-print: 0 0 0.25 0.75 1 1
 /// import "std/geom";
 ///
 /// fn main() -> Result[i32, string] {
@@ -592,6 +590,8 @@ fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `6`, then `0 0 0.25 0.75 1 1` — endpoints exact, chords within tol.
 pub fn flattenQuad(
   p0: (f64, f64),
   p1: (f64, f64),

@@ -38,8 +38,6 @@
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1 2 3
-/// // expect-print: 2 + 1
 /// import "std/arrays";
 ///
 /// fn show(a: Array[i32]) -> string {
@@ -64,6 +62,8 @@
 ///   0
 /// }
 /// ```
+///
+/// Prints `1 2 3`, then `2 + 1` — the lengths add, nothing else changes.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
   let out: Array[T] = Array.new();
   let mut i = 0;
@@ -90,8 +90,6 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: (1, a) (2, b)
-/// // expect-print: 1
 /// import "std/arrays";
 ///
 /// fn main() -> i32 {
@@ -110,6 +108,8 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `(1, a) (2, b)`, then `1` — the extra `3` has no partner.
 pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
   let n = if a.len() < b.len() {
     a.len()
@@ -138,8 +138,6 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1 2 3 4
-/// // expect-print: 0
 /// import "std/arrays";
 ///
 /// fn main() -> i32 {
@@ -162,6 +160,8 @@ pub fn zip[T, U](a: Array[T], b: Array[U]) -> Array[(T, U)] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1 2 3 4`, then `0` for the empty nesting.
 pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
   let out: Array[T] = Array.new();
   for inner in nested {
@@ -181,8 +181,6 @@ pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 3
-/// // expect-print: 0
 /// import "std/arrays";
 ///
 /// fn main() -> i32 {
@@ -195,6 +193,8 @@ pub fn flatten[T](nested: Array[Array[T]]) -> Array[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2 3`, then `0` — the out-of-range slice is empty, never a trap.
 pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
   let n = a.len();
   let lo = if start < 0 {
@@ -268,9 +268,6 @@ pub fn repeat[T](v: T, n: i32) -> Array[T] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0 3 6 9
-/// // expect-print: 5 4 3 2 1
-/// // expect-print: 0
 /// import "std/arrays";
 ///
 /// fn show(a: Array[i32]) -> string {
@@ -295,6 +292,8 @@ pub fn repeat[T](v: T, n: i32) -> Array[T] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0 3 6 9`, `5 4 3 2 1`, then `0` — the step-0 request refuses as empty.
 pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
   let out: Array[i32] = Array.new();
   if step == 0 {
@@ -338,8 +337,6 @@ pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: a.b.c
-/// // expect-print: rho
 /// import "std/arrays";
 ///
 /// fn main() -> i32 {
@@ -350,6 +347,8 @@ pub fn range(start: i32, end: i32, step: i32) -> Array[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `a.b.c`, then `rho`.
 pub fn joinChars(xs: Array[char], sep: string) -> string {
   let mut out = "";
   let n = xs.len();

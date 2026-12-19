@@ -81,7 +81,6 @@ pub struct Omap[K, V] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 0
 /// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -97,6 +96,8 @@ pub struct Omap[K, V] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `0`.
 ///
 /// # Panics
 ///
@@ -155,9 +156,6 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2 pear
-/// // expect-print: 5 apple
-/// // expect-print: min 2
 /// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -177,6 +175,8 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2 pear`, `5 apple`, then `min 2` — key order, whatever the insert order was.
 pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if omapHas(m, idx, k) {
@@ -217,8 +217,6 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: apple
-/// // expect-print: none
 /// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -240,6 +238,8 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `apple`, then `none`.
 pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   let none: Option[V] = Option::None;
   let idx = sort::lowerBound(m.ks, k, m.less);
@@ -271,8 +271,6 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1
-/// // expect-print: none
 /// import "std/omap";
 ///
 /// fn lessInt(a: i32, b: i32) -> bool {
@@ -292,6 +290,8 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1`, then `none` — removing an absent key is the documented no-op.
 pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if !omapHas(m, idx, k) {

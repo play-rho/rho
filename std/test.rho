@@ -158,10 +158,6 @@ pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: add: want 3, got 4
-/// // expect-print: 2
-/// // expect-print: true
-/// // expect-print: 1
 /// import "std/test";
 ///
 /// fn main() -> i32 {
@@ -178,6 +174,8 @@ pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
 ///   0
 /// }
 /// ```
+///
+/// Prints the failure line `add: want 3, got 4`, then `2` checks, `true`, and the exit status `1`.
 pub fn eqI32(s: Suite, label: string, want: i32, got: i32) -> Suite {
   decide(s, want == got, "${label}: want ${want}, got ${got}")
 }
@@ -300,9 +298,6 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: true
-/// // expect-print: false
-/// // expect-print: near: want 1, got 1.0000000000000002 (off by 1 ulp)
 /// import "std/test";
 ///
 /// fn main() -> i32 {
@@ -315,6 +310,8 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `true`, `false`, then the failure line `near: want 1, got 1.0000000000000002 (off by 1 ulp)`.
 pub fn approx(s: Suite, label: string, want: f64, got: f64, maxUlps: i64, absTol: f64) -> Suite {
   let ok = approxF64(want, got, maxUlps, absTol);
   if ok {

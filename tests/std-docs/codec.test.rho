@@ -1,0 +1,408 @@
+// title: std docs: codecs — base64, bytesio, csv, hash, ini, inflate, json
+//
+// The std doc-comment examples' real checks for the serialization and
+// container units. Each `ex*` function rebuilds one doc example's exact
+// stdout in code, the suite pins it with eqStr, and the line prints after
+// the check — the expectation lives in code, never in a comment header.
+
+import "../../std/base64.rho";
+import "../../std/bytesio.rho";
+import "../../std/csv.rho";
+import "../../std/hash.rho";
+import "../../std/inflate.rho";
+import "../../std/ini.rho";
+import "../../std/json.rho";
+import "../../std/test.rho";
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
+  let s = test::eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+// The doc examples' Bytes display: the UTF-8 text, or "?" when the bytes
+// are not valid UTF-8.
+fn showBytes(b: Bytes) -> string {
+  if let Option::Some(s) = string::from_bytes(b) {
+    s
+  } else {
+    "?"
+  }
+}
+
+// The inflate doc example's byte comparison.
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn exBase64Encode() -> string {
+  let mut out = "";
+  out += base64::encodeStr("Hello, rho!") + "\n";
+  out += base64::encodeStr("fo") + "\n";
+  out
+}
+
+fn exBase64Decode() -> string {
+  let mut out = "";
+  match base64::decodeToStr("Zm8=") {
+    Result::Ok(s) => {
+      out += "${s}\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  let bad = ["Zm9", "Z=99", "AB=="];
+  let mut i = 0;
+  while i < bad.len() {
+    if let Result::Err(e) = base64::decode(bad[i]) {
+      out += "err at ${e.pos}: ${e.msg}\n";
+    }
+    i += 1;
+  }
+  out
+}
+
+fn exBytesioI16() -> string {
+  let mut out = "";
+  let sb = Bytes.new();
+  bytesio::writeI16LE(sb, -1);
+  let ub = Bytes.new();
+  bytesio::writeU16LE(ub, 65535);
+  if let Result::Ok((signed, _)) = bytesio::readI16LE(sb, 0) {
+    if let Result::Ok((unsigned, _)) = bytesio::readU16LE(ub, 0) {
+      out += "${signed} ${unsigned} same ${sb == ub}\n";
+    }
+  }
+  out
+}
+
+fn exBytesioU32() -> string {
+  let mut out = "";
+  let b = Bytes.new();
+  bytesio::writeU32LE(b, 0x01020304);
+  if let Result::Ok((v, next)) = bytesio::readU32LE(b, 0) {
+    out += "${v} at ${next}\n";
+  }
+  if let Result::Err(e) = bytesio::readU32LE(b, 3) {
+    out += "${e.msg} at ${e.pos}\n";
+  }
+  out
+}
+
+fn exCsvFields() -> string {
+  let mut out = "";
+  let doc = "name,lang\nAda,\"rho, \"\"wasm\"\"\"\n".intoBytes();
+  let ra = csv::parse(doc);
+  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
+  match ra {
+    Result::Ok(p) => {
+      planA = p;
+    },
+    Result::Err(e) => {
+      out += "err ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  let records = csv::recordCount(planA);
+  out += "${records} records\n";
+  out += "name=${showBytes(csv::fieldBytes(doc, planA, 1, 0))} lang=${showBytes(csv::fieldBytes(doc, planA, 1, 1))}\n";
+  out
+}
+
+fn exCsvOutside() -> string {
+  let mut out = "";
+  let doc = "lang\n\"rho, \"\"wasm\"\"\"\n".intoBytes();
+  let ra = csv::parse(doc);
+  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
+  match ra {
+    Result::Ok(p) => {
+      planA = p;
+    },
+    Result::Err(e) => {
+      out += "err ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  let records = csv::recordCount(planA);
+  out += "${records} records\n";
+  out += showBytes(csv::fieldBytes(doc, planA, 1, 0)) + "\n";
+  let missing = csv::fieldBytes(doc, planA, 5, 9).len();
+  out += "${missing}\n";
+  out
+}
+
+fn exCsvWriteJson() -> string {
+  let mut out = "";
+  let doc = "n,lang\n1,\"rho\"\n".intoBytes();
+  let ra = csv::parse(doc);
+  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
+  match ra {
+    Result::Ok(p) => {
+      planA = p;
+    },
+    Result::Err(e) => {
+      out += "err ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out += showBytes(csv::writeJson(doc, planA));
+  out
+}
+
+fn exCsvWriteCsv() -> string {
+  let mut out = "";
+  let doc = "x,\"y,z\",\"q\"\"q\"\n".intoBytes();
+  let ra = csv::parse(doc);
+  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
+  match ra {
+    Result::Ok(p) => {
+      planA = p;
+    },
+    Result::Err(e) => {
+      out += "err ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out += showBytes(csv::writeCsv(doc, planA));
+  out
+}
+
+fn exHashFnv() -> string {
+  let mut out = "";
+  out += hash::u32Hex(hash::fnv1a32("")) + "\n";
+  out += hash::u32Hex(hash::fnv1a32("hello")) + "\n";
+  out
+}
+
+fn exHashCrc() -> string {
+  let mut out = "";
+  out += hash::u32Hex(hash::crc32("123456789")) + "\n";
+  out += hash::u32Hex(hash::crc32("")) + "\n";
+  out
+}
+
+fn exHashXxh() -> string {
+  let mut out = "";
+  out += hash::u64Hex(hash::xxh64(Bytes.new())) + "\n";
+  out
+}
+
+fn exIniSections() -> string {
+  let mut out = "";
+  let doc = "; config\n[a]\npath = \"C:\\\\temp\"\n\n[b]\nx = 1\n".intoBytes();
+  match ini::parse(doc) {
+    Result::Ok(p) => {
+      let n = p.secItems.len();
+      out += "${n} sections\n";
+      out += showBytes(ini::valueBytes(doc, p, 0, 0)) + "\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exIniValue() -> string {
+  let mut out = "";
+  let doc = "[a]\nx = \"one\\ntwo\"\n".intoBytes();
+  match ini::parse(doc) {
+    Result::Ok(p) => {
+      out += showBytes(ini::keyBytes(doc, p, 0, 0)) + "\n";
+      out += showBytes(ini::valueBytes(doc, p, 0, 0)) + "\n";
+    },
+    Result::Err(e) => {
+      out += "err at ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exIniJson() -> string {
+  let mut out = "";
+  let doc = "[a]\nx = 1\n".intoBytes();
+  match ini::parse(doc) {
+    Result::Ok(p) => {
+      out += showBytes(ini::writeJson(doc, p));
+    },
+    Result::Err(e) => {
+      out += "err at ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exIniNormalize() -> string {
+  let mut out = "";
+  let doc = "; comment\n[a]\nx = 1\n\n[b]\ny = 2\n".intoBytes();
+  match ini::parse(doc) {
+    Result::Ok(p) => {
+      out += showBytes(ini::writeIni(doc, p));
+    },
+    Result::Err(e) => {
+      out += "err at ${e.line}:${e.col}: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exInflateGzip() -> string {
+  let mut out = "";
+  let src = "hello hello hello deflate".intoBytes();
+  let g = inflate::gzipCompress(src);
+  match inflate::inflateGzip(g) {
+    Result::Ok(back) => {
+      let same = bytesEq(src, back);
+      out += "${same}\n";
+    },
+    Result::Err(e) => {
+      out += "${e.msg} at ${e.pos}\n";
+    },
+  }
+  let mut bad = Bytes.new();
+  let mut i = 0;
+  while i < g.len() {
+    bad.push(g[i]);
+    i += 1;
+  }
+  bad.push(0);
+  match inflate::inflateGzip(bad) {
+    Result::Ok(_) => {
+      out += "ok\n";
+    },
+    Result::Err(e) => {
+      out += "${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exJsonCanonical() -> string {
+  let mut out = "";
+  let doc = "{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes();
+  match json::parse(doc) {
+    Result::Ok(v) => {
+      out += showBytes(json::serialize(v)) + "\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exJsonEqual() -> string {
+  let mut out = "";
+  let same = json::equal(json::Json::Int(3), json::Json::Float(3.0));
+  out += "${same}\n";
+  out
+}
+
+fn exJsonGet() -> string {
+  let mut out = "";
+  let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
+  match json::parse(doc) {
+    Result::Ok(v) => {
+      if let Option::Some(zone) = json::get(v, "zone") {
+        if let Option::Some(s) = json::asText(zone) {
+          out += "${s}\n";
+        }
+      }
+      match json::get(v, "absent") {
+        Option::Some(_) => {
+          out += "some\n";
+        },
+        Option::None => {
+          out += "none\n";
+        },
+      }
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exJsonAsInt() -> string {
+  let mut out = "";
+  let doc = "[22, 21.5]".intoBytes();
+  match json::parse(doc) {
+    Result::Ok(v) => {
+      let mut exact = false;
+      let mut nearest = false;
+      if let Option::Some(first) = json::at(v, 0) {
+        exact = json::asInt(first).isSome();
+      }
+      if let Option::Some(second) = json::at(v, 1) {
+        nearest = json::asInt(second).isSome();
+      }
+      out += "exact: ${exact}, nearest: ${nearest}\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn exJsonAndThen() -> string {
+  let mut out = "";
+  let doc = "{\"zone\":\"attic\",\"n\":3}".intoBytes();
+  match json::parse(doc) {
+    Result::Ok(v) => {
+      if let Option::Some(zone) = json::get(v, "zone") {
+        out += json::asText(zone).unwrapOr("?") + "\n";
+      }
+      let n = json::get(v, "n").andThen(json::asText);
+      let absent = json::get(v, "nope").andThen(json::asText);
+      out += "${n.isNone()} ${absent.isNone()}\n";
+    },
+    Result::Err(e) => {
+      out += "err: ${e.msg}\n";
+    },
+  }
+  out
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = check(s, "base64::encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
+  let s = check(s, "base64::decode", "fo\nerr at 3: invalid base64 length\nerr at 1: invalid character\nerr at 1: non-canonical trailing bits\n", exBase64Decode());
+  let s = check(s, "bytesio::writeI16LE", "-1 65535 same true\n", exBytesioI16());
+  let s = check(s, "bytesio::readU32LE", "16909060 at 4\nexhausted at 3\n", exBytesioU32());
+  let s = check(s, "csv::fieldBytes", "2 records\nname=Ada lang=rho, \"wasm\"\n", exCsvFields());
+  let s = check(s, "csv::fieldBytes outside", "2 records\nrho, \"wasm\"\n0\n", exCsvOutside());
+  let s = check(
+    s,
+    "csv::writeJson",
+    "{\"header\":[\"n\",\"lang\"],\"rows\":[[\"1\",\"rho\"]]}\n",
+    exCsvWriteJson(),
+  );
+  let s = check(s, "csv::writeCsv", "x,\"y,z\",\"q\"\"q\"\n", exCsvWriteCsv());
+  let s = check(s, "hash::fnv1a32", "811c9dc5\n4f9f2cab\n", exHashFnv());
+  let s = check(s, "hash::crc32", "cbf43926\n00000000\n", exHashCrc());
+  let s = check(s, "hash::xxh64", "ef46db3751d8e999\n", exHashXxh());
+  let s = check(s, "ini::parse", "2 sections\nC:\\temp\n", exIniSections());
+  let s = check(s, "ini::valueBytes", "x\none\ntwo\n", exIniValue());
+  let s = check(s, "ini::writeJson", "{\"a\":{\"x\":\"1\"}}\n", exIniJson());
+  let s = check(s, "ini::writeIni", "[a]\nx = 1\n[b]\ny = 2\n", exIniNormalize());
+  let s = check(s, "inflate::inflateGzip", "true\ntrailing data after stream\n", exInflateGzip());
+  let s = check(s, "json::serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
+  let s = check(s, "json::equal", "true\n", exJsonEqual());
+  let s = check(s, "json::get", "attic\nnone\n", exJsonGet());
+  let s = check(s, "json::asInt", "exact: true, nearest: false\n", exJsonAsInt());
+  let s = check(s, "json::andThen", "attic\ntrue true\n", exJsonAndThen());
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
+}

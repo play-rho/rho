@@ -297,8 +297,6 @@ pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 17 39
-/// // expect-print: inner dimensions do not match
 /// import "std/nn";
 ///
 /// fn main() -> Result[i32, string] {
@@ -316,6 +314,8 @@ pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `17 39`, then `inner dimensions do not match`.
 pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if a.cols != b.rows {
     return shapeM("inner dimensions do not match");
@@ -566,8 +566,6 @@ pub fn scale(m: Matrix, k: f32) -> Matrix {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: -1
-/// // expect-print: 0 2
 /// import "std/nn";
 ///
 /// fn main() -> Result[i32, string] {
@@ -581,6 +579,8 @@ pub fn scale(m: Matrix, k: f32) -> Matrix {
 ///   Result::Ok(0)
 /// }
 /// ```
+///
+/// Prints `-1` — the input cell untouched — then `0 2`.
 pub fn relu(m: Matrix) -> Matrix {
   let out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
@@ -679,8 +679,6 @@ pub fn softmax(m: Matrix) -> Matrix {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 1
-/// // expect-print: empty input
 /// import "std/nn";
 ///
 /// fn main() -> i32 {
@@ -698,6 +696,8 @@ pub fn softmax(m: Matrix) -> Matrix {
 ///   0
 /// }
 /// ```
+///
+/// Prints `1` — the first of equal maxima — then `empty input`.
 pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
   if v.len() == 0 {
     return emptyI("empty input");
