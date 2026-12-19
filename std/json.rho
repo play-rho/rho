@@ -170,32 +170,18 @@ fn utf8Encode(out: Bytes, cp: i32) {
   }
 }
 
-/// Byte-wise lexicographic compare; -1, 0 or 1.
+/// Byte-wise lexicographic compare; -1, 0 or 1. The language's own `Bytes`
+/// ordering (`<` and friends) carries this law as a builtin — lexicographic
+/// by unsigned byte, the shorter buffer ordering first on a prefix tie — so
+/// the three-way answer reads straight off the operators.
 pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
-  let n = if a.len() < b.len() {
-    a.len()
-  } else {
-    b.len()
-  };
-  let mut i = 0;
-  while i < n {
-    let x = a[i];
-    let y = b[i];
-    if x < y {
-      return -1;
-    }
-    if x > y {
-      return 1;
-    }
-    i += 1;
-  }
-  if a.len() < b.len() {
+  if a < b {
     return -1;
   }
-  if a.len() > b.len() {
-    return 1;
+  if a == b {
+    return 0;
   }
-  0
+  1
 }
 
 /// Byte-for-byte equality of two buffers. THE SEAM (docs-only, the shape

@@ -668,6 +668,12 @@ const FN_RHO_BYTES_FILL = 52;
 const FN_RHO_ARRAY_NEW_CAP = 53;
 const FN_RHO_MAP_NEW_CAP = 54;
 const FN_RHO_SET_NEW_CAP = 55;
+/**
+ * Bytes ordering (`<`, `<=`, `>`, `>=` — the lowerer's `collectionCmps`
+ * sites): the three-way lexicographic compare the operator sites read
+ * against zero. Appended so the existing ordinals never move.
+ */
+const FN_RHO_BYTES_CMP_BORROW = 56;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -5037,6 +5043,54 @@ function emitRhoBytesEqBorrowBody(): Uint8Array {
   w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
   w.byte(OP_I32_CONST).s32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_bytes_cmp_borrow(a: i32, b: i32) -> i32`: the three-way
+ * lexicographic compare behind the `Bytes` ordering operators — -1, 0 or 1
+ * by unsigned byte, the shorter operand ordering first on a prefix tie
+ * (the standard byte-string order). Reads the buffers through the indirect
+ * data pointers the equality twin reads (a Bytes object keeps its buffer
+ * pointer at +20); operands borrowed. LOAD8_U is zero-extending, so the
+ * byte values compare unsigned through the signed i32 compares directly.
+ */
+function emitRhoBytesCmpBorrowBody(): Uint8Array {
+  // params: 0 = a, 1 = b; locals: 2 = lenA, 3 = dataA, 4 = dataB, 5 = i,
+  // 6 = lenB, 7 = n (the common prefix length)
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  // if a == b return 0
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQ).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(0).byte(OP_RETURN).byte(OP_END);
+  // lenA = *(a + 12); lenB = *(b + 12); dataA = *(a + 20); dataB = *(b + 20)
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(4);
+  // n = min(lenA, lenB): select over (lenA, lenB, lenA < lenB)
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(6);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_LT_S).byte(OP_SELECT);
+  w.byte(OP_LOCAL_SET).u32(7);
+  // loop i = 0..n-1: the first differing byte decides
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_NE).byte(OP_IF).byte(BLOCK_VOID);
+  // differing bytes: reload both, the unsigned values sit in 0..256 so the
+  // signed compare is the unsigned one
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_LT_S).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(-1).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_I32_CONST).s32(1).byte(OP_RETURN);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  // prefix tie (or equal): the shorter operand orders first
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_LT_S).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(-1).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID).byte(OP_I32_CONST).s32(1).byte(OP_RETURN).byte(OP_END);
+  w.byte(OP_I32_CONST).s32(0).byte(OP_END);
   return w.bytes;
 }
 
@@ -9652,6 +9706,7 @@ const RUNTIME_DEPS: number[][] = [
   /* 53 rho_array_new_cap */ [0, 5],
   /* 54 rho_map_new_cap */ [0, 5],
   /* 55 rho_set_new_cap */ [0, 5],
+  /* 56 rho_bytes_cmp_borrow */ [], // pure buffer reads, calls nothing
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -10001,6 +10056,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ["rho_array_new_cap", [I, I], [I], true],
     ["rho_map_new_cap", [I, I], [I], true],
     ["rho_set_new_cap", [I, I], [I], true],
+    // Bytes ordering (`<`/`<=`/`>`/`>=`): the three-way lexicographic
+    // compare the operator sites read against zero — the equality twin's
+    // indirect-buffer reads (a Bytes buffer pointer sits at +20), operands
+    // borrowed.
+    ["rho_bytes_cmp_borrow", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -10774,6 +10834,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoArrayNewCapBody(WORD_SLOT),
     () => emitHashTableNewCapBody(false), // rho_map_new_cap: hint-sized slot table
     () => emitHashTableNewCapBody(false), // rho_set_new_cap: same object layout as a map
+    emitRhoBytesCmpBorrowBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

@@ -138,7 +138,7 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     category: "builtin",
     detail: "builtin type",
     documentation:
-      "Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator.",
+      "Mutable or immutable byte buffer. Two buffers compare equal with `==` exactly when their lengths match and every byte pair matches — bytewise, the hash tables' own key comparator. The ordering operators (`<`, `<=`, `>`, `>=`) carry the same law as a total order: lexicographic by unsigned byte, the first differing byte deciding and a prefix tie ordering the shorter buffer first — the standard byte-string order. A mixed-type operand refuses at compile time; Array and tuple ordering does not exist.",
   },
   {
     name: "weak",
