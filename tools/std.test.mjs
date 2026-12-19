@@ -4314,7 +4314,12 @@ describe("std/time", () => {
       "mulFrac=some 2.0", // 0.5 s * 4 = 2 s exactly
       "mulNeg=some -6.0",
       "mulBound=none", // |k| > 1e9 is the documented bound
-      "neg=truetruefalse",
+      // The sign law: -1s negative, +1ns NOT (a positive sub-second
+      // duration — the law isNegative used to violate, making the clock
+      // pin's since(t2) fail whenever the span landed in [1ms, 1s)), zero
+      // not, +999ms not (0s + 999000000ns, the same corner), -1ms (the
+      // canonical -1s + 999ms split) negative.
+      "neg=truefalsefalsefalsetrue",
       "1970-01-01T00:00:00Z",
       "1969-12-31T23:59:59Z",
       "2025-12-13T11:31:12Z",

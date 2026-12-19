@@ -2363,6 +2363,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`time::isNegative` read every positive sub-second duration as
+  negative — the loaded-machine clock-pin flake, root-caused and fixed** —
+  the doc said "strictly before zero", but the body answered true whenever
+  `seconds == 0 && nanos > 0`, which in the canonical form (sign in
+  seconds alone, nanos always `0..1e9-1`) is exactly a strictly POSITIVE
+  sub-second duration: `ofMillis(3)` was "negative", `0s + 1ns` was
+  "negative". The clause compared the wrong sign; the law is
+  `d.seconds < 0 || d.seconds == 0 && d.nanos < 0`. THE WHY it took a
+  reproducer to find: the std/clock pin "since nonnegative" failed once in
+  a heavily loaded suite run, and the obvious suspect — the host's
+  monotonic clock stepping backward — is not what happened. The
+  reproducer (compile + run the clock driver in a tight loop, twelve CPU
+  burners saturating the machine) caught the line answering false at ~0.5%
+  of runs while every instrumented read stayed monotone — 0 backward steps
+  across ~1e9 `performance.now()` calls (loaded and quiet), the same
+  verdict from a C probe over `mach_absolute_time`,
+  `CLOCK_MONOTONIC` and `CLOCK_MONOTONIC_RAW`, and every failing run
+  carrying a POSITIVE measured span: `clock::since(t2)` truncates to whole
+  milliseconds, so any span in `[1ms, 1s)` built a positive sub-second
+  Duration, hit the bug, and answered the pin's `isNegative(...) == false`
+  with false. Quiet machines mostly stay under 1 ms there (the span
+  truncates to the zero Duration, which the bug never touches — 0.25% of
+  quiet runs failed, 0.5% loaded, every failure's span between 1.4 ms and
+  11 ms). The time driver pins the honest law in code — a hand-built `0s +
+  1ns` is not negative, `ofMillis(999)` is not, `-1ms` (the canonical
+  `-1s + 999ms` split) is — and the clock pin stands unchanged, now
+  deterministic under any load. The unit moves to 1.2.1, the correction
+  patch the versions audit's law gives a silently wrong answer.
+
 - **the rho extension's command palette, its dead terminals, and the
   settings that pretended a restart would do** — a production-usability pass
   over the VS Code extension, each fix driven against the real suite. The

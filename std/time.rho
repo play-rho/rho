@@ -1,4 +1,4 @@
-// version: 1.2.0
+// version: 1.2.1
 /// time — durations, civil wall-clock date/time conversion and RFC 3339
 /// formatting and parsing, written in rho with no host clock.
 ///
@@ -275,9 +275,14 @@ pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   (total, mk(d.seconds - total * unit, d.nanos))
 }
 
-/// Is the duration negative (strictly before zero)?
+/// Is the duration negative (strictly before zero)? The canonical form
+/// keeps the sign in seconds alone — nanos are always 0..1e9-1 and never
+/// negative — so a zero-seconds duration with POSITIVE nanos (0s + 1ns,
+/// any sub-second positive span) is not negative, only one with negative
+/// seconds (or, for a non-canonical value a caller spelled by hand, zero
+/// seconds with negative nanos) is.
 pub fn isNegative(d: Duration) -> bool {
-  d.seconds < 0 || d.seconds == 0 && d.nanos > 0
+  d.seconds < 0 || d.seconds == 0 && d.nanos < 0
 }
 
 /// Addition; None exactly when the result leaves the i64 second range.

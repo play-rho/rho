@@ -132,6 +132,13 @@ describe("release metadata", () => {
  *                       dead code (both checks masked bits after shifting them
  *                       out, so "AB==" decoded as 00 against the documented
  *                       RFC 4648 §3.5 law); commit 785a09f3.
+ *  - time 1.2.1         patch — `isNegative` answered true for every positive
+ *                       sub-second duration (`seconds == 0 && nanos > 0` is
+ *                       the wrong sign against the canonical form, whose
+ *                       sign lives in seconds alone); the root cause of the
+ *                       loaded-machine clock-pin flake (std/clock's
+ *                       since(t2) spans truncate to whole ms, so any span
+ *                       in [1ms, 1s) hit it).
  *  - bytesio 1.3.0      break rides the minor — `BIOErr` renamed `BioErr`
  *                       (changelog: "bytesio::BIOErr is
  *                       `BioErr`") after 1.2.0 set; extendFrom was 1.2.0.
@@ -247,7 +254,7 @@ const STD_UNIT_VERSIONS = {
   tex: ["1.0.0", "fresh unit: the typesetting kernel; nothing after"],
   hyphen: ["1.0.0", "fresh unit: Liang's en-US patterns + matcher; nothing after"],
   text: ["1.8.0", "minor: the predicate split isAsciiUpper/isAsciiLower and the combined isAsciiAlnum added after 1.7.0's everyday parsing spellings (lastIndexOf, stripPrefix/stripSuffix, splitWhitespace, lines, eqIgnoreCase); the char signature law and every existing pin unchanged"],
-  time: ["1.2.0", "minor: 1.1.0 removed wholeSeconds (1201868f, break rides the minor pre-publication); 1.2.0 added the zero-padded civil spellings formatDate/formatTimeOfDay/formatCivil — the pieces stampBody already composed, now public with formatRfc3339 and parseRfc3339 unchanged"],
+  time: ["1.2.1", "minor: 1.1.0 removed wholeSeconds (1201868f, break rides the minor pre-publication); 1.2.0 added the zero-padded civil spellings formatDate/formatTimeOfDay/formatCivil — the pieces stampBody already composed, now public with formatRfc3339 and parseRfc3339 unchanged; 1.2.1 patch: isNegative read every positive sub-second duration as negative (seconds == 0 && nanos > 0, the wrong sign against the canonical form — the loaded-machine clock-pin flake)"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
   wav: ["1.0.0", "output-identical dogfood + docs only"],
 };
