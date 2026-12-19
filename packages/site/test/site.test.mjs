@@ -274,7 +274,7 @@ describe("built website", () => {
       // One linked card per guide stop's example card: every example card
       // links the playground, inline cards and project cards alike. Raise
       // when the guide teaches a new card.
-      "docs/guide/index.html": 39,
+      "docs/guide/index.html": 40,
       // The spec page's formatter card (rho fmt — before and after) links
       // too: its `data-open-after` marker opens the AFTER program, the
       // deterministic form the tool produces; the card shows both halves,
@@ -2316,7 +2316,7 @@ describe("built website", () => {
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders. Raise when the documented
     // surface grows.
-    assert.ok(gzipKb("api") < 129, "api grew past its budget");
+    assert.ok(gzipKb("api") < 131, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2686,7 +2686,7 @@ describe("website in a real browser", () => {
       // one project (main.rho + geometry.rho, like the CLI compiles a
       // directory), and test cards run std/test.rho's Suite through
       // data-needs. Raise the count when the guide teaches a new card.
-      assert.equal(report.cards.length, 39, "every guide card runs");
+      assert.equal(report.cards.length, 40, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);

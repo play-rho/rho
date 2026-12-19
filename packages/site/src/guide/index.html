@@ -564,10 +564,16 @@ fn main() -> i32 {
             words (owner, start, len), no heap object, no reference counting. The view reads and
             writes live memory, so growth through another alias is visible, and <code>s[i]</code>
             honors the window — out of range it traps with a located record, never clamps. Safety
-            is the move law, not a borrow checker: slicing a binding moves it, so one array yields
-            one root view and every later view is a re-slice of it (<code>s[a..b]</code>); a view
-            never outlives the owner's scope, while a parameter crossing is free —
-            <code>fn sum(v: Slice[i32])</code> borrows without a copy.
+            is the move law, not a borrow checker: slicing a binding moves it against writes and
+            reassignment — one array yields one root view, every later view is a re-slice of it
+            (<code>s[a..b]</code>) — while the observing reads stay legal (<code>xs.len()</code>,
+            <code>xs[i]</code>, <code>xs.get(i)</code>). A field path roots the view at the owner
+            object instead — <code>img.data[a..b]</code> needs no owning snapshot — and the path
+            freezes while the view lives: rewriting <code>img.data</code> refuses, reads and
+            sibling writes stay legal, and the freeze is scoped, so a loop takes a fresh row view
+            per iteration. Views compare with <code>==</code> / <code>!=</code> — a length gate,
+            then the element walk — and a view never outlives the owner's scope, while a parameter
+            crossing is free: <code>fn sum(v: Slice[i32])</code> borrows without a copy.
           </p>
         </div>
         <div class="guide-cards">
@@ -579,6 +585,37 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-inline data-expect="24" data-name="fieldpath-rows.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">fieldpath-rows.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// img.data[a..b] slices through a struct field: the view roots at the
+// owner object — no owning snapshot, no copy — and the path freezes
+// while the view lives (rewriting img.data refuses; reads and sibling
+// writes stay legal). The freeze is scoped, so each iteration takes a
+// fresh row view, and views compare with == — region equality, no
+// hand-rolled walk.
+struct Image { w: i32, h: i32, data: Array[i32] }
+fn main() -> i32 {
+  let img = Image { w: 3, h: 2, data: [1, 2, 3, 7, 8, 9] };
+  let mask = Image { w: 3, h: 2, data: [4, 5, 6, 7, 8, 9] };
+  let mut score = 0;
+  for y in 0..img.h {
+    let row = img.data[y * img.w..y * img.w + img.w];
+    let want = mask.data[y * mask.w..y * mask.w + mask.w];
+    let mut sum = 0;
+    for px in row { sum += px; }
+    if row == want { score += sum; }
+  }
+  score
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
@@ -752,7 +789,10 @@ fn main() -> i32 {
             byte string, and <code>for b in bytes</code> walks it byte by byte. Comparison is the
             operator, not a hand-rolled walk: <code>==</code> on two <code>Bytes</code> gates on
             length and then compares bytewise — the same structural law walks two arrays
-            element-wise — and <code>!=</code> is its negation.
+            element-wise — and <code>!=</code> is its negation. The orderings are operators too:
+            <code>a < b</code>, <code>a <= b</code>, <code>a > b</code>, <code>a >= b</code> on
+            two <code>Bytes</code> are the builtin lexicographic byte order — the first differing
+            byte decides by its unsigned value, and a prefix tie orders the shorter buffer first.
           </p>
         </div>
         <div class="guide-cards">
@@ -766,16 +806,19 @@ fn main() -> i32 {
             <pre class="code"><code><!-- @code --></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
-          <figure class="code-card" data-inline data-expect="4" data-name="bytes-eq.rho">
+          <figure class="code-card" data-inline data-expect="6" data-name="bytes-compare.rho">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">bytes-eq.rho</span>
+              <span class="name">bytes-compare.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @rho
 // == is the comparison: Bytes compare bytewise after a length
-// gate, arrays element-wise — no hand-rolled walk anywhere.
+// gate, arrays element-wise — and the orderings are operators
+// too: <, <=, >, >= order Bytes lexicographically, the first
+// differing byte by its unsigned value, a prefix tie orders the
+// shorter first. No hand-rolled walk anywhere.
 fn main() -> i32 {
   let tag = "RHO".intoBytes();
   let sent = "RHO".intoBytes();
@@ -784,6 +827,8 @@ fn main() -> i32 {
   if tag == sent { score += 1; }
   if tag != flipped { score += 1; }
   if [1, 2, 3] == [1, 2, 3] { score += 2; }
+  if tag < flipped { score += 1; }
+  if sent >= tag { score += 1; }
   score
 }
 --></code></pre>
