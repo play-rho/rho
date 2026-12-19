@@ -1,0 +1,22 @@
+// expect: 2450000
+import "std/iter";
+
+// The qualified spelling 30's sugar must compile to (round three): the
+// same eager pipeline spelled iter::filter(xs, p) -> iter::map(...) ->
+// iter::sum(...), no dots. The law under measurement: byte-identical
+// module with 30 (same ret, same pages) — if the two spellings ever
+// diverge in bytes, the sugar rewrite has started lowering differently
+// and this pair is the tripwire.
+fn main() -> i32 {
+  let mut xs: Array[i32] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    xs.push(i);
+    i += 1;
+  }
+  let out = iter::map(
+    iter::filter(xs, fn(v: i32) -> bool { v % 2 == 0 }),
+    fn(v: i32) -> i32 { v % 100 },
+  );
+  iter::sum(out)
+}

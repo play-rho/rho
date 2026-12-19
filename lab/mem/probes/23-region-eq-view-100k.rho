@@ -1,0 +1,27 @@
+// expect: 10
+
+// REGION == (round three): two 100k-element i32 regions compared through
+// the builtin slice equality — one root view per binding, then `va == vb`
+// over the full windows and over the half-windows (re-slices, freely
+// copied). The arrays differ at the LAST element, so both walks traverse
+// every element (the == worst case: no early exit, the length gate
+// passes), and the half compare answers true. The law under measurement:
+// equality over views must add ZERO pages over the two arrays' own
+// footprint (the view is three words; the walk touches no allocation) —
+// 24 pins the hand-rolled loop's numbers for the same comparison.
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(100000);
+  let mut b: Array[i32] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    a.push(i % 1000);
+    b.push(i % 1000);
+    i += 1;
+  }
+  b.set(99999, b.get(99999) + 1);
+  let va = a[0..a.len()];
+  let vb = b[0..b.len()];
+  let fullEq = va == vb;
+  let halfEq = va[0..50000] == vb[0..50000];
+  10 * (if halfEq { 1 } else { 0 }) + (if fullEq { 1 } else { 0 })
+}

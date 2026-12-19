@@ -1,0 +1,39 @@
+// expect: 4950
+
+// FIELD-PATH SLICE VIEWS, the image-rows idiom (round three): one root
+// struct holding a 100k-element field array, and a FRESH VIEW OF THE
+// FIELD PER ITERATION — `img.data[lo..hi]` inside the loop body. The
+// field-path freeze is scoped to the view's creating scope, so the loop
+// takes a new view every iteration legally. The law under measurement:
+// a view is three scalar words (owner, start, len) — per-iteration view
+// churn must carry ZERO allocation (register-cheap), and the peak pages
+// must stay at the owned data's own footprint (4 B slots) with nothing
+// added for the 1000 views. The loop both reads and writes through the
+// view (v[99] = ...) to pin that the window is live memory, and the
+// write is observed through the field path afterwards. 22 is the
+// owning-snapshot idiom this replaces: same work, copied rows kept.
+fn main() -> i32 {
+  let img = Img { w: 100, h: 1000, data: Array.new(100000) };
+  let mut i = 0;
+  while i < 100000 {
+    img.data.push(i % 100);
+    i += 1;
+  }
+  let mut acc = 0;
+  for row in 0..img.h {
+    let v = img.data[row * img.w..row * img.w + img.w];
+    let mut j = 0;
+    while j < v.len() {
+      acc += v[j];
+      j += 1;
+    }
+    v[99] = v[99] + row;
+  }
+  acc / img.h + img.data.get(99999) - 1098
+}
+
+struct Img {
+  w: i32,
+  h: i32,
+  data: Array[i32],
+}

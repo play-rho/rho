@@ -1,0 +1,42 @@
+// expect: 10
+
+// The hand-rolled compare loop 23's slice == replaces (round three): the
+// same two regions, the same two questions (full-length false, half true),
+// spelled as while loops with the mismatch early exit — the shape every
+// pre-== codebase wrote. Both walks traverse all their elements (the
+// arrays differ at the last element, the worst case for both spellings).
+// The law under measurement: identical peak pages to 23 (both own only
+// the two arrays) — the comparison spelling moves WALL, not pages; the
+// recorded delta is the bounded-in-runtime builtin walk vs the user loop.
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(100000);
+  let mut b: Array[i32] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    a.push(i % 1000);
+    b.push(i % 1000);
+    i += 1;
+  }
+  b.set(99999, b.get(99999) + 1);
+  let mut fullEq = true;
+  let mut k = 0;
+  while k < 100000 {
+    if a.get(k) != b.get(k) {
+      fullEq = false;
+      k = 100000;
+    } else {
+      k += 1;
+    }
+  }
+  let mut halfEq = true;
+  let mut m = 0;
+  while m < 50000 {
+    if a.get(m) != b.get(m) {
+      halfEq = false;
+      m = 50000;
+    } else {
+      m += 1;
+    }
+  }
+  10 * (if halfEq { 1 } else { 0 }) + (if fullEq { 1 } else { 0 })
+}

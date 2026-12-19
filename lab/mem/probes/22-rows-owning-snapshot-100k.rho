@@ -1,0 +1,46 @@
+// expect: 4950
+
+// The owning-snapshot idiom 21 replaces (round three): the SAME 1000-row
+// walk, but each row is COPIED into a fresh heap Array (the pre-slice
+// spelling — a call result or field path could not be borrowed, so the
+// row had to be owned), and the rows are KEPT in Array[Array[i32]] — the
+// shape the outlives law refuses for views (a field-path view cannot
+// outlive its creating scope; a kept row of copies can). The per-row
+// law this pins: 24 B array object + 100 i32 payload (400 B) rounded
+// into the 512 B class + a 4 B slot in the rows array = 540 B/row the
+// view idiom never pays; the wall adds the 100k-element copy work. A
+// transient-snapshot spelling (drop each row after summing) would churn
+// without page cost — the kept-rows shape is the honest "what the view
+// cannot express" twin.
+fn main() -> i32 {
+  let img = Img { w: 100, h: 1000, data: Array.new(100000) };
+  let mut i = 0;
+  while i < 100000 {
+    img.data.push(i % 100);
+    i += 1;
+  }
+  let mut rows: Array[Array[i32]] = Array.new();
+  let mut acc = 0;
+  for row in 0..img.h {
+    let mut snap: Array[i32] = Array.new(img.w);
+    let mut j = 0;
+    while j < img.w {
+      snap.push(img.data.get(row * img.w + j));
+      j += 1;
+    }
+    let mut k = 0;
+    while k < snap.len() {
+      acc += snap.get(k);
+      k += 1;
+    }
+    snap.set(99, snap.get(99) + row);
+    rows.push(snap);
+  }
+  acc / img.h + rows.get(999).get(99) - 1098
+}
+
+struct Img {
+  w: i32,
+  h: i32,
+  data: Array[i32],
+}
