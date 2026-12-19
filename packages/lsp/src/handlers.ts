@@ -20,6 +20,7 @@ import {
   parse,
   scanComments,
   tokenize,
+  type CheckResult,
   type Diagnostic,
   type ProjectCheck,
   type ProjectModuleInfo,
@@ -83,6 +84,7 @@ import {
   type AnalysisDoc,
   type AutoImportCandidate,
   type CompletionItem,
+  type DotRepairHook,
   type DocumentHighlight,
   type DocumentSymbol,
   type FoldingRange,
@@ -153,6 +155,7 @@ export type {
   CompletionItem,
   DocumentHighlight,
   DocumentSymbol,
+  DotRepairHook,
   FoldingRange,
   Hover,
   InlayHint,
@@ -1765,9 +1768,41 @@ export class LspServer {
       const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
       return completionsAt(doc, params.position, candidates, (name) =>
         this.stdUnitSurface(name),
+        this.dotRepairHook(filePath),
       );
     }
     return completionsAt(doc, params.position);
+  }
+
+  /**
+   * The dot-completion repair hook: a re-check of a patched source with this
+   * document's own import resolution — the same resolver, manifest scopes and
+   * dependency units the analysis ran, so a project document's repaired
+   * receiver types come off the merged program's tables too. The hook only
+   * fires as the last resort (every direct receiver path failed), its
+   * diagnostics are discarded (the repair reads the checker's types, it never
+   * publishes), and its file reads join no snapshot — a completion request
+   * must not extend a memo's validity.
+   */
+  private dotRepairHook(filePath: string): DotRepairHook {
+    return {
+      check: (patchedText: string): CheckResult | undefined => {
+        try {
+          const scopes = projectScopesFor(filePath);
+          const onServe = (): void => {};
+          return check(patchedText, {
+            path: filePath,
+            resolve: diskResolverFor(onServe),
+            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+            ...(scopes !== null && scopes.length > 0
+              ? { dependencyUnits: dependencyUnitsFor(scopes) }
+              : {}),
+          });
+        } catch {
+          return undefined;
+        }
+      },
+    };
   }
 
   /**

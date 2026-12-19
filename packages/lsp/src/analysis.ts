@@ -4257,6 +4257,7 @@ export function completionsAt(
   position: LspPosition,
   autoImports?: readonly AutoImportCandidate[],
   moduleSurface?: (moduleName: string) => CompletionItem[] | undefined,
+  dotRepair?: DotRepairHook,
 ): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
 
@@ -4280,7 +4281,7 @@ export function completionsAt(
   // Trigger `.`: complete the receiver type's fields and methods, filtered to
   // the partial member name being typed (clients filter again their own way).
   if (prefixStart >= 1 && doc.text.charCodeAt(prefixStart - 1) === 46 /* '.' */) {
-    const dotItems = dotCompletions(doc, prefixStart - 1, offset);
+    const dotItems = dotCompletions(doc, prefixStart - 1, offset, dotRepair);
     if (dotItems !== undefined) {
       return filterByPrefix(dotItems, prefix);
     }
@@ -5618,6 +5619,7 @@ function dotCompletions(
   doc: AnalysisDoc,
   dotOffset: number,
   cursorOffset: number,
+  dotRepair?: DotRepairHook,
 ): CompletionItem[] | undefined {
   const fromContext = receiverFromContext(doc, cursorOffset);
   const receiver = fromContext ?? receiverFromLocal(doc, dotOffset);
@@ -5640,12 +5642,29 @@ function dotCompletions(
     // Error recovery — the receiver could not be typed. An identifier that
     // is one declared type's name, case-insensitively, completes that type's
     // members: the one "did you mean this type" guess worth making. Anything
-    // else keeps the answer the position always gave (the general list,
-    // none of them members).
+    // else hands the question to the repair re-check (below) when the server
+    // supplies one, and keeps the general answer when it declines.
     const recovered = membersOfCaseInsensitiveTypeMatch(doc, dotOffset);
     if (recovered !== undefined) return recovered;
-    return undefined;
+    return repairedDotCompletions(doc, dotOffset, cursorOffset, dotRepair);
   }
+  return dotCompletionsForReceiver(doc, receiver, dotOffset, receiverIdentText);
+}
+
+/**
+ * The dot answer for a resolved receiver, shared by the direct paths and the
+ * repair re-check: a struct's fields and impl methods, an enum's impl
+ * methods, a tuple's positional elements, a builtin receiver's method table —
+ * every list closed by the imported units' callable fns (the method-sugar
+ * discovery surface) and the `show` fallback. Undefined keeps the caller's
+ * fallback (the general list).
+ */
+function dotCompletionsForReceiver(
+  doc: AnalysisDoc,
+  receiver: ReceiverInfo,
+  dotOffset: number,
+  receiverIdentText: string | undefined,
+): CompletionItem[] | undefined {
   if (receiver.kind === "struct") {
     const items = [
       ...fieldCompletionsOf(doc, receiver.name),
@@ -5692,6 +5711,64 @@ function dotCompletions(
     receiver,
     withCallableModuleFns(doc, receiver, builtinMethodCompletions(receiver), dotOffset, receiverIdentText),
   );
+}
+
+/**
+ * The hook the server supplies for the dot-completion repair: a re-check of a
+ * patched source text with the document's own import resolution. The pure
+ * analysis stays Node-free — the closure carries the disk resolver, the
+ * manifest scopes and the dependency units; the playground passes none and
+ * keeps today's answer for the shapes only the repair can reach.
+ */
+export interface DotRepairHook {
+  /** Re-check patched source; undefined when the check cannot run at all. */
+  check: (patchedText: string) => CheckResult | undefined;
+}
+
+/** The member name the repair inserts after the dot. Anything but a keyword. */
+const DOT_REPAIR_MEMBER = "rhoDotMember";
+
+/**
+ * The last-resort dot answer: the parser DROPPED the statement the dot lives
+ * in (a dot followed by `,` or `)` inside an argument list recovers nothing —
+ * `text::contains(s.trim()., "x")` mid-edit has no field access to read), so
+ * no direct path can type the receiver. The repair re-checks a patched copy:
+ * a placeholder member right after the dot, the partial member text dropped —
+ * the repaired statement parses, the checker types the receiver expression,
+ * and the SAME receiver machinery answers. Every span at or before the dot is
+ * untouched by the patch, and the receiver's type comes from the checker's
+ * own tables — the repair adds no acceptance law of its own. Undefined (keep
+ * the general list) when no hook was supplied, the dot-to-cursor gap is not a
+ * plain partial member name, the patched text still does not parse, or the
+ * receiver's type cannot be read.
+ */
+function repairedDotCompletions(
+  doc: AnalysisDoc,
+  dotOffset: number,
+  cursorOffset: number,
+  repair?: DotRepairHook,
+): CompletionItem[] | undefined {
+  if (repair === undefined) return undefined;
+  // The gap between the dot and the cursor must be a short member-name
+  // prefix: no newline, string quote or comment opener — a bigger gap is a
+  // stale dot, not a member being typed.
+  for (let i = dotOffset + 1; i < cursorOffset; i++) {
+    const ch = doc.text.charCodeAt(i);
+    if (ch === 10 || ch === 13 || ch === 34 || ch === 47 || ch === 42) return undefined;
+  }
+  const patched = `${doc.text.slice(0, dotOffset + 1)}${DOT_REPAIR_MEMBER}${doc.text.slice(cursorOffset)}`;
+  const analysis = repair.check(patched);
+  if (analysis === undefined) return undefined;
+  // The placeholder's own offset starts one past the dot; the field-access
+  // context there carries the receiver expression as its object.
+  const ctx = findAstContext(analysis.module, dotOffset + 1);
+  if (ctx === undefined || ctx.kind !== "fieldAccess") return undefined;
+  const type = analysis.typeOf.get(ctx.object);
+  if (type === undefined) return undefined;
+  const receiver = receiverOfRhoType(type);
+  if (receiver === undefined) return undefined;
+  const receiverIdentText = ctx.object.kind === "IdentExpr" ? ctx.object.name : undefined;
+  return dotCompletionsForReceiver(doc, receiver, dotOffset, receiverIdentText);
 }
 
 /**
@@ -10080,7 +10157,9 @@ const NAMING_LINT_MESSAGE =
  * The mechanical fixes for a batch of diagnostics: an explicit-type-arguments
  * list the callee cannot take (`f[T](x)` on a non-generic or overloaded
  * callee — rho takes the list on a generic call, so removing the group makes
- * the call the callee can answer), unknown names with exactly one close
+ * the call the callee can answer), the no-method refusal whose hint names a
+ * qualified free function (the dot call rewrites into that qualified call
+ * with the receiver first), unknown names with exactly one close
  * candidate (a rename to it), naming
  * warnings (a rename to the suggested spelling), and the handler adds
  * missing-import suggestions on top (they need the file system).
@@ -10093,6 +10172,11 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     const turbofish = turbofishFix(doc, diagnostic);
     if (turbofish !== null) {
       fixes.push(turbofish);
+      continue;
+    }
+    const qualifiedCall = qualifiedCallFix(doc, diagnostic);
+    if (qualifiedCall !== null) {
+      fixes.push(qualifiedCall);
       continue;
     }
     const rename = renameSuggestionFix(doc, diagnostic);
@@ -10132,6 +10216,77 @@ function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, span), newText: "" },
+  };
+}
+
+/**
+ * The message shape the qualified-call rewrite repairs: the singular hint
+ * (`is a free function of an imported unit`) with one qualified spelling and
+ * the receiver's field-path spelling as the named first argument. The plural
+ * voice (`are free functions of imported units`) names an ambiguity and never
+ * matches — two candidate units are a human choice, not a mechanical edit.
+ */
+const QUALIFIED_CALL_HINT_MESSAGE =
+  /^type '[^']+' has no method '([^']+)' — '[^']+' is a free function of an imported unit; call it qualified with the receiver first: '([A-Za-z0-9_][A-Za-z0-9_]*(?:::[A-Za-z0-9_][A-Za-z0-9_]*)*)\(([^()]*), \.\.\.\)'$/;
+
+/**
+ * The E0206 no-method refusal whose hint names exactly one imported unit's
+ * free function (`'text::split' is a free function of an imported unit; call
+ * it qualified with the receiver first: 'text::split(b, ...)'`): the dot call
+ * rewrites into that qualified call — the receiver becomes argument 1, the
+ * written arguments follow. The refusal fires exactly when the receiver's own
+ * surface cannot answer (nothing took the receiver, or the receiver is not
+ * one the sugar replays safely), and the hint's law is that the qualified
+ * call reports the real argument mismatch itself when one exists — so the
+ * edit moves the site to the spelling that can say something pointed even
+ * when it is not yet clean. The plural hint (several units ship the name) is
+ * an ambiguity, not a mechanical fix, and gets none; the edit only happens
+ * when the tokens really spell `receiver.method(` with a plain
+ * name-chain receiver (`b.split(`, `self.items.split(`) — a stale diagnostic
+ * or a computed receiver refuses.
+ */
+function qualifiedCallFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  if (diagnostic.code !== "E0206") return null;
+  const match = QUALIFIED_CALL_HINT_MESSAGE.exec(diagnostic.message);
+  if (match === null) return null;
+  const qualified = match[2]!;
+  const methodName = match[1]!;
+  const hintReceiver = match[3]!.trim();
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Ident" || token.text !== methodName) return null;
+  const idx = doc.tokens.findIndex((t) => t.span.start === token.span.start && t.kind === "Ident");
+  if (idx <= 0) return null;
+  const dot = doc.tokens[idx - 1]!;
+  if (dot.kind !== "Dot") return null;
+  // The receiver must be a plain name chain (`b`, `self.items`) — the shape
+  // the hint's receiver spelling can name and the rewrite can move verbatim.
+  let at = idx - 2;
+  if (at < 0 || doc.tokens[at]!.kind !== "Ident") return null;
+  while (at >= 2) {
+    const sep = doc.tokens[at - 1]!;
+    if ((sep.kind === "Dot" || sep.kind === "ColonColon") && doc.tokens[at - 2]!.kind === "Ident") {
+      at -= 2;
+    } else {
+      break;
+    }
+  }
+  const receiverStart = doc.tokens[at]!.span.start;
+  const receiverText = doc.text.slice(receiverStart, dot.span.start).trim();
+  if (receiverText.length === 0 || receiverText !== hintReceiver) return null;
+  const lparen = doc.tokens[idx + 1];
+  if (lparen === undefined || lparen.kind !== "LParen") return null;
+  const rparenIdx = closeAfter(doc.tokens, idx + 1);
+  if (rparenIdx === -1) return null;
+  const rparen = doc.tokens[rparenIdx]!;
+  const args = doc.text.slice(lparen.span.end, rparen.span.start).trim();
+  const span: Span = { start: receiverStart, end: rparen.span.end };
+  const replacement = `${qualified}(${receiverText}${args.length > 0 ? `, ${args}` : ""})`;
+  return {
+    title: `Rewrite as the qualified call '${qualified}(${receiverText}${args.length > 0 ? ", ..." : ""})'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: { range: spanToRange(doc.text, span), newText: replacement },
   };
 }
 
