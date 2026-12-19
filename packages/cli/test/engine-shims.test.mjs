@@ -107,21 +107,24 @@ describe("rho CLI: the external wasmtime engine through PATH shims", () => {
       assert.match(result.stdout, /1 failed/);
     }));
 
-  it("test --wasmtime: the exit status relays main()'s value, and a wrong expect fails the test", () =>
+  it("test --wasmtime: the verdict is the engine's exit status, 0 passes, nonzero fails", () =>
     inScratch((dir) => {
-      // The shim answers every run with exit 7 — the module's real status is
-      // irrelevant; the point is what the CLI relays and compares.
-      writeWasmtimeShim(join(dir, "bin"), { exit: 7 });
-      writeFileSync(join(dir, "good.test.rho"), "// expect: 7\n" + MAIN);
-      writeFileSync(join(dir, "bad.test.rho"), "// expect: 9\n" + MAIN);
-      const result = rhoWithPath(join(dir, "bin"), dir, "test", "--wasmtime");
-      assert.equal(result.status, 1);
-      assert.match(result.stdout, /good\.test\.rho/);
-      assert.match(result.stdout, /bad\.test\.rho — expected 9, wasmtime exited with 7/);
-      assert.match(result.stdout, /1 passed, 1 failed/);
+      // One shim answers every run with exit 0, the other with 7 — the
+      // module's real return is irrelevant here; the point is what the CLI
+      // takes the verdict from.
+      writeWasmtimeShim(join(dir, "ok-bin"), { exit: 0 });
+      writeWasmtimeShim(join(dir, "bad-bin"), { exit: 7 });
+      writeFileSync(join(dir, "good.test.rho"), MAIN);
+      writeFileSync(join(dir, "bad.test.rho"), MAIN);
+      const good = rhoWithPath(join(dir, "ok-bin"), dir, "test", "--wasmtime", "good.test.rho");
+      assert.equal(good.status, 0, good.stdout);
+      assert.match(good.stdout, /1 passed/);
+      const bad = rhoWithPath(join(dir, "bad-bin"), dir, "test", "--wasmtime", "bad.test.rho");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stdout, /bad\.test\.rho — wasmtime exited with 7/);
     }));
 
-  it("test --wasmtime: a nonzero exit without an expect header fails the test with the status", () =>
+  it("test --wasmtime: a nonzero engine exit fails the test with the status", () =>
     inScratch((dir) => {
       writeWasmtimeShim(join(dir, "bin"), { exit: 3 });
       writeFileSync(join(dir, "crash.test.rho"), MAIN);
@@ -130,21 +133,14 @@ describe("rho CLI: the external wasmtime engine through PATH shims", () => {
       assert.match(result.stdout, /wasmtime exited with 3/);
     }));
 
-  it("test --wasmtime: expect-print compares the engine's captured stdout, byte for byte", () =>
+  it("test --wasmtime: a failing run's captured stdout prints under the result line", () =>
     inScratch((dir) => {
-      writeWasmtimeShim(join(dir, "good-bin"), { exit: 0, stdout: "printed under wasmtime\n" });
-      writeFileSync(
-        join(dir, "good.test.rho"),
-        "// expect-print: printed under wasmtime\n" + MAIN,
-      );
-      writeWasmtimeShim(join(dir, "bad-bin"), { exit: 0, stdout: "something else\n" });
-      writeFileSync(join(dir, "bad.test.rho"), "// expect-print: printed under wasmtime\n" + MAIN);
-      const good = rhoWithPath(join(dir, "good-bin"), dir, "test", "--wasmtime", "good.test.rho");
-      assert.equal(good.status, 0, good.stdout);
-      assert.match(good.stdout, /1 passed/);
-      const bad = rhoWithPath(join(dir, "bad-bin"), dir, "test", "--wasmtime", "bad.test.rho");
+      writeWasmtimeShim(join(dir, "bin"), { exit: 2, stdout: "suite said: nope\n" });
+      writeFileSync(join(dir, "bad.test.rho"), MAIN);
+      const bad = rhoWithPath(join(dir, "bin"), dir, "test", "--wasmtime");
       assert.equal(bad.status, 1);
-      assert.match(bad.stdout, /stdout line 1 is "something else", expected "printed under wasmtime"/);
+      assert.match(bad.stdout, /✘ bad\.test\.rho — wasmtime exited with 2/);
+      assert.equal(bad.stderr, "  suite said: nope\n");
     }));
 
   it("run --wasmtime: a nonzero engine exit becomes the run's own exit status", () =>
@@ -236,10 +232,10 @@ describe("rho CLI: filesystem error branches of test and fmt", () => {
 
   it("test: a directory that cannot be read simply holds nothing to run", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "works.test.rho"), MAIN);
+      writeFileSync(join(dir, "works.test.rho"), "fn main() -> i32 {\n  0\n}\n");
       const sealed = join(dir, "sealed");
       mkdirSync(sealed);
-      writeFileSync(join(sealed, "never-seen.test.rho"), MAIN);
+      writeFileSync(join(sealed, "never-seen.test.rho"), "fn main() -> i32 {\n  0\n}\n");
       chmodSync(sealed, 0o000);
       try {
         const result = rhoIn(dir, "test");

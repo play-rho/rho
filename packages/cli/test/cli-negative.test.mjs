@@ -309,11 +309,11 @@ describe("CLI runtime trap reports and remaining read/render edges (round three)
     inScratch((dir) => {
       writeFileSync(
         join(dir, "reserr.test.rho"),
-        '// title: reserr boom\n// expect: 7\nfn main() -> Result[i32, string] {\n  return Result::Err("boom");\n}\n',
+        '// title: reserr boom\nfn main() -> Result[i32, string] {\n  return Result::Err("boom");\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.match(result.stdout, /✘ reserr boom — main returned Err\('boom'\) at .*reserr\.test\.rho:4:3/);
+      assert.match(result.stdout, /✘ reserr boom — main returned Err\('boom'\) at .*reserr\.test\.rho:3:3/);
       assert.match(result.stdout, /0 passed, 1 failed/);
     }));
 

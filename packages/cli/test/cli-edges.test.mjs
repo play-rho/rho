@@ -76,37 +76,51 @@ describe("rho test: the in-process engine's failure kinds", () => {
       assert.match(result.stdout, /0 passed, 1 failed/);
     }));
 
-  it("a test file whose main returns non-zero with no expect header passes — the run's value is not a failure", () =>
+  it("a test file whose main returns non-zero fails — the run's exit status is the verdict", () =>
     inScratch((dir) => {
-      // Without `// expect:` the run's return value is unobserved: the test
-      // passes, the summary is green and `rho test` exits 0 — the process
-      // exit code reports test outcomes, never main()'s own value.
+      // The verdict is the exit status: a main that returns 3 is a failed
+      // test even though it ran and printed, and the run's own stdout
+      // prints under the result line on stderr.
       writeFileSync(
         join(dir, "value.test.rho"),
         'fn main() -> i32 {\n  println("starting");\n  3\n}\n',
       );
       const result = rhoIn(dir, "test");
-      assert.equal(result.status, 0);
+      assert.equal(result.status, 1);
       assert.equal(
         result.stdout,
-        "✔ value.test.rho\n1 passed, 0 failed\n",
+        "✘ value.test.rho — main() returned 3\n0 passed, 1 failed\n",
         JSON.stringify(result.stdout),
       );
+      assert.equal(result.stderr, "  starting\n");
     }));
 
-  it("a non-zero return against the file's expect header fails naming both values", () =>
+  it("a failing std/test suite fails the run and its report prints under the result line", () =>
     inScratch((dir) => {
+      // The conventional suite shape: checks record into a Suite, main
+      // prints the report when something failed, and its return value is
+      // the suite's exit code — 1 here. The report line names the broken
+      // check and both sides of it.
       writeFileSync(
-        join(dir, "want.test.rho"),
-        "// expect: 0\nfn main() -> i32 {\n  3\n}\n",
+        join(dir, "suite.test.rho"),
+        [
+          'import "std/test";',
+          "",
+          "fn main() -> i32 {",
+          "  let s = test::suiteNew();",
+          '  let s = test::eqI32(s, "adds", 5, 2 + 2);',
+          "  if test::failed(s) {",
+          "    println(test::report(s));",
+          "  }",
+          "  test::exitCode(s)",
+          "}",
+          "",
+        ].join("\n"),
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.equal(
-        result.stdout.split("\n")[0],
-        "✘ want.test.rho — main() returned 3, expected 0",
-      );
-      assert.match(result.stdout, /0 passed, 1 failed/);
+      assert.equal(result.stdout, "✘ suite.test.rho — main() returned 1\n0 passed, 1 failed\n");
+      assert.equal(result.stderr, "  adds: want 5, got 4\n");
     }));
 });
 

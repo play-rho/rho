@@ -1820,12 +1820,13 @@ geom = "vendor/geom"</code></pre>
 
           <h3 id="tests">Tests</h3>
           <p>
-            A file named <code>*.test.rho</code> is a test program. Its header lines — the same
-            convention the showcased examples follow — are machine-checkable: an optional
-            <code>// title:</code> naming the test, an optional <code>// expect:</code> stating
-            what <code>main()</code> must return, and repeated <code>// expect-print:</code> lines
-            stating the program's whole stdout, one line each. A file with no headers at all is
-            still a test: it must compile and run without trapping.
+            A file named <code>*.test.rho</code> is a test program — an ordinary one: it may
+            import, print and read its own sources. Its verdict is its run's exit status: it must
+            compile, run without trapping, and <code>main()</code> must return 0; anything else
+            fails the test. A test states its expectations in code, as checks — the conventional
+            shape is a <code>std/test</code> <code>Suite</code>, whose <code>exitCode(s)</code> is
+            <code>main</code>'s return — never in comment headers, which stay prose. The optional
+            leading <code>// title:</code> comment only names the test.
           </p>
           <p>
             <code>rho test</code> runs those files. With no paths it discovers them under the
@@ -1833,7 +1834,9 @@ geom = "vendor/geom"</code></pre>
             <code>dist</code> and hidden directories), and each path argument is one file to run as
             given or a directory to search the same way. Both engines are the ones
             <code>rho run</code> uses, a compile error or a trap is a failed test rather than a
-            crashed runner, and the exit status is 0 only when every test passed.
+            crashed runner, and the exit status is 0 only when every test passed. A failed test's
+            result line is followed by the output the run itself printed — the suite's failure
+            report — so a broken check names itself.
           </p>
 
           <h3 id="doc">Documentation</h3>

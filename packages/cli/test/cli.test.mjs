@@ -419,11 +419,11 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "div.test.rho"),
-        "// expect: 0\nfn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n",
+        "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n",
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.match(result.stdout, /✘ div\.test\.rho — integer division fault \(divisor 0\) at div\.test\.rho:4:3\n/);
+      assert.match(result.stdout, /✘ div\.test\.rho — integer division fault \(divisor 0\) at div\.test\.rho:3:3\n/);
       assert.match(result.stdout, /0 passed, 1 failed\n$/);
     }));
 
@@ -460,11 +460,11 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "oob.test.rho"),
-        '// expect: 0\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(2)\n}\n',
+        'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(2)\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.match(result.stdout, /✘ oob\.test\.rho — index 2 out of bounds \(length 1\) at oob\.test\.rho:5:3\n/);
+      assert.match(result.stdout, /✘ oob\.test\.rho — index 2 out of bounds \(length 1\) at oob\.test\.rho:4:3\n/);
       assert.match(result.stdout, /0 passed, 1 failed\n$/);
     }));
 
@@ -932,7 +932,7 @@ describe("rho CLI", () => {
       mkdirSync(join(dir, "nested", "deep"), { recursive: true });
       writeFileSync(
         join(dir, "nested", "b.test.rho"),
-        "// title: Nested\n// expect: 2\nfn main() -> i32 {\n  1 + 1\n}\n",
+        "// title: Nested\nfn main() -> i32 {\n  0\n}\n",
       );
       writeFileSync(join(dir, "nested", "deep", "c.test.rho"), "fn main() -> i32 {\n  0\n}\n");
       // Everything the search must skip: build output, dependencies, hidden
@@ -982,50 +982,46 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "crlf.test.rho"),
-        "// title: CRLF\r\n// expect: 6\r\nfn main() -> i32 {\r\n  2 + 4\r\n}\r\n",
+        "// title: CRLF\r\nfn main() -> i32 {\r\n  2 - 2\r\n}\r\n",
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.equal(result.stdout, "✔ CRLF\n1 passed, 0 failed\n");
     }));
 
-  it("test: a wrong '// expect:' fails with the reason, and the run exits 1", () =>
+  it("test: a main that returns non-zero fails with the reason, and the run exits 1", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "ok.test.rho"), "// expect: 6\nfn main() -> i32 {\n  2 + 4\n}\n");
+      // The verdict is the exit status: 0 passes, anything else fails —
+      // the title only names the test.
+      writeFileSync(join(dir, "ok.test.rho"), "fn main() -> i32 {\n  2 + 4 - 6\n}\n");
       writeFileSync(
         join(dir, "sums.test.rho"),
-        "// title: Sums\n// expect: 5\nfn main() -> i32 {\n  2 + 2\n}\n",
+        "// title: Sums\nfn main() -> i32 {\n  2 + 2\n}\n",
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
       assert.equal(
         result.stdout,
-        ["✔ ok.test.rho", "✘ Sums — main() returned 4, expected 5", "1 passed, 1 failed", ""].join(
+        ["✔ ok.test.rho", "✘ Sums — main() returned 4", "1 passed, 1 failed", ""].join(
           "\n",
         ),
       );
     }));
 
-  it("test: a '// expect-print:' mismatch names the first differing line", () =>
+  it("test: a failing suite exits 1 and its report prints under the result line", () =>
     inScratch((dir) => {
+      // Expectations live in code: the suite's eqStr check records the
+      // failure, main returns the suite's exit code, and the report line —
+      // naming the broken check and both sides — prints indented under the
+      // result line, on stderr so the result lines stay one per test.
       writeFileSync(
-        join(dir, "mismatch.test.rho"),
-        '// expect-print: hello\n// expect-print: world\nfn main() -> i32 {\n  println("hello");\n  println("whirled");\n  0\n}\n',
-      );
-      // A program that prints the expected lines and then keeps going also
-      // mismatches: the header states the whole stdout.
-      writeFileSync(
-        join(dir, "extra.test.rho"),
-        '// expect-print: one\nfn main() -> i32 {\n  println("one");\n  println("two");\n  0\n}\n',
+        join(dir, "suite.test.rho"),
+        'import "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqStr(s, "greet", "world", "whirled");\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
-      assert.match(
-        result.stdout,
-        /✘ mismatch\.test\.rho — stdout line 2 is "whirled", expected "world"\n/,
-      );
-      assert.match(result.stdout, /✘ extra\.test\.rho — stdout line 2 is "two", expected no line\n/);
-      assert.match(result.stdout, /0 passed, 2 failed\n$/);
+      assert.equal(result.stdout, "✘ suite.test.rho — main() returned 1\n0 passed, 1 failed\n");
+      assert.equal(result.stderr, '  greet: want "world", got "whirled"\n');
     }));
 
   it("test: a file that does not compile is a failed test with its first diagnostic", () =>
@@ -1131,12 +1127,12 @@ describe("rho CLI", () => {
 
   it("test: an explicit file runs as given, an explicit directory is searched", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "one.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
-      writeFileSync(join(dir, "two.test.rho"), "// expect: 2\nfn main() -> i32 {\n  2\n}\n");
+      writeFileSync(join(dir, "one.test.rho"), "fn main() -> i32 {\n  0\n}\n");
+      writeFileSync(join(dir, "two.test.rho"), "fn main() -> i32 {\n  2 - 2\n}\n");
       // An explicitly named file needs no *.test.rho name to be believed.
-      writeFileSync(join(dir, "plain.rho"), "// expect: 4\nfn main() -> i32 {\n  4\n}\n");
+      writeFileSync(join(dir, "plain.rho"), "fn main() -> i32 {\n  4 - 4\n}\n");
       mkdirSync(join(dir, "sub"));
-      writeFileSync(join(dir, "sub", "three.test.rho"), "// expect: 3\nfn main() -> i32 {\n  3\n}\n");
+      writeFileSync(join(dir, "sub", "three.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 
       const result = rhoIn(dir, "test", join(dir, "one.test.rho"), join(dir, "plain.rho"), join(dir, "sub"));
       assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -1148,24 +1144,29 @@ describe("rho CLI", () => {
       );
     }));
 
-  it("test: the showcased examples pass their own headers", () => {
-    const result = rho("test", join(EXAMPLES, "01-fibonacci.rho"));
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, "✔ Fibonacci\n1 passed, 0 failed\n");
-  });
+  it("test: the title names the test, and the verdict stays the exit status", () =>
+    inScratch((dir) => {
+      // The leading `// title:` comment only names the test; it carries no
+      // expectation, so a titled file whose main returns non-zero still
+      // fails under its title.
+      writeFileSync(join(dir, "tallies.test.rho"), "// title: Tallies\nfn main() -> i32 {\n  3\n}\n");
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "✘ Tallies — main() returned 3\n0 passed, 1 failed\n");
+    }));
 
   it(
-    "test --wasmtime: checks the same headers through wasmtime",
+    "test --wasmtime: the verdict is the exit status through wasmtime too",
     { skip: hasWasmtime ? false : "wasmtime is not on PATH" },
     () =>
       inScratch((dir) => {
         writeFileSync(
           join(dir, "add.test.rho"),
-          "// title: Wasmtime addition\n// expect: 5\nfn main() -> i32 {\n  2 + 3\n}\n",
+          "// title: Wasmtime addition\nfn main() -> i32 {\n  2 + 3 - 5\n}\n",
         );
         writeFileSync(
           join(dir, "wrong.test.rho"),
-          "// expect: 6\nfn main() -> i32 {\n  2 + 3\n}\n",
+          "fn main() -> i32 {\n  5\n}\n",
         );
         // wasmtime cannot observe a missing main, so the export list is
         // checked the way the in-process engine would.
@@ -1173,7 +1174,7 @@ describe("rho CLI", () => {
         const result = rhoIn(dir, "test", "--wasmtime");
         assert.equal(result.status, 1);
         assert.match(result.stdout, /✔ Wasmtime addition\n/);
-        assert.match(result.stdout, /✘ wrong\.test\.rho — expected 6, wasmtime exited with 5\n/);
+        assert.match(result.stdout, /✘ wrong\.test\.rho — wasmtime exited with 5\n/);
         assert.match(result.stdout, /✘ library\.test\.rho — does not define a 'main' function\n/);
         assert.match(result.stdout, /1 passed, 2 failed\n$/);
       }),

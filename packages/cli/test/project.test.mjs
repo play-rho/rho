@@ -345,7 +345,7 @@ describe("rho projects", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "std.test.rho"),
-        '// title: std under wasmtime\n// expect: 1\nimport "std/fmt";\nfn main() -> i32 {\n  fmt::i32(3, fmt::spec()).len()\n}\n',
+        '// title: std under wasmtime\nimport "std/fmt";\nfn main() -> i32 {\n  assert(fmt::i32(3, fmt::spec()).len() == 1, "len");\n  0\n}\n',
       );
       const result = rhoIn(dir, "test", "--wasmtime");
       assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -375,9 +375,9 @@ describe("rho projects", () => {
       mkdirSync(join(project, "tests"), { recursive: true });
       writeFileSync(
         join(project, "tests", "sums.test.rho"),
-        "// title: Sums\n// expect: 4\nfn main() -> i32 {\n  2 + 2\n}\n",
+        '// title: Sums\nfn main() -> i32 {\n  assert(2 + 2 == 4, "sums");\n  0\n}\n',
       );
-      writeFileSync(join(project, "src", "helper.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
+      writeFileSync(join(project, "src", "helper.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 
       const fromRoot = rhoIn(project, "test");
       assert.equal(fromRoot.status, 0, fromRoot.stdout + fromRoot.stderr);
@@ -487,7 +487,7 @@ describe("rho projects", () => {
       const project = join(dir, "entryless");
       mkdirSync(project, { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "entryless"\nversion = "0.1.0"\n');
-      writeFileSync(join(project, "only.test.rho"), "// expect: 0\nfn main() -> i32 {\n  0\n}\n");
+      writeFileSync(join(project, "only.test.rho"), "fn main() -> i32 {\n  0\n}\n");
       assert.equal(rhoIn(project, "test").status, 0);
       // But building the (missing) entry is a clean error.
       const run = rhoIn(project, "run");
@@ -612,8 +612,8 @@ describe("rho projects", () => {
       const project = join(dir, "hygiene");
       // A stale copy of the program inside the build output must never run.
       mkdirSync(join(project, "target", "hygiene"), { recursive: true });
-      writeFileSync(join(project, "target", "hygiene", "junk.test.rho"), "// expect: 99\nfn main() -> i32 {\n  99\n}\n");
-      writeFileSync(join(project, "real.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
+      writeFileSync(join(project, "target", "hygiene", "junk.test.rho"), "fn main() -> i32 {\n  99\n}\n");
+      writeFileSync(join(project, "real.test.rho"), "fn main() -> i32 {\n  0\n}\n");
       const result = rhoIn(project, "test");
       assert.equal(result.status, 0, result.stdout + result.stderr);
       // The smoke test carries a title, so its result line names the title.

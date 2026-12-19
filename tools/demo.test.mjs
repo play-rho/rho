@@ -6,9 +6,12 @@
  *
  * Covers, in order:
  * 1. `demo/tools/json/main.rho` and `demo/tools/json/json.test.rho`
- *    compile as multi-file projects (over std/json.rho), honor their
- *    `// expect:` / `// expect-print:` headers and leave no heap
- *    objects behind.
+ *    compile as multi-file projects (over std/json.rho) and leave no
+ *    heap objects behind. The fixture suite (`json.test.rho`) asserts
+ *    its own expectations in code — its verdict is its run's exit
+ *    status — and `rho test demo/tools/json` judges it; the drivers
+ *    under `demo/std/` keep the `// expect:` / `// expect-print:`
+ *    headers this file checks.
  * 2. Every touched `.rho` source (std/json.rho included) is
  *    formatter-clean.
  * 3. The same programs run under `rho run --wasmtime` (the CLI on PATH).

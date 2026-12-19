@@ -119,7 +119,7 @@ const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
-  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
+  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. A test's verdict is its run's exit status: the file must compile, run without trapping, and main() must return 0 — a test states its expectations in code, as checks (std/test's Suite, whose exitCode(s) is main's return, is the conventional shape), never in comment headers, which stay prose; the optional // title: comment only names the test in the results and in --filter. A failed test's result line is followed by the stdout the run itself printed — the suite's failure report — on stderr. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
   "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
@@ -227,7 +227,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "test",
     usage: "test [paths...] [--list] [--filter S] [-q] [--wasmtime]",
-    summary: "Run *.test.rho files",
+    summary: "Run *.test.rho files — a test passes when its run exits 0",
     details: [HELP_TEST, HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_PROJECTS, HELP_EXIT],
   },
   {
@@ -1587,7 +1587,7 @@ function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string
  * Instantiate a compiled module with the compiler's text host and call its
  * `main()` in-process — the engine `rho test` runs on: whatever the module
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
- * which is what comparing captured output against `// expect-print:` lines
+ * which is what showing a failed test's own output under its result line
  * wants. Its `readLine()` input comes from `read`. `oomHook` binds the
  * `rho.oom` import for a module built with `oom: "hook"`.
  */
@@ -1919,40 +1919,25 @@ function runWithWasmtime(wasm: Uint8Array<ArrayBuffer>, capture: boolean): Wasmt
   }
 }
 
-/** The `//` header lines a test file may declare at its very top. */
-interface TestHeader {
-  title?: string;
-  expect?: string;
-  expectPrint?: string[];
-}
-
 /**
- * Read a test file's metadata: a leading run of `// title:`, `// expect:` and
- * `// expect-print:` lines — exactly the convention `tools/examples.mjs`
- * applies to the showcased examples, down to the required ": " and the
- * trimming — except that for a test no line is required, and a repeated
- * `// title:` or `// expect:` means the last one wins. The first top-of-file
- * line that is not one of the three (a blank line, code, any other comment)
- * ends the header; nothing later in the file counts.
+ * A test file's display title: a leading run of `// title:` lines at the very
+ * top of the file, the last one winning. The first top-of-file line that is
+ * not a `// title:` (a blank line, code, any other comment) ends the run;
+ * nothing later in the file counts. The title is display metadata only — it
+ * names the test in the result lines and matches `--filter` — and it never
+ * decides the verdict: a test passes or fails by its run's exit status
+ * alone, and no expectation is ever read out of a comment.
  */
-function parseTestHeader(text: string): TestHeader {
-  const header: TestHeader = {};
-  const expectPrint: string[] = [];
+function parseTestTitle(text: string): string | undefined {
   let rest = text;
+  let title: string | undefined;
   for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
+    const match = /^\/\/ title: (.*)\n?/.exec(rest);
     if (!match) break;
-    if (match[1] === "expect-print") {
-      expectPrint.push(match[2]!.trim());
-    } else if (match[1] === "title") {
-      header.title = match[2]!.trim();
-    } else {
-      header.expect = match[2]!.trim();
-    }
+    title = match[1]!.trim();
     rest = rest.slice(match[0].length);
   }
-  if (expectPrint.length > 0) header.expectPrint = expectPrint;
-  return header;
+  return title;
 }
 
 /** Directories a `rho test` / `rho fmt` search never enters. */
@@ -1995,22 +1980,6 @@ function discoverTests(root: string): string[] {
   return discoverRhoFiles(root, ".test.rho");
 }
 
-/** Why a run's stdout is not the `// expect-print:` lines. */
-function expectPrintReason(expected: string[], stdout: string): string {
-  const lines = stdout.split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop(); // the final newline
-  for (let i = 0; i < Math.max(expected.length, lines.length); i++) {
-    const want = expected[i];
-    const got = lines[i];
-    if (got !== want) {
-      const gotText = got === undefined ? "missing" : JSON.stringify(got);
-      const wantText = want === undefined ? "no line" : JSON.stringify(want);
-      return `stdout line ${i + 1} is ${gotText}, expected ${wantText}`;
-    }
-  }
-  return "stdout did not match the '// expect-print:' lines";
-}
-
 /** What one test file did under `rho test`. */
 interface TestOutcome {
   /** The result line's name: the file's `// title:`, else its path from cwd. */
@@ -2020,19 +1989,25 @@ interface TestOutcome {
   reason?: string;
   /** A full diagnostic (a compile error) printed under the result line. */
   diagnostic?: string;
+  /** The run's own stdout, shown under a failure: the suite's report lines. */
+  stdout?: string;
 }
 
 /**
- * Compile and run one test file, checking the headers it declares — the laws
- * the showcased examples are held to: `// expect:` states what `main()` must
- * return, the `// expect-print:` lines state its whole stdout, and a file
- * with no headers at all still must compile and run without trapping. `build`
- * carries the resolved build options (flags, and the manifest's `[build]`
- * when the run is rooted at a project), `scopes` the project's dependency
- * graph when there is one — a project-rooted run resolves `name/…` imports
- * against the manifest's dependencies. The same engines `rho run` uses do
- * the running; a compile error, a trap or any failed check is a failed test,
- * never a crashed `rho test`.
+ * Compile and run one test file and judge it by its run's exit status: a
+ * test passes when the file compiles, runs without trapping, and `main()`
+ * returns 0; anything else — a compile error, a trap, a nonzero return — is
+ * a failed test. A test states its expectations in code, as checks (a
+ * std/test `Suite`, whose `exitCode(s)` is `main`'s return, is the
+ * conventional shape), never in comment headers: comments are prose, and
+ * nothing here parses an expectation out of them. The leading `// title:`
+ * comment only names the test. `build` carries the resolved build options
+ * (flags, and the manifest's `[build]` when the run is rooted at a project),
+ * `scopes` the project's dependency graph when there is one — a
+ * project-rooted run resolves `name/…` imports against the manifest's
+ * dependencies. The same engines `rho run` uses do the running; a compile
+ * error, a trap or a nonzero exit is a failed test, never a crashed
+ * `rho test`.
  */
 async function runOneTest(
   file: string,
@@ -2048,9 +2023,7 @@ async function runOneTest(
     const msg = err instanceof Error ? err.message : String(err);
     return { name: path, passed: false, reason: `failed to read: ${msg}` };
   }
-  const header = parseTestHeader(source);
-  const name = header.title ?? path;
-  const expectedLines = header.expectPrint;
+  const name = parseTestTitle(source) ?? path;
   const testScopes = scopes ?? singleFileScopes(file);
 
   const project = compileProject(source, {
@@ -2104,24 +2077,11 @@ async function runOneTest(
     if (run.spawnError !== null) {
       return { name, passed: false, reason: `failed to run wasmtime: ${run.spawnError}` };
     }
-    if (header.expect !== undefined) {
-      // Through wasmtime the only relayed value of main() is the exit status
-      // it handed to proc_exit, truncated to the low byte.
-      if (String(run.status) !== header.expect) {
-        return {
-          name,
-          passed: false,
-          reason: `expected ${header.expect}, wasmtime exited with ${run.status}`,
-        };
-      }
-    } else if (run.status !== 0) {
-      return { name, passed: false, reason: `wasmtime exited with ${run.status}` };
-    }
-    if (expectedLines !== undefined) {
-      const want = expectedLines.join("\n") + "\n";
-      if (run.stdout !== want) {
-        return { name, passed: false, reason: expectPrintReason(expectedLines, run.stdout) };
-      }
+    // The verdict is the exit status, under wasmtime as in-process: a run
+    // that exits nonzero — a suite with a failed check, or any other
+    // nonzero main() — is a failed test.
+    if (run.status !== 0) {
+      return { name, passed: false, reason: `wasmtime exited with ${run.status}`, stdout: run.stdout };
     }
     return { name, passed: true };
   }
@@ -2147,29 +2107,22 @@ async function runOneTest(
     // A checked runtime failure reports the record's message with the same
     // file:line:col resolution the compile diagnostics use.
     if (run.kind === "trap" && run.trap !== undefined) {
-      return { name, passed: false, reason: trapMessage(run.trap, project, path) };
+      return { name, passed: false, reason: trapMessage(run.trap, project, path), stdout };
     }
     if (run.kind === "result-err") {
       return {
         name,
         passed: false,
         reason: trapMessage(run.trap, project, path, run.reason),
+        stdout,
       };
     }
-    return { name, passed: false, reason: run.reason };
+    return { name, passed: false, reason: run.reason, stdout };
   }
-  if (header.expect !== undefined && String(run.ret) !== header.expect) {
-    return {
-      name,
-      passed: false,
-      reason: `main() returned ${String(run.ret)}, expected ${header.expect}`,
-    };
-  }
-  if (expectedLines !== undefined) {
-    const want = expectedLines.join("\n") + "\n";
-    if (stdout !== want) {
-      return { name, passed: false, reason: expectPrintReason(expectedLines, stdout) };
-    }
+  if (run.ret !== 0) {
+    // Nonzero is the one verdict a test program itself can produce: a
+    // failing check makes main() return the suite's nonzero exit code.
+    return { name, passed: false, reason: `main() returned ${String(run.ret)}`, stdout };
   }
   return { name, passed: true };
 }
@@ -2866,11 +2819,11 @@ async function runCommand(): Promise<void> {
     }
 
     // Name-based selection: `--filter S` keeps the tests whose path relative
-    // to the working directory, or whose running name (the `// title:`, which
-    // needs reading the file's header), contains S case-insensitively;
-    // repeated filters are OR-ed. Matching nothing is an error naming every
-    // filter and how much was searched — a typo'd filter must never dress an
-    // empty run up as a green one.
+    // to the working directory, or whose display title (the leading
+    // `// title:` comment), contains S case-insensitively; repeated filters
+    // are OR-ed. Matching nothing is an error naming every filter and how
+    // much was searched — a typo'd filter must never dress an empty run up
+    // as a green one.
     let selected = ordered;
     if (filters.length > 0) {
       const needles = filters.map((f) => f.toLowerCase());
@@ -2878,7 +2831,7 @@ async function runCommand(): Promise<void> {
         const rel = relative(process.cwd(), file);
         let title = "";
         try {
-          title = parseTestHeader(readFileSync(file, "utf8")).title ?? "";
+          title = parseTestTitle(readFileSync(file, "utf8")) ?? "";
         } catch {
           // Unreadable here; runOneTest reports the read failure properly.
         }
@@ -2920,8 +2873,18 @@ async function runCommand(): Promise<void> {
         } else {
           failed += 1;
           console.log(`✘ ${outcome.name} — ${outcome.reason}`);
-          // A compile failure carries its first diagnostic the way `rho check`
-          // prints it, on stderr so the result lines stay one per test.
+          // A failed run's own stdout — the suite's failure report, the lines
+          // that say which check broke and what arrived instead — prints
+          // indented under the result line, and a compile failure carries its
+          // first diagnostic the way `rho check` prints it; both on stderr, so
+          // the result lines stay one per test.
+          if (outcome.stdout !== undefined && outcome.stdout !== "") {
+            const lines = outcome.stdout.split("\n");
+            if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+            for (const line of lines) {
+              console.error(`  ${line}`);
+            }
+          }
           if (outcome.diagnostic !== undefined) {
             console.error(outcome.diagnostic);
           }

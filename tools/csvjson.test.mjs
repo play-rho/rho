@@ -3,9 +3,11 @@
  * CSV-to-JSON converter written in rho.
  *
  * Covers, in order:
- * 1. `demo/tools/csvjson/main.rho` and `demo/tools/csvjson/csvjson.test.rho`
- *    compile as multi-file projects, honor their headers, and leave no
- *    heap objects behind; the tool sources are formatter-clean.
+ * 1. `demo/tools/csvjson/csvjson.test.rho` — the fixture suite — passes
+ *    `rho test` (its verdict is the run's exit status; the suite asserts
+ *    its own expectations in code), runs leak-free, and is formatter-
+ *    clean. A corrupted copy of the suite must fail the run: the negative
+ *    control proves the verdict can actually fail.
  * 2. THE REFERENCE LAW: a deterministic generator produces CSVs with
  *    every hard shape (quoted fields, embedded commas/newlines/quotes,
  *    empty fields, trailing commas, blank-line records, unicode,
@@ -36,7 +38,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -59,23 +61,6 @@ function diskResolver() {
       return null;
     }
   };
-}
-
-function readHeader(source) {
-  const expectPrint = [];
-  const header = {};
-  let rest = source;
-  for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
-    if (!match) break;
-    if (match[1] === "expect-print") {
-      expectPrint.push(match[2].trim());
-    } else {
-      header[match[1]] = match[2].trim();
-    }
-    rest = rest.slice(match[0].length);
-  }
-  return { ...header, expectPrint };
 }
 
 async function compileTool() {
@@ -244,29 +229,64 @@ function generateCase(random) {
 // ------------------------------------------------------------- programs --
 
 describe("csvjson programs", () => {
-  for (const file of ["main.rho", "csvjson.test.rho"]) {
-    it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "tools", "csvjson", file), "utf8");
-      const header = readHeader(source);
-      const project = compileProject(source, {
-        path: join(demoDir, "tools", "csvjson", file),
-        resolve: diskResolver(),
-      });
-      assert.equal(project.result.ok, true);
-      const run = await runTool(project.result.wasm, Buffer.alloc(0));
-      if (header.expect !== undefined) {
-        assert.equal(String(run.value), header.expect, "main() return value");
-      }
-      if (header.expectPrint.length > 0) {
-        assert.equal(
-          run.stdout,
-          header.expectPrint.join("\n") + "\n",
-          "stdout lines",
-        );
-      }
-      assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
+    const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "csvjson")], {
+      cwd: rootDir,
+      encoding: "utf8",
     });
-  }
+    assert.equal(
+      run.status,
+      0,
+      `rho test demo/tools/csvjson must pass:\n${run.stdout}\n${run.stderr}`,
+    );
+    assert.equal(
+      run.stdout,
+      ["✔ csvjson fixtures — records, quoted fields, errors, JSON shape", "1 passed, 0 failed", ""].join("\n"),
+    );
+    assert.equal(run.stderr, "", "a green run keeps stderr silent");
+  });
+
+  it("the negative control: a corrupted expectation fails the run by exit status", () => {
+    // The verdict must be able to fail: copy the suite beside itself (its
+    // imports resolve against its own directory), corrupt one expected
+    // string, run the copy directly, and require a nonzero exit whose
+    // output names the broken check. The copy is discarded afterwards.
+    const testPath = join(demoDir, "tools", "csvjson", "csvjson.test.rho");
+    const copyPath = join(demoDir, "tools", "csvjson", "csvjson-corrupted.test.rho");
+    const source = readFileSync(testPath, "utf8");
+    const corrupted = source.replace(
+      '"ragged: err 2:1: row 2 has 1 fields, header has 2"',
+      '"ragged: err 2:1: row 2 has 9 fields, header has 2"',
+    );
+    assert.notEqual(corrupted, source, "the corruption must change the fixture");
+    writeFileSync(copyPath, corrupted);
+    try {
+      const run = spawnSync(process.execPath, [cliPath, "test", copyPath], {
+        cwd: rootDir,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stdout, /✘ csvjson fixtures .* — main\(\) returned 1/);
+      assert.match(
+        run.stderr,
+        /ragged: want "ragged: err 2:1: row 2 has 9 fields, header has 2", got "ragged: err 2:1: row 2 has 1 fields, header has 2"/,
+      );
+    } finally {
+      rmSync(copyPath, { force: true });
+    }
+  });
+
+  it("the fixture suite compiles and runs leak-free", async () => {
+    const source = readFileSync(join(demoDir, "tools", "csvjson", "csvjson.test.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(demoDir, "tools", "csvjson", "csvjson.test.rho"),
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true);
+    const run = await runTool(project.result.wasm, Buffer.alloc(0));
+    assert.equal(run.value, 0, "the suite's own exit status");
+    assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  });
 
   it("csvjson sources are formatter-clean", () => {
     // csv.rho moved to std/csv.rho; the std suite formatter-checks it.
