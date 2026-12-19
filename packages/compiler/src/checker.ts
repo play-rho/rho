@@ -697,6 +697,20 @@ interface LocalVar {
    */
   sliceOwnerScope?: number;
   /**
+   * The live field-path slice views over this struct binding's fields, keyed
+   * by the field path (`"data"`, `"inner.data"`) with a live-view count each.
+   * Present only after the first field-path slice over this binding. The
+   * freeze it represents is SCOPED: every registration records its restore in
+   * the creating scope's undo log (`frozenUndo`), so the path un-freezes
+   * exactly when the view's scope ends — while a view is live the binding
+   * cannot be reassigned, the viewed field chain cannot be rewritten or
+   * consumed as a value, and a second view over the same path is refused
+   * (one field path yields one root view). Reads through the path (`len()`,
+   * an index read) observe the region without extending anything, mirroring
+   * the binding view's read law.
+   */
+  sliceFrozenPaths?: Map<string, number>;
+  /**
    * True once a closure captured this `let mut` variable MUTABLY: the variable
    * is boxed into a heap cell shared by the enclosing function and every
    * capturing closure (see `noteLocalUse`). Immutable bindings and parameters
@@ -1102,11 +1116,13 @@ function inlineGroupNoun(t: RhoType): string {
  * into an env object (the recorded 0.1 law, E0208's wording), while a slice
  * view only silenced the NAME — the binding keeps its owned reference until
  * scope end, and the re-slice spelling is the way back (the E0200 fallback
- * voice, since no capture happened).
+ * voice, since no capture happened). These sites are WRITES (reassignment,
+ * field assignment through the moved binding), so the read allowance never
+ * applies: the slice law's observing reads are the plain uses, not places.
  */
 function bindingMovedMessage(local: { movedKind?: "closure" | "slice" }, lead: string): string {
   if (local.movedKind === "slice") {
-    return `${lead}: it was moved into a slice view — one binding yields one root view; re-slice the view ('s[a..b]') instead`;
+    return `${lead}: it was moved into a slice view — one binding yields one root view, and writes stay refused; re-slice the view ('s[a..b]') instead`;
   }
   return `${lead}: it was moved into a closure`;
 }
@@ -2268,6 +2284,38 @@ class Checker {
    */
   readonly sliceOwnerScopes = new Map<SliceExpr, number>();
   /**
+   * Depth of the observing-read guard: while positive, a use of a binding
+   * that was moved into a slice view may pass `noteLocalUse` as a READ —
+   * the view's root stays owned by its binding until scope end, so reading
+   * the header (`len()`) or one element (`s[i]`, `s.get(i)`) observes the
+   * region without extending the view or touching the reference. The guard
+   * wraps exactly the read shapes (`checkMethodCallExpr` for the read
+   * methods, `checkIndexExpr` for the index read) and never crosses a
+   * closure body: with a capture recorder active the refused-law path still
+   * fires, because the closure object may outlive the view's scope.
+   */
+  private sliceOwnerReadDepth = 0;
+  /**
+   * Depth of the frozen-navigation guard: while positive, an expression that
+   * names a field path under a live field-path slice view completes without
+   * the whole-value-consumption refusal — the guard wraps exactly the
+   * navigation walks (method receiver, index object, slice source, field
+   * base, assignment place base) whose parent context has already decided
+   * whether the use is an observing read or a refusal. See the field-path
+   * slice laws at `checkSliceExpr`.
+   */
+  private frozenNavDepth = 0;
+  /**
+   * Per-scope undo logs for the field-path freeze: each `pushScope` pushes a
+   * fresh list, and every view registration made while checking that scope
+   * records its restore closure here, so `popScope` ends the freeze exactly
+   * where the view's own scope ends — the loop body's per-iteration view
+   * (`for row in 0..h { let v = img.data[row..row + w]; }`) un-freezes the
+   * path before the next iteration, which is what makes per-iteration views
+   * legal while the binding's own move law stays permanent.
+   */
+  private frozenUndo: Array<Array<() => void>> = [];
+  /**
    * `break label` / `continue label` resolved to the labeled loop statement
    * they target, so the lowerer can place its flags and consumption checks
    * without re-resolving names.
@@ -2689,10 +2737,15 @@ class Checker {
 
   private pushScope(): void {
     this.scope.push(new Map());
+    this.frozenUndo.push([]);
   }
 
   private popScope(): void {
     this.scope.pop();
+    const undo = this.frozenUndo.pop();
+    if (undo !== undefined) {
+      for (let i = undo.length - 1; i >= 0; i--) undo[i]!();
+    }
   }
 
   private declareLocal(
@@ -2786,11 +2839,19 @@ class Checker {
     if (active.length === 0) {
       if (binding.moved) {
         if (binding.movedKind === "slice") {
-          this.error(
-            `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
-            span,
-            "E0200",
-          );
+          // An observing read under the guard (`s.len()`, `s[i]`, `s.get(i)`):
+          // the binding keeps its owned reference until scope end, so a read
+          // of the header or one element observes the region the view
+          // borrows without extending the view or touching the reference —
+          // allowed. Every non-read use (push, set, reassignment, a second
+          // root view, a move into a call) still refuses below.
+          if (this.sliceOwnerReadDepth === 0) {
+            this.error(
+              `cannot use '${name}': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('${name}.len()', '${name}[i]') observe it; re-slice the view ('s[a..b]') instead`,
+              span,
+              "E0200",
+            );
+          }
         } else {
           this.error(
             `cannot use '${name}': it was moved into a closure and is no longer usable here`,
@@ -6179,6 +6240,22 @@ class Checker {
     const local = this.lookupLocal(expr.name);
     if (local !== undefined) {
       this.noteLocalUse(local, expr.name, expr.span);
+      // A field-path view's whole-object law: outside navigation (the guard
+      // is down), the root binding's VALUE cannot be consumed while any
+      // field-path view over it lives — a move into a call, a copy, a
+      // capture would hand the object (and with it the viewed field's
+      // lifetime) to someone the view's scope does not protect. Navigation
+      // (`img.w`, the walk toward `img.data.len()`) runs under the guard and
+      // passes; the guards' parents decide read-vs-refusal for their own
+      // shapes.
+      if (this.frozenNavDepth === 0 && local.sliceFrozenPaths !== undefined && local.sliceFrozenPaths.size > 0) {
+        this.error(
+          `cannot use '${expr.name}': a field-path slice view is live over its fields — the object cannot move while a view borrows a field; read the fields in place or wait for the view's scope to end`,
+          expr.span,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
       return local.type;
     }
     // Unqualified built-in Option::None. A struct field or enum payload whose
@@ -7627,15 +7704,18 @@ class Checker {
         }
         return this.ctx.bool;
       }
-      // Builtin collection equality: `Array[T]`, `[T; N]` and `Bytes`
-      // compare structurally — element-wise for the arrays, bytewise for
-      // Bytes — under the same element law the tuple comparison spells.
-      // Same type both sides; an element type that itself does not support
-      // `==` refuses with the tuple wording's voice, user impls included
-      // (the lowerer reads `collectionEqs` to emit the expansion).
+      // Builtin collection equality: `Array[T]`, `[T; N]`, `Bytes` and
+      // `Slice[T]` compare structurally — element-wise for the arrays and the
+      // views (a slice pair compares their WINDOWS: length gate, then the
+      // elements each view names), bytewise for Bytes — under the same
+      // element law the tuple comparison spells. Same type both sides; an
+      // element type that itself does not support `==` refuses with the tuple
+      // wording's voice, user impls included (the lowerer reads
+      // `collectionEqs` to emit the expansion).
       if (
         leftType.kind === "array" ||
         leftType.kind === "bytes" ||
+        isSlice(leftType) ||
         (leftType.kind === "struct" && leftType.def.fixArray !== undefined)
       ) {
         if (!typesEqual(rightType, leftType)) {
@@ -8415,7 +8495,23 @@ class Checker {
    * accessor to write instead.
    */
   private checkIndexExpr(expr: IndexExpr): RhoType {
+    // The index read is one of the observing reads a slice view's root still
+    // allows (`b[i]` on the moved-from binding): the guard wraps only the
+    // object's use check, and only here — index WRITES flow through
+    // `checkAssignStmt`, which refuses them under a live view like every
+    // other mutation.
+    const objLocal = expr.object.kind === "IdentExpr" ? this.lookupLocal(expr.object.name) : undefined;
+    const readGuard = objLocal !== undefined && objLocal.moved && objLocal.movedKind === "slice";
+    if (readGuard) this.sliceOwnerReadDepth++;
+    // The index read is also the observing read a frozen field path keeps
+    // (`img.data[i]` under a live view over the same region): the guard
+    // wraps the object's use check; the parent context (this read) has
+    // already decided the shape is observation.
+    const objFrozen = this.frozenBlocks(expr.object);
+    if (objFrozen !== undefined) this.frozenNavDepth++;
     const objectType = this.checkExpr(expr.object, undefined);
+    if (objFrozen !== undefined) this.frozenNavDepth--;
+    if (readGuard) this.sliceOwnerReadDepth--;
     if (objectType.kind === "error") {
       this.checkExpr(expr.index, undefined);
       this.maybeTypeArgsHint(expr);
@@ -8509,31 +8605,55 @@ class Checker {
    * a re-slice of one). The laws, each enforced here:
    *
    * - **Source law.** The sliced expression must name a BINDING of
-   *   `Array[T]`, `Bytes` or `Slice[T]`. A view holds no reference of its
-   *   own — it borrows the owner's slot — so the owner must be a named
-   *   binding whose scope the view lives inside; a call result, field path
-   *   or literal has no such owner (E0216). The workaround is the ordinary
-   *   read: `let xs = self.data;` takes a second owning reference, and the
-   *   view then moves THAT binding.
-   * - **Move law.** Slicing an `Array`/`Bytes` binding moves it: every later
-   *   use (reads included — push, reassignment, another slice) is a compile
-   *   error, while the binding keeps its owned reference until scope end, so
-   *   rc-insert still sees an ordinary owned slot and drops it exactly once
-   *   (the object cannot die under the view, and the balance checker and the
-   *   leak check change nothing). Re-slicing a `Slice` binding moves nothing
-   *   — the view is three scalar words, freely copied.
+   *   `Array[T]`, `Bytes` or `Slice[T]` — or a FIELD PATH rooted at one
+   *   (`img.data[a..b]`, `self.rows[i..j]`; see the field-path law below).
+   *   A view holds no reference of its own — it borrows the owner's slot —
+   *   so the owner must be a named binding (or a named binding's field
+   *   chain) whose scope the view lives inside; a call result, an index
+   *   result or a literal has no such owner (E0216). The workaround for
+   *   every refused shape is the ordinary read: `let xs = f();` takes an
+   *   owning reference, and the view then moves THAT binding.
+   * - **Move law.** Slicing an `Array`/`Bytes` binding moves it: later
+   *   MUTATING or MOVING uses (push, set, reassignment, another root view,
+   *   handing the value to a call) are compile errors, while the binding
+   *   keeps its owned reference until scope end, so rc-insert still sees an
+   *   ordinary owned slot and drops it exactly once (the object cannot die
+   *   under the view, and the balance checker and the leak check change
+   *   nothing). Observing reads stay legal — `b.len()`, `b[i]`, `b.get(i)`
+   *   read the header or one element through the binding's own slot and
+   *   neither extend the view nor touch the reference (a read inside a
+   *   closure body still refuses: the closure object may outlive the view's
+   *   scope). Re-slicing a `Slice` binding moves nothing — the view is three
+   *   scalar words, freely copied.
+   * - **The field-path law.** Slicing a field chain of a let-bound struct
+   *   (`img.data[a..b]`) roots the view at the OWNER OBJECT: the view's
+   *   owner word is a borrowed read of the field's reference, and the path
+   *   FREEZES while the view lives — the root binding cannot be reassigned,
+   *   the viewed chain cannot be rewritten or consumed as a value, and a
+   *   mutating call through the chain is refused (each could release or
+   *   reallocate the region under the view). Reads through the path observe
+   *   in place, exactly like the binding view's reads. The freeze is scoped:
+   *   it ends when the view's scope ends, so a loop body can take a fresh
+   *   per-iteration view (`for row in 0..h { let v = img.data[row * w..row * w + w]; }`)
+   *   with no loop rule of its own — the binding's loop rule exists because
+   *   ITS move is permanent; the field-path freeze is not. One field path
+   *   yields one root view: a second live view over the SAME path refuses;
+   *   sibling fields can hold views at the same time.
    * - **The loop rule** (the move law's iteration half): a fresh view of a
    *   binding declared outside the loop body is refused — the second
    *   iteration would read a moved binding. The kernel idiom is the
    *   workaround: one root slice before the loop, slice-of-slice per row.
    * - **The outlives law.** One scope comparison at creation: the source's
-   *   scope must contain the slice's. The source binding is visible here, so
-   *   a `let` at the current scope always passes; the refusal fires where a
-   *   view is bound into a LONGER life — an assignment to an outer deferred
-   *   binding (`let t: Slice[i32];` then `t = xs[a..b];` in a deeper block)
-   *   would dangle after `xs`'s drop (E0216). Re-slices inherit the ROOT
-   *   owner's scope through `sliceOwnerScope`, so the law holds through the
-   *   whole view chain.
+   *   scope must contain the slice's (for a field-path view, the CREATING
+   *   scope — the freeze's honest life, recorded through `sliceOwnerScope`,
+   *   never shallower than the root binding's). The source binding is
+   *   visible here, so a `let` at the current scope always passes; the
+   *   refusal fires where a view is bound into a LONGER life — an
+   *   assignment to an outer deferred binding (`let t: Slice[i32];` then
+   *   `t = xs[a..b];` in a deeper block) would dangle after `xs`'s drop,
+   *   and for a field-path view it would outlive the freeze itself
+   *   (E0216). Re-slices inherit the owner's scope through
+   *   `sliceOwnerScope`, so the law holds through the whole view chain.
    */
   private checkSliceExpr(expr: SliceExpr): RhoType {
     // The bounds check FIRST, in written order: they may read the source
@@ -8549,8 +8669,15 @@ class Checker {
     }
 
     // The source: an ordinary read (deferred-assignment and moved-use errors
-    // report through the normal paths), then the slice-specific laws.
+    // report through the normal paths), then the slice-specific laws. A field
+    // path source checks under the navigation guard: the path's own
+    // completions must not fire the whole-value-consumption refusal while the
+    // slice creation decides — the FIRST view over a path passes (nothing is
+    // frozen yet), a same-path re-view reports the one-root-view law below.
+    const srcIsFieldPath = expr.object.kind === "FieldExpr" && this.fieldPathInfo(expr.object) !== undefined;
+    if (srcIsFieldPath) this.frozenNavDepth++;
     const objectType = this.checkExpr(expr.object, undefined);
+    if (srcIsFieldPath) this.frozenNavDepth--;
     if (objectType.kind === "error") return objectType;
 
     const binding = expr.object.kind === "IdentExpr" ? this.lookupLocal(expr.object.name) : undefined;
@@ -8580,15 +8707,29 @@ class Checker {
     // From here the source is an Array/Bytes binding read. The checks below
     // refuse (or, last, move) — every refusal leaves the binding untouched.
     if (binding === undefined) {
-      // A call result, a field path, an index result, a literal: nothing
-      // owns the region for longer than this statement, so the view would
-      // dangle at the statement's end.
+      // A field path rooted at a struct binding (`img.data[a..b]`, any depth
+      // of heap-struct hops): the FIELD-PATH VIEW — the view's owner word is
+      // a borrowed read of the field's reference, and the path freeze keeps
+      // the chain intact while the view lives. Every other ownerless source
+      // (call result, index result, literal, a path rooted at a non-binding)
+      // still refuses: nothing owns the region for longer than this
+      // statement, so the view would dangle at the statement's end.
+      if (expr.object.kind === "FieldExpr") {
+        const path = this.fieldPathInfo(expr.object);
+        if (path !== undefined) {
+          return this.checkFieldPathSliceExpr(expr, path, objectType);
+        }
+        this.error(
+          `cannot slice this expression: the field path must root at a named struct binding ('root.field[a..b]') — a call result or indexed value has no owner this scope protects; bind the region to a name and slice the binding`,
+          expr.object.span,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
       const what =
         expr.object.kind === "CallExpr"
           ? "a call result dies at the end of the statement"
-          : expr.object.kind === "FieldExpr"
-            ? "a field view has no binding of its own — take an owning snapshot first: 'let xs = " + this.fieldPathSpelling(expr.object) + ";'"
-            : "only a named binding has a scope the view can live inside";
+          : "only a named binding has a scope the view can live inside";
       this.error(
         `cannot slice ${expr.object.kind === "IdentExpr" ? "'the value'" : "this expression"}: ${what}; bind the region to a name and slice the binding — the view borrows the binding's scope`,
         expr.object.span,
@@ -8647,6 +8788,199 @@ class Checker {
     return "…";
   }
 
+  /**
+   * Decompose a field-path expression `root.f1.f2...fn` into its root binding
+   * and the field chain, walking the types so the caller knows every hop is a
+   * heap-struct field (a value struct embeds inline — no pointer hop, and its
+   * non-heap fields can never hold the region — so a path through one is not
+   * a viewable chain). Answers undefined for anything else: a root that is no
+   * local, an intermediate hop that is not a struct field, a fixed-array
+   * member hop. The FINAL field's type rides back untouched — the caller
+   * decides what the path may be used for (slicing asks it to be the
+   * Array/Bytes region).
+   */
+  private fieldPathInfo(expr: Expr): { root: LocalVar; rootName: string; steps: string[]; key: string; finalType: RhoType } | undefined {
+    const steps: string[] = [];
+    let object = expr;
+    while (object.kind === "FieldExpr") {
+      steps.unshift(object.field);
+      object = object.object;
+    }
+    if (object.kind !== "IdentExpr" || steps.length === 0) return undefined;
+    const root = this.lookupLocal(object.name);
+    if (root === undefined) return undefined;
+    let current = root.type;
+    for (let i = 0; i < steps.length; i++) {
+      if (current.kind !== "struct" || current.def.value === true || current.def.fixArray !== undefined) {
+        return undefined;
+      }
+      const field = current.def.fields.find((f) => f.name === steps[i]);
+      if (field === undefined) return undefined;
+      current = field.type;
+    }
+    return { root, rootName: object.name, steps, key: steps.join("."), finalType: current };
+  }
+
+  /**
+   * The live field-path freeze that blocks a USE of this expression as a
+   * value: the binding's frozen paths (`sliceFrozenPaths`) block the path
+   * itself (the region's owning reference cannot leave the field), any
+   * PREFIX of a frozen path (the intermediate struct's pointer cannot be
+   * copied out — writes through the copy would reach the same object), and —
+   * for the bare root binding — every frozen path (the object cannot move
+   * while a view borrows a field). Navigation contexts wrap the check in
+   * `frozenNavDepth` (the parent decides read-vs-refusal); the value-
+   * consumption sites let it fire.
+   */
+  private frozenBlocks(expr: Expr): string | undefined {
+    if (expr.kind === "IdentExpr") {
+      const root = this.lookupLocal(expr.name);
+      if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) return undefined;
+      // Bare root: any live field-path view blocks the whole-object use.
+      return root.sliceFrozenPaths.keys().next().value;
+    }
+    const info = this.fieldPathInfo(expr);
+    if (info === undefined) return undefined;
+    const frozen = info.root.sliceFrozenPaths;
+    if (frozen === undefined || frozen.size === 0) return undefined;
+    for (const key of frozen.keys()) {
+      if (key === info.key || key.startsWith(`${info.key}.`)) return key;
+    }
+    return undefined;
+  }
+
+  /**
+   * The field-WRITE form of `frozenBlocks`: an assignment target `p.f` (the
+   * AST's FieldTarget is not an Expr) blocks when the full path — the
+   * object's path plus the written field — is, or leads into, a live view's
+   * chain. `img.data = other` under a view over `img.data` refuses (equal);
+   * `img.inner = other` under a view over `img.inner.data` refuses (the
+   * write drops the object holding the viewed slot); `img.w = 5` passes
+   * (sibling slot).
+   */
+  private frozenBlocksForTarget(object: Expr, field: string): string | undefined {
+    const base = this.fieldPathInfo(object);
+    const fullKey = base === undefined ? field : `${base.key}.${field}`;
+    const root = base !== undefined ? base.root : object.kind === "IdentExpr" ? this.lookupLocal(object.name) : undefined;
+    if (root === undefined || root.sliceFrozenPaths === undefined || root.sliceFrozenPaths.size === 0) {
+      return undefined;
+    }
+    for (const key of root.sliceFrozenPaths.keys()) {
+      if (key === fullKey || key.startsWith(`${fullKey}.`)) return key;
+    }
+    return undefined;
+  }
+
+  /**
+   * Register a live field-path view: the path joins the root binding's
+   * frozen set, and the restore joins the CURRENT scope's undo log, so the
+   * freeze ends exactly when the view's scope ends (see `frozenUndo`).
+   */
+  private freezeFieldPath(root: LocalVar, key: string): void {
+    if (root.sliceFrozenPaths === undefined) root.sliceFrozenPaths = new Map();
+    const frozen = root.sliceFrozenPaths;
+    frozen.set(key, (frozen.get(key) ?? 0) + 1);
+    const undo = this.frozenUndo[this.frozenUndo.length - 1];
+    if (undo !== undefined) {
+      undo.push(() => {
+        const n = frozen.get(key) ?? 0;
+        if (n <= 1) frozen.delete(key);
+        else frozen.set(key, n - 1);
+      });
+    }
+  }
+
+  /**
+   * The field-path slice `root.f1...fn[a..b]`: the source law's rooted
+   * shapes. The root binding stays UNMOVED — the view borrows the field's
+   * reference through the owning object — and the path freezes until the
+   * view's scope ends. The laws, each enforced here:
+   *
+   * - A boxed root (a `let mut` a closure captures mutably) refuses, like
+   *   the binding view's own law: the heap cell has no scope that protects
+   *   the chain.
+   * - A capture recorder crossing the root's scope refuses: the closure
+   *   object may outlive the view's scope, and a struct capture moves the
+   *   object the field chain hangs off.
+   * - A second view over the SAME path refuses (one field path yields one
+   *   root view); sibling paths can hold views at the same time — each
+   *   field slot keeps its own reference.
+   * - No loop rule: the freeze is scoped (undone at scope pop), so a
+   *   per-iteration view of an outer root is legal — the shape the binding
+   *   view's permanent move forbids.
+   *
+   * The outlives law rides the shared machinery, with the field-path view's
+   * owner scope being the scope of its CREATION (never shallower than the
+   * root's, which name visibility guarantees): the freeze protects the chain
+   * exactly while the view's own scope lives, so a view bound into a
+   * SHALLOWER binding — `let t: Slice[i32];` outside a block, `t =
+   * img.data[a..b];` inside it — refuses (the freeze would end at the
+   * block's pop while `t` kept the view; rewriting `img.data` afterwards
+   * would release the region under it). A `let` in the creating scope
+   * passes; re-slices and copies inherit the creating scope through
+   * `sliceOwnerScope`, so the law holds through the chain.
+   */
+  private checkFieldPathSliceExpr(
+    expr: SliceExpr,
+    path: { root: LocalVar; rootName: string; steps: string[]; key: string; finalType: RhoType },
+    regionType: RhoType,
+  ): RhoType {
+    const spelling = this.fieldPathSpelling(expr.object);
+    if (path.root.boxed) {
+      this.error(
+        `cannot slice '${spelling}' while a closure shares the root: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${spelling};' and slice 'snap[a..b]'`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    if (this.captureRecorders.some((r) => r.baseDepth > path.root.scopeIndex)) {
+      this.error(
+        `cannot slice '${spelling}' here: the slice would borrow a field of a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${spelling};' and slice 'snap[a..b]'`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    const frozen = path.root.sliceFrozenPaths;
+    if (frozen !== undefined && (frozen.get(path.key) ?? 0) > 0) {
+      this.error(
+        `cannot slice '${spelling}' while a view over it is still live — one field path yields one root view; re-slice the existing view ('v[a..b]') instead`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    // The freeze: the path is protected while the view lives; the restore
+    // lands in this scope's undo log. The owner scope is the CREATING
+    // scope — the honest life of the protection — so binding the view
+    // further out refuses through the ordinary deferred-assignment
+    // comparison (see this method's doc).
+    this.freezeFieldPath(path.root, path.key);
+    this.sliceOwnerScopes.set(expr, this.scope.length - 1);
+    return regionType.kind === "array" ? this.ctx.sliceType(regionType.elem) : this.ctx.sliceType(this.ctx.byte);
+  }
+
+  /**
+   * Whether a method call on a frozen-path value is an OBSERVING READ — the
+   * one use a live view allows through the path. On an `Array`/`Bytes`
+   * receiver the read surface is `len()` / `get` / `getUnchecked` (the same
+   * observing surface the binding view's root keeps); on a struct receiver
+   * (the bare root) a user method without `mut self` reads only. Everything
+   * else — push, set, any `mut self` method — could reallocate or release
+   * the region under the view and refuses.
+   */
+  private isObservingReadCall(recvType: RhoType, methodName: string): boolean {
+    if (recvType.kind === "array" || recvType.kind === "bytes") {
+      return methodName === "len" || methodName === "get" || methodName === "getUnchecked";
+    }
+    if (recvType.kind === "struct") {
+      const sig = this.methods.get(typeName(recvType))?.get(methodName);
+      return sig !== undefined && sig.mutSelf !== true;
+    }
+    return false;
+  }
+
   private checkMethodCallExpr(
     expr: CallExpr,
     callee: FieldExpr,
@@ -8687,12 +9021,41 @@ class Checker {
       return { kind: "error" };
     }
 
+    const methodName = callee.field;
+    // An observing read of a slice view's root (`b.len()`, `b.get(i)`,
+    // `b.getUnchecked(i)` on the moved-from binding): the guard lets the
+    // receiver's use pass `noteLocalUse` as a read. Every other method on
+    // the moved-from binding (push, pop, set, setUnchecked, ...) still
+    // refuses there — the view forbids mutation, not observation.
+    const recvLocal = callee.object.kind === "IdentExpr" ? this.lookupLocal(callee.object.name) : undefined;
+    const readGuard =
+      recvLocal !== undefined &&
+      recvLocal.moved &&
+      recvLocal.movedKind === "slice" &&
+      (methodName === "len" || methodName === "get" || methodName === "getUnchecked");
+    if (readGuard) this.sliceOwnerReadDepth++;
+    // A call on a frozen field path runs the receiver under the navigation
+    // guard, then judges: an observing read (`len`/`get`/`getUnchecked`, or
+    // a user method without `mut self`) passes; anything that could write —
+    // and so release or reallocate the region under the view — refuses.
+    const recvFrozen = this.frozenBlocks(callee.object);
+    if (recvFrozen !== undefined) this.frozenNavDepth++;
     const recvType = this.checkExpr(callee.object, undefined);
+    if (recvFrozen !== undefined) this.frozenNavDepth--;
+    if (readGuard) this.sliceOwnerReadDepth--;
     if (recvType.kind === "error") {
       for (const a of expr.args) this.checkExpr(a, undefined);
       return recvType;
     }
-    const methodName = callee.field;
+    if (recvFrozen !== undefined && !this.isObservingReadCall(recvType, methodName)) {
+      this.error(
+        `cannot call '${methodName}' on '${this.fieldPathSpelling(callee.object)}': a slice view is live over this region — the call may rewrite or reallocate what the view borrows; read in place or wait for the view's scope to end`,
+        expr.span,
+        "E0216",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
 
     // Fixed-array surface: exactly one method, `toArray()` — the explicit,
     // copying escape hatch to a heap `Array[T]` (one allocation, N
@@ -11104,8 +11467,33 @@ class Checker {
   }
 
   private checkFieldExpr(expr: FieldExpr): RhoType {
+    // Navigation into a frozen field chain runs under the guard: reading
+    // `img.w` while a view over `img.data` lives is an observing read of the
+    // same object, and the walk toward `img.data.len()` passes through
+    // completions the parent context will judge.
+    const objBlocked = this.frozenBlocks(expr.object);
+    if (objBlocked !== undefined) this.frozenNavDepth++;
     const objectType = this.checkExpr(expr.object, undefined);
+    if (objBlocked !== undefined) this.frozenNavDepth--;
     if (objectType.kind === "error") return objectType;
+    // The whole-value law for a frozen path: outside navigation, completing
+    // a path that is (or leads above) a live view's chain hands the region's
+    // owning reference out of the field — `let xs = img.data;`, `f(img.data)`,
+    // a comparison operand — and each could later rewrite or reallocate the
+    // region under the view. The observing reads wrap themselves in the
+    // guard (method receiver, index object, slice source), so this fires
+    // exactly at the consumption shapes.
+    if (this.frozenNavDepth === 0) {
+      const blocked = this.frozenBlocks(expr);
+      if (blocked !== undefined) {
+        this.error(
+          `cannot use '${this.fieldPathSpelling(expr)}': a slice view is live over this region — the owning reference cannot leave the field while the view lives; read it in place ('.len()', 'p[i]') or slice it ('p[a..b]')`,
+          expr.span,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
+    }
     // A slice exposes no fields: its three words are the view's own
     // representation, not surface. The method spellings the view does carry
     // (`len`, `getUnchecked`, `setUnchecked`) report through the builtin
@@ -13405,6 +13793,18 @@ class Checker {
     if (stmt.target.kind === "VarTarget") {
       const local = this.lookupLocal(stmt.target.name)!;
       if (stmt.op === "=") {
+        // The field-path freeze's whole-binding law: a live view borrows a
+        // field of this struct through the binding's own object, and the
+        // assignment would move (or release) that object under the view.
+        if (local.sliceFrozenPaths !== undefined && local.sliceFrozenPaths.size > 0) {
+          this.error(
+            `cannot assign to '${stmt.target.name}': a field-path slice view is live over its fields — the binding cannot move while a view borrows a field; wait for the view's scope to end`,
+            stmt.target.span,
+            "E0216",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
         const valueType = this.checkExpr(stmt.value, local.type);
         this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
         // The outlives law, at the one binding shape that can break it: a
@@ -13457,6 +13857,20 @@ class Checker {
     // the store keeping the value's low eight bits, push's own law). Map,
     // Set, string and every other type is rejected (a Map write is `set`).
     if (stmt.target.kind === "IndexTarget") {
+      // The field-path freeze keeps even element writes through the viewed
+      // chain refused: the view is the write window (`v[i] = w`), the owner
+      // stays frozen — the same law the moved binding obeys (reads observe,
+      // writes go through the view).
+      if (this.frozenBlocks(stmt.target.object) !== undefined) {
+        this.error(
+          `cannot write through '${this.fieldPathSpelling(stmt.target.object)}': a slice view is live over this region — element writes under a live view are refused; write through the view itself ('v[i] = w')`,
+          stmt.target.object.span,
+          "E0216",
+        );
+        this.checkExpr(stmt.target.index, undefined);
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
       const objectType = this.checkExpr(stmt.target.object, undefined);
       if (objectType.kind === "error") {
         this.checkExpr(stmt.value, undefined);
@@ -13589,7 +14003,25 @@ class Checker {
 
     // Field assignment
     const fieldTarget = stmt.target;
+    // The field-path freeze: a write through a chain that is (or leads
+    // into) a live view's path would rewrite a slot the view's lifetime
+    // leans on — `img.data = other` releases the viewed array, and a write
+    // to an intermediate hop (`img.inner = other` under a view over
+    // `img.inner.data`) drops the object holding it. Sibling slots
+    // (`img.w = ...`) stay writable.
+    if (this.frozenBlocksForTarget(fieldTarget.object, fieldTarget.field) !== undefined) {
+      this.error(
+        `cannot assign to '${this.fieldPathSpelling(fieldTarget.object)}.${fieldTarget.field}': a slice view is live over this field chain — rewriting it would release or replace the region the view borrows; wait for the view's scope to end`,
+        fieldTarget.fieldSpan,
+        "E0216",
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    const objFrozen = this.frozenBlocks(fieldTarget.object);
+    if (objFrozen !== undefined) this.frozenNavDepth++;
     const objectType = this.checkExpr(fieldTarget.object, undefined);
+    if (objFrozen !== undefined) this.frozenNavDepth--;
     if (objectType.kind === "error") {
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
@@ -14101,6 +14533,9 @@ function firstUnsupportedEqElem(t: RhoType): RhoType | undefined {
     case "struct": {
       const fa = t.def.fixArray;
       if (fa !== undefined) return firstUnsupportedEqElem(fa.elem);
+      // A slice compares through its element: Slice[T] == needs T ==, the
+      // same law Array[T] == spells.
+      if (t.def.slice !== undefined) return firstUnsupportedEqElem(t.def.slice.elem);
       if (!t.def.isTuple) return t;
       return firstUnsupportedTupleElem(t.def);
     }

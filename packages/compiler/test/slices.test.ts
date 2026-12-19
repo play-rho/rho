@@ -382,7 +382,7 @@ describe("slices: the borrowing view surface", () => {
 });
 
 describe("slices: the move law", () => {
-  it("slicing a binding silences every later use of it", () => {
+  it("slicing a binding silences its mutating and moving uses; reads observe", async () => {
     const base = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n";
     const moved = "  let s = xs[0..1];\n";
     expectError(
@@ -401,10 +401,29 @@ describe("slices: the move law", () => {
       "moved into a slice view",
     );
     expectError(
-      base + moved + "  return xs.len();\n}",
+      base + moved + "  xs.set(0, 7);\n  return 0;\n}",
       "E0200",
       "moved into a slice view",
     );
+    expectError(
+      base + moved + "  xs[0] = 7;\n  return 0;\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+    // The observing reads stay legal: the header and one element, through the
+    // binding's own slot — the view extends nothing, the reference moves
+    // nothing. The leak check rides the run: the binding still drops exactly
+    // once at scope end.
+    const { ret, liveObjects } = await run(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.len() * 10 + xs[1] + s.len();\n}",
+    );
+    assert.equal(ret, 23);
+    assert.equal(liveObjects, 0);
+    const { ret: retGet, liveObjects: liveGet } = await run(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.get(0) + xs.getUnchecked(1) + s.len();\n}",
+    );
+    assert.equal(retGet, 4);
+    assert.equal(liveGet, 0);
   });
 
   it("a fresh view of an outer binding inside a loop refuses; the root-slice idiom compiles", () => {
@@ -476,9 +495,11 @@ describe("slices: the source law", () => {
       "fn make() -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  return a;\n}\nfn main() -> i32 {\n  let s = make()[0..1];\n  return 0;\n}",
       "a call result dies at the end of the statement",
     );
+    // A field path still needs a named binding at its ROOT: a call result's
+    // field dies with the statement, so the view would dangle.
     expectE0216(
-      "struct Box { data: Array[i32] }\nfn main() -> i32 {\n  let b = Box { data: Array.new() };\n  let s = b.data[0..1];\n  return 0;\n}",
-      "has no binding of its own",
+      "struct Box { data: Array[i32] }\nfn make() -> Box {\n  return Box { data: Array.new() };\n}\nfn main() -> i32 {\n  let s = make().data[0..1];\n  return 0;\n}",
+      "must root at a named struct binding",
     );
     expectE0216(
       'fn main() -> i32 {\n  let s = "abcd"[0..2];\n  return 0;\n}',
@@ -487,6 +508,11 @@ describe("slices: the source law", () => {
     expectE0216(
       "fn main() -> i32 {\n  let m = Map.new();\n  let s = m[0..1];\n  return 0;\n}",
       "cannot slice a value of type",
+    );
+    // A literal has no owner either.
+    expectE0216(
+      "fn main() -> i32 {\n  let s = [1, 2][0..1];\n  return 0;\n}",
+      "only a named binding has a scope the view can live inside",
     );
   });
 
@@ -755,5 +781,272 @@ describe("slices: the formatter prints views back", () => {
     );
     assert.equal(result.text, src, "an unplaceable comment leaves the source untouched");
     assert.ok(result.text.includes("/* interior */"));
+  });
+});
+
+describe("slices: the field-path view law", () => {
+  it("img.data[a..b] roots at the owner object: compiles, runs, leaks nothing", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
+        let view = img.data[1..3];
+        let mut sum = 0;
+        for v in view { sum += v; }
+        return sum;
+      }
+    `);
+    assert.equal(ret, 50);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a per-iteration view of an outer root is legal — the loop rule belongs to the binding's permanent move, not the scoped freeze", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let img = Image { w: 4, h: 2, data: [1, 2, 3, 4, 5, 6, 7, 8] };
+        let mut total = 0;
+        for row in 0..img.h {
+          let v = img.data[row * img.w..row * img.w + img.w];
+          for px in v { total += px; }
+        }
+        return total;
+      }
+    `);
+    assert.equal(ret, 36);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("reads through the path observe under a live view; sibling-slot writes pass", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
+        let view = img.data[1..3];
+        img.w = 3;
+        img.h = img.data.len() + view.len();
+        return img.w + img.h + img.data[0] / 10 + view[0];
+      }
+    `);
+    // 3 + (4 + 2) + 1 + 20
+    assert.equal(ret, 30);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the freeze ends at the view's scope: rewrite after the block passes", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Image { w: i32, h: i32, data: Array[i32] }
+      fn main() -> i32 {
+        let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
+        let mut n = 0;
+        if true {
+          let view = img.data[1..3];
+          n = view.len();
+        }
+        img = Image { w: 1, h: 1, data: [7, 8, 9] };
+        let v2 = img.data[0..3];
+        return n * 10 + v2.len();
+      }
+    `);
+    assert.equal(ret, 23);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("self.data views work in const and mut methods; sibling writes under the view pass", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Font { size: i32, glyphs: Array[i32] }
+      impl Font {
+        fn glyphSum(self) -> i32 {
+          let g = self.glyphs[1..3];
+          let mut s = 0;
+          for v in g { s += v; }
+          return s * self.size;
+        }
+        fn bumpSize(mut self) -> i32 {
+          let view = self.glyphs[0..2];
+          self.size = self.size + view.len();
+          return self.size + view[0];
+        }
+      }
+      fn main() -> i32 {
+        let f = Font { size: 5, glyphs: [10, 20, 30, 40] };
+        let mut f2 = Font { size: 100, glyphs: [11, 22, 33] };
+        return f.glyphSum() + f2.bumpSize();
+      }
+    `);
+    // 50 * 5 + (102 + 11)
+    assert.equal(ret, 363);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("nested heap-struct chains root through every hop", async () => {
+    const { ret, liveObjects } = await run(`
+      struct Inner { name: string, samples: Array[i32] }
+      struct Outer { tag: i32, inner: Inner }
+      fn main() -> i32 {
+        let o = Outer { tag: 1, inner: Inner { name: "x", samples: [5, 6, 7] } };
+        let v = o.inner.samples[1..3];
+        return v.len() * 10 + v[0];
+      }
+    `);
+    assert.equal(ret, 26);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a field-path view bound into a shallower binding refuses — it would outlive the freeze", () => {
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let t: Slice[i32];\n  if true {\n    t = img.data[0..2];\n  }\n  img.data = [9, 9, 9, 9];\n  return t.len();\n}",
+      "outlive the region it views",
+    );
+    // The chain carries the creating scope: a re-slice of the view bound
+    // further out refuses the same way.
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let t: Slice[i32];\n  if true {\n    let v = img.data[0..2];\n    t = v[0..1];\n  }\n  img.data = [9, 9, 9, 9];\n  return t.len();\n}",
+      "outlive the region it views",
+    );
+  });
+
+  it("sibling field paths hold views at the same time; the same path refuses a second root view", () => {
+    const src = `
+      struct Bufs { a: Array[i32], b: Array[i32] }
+      fn main() -> i32 {
+        let bufs = Bufs { a: [1, 2, 3], b: [4, 5, 6] };
+        let va = bufs.a[0..2];
+        let vb = bufs.b[1..3];
+        return va.len() * 10 + vb.len();
+      }
+    `;
+    const compiled = compile(src, { path: "slices-fieldpath-sibling.rho" });
+    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let v1 = img.data[0..2];\n  let v2 = img.data[2..4];\n  return v1.len() + v2.len();\n}",
+      "one field path yields one root view",
+    );
+  });
+
+  it("the frozen chain refuses writes, moves, snapshots, second views and root rewrites while a view is live", () => {
+    const base = "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n";
+    expectE0216(
+      base + "  img.data = [0, 0, 0, 0];\n  return view.len();\n}",
+      "a slice view is live over this field chain",
+    );
+    expectE0216(
+      base + "  img = Image { w: 1, h: 1, data: [9] };\n  return view.len();\n}",
+      "a field-path slice view is live over its fields",
+    );
+    expectE0216(
+      base + "  img.data.push(99);\n  return view.len();\n}",
+      "the call may rewrite or reallocate",
+    );
+    expectE0216(
+      base + "  let xs = img.data;\n  return xs.len() + view.len();\n}",
+      "the owning reference cannot leave the field",
+    );
+    expectE0216(
+      base + "  img.data[0] = 9;\n  return view.len();\n}",
+      "write through the view itself",
+    );
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn describe(i: Image) -> i32 { return i.w; }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  return describe(img) + view.len();\n}",
+      "a field-path slice view is live over its fields",
+    );
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nimpl Image {\n  fn resize(mut self, w: i32, h: i32) { self.w = w; self.h = h; }\n}\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let view = img.data[1..3];\n  img.resize(3, 3);\n  return view.len();\n}",
+      "the call may rewrite or reallocate",
+    );
+  });
+
+  it("boxed and captured roots refuse like the binding law", () => {
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let f = fn() -> i32 {\n    img.w = 3;\n    return img.w;\n  };\n  let view = img.data[0..2];\n  return f() + view.len();\n}",
+      "lives in a heap cell",
+    );
+    expectE0216(
+      "struct Image { w: i32, h: i32, data: Array[i32] }\nfn main() -> i32 {\n  let img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };\n  let f = fn() -> i32 {\n    let view = img.data[0..2];\n    return view.len();\n  };\n  return f();\n}",
+      "borrow a field of a binding a closure captures",
+    );
+  });
+});
+
+describe("slices: the root's observing reads", () => {
+  it("a root read inside a closure body still refuses — the closure may outlive the view", () => {
+    expectError(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return xs.len();\n  };\n  return f();\n}",
+      "E0200",
+      "moved into a slice view",
+    );
+  });
+});
+
+describe("slices: the builtin equality", () => {
+  it("region compare a[i..j] == b[k..l] answers the element law with the length gate", async () => {
+    const { ret, liveObjects } = await run(`
+      fn main() -> i32 {
+        let a1 = [1, 2, 3, 4, 5]; let b1 = [7, 8, 3, 4, 5];
+        let a2 = [1, 2, 3, 4, 5]; let b2 = [7, 8, 3, 4, 9];
+        let a3 = [1, 2, 3, 4, 5]; let b3 = [7, 8, 3, 4, 5];
+        let a4 = [1, 2, 3, 4, 5]; let b4 = [7, 8, 3, 4, 9];
+        let mut n = 0;
+        if a1[2..4] == b1[2..4] { n += 1; }
+        if a2[2..5] != b2[2..5] { n += 1; }
+        if a3[0..2] == b3[0..2] { n += 1; }
+        if a4[3..4] == b4[3..4] { n += 1; }
+        return n;
+      }
+    `);
+    // eq [3,4]; neq [3,4,5] vs [3,4,9]; eq refuses [1,2] vs [7,8]; eq [4]
+    assert.equal(ret, 3);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("multiple windows over one pair ride the root-view idiom: one root, re-slices compare", async () => {
+    const { ret, liveObjects } = await run(`
+      fn main() -> i32 {
+        let a = [1, 2, 3, 4, 5];
+        let b = [7, 8, 3, 4, 9];
+        let sa = a[0..a.len()];
+        let sb = b[0..b.len()];
+        let mut n = 0;
+        if sa[2..4] == sb[2..4] { n += 1; }
+        if sa[2..5] != sb[2..5] { n += 1; }
+        return n;
+      }
+    `);
+    assert.equal(ret, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("byte views compare bytewise; slice parameters compare at the call", async () => {
+    const { ret, liveObjects } = await run(`
+      fn sameRegion(a: Slice[i32], b: Slice[i32]) -> bool {
+        a == b
+      }
+      fn main() -> i32 {
+        let x = Bytes.new();
+        x.push(65); x.push(66); x.push(67);
+        let y = Bytes.new();
+        y.push(88); y.push(66); y.push(67);
+        let mut n = 0;
+        if x[1..3] == y[1..3] { n += 1; }
+        let p = [1, 2, 3];
+        let q = [9, 2, 3];
+        if sameRegion(p[1..3], q[1..3]) { n += 1; }
+        return n;
+      }
+    `);
+    assert.equal(ret, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("an element without == refuses; a user impl on a slice stays refused", () => {
+    expectError(
+      "struct Point { x: i32, y: i32 }\nfn main() -> i32 {\n  let a = [Point { x: 1, y: 2 }];\n  let b = [Point { x: 1, y: 2 }];\n  if a[0..1] == b[0..1] { return 1; }\n  return 0;\n}",
+      "E0200",
+      "element type 'Point' does not support equality",
+    );
+    expectE0216(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  return 0;\n}\nimpl Eq for Slice[i32] {\n  fn eq(self, other: Slice[i32]) -> bool { return true; }\n}",
+      "a slice exposes no user-method surface",
+    );
   });
 });

@@ -4725,6 +4725,8 @@ class Lowerer {
         });
       } else if (eqCollectionType.kind === "array") {
         this.emitArrayEq(lhsTemp, rhsTemp, eqCollectionType.elem, dst);
+      } else if (isSlice(eqCollectionType)) {
+        this.emitSliceEq(lhsTemp, rhsTemp, eqCollectionType.def.slice.elem, expr.span, dst);
       } else {
         this.emitFixArrayEq(lhsTemp, rhsTemp, eqCollectionType, dst);
       }
@@ -5043,6 +5045,133 @@ class Lowerer {
       // No comparable member: equal iff both sides exist.
       this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
     }
+  }
+
+  /**
+   * Element-wise equality of two slice views (element type `elem`) into bool
+   * local `dst`: unequal window lengths answer false without touching any
+   * element; equal lengths walk the windows' indexes, comparing each element
+   * pair through the views' own bounds-checked reads (`s[i]`'s exact check
+   * and trap record) and `emitElemEqCompare`, stopping at the first mismatch.
+   * Both views arrive as temps of the anonymous three-word group — pure
+   * scalar words, so every read is groupGets plus the unchecked helper over
+   * the borrowed owner pointer, no RC traffic anywhere: the views hold no
+   * reference of their own and the owner's own slot keeps the region alive.
+   * The loop is the for-loop's own IR shape (`while` over a cursor) with no
+   * user code inside: nothing can label it, so the `brk` on a mismatch is
+   * the expansion's private exit.
+   */
+  private emitSliceEq(lhs: IrLocal, rhs: IrLocal, elem: RhoType, span: Span, dst: IrLocal): void {
+    const lenA = this.newTemp(I32_TYPE, "eqLenA");
+    this.emit({ k: "groupGet", dst: lenA.index, src: lhs.index, member: 2, wasm: "i32" });
+    const lenB = this.newTemp(I32_TYPE, "eqLenB");
+    this.emit({ k: "groupGet", dst: lenB.index, src: rhs.index, member: 2, wasm: "i32" });
+    // dst := lhs.len == rhs.len — the gate, written before any branch.
+    this.emit({ k: "binop", dst: dst.index, op: "eq", wasm: "i32", lhs: lenA.index, rhs: lenB.index });
+    // The element walk only runs when the gate opened: unequal lengths
+    // answer false without touching a single element.
+    const eqLen = this.newTemp(BOOL_TYPE, "eqLenGate");
+    this.emit({ k: "binop", dst: eqLen.index, op: "eq", wasm: "i32", lhs: lenA.index, rhs: lenB.index });
+    const walkInstrs: IrInstr[] = [];
+    this.intoList(walkInstrs, () => {
+      this.emitSliceEqWalk(lhs, rhs, elem, span, lenA, dst);
+    });
+    this.emit({ k: "if", cond: eqLen.index, then: walkInstrs, else: [] });
+  }
+
+  /**
+   * The slice equality walk proper, run only under the length gate: both
+   * views have equal lengths here, so every cursor read lands in range on
+   * both sides (each view's own check still runs — `s[i]`'s law, not the
+   * unchecked hatch).
+   */
+  private emitSliceEqWalk(lhs: IrLocal, rhs: IrLocal, elem: RhoType, span: Span, lenA: IrLocal, dst: IrLocal): void {
+    const cursor = this.newTemp(I32_TYPE, "eqIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+    const condTemp = this.newTemp(BOOL_TYPE, "eqCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const l = this.newTemp(I32_TYPE, "eqCmpL");
+      this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+      const r = this.newTemp(I32_TYPE, "eqCmpR");
+      this.emit({ k: "loadLocal", dst: r.index, src: lenA.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: l.index, rhs: r.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const x = this.emitSliceElemRead(lhs, cursor, elem, span, "eqElemL");
+      const y = this.emitSliceElemRead(rhs, cursor, elem, span, "eqElemR");
+      const cmp = this.newTemp(BOOL_TYPE, "eqElemCmp");
+      if (x !== undefined && y !== undefined) {
+        this.emitElemEqCompare(x, y, elem, cmp);
+      } else {
+        // A zero-width element (unit): nothing to compare, always equal.
+        this.emit({ k: "const", dst: cmp.index, wasm: "i32", value: 1 });
+      }
+      // if (!cmp) { dst = false; break }
+      const failed = this.newTemp(BOOL_TYPE, "eqGoOn");
+      this.emit({ k: "unop", dst: failed.index, op: "not", wasm: "i32", src: cmp.index });
+      const thenList: IrInstr[] = [];
+      this.intoList(thenList, () => {
+        const zero = this.newTemp(BOOL_TYPE, "eqFail");
+        this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+        this.emit({ k: "storeLocal", dst: dst.index, src: zero.index, wasm: "i32" });
+        this.emit({ k: "brk" });
+      });
+      this.emit({ k: "if", cond: failed.index, then: thenList, else: [] });
+      // cursor += 1
+      const one = this.newTemp(I32_TYPE, "eqStep");
+      this.emit({ k: "const", dst: one.index, wasm: "i32", value: 1 });
+      const next = this.newTemp(I32_TYPE, "eqNext");
+      this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: cursor.index, src: next.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * One bounds-checked element read against a slice temp — `s[idx]` with the
+   * view's own check and trap record (the kind-1 record carrying the site's
+   * offset), then the unchecked helper over the borrowed owner word. Answers
+   * undefined for a zero-width element (the read still runs; there is no
+   * value).
+   */
+  private emitSliceElemRead(slice: IrLocal, idx: IrLocal, elem: RhoType, span: Span, hint: string): IrLocal | undefined {
+    const { owner, addr } = this.emitSliceAccessParts(slice, idx, span, true);
+    if (isByteType(elem)) {
+      const out = this.newTemp(I32_TYPE, hint);
+      this.emit({
+        k: "call",
+        dst: out.index,
+        func: "rho_bytes_get_unchecked",
+        args: [owner.index, addr.index],
+        borrowRecv: true,
+        span,
+      });
+      return out;
+    }
+    const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, `${hint}Heap`);
+    const out = this.newTemp(elem, hint);
+    if (out.wasm === "none") {
+      this.emit({
+        k: "call",
+        func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+        args: [owner.index, addr.index, heapFlag.index],
+        borrowRecv: true,
+        span,
+      });
+      return undefined;
+    }
+    this.emit({
+      k: "call",
+      dst: out.index,
+      func: `rho_array_get${slotSuffix(elem)}_unchecked`,
+      args: [owner.index, addr.index, heapFlag.index],
+      borrowRecv: true,
+      resultConv: this.f32ResultConv(elem),
+      span,
+    });
+    return out;
   }
 
   /**
@@ -7593,13 +7722,16 @@ class Lowerer {
    * binding), then the source words: over an `Array`/`Bytes` binding the
    * owner word is a BORROWED read (`loadLocal borrow` — no dup, the binding
    * keeps its owned reference and rc-insert drops it exactly once at scope
-   * end) and the source length is the header load at +12; over a slice
-   * source the three words are `groupGet` copies and the source length is
-   * the view's own window. The bounds law traps with the kind-1 record
-   * (index = start, length = the source's length, the site's offset)
-   * unless `0 <= start <= end <= len` — never clamps. A re-slice's start
-   * adds the source view's start, so `s[a..b]` views the root region's
-   * window `[base + a, base + b)`.
+   * end) and the source length is the header load at +12; over a field path
+   * (`img.data[a..b]`) the owner word is the BORROWED field chain the same
+   * way (the view roots at the OWNER object — the field slot keeps its
+   * reference while the checker's freeze holds), with the length read
+   * through the borrowed pointer; over a slice source the three words are
+   * `groupGet` copies and the source length is the view's own window. The
+   * bounds law traps with the kind-1 record (index = start, length = the
+   * source's length, the site's offset) unless `0 <= start <= end <= len` —
+   * never clamps. A re-slice's start adds the source view's start, so
+   * `s[a..b]` views the root region's window `[base + a, base + b)`.
    */
   private lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void {
     const srcType = this.typeOf(expr.object);
@@ -7638,6 +7770,25 @@ class Lowerer {
       // RC traffic.
       srcLenT = this.newTemp(I32_TYPE, "sliceSrcLen");
       this.emit({ k: "loadField", dst: srcLenT.index, local: srcLocal.index, offset: 12, wasm: "i32", heap: false });
+    } else if (expr.object.kind === "FieldExpr") {
+      // The field-path view (`img.data[a..b]`): the owner word is a BORROWED
+      // read of the field's reference — the same borrowed chain a mut call's
+      // receiver walks (root binding borrowed, one `loadField` per hop, no
+      // dup, no retain) — and the source length is the header count at +12
+      // of that pointer. No RC traffic anywhere: the field slot keeps its
+      // reference (the checker's freeze law keeps the chain intact while the
+      // view lives), so the view rides the OWNER OBJECT's lifetime exactly
+      // like a binding view rides the binding's.
+      const recvT = this.evalBorrowedReceiver(expr.object);
+      if (recvT === undefined) {
+        // The checker refused this shape (a recovery program); evaluate for
+        // effect and stop.
+        this.evalExpr(expr.object, undefined);
+        return;
+      }
+      ownerT = this.locals[recvT]!;
+      srcLenT = this.newTemp(I32_TYPE, "sliceSrcLen");
+      this.emit({ k: "loadField", dst: srcLenT.index, local: recvT, offset: 12, wasm: "i32", heap: false });
     } else {
       // Unreachable (the checker refuses every non-binding source); evaluate
       // the object for effect and stop.

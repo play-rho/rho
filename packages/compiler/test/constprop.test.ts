@@ -640,7 +640,13 @@ fn main() -> i32 {
     });
     const churning = churns.find(({ median, min }) => median > min * 1.5);
     if (churning !== undefined) {
+      // `t.skip` does not stop the body: return, or the assertion below
+      // would still throw and still red the suite while the summary counted
+      // a skip (this is the shape the pass's own guard comment warns of —
+      // the pin's meaning lives on a quiet run, not in asserting against
+      // noise).
       t.skip(`the machine is under visible parallel load (a program's median ${churning.median.toFixed(1)}ms vs its own min ${churning.min.toFixed(1)}ms) — the wall pins need a quiet run`);
+      return;
     }
     assert.ok(
       fMin <= lMin * 1.15,
