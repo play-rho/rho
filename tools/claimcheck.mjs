@@ -3877,7 +3877,7 @@ fn main() -> i32 {
     'fn churn(n: i32) -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  let mut a: Array[i32] = Array.new();\n  let mut base = "reentry-churn";\n  let mut i = 0;\n  while i < n {\n    m.set(i & 255, i);\n    a.push(i);\n    let t = base + "x";\n    i += 1;\n  }\n  let mut sum = 0;\n  let mut j = 0;\n  while j < n {\n    sum += a.get(j);\n    j += 1;\n  }\n  sum + m.len() + a.len()\n}\nfn main() -> i32 {\n  churn(20000) + churn(20000)\n}\n',
     "TWICE",
     { }],
-  // The string capacity word's law (MEM2): an all-scalar interpolation's
+  // The string capacity word's law: an all-scalar interpolation's
   // capacity word must equal its length exactly — the ASCII flag rides bit 31
   // alone, so the drop walk's size recovery (align8(20 + cap)) classifies the
   // block into its birth class. A stray low bit (the bug this pins read cap =
@@ -3892,7 +3892,7 @@ fn main() -> i32 {
     'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
     "TWICE-LAW",
     { }],
-  // The grow-to-class cap law (MEM3): an owned string grown
+  // The grow-to-class cap law: an owned string grown
   // past 64 KiB by one-byte `+=` appends must stay within its page cap. The law: above the fine band the
   // realloc capacity fills the allocator class the request lands in
   // (classSize(idx) - 20, cap word >= length, ASCII bit 31 untouched) instead
@@ -3905,7 +3905,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let mut s = "a";\n  let mut i = 0;\n  while i < 65537 {\n    s += "b";\n    i += 1;\n  }\n  (s.len() - 65538) + (s.len() - s.len())\n}\n',
     "PAGECAP",
     { ret: 0, maxPages: 7 }],
-  // The packed enum variant tag's law (MEM4): the variant rides the type-tag
+  // The packed enum variant tag's law: the variant rides the type-tag
   // word's high half, an Option[i32] wrapper is a 16-byte object, and every
   // tag reader (match discrimination, isSome/isNone, the disposal walk's
   // masked dispatch, map_get's hand-built Options) must agree. The program
