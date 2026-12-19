@@ -201,7 +201,7 @@
         </div>
         <p class="lab-note muted">
           <span data-i18n="lab.measured">Measured</span> <span class="lab-date"><!-- @bench-date --></span> —
-          <span data-i18n-html="lab.methodNote">3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the exact checksum. The wasmtime column spawns the CLI (one warm-up, best of 3) and includes process start and engine compile.</span>
+          <span data-i18n-html="lab.methodNote">Min of 9 wall-clock runs after 3 warm-ups (<code>performance.now</code>), churn-guarded (3 re-runs within 1.5x of the min), per implementation; the timed unit includes input generation and the exact checksum. The wasmtime column spawns the CLI (one warm-up, min of 9) and includes process start and engine compile.</span>
         </p>
       </section>
 

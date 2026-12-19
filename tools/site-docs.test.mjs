@@ -457,7 +457,7 @@ describe("site docs: the pages only show code that is real", () => {
     assert.ok(noteText.includes(baseline.date), `the note must quote the measurement date (${baseline.date})`);
     assert.match(
       noteText,
-      /3 warm-up runs, then best of 5 wall-clock \(performance\.now\) per implementation/,
+      /Min of 9 wall-clock runs after 3 warm-ups \(performance\.now\), churn-guarded/,
       "the note must quote the baseline's timing method",
     );
     assert.match(

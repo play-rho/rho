@@ -6966,6 +6966,34 @@ interface FnPlan {
    */
   constUse: Map<IrInstr, { local: number; second: boolean; constInstr: Extract<IrInstr, { k: "const" }> }[]>;
   /**
+   * Set/setBytes value reposition: the store's VALUE operand (`args[2]`) is
+   * the tip of a straight-line single-use value chain (luma's
+   * `state * c + c2` -> `state >> 16 & 255` -> byte-cast chain, fir's f32
+   * tap chain) whose every member is a write-once, read-once temp produced
+   * by a pure one-push op. Every member is skipped at its own position
+   * (`skipInstr`) with its result kept off any local (`deferSet`), and the
+   * expansion re-emits the chain, head first, at the value operand position
+   * AFTER the address push — the store pops [address, value] with the value
+   * on top, which is exactly where the chain's tip lands. Links connect
+   * through the same ride discipline the pair fold uses (the link's
+   * first-read push is suppressed; the previous member's deferred result is
+   * the stack item the op pops). This is the non-const sibling of `constUse`
+   * at the value operand (the pair fold cannot reach the shape: the store's
+   * first-read position is the index, and a call consumer takes no second
+   * fold). The walk window is the pair walk's own transparency, widened:
+   * whole pure one-push sibling segments (the other channels' LCG chains,
+   * whose `local.set`s run — stack-neutral) and unchecked element stores
+   * (self-contained expansions the chain passes under) are transparent
+   * mids, so a chain may start at the recurrence's producer chain several
+   * instructions ahead of its mask. Nothing stays live ACROSS a store: each
+   * claimed chain re-emits entirely inside its own store's expansion, so no
+   * operand-stack item ever crosses a store boundary (the LIFO discipline
+   * cannot be violated by construction).
+   * Consumer -> the chain in emission order (head first, tip last; the
+   * tip's dst is the store's value local).
+   */
+  rideValue: Map<IrInstr, IrInstr[]>;
+  /**
    * i32->byte `convert` sites whose operand is provably already masked to
    * eight bits (`(x & 255) as byte`): the cast's own mask would be the
    * second `x & 255` in a row, which is the identity, so it is not emitted.
@@ -7163,6 +7191,7 @@ function planFunc(fn: IrFunc): FnPlan {
     skipGet: new Map(),
     deferSet: new Set(),
     constUse: new Map(),
+    rideValue: new Map(),
     maskFold: new Set(),
     condFold: new Set(),
     zeroExt: new Set(),
@@ -7635,6 +7664,241 @@ function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // Set/setBytes value reposition: the store's value operand is the tip of a
+  // straight-line single-use value chain (luma's `state * c + c2` ->
+  // `state >> 16 & 255` -> byte-cast chain, fir's f32 tap chain) whose every
+  // member is a write-once, read-once temp produced by a pure one-push op.
+  // The whole chain is repositioned INTO the store expansion: each member is
+  // skipped at its own position (`skipInstr`) with its result kept off any
+  // local (`deferSet`), and the expansion re-emits the chain, head first, at
+  // the value operand position AFTER the address push — the store pops
+  // [address, value] with the value on top, which is exactly where the
+  // chain's tip lands, so no observable op is reordered (the chain still
+  // runs entirely before the store; the address arithmetic it now crosses
+  // is plain loads of live memory — no stores, no traps). Links connect
+  // through the same ride discipline the pair fold uses: the link's
+  // first-read push is suppressed (`skipGet`) and the previous member's
+  // deferred result is the operand-stack item its op pops. This is the
+  // non-const sibling of the const-at-use scan above at the value operand —
+  // the pair fold cannot reach the shape (the store's first-read position
+  // is the index, and a call consumer takes no second fold). The walk
+  // window is the pair walk's transparency, WIDENED (the perf11 lane):
+  // between chain members may sit — besides stack-neutral consts and local
+  // copies and never-emitting instructions earlier folds skipped — (a) an
+  // unclaimed pure one-push op whose own `local.set` still runs
+  // (stack-neutral by construction: the sibling channels' LCG chains in the
+  // group clones, whose results their OWN stores' chains claim further
+  // down), and (b) an unchecked set/setBytes store (its expansion is
+  // self-contained: [address, value-chains, store], popping exactly its own
+  // operands, never trapping), which the chain passes UNDER. Both keep the
+  // LIFO law by construction: a claimed chain re-emits entirely inside its
+  // own store's expansion, so no operand-stack item is ever live across a
+  // store boundary — the deferred values of channels further down are
+  // pushed and popped wholly inside their own expansions. A local copy
+  // whose source slot a deferred producer left stale breaks the walk (the
+  // copy would propagate garbage), as does any other instruction kind:
+  // branches, checked sites, divisions, push sites. Refusals, by law: a
+  // checked site keeps the blanket "no folded operands" rule (its bounds
+  // check reads the index slot ahead of the pushes — the same shape the
+  // pair fold refuses for plain divisions, which stay refused here too:
+  // their fault checks read operand slots and would see the chain's un-set
+  // ride slot); a flag-1 (heap element) set interleaves the runtime drop
+  // call; a float->byte cast saturates through dst scratch and cannot
+  // defer; a member with a second reader — luma's LAST channel keeps its
+  // set/get round-trip because the loop tail's `state` write-back reads its
+  // temp — a claim from an earlier fold, a group/heap/v128 local, or a link
+  // whose chain operand is not its first read ends the chain; and the
+  // head's own operands must hold their slots — the pair walk below is
+  // barred from folding into any never-emitting consumer, so nothing it
+  // defers can cross the re-emitted chain.
+  for (const instrs of lists) {
+    for (let i = 0; i < instrs.length; i++) {
+      const head = instrs[i]!;
+      if (plan.skipInstr.has(head) || plan.deferSet.has(head)) continue;
+      const headDst = producerDst(head);
+      if (headDst === undefined) continue;
+      const headLocal = fn.locals[headDst];
+      if (headLocal === undefined || headLocal.heap || !headLocal.isTemp || headLocal.wasm === "none" || headLocal.wasm === "v128") continue;
+      if (isGroup(headDst)) continue;
+      if ((reads.get(headDst) ?? 0) !== 1 || (writes.get(headDst) ?? 0) !== 1) continue;
+      if (isSaturatedByteCast(head)) continue;
+      if (isPlainIntegerDivision(head)) continue;
+      // A member's case must run and push exactly its value. Chain links
+      // read the previous member through pushOperand (the ride); heads may
+      // also open with a field/tag read of a held slot.
+      const memberPushes = (instr: IrInstr): boolean => {
+        switch (instr.k) {
+          case "binop":
+            return wasmOf.has(instr.lhs) && wasmOf.has(instr.rhs);
+          case "unop":
+          case "convert":
+          case "reinterpret":
+          case "convertInt":
+            return wasmOf.has(instr.src);
+          case "enumTag":
+          case "loadField":
+          case "loadPayload":
+            return wasmOf.has(instr.local);
+          default:
+            return false;
+        }
+      };
+      if (!memberPushes(head)) continue;
+      // An operand holds when nobody claimed its producer — except an
+      // operand the const-at-use scan serves at this member's own operand
+      // position (its bytes re-emit there, the slot never matters).
+      const holds = (member: IrInstr, local: number): boolean => {
+        const prod = producerOf.get(local);
+        if (prod === undefined || (!plan.skipInstr.has(prod) && !plan.deferSet.has(prod))) return true;
+        const served = plan.constUse.get(member);
+        return served !== undefined && served.some((e) => e.local === local);
+      };
+      const headReads = (instr: IrInstr): number[] => {
+        switch (instr.k) {
+          case "binop":
+            return [instr.lhs, instr.rhs];
+          case "unop":
+          case "convert":
+          case "reinterpret":
+          case "convertInt":
+            return [instr.src];
+          case "enumTag":
+          case "loadField":
+          case "loadPayload":
+            return [instr.local];
+          default:
+            return [];
+        }
+      };
+      if (!headReads(head).every((l) => holds(head, l))) continue;
+      // Walk the chain forward to the consuming store. `tip` is the local
+      // the next member (or the store) reads; every member writes it once
+      // and is read once.
+      const chain: IrInstr[] = [head];
+      let tip = headDst;
+      let last = i;
+      let store: Extract<IrInstr, { k: "call" }> | undefined;
+      for (let j = last + 1; j < instrs.length && chain.length < 6; ) {
+        // Stack-neutral mids (and never-emitting instructions) are
+        // transparent within the walk's window; so are whole pure one-push
+        // sibling segments and unchecked element stores (see the scan
+        // header — nothing stays live across a store, so the LIFO law
+        // holds by construction).
+        let next = -1;
+        for (; j < instrs.length && j <= last + 32; j++) {
+          const mid = instrs[j]!;
+          if (mid.k === "const" || mid.k === "loadLocal") {
+            if (producerDst(mid) === tip) break;
+            if (mid.k === "loadLocal") {
+              if (mid.src === tip || mid.dst === tip) break;
+              // A copy whose source slot a deferred producer left stale
+              // would propagate garbage — the walk stops there.
+              const srcProd = producerOf.get(mid.src);
+              if (
+                srcProd !== undefined &&
+                (plan.deferSet.has(srcProd) || plan.skipInstr.has(srcProd)) &&
+                !(plan.skipGet.get(mid) ?? []).some((e) => e.local === mid.src) &&
+                !(plan.constUse.get(mid) ?? []).some((e) => e.local === mid.src)
+              ) {
+                break;
+              }
+            }
+            continue;
+          }
+          if (plan.skipInstr.has(mid)) continue;
+          if (instrReadsLocal(mid, tip)) {
+            next = j;
+            break;
+          }
+          // An unclaimed pure one-push op whose own `local.set` runs:
+          // stack-neutral (pushes one value, the set pops it), so the
+          // chain's ride passes under it — the sibling channels' LCG
+          // chains in the group clones.
+          if (
+            !plan.deferSet.has(mid) &&
+            !isSaturatedByteCast(mid) &&
+            !isPlainIntegerDivision(mid) &&
+            memberPushes(mid) &&
+            headReads(mid).every((l) => holds(mid, l))
+          ) {
+            continue;
+          }
+          // An unchecked set/setBytes store: its expansion is
+          // self-contained ([address, value, store] — popping exactly its
+          // own operands, never trapping, flag paths closed), so the
+          // chain passes under it; the store's own chain, if any, rides
+          // wholly inside.
+          if (mid.k === "call") {
+            const midInline = plan.elementInline.get(mid);
+            if (
+              midInline !== undefined &&
+              (midInline.shape.kind === "set" || midInline.shape.kind === "setBytes") &&
+              !midInline.checked &&
+              !(midInline.shape.kind === "set" && midInline.flag === 1)
+            ) {
+              continue;
+            }
+          }
+          break;
+        }
+        if (next < 0) break;
+        const member = instrs[next]!;
+        if (member.k !== "call") {
+          // A chain link: pure one-push, first-read is exactly the ride
+          // position, unclaimed, single-use, its own other operands held.
+          const linkDst = producerDst(member);
+          if (linkDst === undefined) break;
+          const linkLocal = fn.locals[linkDst];
+          if (linkLocal === undefined || linkLocal.heap || !linkLocal.isTemp || linkLocal.wasm === "none" || linkLocal.wasm === "v128") break;
+          if (isGroup(linkDst)) break;
+          if ((reads.get(linkDst) ?? 0) !== 1 || (writes.get(linkDst) ?? 0) !== 1) break;
+          if (isSaturatedByteCast(member)) break;
+          if (isPlainIntegerDivision(member)) break;
+          if (plan.skipInstr.has(member) || plan.deferSet.has(member)) break;
+          if (!memberPushes(member)) break;
+          if (consumerFirstRead(member, plan.elementInline) !== tip) break;
+          const rideReads = headReads(member).filter((l) => l !== tip);
+          if (!rideReads.every((l) => holds(member, l))) break;
+          chain.push(member);
+          tip = linkDst;
+          last = next;
+          j = next + 1;
+          continue;
+        }
+        // The reader is a call: claim the chain only for a qualifying
+        // store whose value operand is the tip.
+        const inline = plan.elementInline.get(member);
+        if (
+          inline !== undefined &&
+          !plan.rideValue.has(member) &&
+          (inline.shape.kind === "set" || inline.shape.kind === "setBytes") &&
+          !inline.checked &&
+          !(inline.shape.kind === "set" && inline.flag === 1) &&
+          member.args[2] === tip
+        ) {
+          store = member;
+        }
+        break;
+      }
+      if (store === undefined) continue;
+      for (let m = 0; m < chain.length; m++) {
+        const member = chain[m]!;
+        plan.skipInstr.add(member);
+        plan.deferSet.add(member);
+        if (m > 0) {
+          const prevDst = producerDst(chain[m - 1]!)!;
+          let pairs = plan.skipGet.get(member);
+          if (pairs === undefined) {
+            pairs = [];
+            plan.skipGet.set(member, pairs);
+          }
+          pairs.push({ producer: member, local: prevDst, second: false });
+        }
+      }
+      plan.rideValue.set(store, chain);
+    }
+  }
+
   // Local-cleanup pairs: a once-written temporary producer, its only reader
   // as the consumer, in one list, with only pure stack-neutral instructions
   // (constants and local copies) in between. The skipped `local.set` leaves
@@ -7736,6 +8000,12 @@ function planFunc(fn: IrFunc): FnPlan {
       }
       if (j >= instrs.length) continue;
       const consumer = instrs[j]!;
+      // A never-emitting consumer (this plan's repositioned value chains,
+      // or a cast the store-through rule skipped) takes no folded pair: the
+      // suppression would key an instruction that never runs, and the
+      // deferred producer would ride under nothing. Re-emitted chains read
+      // their non-ride operands from held slots, so nothing may defer them.
+      if (plan.skipInstr.has(consumer) || plan.deferSet.has(consumer)) continue;
       // A checked element access reads its index and receiver through the
       // bounds check first, via local.get; a folded operand would sit on the
       // operand stack below the check while its local was never set, so the
@@ -9486,6 +9756,10 @@ class FuncEmitter {
         addr();
         const byteValUse = this.constAt(instr, instr.args[2]!);
         if (byteValUse !== undefined) this.emitConstBytes(byteValUse.constInstr);
+        // A repositioned value chain (plan.rideValue) re-emits here, after
+        // the address push: the store pops [address, value] with the value
+        // on top, which is exactly where the chain's tip lands.
+        else if (this.plan.rideValue.has(instr)) for (const member of this.plan.rideValue.get(instr)!) this.emitInstr(member);
         else this.g(value);
         w.byte(OP_I32_STORE8).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
         tail();
@@ -9525,6 +9799,10 @@ class FuncEmitter {
         addr();
         const valUse = this.constAt(instr, instr.args[2]!);
         if (valUse !== undefined) this.emitConstBytes(valUse.constInstr);
+        // A repositioned value chain (plan.rideValue) re-emits here, after
+        // the address push: the store pops [address, value] with the value
+        // on top, which is exactly where the chain's tip lands.
+        else if (this.plan.rideValue.has(instr)) for (const member of this.plan.rideValue.get(instr)!) this.emitInstr(member);
         else this.g(value);
         if (instr.argConv?.[2] === "f32bits") {
           // An f32 value riding a word slot: one f32.store writes the same

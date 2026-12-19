@@ -1,0 +1,64 @@
+{
+  "lane": "lane-perfcoal3",
+  "date": "2026-12-19",
+  "base": "master cb99fa9c",
+  "lever": "set/setBytes value reposition — the store's value operand is the tip of a straight-line single-use chain (mask `and` -> byte-cast -> store8; f32 convert -> mul -> sub -> word set); the whole chain re-emits inside the store expansion at the value operand position, after the address push, so the per-channel set/get round-trip disappears (2 ops/byte on luma's fill). Planned in planFunc (FnPlan.rideValue), emitted in emitElementAccess's set/setBytes cases; the pair walk is barred from folding into never-emitting consumers.",
+  "method": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines (perfcoal's counting pattern; nesting-aware extraction). Structural counts are the proof; wall numbers in lane-perfcoal3-*.json are direction-only (contended machine, other suites running — the wall law applies).",
+  "ops_per_iteration": {
+    "luma": {
+      "fill_group_4_bytes": { "before": 76, "after": 68, "per_byte": { "before": 9, "after": 7 } },
+      "fill_tail_1_byte": { "before": 27, "after": 25 },
+      "reduce_group_and_tail": "unchanged (116 / 62)",
+      "checksum_fn_total_ops": { "before": 396, "after": 386 }
+    },
+    "fir": {
+      "xs_fill_group_4_f32": { "before": 104, "after": 96 },
+      "cs_fill_group_4_f32": { "before": 104, "after": 96 },
+      "fill_tails": { "before": [36, 36], "after": [34, 34] },
+      "tap_loop_32": "unchanged (286)",
+      "checksum_fn_total_ops": { "before": 706, "after": 686 }
+    },
+    "fnv": {
+      "note": "the grouped push loop's element writes are setBytes sites (Bytes); the [shr, and] mask chain (no cast link) repositions per channel",
+      "store_loops": { "before": [84, 29], "after": [76, 27] },
+      "checksum_fn_total_ops": { "before": 273, "after": 263 }
+    },
+    "mandel": {
+      "note": "no element-set loops; untouched",
+      "checksum_fn_total_ops": { "before": 153, "after": 153 }
+    }
+  },
+  "module_bytes": {
+    "luma": { "before": 4800, "after": 4772 },
+    "fir": { "before": 5933, "after": 5877 },
+    "fnv": { "before": 4532, "after": 4512 },
+    "mandel": { "before": 3885, "after": 3885 }
+  },
+  "checksums": {
+    "note": "bit-identical before/after, default AND small (lab/run.mjs --out records beside this file)",
+    "mandel": ["99989452", "1562711"],
+    "fir": ["4483884111405158", "140155835816922"],
+    "luma": ["5266964821", "32895964"],
+    "fnv": ["4282374358021653509", "4579857950290183545"]
+  },
+  "refused_shapes": [
+    "checked set/setBytes sites (blanket no-folded-operands law; the bounds check reads the index slot ahead of the pushes)",
+    "flag-1 (heap element) sets (the runtime drop call interleaves)",
+    "plain integer divisions anywhere in the chain (the division law: fault checks read operand slots)",
+    "float->byte casts (saturate through dst scratch; no trailing set to defer)",
+    "two-use producers / values spelled through user locals (not temps; exact-value pin in const-use.test.ts)",
+    "chain tips whose reader is a branch, return, or non-store consumer",
+    "links whose chain operand is not the link's first-read position; non-pure member kinds"
+  ],
+  "gates": {
+    "pnpm_build_test": "green (whole workspace fast suite; one wall-pin flake in constprop's perf pin during the first full run was self-inflicted machine load from the concurrent kernel record — passed on the two clean re-runs; compiler test:fast 3726 pass / 0 fail alone)",
+    "compiler_full_suite": "fail 0, exit 0, 208 s including the three soak pins",
+    "claimcheck": "GREEN=581 RED=0 (+1 probe opt/setride-fires, twin-gap pinned at 12 measured 20)",
+    "fuzz": "FUZZ OK — 2000 seeds, 2208 programs executed, 545 cleanly rejected, 264 mirror-checked, formatter invariant green, 0 failures (22 s)",
+    "lab_goldens": "tools/lab.test.mjs 18/18 (small-size checksums bit-exact)"
+  },
+  "test_pins": {
+    "const_use_test_ts": "9 new pins: three repositioned shapes (byte mask chain, word mul->add + f32 convert->mul->sub via setUnchecked, Bytes setBytes chain), three refusals (two-use value through a user local, branch-only reader, division-into-set + zero-divisor trap), one size pin (3692; pre-lever 3716). The pre-existing push-shaped 3996-byte pin is unchanged (push sites are a different shape).",
+    "byte_size_pins": { "set_fill_probe": { "before_master": 3716, "after": 3692 } }
+  }
+}

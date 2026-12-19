@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-17",
+  "date": "2026-12-19",
   "machine": {
     "node": "v26.15.0",
     "v8": "14.6.202.34-node.58",
@@ -9,7 +9,7 @@
     "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
     "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)"
   },
-  "method": "3 warm-up runs, then best of 5 wall-clock (performance.now) per implementation; the timed unit is deterministic input generation + kernel + exact checksum (rho prints the checksum line inside the timed main, js/rust return it to the host). rho modules are compiled by @play-rho/compiler and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, best of 3) and include process start and engine compile. Rust is built with cargo --release --offline for wasm32-unknown-unknown and instantiated with empty imports on V8. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
+  "method": "min-of-9 timed runs (performance.now) after 3 warm-ups per implementation, churn-guarded (see churn_guard); the timed unit is deterministic input generation + kernel + exact checksum (rho prints the checksum line inside the timed main, js/rust return it to the host). rho modules are compiled by @play-rho/compiler and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, best of 3) and include process start and engine compile. Rust is built with cargo --release --offline for wasm32-unknown-unknown and instantiated with empty imports on V8. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
   "kernels": {
     "mandel": {
       "description": "Mandelbrot escape counts, f64",
@@ -24,21 +24,25 @@
         "js_default": "99989452",
         "js_small": "1562711"
       },
-      "rho_ms": 218.93,
-      "rust_ms": 201.44,
-      "js_ms": 227.11,
-      "wasmtime_ms": 237.09,
-      "ratio_rust": 1.09,
-      "ratio_js": 0.96,
-      "bytes": 3894,
+      "rho_ms": 224.91,
+      "rust_ms": 199.71,
+      "js_ms": 224.18,
+      "wasmtime_ms": 217.35,
+      "ratio_rust": 1.13,
+      "ratio_js": 1,
+      "bytes": 3885,
       "startup": {
-        "compile_ms": 2.68,
-        "instantiate_ms": 0.26,
-        "first_call_ms": 218.21
+        "compile_ms": 4.25,
+        "instantiate_ms": 1.21,
+        "first_call_ms": 227.89
       },
       "memory_growth_pages": 0,
-      "measured_at": "2026-12-18",
-      "wall_note": "walls re-measured 2026-12-18 04:55 CST by the lane-walls full-harness run (node lab/run.mjs, 3 warm-ups best-of-5, checksums asserted bit-identical) under load 10.4-10.8 (1-min avg across the run window; the session saw 6.6-12.0, other lanes' test bursts pegging cores; no thermal throttle) - above the 1.5 wall law, so every column is load-inflated and the quiet re-take stays owed for the absolute walls; the ratios are the load-robust reading. mandel: all columns +5-8% vs the 2026-12-15 quiet record; ratios 1.09/0.96 vs 1.08/0.94 - both sides inflate together."
+      "churn_guard": {
+        "min": 224.91,
+        "reMin": 219.74,
+        "ok": true,
+        "max": 236.93
+      }
     },
     "fir": {
       "description": "32-tap FIR filter, f32",
@@ -53,21 +57,25 @@
         "js_default": "4483884111405158",
         "js_small": "140155835816922"
       },
-      "rho_ms": 12.6,
-      "rust_ms": 21.92,
-      "js_ms": 77.44,
-      "wasmtime_ms": 27.43,
-      "ratio_rust": 0.57,
-      "ratio_js": 0.16,
-      "bytes": 6787,
+      "rho_ms": 12.79,
+      "rust_ms": 21.28,
+      "js_ms": 71.21,
+      "wasmtime_ms": 26,
+      "ratio_rust": 0.6,
+      "ratio_js": 0.18,
+      "bytes": 5877,
       "startup": {
-        "compile_ms": 5.96,
-        "instantiate_ms": 0.23,
-        "first_call_ms": 13.39
+        "compile_ms": 6.13,
+        "instantiate_ms": 0.2,
+        "first_call_ms": 13.33
       },
       "memory_growth_pages": 257,
-      "measured_at": "2026-12-18",
-      "wall_note": "walls re-measured 2026-12-18 04:55 CST by the lane-walls full-harness run (node lab/run.mjs, 3 warm-ups best-of-5, checksums asserted bit-identical) under load 10.4-10.8 (1-min avg across the run window; the session saw 6.6-12.0, other lanes' test bursts pegging cores; no thermal throttle) - above the 1.5 wall law, so every column is load-inflated and the quiet re-take stays owed for the absolute walls; the ratios are the load-robust reading. fir: rho 12.6 reproduced EXACTLY across a third load band (7.2-9.1 -> 12.6, 10.4-10.8 -> 12.6; rust leg 21.92 sits in the 20.66-22.49 cross-session band), so the sub-1 ratio is real, not a load artifact - fir genuinely beats the Rust reference. startup.first_call 49.66 -> 13.39 and memory_growth_pages 685 -> 257 record the landed perf13 constant-trip unroll and perf12 computed-fill presize (the committed entry had carried the pre-perf13 quiet-record values for these fields). wasmtime 51.18 -> 27.43: this column is process-spawn noise across sessions (35.39 was the 2026-12-15 reading). Bytes 6787 stays the perf13 kept trade."
+      "churn_guard": {
+        "min": 12.79,
+        "reMin": 12.65,
+        "ok": true,
+        "max": 14.17
+      }
     },
     "luma": {
       "description": "luma reduce over RGBA8, integer weights",
@@ -82,21 +90,25 @@
         "js_default": "5266964821",
         "js_small": "32895964"
       },
-      "rho_ms": 95.92,
-      "rust_ms": 83.2,
-      "js_ms": 240.64,
-      "wasmtime_ms": 103.38,
-      "ratio_rust": 1.15,
-      "ratio_js": 0.4,
-      "bytes": 5178,
+      "rho_ms": 78.96,
+      "rust_ms": 76.39,
+      "js_ms": 216.32,
+      "wasmtime_ms": 96.22,
+      "ratio_rust": 1.03,
+      "ratio_js": 0.36,
+      "bytes": 4754,
       "startup": {
-        "compile_ms": 3.75,
-        "instantiate_ms": 0.22,
-        "first_call_ms": 110.18
+        "compile_ms": 4,
+        "instantiate_ms": 0.23,
+        "first_call_ms": 80.16
       },
       "memory_growth_pages": 129,
-      "measured_at": "2026-12-18",
-      "wall_note": "walls re-measured 2026-12-18 04:55 CST by the lane-walls full-harness run (node lab/run.mjs, 3 warm-ups best-of-5, checksums asserted bit-identical) under load 10.4-10.8 (1-min avg across the run window; the session saw 6.6-12.0, other lanes' test bursts pegging cores; no thermal throttle) - above the 1.5 wall law, so every column is load-inflated and the quiet re-take stays owed for the absolute walls; the ratios are the load-robust reading. luma: all columns +14-15% (rho/rust/js together); ratio 1.15 vs the quiet 1.14 - load-inflated, ratio unaffected."
+      "churn_guard": {
+        "min": 78.96,
+        "reMin": 79.45,
+        "ok": true,
+        "max": 84.9
+      }
     },
     "fnv": {
       "description": "FNV-1a 64 over a pseudo-random byte buffer",
@@ -111,21 +123,124 @@
         "js_default": "4282374358021653509",
         "js_small": "4579857950290183545"
       },
-      "rho_ms": 1.43,
-      "rust_ms": 2.15,
-      "js_ms": 41.93,
-      "wasmtime_ms": 7.34,
-      "ratio_rust": 0.66,
+      "rho_ms": 1.35,
+      "rust_ms": 2.14,
+      "js_ms": 41.59,
+      "wasmtime_ms": 6.06,
+      "ratio_rust": 0.63,
       "ratio_js": 0.03,
-      "bytes": 4788,
+      "bytes": 4500,
       "startup": {
-        "compile_ms": 2.35,
-        "instantiate_ms": 0.23,
-        "first_call_ms": 1.57
+        "compile_ms": 2.14,
+        "instantiate_ms": 0.14,
+        "first_call_ms": 1.44
       },
       "memory_growth_pages": 17,
-      "measured_at": "2026-12-18",
-      "wall_note": "walls re-measured 2026-12-18 04:55 CST by the lane-walls full-harness run (node lab/run.mjs, 3 warm-ups best-of-5, checksums asserted bit-identical) under load 10.4-10.8 (1-min avg across the run window; the session saw 6.6-12.0, other lanes' test bursts pegging cores; no thermal throttle) - above the 1.5 wall law, so every column is load-inflated and the quiet re-take stays owed for the absolute walls; the ratios are the load-robust reading. fnv: the committed walls/bytes were STALE against master, not just load-shifted - perf12's computed-fill presize landed after the 2026-12-15 baseline without a re-measure: bytes 4508 -> 4788 (deterministic codegen, matches the perf13 lane records), pages 45 -> 17, and rho 2.13 -> 1.43 even at load 10.4 - the presize win exceeds the load penalty. ratio_rust 1.03 -> 0.66."
+      "churn_guard": {
+        "min": 1.35,
+        "reMin": 1.35,
+        "ok": true,
+        "max": 1.41
+      }
     }
-  }
+  },
+  "churn_guard": {
+    "mandel:rho": {
+      "min": 224.91,
+      "reMin": 219.74,
+      "ok": true,
+      "max": 236.93
+    },
+    "mandel:wasmtime": {
+      "min": 217.35,
+      "reMin": 225.89,
+      "ok": true,
+      "max": 236.67
+    },
+    "mandel:rust": {
+      "min": 199.71,
+      "reMin": 201.56,
+      "ok": true,
+      "max": 206.77
+    },
+    "mandel:js": {
+      "min": 224.18,
+      "reMin": 224.14,
+      "ok": true,
+      "max": 233.12
+    },
+    "fir:rho": {
+      "min": 12.79,
+      "reMin": 12.65,
+      "ok": true,
+      "max": 14.17
+    },
+    "fir:wasmtime": {
+      "min": 26,
+      "reMin": 26.54,
+      "ok": true,
+      "max": 29.06
+    },
+    "fir:rust": {
+      "min": 21.28,
+      "reMin": 21.24,
+      "ok": true,
+      "max": 23.17
+    },
+    "fir:js": {
+      "min": 71.21,
+      "reMin": 71.93,
+      "ok": true,
+      "max": 670.02
+    },
+    "luma:rho": {
+      "min": 78.96,
+      "reMin": 79.45,
+      "ok": true,
+      "max": 84.9
+    },
+    "luma:wasmtime": {
+      "min": 96.22,
+      "reMin": 99.52,
+      "ok": true,
+      "max": 103.81
+    },
+    "luma:rust": {
+      "min": 76.39,
+      "reMin": 79.42,
+      "ok": true,
+      "max": 80.89
+    },
+    "luma:js": {
+      "min": 216.32,
+      "reMin": 216.91,
+      "ok": true,
+      "max": 225.89
+    },
+    "fnv:rho": {
+      "min": 1.35,
+      "reMin": 1.35,
+      "ok": true,
+      "max": 1.41
+    },
+    "fnv:wasmtime": {
+      "min": 6.06,
+      "reMin": 6.15,
+      "ok": true,
+      "max": 6.88
+    },
+    "fnv:rust": {
+      "min": 2.14,
+      "reMin": 2.13,
+      "ok": true,
+      "max": 2.29
+    },
+    "fnv:js": {
+      "min": 41.59,
+      "reMin": 42.69,
+      "ok": true,
+      "max": 46.32
+    }
+  },
+  "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel lanes — medians lie, the min with a re-check does not"
 }
