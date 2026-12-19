@@ -323,6 +323,100 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   });
   renderEditorStatus();
 
+  // ---- The split between the code and the run stack ----
+
+  // The editor takes the column's free height; the run stack below it is
+  // one bounded region. The boundary is a real handle: drag it (pointer
+  // events with capture, so a drag keeps running outside the bar) or focus
+  // it and arrow it. The handle writes a pixel height onto the run stack's
+  // inline style; the stylesheet's max-height cap still applies on top of
+  // it, so neither input path can crush the editor below its own floor.
+  // At stacked widths the handle is display:none and the run stack's
+  // `height: auto !important` discards the dragged value.
+  const splitBar = byId<HTMLElement>("pg-split");
+  const lowerBox = byId<HTMLElement>("pg-lower");
+  // The column around the editor (the fragment's .pg-col): the flex box
+  // whose height the two panes share.
+  const colBox = editorBox.parentElement as HTMLElement;
+
+  /** The run stack's floor: a small strip still shows the actions. */
+  const SPLIT_MIN = 96;
+  /** One arrow-key press moves the boundary by two rows of code. */
+  const SPLIT_STEP = 32;
+
+  /** The run stack's height, clamped to its floor and the column's reach. */
+  function clampLowerHeight(height: number): number {
+    // The stylesheet caps the region at 40% of the column; the ceiling
+    // here also keeps the editor at or above its own min-height, so both
+    // input paths and the aria values agree with what actually renders.
+    const editorFloor = Number.parseFloat(getComputedStyle(editorBox).minHeight) || 240;
+    const max = Math.max(
+      SPLIT_MIN,
+      Math.min(colBox.clientHeight - editorFloor - 60, Math.round(colBox.clientHeight * 0.4)),
+    );
+    return Math.round(Math.min(Math.max(height, SPLIT_MIN), max));
+  }
+
+  /** Set the run stack's height and keep the separator's aria values live. */
+  function setLowerHeight(height: number): void {
+    lowerBox.style.height = `${clampLowerHeight(height)}px`;
+    const now = Math.round(lowerBox.getBoundingClientRect().height);
+    splitBar.setAttribute("aria-valuemax", String(clampLowerHeight(colBox.clientHeight)));
+    splitBar.setAttribute("aria-valuenow", String(now));
+  }
+
+  splitBar.addEventListener("pointerdown", (event) => {
+    // A hidden handle (the stacked layout) drags nothing.
+    if (splitBar.offsetParent === null) return;
+    event.preventDefault();
+    const startHeight = lowerBox.getBoundingClientRect().height;
+    const startY = event.clientY;
+    const onMove = (move: PointerEvent): void => {
+      setLowerHeight(startHeight + (startY - move.clientY));
+    };
+    const onUp = (): void => {
+      splitBar.classList.remove("is-dragging");
+      splitBar.removeEventListener("pointermove", onMove);
+      splitBar.removeEventListener("pointerup", onUp);
+      splitBar.removeEventListener("pointercancel", onUp);
+    };
+    splitBar.addEventListener("pointermove", onMove);
+    splitBar.addEventListener("pointerup", onUp);
+    splitBar.addEventListener("pointercancel", onUp);
+    try {
+      splitBar.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is already gone (or an untrusted event) cannot be
+      // captured; the drag still works while the pointer stays over the
+      // bar, and pointerup on the bar always releases it.
+    }
+    splitBar.classList.add("is-dragging");
+  });
+
+  splitBar.addEventListener("keydown", (event) => {
+    if (splitBar.offsetParent === null) return;
+    const height = lowerBox.getBoundingClientRect().height;
+    switch (event.key) {
+      // Arrow up moves the boundary up: the run stack grows, the code pane
+      // yields; arrow down gives the code pane its room back.
+      case "ArrowUp":
+        setLowerHeight(height + SPLIT_STEP);
+        break;
+      case "ArrowDown":
+        setLowerHeight(height - SPLIT_STEP);
+        break;
+      case "Home":
+        setLowerHeight(SPLIT_MIN);
+        break;
+      case "End":
+        setLowerHeight(colBox.clientHeight);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+
   // ---- The editor's own tools: hover toolbar and right-click menu ----
 
   /**

@@ -27,6 +27,10 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "Rename the symbol at the caret (F2)",
     "pg.hover.run.title": "Run the program (Ctrl+Enter)",
     "pg.download": "Download .wasm",
+    // The split handle between the code and the run stack: it is a real
+    // control (drag, or arrow keys), so it names itself.
+    "pg.split": "Resize the code pane",
+    "pg.split.title": "Drag, or press Arrow Up / Arrow Down, to resize the code pane",
     "pg.stdin": "program input (stdin)",
     // The stdin strip's file half: a visitor's image or audio file rides
     // stdin as base64 text (rho 0.1's stdin is a text law), and the mode
@@ -124,6 +128,10 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "重命名光标处的符号（F2）",
     "pg.hover.run.title": "运行程序（Ctrl+Enter）",
     "pg.download": "下载 .wasm",
+    // 与英文侧一致：代码与运行区之间的分隔条是一个真实控件（拖动或方向键），
+    // 因此自带名称。
+    "pg.split": "调整代码窗格大小",
+    "pg.split.title": "拖动，或按上/下方向键，调整代码窗格大小",
     "pg.stdin": "程序输入（stdin）",
     // 与英文侧一致：访客的图片/音频文件以 base64 文本走 stdin（rho 0.1 的
     // stdin 是文本规则），模式提示标明当前是哪一半；类型识别仅用于显示。
