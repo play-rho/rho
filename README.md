@@ -362,7 +362,7 @@ The law:
 - Module names stay file stems in the one project-wide namespace, so a dependency's
   `vec.rho` is reached as `vec::` — and two dependencies cannot both ship a `vec.rho`
   under that name.
-- `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and
+- `rho check` (with no file argument, or a project directory named), `rho build`, `rho run`, `rho test` and
   `rho package` honor the table, and `rho package` ships the used dependency sources at
   their project-relative paths, so the archive mirrors `vendor/…` (and
   `node_modules/…` for npm dependencies) and unpacks into a project that
@@ -1064,25 +1064,30 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 
 | Command | Does |
 | --- | --- |
-| `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
+| `rho build [<file.rho>|<dir>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
 | `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
-| `rho check [<file.rho>]` | Type-check without emitting a module |
-| `rho run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, or run a compiled module as it stands — with host functions for its externs |
+| `rho check [<file.rho>|<dir>]` | Type-check without emitting a module |
+| `rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]` | Run `main()` — compile a source, run a project directory, or run a compiled module as it stands — with host functions for its externs |
 | `rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check] [--diff]` | Format `*.rho` files in place, check that they are formatted, or preview the change as a diff |
-| `rho doc [<file.rho>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
+| `rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
 | `rho init [<dir>] [--force]` | Scaffold a hello-world project (`rho new` is an alias) |
-| `rho package` | Zip the project's module, sources and manifest for distribution |
+| `rho package [<dir>]` | Zip the project's module, sources and manifest for distribution |
 
 The formatter never drops a comment. When it cannot place one without moving it, for example
 a comment inside an expression, it leaves the file untouched and says so.
 
 ### Projects
 
-`rho build`, `rho run` and `rho test` also work on a whole project (`rho check` too when
-no file argument names one, and `rho package` always): when the working
+`rho build`, `rho run` and `rho test` also work on a whole project (`rho check` and
+`rho doc` too when no file argument names one, and `rho package` always): when the working
 directory (or any directory above it) holds a `rho.toml` manifest, they act on the project
-the manifest describes, and with an explicit file argument they stay single-file commands.
+the manifest describes. The project can be named from anywhere instead of cd-ed into:
+a directory argument (or a `rho.toml` path) — `rho run examples/hello`, `rho build
+examples/hello`, `rho test examples/hello`, `rho package examples/hello` — acts on the
+project the manifest at or above that directory describes, and a directory with no
+manifest at or above it is refused, naming the directory. With an explicit file argument
+they stay single-file commands.
 The manifest is TOML with one `[package]` table; `name`, `version` and `entry` all have
 defaults (the project directory's name, `0.1.0`, `src/main.rho`), while a misspelled key or
 a wrong-typed value is an error naming the line:

@@ -76,7 +76,10 @@ no file argument, the manifest's entry module is documented.
 ## Projects
 
 Inside a directory with a `rho.toml` manifest, `rho build`, `rho run`,
-`rho check`, `rho doc` and `rho test` work on the whole project:
+`rho check`, `rho doc` and `rho test` work on the whole project. The
+project can also be named from anywhere instead of cd-ed into: a directory
+argument (`rho run ../my-project`) or a `rho.toml` path acts on the project
+it sits in, and `rho package` takes the same argument.
 
 ```toml
 [package]

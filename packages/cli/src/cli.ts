@@ -85,17 +85,17 @@ import { createZip } from "./zip.js";
 
 /** The usage block's lines, shared by the full manual and the error paths. */
 const USAGE_LINES: string[] = [
-  "  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]",
+  "  rho build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--diagnostics json]",
   "                                               Compile to WebAssembly binary",
   "  rho build --lib [--out dist/]                Build the library package (wasm + glue + d.ts + package.json)",
-  "  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm",
-  "  rho run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — compile a source, or run a compiled module",
+  "  rho check [<file.rho>|<dir>] [--diagnostics json]  Type-check without emitting Wasm",
+  "  rho run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]  Run main() — a source, a project directory, or a compiled module",
   "  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files",
   "  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place",
-  "  rho doc [<file.rho>] [--builtins] [--out <file>]  Emit the API reference as markdown",
+  "  rho doc [<file.rho>|<dir>] [--builtins] [--out <file>]  Emit the API reference as markdown",
   "  rho init [<dir>] [--force]                 Scaffold a hello-world project",
   "  rho new [<dir>] [--force]                  Alias for rho init",
-  "  rho package                                Zip the project for distribution",
+  "  rho package [<dir>]                        Zip the project for distribution",
   "  rho help [<command>]                       One command's manual",
   "  rho --version                              Print version (also 'rho version', 'rho -v', 'rho -V')",
 ];
@@ -117,7 +117,7 @@ const HELP_DIAGNOSTICS =
   "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.";
 /** The `rho test` paragraph. */
 const HELP_TEST =
-  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.";
+  "rho test: with no paths, every *.test.rho under the current directory runs — the whole enclosing project when the working directory sits inside one; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print. A directory argument compiles its tests with the project the directory sits in — the manifest's [build] options and [dependencies] graph — so 'rho test examples/app' tests a project from anywhere; a test file named directly stays single-file.";
 /** The `rho fmt` paragraph. */
 const HELP_FMT =
   "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one. A file whose comments the formatter cannot place is left unchanged, and --check and --diff fail on it — a comment is never dropped. In place such a file fails the run too: the exit status is 1, and the summary names the files the formatter could not format (the count and the first file's name).";
@@ -144,7 +144,7 @@ const HELP_LIB =
   "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side without colliding; a TypeScript app installs the set with npm install <tarball-or-dir> and consumes it through its exports entry.";
 /** The projects paragraph. */
 const HELP_PROJECTS =
-  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file.";
+  "Projects: inside a directory with a rho.toml manifest (found by walking up, like cargo), 'rho build' writes target/<name>/<name>.wasm, 'rho run' builds and runs that module, 'rho check' checks the entry and 'rho doc' documents it, 'rho test' searches the whole project, and 'rho package' writes target/package/<name>-<version>.zip holding the module, the sources and the manifest. With an explicit file argument those commands stay single-file. The project can also be named, not just cd-ed into: a directory argument (or a rho.toml path) — 'rho run examples/app', 'rho build examples/app', 'rho test examples/app', 'rho package examples/app' — acts on the project the manifest at or above that directory describes; a directory with no manifest at or above it is refused, naming the directory and 'rho init' as the cure.";
 /** The path-dependencies paragraph. */
 const HELP_PATH_DEPS =
   'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: a path dependency is vendored into the project, an { npm = "..." } dependency is fetched by npm, and the toolchain itself never fetches. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.';
@@ -153,7 +153,7 @@ const HELP_IMPORTS =
   'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).';
 /** The exit-status contract every command keeps. */
 const HELP_EXIT =
-  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, and rho fmt over a file whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
+  "Exit status: 0 on success, 1 on every refusal — an unknown command or flag, a file that cannot be read, a compiled module named to a source-only command ('rho build', 'rho check', 'rho doc', 'rho fmt'), a compile or check failure, failing tests, a scaffold refused for a non-empty target, rho fmt --check or --diff over a file that would change, and rho fmt over a file whose comments the formatter cannot place. rho run exits with the status main() returned, truncated to the low byte (0 for a unit main); --wasmtime exits with wasmtime's own status for the module.";
 /** The `rho init`/`rho new` paragraph (the scaffold's shape). */
 const HELP_INIT =
   "rho init/new: scaffolds a hello-world project into <dir> (default .) — rho.toml (the package name taken from the directory name, with every [build] and [profiles] key present as a commented reference), src/main.rho, a passing smoke test beside it, a README and .gitignore. A non-empty directory refuses without --force; with it, an existing file is never rewritten and only the missing scaffold files are added. 'rho run' inside the directory builds and runs the program.";
@@ -178,7 +178,7 @@ interface CommandManual {
 const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
-    usage: "build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json] | build --lib [--out dist/]",
+    usage: "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--diagnostics json] | build --lib [--out dist/]",
     summary: "Compile to WebAssembly binary, or build the library package with --lib",
     details: [
       HELP_DIAGNOSTICS,
@@ -194,14 +194,14 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "check",
-    usage: "check [<file.rho>] [--diagnostics json]",
+    usage: "check [<file.rho>|<dir>] [--diagnostics json]",
     summary: "Type-check without emitting Wasm",
     details: [HELP_DIAGNOSTICS, HELP_PROJECTS, HELP_EXIT],
   },
   {
     name: "run",
-    usage: "run [<file.rho>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]",
-    summary: "Run main() — compile a source, or run a compiled module",
+    usage: "run [<file.rho>|<dir>|<module.wasm>] [--wasmtime] [--extern ns=shim.mjs]",
+    summary: "Run main() — a source, a project directory, or a compiled module",
     details: [
       HELP_RUN_STDIN,
       HELP_RUN_EXTERN,
@@ -227,7 +227,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "doc",
-    usage: "doc [<file.rho>] [--builtins] [--out <file>]",
+    usage: "doc [<file.rho>|<dir>] [--builtins] [--out <file>]",
     summary: "Emit the API reference as markdown",
     details: [HELP_DOC, HELP_PROJECTS, HELP_EXIT],
   },
@@ -245,7 +245,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   },
   {
     name: "package",
-    usage: "package",
+    usage: "package [<dir>]",
     summary: "Zip the project for distribution",
     details: [HELP_BUILD_OPTIONS, HELP_PROFILES, HELP_DECLARATIONS, HELP_PROJECTS, HELP_PATH_DEPS, HELP_EXIT],
   },
@@ -605,6 +605,65 @@ function enclosingManifest(cmd: string): Manifest {
     process.exit(1);
   }
   return withManifestErrors(() => loadManifest(found));
+}
+
+/**
+ * Whether a command's input argument names a project rather than a source
+ * file: a directory (its manifest is found at or above it), or a `rho.toml`
+ * path. Everything else — first of all a `.rho` source — stays a single-file
+ * input. A path that cannot be stated at all is not a project input: the
+ * read ahead reports it with the ordinary does-not-exist error.
+ */
+function isProjectInput(input: string): boolean {
+  if (basename(input) === "rho.toml") return true;
+  try {
+    return statSync(resolve(process.cwd(), input)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The manifest governing a named project input — a directory or a `rho.toml`
+ * path: `rho.toml` found at or above it, loaded and validated, or a clean
+ * error and exit 1 naming the directory. This is what lets every
+ * manifest-aware command take the project directory in place of the working
+ * directory — `rho run examples/app` needs no `cd`.
+ */
+function manifestFromInput(cmd: string, input: string): Manifest {
+  const found = findManifest(resolve(process.cwd(), input));
+  if (found === null) {
+    console.error(
+      `error: no rho.toml found in '${input}' or above — 'rho ${cmd}' works on a rho project directory, and a project needs a rho.toml manifest; 'rho init' scaffolds one`,
+    );
+    process.exit(1);
+  }
+  return withManifestErrors(() => loadManifest(found));
+}
+
+/**
+ * The project input a command acts on: no argument means the enclosing
+ * project (the manifest found by walking up from the working directory); an
+ * argument naming a directory or a `rho.toml` means the project it sits in.
+ * `undefined` when the input is an ordinary file — the single-file path.
+ */
+function projectInput(cmd: string, input: string): Manifest | undefined {
+  return input === "" ? enclosingManifest(cmd) : isProjectInput(input) ? manifestFromInput(cmd, input) : undefined;
+}
+
+/**
+ * The clean exit-1 refusal a source-only command (`rho build`, `rho check`,
+ * `rho doc`, `rho fmt`) gives for a compiled module named as its input — the
+ * same gate `rho test` applies, and for the same reason: the module's bytes
+ * must never reach the parser and come back out as a diagnostic full of
+ * binary noise. The cure is named: `rho run` is the command built for
+ * modules.
+ */
+function refuseWasmInput(cmd: string, input: string): void {
+  console.error(
+    `error: '${displayPath(input)}' is a compiled module, not a rho source — 'rho ${cmd}' works on rho sources (*.rho); run the module with 'rho run ${displayPath(input)}'`,
+  );
+  process.exit(1);
 }
 
 /** Run a manifest step, turning its `ManifestError` into one clean exit-1 line. */
@@ -2164,12 +2223,15 @@ async function runCommand(): Promise<void> {
     );
     const json = diagnosticsMode("check", values);
     // Project mode: no file named — check the manifest's entry with the
-    // project's dependencies. A file argument stays single-file.
+    // project's dependencies; a directory (or rho.toml) argument names the
+    // project in place of the working directory. A .rho file argument stays
+    // single-file; a compiled module is refused before the parser sees it.
+    if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
+    const manifest = projectInput(cmd, input);
     let source: string;
     let checkPath: string;
     let scopes: ProjectScope[] | undefined;
-    if (input === "") {
-      const manifest = enclosingManifest(cmd);
+    if (manifest !== undefined) {
       checkPath = displayPath(withManifestErrors(() => entryPath(manifest)));
       source = readSource(checkPath);
       scopes = compilerScopes(manifest);
@@ -2225,17 +2287,19 @@ async function runCommand(): Promise<void> {
       }
       markdown = renderBuiltinsMarkdown(generateBuiltinsDoc());
     } else {
-      // The documented module: the file as given, or the enclosing project's
-      // entry module. The gate is a clean parse, not a type check: a doc
-      // reference describes a file's declared surface, and a library file is
-      // documented exactly as it stands — even while it is root-incompatible
-      // (std units carry `pub struct` and rich results, which only a root
-      // module's export boundary would reject).
+      // The documented module: the file as given, or the project's entry
+      // module — the enclosing project, or the project a directory (or
+      // rho.toml) argument names. The gate is a clean parse, not a type
+      // check: a doc reference describes a file's declared surface, and a
+      // library file is documented exactly as it stands — even while it is
+      // root-incompatible (std units carry `pub struct` and rich results,
+      // which only a root module's export boundary would reject).
+      if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
+      const manifest = projectInput(cmd, input);
       let source: string;
       let docPath: string;
       let name: string;
-      if (input === "") {
-        const manifest = enclosingManifest(cmd);
+      if (manifest !== undefined) {
         docPath = displayPath(withManifestErrors(() => entryPath(manifest)));
         name = manifest.name;
         source = readSource(docPath);
@@ -2312,7 +2376,12 @@ async function runCommand(): Promise<void> {
       }
     }
     // Project mode: no file named — compile the manifest's entry into the
-    // project's target directory. `-o` still names the output explicitly.
+    // project's target directory; a directory (or rho.toml) argument names
+    // the project in place of the working directory. `-o` still names the
+    // output explicitly. A .rho file argument stays single-file; a compiled
+    // module is refused before the parser sees it.
+    if (input !== "" && !isProjectInput(input) && isWasmPath(input)) refuseWasmInput(cmd, input);
+    const manifest = projectInput(cmd, input);
     let wasm: Uint8Array<ArrayBufferLike>;
     let output: string;
     // The resolved build options, kept for the module name the generated
@@ -2330,8 +2399,7 @@ async function runCommand(): Promise<void> {
     let libName = "";
     let libOut = "";
     let libModuleName: string | undefined;
-    if (input === "") {
-      const manifest = enclosingManifest(cmd);
+    if (manifest !== undefined) {
       // The active build configuration: [build], with the selected profile's
       // keys over it (--profile). Flags still override either layer below.
       const base = activeBuildBase(manifest, values);
@@ -2434,7 +2502,15 @@ async function runCommand(): Promise<void> {
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
-    // into target/<name>/<name>.wasm and runs that module.
+    // into target/<name>/<name>.wasm and runs that module — the enclosing
+    // project with no argument, the project a directory (or rho.toml)
+    // argument names otherwise.
+    const manifest =
+      input === ""
+        ? enclosingManifest(cmd)
+        : !isWasmPath(input) && isProjectInput(input)
+          ? manifestFromInput(cmd, input)
+          : undefined;
     let wasm: Uint8Array<ArrayBufferLike>;
     let label: string;
     // The project the module was compiled from, when this run compiled it:
@@ -2446,8 +2522,7 @@ async function runCommand(): Promise<void> {
     // decision for a module this run compiles, the module's own import
     // section for a prebuilt one. --wasmtime cannot provide the hook at all.
     let oomHook: boolean;
-    if (input === "") {
-      const manifest = enclosingManifest(cmd);
+    if (manifest !== undefined) {
       const buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
       oomHook = buildOpts.oom === "hook";
       if (useWasmtime && oomHook) refuseWasmtimeOomHook();
@@ -2645,28 +2720,23 @@ async function runCommand(): Promise<void> {
       }
     }
 
-    // With no paths, what to search: the enclosing project (the manifest is
+    // What to search: with no paths, the enclosing project (the manifest is
     // found by walking up from the working directory) when there is one, the
-    // working directory otherwise. Each path given is one file to run as it
-    // stands, or a directory searched with the same rules. A project-rooted
-    // run compiles every test file with the manifest's `[build]` options (or
-    // the selected profile's, `--profile`) and its `[dependencies]` graph;
-    // explicit paths stay single-file, flags only.
+    // working directory otherwise; each path given is one file to run as it
+    // stands, or a directory searched with the same rules. Each root forms a
+    // group governed by the project its directory sits in — the manifest's
+    // `[build]` options (or the selected profile's, `--profile`) and the
+    // `[dependencies]` graph shape those tests' compiles — so a project can
+    // be tested by naming its directory from anywhere. A file named directly
+    // stays single-file, flags only.
     let defaultRoot = process.cwd();
-    let manifestForBuild: Manifest | undefined;
-    let manifestScopes: ProjectScope[] | undefined;
     if (inputs.length === 0) {
       const found = findManifest(process.cwd());
       if (found !== null) {
-        const manifest = withManifestErrors(() => loadManifest(found));
-        defaultRoot = manifest.dir;
-        manifestForBuild = manifest;
-        manifestScopes = compilerScopes(manifest, true);
+        defaultRoot = withManifestErrors(() => loadManifest(found)).dir;
       }
     }
-    const buildOpts = resolveBuildOptions(activeBuildBase(manifestForBuild, values), overrides);
-    if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
-    const files = new Set<string>();
+    const groups: { buildOpts: EmitOptions; manifest: Manifest | undefined; files: Set<string> }[] = [];
     for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
       let stats;
       try {
@@ -2685,13 +2755,38 @@ async function runCommand(): Promise<void> {
       } catch {
         base = resolve(root);
       }
+      // The group's project: the manifest found at or above a directory
+      // root — the default root's enclosing project, or the project a named
+      // directory sits in. A file named directly has none. The group's build
+      // configuration resolves (and refuses) before the search, the same
+      // precedence the single-project shape kept: a bad --profile or a hook
+      // module under --wasmtime is the error whether or not the search finds
+      // any files.
+      let manifest: Manifest | undefined;
+      if (stats.isDirectory()) {
+        const found = findManifest(base);
+        if (found !== null) manifest = withManifestErrors(() => loadManifest(found));
+      }
+      const buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
+      if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
+      const files = new Set<string>();
       if (stats.isDirectory()) {
         for (const file of discoverTests(base)) files.add(resolve(file));
       } else {
         files.add(resolve(base));
       }
+      groups.push({ buildOpts, manifest, files });
     }
-    const ordered = [...files].sort();
+    const ordered: string[] = [];
+    const claimed = new Set<string>();
+    for (const group of groups) {
+      for (const file of [...group.files].sort()) {
+        if (!claimed.has(file)) {
+          claimed.add(file);
+          ordered.push(file);
+        }
+      }
+    }
     if (ordered.length === 0) {
       console.error(
         inputs.length > 0
@@ -2742,19 +2837,27 @@ async function runCommand(): Promise<void> {
 
     let passed = 0;
     let failed = 0;
-    for (const file of selected) {
-      const outcome = await runOneTest(file, useWasmtime, buildOpts, manifestScopes);
-      if (outcome.passed) {
-        passed += 1;
-        // Quiet keeps the verdict to the summary: a passing test says nothing.
-        if (!quiet) console.log(`✔ ${outcome.name}`);
-      } else {
-        failed += 1;
-        console.log(`✘ ${outcome.name} — ${outcome.reason}`);
-        // A compile failure carries its first diagnostic the way `rho check`
-        // prints it, on stderr so the result lines stay one per test.
-        if (outcome.diagnostic !== undefined) {
-          console.error(outcome.diagnostic);
+    for (const group of groups) {
+      // This group's selected files, in the run order; a group none of whose
+      // tests survived the filter contributes nothing. Its build options are
+      // already resolved; the dependency graph rides the group's project.
+      const files = selected.filter((file) => group.files.has(file));
+      if (files.length === 0) continue;
+      const scopes = group.manifest !== undefined ? compilerScopes(group.manifest, true) : undefined;
+      for (const file of files) {
+        const outcome = await runOneTest(file, useWasmtime, group.buildOpts, scopes);
+        if (outcome.passed) {
+          passed += 1;
+          // Quiet keeps the verdict to the summary: a passing test says nothing.
+          if (!quiet) console.log(`✔ ${outcome.name}`);
+        } else {
+          failed += 1;
+          console.log(`✘ ${outcome.name} — ${outcome.reason}`);
+          // A compile failure carries its first diagnostic the way `rho check`
+          // prints it, on stderr so the result lines stay one per test.
+          if (outcome.diagnostic !== undefined) {
+            console.error(outcome.diagnostic);
+          }
         }
       }
     }
@@ -2807,6 +2910,9 @@ async function runCommand(): Promise<void> {
         hadDirectory = true;
         for (const file of discoverRhoFiles(base, ".rho")) files.add(resolve(file));
       } else {
+        // A compiled module is not a formatting candidate: refused with the
+        // pointed cure, never fed to the parser as text.
+        if (isWasmPath(root)) refuseWasmInput(cmd, root);
         files.add(resolve(base));
       }
     }
@@ -3018,7 +3124,7 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "package") {
-    const { flags, values } = parseArgs(
+    const { input, flags, values } = parseArgs(
       "package",
       args.slice(1),
       ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
@@ -3027,7 +3133,16 @@ async function runCommand(): Promise<void> {
       false,
       true,
     );
-    const manifest = enclosingManifest(cmd);
+    // The project: the enclosing one with no argument, or the project a
+    // directory (or rho.toml) argument names. Any other argument is refused —
+    // there is no single-file shape to package; the archive is the project's.
+    if (input !== "" && !isProjectInput(input)) {
+      console.error(
+        `error: '${input}' is not a project directory or a rho.toml — 'rho package' zips a rho project (the enclosing one when no argument is given)`,
+      );
+      process.exit(1);
+    }
+    const manifest = input === "" ? enclosingManifest(cmd) : manifestFromInput(cmd, input);
     const base = activeBuildBase(manifest, values);
     const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
     const project = compileManifestEntry(manifest, buildOpts);

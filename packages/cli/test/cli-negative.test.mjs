@@ -173,9 +173,18 @@ describe("CLI refusal paths", () => {
           `${cmd} names the file and the reason on stderr`,
         );
       }
-      // A directory named where a file is wanted says what is wrong with it,
-      // instead of the kernel's EISDIR text.
-      assert.equal(rho("run", dir).stderr, `error: '${dir}' is a directory, not a rho source file\n`);
+      // A directory argument names a project: a manifest-less one is refused
+      // with the pointed cure, naming the directory — the source-first law,
+      // not the kernel's EISDIR text.
+      assert.equal(
+        rho("run", dir).stderr,
+        `error: no rho.toml found in '${dir}' or above — 'rho run' works on a rho project directory, and a project needs a rho.toml manifest; 'rho init' scaffolds one\n`,
+      );
+      // A directory named with a .wasm extension reads as a module path, and
+      // the kernel's directory verdict comes out worded for the file kind.
+      const wasmDir = join(dir, "mod.wasm");
+      mkdirSync(wasmDir);
+      assert.equal(rho("run", wasmDir).stderr, `error: '${wasmDir}' is a directory, not a WebAssembly module\n`);
     }));
 
   it("'--' ends the flags, so a path starting with '-' can be named", () =>

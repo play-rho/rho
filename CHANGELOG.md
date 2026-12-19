@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **calling rho never requires naming a `.wasm` — sources and project
+  directories are the interface** — every manifest-aware command (`rho run`,
+  `rho build`, `rho check`, `rho doc`, `rho test`, `rho package`) takes a
+  project directory (or a `rho.toml` path) in place of the working directory:
+  `rho run examples/app` finds the manifest at or above the named directory
+  and acts on that project, no `cd` needed; `rho test` compiles a named
+  directory's tests with that project's `[build]` options and
+  `[dependencies]` graph (a test file named directly stays single-file);
+  `rho package` spells its optional `[<dir>]` argument, which the parser used
+  to swallow silently. A compiled module named to a source-only command
+  (`rho build`, `rho check`, `rho doc`, `rho fmt`) is refused with the pointed
+  cure (`rho run app.wasm`) instead of a wall of binary-noise parse errors,
+  and a directory with no manifest at or above it is refused naming the
+  directory and `rho init`. `rho run app.wasm` stays accepted as it was.
 - **the visibility walk behind every identifier loses its quadratic term** —
   the analysis pass builds a visibility-interval index once per document
   (every local binding records the byte intervals where it is visible, every
