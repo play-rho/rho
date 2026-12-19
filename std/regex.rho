@@ -96,7 +96,7 @@
 /// make the dense arrays reusable with no clearing), so a search allocates
 /// nothing but the matches it returns. The measured record lives in
 /// std/tests/regex_perf.rho: the driver self-times with std/bench and
-/// prints its figures — on the lane machine (Node/V8) about 20
+/// prints its figures — on a developer machine (Node/V8) about 20
 /// microseconds per (a+)+$ compile, about 23 microseconds per isMatch
 /// over the classic killer (thirty a's, then b — the input that sends a
 /// backtracking engine down ~2^30 paths), and about 12 milliseconds per

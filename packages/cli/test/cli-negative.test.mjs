@@ -157,7 +157,7 @@ describe("CLI refusal paths", () => {
 
   it("a nonexistent input path refuses with exit 1 and the exact read error", () =>
     inScratch((dir) => {
-      // The audit round-2 gap: the missing-input refusal had no test. The
+      // A missing-input refusal had no test before this one. The
       // bare "missing input file" guard inside parseArgs is dormant today —
       // every command either falls back to project mode without a file or
       // takes a path list — so the refusal a user actually meets for a

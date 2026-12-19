@@ -6,8 +6,8 @@
  * `^x.y.z` ranges.
  *
  * The second half of the file is the std unit version audit (spec/versions.md,
- * "The standard library's units"): the table below is the audit of record,
- * computed 2026-12-18 by walking every unit's version line against its
+ * "The standard library's units"): the table below is the pinned record,
+ * built by walking every unit's version line against its
  * history and the changelog. Any change to a std unit's pub surface
  * or observable behavior must bump the unit's `// version:` line AND update
  * its row here in the same change — a row edit without a header bump (or the
@@ -114,7 +114,7 @@ describe("release metadata", () => {
 });
 
 /**
- * The std unit version audit of record (2026-12-18). Every row pins the
+ * The std unit version table — the pin. Every row pins the
  * declared `// version:` line to exactly the version the unit's history
  * justifies under spec/versions.md's per-unit law — patch = a fix invisible
  * to a correct caller, minor = additive exports or newly accepted inputs,
@@ -127,7 +127,7 @@ describe("release metadata", () => {
  *
  *  - audio 1.0.1        patch — `resample` refuses an output length past the
  *                       i32 frame domain with BadParams (was a silent i32 wrap,
- *                       a wrong result); commit c16b80dc, audit round 3.
+ *                       a wrong result); commit c16b80dc.
  *  - base64 1.0.1       patch — the non-canonical trailing-bit rejection was
  *                       dead code (both checks masked bits after shifting them
  *                       out, so "AB==" decoded as 00 against the documented
@@ -258,8 +258,8 @@ function declaredUnitVersion(unit) {
   return line.slice("// version: ".length);
 }
 
-describe("std unit versions (the audit of record)", () => {
-  it("every std unit declares exactly its audited version", () => {
+describe("std unit versions (the pinned table)", () => {
+  it("every std unit declares exactly its pinned version", () => {
     for (const [unit, [expected, why]] of Object.entries(STD_UNIT_VERSIONS)) {
       const got = declaredUnitVersion(unit);
       assert.equal(

@@ -2686,7 +2686,7 @@ fn probe(img: image::Image, x: i32, y: i32) -> i32 {
   0
 }
 `, "", 0],
-  // std/pdf — the writer chain the stdpdf lane landed: the builder
+  // std/pdf — the writer chain end to end: the builder
   // appends a page, the fill color state paints a rect, the base-14
   // quick text writes its BT block, writePdf spells the fixed layout
   // (catalog, page tree, font resource, page pair, xref, trailer), a
@@ -3876,9 +3876,8 @@ fn main() -> i32 {
     'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
     "TWICE-LAW",
     { }],
-  // The grow-to-class cap law (MEM3, lane-capround): an owned string grown
-  // past 64 KiB by one-byte `+=` appends — byte-for-byte the audit's probe-16
-  // shape — must stay within its page cap. The law: above the fine band the
+  // The grow-to-class cap law (MEM3): an owned string grown
+  // past 64 KiB by one-byte `+=` appends must stay within its page cap. The law: above the fine band the
   // realloc capacity fills the allocator class the request lands in
   // (classSize(idx) - 20, cap word >= length, ASCII bit 31 untouched) instead
   // of doubling into a class twice the need. The final block is the
@@ -3954,7 +3953,7 @@ fn main() -> i32 {
     'fn main() -> i32 {\n  let x: i32;\n  x = 41;\n  return x + 1;\n}\n',
     "", 42],
 
-  // ---- COV lane additions: the negative-path matrix as permanent pins ----
+  // ---- The negative-path matrix as permanent pins ----
   // Literals: the empty spellings. `[]` is the empty array (context-typed,
   // riding annotations, returns and arguments), while `{}` under a Set
   // annotation is a pointed type error — the empty set is Set.new() only.
@@ -4028,7 +4027,7 @@ fn main() -> i32 {
     'fn f(a: string) -> i32 {\n  str_len(a)\n}\nfn f(a: Array[i32]) -> i32 {\n  a.len()\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 500 {\n    let s = "iter " + "x";\n    total += f(s);\n    let arr: Array[i32] = [i, i + 1];\n    total += f(arr);\n    i += 1;\n  }\n  return total;\n}\n',
     "", 4000],
 
-  // ---- COV2 lane additions: the ambiguity and label boundaries as pins ----
+  // ---- The ambiguity and label boundaries as pins ----
   // Overload ambiguity: an unsuffixed literal that fits two same-arity
   // numeric candidates refuses (the pointed fix is an explicit type), and an
   // empty `[]` between two array-typed members refuses the same way — the
@@ -4417,7 +4416,7 @@ fn main() -> i32 {
         expect(group.body.filter((i) => i.k === "loadLocal").length, 0,
           "every copy in the group folded: no loadLocal survives coalescing");
       } }],
-  // The sign-fix fold (perf8 lane): `b = x as i64; if x < 0 { b += 2^32 }`
+  // The sign-fix fold: `b = x as i64; if x < 0 { b += 2^32 }`
   // IS i64.extend_i32_u — the comparison, its zero constant and the whole
   // if are not emitted, so the branch (a coin flip on random data) leaves
   // the loop. The twin spells the identical value with `bits <= -1`, which
@@ -4430,7 +4429,7 @@ fn main() -> i32 {
     { twin:
         'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits <= -1 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantTwinBytesMore: 20 }],
-  // The walker-sharing law (perf8 lane): two element-access sites whose
+  // The walker-sharing law: two element-access sites whose
   // address forms differ only by a constant share one strength-reduced
   // register, the delta folded into the memarg offset (ir.ts addrOffset),
   // anchored at the group's smallest constant so every offset is
@@ -4439,15 +4438,15 @@ fn main() -> i32 {
   // walkers, and precisely the +4 offsets of the second tap of each pair.
   // The IR-shape check reads the compile result's annotations; a red means
   // the grouping stopped firing or an offset went negative (the trap law).
-  // The loop bound is the RUNTIME parameter on purpose (perf13 lane): the
+  // The loop bound is the RUNTIME parameter on purpose: the
   // full constant-trip unroll dissolves a `while k < 16` tap loop into
   // straight-line copies whose constant-index sites the strength pass's
   // static fold serves instead (no register exists — there is no loop), so
   // the sharing law is pinned on the 2x-unrolled runtime-bound shape where
   // the registers live.
-  // The constant-folding pass (constprop lane): the capability survey's
-  // measured tax — `x += k()` where `k() = 360.0 * pi() / 180.0` cost ~35%
-  // over the literal spelling because nothing folded the inlined constants.
+  // The constant-folding pass: without it, `x += k()` where
+  // `k() = 360.0 * pi() / 180.0` compiles ~35% larger than the literal
+  // spelling because nothing folds the inlined constants.
   // The firing side is exactly that shape; the twin keeps BOTH f64 binops by
   // making the multiplicand a loop-written opaque (the fold's own law refuses
   // it), so the pair differs exactly where the fold fired. Both sides must
@@ -4550,8 +4549,8 @@ fn main() -> i32 {
   // helper bodies move). No byte pin on purpose: the refused twin must push
   // HEAP values (the expander's own gate — only scalar pushes expand), and a
   // heap-valued twin drags in different runtime machinery, so any code-section
-  // gap mixes the type difference with the rewrite. The expansion's byte cost
-  // is measured in the lane note (fir: +96 bytes over its two push sites).
+  // gap mixes the type difference with the rewrite. (The expansion's own
+  // byte cost is small: fir's two push sites measure +96 bytes.)
   ["opt/push-inline-fires",
     'fn fill(n: i32) -> i64 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
@@ -8444,9 +8443,9 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     continue;
   }
-  // PAGECAP: the grow-to-class cap law (mem candidate 3, lane-capround).
-  // The program grows one string past 64 KiB by one-byte `+=` appends — the
-  // audit's probe-16 shape — and must stay at or under maxPages pages of
+  // PAGECAP: the grow-to-class cap law (mem candidate 3).
+  // The program grows one string past 64 KiB by one-byte `+=` appends and
+  // must stay at or under maxPages pages of
   // peak linear memory. The old doubling law landed 13 pages here (its
   // final block alone was 256 KiB for 64 KiB of bytes: a doubled cap
   // straddling the power-of-two class boundary); the class-filled growth

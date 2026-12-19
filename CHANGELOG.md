@@ -735,8 +735,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never-occurring `v128.const`/`i8x16.shuffle` arms go, seven orphaned barrel
   re-exports leave the compiler's index; kept deliberately with proofs: the
   emitter's `binOpOpcode` default arms and the CLI's no-rho_abi branches. Zero
-  TODO/FIXME/XXX/HACK markers remain in any source — todo.md rows are the only
-  allowed home.
+  TODO/FIXME/XXX/HACK markers remain in any source.
 - **The playground sheds its clutter** — the page's bottom help block is
   deleted outright; the editor gains a right-click context menu (Format,
   Rename — built at the caret) and a hover toolbar (Format, Run, hidden when
@@ -1354,9 +1353,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   walking a text, counting words into a `Map` through `Option` matching, and
   insertion-sorting a struct array through a `Cmp` impl. The site's Chinese
   copy gets three fluency fixes from a native read.
-- **`todo.md`, the production roadmap** — the staged plan the repository
-  polishes against, sections ordered by dependency, each with automated exit
-  criteria and the measured 2026-12-12 baseline.
 - **`std/test` joins the library as the recording test suite** — a `Suite`
   value threaded through the checks, each check appending its failure line to
   the suite's shared array, so one program run counts every failure instead of
@@ -1856,10 +1852,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   full trap-record surface alongside the bounds-elision and unchecked escape
   hatch, and the float instruction surface; the Written-in-rho section now
   leads with the standard library.
-- **The docs-truth audit** — every item in `todo.md`'s registered plan
-  carries its real status against the merged tree; the stale prose goes with
-  it (README's std table, the leftover "production" spellings, the LSP
-  paragraph, the spec's zh mirror).
+- **The docs-truth audit** — every planned item's documented status states
+  the real one; the stale prose goes with it (README's std table, the
+  leftover "production" spellings, the LSP paragraph, the spec's zh mirror).
 - **The import-surface law is stated where the story is sold, and the
   one-program-every-host claim is measured** — one reachability walk from the
   roots decides every import row (`proc_exit` never in a library build,

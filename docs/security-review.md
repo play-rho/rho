@@ -114,9 +114,9 @@ producer guarantee, and the shims took the numbers raw.
   `EBADF` (8), the same answer a bad descriptor gets. The check is a full
   pre-pass — every span is validated before the first pull — so a lie in a
   later table entry cannot cost the honest earlier spans their input or
-  their bytes in memory; a later audit found the original fix checked each
-  span only as the fill reached it, which fell short of that guarantee in a
-  multi-iovec table. Pinned in
+  their bytes in memory; a fill-time-only check (each span validated as the
+  fill reaches it) would fall short of that guarantee in a multi-iovec
+  table, which is why the validation is a full pre-pass. Pinned in
   `tools/reliability.test.mjs` ("reliability: the boundary shim's iovec
   law") for both shims — the CLI's byte-mode shim is asserted to refuse the
   same lies the same way.
