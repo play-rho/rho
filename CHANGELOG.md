@@ -55,6 +55,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   values being indirect calls (a compiler devirtualization lever, recorded
   for the roadmap). Bench trio + runner live in `lab/iterlazy/`, the record
   in `lab/results/lane-stditerlazy.json`.
+- **the editor answers the dot the parser drops, and the no-method hint
+  performs its own cure** — a dot typed inside an argument list
+  (`text::contains(s.trim()., "x")` mid-edit) used to complete to the general
+  keyword list: the parser recovers nothing for the statement the dot lives
+  in, so no field access existed to read a receiver from. The language server
+  now re-checks a patched copy of the source — a placeholder member right
+  after the dot, the partial prefix dropped, every span at or before the dot
+  untouched — with the document's own import resolution, and reads the
+  receiver's type off the checker's own tables; the repaired position answers
+  exactly what an intact one answers (the receiver's method surface, the
+  imported units' callable fns ranked beneath it, the typed prefix filtering
+  — a generic-call receiver included: `iter::map(xs, fn(t) => t.len()).`
+  inside an argument list offers Array[i32]'s methods with `iter::sum` as the
+  whole call). The method-sugar refusal also gains the fix its hint implies:
+  the E0206 refusal whose hint names exactly one imported unit's free
+  function (`'text::split' is a free function of an imported unit; call it
+  qualified with the receiver first: 'text::split(b, ...)'`) carries a quick
+  fix that rewrites the dot call into that qualified call — the receiver
+  becomes argument 1, the written arguments follow — while the plural hint
+  (several units ship the name: an ambiguity, not a mechanical choice) and a
+  receiver the rewrite cannot move verbatim (a call result, the hint's
+  ellipsis spelling) stay fix-less. Applied and re-checked, the rewrite lands
+  on the qualified spelling's own pointed verdict (the real argument
+  mismatch) in place of the no-method wall — the hint's stated law, now
+  mechanical.
 - **calling rho never requires naming a `.wasm` — sources and project
   directories are the interface** — every manifest-aware command (`rho run`,
   `rho build`, `rho check`, `rho doc`, `rho test`, `rho package`) takes a
