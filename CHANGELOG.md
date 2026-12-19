@@ -1682,6 +1682,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the CLI's refusals name the near miss, and every manifest error
+  displays its path by the CLI's display law** — a production-quality pass
+  over every error path the `rho` binary can print, driven through the real
+  binary command by command. A typo'd flag or command now names the
+  closest real spelling (`rho build x.rho --max-page 4` — did you mean
+  '--max-pages'?; `rho buld` — did you mean 'build'?), case-blind within a
+  small edit distance, while a short flag (`-Q`) suggests only its own
+  case-variant and only when that flag exists on the command, and nothing
+  sits close means no suggestion at all. Every `ManifestError` message now
+  interpolates the manifest path through the same display law the CLI's
+  printers keep — relative to the working directory when that is shorter,
+  absolute otherwise — so a project worked on in place sees
+  `error: rho.toml: unknown '[build]' key 'bogus' — …` where every message
+  used to print the whole absolute path. `rho run --extern env=missing.mjs`
+  says where the resolver looked and names the working-directory path law
+  instead of the loader's raw text (which named the CLI's own file as the
+  importer); a shim that fails to load for any other reason keeps the
+  loader's own message. `rho help <command>` refuses a second topic ("it
+  takes one command name; 'rho help' with none prints the full manual") —
+  a trailing `--help`/`-h` still prints the manual — and the dormant
+  missing-input guard inside the parser gained the accepted-flags hint and
+  manual pointer its sibling refusals always carried.
+- **the full `rho help` manual now carries every command manual's topic
+  paragraph, as its own reading guide always promised** — the
+  `rho run <module.wasm>` paragraph, the `rho init/new` scaffold paragraph,
+  and the `rho help` paragraph (which states the `rho <command> --help`
+  convention and the `--` law) were each reachable only through
+  `rho help <one command>` and missing from the full manual's output. A new
+  cross-check in the CLI suite asserts the subset relation for every
+  command, so a paragraph added to one command's manual but not the full
+  manual fails the build.
+- **`RHO_WATCH_DEBOUNCE_MS` refuses a value that is not a nonnegative
+  integer** — the watch paragraph documents the constraint, but a mis-set
+  value used to be silently ignored and the session ran at the 50 ms
+  default, the one silent-ignore left in a CLI whose law is "never silently
+  ignored". The override is now read (and a bad one refused with the value
+  and the constraint, exit 1, no banner, nothing watched) before anything
+  is watched — the same class as a target that does not resolve at start.
 - **the compiler devirtualizes the closure calls the inliner re-opens** —
   a fn value passed as an argument kills the lowerer's same-frame devirt
   fact (`lower.ts`'s `devirtFacts`), but when the argument-receiving

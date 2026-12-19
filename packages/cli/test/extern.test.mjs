@@ -240,9 +240,21 @@ describe("rho run --extern", () => {
   it("a shim that cannot load is a clean error naming the path", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
-      const result = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "missing.mjs")}`);
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /--extern: failed to load '.*missing\.mjs'/);
+      const missing = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "missing.mjs")}`);
+      assert.equal(missing.status, 1);
+      // The not-found shape names where the resolver looked and the path
+      // law, never the loader's raw text (which reads like a bug here).
+      assert.equal(
+        missing.stderr,
+        `error: --extern: failed to load '${join(dir, "missing.mjs")}': no module file there (looked for '${join(dir, "missing.mjs")}') — the path resolves against the working directory\n`,
+      );
+
+      // Any other failure keeps the loader's own message: it says what broke.
+      writeFileSync(join(dir, "broken.mjs"), "this is ( not valid js ;;;\n");
+      const broken = rho("run", join(dir, "prog.rho"), "--extern", `env=${join(dir, "broken.mjs")}`);
+      assert.equal(broken.status, 1);
+      assert.match(broken.stderr, /^error: --extern: failed to load '.*broken\.mjs': /);
+      assert.doesNotMatch(broken.stderr, /no module file there/);
     }));
 
   it("--extern refuses --wasmtime, which cannot link host functions", () =>
