@@ -12,7 +12,8 @@
 #     every one of these against the tag and fails on any mismatch:
 #       - packages/compiler/package.json, packages/cli/package.json,
 #         packages/lsp/package.json, packages/playground/package.json,
-#         packages/vite-plugin/package.json, packages/std/package.json,
+#         packages/vite-plugin/package.json, packages/register/package.json,
+#         packages/esbuild-plugin/package.json, packages/std/package.json,
 #         packages/vscode/package.json, packages/site/package.json
 #       - packages/compiler/src/index.ts (`export const VERSION = "..."`,
 #         the single source of truth; tools/versions.test.mjs enforces the
@@ -24,12 +25,13 @@
 #         git push origin master v0.1.0
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the six npm packages
+#     verifies the versions against the tag, publishes the eight npm packages
 #     (@play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp,
-#     @play-rho/playground, @play-rho/vite-plugin — the same six
+#     @play-rho/playground, @play-rho/vite-plugin, @play-rho/register,
+#     @play-rho/esbuild-plugin — the same eight
 #     tools/publish.test.mjs packs and audits), packages the VS Code
 #     extension as a .vsix, packs the npm tarballs, and creates the GitHub
-#     Release with the .vsix and the six tarballs attached.
+#     Release with the .vsix and the eight tarballs attached.
 #
 # Secrets required (Settings > Secrets and variables > Actions > Secrets):
 #   NPM_TOKEN  npm automation token with publish rights to the @play-rho
@@ -98,7 +100,7 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.TAG.replace(/^v/, "");
             const problems = [];
-            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "std", "vscode", "site"]) {
+            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", "site"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
@@ -117,13 +119,14 @@ jobs:
       # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
       # ranges on publish; prepublishOnly builds and tests each package once
       # more before its tarball leaves the machine.
-      - name: Publish the six public packages to npm
+      - name: Publish the eight public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: >
           pnpm --filter @play-rho/compiler --filter @play-rho/cli
           --filter @play-rho/std --filter @play-rho/lsp
           --filter @play-rho/playground --filter @play-rho/vite-plugin
+          --filter @play-rho/register --filter @play-rho/esbuild-plugin
           publish --access public --no-git-checks
 
       # CI has network, so vsce can be fetched here; --no-dependencies keeps
@@ -141,6 +144,7 @@ jobs:
           pnpm --filter @play-rho/compiler --filter @play-rho/cli \
             --filter @play-rho/std --filter @play-rho/lsp \
             --filter @play-rho/playground --filter @play-rho/vite-plugin \
+            --filter @play-rho/register --filter @play-rho/esbuild-plugin \
             pack --pack-destination release-artifacts
 
       - name: Create the GitHub Release
@@ -150,4 +154,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp, @play-rho/playground and @play-rho/vite-plugin. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register and @play-rho/esbuild-plugin. The editor extension is the .vsix; see the README for installing it."

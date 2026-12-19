@@ -448,6 +448,77 @@ console.log(`main() → ${ran.exit}`);
       </div>
     </section>
 
+    <section class="section" id="node">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="node.eyebrow">Node, no bundler</p>
+          <h2 data-i18n="node.title">Run the source from Node</h2>
+          <p data-i18n-html="node.lede">
+            A Node project imports a <code>.rho</code> file directly: <code>@play-rho/register</code>
+            hooks Node's module loader, compiles the file at import time, and answers the same
+            generated glue the builds above serve — one function per <code>pub fn</code> plus
+            <code>main</code>, <code>liveObjects</code> and <code>setWrite</code>, the whole module
+            object as the default export. A <code>rho.toml</code> above the file shapes the compile
+            (build options, dependencies, the <code>[web]</code> glue configuration); without one the
+            file compiles with the builtin <code>std</code> dependency, exactly as <code>rho run</code> does.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> npm install @play-rho/register
+<span class="out">added 1 package</span>
+<span class="prompt">$</span> node --import @play-rho/register app.mjs
+<span class="out">rho ready
+84</span></pre>
+        <div class="glue-grid">
+          <figure class="code-card" data-static="the host entry, not rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="node.card.app.name">app.mjs — the import is the whole setup</span>
+            </figcaption>
+            <pre class="code"><code>// One flag brings the hooks; the app imports the source like any module.
+import lib, { double, main } from "./math.rho";
+
+double(42); // the wasm export, arguments validated in JS
+const status = main(); // prints "rho ready", returns its status
+
+console.log(status); // 84</code></pre>
+            <figcaption class="usage-caption" data-i18n-html="node.app.caption">The same file runs through the vite plugin's build and this import unchanged — one boundary, two hosts. <code>setWrite</code> points the program's output anywhere, <code>liveObjects</code> is the leak counter, and a multi-file project, its <code>rho.toml</code> dependencies and first-class std imports all resolve exactly as the CLI resolves them.</figcaption>
+          </figure>
+          <figure class="code-card" data-static="a compile refusal, not source">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name" data-i18n="node.card.refusal.name">node — a broken file refuses with a diagnostic</span>
+            </figcaption>
+            <pre class="code"><code>[RhoModuleError: bad.rho does not compile:
+
+bad.rho:3:20: error[E0200]: undefined variable 'nope'
+  |
+3 | fn main() -&gt; i32 { nope }
+  |                    ^^^^] {
+  code: 'RHO_COMPILE_ERROR'
+}</code></pre>
+            <figcaption class="usage-caption" data-i18n-html="node.refusal.caption">A file that does not compile refuses the import with the compiler's own diagnostic — file, line:col, the caret line — as the error's message. Never a raw engine crash, never a half-instantiated module; a broken <code>rho.toml</code> and an unconfigured <code>extern</code> refuse the same way.</figcaption>
+          </figure>
+        </div>
+        <figure class="code-card" data-static="bundler config, not rho">
+          <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="name" data-i18n="node.card.esbuild.name">build.mjs — the same file through esbuild</span>
+          </figcaption>
+          <pre class="code"><code>import esbuild from "esbuild";
+import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";
+
+await esbuild.build({
+  entryPoints: ["app.mjs"],
+  bundle: true,
+  format: "esm",
+  outfile: "out/app.js",
+  plugins: [rhoEsbuildPlugin()],
+});</code></pre>
+          <figcaption class="usage-caption" data-i18n-html="node.esbuild.caption">For the builds that must produce a bundle, <code>@play-rho/esbuild-plugin</code> compiles the same import at build time and serves the same glue; the emitted module runs in Node and in a browser. Rollup wraps the plugin in a few lines (its README ships the wrapper), and a <code>.rho</code> compile error is an esbuild build failure carrying the same diagnostic.</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section class="section" id="twolibs">
       <div class="wrap">
         <div class="section-head">

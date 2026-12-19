@@ -33,6 +33,32 @@
 
 ### 新增
 
+- **从 Node 运行 `.rho`，以及其余打包器** —— 此前唯一的构建集成是 vite
+  插件；Node 项目只能先跑 `rho build --web` 再手动导入产物，Rollup、
+  webpack 与 esbuild 用户则一无所有。工作区加入两个新包，共同骑在
+  一个共享的加载器表面上（`@play-rho/cli/embed`：`.rho` 文件所在处的
+  项目上下文——`rho.toml` 查找、`[build]` 发射选项、`[dependencies]`
+  依赖图、`[web]` 胶水配置——加上作为一条拒绝消息的编译诊断，以及把
+  `rho build --web` 胶水嵌入单个 ES 模块的嵌入器）。**`@play-rho/register`**：
+  `node --import @play-rho/register app.mjs` 通过 Node 的同步模块钩子
+  （`module.registerHooks`；走加载线程的 `register()` 拼写在当前 Node
+  已被弃用）解析每个 `.rho` 导入——文件在导入时编译，wasm 实例化一次
+  （顶层 await），导入应答每个 `pub fn` 一个函数，外加 `main`、
+  `liveObjects` 和 `setWrite`，整个模块对象作为默认导出；包装脚本里的
+  `rhoRegister({ externs })` 为 `extern` 声明绑定宿主模块，编译失败则
+  以编译器自己的诊断拒绝导入（文件、行:列、源码片段——错误码
+  `RHO_COMPILE_ERROR`，不带任何引擎崩溃的栈帧）。esbuild 插件
+  （`@play-rho/esbuild-plugin`）在构建时编译同一导入并生成同样的胶水
+  ——`externs`/`stdRoot`/`simd` 选项、wasm 以 base64 内联、`.rho` 编译
+  错误作为携带诊断的 esbuild 构建失败——其 README 附带一个可用的
+  Rollup 封装（一个 `load` 钩子捕获插件自己的 esbuild 处理器），并由
+  该包的套件对着真实的 `rollup()` 构建运行。register 套件在临时目录里
+  按npm 安装的布局链接包，端到端运行文档中的命令：导入、清单与
+  std 导入流程、externs 成对绑定、损坏文件的拒绝（消息里是诊断，
+  报告里没有任何栈帧）。互通页新增「Node，无需打包器」一节，其三张
+  卡片由 site-docs 套件钉在文档命令的真实运行上。webpack 插件待同一
+  表面就绪后再做。
+
 - **Bytes 字面量 `b"\xFF\x00"` —— 原始内容字节，绝不是文本** —— 正是
   上面的 `\x` 限制为其腾出空间的那个字面量：`b` 必须紧贴引号
   （`b"x"`；带空格的 `b "x"` 仍是标识符旁边一个字符串），转义集是字节

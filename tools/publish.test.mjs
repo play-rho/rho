@@ -66,7 +66,7 @@ fn main() -> i32 {
 `;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
-const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin"];
+const PUBLIC = ["compiler", "cli", "std", "lsp", "playground", "vite-plugin", "register", "esbuild-plugin"];
 
 /** packages that must never ship to the npm registry. */
 const PRIVATE = ["site", "vscode"];
@@ -86,10 +86,10 @@ function manifestOf(pkg) {
 describe("publish gate", () => {
   const version = compilerVersion();
 
-  it("the public list is exactly the six shipping packages", () => {
+  it("the public list is exactly the shipping packages", () => {
     assert.deepEqual(
       PUBLIC.slice().sort(),
-      ["cli", "compiler", "lsp", "playground", "std", "vite-plugin"],
+      ["cli", "compiler", "esbuild-plugin", "lsp", "playground", "register", "std", "vite-plugin"],
     );
     for (const pkg of PUBLIC) {
       const m = manifestOf(pkg);
@@ -168,7 +168,13 @@ describe("publish gate", () => {
         // The library packages build their tests into dist/test as well, so
         // they ship dist/src; the CLI and the vite plugin build src only; std
         // ships its .rho sources itself — that is the package's payload.
-        const distRoot = pkg === "cli" || pkg === "vite-plugin" ? "package/dist/" : pkg === "std" ? "package/std/" : "package/dist/src/";
+        // The bundler/loader integrations build src only, like the CLI.
+        const distRoot =
+          pkg === "cli" || pkg === "vite-plugin" || pkg === "register" || pkg === "esbuild-plugin"
+            ? "package/dist/"
+            : pkg === "std"
+              ? "package/std/"
+              : "package/dist/src/";
         for (const file of files) {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
           // The CLI ships the std units the builtin `std` dependency resolves

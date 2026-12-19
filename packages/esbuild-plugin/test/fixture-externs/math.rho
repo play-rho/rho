@@ -1,0 +1,9 @@
+extern "env" fn scale(n: i32) -> i32;
+
+pub fn twice(n: i32) -> i32 {
+  scale(n) * 2
+}
+
+fn main() -> i32 {
+  0
+}

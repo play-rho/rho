@@ -129,6 +129,20 @@ export const INTEROP_COPY: Copy = {
     "interop.card.viteproj.dts": "app.rho.d.ts — written beside the source",
     "interop.card.viteproj.node": "node — the emitted module, running",
     "interop.card.twolibs.app": "app.mts — two rho libraries, one strict source",
+
+    "node.eyebrow": "Node, no bundler",
+    "node.title": "Run the source from Node",
+    "node.lede":
+      "A Node project imports a <code>.rho</code> file directly: <code>@play-rho/register</code> hooks Node's module loader, compiles the file at import time, and answers the same generated glue the builds above serve — one function per <code>pub fn</code> plus <code>main</code>, <code>liveObjects</code> and <code>setWrite</code>, the whole module object as the default export. A <code>rho.toml</code> above the file shapes the compile (build options, dependencies, the <code>[web]</code> glue configuration); without one the file compiles with the builtin <code>std</code> dependency, exactly as <code>rho run</code> does.",
+    "node.card.app.name": "app.mjs — the import is the whole setup",
+    "node.app.caption":
+      "The same file runs through the vite plugin's build and this import unchanged — one boundary, two hosts. <code>setWrite</code> points the program's output anywhere, <code>liveObjects</code> is the leak counter, and a multi-file project, its <code>rho.toml</code> dependencies and first-class std imports all resolve exactly as the CLI resolves them.",
+    "node.card.refusal.name": "node — a broken file refuses with a diagnostic",
+    "node.refusal.caption":
+      "A file that does not compile refuses the import with the compiler's own diagnostic — file, line:col, the caret line — as the error's message. Never a raw engine crash, never a half-instantiated module; a broken <code>rho.toml</code> and an unconfigured <code>extern</code> refuse the same way.",
+    "node.card.esbuild.name": "build.mjs — the same file through esbuild",
+    "node.esbuild.caption":
+      "For the builds that must produce a bundle, <code>@play-rho/esbuild-plugin</code> compiles the same import at build time and serves the same glue; the emitted module runs in Node and in a browser. Rollup wraps the plugin in a few lines (its README ships the wrapper), and a <code>.rho</code> compile error is an esbuild build failure carrying the same diagnostic.",
   },
 
   zh: {
@@ -249,5 +263,19 @@ export const INTEROP_COPY: Copy = {
     "interop.card.viteproj.dts": "app.rho.d.ts — 写在源码旁",
     "interop.card.viteproj.node": "node — 运行发出的模块",
     "interop.card.twolibs.app": "app.mts — 两个 rho 库，一个 strict 源码",
+
+    "node.eyebrow": "Node，无需打包器",
+    "node.title": "直接从 Node 运行源码",
+    "node.lede":
+      "Node 项目可以直接导入 <code>.rho</code> 文件：<code>@play-rho/register</code> 挂入 Node 的模块加载器，在导入时完成编译，返回的正是上文各构建所生成的胶水代码 —— 每个 <code>pub fn</code> 一个函数，外加 <code>main</code>、<code>liveObjects</code> 和 <code>setWrite</code>，整个模块对象作为默认导出。源码上方的 <code>rho.toml</code> 决定编译方式（构建选项、依赖关系、<code>[web]</code> 胶水配置）；没有清单时，文件按单文件程序编译，与 <code>rho run</code> 一样携带内建 <code>std</code> 依赖。",
+    "node.card.app.name": "app.mjs —— 导入即全部配置",
+    "node.app.caption":
+      "同一个文件既可经 vite 插件构建，也可走这里的导入 —— 一套边界，两种宿主。<code>setWrite</code> 可将程序输出指向任何位置，<code>liveObjects</code> 是泄漏计数器；多文件项目、其 <code>rho.toml</code> 依赖与一等 std 导入，全部按 CLI 的解析规则解析。",
+    "node.card.refusal.name": "node —— 损坏的文件以诊断信息拒绝",
+    "node.refusal.caption":
+      "编译不过的文件会以编译器自己的诊断拒绝导入 —— 文件、行:列、指示行，作为错误消息呈现。绝不是原始的引擎崩溃，绝不会留下半初始化的模块；损坏的 <code>rho.toml</code> 与未配置的 <code>extern</code> 同样如此。",
+    "node.card.esbuild.name": "build.mjs —— 同一文件经 esbuild 构建",
+    "node.esbuild.caption":
+      "对必须产出打包结果的构建，<code>@play-rho/esbuild-plugin</code> 在构建时编译同一导入并生成同样的胶水；发出的模块在 Node 与浏览器中都能运行。Rollup 只需几行即可包一层插件（其 README 附带封装），而 <code>.rho</code> 的编译错误会作为携带相同诊断的 esbuild 构建失败呈现。",
   },
 };

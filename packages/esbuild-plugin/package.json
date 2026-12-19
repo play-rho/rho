@@ -1,0 +1,61 @@
+{
+  "name": "@play-rho/esbuild-plugin",
+  "version": "0.1.0",
+  "description": "Import .rho files directly in an esbuild build: each module is compiled with @play-rho/compiler at build time and served as generated ES-module glue that instantiates the wasm once and binds its pub fns. A Rollup plugin can wrap it.",
+  "keywords": [
+    "rho",
+    "esbuild",
+    "esbuild-plugin",
+    "rollup",
+    "webassembly",
+    "wasm",
+    "language"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/play-rho/rho.git",
+    "directory": "packages/esbuild-plugin"
+  },
+  "homepage": "https://github.com/play-rho/rho#readme",
+  "bugs": "https://github.com/play-rho/rho/issues",
+  "engines": {
+    "node": ">=24"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@play-rho/cli": "workspace:^",
+    "@play-rho/compiler": "workspace:^"
+  },
+  "peerDependencies": {
+    "esbuild": "^0.25.0 || ^0.26.0 || ^0.27.0 || ^0.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.0",
+    "rollup": "^4.52.5"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:fast": "node --test $(ls test/*.test.mjs | grep -v browser.test)",
+    "prepublishOnly": "pnpm build && pnpm test",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  }
+}
