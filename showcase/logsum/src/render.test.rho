@@ -1,0 +1,92 @@
+// title: logsum render — the report and the JSON line, byte for byte
+//
+// The project's third suite: the two renderers pinned on one golden
+// run. The human block is pinned character for character (a layout or
+// rounding change shows up as a diff here, the same culture as
+// mathpaper's golden SVG), the machine line is pinned through
+// json::serialize's bytes (members in the order summary.rho builds
+// them — the serializer preserves constructed objects' member order;
+// only parsed objects are key-sorted), and the empty run and the
+// healthy verdict have their own exact pins. main returns the suite's
+// exit code.
+
+import "../../../std/json.rho";
+import "../../../std/test.rho";
+import "analyze.rho";
+import "jsonl.rho";
+import "model.rho";
+import "report.rho";
+import "summary.rho";
+
+// The golden run: three events over two minutes, one repeated pattern
+// with a code in it, unhealthy at 66.7%.
+fn goldenEvents() -> Array[model::Event] {
+  let lines: Array[string] = ["{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"service\":\"web\",\"msg\":\"up\",\"dur_ms\":5}", "{\"ts\":\"2026-12-19T10:31:30Z\",\"level\":\"ERROR\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.7:5231\",\"dur_ms\":42}", "{\"ts\":\"2026-12-19T10:33:00Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.9:7777\",\"dur_ms\":7}"];
+  match jsonl::parseJsonl(lines) {
+    Result::Ok(evs) => evs,
+    Result::Err(_) => {
+      let none: Array[model::Event] = Array.new();
+      none
+    },
+  }
+}
+
+fn goldenStats() -> analyze::Stats {
+  analyze::analyze(goldenEvents())
+}
+
+// The healthy twin: the same shape with the errors demoted.
+fn healthyStats() -> analyze::Stats {
+  let events: Array[model::Event] = [
+    evAt(1797676260, model::Level::Info, "web", "up", 5),
+    evAt(1797676290, model::Level::Warn, "api", "boom NET-1042 on 10.0.0.7:5231", 42),
+    evAt(1797676380, model::Level::Info, "api", "boom NET-1042 on 10.0.0.9:7777", 7),
+  ];
+  analyze::analyze(events)
+}
+
+fn evAt(secs: i64, level: model::Level, svc: string, msg: string, dur: i64) -> model::Event {
+  model::Event { secs: secs, millis: 0, level: level, svc: svc, msg: msg, dur: Option::Some(dur) }
+}
+
+// The JSON line of a run, serialized exactly as the entry prints it.
+fn jsonLine(st: analyze::Stats) -> string {
+  match string::from_bytes(json::serialize(summary::toJson(st))) {
+    Option::Some(t) => t,
+    Option::None => "unreachable: the serializer emits valid UTF-8",
+  }
+}
+
+// The last line of a rendered block, newline stripped — the verdict.
+fn lastLine(block: string) -> string {
+  let ls = block.lines();
+  let n = ls.len();
+  ls[n - 1]
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(s, "the sentinel line", "%%json%%", summary::sentinel());
+
+  let s = test::eqStr(s, "the golden run's human block, byte for byte", "logsum: 3 events, 2026-12-19T10:31:00Z to 2026-12-19T10:33:00Z (120s)\nlevels:     TRACE 0  DEBUG 0  INFO 1  WARN 0  ERROR 2  FATAL 0\nservices:   worst first (errors of total)\n  api          2 events, 2 errors\n  web          1 event, 0 errors\ndurations:  n=3 min=5ms p50=7ms p95=42ms p99=42ms max=42ms mean=18.0ms\nminutes:    2 buckets, peak 2 at 2026-12-19T10:31\n  2026-12-19T10:31 |######################################## 2\n  2026-12-19T10:33 |#################### 1\npatterns:   repeats (top 5)\n  ec20a84a x2 \"boom NET-1042 on 10.0.0.7:5231\"\ncodes:      top error codes\n  NET-1042 x2\nverdict:    UNHEALTHY (error rate 66.7%, budget 5.0%, fatals 0)\n", report::render(goldenStats()));
+
+  let s = test::eqStr(s, "the golden run's JSON line, byte for byte (members in build order)", "{\"tool\":\"logsum\",\"events\":3,\"from\":\"2026-12-19T10:31:00Z\",\"to\":\"2026-12-19T10:33:00Z\",\"span_s\":120,\"levels\":{\"TRACE\":0,\"DEBUG\":0,\"INFO\":1,\"WARN\":0,\"ERROR\":2,\"FATAL\":0},\"services\":[{\"name\":\"api\",\"total\":2,\"errors\":2},{\"name\":\"web\",\"total\":1,\"errors\":0}],\"durations\":{\"n\":3,\"min_ms\":5,\"p50_ms\":7,\"p95_ms\":42,\"p99_ms\":42,\"max_ms\":42,\"mean_ms\":18},\"minutes\":[{\"minute\":\"2026-12-19T10:31:00Z\",\"count\":2},{\"minute\":\"2026-12-19T10:33:00Z\",\"count\":1}],\"patterns\":[{\"id\":\"ec20a84a\",\"count\":2,\"pattern\":\"boom NET-# on #.#.#.#:#\",\"sample\":\"boom NET-1042 on 10.0.0.7:5231\"}],\"codes\":[{\"code\":\"NET-1042\",\"count\":2}],\"health\":{\"error_rate\":66.7,\"budget_pct\":5,\"fatals\":0,\"ok\":false}}", jsonLine(goldenStats()));
+
+  let s = test::eqStr(
+    s,
+    "the healthy twin's verdict line",
+    "verdict:    HEALTHY (error rate 0.0%, budget 5.0%, fatals 0)",
+    lastLine(report::render(healthyStats())),
+  );
+
+  let s = test::eqStr(
+    s,
+    "the empty run's whole block",
+    "logsum: 0 events (empty input)\nverdict:    HEALTHY (error rate 0.0%, budget 5.0%, fatals 0)\n",
+    report::render(analyze::analyze(Array.new())),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

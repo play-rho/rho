@@ -1,0 +1,363 @@
+// title: logsum analyze — the aggregation laws, numerically
+//
+// The project's second suite: the analyzer's laws pinned on
+// hand-built event arrays — the ladder counts, the service order, the
+// nearest-rank percentiles, the pattern normalization and its
+// fingerprint stability, the code scan, the histogram peak, the window
+// order, and the verdict boundary (the budget is met-or-exceeded, not
+// approached; a lone FATAL is unhealthy at any rate). Exact text
+// through the real analyzer; main returns the suite's exit code.
+
+import "../../../std/test.rho";
+import "analyze.rho";
+import "model.rho";
+
+// The event builder the whole suite rides on: seconds, level spelling,
+// service, message, duration (negative = none).
+fn ev(secs: i64, level: string, svc: string, msg: string, dur: i64) -> model::Event {
+  let lvl = match model::levelParse(level) {
+    Result::Ok(l) => l,
+    Result::Err(_) => model::Level::Info,
+  };
+  let d: Option[i64] = if dur >= 0 {
+    Option::Some(dur)
+  } else {
+    Option::None
+  };
+  model::Event { secs: secs, millis: 0, level: lvl, svc: svc, msg: msg, dur: d }
+}
+
+fn statsOf(events: Array[model::Event]) -> analyze::Stats {
+  analyze::analyze(events)
+}
+
+// --- the ladder counts and the verdict ---
+
+fn ladderAndVerdict() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "info", "web", "a", 1),
+    ev(110, "info", "web", "a", 2),
+    ev(120, "warn", "api", "b", 3),
+    ev(130, "error", "api", "c", 4),
+    ev(140, "error", "api", "d", -1),
+    ev(150, "fatal", "db", "e", -1),
+    ev(160, "debug", "db", "f", -1),
+  ];
+  let st = statsOf(events);
+  "total=${st.total} t=${st.perLevel[0]} d=${st.perLevel[1]} i=${st.perLevel[2]} w=${st.perLevel[3]} e=${st.perLevel[4]} f=${st.perLevel[5]} err=${st.errCount} fatal=${st.fatalCount} rate=${st.errRate} healthy=${st.healthy}"
+}
+
+// The boundary: exactly 5.0% (one error of twenty) meets the budget and
+// fails the run; one of twenty-one does not.
+fn budgetBoundary() -> string {
+  let mut at20: Array[model::Event] = Array.new();
+  let mut i = 0;
+  while i < 19 {
+    at20.push(ev(1000 + i as i64, "info", "web", "ok", -1));
+    i += 1;
+  }
+  at20.push(ev(1099, "error", "api", "boom", -1));
+  let st20 = statsOf(at20);
+
+  let mut at21: Array[model::Event] = Array.new();
+  let mut i = 0;
+  while i < 20 {
+    at21.push(ev(2000 + i as i64, "info", "web", "ok", -1));
+    i += 1;
+  }
+  at21.push(ev(2099, "error", "api", "boom", -1));
+  let st21 = statsOf(at21);
+
+  let mut fatalOnly: Array[model::Event] = Array.new();
+  let mut i = 0;
+  while i < 99 {
+    fatalOnly.push(ev(3000 + i as i64, "info", "web", "ok", -1));
+    i += 1;
+  }
+  fatalOnly.push(ev(3099, "fatal", "api", "down", -1));
+  let stF = statsOf(fatalOnly);
+
+  "at20 rate=${st20.errRate} healthy=${st20.healthy} at21 rate=${st21.errRate} healthy=${st21.healthy} fatal rate=${stF.errRate} healthy=${stF.healthy}"
+}
+
+// --- the services: worst first, ties in dictionary order ---
+
+fn serviceOrder() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "error", "zeta", "x", -1),
+    ev(110, "error", "alpha", "x", -1),
+    ev(120, "info", "alpha", "x", -1),
+    ev(130, "info", "beta", "x", -1),
+    ev(140, "fatal", "beta", "x", -1),
+    ev(150, "info", "beta", "x", -1),
+    ev(160, "info", "beta", "x", -1),
+  ];
+  let st = statsOf(events);
+  let mut out = "";
+  for s in st.services {
+    out += "${s.name}:${s.total}/${s.errors} ";
+  }
+  out
+}
+
+// --- the durations: nearest-rank percentiles ---
+
+fn durationsText() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "info", "web", "a", 4),
+    ev(110, "info", "web", "a", 1),
+    ev(120, "info", "web", "a", 3),
+    ev(130, "info", "web", "a", 2),
+    ev(140, "warn", "api", "b", -1),
+  ];
+  let st = statsOf(events);
+  "n=${st.durs.n} min=${st.durs.min} p50=${st.durs.p50} p95=${st.durs.p95} p99=${st.durs.p99} max=${st.durs.max} mean=${st.durs.mean} any=${st.durs.any}"
+}
+
+fn twentyDurations() -> string {
+  let mut events: Array[model::Event] = Array.new();
+  let mut i = 0;
+  while i < 20 {
+    events.push(ev(100 + i as i64, "info", "web", "a", (i + 1) as i64));
+    i += 1;
+  }
+  let st = statsOf(events);
+  "p50=${st.durs.p50} p95=${st.durs.p95} p99=${st.durs.p99}"
+}
+
+// --- the patterns: normalization, repeats, ties, the cap ---
+
+fn patternsText() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "error", "api", "conn to 10.0.0.7:5231 dropped", -1),
+    ev(110, "error", "api", "conn to 10.0.0.8:5232 dropped", -1),
+    ev(120, "info", "web", "one-off unique", -1),
+    ev(130, "warn", "api", "zzz later tie", -1),
+    ev(350, "warn", "api", "zzz later tie", -1),
+    ev(360, "warn", "api", "zzz later tie", -1),
+    ev(140, "warn", "api", "aaa later tie", -1),
+    ev(150, "warn", "api", "aaa later tie", -1),
+    ev(160, "warn", "api", "aaa later tie", -1),
+    ev(170, "warn", "api", "mmm five", -1),
+    ev(180, "warn", "api", "mmm five", -1),
+    ev(190, "warn", "api", "mmm five", -1),
+    ev(200, "warn", "api", "mmm five", -1),
+    ev(210, "warn", "api", "mmm five", -1),
+    ev(220, "warn", "api", "bbb six", -1),
+    ev(230, "warn", "api", "bbb six", -1),
+    ev(240, "warn", "api", "bbb six", -1),
+    ev(250, "warn", "api", "bbb six", -1),
+    ev(260, "warn", "api", "bbb six", -1),
+    ev(270, "warn", "api", "bbb six", -1),
+    ev(280, "warn", "api", "ccc seven", -1),
+    ev(290, "warn", "api", "ccc seven", -1),
+    ev(300, "warn", "api", "ccc seven", -1),
+    ev(310, "warn", "api", "ccc seven", -1),
+    ev(320, "warn", "api", "ccc seven", -1),
+    ev(330, "warn", "api", "ccc seven", -1),
+    ev(340, "warn", "api", "ccc seven", -1),
+  ];
+  let st = statsOf(events);
+  let mut out = "";
+  for p in st.patterns {
+    out += "${p.fp} x${p.count} \"${p.norm}\" ";
+  }
+  out
+}
+
+// The fingerprint law end to end: two distinct messages whose digit
+// runs collapse to one normalization ("conn to #.#.#.#:# dropped") land
+// on ONE pattern, its id is the first eight hex digits of the norm's
+// xxHash64, and the id is stable across a second run of the analyzer.
+fn fingerprintStable() -> string {
+  let events1: Array[model::Event] = [
+    ev(100, "info", "web", "conn to 10.0.0.7:5231 dropped", -1),
+    ev(110, "info", "web", "conn to 10.0.0.8:5232 dropped", -1),
+  ];
+  let events2: Array[model::Event] = [
+    ev(500, "debug", "edge", "conn to 172.16.3.9:80 dropped", -1),
+    ev(510, "debug", "edge", "conn to 192.168.0.1:443 dropped", -1),
+  ];
+  let st1 = statsOf(events1);
+  let st2 = statsOf(events2);
+  let mut out = "";
+  for p in st1.patterns {
+    out += "${p.fp} x${p.count} \"${p.norm}\" ";
+  }
+  for p in st2.patterns {
+    out += "${p.fp} ";
+  }
+  out
+}
+
+// --- the codes: the shape, the levels scanned ---
+
+fn codesText() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "error", "api", "upstream refused NET-1042", -1),
+    ev(110, "fatal", "db", "corrupt page AB12-34", -1),
+    ev(120, "error", "api", "again NET-1042", -1),
+    ev(130, "error", "api", "short X-1 not a code", -1),
+    ev(140, "error", "api", "lower db-99 not a code", -1),
+    ev(150, "info", "web", "NET-1042 on info not scanned", -1),
+  ];
+  let st = statsOf(events);
+  let mut out = "";
+  for c in st.codes {
+    out += "${c.code} x${c.count} ";
+  }
+  out
+}
+
+// --- the histogram: buckets, the peak, the earliest tie ---
+
+fn minutesText() -> string {
+  let events: Array[model::Event] = [
+    ev(120, "info", "web", "a", -1),
+    ev(125, "info", "web", "a", -1),
+    ev(180, "info", "web", "a", -1),
+    ev(240, "info", "web", "a", -1),
+    ev(245, "info", "web", "a", -1),
+  ];
+  let st = statsOf(events);
+  let mut out = "peak=${st.peakBucket}x${st.peakCount} ";
+  for m in st.minutes {
+    out += "${m.bucket}:${m.count} ";
+  }
+  out
+}
+
+fn peakTie() -> string {
+  let events: Array[model::Event] = [
+    ev(60, "info", "web", "a", -1),
+    ev(65, "info", "web", "a", -1),
+    ev(180, "info", "web", "a", -1),
+    ev(185, "info", "web", "a", -1),
+  ];
+  let st = statsOf(events);
+  "peak=${st.peakBucket}x${st.peakCount}"
+}
+
+// --- the window: (seconds, millis) ordered lexicographically ---
+
+fn windowText() -> string {
+  let events: Array[model::Event] = [
+    ev(100, "info", "web", "a", -1),
+    ev(90, "warn", "web", "a", -1),
+    ev(95, "error", "web", "a", -1),
+  ];
+  let st = statsOf(events);
+  "from=${st.fromSecs} to=${st.toSecs} span=${st.spanSecs}"
+}
+
+// --- pre-1970 timestamps bucket downward ---
+
+fn negativeBucket() -> string {
+  let events: Array[model::Event] = [
+    ev(-1, "info", "web", "a", -1),
+    ev(-59, "info", "web", "a", -1),
+    ev(-61, "info", "web", "a", -1),
+  ];
+  let st = statsOf(events);
+  let mut out = "";
+  for m in st.minutes {
+    out += "${m.bucket}:${m.count} ";
+  }
+  out
+}
+
+// --- the empty run ---
+
+fn emptyStats() -> string {
+  let events: Array[model::Event] = Array.new();
+  let st = statsOf(events);
+  "total=${st.total} rate=${st.errRate} healthy=${st.healthy} any=${st.durs.any} svc=${st.services.len()} min=${st.minutes.len()} pat=${st.patterns.len()} code=${st.codes.len()}"
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "the ladder buckets, the error/fatal totals, the rate, the verdict",
+    "total=7 t=0 d=1 i=2 w=1 e=2 f=1 err=2 fatal=1 rate=42.857142857142854 healthy=false",
+    ladderAndVerdict(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "the budget is met-or-exceeded: 5.0% fails, 4.76% passes, a lone fatal fails at 1%",
+    "at20 rate=5 healthy=false at21 rate=4.761904761904762 healthy=true fatal rate=1 healthy=false",
+    budgetBoundary(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "services: worst first, ties in dictionary order",
+    "alpha:2/1 beta:4/1 zeta:1/1 ",
+    serviceOrder(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "durations over the events that carry one: nearest-rank p50/p95/p99",
+    "n=4 min=1 p50=2 p95=4 p99=4 max=4 mean=2.5 any=true",
+    durationsText(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "twenty durations: the ranks land on 10, 19, 20",
+    "p50=10 p95=19 p99=20",
+    twentyDurations(),
+  );
+
+  let s = test::eqStr(s, "patterns: digit-runs collapse, singles drop, count desc then text asc, capped at five", "8ee0549e x7 \"ccc seven\" 9a54b3ce x6 \"bbb six\" 66db81df x5 \"mmm five\" d86e5cfb x3 \"aaa later tie\" 2d38dbab x3 \"zzz later tie\" ", patternsText());
+
+  let s = test::eqStr(
+    s,
+    "the fingerprint is the normalized text's xxHash64, first eight hex digits",
+    "28f1f3eb x2 \"conn to #.#.#.#:# dropped\" 28f1f3eb ",
+    fingerprintStable(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "codes: the UPPERCASE-digits shape only, ERROR and FATAL only",
+    "NET-1042 x2 AB12-34 x1 ",
+    codesText(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "minutes: floors to the minute, peak at the count, ascending",
+    "peak=120x2 120:2 180:1 240:2 ",
+    minutesText(),
+  );
+
+  let s = test::eqStr(s, "a peak tie: the earliest bucket wins", "peak=60x2", peakTie());
+
+  let s = test::eqStr(
+    s,
+    "the window: first and last timestamps, the span between them",
+    "from=90 to=100 span=10",
+    windowText(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "pre-1970 timestamps bucket into their own minutes",
+    "-120:1 -60:2 ",
+    negativeBucket(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "the empty run: zero everything, healthy",
+    "total=0 rate=0 healthy=true any=false svc=0 min=0 pat=0 code=0",
+    emptyStats(),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

@@ -1,0 +1,160 @@
+// title: logsum — the service-log summarizer, pinned end to end
+//
+// The fast-suite wiring for showcase/logsum: the same laws its own
+// project suites (showcase/logsum/src/*.test.rho) pin, re-checked here
+// through the modules imported straight from the showcase tree, so the
+// repo's default `pnpm test` exercises the program on every run. A
+// golden JSONL run summarizes to the exact report bytes and the exact
+// JSON line; the CSV reader rides the same events through a different
+// shape; the verdict boundary holds.
+
+import "../../showcase/logsum/src/analyze.rho";
+import "../../showcase/logsum/src/csvlog.rho";
+import "../../showcase/logsum/src/jsonl.rho";
+import "../../showcase/logsum/src/model.rho";
+import "../../showcase/logsum/src/report.rho";
+import "../../showcase/logsum/src/summary.rho";
+import "std/json";
+import "std/test";
+import "std/text";
+
+// The golden JSONL run: three events, one repeated pattern with a code,
+// unhealthy at 66.7%.
+fn goldenJsonl() -> Array[string] {
+  ["{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"service\":\"web\",\"msg\":\"up\",\"dur_ms\":5}", "{\"ts\":\"2026-12-19T10:31:30Z\",\"level\":\"ERROR\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.7:5231\",\"dur_ms\":42}", "{\"ts\":\"2026-12-19T10:33:00Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"boom NET-1042 on 10.0.0.9:7777\",\"dur_ms\":7}"]
+}
+
+// The same log shaped as CSV: one header, the rows the CSV reader
+// serves (quoted comma, empty cells, case-insensitive header).
+fn goldenCsv() -> Array[string] {
+  [
+    "ts,level,service,msg,dur_ms",
+    "2026-12-19T10:31:00Z,info,web,up,5",
+    "2026-12-19T10:31:30Z,ERROR,api,\"boom NET-1042 on 10.0.0.7:5231\",42",
+    "2026-12-19T10:33:00Z,error,api,boom NET-1042 on 10.0.0.9:7777,7",
+  ]
+}
+
+fn eventsOf(lines: Array[string], isJsonl: bool) -> Array[model::Event] {
+  if isJsonl {
+    match jsonl::parseJsonl(lines) {
+      Result::Ok(evs) => evs,
+      Result::Err(_) => {
+        let none: Array[model::Event] = Array.new();
+        none
+      },
+    }
+  } else {
+    match csvlog::parseCsvLog(lines) {
+      Result::Ok(evs) => evs,
+      Result::Err(_) => {
+        let none: Array[model::Event] = Array.new();
+        none
+      },
+    }
+  }
+}
+
+fn jsonLine(st: analyze::Stats) -> string {
+  match string::from_bytes(json::serialize(summary::toJson(st))) {
+    Option::Some(t) => t,
+    Option::None => "unreachable",
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  // Both readers land on the same events: the JSON golden and its CSV
+  // twin summarize to the same verdict, window, and pattern table.
+  let stJ = analyze::analyze(eventsOf(goldenJsonl(), true));
+  let stC = analyze::analyze(eventsOf(goldenCsv(), false));
+  let s = test::eqI32(s, "the JSON golden: three events", 3, stJ.total);
+  let s = test::eqStr(
+    s,
+    "the CSV twin reads the same log",
+    "${stC.total} ${stC.errCount} ${stC.durs.p50} ${stC.patterns[0].fp}",
+    "${stJ.total} ${stJ.errCount} ${stJ.durs.p50} ${stJ.patterns[0].fp}",
+  );
+  let s = test::eqStr(s, "the verdict is unhealthy", "UNHEALTHY", verdictOf(report::render(stJ)));
+  let s = test::eqStr(
+    s,
+    "the healthy twin's verdict",
+    "HEALTHY",
+    verdictOf(report::render(analyze::analyze(healthyTwin()))),
+  );
+
+  // The renderers' exact bytes on the golden run.
+  let s = test::eqStr(s, "the golden JSON line", "{\"tool\":\"logsum\",\"events\":3,\"from\":\"2026-12-19T10:31:00Z\",\"to\":\"2026-12-19T10:33:00Z\",\"span_s\":120,\"levels\":{\"TRACE\":0,\"DEBUG\":0,\"INFO\":1,\"WARN\":0,\"ERROR\":2,\"FATAL\":0},\"services\":[{\"name\":\"api\",\"total\":2,\"errors\":2},{\"name\":\"web\",\"total\":1,\"errors\":0}],\"durations\":{\"n\":3,\"min_ms\":5,\"p50_ms\":7,\"p95_ms\":42,\"p99_ms\":42,\"max_ms\":42,\"mean_ms\":18},\"minutes\":[{\"minute\":\"2026-12-19T10:31:00Z\",\"count\":2},{\"minute\":\"2026-12-19T10:33:00Z\",\"count\":1}],\"patterns\":[{\"id\":\"ec20a84a\",\"count\":2,\"pattern\":\"boom NET-# on #.#.#.#:#\",\"sample\":\"boom NET-1042 on 10.0.0.7:5231\"}],\"codes\":[{\"code\":\"NET-1042\",\"count\":2}],\"health\":{\"error_rate\":66.7,\"budget_pct\":5,\"fatals\":0,\"ok\":false}}", jsonLine(stJ));
+
+  // The readers' refusals position at the offending line and row.
+  let s = test::eqStr(
+    s,
+    "the JSONL refusal positions at its line",
+    "line 2: unknown level 'URGENT'",
+    jsonlRefusal(
+      [
+        "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"ok\"}",
+        "{\"ts\":\"2026-12-19T10:31:09Z\",\"level\":\"URGENT\",\"msg\":\"no\"}",
+      ],
+    ),
+  );
+  let s = test::eqStr(
+    s,
+    "the CSV refusal names the row, std/csv's numbering",
+    "line 3:1: row 3 has 2 fields, header has 3",
+    csvRefusal(["ts,level,msg", "2026-12-19T09:00:04Z,info,one", "2026-12-19T09:00:19Z,info"]),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}
+
+fn healthyTwin() -> Array[model::Event] {
+  let events: Array[model::Event] = [
+    model::Event {
+      secs: 1797676260,
+      millis: 0,
+      level: model::Level::Info,
+      svc: "web",
+      msg: "up",
+      dur: Option::Some(5),
+    },
+    model::Event {
+      secs: 1797676290,
+      millis: 0,
+      level: model::Level::Warn,
+      svc: "api",
+      msg: "boom NET-1042 on 10.0.0.7:5231",
+      dur: Option::Some(42),
+    },
+    model::Event {
+      secs: 1797676380,
+      millis: 0,
+      level: model::Level::Info,
+      svc: "api",
+      msg: "boom NET-1042 on 10.0.0.9:7777",
+      dur: Option::Some(7),
+    },
+  ];
+  events
+}
+
+fn verdictOf(block: string) -> string {
+  let ls = block.lines();
+  text::splitWhitespace(ls[ls.len() - 1])[1]
+}
+
+fn jsonlRefusal(lines: Array[string]) -> string {
+  match jsonl::parseJsonl(lines) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => jsonl::lineErrMsg(e),
+  }
+}
+
+fn csvRefusal(lines: Array[string]) -> string {
+  match csvlog::parseCsvLog(lines) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => csvlog::errText(e),
+  }
+}

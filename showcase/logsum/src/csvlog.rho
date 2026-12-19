@@ -1,0 +1,307 @@
+// csvlog — the CSV reader of the logsum summarizer: one header row that
+// names the columns, one event per record after it.
+//
+// THE HEADER. Record 0 names the columns; matching is by NAME,
+// case-insensitive, exact text otherwise (RFC 4180 whitespace is data,
+// so no trimming): `ts`, `level`, `msg` are required, `service` and
+// `dur_ms` are optional, and columns this reader does not know are
+// ignored — a table that carries a pod label or a trace id still
+// summarizes. A header missing a required column refuses at row 0.
+//
+// THE CELLS. Cells ride the same laws the JSONL reader serves — the
+// model's timestamp law for `ts`, the case-insensitive ladder for
+// `level`, integer milliseconds for `dur_ms` — so the two input shapes
+// accept the same log and refuse the same log. Two cell laws are CSV's
+// own: an empty `service` cell means "no service" (the same "-" the
+// JSONL default spells), and an empty `dur_ms` cell means "no duration"
+// (the Option the JSON reader spells with an absent member). An empty
+// `msg` is a legal message: empty text, not a missing column.
+//
+// THE POSITIONS. std/csv's own refusals carry the 1-based line and byte
+// column of the offending byte, and a record deviating from the header's
+// field count is one of them. The cell-level refusals carry the row's
+// START line instead: a quoted field may span lines, so the line the
+// record begins on is what an editor wants; it comes from the row's
+// first real byte range in the plan (an all-empty record has none and
+// falls to the next row's, or to the image end).
+//
+// Complete-or-nothing: the first refusal — shape or cell — fails the
+// whole document, the same culture as the JSONL reader.
+//
+// Deterministic behavior: a pure function of the line array; no input
+// traps; the same input always yields the same Result.
+
+import "../../../std/csv.rho";
+import "../../../std/parse.rho";
+import "../../../std/sort.rho";
+import "../../../std/text.rho";
+import "model.rho";
+import "readin.rho";
+
+// One CSV-log refusal: either std/csv's own shape error (msg, 1-based
+// line, byte column) or a cell error (the row's 1-based start line, the
+// 1-based row number the way std/csv numbers them — header included —
+// the column name, and the reason).
+pub enum CsvLogErr {
+  Shape(string, i32, i32),
+  Cell(i32, i32, string, string),
+}
+
+// The refusal as the entry prints it. Rows number the way std/csv
+// numbers them: 1-based over every record, the header included, so a
+// row number here and a `row N` from csv::parse are the same row.
+pub fn errText(e: CsvLogErr) -> string {
+  match e {
+    CsvLogErr::Shape(msg, line, col) => "line ${line}:${col}: ${msg}",
+    CsvLogErr::Cell(line, row, col, msg) => "line ${line} (row ${row}) column '${col}': ${msg}",
+  }
+}
+
+// The header's column layout: the three required columns' indexes and
+// the two optional ones.
+struct ColMap {
+  ts: i32,
+  level: i32,
+  msg: i32,
+  svc: Option[i32],
+  dur: Option[i32],
+}
+
+// Parse the whole line array as a CSV log; the first refusal answers
+// `Err`.
+pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model::Event], CsvLogErr] {
+  let src = readin::imageOf(lines);
+  let plan = match csv::parse(src) {
+    Result::Ok(p) => p,
+    Result::Err(e) => return Result::Err(CsvLogErr::Shape(e.msg, e.line, e.col)),
+  };
+
+  // No records at all: csv::parse's own empty-input law — a document
+  // with no header row has no events and refuses nothing.
+  if csv::recordCount(plan) == 0 {
+    let none: Array[model::Event] = Array.new();
+    return Result::Ok(none);
+  }
+
+  let cols = match headerOf(plan, src) {
+    Result::Ok(c) => c,
+    Result::Err(e) => return Result::Err(e),
+  };
+  let starts = lineStarts(lines);
+  let events: Array[model::Event] = Array.new();
+  let mut r = 1;
+  while r < csv::recordCount(plan) {
+    match rowEvent(src, plan, cols, r, starts) {
+      Result::Ok(ev) => {
+        events.push(ev);
+      },
+      Result::Err(e) => return Result::Err(e),
+    }
+    r += 1;
+  }
+  Result::Ok(events)
+}
+
+// Record 0 to the column layout; a required column missing refuses at
+// row 0.
+fn headerOf(plan: csv::CsvPlan, src: Bytes) -> Result[ColMap, CsvLogErr] {
+  let n = csv::fieldCount(plan, 0);
+  let mut ts = -1;
+  let mut level = -1;
+  let mut msg = -1;
+  let mut svc: Option[i32] = Option::None;
+  let mut dur: Option[i32] = Option::None;
+  let mut f = 0;
+  while f < n {
+    let name = cellText(src, plan, 0, f);
+    let name = match name {
+      Option::Some(s) => s,
+      Option::None => return headerErr("", "header cell is not valid UTF-8"),
+    };
+    if text::eqIgnoreCase(name, "ts") {
+      ts = f;
+    } else if text::eqIgnoreCase(name, "level") {
+      level = f;
+    } else if text::eqIgnoreCase(name, "msg") {
+      msg = f;
+    } else if text::eqIgnoreCase(name, "service") {
+      svc = Option::Some(f);
+    } else if text::eqIgnoreCase(name, "dur_ms") {
+      dur = Option::Some(f);
+    }
+    f += 1;
+  }
+  if ts < 0 {
+    return headerErr("ts", "the header names no 'ts' column");
+  }
+  if level < 0 {
+    return headerErr("level", "the header names no 'level' column");
+  }
+  if msg < 0 {
+    return headerErr("msg", "the header names no 'msg' column");
+  }
+  Result::Ok(ColMap { ts: ts, level: level, msg: msg, svc: svc, dur: dur })
+}
+
+// The text of one cell, or None when the bytes are not UTF-8 (the
+// parser's byte ranges can cut anywhere, so a torn character is a
+// refusal, not a replacement).
+fn cellText(src: Bytes, plan: csv::CsvPlan, r: i32, f: i32) -> Option[string] {
+  string::from_bytes(csv::fieldBytes(src, plan, r, f))
+}
+
+// One record to one event; the cell refusals carry the row's start line.
+fn rowEvent(
+  src: Bytes,
+  plan: csv::CsvPlan,
+  cols: ColMap,
+  r: i32,
+  starts: Array[i32],
+) -> Result[model::Event, CsvLogErr] {
+  let line = rowLine(plan, r, starts);
+
+  let tsText = match cellText(src, plan, r, cols.ts) {
+    Option::Some(s) => s,
+    Option::None => return cellErr(line, r + 1, "ts", "cell is not valid UTF-8"),
+  };
+  let ts = match model::tsParse(tsText) {
+    Result::Ok(t) => t,
+    Result::Err(e) => return cellErr(line, r + 1, "ts", "bad ts '${e.text}': ${e.msg}"),
+  };
+
+  let lvlText = match cellText(src, plan, r, cols.level) {
+    Option::Some(s) => s,
+    Option::None => return cellErr(line, r + 1, "level", "cell is not valid UTF-8"),
+  };
+  let level = match model::levelParse(lvlText) {
+    Result::Ok(l) => l,
+    Result::Err(raw) => return cellErr(line, r + 1, "level", "unknown level '${raw}'"),
+  };
+
+  let msgText = match cellText(src, plan, r, cols.msg) {
+    Option::Some(s) => s,
+    Option::None => return cellErr(line, r + 1, "msg", "cell is not valid UTF-8"),
+  };
+
+  // service: an empty cell is "no service", the "-" the JSONL default
+  // spells.
+  let mut svc = "-";
+  match cols.svc {
+    Option::Some(f) => {
+      let s = match cellText(src, plan, r, f) {
+        Option::Some(s) => s,
+        Option::None => return cellErr(line, r + 1, "service", "cell is not valid UTF-8"),
+      };
+      if s != "" {
+        svc = s;
+      }
+    },
+    Option::None => {},
+  }
+
+  // dur_ms: an empty cell is "no duration"; otherwise an integer,
+  // strictly, the same law the JSONL reader serves.
+  let mut durOpt: Option[i64] = Option::None;
+  match cols.dur {
+    Option::Some(f) => {
+      let s = match cellText(src, plan, r, f) {
+        Option::Some(s) => s,
+        Option::None => return cellErr(line, r + 1, "dur_ms", "cell is not valid UTF-8"),
+      };
+      if s != "" {
+        match parse::parseI64(s) {
+          Result::Ok(ms) => {
+            if ms < 0 {
+              return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
+            }
+            durOpt = Option::Some(ms);
+          },
+          Result::Err(_) => {
+            return cellErr(line, r + 1, "dur_ms", "dur_ms must be a non-negative integer");
+          },
+        }
+      }
+    },
+    Option::None => {},
+  }
+
+  Result::Ok(
+    model::Event { secs: ts.0, millis: ts.1, level: level, svc: svc, msg: msgText, dur: durOpt },
+  )
+}
+
+// The positioned-refusal shape, spelled once per answer type: the
+// header answers a ColMap, the rows answer Events.
+fn headerErr(col: string, msg: string) -> Result[ColMap, CsvLogErr] {
+  Result::Err(CsvLogErr::Cell(1, 1, col, msg))
+}
+
+fn cellErr(line: i32, row: i32, col: string, msg: string) -> Result[model::Event, CsvLogErr] {
+  Result::Err(CsvLogErr::Cell(line, row, col, msg))
+}
+
+// The byte offset where each image line starts (line i of the array
+// begins at starts[i]); the identity rowLine rides on.
+fn lineStarts(lines: Array[string]) -> Array[i32] {
+  let starts: Array[i32] = Array.new();
+  let mut off = 0;
+  for line in lines {
+    starts.push(off);
+    off += line.len() + 1;
+  }
+  starts
+}
+
+// The 1-based line record `r` starts on: its first real byte range in
+// the plan, found through the line-start table. An all-empty record has
+// no byte range (every field was empty), so the search falls to the next
+// record's first range, and past the last record to the image end — the
+// line an editor would land on walking from the top.
+fn rowLine(plan: csv::CsvPlan, r: i32, starts: Array[i32]) -> i32 {
+  let rows = csv::recordCount(plan);
+  let mut row = r;
+  while row < rows {
+    let off = firstSegOf(plan, row);
+    if off >= 0 {
+      return lineOfByte(starts, off);
+    }
+    row += 1;
+  }
+  starts.len()
+}
+
+// The first real (start >= 0) byte range of record `r`, or -1 when the
+// record has none. segs is flat in (start, end) pairs, fieldOff[i] is
+// where field i's pairs begin, rowField[r] is record r's first field.
+fn firstSegOf(plan: csv::CsvPlan, r: i32) -> i32 {
+  if r < 0 || r + 1 >= plan.rowField.len() {
+    return -1;
+  }
+  let f0 = plan.rowField[r];
+  let f1 = plan.rowField[r + 1];
+  let mut f = f0;
+  while f < f1 {
+    let s = if f + 1 < plan.fieldOff.len() {
+      plan.fieldOff[f + 1]
+    } else {
+      plan.segs.len()
+    };
+    let mut k = plan.fieldOff[f];
+    while k + 1 < s {
+      if plan.segs[k] >= 0 {
+        return plan.segs[k];
+      }
+      k += 2;
+    }
+    f += 1;
+  }
+  -1
+}
+
+// The 1-based line byte offset `off` sits on, through the line-start
+// table: lowerBound(off + 1) counts the starts at or below `off`, which
+// is exactly the containing line's 1-based number (line 1 starts the
+// table).
+fn lineOfByte(starts: Array[i32], off: i32) -> i32 {
+  sort::lowerBound(starts, off + 1, fn(a, b) => a < b)
+}

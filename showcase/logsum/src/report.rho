@@ -1,0 +1,201 @@
+// report — the human half of logsum's stdout: the text report the
+// console sees, then the `%%json%%` sentinel the machine section rides
+// under (summary.rho builds that one).
+//
+// THE SHAPE. One run, one text block, deterministic byte for byte:
+//
+//   logsum: 3 events, 2026-12-19T10:31:00Z to 2026-12-19T10:33:00Z (120s)
+//   levels:     TRACE 0  DEBUG 0  INFO 1  WARN 0  ERROR 2  FATAL 0
+//   services:   worst first (errors of total)
+//     api            2 events, 2 errors
+//   durations:  n=2 min=7ms p50=7ms p95=42ms p99=42ms max=42ms mean=24.5ms
+//   minutes:    3 buckets, peak 1 at 2026-12-19T10:31
+//     2026-12-19T10:31 |######## 1
+//   patterns:   repeats (top 5)
+//     ec20a84a x2 "boom NET-# on #.#.#:#"
+//   codes:      top error codes
+//     NET-1042 x2
+//   verdict:    UNHEALTHY (error rate 66.7%, budget 5.0%, fatals 0)
+//
+// Sections with nothing to show do not print (a run with no durations
+// has no durations line); an empty input prints the count line and the
+// verdict and nothing between them. The last line of the block is the
+// verdict; `%%json%%` and the machine summary follow on the next two
+// lines, so `tail -n 1` reads the JSON and nothing else.
+//
+// THE NUMBERS. Rates and means print with one decimal through
+// fmt::f64's toFixed-exact rounding law; counts and durations print
+// bare (no grouping — a log tool's numbers stay greppable). The
+// histogram bars scale to a 40-column maximum and never render empty
+// (a bucket with events draws at least one '#'), and the level line
+// always carries all six ladder buckets so two runs diff line for line.
+//
+// Deterministic behavior: a pure function of the Stats; the same Stats
+// always yield the same text.
+
+import "../../../std/fmt.rho";
+import "../../../std/text.rho";
+import "../../../std/time.rho";
+import "analyze.rho";
+import "model.rho";
+
+// The histogram bar's maximum width in columns.
+pub fn barWidth() -> i32 {
+  40
+}
+
+// The whole human block, newline-terminated (one trailing LF after the
+// verdict line), ready for one `print`.
+pub fn render(st: analyze::Stats) -> string {
+  let lines: Array[string] = Array.new();
+
+  // The count line: the window for a non-empty run, the honest "(empty
+  // input)" for a run without events.
+  if st.total > 0 {
+    lines.push("logsum: ${st.total} ${plural(st.total, "event")}, ${stamp(st.fromSecs, st.fromMillis)} to ${stamp(st.toSecs, st.toMillis)} (${st.spanSecs}s)");
+  } else {
+    lines.push("logsum: 0 events (empty input)");
+  }
+
+  // The ladder line, always all six buckets.
+  if st.total > 0 {
+    let parts: Array[string] = Array.new();
+    let mut l = 0;
+    while l < st.perLevel.len() {
+      parts.push("${levelNameAt(st.perLevel, l)} ${fmt::i32(st.perLevel[l], fmt::spec())}");
+      l += 1;
+    }
+    lines.push("${label("levels")}${text::join(parts, "  ")}");
+  }
+
+  // The service table, worst first.
+  if st.services.len() > 0 {
+    lines.push("${label("services")}worst first (errors of total)");
+    for s in st.services {
+      lines.push("  ${fmt::str(s.name, left(svcWidth()))} ${fmt::i32(s.total, fmt::spec())} ${plural(s.total, "event")}, ${fmt::i32(s.errors, fmt::spec())} ${plural(s.errors, "error")}");
+    }
+  }
+
+  // The duration line, only when some event carried a duration.
+  if st.durs.any {
+    lines.push("${label("durations")}n=${fmt::i32(st.durs.n, fmt::spec())} min=${fmt::i64(st.durs.min, fmt::spec())}ms p50=${fmt::i64(st.durs.p50, fmt::spec())}ms p95=${fmt::i64(st.durs.p95, fmt::spec())}ms p99=${fmt::i64(st.durs.p99, fmt::spec())}ms max=${fmt::i64(st.durs.max, fmt::spec())}ms mean=${one(st.durs.mean)}ms");
+  }
+
+  // The histogram: the peak line, then one scaled bar per bucket.
+  if st.minutes.len() > 0 {
+    lines.push(
+      "${label("minutes")}${fmt::i32(st.minutes.len(), fmt::spec())} ${plural(st.minutes.len(), "bucket")}, peak ${fmt::i32(st.peakCount, fmt::spec())} at ${minute(st.peakBucket)}",
+    );
+    for m in st.minutes {
+      lines.push(
+        "  ${minute(m.bucket)} |${bar(m.count, st.peakCount)} ${fmt::i32(m.count, fmt::spec())}",
+      );
+    }
+  }
+
+  // The pattern table: the repeats worth a look.
+  if st.patterns.len() > 0 {
+    lines.push("${label("patterns")}repeats (top ${fmt::i32(analyze::topK(), fmt::spec())})");
+    for p in st.patterns {
+      lines.push("  ${p.fp} x${fmt::i32(p.count, fmt::spec())} \"${p.sample}\"");
+    }
+  }
+
+  // The code table.
+  if st.codes.len() > 0 {
+    lines.push("${label("codes")}top error codes");
+    for c in st.codes {
+      lines.push("  ${c.code} x${fmt::i32(c.count, fmt::spec())}");
+    }
+  }
+
+  // The verdict, always: the exit code reads this number.
+  let v = if st.healthy {
+    "HEALTHY"
+  } else {
+    "UNHEALTHY"
+  };
+  lines.push("${label("verdict")}${v} (error rate ${one(st.errRate)}%, budget ${one(analyze::budgetPct())}%, fatals ${fmt::i32(st.fatalCount, fmt::spec())})");
+
+  "${text::join(lines, "\n")}\n"
+}
+
+// ------------------------------------------------------------ helpers --
+
+// A section label: the name, a colon, padded to a fixed column so the
+// block's left edge is a straight line.
+fn label(name: string) -> string {
+  "${fmt::str("${name}:", left(labelWidth()))}"
+}
+
+fn labelWidth() -> i32 {
+  12
+}
+
+// The service column's width.
+fn svcWidth() -> i32 {
+  12
+}
+
+// Left-align padding for text columns. prec: 0 matters — the default
+// spec's prec: 6 TRUNCATES strings (fmt's documented str/f64
+// divergence), and a section label is longer than six characters.
+fn left(w: i32) -> fmt::Spec {
+  fmt::Spec { width: w, prec: 0, left: true, ..fmt::spec() }
+}
+
+// One fixed decimal, the fmt::f64 toFixed-exact law.
+fn one(x: f64) -> string {
+  fmt::f64(x, fmt::Spec { prec: 1, ..fmt::spec() })
+}
+
+// The event stamp the count line prints: RFC 3339, millis rendered when
+// the event carried them.
+fn stamp(secs: i64, millis: i32) -> string {
+  time::formatRfc3339(secs, millis)
+}
+
+// A bucket's label: the minute, truncated off the RFC 3339 seconds —
+// "2026-12-19T10:31" — day-inclusive because windows cross midnight.
+fn minute(bucket: i64) -> string {
+  text::substring(time::formatRfc3339(bucket, 0), 0, 16)
+}
+
+// The English plural, the only inflection this report needs.
+fn plural(n: i32, one0: string) -> string {
+  if n == 1 {
+    one0
+  } else {
+    "${one0}s"
+  }
+}
+
+// The histogram bar: scaled to the peak at `barWidth` columns, never
+// empty for a bucket that has events.
+fn bar(count: i32, peak: i32) -> string {
+  if count <= 0 || peak <= 0 {
+    return "";
+  }
+  let mut w = (count * barWidth() + peak - 1) / peak;
+  if w < 1 {
+    w = 1;
+  }
+  text::repeat("#", w)
+}
+
+// The ladder name at bucket `l` (perLevel is ordered by Level's
+// declaration order); the report prints names, the analyzer counts.
+fn levelNameAt(perLevel: Array[i32], l: i32) -> string {
+  model::levelName(ladderAt(l))
+}
+
+fn ladderAt(l: i32) -> model::Level {
+  match l {
+    0 => model::Level::Trace,
+    1 => model::Level::Debug,
+    2 => model::Level::Info,
+    3 => model::Level::Warn,
+    4 => model::Level::Error,
+    _ => model::Level::Fatal,
+  }
+}

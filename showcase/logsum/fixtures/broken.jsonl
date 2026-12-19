@@ -1,0 +1,4 @@
+{"ts":"2026-12-19T10:31:02Z","level":"info","service":"web","msg":"GET /health 200","dur_ms":3}
+{"ts":"2026-12-19T10:31:20Z","level":"info","service":"web","msg":"GET / 200","dur_ms":9}
+{"ts":"2026-12-19T10:31:44Z","level":"URGENT","service":"api","msg":"pages everyone","dur_ms":1}
+{"ts":"2026-12-19T10:32:02Z","level":"info","service":"web","msg":"GET /docs 200","dur_ms":11}

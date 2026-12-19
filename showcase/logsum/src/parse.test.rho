@@ -1,0 +1,269 @@
+// title: logsum parse — the readers pin their events and their refusals
+//
+// The project's first suite: the model's laws (the ladder, the
+// timestamp law), the JSONL reader's record law, and the CSV reader's
+// header/cell laws. Every check pins exact text built through the real
+// readers — a wrong diagnostic, event or shape fails the run — and
+// main returns the suite's exit code.
+
+import "../../../std/test.rho";
+import "csvlog.rho";
+import "jsonl.rho";
+import "model.rho";
+import "readin.rho";
+
+// The one-case runner each refusal check rides on: a document of one
+// (or a whole) reader verdict as text, "ok" when it parsed.
+fn jsonlVerdict(lines: Array[string]) -> string {
+  match jsonl::parseJsonl(lines) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => jsonl::lineErrMsg(e),
+  }
+}
+
+fn csvVerdict(lines: Array[string]) -> string {
+  match csvlog::parseCsvLog(lines) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => csvlog::errText(e),
+  }
+}
+
+// --- model: the ladder ---
+
+fn ladderText() -> string {
+  let mut out = "";
+  let raws: Array[string] = ["info", "FaTaL", "urgent!", ""];
+  for raw in raws {
+    match model::levelParse(raw) {
+      Result::Ok(l) => {
+        out += "ok=${model::levelName(l)} ";
+      },
+      Result::Err(text) => {
+        out += "err=${text} ";
+      },
+    }
+  }
+  out
+}
+
+// --- model: the timestamp law ---
+
+fn tsText() -> string {
+  let mut out = "";
+  let cases: Array[string] = [
+    "2026-12-19T10:31:22.500Z",
+    "1797676260",
+    "2026",
+    "not a time",
+    "2026-02-30T00:00:00Z",
+  ];
+  for c in cases {
+    match model::tsParse(c) {
+      Result::Ok(pair) => {
+        out += "ok=${pair.0}+${pair.1} ";
+      },
+      Result::Err(e) => {
+        out += "err=${e.text}: ${e.msg} ";
+      },
+    }
+  }
+  out
+}
+
+// --- jsonl: the record law ---
+
+fn goldenJsonl() -> Array[string] {
+  ["{\"ts\":\"2026-12-19T10:31:22.500Z\",\"level\":\"WARN\",\"service\":\"api\",\"msg\":\"slow query 812ms\",\"dur_ms\":812,\"extra\":\"ignored\"}", "{\"ts\":1797676260,\"level\":\"info\",\"msg\":\"no service, no duration\"}", "  {\"ts\":\"2026-12-19T10:32:00Z\",\"level\":\"debug\",\"msg\":\"padded\"}  "]
+}
+
+fn durText(d: Option[i64]) -> string {
+  match d {
+    Option::Some(ms) => "${ms}ms",
+    Option::None => "none",
+  }
+}
+
+// The three golden lines, field by field, in order.
+fn jsonlFields() -> string {
+  match jsonl::parseJsonl(goldenJsonl()) {
+    Result::Ok(evs) => {
+      let mut out = "";
+      for ev in evs {
+        out += "${ev.secs}+${ev.millis} ${model::levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
+      }
+      out
+    },
+    Result::Err(e) => "err ${jsonl::lineErrMsg(e)}",
+  }
+}
+
+// The refusals: the exact message and line for each bad shape.
+fn jsonlRefusals() -> string {
+  let mut out = "";
+  let cases: Array[string] = [
+    "",
+    "not json at all",
+    "{\"level\":\"info\",\"msg\":\"missing ts\"}",
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"msg\":\"missing level\"}",
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\"}",
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"m\",\"dur_ms\":12.5}",
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"URGENT\",\"msg\":\"m\"}",
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"m\",\"dur_ms\":-4}",
+  ];
+  for c in cases {
+    out += jsonlVerdict([c]);
+    out += "; ";
+  }
+  out
+}
+
+// A CRLF line ending rides the JSON whitespace law.
+fn crlfJsonl() -> string {
+  let lines: Array[string] = [
+    "{\"ts\":\"2026-12-19T10:31:00Z\",\"level\":\"info\",\"msg\":\"crlf\"}\r",
+  ];
+  match jsonl::parseJsonl(lines) {
+    Result::Ok(evs) => "${evs.len()} events, msg=${evs[0].msg}",
+    Result::Err(e) => "err ${jsonl::lineErrMsg(e)}",
+  }
+}
+
+// --- readin: the byte image ---
+
+fn imageText() -> string {
+  let src = readin::imageOf(["a,b", "c"]);
+  let mut out = "len=${src.len()} ";
+  for b in src {
+    out += "${b},";
+  }
+  out
+}
+
+// --- csvlog: header, cells, positions ---
+
+fn goldenCsv() -> Array[string] {
+  [
+    "TS,Level,Service,Msg,Dur_ms,region",
+    "2026-12-19T09:00:04Z,info,web,\"GET /health 200, fast\",4,eu",
+    "1797676260,INFO,,epoch row,,us",
+  ]
+}
+
+fn csvFields() -> string {
+  match csvlog::parseCsvLog(goldenCsv()) {
+    Result::Ok(evs) => {
+      let mut out = "";
+      for ev in evs {
+        out += "${ev.secs}+${ev.millis} ${model::levelName(ev.level)} ${ev.svc} \"${ev.msg}\" ${durText(ev.dur)}; ";
+      }
+      out
+    },
+    Result::Err(e) => "err ${csvlog::errText(e)}",
+  }
+}
+
+// A quoted field spanning two physical lines: the record that follows
+// reports its own start line, not the line the quote ended on.
+fn multilineCsv() -> string {
+  let lines: Array[string] = [
+    "ts,level,msg",
+    "2026-12-19T09:00:04Z,info,\"first",
+    "second\"",
+    "2026-12-19T09:01:00Z,URGENT,boom",
+  ];
+  csvVerdict(lines)
+}
+
+fn csvRefusals() -> string {
+  let mut out = "";
+
+  // The header missing a required column.
+  let noMsg: Array[string] = ["ts,level", "2026-12-19T09:00:04Z,info"];
+  out += csvVerdict(noMsg);
+  out += "; ";
+
+  // A ragged record: std/csv's own positioned law.
+  let ragged: Array[string] = [
+    "ts,level,msg",
+    "2026-12-19T09:00:04Z,info,one",
+    "2026-12-19T09:00:19Z,info",
+  ];
+  out += csvVerdict(ragged);
+  out += "; ";
+
+  // A bad duration cell: the row's line and 1-based record number.
+  let badDur: Array[string] = [
+    "ts,level,msg,dur_ms",
+    "2026-12-19T09:00:04Z,info,one,4",
+    "2026-12-19T09:00:19Z,info,two,soon",
+  ];
+  out += csvVerdict(badDur);
+  out += "; ";
+
+  // An unknown level cell.
+  let badLvl: Array[string] = ["ts,level,msg", "2026-12-19T09:00:04Z,FATAL?,one"];
+  out += csvVerdict(badLvl);
+  out += "; ";
+  out
+}
+
+// An empty document reads as zero records — the empty run's reader
+// half (the entry special-cases the empty input before detection).
+fn emptyCsv() -> string {
+  match csvlog::parseCsvLog([]) {
+    Result::Ok(evs) => "${evs.len()} events",
+    Result::Err(e) => "err ${csvlog::errText(e)}",
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "the ladder parses case-insensitively and refuses with the raw text",
+    "ok=INFO ok=FATAL err=urgent! err= ",
+    ladderText(),
+  );
+
+  let s = test::eqStr(s, "the timestamp law: RFC 3339 with millis, integer epochs, positioned refusals", "ok=1797676282+500 ok=1797676260+0 ok=2026+0 err=not a time: bad year err=2026-02-30T00:00:00Z: bad day ", tsText());
+
+  let s = test::eqStr(s, "JSONL records: millis, epoch ts, service default, unknown member ignored, padding tolerated", "1797676282+500 WARN api \"slow query 812ms\" 812ms; 1797676260+0 INFO - \"no service, no duration\" none; 1797676320+0 DEBUG - \"padded\" none; ", jsonlFields());
+
+  let s = test::eqStr(s, "JSONL refusals: every shape positions at its line with its reason", "line 1: not one JSON object: unexpected end of input at byte 0; line 1: not one JSON object: invalid literal at byte 0; line 1: missing or mistyped member 'ts'; line 1: missing or mistyped member 'level'; line 1: missing or mistyped member 'msg'; line 1: dur_ms must be a non-negative integer; line 1: unknown level 'URGENT'; line 1: dur_ms must be a non-negative integer; ", jsonlRefusals());
+
+  let s = test::eqStr(
+    s,
+    "a CRLF line ending rides the JSON whitespace law",
+    "1 events, msg=crlf",
+    crlfJsonl(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "the byte image: lines rejoined with LF",
+    "len=6 97,44,98,10,99,10,",
+    imageText(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "CSV records: case-insensitive header, quoted comma, epoch ts, empty cells",
+    "1797670804+0 INFO web \"GET /health 200, fast\" 4ms; 1797676260+0 INFO - \"epoch row\" none; ",
+    csvFields(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "a record after a two-line quoted field reports its own start line",
+    "line 4 (row 3) column 'level': unknown level 'URGENT'",
+    multilineCsv(),
+  );
+
+  let s = test::eqStr(s, "CSV refusals: missing column, ragged record, bad cell, unknown level", "line 1 (row 1) column 'msg': the header names no 'msg' column; line 3:1: row 3 has 2 fields, header has 3; line 3 (row 3) column 'dur_ms': dur_ms must be a non-negative integer; line 2 (row 2) column 'level': unknown level 'FATAL?'; ", csvRefusals());
+
+  let s = test::eqStr(s, "an empty document is zero records", "0 events", emptyCsv());
+
+  println(test::report(s));
+  test::exitCode(s)
+}

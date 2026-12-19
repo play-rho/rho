@@ -1,0 +1,24 @@
+{"ts":"2026-12-19T10:31:02.250Z","level":"info","service":"web","msg":"GET /health 200 in 3ms","dur_ms":3}
+{"ts":"2026-12-19T10:31:07Z","level":"INFO","service":"web","msg":"GET / 200 in 9ms","dur_ms":9}
+{"ts":"2026-12-19T10:31:12.500Z","level":"info","service":"auth","msg":"login ok user=42","dur_ms":18}
+{"ts":1797676260,"level":"info","service":"api","msg":"GET /v1/items 200 in 22ms","dur_ms":22}
+{"ts":"2026-12-19T10:31:41Z","level":"debug","service":"web","msg":"cache hit session=9f2a","dur_ms":1}
+{"ts":"2026-12-19T10:31:58.750Z","level":"WARN","service":"api","msg":"slow query 812ms on db primary","dur_ms":812}
+{"ts":"2026-12-19T10:32:15Z","level":"info","service":"edge","msg":"connection to 10.0.0.7:5231 timed out","dur_ms":5000}
+{"ts":"2026-12-19T10:32:44.125Z","level":"info","service":"edge","msg":"connection to 10.0.0.8:5232 timed out","dur_ms":5001}
+{"ts":"2026-12-19T10:33:02Z","level":"info","service":"web","msg":"GET /pricing 200 in 11ms","dur_ms":11}
+{"ts":"2026-12-19T10:33:19Z","level":"warn","service":"api","msg":"retry 1 of 3 for order 81042","dur_ms":120}
+{"ts":"2026-12-19T10:33:47.300Z","level":"ERROR","service":"api","msg":"upstream payments refused: NET-1042","dur_ms":210}
+{"ts":"2026-12-19T10:34:05Z","level":"info","service":"web","msg":"GET /health 200 in 2ms","dur_ms":2}
+{"ts":"2026-12-19T10:34:31.600Z","level":"info","service":"auth","msg":"login ok user=57","dur_ms":21}
+{"ts":"2026-12-19T10:34:58Z","level":"info","service":"edge","msg":"connection to 10.0.1.4:5231 timed out","dur_ms":5010}
+{"ts":"2026-12-19T10:35:12.200Z","level":"INFO","service":"api","msg":"GET /v1/items 200 in 31ms","dur_ms":31}
+{"ts":"2026-12-19T10:35:40Z","level":"warn","service":"db","msg":"slow query 904ms on db replica","dur_ms":904}
+{"ts":"2026-12-19T10:36:03.900Z","level":"info","service":"web","msg":"GET / 200 in 8ms","dur_ms":8}
+{"ts":"2026-12-19T10:36:26Z","level":"ERROR","service":"edge","msg":"peer reset unexpected: NET-2210","dur_ms":0}
+{"ts":"2026-12-19T10:36:52.500Z","level":"info","service":"api","msg":"retry 2 of 3 for order 81042","dur_ms":150}
+{"ts":"2026-12-19T10:37:11Z","level":"info","service":"auth","msg":"token refresh user=42","dur_ms":6}
+{"ts":"2026-12-19T10:37:39.800Z","level":"INFO","service":"web","msg":"GET /docs 200 in 14ms","dur_ms":14}
+{"ts":"2026-12-19T10:38:02Z","level":"info","service":"api","msg":"retry 2 of 3 for order 81043","dur_ms":149}
+{"ts":"2026-12-19T10:38:21.400Z","level":"INFO","service":"db","msg":"vacuum finished table=events","dur_ms":440}
+{"ts":"2026-12-19T10:38:44Z","level":"info","service":"web","msg":"GET /health 200 in 2ms","dur_ms":2}
