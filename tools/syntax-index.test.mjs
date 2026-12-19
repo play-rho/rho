@@ -326,6 +326,7 @@ const EXEMPT_SECTIONS = new Map([
   ["npm dependencies", "covered by the publish/package tests, not a single-file construct"],
   ["Tests", "this whole index leg IS the Tests section's law: every file here is a *.rho suite judged by its exit status"],
   ["Documentation", "covered by tools/doc-examples.test.mjs over std's /// runs"],
+  ["Debug builds", "a build mode, not a construct — the index compiles every file in the default (release) build, and the debug laws (overflow traps, the located records) are pinned by tools/debug-overflow.test.mjs and the trap/stack-budget probes"],
 ]);
 
 /** Backtick-stripped, whitespace-collapsed, lowercased text for prose search. */
