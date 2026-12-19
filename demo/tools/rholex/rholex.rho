@@ -191,10 +191,107 @@ fn isCont(c: i32) -> bool {
   c >= 0x80 && c <= 0xBF
 }
 
-// The escape set both string and character literals accept.
+// The escape set both string and character literals accept: the simple
+// one-character escapes below, plus the \xNN hex form each scanner
+// spells, plus the \u forms scanUnicodeEscape carries.
 fn isSimpleEsc(c: i32) -> bool {
   c == 0x6E || c == 0x72 || c == 0x74 || c == 0x5C || c == 0x22 || c == 0x27 || c == 0x30 ||
     c == 0x24
+}
+
+// One hex digit's value, for the \u escape's range law (the caller has
+// already proven the digit is ASCII hex).
+fn hexVal(c: i32) -> i32 {
+  if c <= 0x39 {
+    c - 0x30
+  } else {
+    if c <= 0x46 {
+      c - 0x41 + 10
+    } else {
+      c - 0x61 + 10
+    }
+  }
+}
+
+// A \u escape's scan result: the diagnostic ("" when the escape is
+// well-formed) and the position scanning resumes at.
+struct UEscape {
+  msg: string,
+  pos: i32,
+}
+
+// The compiler's \u escape law, shared by string and character literals
+// (packages/compiler/src/lexer.ts's scanUnicodeEscape): `\uXXXX` with
+// exactly four hex digits, or `\u{...}` with one to six naming a Unicode
+// scalar value — surrogate halves and anything past U+10FFFF are
+// diagnostics, not silent replacements. `p` sits on the first character
+// after the 'u'; the resume position is on the character that broke a
+// malformed shape, past the closing brace or the fourth hex digit
+// otherwise — the compiler's own recovery positions.
+fn scanUnicodeEscape(src: Bytes, p: i32, literal: string) -> UEscape {
+  if bytesio::peek(src, p) == 0x7B {
+    // \u{...}: one to six hex digits, value at most U+10FFFF.
+    let mut pos = p + 1;
+    let mut digits = 0;
+    let mut value = 0;
+    while text::isAsciiHex(bytesio::peek(src, pos) as byte as char) {
+      let c = bytesio::peek(src, pos);
+      if digits < 6 {
+        value = value * 16 + hexVal(c);
+      }
+      digits += 1;
+      pos += 1;
+    }
+    if digits == 0 {
+      UEscape {
+        msg: "invalid unicode escape sequence in " + literal +
+          " literal: '\\u{}' has no hex digits",
+        pos: pos,
+      }
+    } else {
+      if bytesio::peek(src, pos) != 0x7D {
+        UEscape { msg: "unterminated '\\u{...}' escape in " + literal + " literal", pos: pos }
+      } else {
+        pos += 1;
+        if digits > 6 || value > 0x10FFFF {
+          UEscape {
+            msg: "unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF",
+            pos: pos,
+          }
+        } else {
+          if value >= 0xD800 && value <= 0xDFFF {
+            UEscape { msg: "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only", pos: pos }
+          } else {
+            UEscape { msg: "", pos: pos }
+          }
+        }
+      }
+    }
+  } else {
+    if !text::isAsciiHex(bytesio::peek(src, p) as byte as char) {
+      UEscape {
+        msg: "invalid unicode escape sequence in " + literal +
+          " literal: expected '\\uXXXX' or '\\u{...}'",
+        pos: p,
+      }
+    } else {
+      let mut pos = p;
+      let mut seen = 0;
+      while seen < 4 && text::isAsciiHex(bytesio::peek(src, pos) as byte as char) {
+        seen += 1;
+        pos += 1;
+      }
+      if seen < 4 {
+        UEscape {
+          msg: "invalid unicode escape sequence in " + literal +
+            " literal: '\\u' needs exactly four hex digits",
+          pos: pos,
+        }
+      } else {
+        UEscape { msg: "", pos: pos }
+      }
+    }
+  }
 }
 
 // Keep the first diagnostic of a token; later ones in the same token are
@@ -670,14 +767,22 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                       pos += 2;
                     }
                   } else {
-                    if isSimpleEsc(e) {
-                      pos += 2;
+                    if e == 0x75 {
+                      // \uXXXX or \u{...}: the compiler's unicode escape
+                      // law, diagnostics and recovery included.
+                      let u = scanUnicodeEscape(src, pos + 2, "string");
+                      msg = noteMsg(u.msg, msg);
+                      pos = u.pos;
                     } else {
-                      msg = noteMsg(
-                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
-                        msg,
-                      );
-                      pos += 2;
+                      if isSimpleEsc(e) {
+                        pos += 2;
+                      } else {
+                        msg = noteMsg(
+                          "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                          msg,
+                        );
+                        pos += 2;
+                      }
                     }
                   }
                 }
@@ -765,17 +870,25 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                     pos += 2;
                   }
                 } else {
-                  if isSimpleEsc(e) {
-                    pos += 2;
+                  if e == 0x75 {
+                    // \uXXXX or \u{...}: the compiler's unicode escape
+                    // law, diagnostics and recovery included.
+                    let u = scanUnicodeEscape(src, pos + 2, "character");
+                    msg = noteMsg(u.msg, msg);
+                    pos = u.pos;
                   } else {
-                    if e < 0 {
-                      pos += 1;
-                    } else {
-                      msg = noteMsg(
-                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
-                        msg,
-                      );
+                    if isSimpleEsc(e) {
                       pos += 2;
+                    } else {
+                      if e < 0 {
+                        pos += 1;
+                      } else {
+                        msg = noteMsg(
+                          "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                          msg,
+                        );
+                        pos += 2;
+                      }
                     }
                   }
                 }
@@ -854,14 +967,22 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
         pos += 1;
       }
     } else {
-      if e < 0 {
-        // The closing check below reports the unterminated literal.
+      if e == 0x75 {
+        // \uXXXX or \u{...}: the compiler's unicode escape law,
+        // diagnostics and recovery included.
+        let u = scanUnicodeEscape(src, pos + 1, "character");
+        msg = noteMsg(u.msg, msg);
+        pos = u.pos;
       } else {
-        if isSimpleEsc(e) {
-          pos += 1;
+        if e < 0 {
+          // The closing check below reports the unterminated literal.
         } else {
-          msg = "unknown escape sequence '" + visibleRange(src, pos, pos + 1) + "'";
-          pos += 1;
+          if isSimpleEsc(e) {
+            pos += 1;
+          } else {
+            msg = "unknown escape sequence '" + visibleRange(src, pos, pos + 1) + "'";
+            pos += 1;
+          }
         }
       }
     }

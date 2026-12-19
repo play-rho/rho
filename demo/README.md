@@ -32,15 +32,18 @@ its run's exit status (the suite asserts its own expectations in code,
 through std/test), fuzzes std/json's number law bit-for-bit
 against Node over 235 cases, and times the parse microbench. The JSON
 tool's directory (`demo/tools/json/`) also carries its measurement
-companions `bench-json.rho` (a ~55 KB parse + serialize + depth
-microbench) and `bench-build.rho` (the build-only baseline for
-subtracting build cost from the bench), timed by
-`tools/demo.test.mjs`'s measurement section.
+companions `bench-json.rho` (a ~55 KB parse + depth microbench) and
+`bench-build.rho` (the build-only baseline for subtracting build cost
+from the bench), timed by `tools/demo.test.mjs`'s measurement section.
 
-Every command below needs only the `rho` command on your `PATH` —
-`npm install -g @play-rho/cli` installs it (or prefix any command with
-`npx`, e.g. `npx rho run demo/tools/json/main.rho`) — run from this
-repository's root.
+Every command below needs the `rho` CLI built from this repository —
+`pnpm build` at the root writes `packages/cli/dist/cli.js` — and runs
+from this repository's root: invoke it as
+`node packages/cli/dist/cli.js …`, or put that file on your `PATH` as
+`rho` to spell the commands as they stand. (`@play-rho/cli` is the
+package's npm name; it is not published yet, so `npm install` and
+`npx rho` do not serve this toolchain — the registry's `rho` package is
+an unrelated project.)
 
 | Tool | Does | Engine |
 | --- | --- | --- |
@@ -48,14 +51,14 @@ repository's root.
 | `demo/tools/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` (parser + writer) |
 | `demo/tools/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the INI→INI writer | `std/ini.rho` (parser + both writers) |
 | `demo/tools/rholex/main.rho` | rho source on stdin → one token per line | `demo/tools/rholex/rholex.rho`, token lines serialized by `std/json.rho` |
-| `demo/tools/json/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
+| `demo/tools/json/bench-json.rho` | measurement: builds a ~55 KB document, parses + depths it 10× | `std/json.rho` |
 | `demo/tools/json/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
 
 ```sh
 rho run demo/tools/json/main.rho    # the JSON showcase
 rho test demo/tools                 # every fixture suite under demo/tools/
 rho run demo/tools/csvjson/main.rho < table.csv
-rho run demo/tools/json/bench-json.rho  # prints its timing report
+rho run demo/tools/json/bench-json.rho  # prints the document size; time the run itself
 ```
 
 The three stdin→stdout tools share one reader helper,
@@ -96,9 +99,11 @@ visitor could otherwise not see running anywhere have a runnable home.
 A minimal Electron app: an editor with debounced type-checking against
 the real std units, Run/Stop with the site's 5 s worker limit,
 stdout/stderr streaming into panes, and PPM stdout rendered as a
-picture. Four built-in programs ride as verbatim example copies in its
-`programs/` directory (app-local, served beside the app over its
-`rho-demo://` origin). See `demo/electron/README.md`.
+picture. Four built-in programs ride in its `programs/` directory
+(app-local, served beside the app over its `rho-demo://` origin) —
+showcase programs in the examples' shapes, kept current with the
+language, their results pinned by the smoke. See
+`demo/electron/README.md`.
 
 ## Where the laws live
 

@@ -2247,6 +2247,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **rholex, the demo tokenizer, accepts the `\uXXXX` and `\u{...}` string
+  and character escapes** — the unicode escape forms the compiler's lexer
+  accepts, the brace form being what `rho fmt` writes when it
+  canonicalizes a control-character `\xNN` escape; the demo lexer answered
+  them with "unknown escape sequence", so a formatter-clean source
+  carrying one failed the tool's zero-diagnostics corpus law. The scanner
+  carries the compiler's exact law and diagnostic texts now: `\uXXXX`
+  with exactly four hex digits, `\u{...}` with one to six naming a
+  Unicode scalar value, the surrogate-half and U+10FFFF range diagnostics
+  verbatim, and the compiler's recovery positions (the scan resumes on
+  the character that broke a malformed shape, so the token still runs to
+  its close). Ten new fixtures in `demo/tools/rholex/rholex.test.rho` pin
+  the two valid forms and every malformed shape's rendered diagnostic,
+  and the corpus law over the repo's sources lexes clean again.
 - **the rho extension's command palette, its dead terminals, and the
   settings that pretended a restart would do** — a production-usability pass
   over the VS Code extension, each fix driven against the real suite. The

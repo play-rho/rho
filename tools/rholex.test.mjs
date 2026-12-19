@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import {
   compileProject,
-  format,
+  formatResult,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
 
@@ -203,6 +203,9 @@ describe("rholex programs", () => {
 
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
     // json.rho moved to std/json.rho; the std suite formatter-checks it.
+    // formatResult, not format: a plain `format(x) === x` holds also when
+    // the printer REFUSED the file (unplaced comments), which is the
+    // drift this leg exists to catch.
     for (const file of [
       join("tools", "json", "main.rho"),
       join("tools", "json", "json.test.rho"),
@@ -214,7 +217,13 @@ describe("rholex programs", () => {
       join("tools", "shared", "srcin.rho"),
     ]) {
       const source = readFileSync(join(demoDir, file), "utf8");
-      assert.equal(format(source), source, `${file} is not formatter-clean`);
+      const result = formatResult(source);
+      assert.equal(
+        result.unplacedComments,
+        0,
+        `${file}: ${result.unplacedComments} comment(s) the formatter cannot place`,
+      );
+      assert.equal(result.text, source, `${file} is not formatter-clean`);
     }
   });
 
@@ -449,7 +458,7 @@ describe("rholex malformed input", () => {
     });
   }
 
-  it("diagnostics are capped with a note, and a 4 MB hostile input does not trap", async () => {
+  it("diagnostics are capped with a note, and a 400,000-byte hostile input does not trap", async () => {
     const wasm = await compileTool();
     // 400k stray bytes, each an unexpected-character diagnostic.
     const big = Buffer.alloc(400_000, 0x23); // '#'

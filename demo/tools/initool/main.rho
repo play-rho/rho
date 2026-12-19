@@ -4,9 +4,10 @@
 //
 // Reads INI on stdin and writes one JSON document on stdout mapping
 // section name to object of key to value; keys before any section
-// header land under "". On malformed input stdout stays empty, one
+// header land under "". On malformed input no document is written, one
 // `initool: LINE:COL: message` line goes to stderr, and the exit
-// status is 1.
+// status is 1 — the tool itself writes nothing to fd 1 there
+// (`rho run` echoes the quiet main's status in that case).
 
 import "../../../std/ini.rho";
 import "../shared/srcin.rho";

@@ -42,10 +42,10 @@ demo/interop/npm-interop/
   third-party/      the rho → npm → rho leg (see its own section below)
 ```
 
-The only prerequisite is the `rho` CLI: `npm install @play-rho/cli`
-(locally or `-g`), or `pnpm build` in the repository root — the demos'
-`build.mjs` scripts resolve the CLI through the package graph and fall
-back to the workspace's own build, the same substitution
+The only prerequisite is the `rho` CLI, built from the repository:
+`pnpm build` at the root writes `packages/cli/dist/cli.js` — the
+demos' `build.mjs` scripts resolve the CLI through the package graph
+and fall back to the workspace's own build, the same substitution
 `demo/interop/js-caller/build.mjs` documents.
 
 ## rho → npm: `rho-demo-b32`
@@ -73,7 +73,7 @@ publishing"): the npm-facing name `rho-demo-b32`, version `1.0.0`, and
 | `b32-pkg/b32.wasm` | the module, compiled with the root module's `pub fn`s as the only reachability roots (7 exports here; a `main` in the sources would be dead code, not a program surface) |
 | `b32-pkg/b32.js` | the ES-module glue — one validated method per export on the module object — plus a default export that reads the sibling `.wasm` (Node `fs` or `fetch`) and instantiates it |
 | `b32-pkg/b32.d.ts` | the glue's TypeScript declarations, every type name prefixed with the module's name (`B32RhoModule`, `B32RhoError`, `B32Rfc4648DecodeErr`, `loadB32`) |
-| `b32-pkg/package.json` | `type: module`, `exports` + `types` + `files` pointing at the three files, and a `rho` field (`{ "abi": 2, "module": "./b32.wasm" }`) that names the module for tooling |
+| `b32-pkg/package.json` | `type: module`, `exports` + `types` + `files` pointing at the three files, and a `rho` field (`{ "abi": 3, "module": "./b32.wasm" }`) that names the module for tooling |
 
 The prefix law is what makes the package safe to install beside other
 rho libraries: because the manifest names the module `b32`, every
@@ -355,12 +355,12 @@ fields changed:
    loader's relative-URL read means the installed files resolve the
    sibling `.wasm` wherever npm puts them.
 
-Versioning follows the ABI field: `rho.abi` in package.json (2 here) is
-the boundary version the artifact set was compiled against, so a
-consumer can refuse a module its glue cannot read. The `b32/build.mjs`
-re-run regenerates the whole set — sources stay the only hand-written
-truth — and `rho fmt --check b32/src words/src` confirms the sources
-stay in formatted form.
+Versioning follows the ABI field: `rho.abi` in package.json (3 in this
+generated set) is the boundary version the artifact set was compiled
+against, so a consumer can refuse a module its glue cannot read. The
+`b32/build.mjs` re-run regenerates the whole set — sources stay the
+only hand-written truth — and `rho fmt --check b32/src words/src`
+confirms the sources stay in formatted form.
 
 ## What was NOT needed (and what was)
 

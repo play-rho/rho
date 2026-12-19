@@ -17,16 +17,23 @@ rho run demo/tools/csvjson/main.rho < file.csv
 rho test demo/tools            # the fixtures in demo/tools/csvjson/csvjson.test.rho
 ```
 
-Both need only the `rho` command on your `PATH`
-(`npm install -g @play-rho/cli`), run from this repository's root.
+Both need only the `rho` command, run from this repository's root: the
+CLI builds here — `pnpm build` at the root writes
+`packages/cli/dist/cli.js` — so invoke it as
+`node packages/cli/dist/cli.js …`, or put that file on your `PATH` as
+`rho`.
 
-On malformed input stdout stays empty, one
+On malformed input the tool writes no document to stdout, one
 `csvjson: LINE:COL: message` line goes to stderr, and the exit status
-is 1 — the document is complete or absent, never partial:
+is 1 — the document is complete or absent, never partial. The tool
+itself writes nothing to fd 1 on the error path (the in-process
+reference tests pin that); what the terminal shows besides the
+diagnostic is `rho run`'s own echo of a quiet main's return value:
 
 ```text
 $ rho run demo/tools/csvjson/main.rho < broken.csv
 csvjson: 2:1: unterminated quoted field
+1
 $ echo $?
 1
 ```
@@ -51,11 +58,12 @@ $ echo $?
   data the format distinguishes from end of input — see
   `srcin::readAllLines` in `demo/tools/shared/srcin.rho`).
 - **BOM.** A UTF-8 BOM at the very start is an encoding mark and is
-  skipped. Over `readLine` the runtime's UTF-8 decoder renders the
-  mark as replacement characters (a known decoder gap — see the
-  skipped repro in `tools/csvjson.test.mjs`), so the parser skips the
-  mark in any of the forms the pipeline can produce. The BOM bytes
-  count toward line 1's columns.
+  skipped. Over `readLine` the mark arrives as the one scalar U+FEFF
+  (the runtime's UTF-8 decoder decodes it whole — the compiler's old
+  three-byte-branch bug that turned it into replacement characters is
+  fixed, and the repro in `tools/csvjson.test.mjs` now runs and pins
+  the clean parse), so the parser skips the mark in the forms the
+  pipeline can produce. The BOM bytes count toward line 1's columns.
 - **Errors never trap.** `csv::parse` returns a message plus the 1-based
   line and byte column of the offending byte (of the opening quote,
   for a field that never closed); `main` turns it into stderr text and
@@ -73,8 +81,8 @@ $ echo $?
   empty fields, unicode, CRLF) are checked against an independent
   RFC 4180 parser written in the harness; round-trip (rebuild CSV from
   the output, re-run, same document); error cases with positioned
-  stderr and empty stdout; a skipped repro for the compiler's decoder
-  gap; measurements on a ~2 MB document.
+  stderr and empty stdout; the BOM repro that pins the clean parse;
+  measurements on a ~2 MB document.
 
 ## Measurements (from `tools/csvjson.test.mjs`, machine-dependent)
 

@@ -17,10 +17,15 @@ and `"std/math"`, the same first-class std imports every host registers.
 ## The installed story
 
 ```sh
-npm install @play-rho/cli            # puts rho on your PATH (or: npm i -g)
 rho build -o build/app.wasm --web --dts
 node caller.mjs
 ```
+
+with `rho` the workspace-built CLI — `pnpm build` at the repository
+root writes `packages/cli/dist/cli.js`; run the two commands through
+`node packages/cli/dist/cli.js build …`, or put that file on your
+`PATH` as `rho` (`@play-rho/cli`, the package's npm name, is not
+published yet).
 
 `rho build` compiles the project (the manifest is the `rho.toml` beside this
 README) into `build/app.wasm`; `--web` writes the ES-module glue
@@ -63,11 +68,12 @@ the repository README's interop section.
 
 ## How this repository verifies it
 
-The `rho` on a fresh machine comes from the registry; here the demo verifies
-against this checkout's own toolchain. `node build.mjs` runs the exact
+Here the demo verifies against this checkout's own toolchain —
+`@play-rho/cli`, the package an installed user's `npm install` would
+fetch, is not on the registry yet. `node build.mjs` runs the exact
 command above, resolving the CLI through the package graph — the
 `@play-rho/cli` this directory declares as its dependency — and falling back
-to `packages/cli/dist/cli.js` only where no install sits beside the demo;
+to `packages/cli/dist/cli.js` where no install sits beside the demo;
 the same substitution `tools/publish.test.mjs` proves at pack level (the
 packed CLI, installed into an isolated prefix, serves the same std and runs
 the same build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:

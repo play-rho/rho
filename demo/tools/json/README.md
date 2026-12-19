@@ -10,9 +10,8 @@ every fixture is checked both ways (parse → serialize → re-parse must
 be structurally equal, serialize a fixed point), with number fixtures
 additionally compared against rho's own correctly-rounded float
 literals. The bench pair measures the engine: `bench-json.rho` builds
-a ~55 KB document and parses + serializes + depths it 10×, and
-`bench-build.rho` is the build-only baseline a caller subtracts from
-the full run.
+a ~55 KB document and parses + depths it 10×, and `bench-build.rho` is
+the build-only baseline a caller subtracts from the full run.
 
 ## Run it
 

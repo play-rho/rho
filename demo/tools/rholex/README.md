@@ -23,8 +23,11 @@ rho run demo/tools/rholex/main.rho < file.rho
 rho test demo/tools            # the fixtures in demo/tools/rholex/rholex.test.rho
 ```
 
-Both need only the `rho` command on your `PATH`
-(`npm install -g @play-rho/cli`), run from this repository's root.
+Both need only the `rho` command, run from this repository's root: the
+CLI builds here — `pnpm build` at the root writes
+`packages/cli/dist/cli.js` — so invoke it as
+`node packages/cli/dist/cli.js …`, or put that file on your `PATH` as
+`rho`.
 
 The exit status is 0 when the source lexed clean and 1 when any
 diagnostic was raised; diagnostics also go to stderr as
@@ -68,6 +71,9 @@ $ echo $?
   numeric rules (including `0xFFbyte` cutting a hex run at a suffix
   boundary and `0x_f64`-style separator-only runs being errors), the
   operator table with maximal munch (`<<=` over `<<` over `<=`),
+  the string/character escape set (the simple escapes, `\xNN`, and the
+  `\uXXXX` and `\u{...}` unicode forms with the scalar-value law — the
+  brace form is what `rho fmt` writes for a control character),
   the interpolation law (one `StringLit` token, bodies nest strings,
   character literals and comments), and comment nesting all mirror
   `packages/compiler/src/lexer.ts`. Valid input lexes with zero
@@ -121,8 +127,9 @@ $ echo $?
   ~0.5 s in-process (Node engine), ~2.3 s wall through
   `rho run --wasmtime` including CLI and engine startup — a few MB/s
   either way.
-- a hostile 4 MB input of 4,000,000 stray bytes tokenizes to 201 MB of
-  JSONL in ~2.7 s (linear; see the notes below).
+- a hostile 400,000-byte input of stray `#` bytes tokenizes to ~20 MB
+  of JSONL — one recovered Error token per byte — in ~2 s through the
+  CLI (linear; see the notes below).
 
 ## Why the code looks the way it does (dogfooding notes)
 
