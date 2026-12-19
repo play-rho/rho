@@ -1,0 +1,67 @@
+// title: std docs: crypto — crypto, securerandom
+//
+// The std doc-comment examples' real checks for the crypto units. Each
+// `ex*` function rebuilds one doc example's exact stdout in code, the
+// suite pins it with eqStr, and the line prints after the check — the
+// expectation lives in code, never in a comment header. The suite itself
+// carries the securerandom example's shape: `newToken` references the
+// draw and is never called, so this suite instantiates on the hostless
+// test engine with no rho_securerandom import at all (the pin is that
+// emptiness — a doc driver that drew would refuse to instantiate here,
+// which is the unit's own refusal law).
+
+import "../../std/crypto.rho";
+import "../../std/hex.rho";
+import "../../std/securerandom.rho";
+import "../../std/test.rho";
+
+// Run one doc example: check the exact output it must print, then print it.
+fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suite {
+  let s = test::eqStr(s, label, want, got);
+  print(got);
+  s
+}
+
+// The doc example's token builder, never called: the dead-extern law
+// keeps the rho_securerandom import out of this suite's binary.
+fn newToken() -> Bytes {
+  securerandom::secureBytes(32)
+}
+
+fn exSha256() -> string {
+  let mut out = "";
+  out += hex::encode(crypto::sha256Str("abc"), false) + "\n";
+  out += hex::encode(crypto::sha256(Bytes.new()), false) + "\n";
+  out
+}
+
+fn exHmac() -> string {
+  let mut out = "";
+  let tag = crypto::hmacSha256Str("Jefe", "what do ya want for nothing?");
+  out += hex::encode(tag, false) + "\n";
+  out += "${crypto::ctEqual(tag, tag)}\n";
+  out
+}
+
+fn exSecureRandom() -> string {
+  // The example never draws; its run prints nothing. The suite holds the
+  // same shape: newToken above is declared and never called, so this
+  // suite instantiates hostless and answers the empty output.
+  ""
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = check(s, "crypto::sha256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n", exSha256());
+  let s = check(
+    s,
+    "crypto::hmacSha256",
+    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843\ntrue\n",
+    exHmac(),
+  );
+  let s = check(s, "securerandom::secureBytes doc driver", "", exSecureRandom());
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
+}

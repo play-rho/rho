@@ -196,6 +196,46 @@
   `std-law/io-codec-serial-frame`（状态页已再生成）；文档栅栏的输出
   在 codecs std-docs 套件中钉死；两个单元以 1.0.0 发布并带版本
   审计行。
+- **`std/crypto` —— SHA-256、SHA-512、它们的 HMAC 与常数时间比较，纯 rho 写成** ——
+  凡触及令牌、签名或密钥派生的 web 用途一直缺的那对摘要（`std/random` 的头注
+  自诞生起就写明"非密码学"；如今密码学的那一半在它旁边落了地，且如实标明）。
+  两个哈希都是逐位符合 FIPS 180-4 的规范实现，`Bytes` 与 UTF-8 字符串两个入口
+  （`sha256`、`sha256Str`、`sha512`、`sha512Str`）；HMAC 恰是 RFC 2104——超过
+  分块（SHA-256 为 64 字节、SHA-512 为 128 字节）的密钥先散列，补零密钥块对内
+  层 XOR ipad、外层 XOR opad（`hmacSha256`、`hmacSha256Str`、`hmacSha512`、
+  `hmacSha512Str`）；`ctEqual` 把每一对字节的 XOR 折进一个累加器，任何不匹配
+  都不会短路遍历——长度是公开信息，长度不等时直接回答 false。诚实的法则写在
+  模块头注里：纯 rho 意味着非常数内存、在常数比较之外不抗侧信道——哈希的运行
+  时长只是消息长度的函数，密钥材料与普通值一样走普通内存、由普通收集器回收；
+  威胁模型若要擦除缓冲或缓存硬化，需要的是宿主的密码学库。证明就是已发布的
+  向量，逐位钉死：std 套件新驱动携带两个哈希的 FIPS 180-4 全套（空消息、"abc"、
+  448 位消息、两块链、一百万个 'a' 的长输入）与两种宽度的 RFC 4231 HMAC 测试
+  用例 1..7，64/128 字节块边界四周的 74 个长度逐行交由 node:crypto——独立的
+  JS 参照——重算并逐一相符；三个 claimcheck 探针（`crypto/sha2-fips-vectors`、
+  `crypto/hmac-rfc4231`、`crypto/ct-compare-laws`）经真实管线复核同一批值；
+  新的 std-docs 套件钉住文档示例的逐字符输出。K 表与 CRC 表一样由整数运算现算
+  （未调用的 import 只花 344 字节；一调用即拖入整个表面），每个旋转都按规范
+  自己的圈数走单指令 `rotr` 内建；单元以 1.0.0 落地。
+- **`std/securerandom` —— 经一个 extern 读取宿主的安全字节源** ——
+  `secureBytes(n)`，即 `std/random` 明言拒绝伪造的能力：单元声明
+  `rho_securerandom` 的 extern，只裹一条法则——`n <= 0` 不经宿主调用、直接
+  钳制为空 Bytes（`arrays::repeat` 声明的钳制法则）。它记录的两个宿主是浏览器的
+  `crypto.getRandomValues`（Web Cryptography API）与 Node 的 `crypto.randomBytes`；
+  其它宿主自绑自己的组——`rho run --extern rho_securerandom=<shim.mjs>`，或
+  携带 `{ rho_securerandom: ... }` 的导入对象（raw 形式绑定 wasm 字段，拼法为
+  `securerandom::secureBytesHost`；宿主加载器在缺 plain 名时都会剥去 `file::`
+  限定）。拒绝法则：`rho run` 默认不绑 securerandom 组，没有该能力的宿主会在
+  实例化时失败，缺失导入的错误点名 `rho_securerandom`——绝不静默降级成弱流、
+  绝不回零、绝不退化为伪随机；只导入而不取数的模块则完全不携带该导入（死
+  extern 树摇法则，实测未调用的 import 为 0 字节）。std 套件的新测试在计数组
+  之下跑驱动——钳制从宿主一侧自证（零与负请求从未到达宿主）、长度精确穿透、
+  两次 32 字节取数不同、八次 16 字节取数两两互异——并钉住拒绝行为：无组的
+  裸实例化抛错点名命名空间、工具链的 `run` 点名精确的组对、取数存活时导入节
+  恰好携带那一个带限定的组对。两个 claimcheck 探针（确定性取数表下的
+  `securerandom/uncalled-extern-no-import` 与 `securerandom/host-bytes-through-abi`，
+  加上钉住导入节与 raw Bytes 边界的 `securerandom/called-names-import`）经管线
+  复核法则；单元以 1.0.0 落地。
+
 - **指南开讲现代表面：工作中的切片、惰性视图与经 `dyn` 的派发** ——
   教学页新增三张可运行卡片，每张都与那里的所有卡片一样，由浏览器自测
   编译并运行。`window-stats.rho` 剪出 `84-load-report.rho` 确立典范的

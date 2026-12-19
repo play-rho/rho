@@ -158,6 +158,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `std-law/io-codec-serial-frame` (status page regenerated), the doc
   fences' outputs are pinned in the codecs std-docs suite, and both
   units ship at 1.0.0 with their version-audit rows.
+- **`std/crypto` — SHA-256, SHA-512, their HMACs, and the constant-time
+  compare, pure rho** — the digests every web use that touches tokens,
+  signatures or key derivation was missing (`std/random`'s header has said
+  "NOT cryptographic" since birth; now the cryptographic half exists
+  beside it, honestly labeled). Both hashes are FIPS 180-4 to the bit over
+  `Bytes` and UTF-8 string entry points (`sha256`, `sha256Str`, `sha512`,
+  `sha512Str`); HMAC is RFC 2104 exactly — a key longer than the block
+  (64 bytes for SHA-256, 128 for SHA-512) hashed first, the zero-padded
+  key block XORed with ipad/opad (`hmacSha256`, `hmacSha256Str`,
+  `hmacSha512`, `hmacSha512Str`); and `ctEqual` folds every byte pair's
+  XOR into one accumulator so no mismatch short-circuits the walk —
+  lengths are public, unequal lengths answer false up front. THE HONEST
+  LAW, stated in the module header: pure rho means NOT constant-memory,
+  NOT side-channel-resistant beyond the compare — the hashes' run time is
+  a function of the message length alone, and key material moves through
+  ordinary memory under the ordinary collector; a threat model needing
+  scrubbed buffers or cache hardening needs the host's crypto library.
+  The proofs are the published vectors, pinned bit-exactly: the std
+  suite's new driver carries the FIPS 180-4 sets for both hashes (the
+  empty message, "abc", the 448-bit message, the two-block chain, the
+  one-million-'a' long input) and RFC 4231's HMAC test cases 1..7 for
+  both widths, with every block-boundary grid line (74 lengths around the
+  64/128-byte edges) recomputed by node:crypto — the independent JS
+  oracle — and matching; three claimcheck probes (`crypto/sha2-fips-
+  vectors`, `crypto/hmac-rfc4231`, `crypto/ct-compare-laws`) hold the
+  same values through the real pipeline; and the new std-docs suite pins
+  the doc examples' exact lines. The K tables are computed by integer
+  arithmetic like the CRC tables (an unused import costs 344 bytes;
+  calling pulls the whole surface in), every rotation rides the one-
+  instruction `rotr` intrinsic with the specification's own counts, and
+  the unit ships at 1.0.0.
+- **`std/securerandom` — the host's secure byte source through one
+  extern** — `secureBytes(n)`, the capability `std/random` explicitly
+  refuses to fake: the unit declares `rho_securerandom`'s extern and
+  wraps it with one law, `n <= 0` clamping to the empty Bytes without a
+  host call (the clamp law `arrays::repeat` states). The two hosts it
+  documents are the browser's `crypto.getRandomValues` (the Web
+  Cryptography API) and Node's `crypto.randomBytes`; any other host binds
+  its own group — `rho run --extern rho_securerandom=<shim.mjs>`, or an
+  import object carrying `{ rho_securerandom: ... }` (the raw form binds
+  the wasm field, spelled `securerandom::secureBytesHost`; every host
+  loader strips the `file::` qualification when the plain name is
+  absent). THE REFUSAL LAW: `rho run` binds no securerandom group by
+  default, so a host without the capability fails the module at
+  instantiation with the missing-import error naming
+  `rho_securerandom` — never a silently weak stream, never zeros, never
+  a pseudo-random fallback; and a module that imports the unit without
+  drawing carries no import at all (the dead-extern tree-shaking law, an
+  unused import measured at 0 bytes). The std suite's new leg runs the
+  driver under a counting group — the clamp proves itself from the host
+  side (zero and negative requests never reach it), lengths pass through
+  exactly, two 32-byte draws differ, eight 16-byte draws are pairwise
+  distinct — and pins the refusals: a plain instantiate without the
+  group throws naming the namespace, the toolchain's `run` names the
+  exact pair, and the import section carries the one qualified pair when
+  the draw is live. Two claimcheck probes (`securerandom/uncalled-
+  extern-no-import`, `securerandom/host-bytes-through-abi` under a
+  deterministic draw table, plus `securerandom/called-names-import`
+  pinning the section and the raw Bytes boundary) hold the laws through
+  the pipeline; the unit ships at 1.0.0.
+
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

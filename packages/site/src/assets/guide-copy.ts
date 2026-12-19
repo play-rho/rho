@@ -115,7 +115,7 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body2":
       "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host (CLI, language server, vite build) registers. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide.",
     "guide.modules.body3":
-      "The one deliberate exception is <code>std/clock</code>: it reads the host through two externs in the <code>rho_clock</code> namespace, which <code>rho run</code> and the site's run paths provide out of the box (and <code>--extern rho_clock=\u2026</code> replaces) — a host without them names the missing import, the same loud refusal every extern gives.",
+      "The deliberate exceptions are the units that read the host: <code>std/clock</code> through two externs in the <code>rho_clock</code> namespace, which <code>rho run</code> and the site's run paths provide out of the box (and <code>--extern rho_clock=\u2026</code> replaces), and <code>std/securerandom</code> through one <code>rho_securerandom</code> extern, bound by hosts that carry the capability (the browser's crypto.getRandomValues, Node's crypto.randomBytes, <code>--extern rho_securerandom=\u2026</code> elsewhere) — a host without a unit's externs names the missing import, the same loud refusal every extern gives.",
 
     "guide.projects.title": "One directory, one project",
     "guide.projects.body":
@@ -295,7 +295,7 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body2":
       "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主（CLI、语言服务器、vite 构建）都会注册的内建依赖。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
     "guide.modules.body3":
-      "唯一有意的例外是 <code>std/clock</code>：它通过 <code>rho_clock</code> 命名空间里的两个 extern 读取宿主，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可将其替换）——没有它们的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
+      "有意的例外是读取宿主的单元：<code>std/clock</code> 经 <code>rho_clock</code> 命名空间里的两个 extern，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可将其替换）；<code>std/securerandom</code> 经一个 <code>rho_securerandom</code> extern，由具备该能力的宿主绑定（浏览器的 crypto.getRandomValues、Node 的 crypto.randomBytes，其余用 <code>--extern rho_securerandom=…</code>）——没有某个单元的 extern 的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
 
     "guide.projects.title": "一个目录，一个项目",
     "guide.projects.body":

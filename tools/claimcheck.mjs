@@ -459,8 +459,42 @@ for (const [name, src, wantOut, wantRet] of P) {
     try {
       let pout = "";
       const clockGroup = rhoClockGroupFor(pc.result.wasm.slice());
+      // A module whose externs name the rho_securerandom namespace (only
+      // std/securerandom's) gets the probe host's deterministic draw
+      // table: call k answers n bytes holding (k + i) mod 251 — exact
+      // content, so the probe pins the marshaling, the order and the
+      // clamp, never entropy. The clock law is unchanged: a module that
+      // declares neither namespace instantiates with no import object at
+      // all.
+      let secureImports;
+      {
+        const mod = await WebAssembly.compile(pc.result.wasm.slice());
+        let wants = false;
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.kind === "function" && imp.module === "rho_securerandom") wants = true;
+        }
+        if (wants) {
+          let draw = 0;
+          secureImports = {
+            typedImports: {
+              rho_securerandom: {
+                secureBytesHost: (n) => {
+                  const bytes = new Uint8Array(n);
+                  for (let i = 0; i < n; i++) bytes[i] = (draw + i) % 251;
+                  draw += 1;
+                  return bytes;
+                },
+              },
+            },
+          };
+        }
+      }
+      const opts = {
+        ...(clockGroup === undefined ? {} : { imports: clockGroup }),
+        ...(secureImports === undefined ? {} : secureImports),
+      };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
-        clockGroup === undefined ? undefined : { imports: clockGroup });
+        Object.keys(opts).length > 0 ? opts : undefined);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
@@ -675,12 +709,25 @@ for (const [name, src, wantOut, wantRet] of P) {
     try {
       let out = "";
       const emptyImports = Array.isArray(wantRet.expectImports) && wantRet.expectImports.length === 0;
+      const ns = typeof wantRet.ns === "string" ? wantRet.ns : "env";
+      // A plain object env is the function table as-is; a FUNCTION env is
+      // the rich-boundary builder shape — host(box) answers the table and
+      // the box's `ex` fills in between instantiation and the first main
+      // call (the same protocol EXTERN-RICH runs, for a probe that also
+      // pins its import section).
+      let table = wantRet.env;
+      let box = null;
+      if (typeof table === "function") {
+        box = { ex: null };
+        table = table(box);
+      }
       const instance = await instantiateRho(
         c.wasm.slice(),
         (t) => { out += t; },
         () => null,
-        emptyImports ? {} : { imports: { env: wantRet.env } },
+        emptyImports ? {} : { imports: { [ns]: table } },
       );
+      if (box !== null) box.ex = instance.exports;
       const ret = instance.exports.main();
       const live = instance.exports.__rho_live_objects();
       const pairs = WebAssembly.Module.imports(await WebAssembly.compile(c.wasm))

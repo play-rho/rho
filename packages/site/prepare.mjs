@@ -88,9 +88,9 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "codec", "case", "color", "csv",
+  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "codec", "case", "color", "csv", "crypto",
   "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "math", "nn", "omap",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "tex", "test", "text", "time", "video", "wav",
+  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "video", "wav",
 ];
 
 /**
@@ -937,10 +937,11 @@ function stdUnitDocs() {
 const STD_UNIT_GROUPS = [
   ["std.group.numbers", ["bigint", "checked", "math", "nn", "parse", "random", "simd"]],
   ["std.group.text", ["case", "csv", "fmt", "ini", "json", "text"]],
-  ["std.group.codecs", ["base64", "hash", "hex", "inflate"]],
+  ["std.group.codecs", ["base64", "crypto", "hash", "hex", "inflate"]],
   ["std.group.data", ["bits", "bitset", "bytesio", "deque", "omap", "pqueue", "sort"]],
   ["std.group.media", ["audio", "color", "dsp", "font", "geom", "image", "svg", "video", "wav"]],
-  ["std.group.time", ["clock", "time"]],
+  ["std.group.host", ["clock", "securerandom"]],
+  ["std.group.time", ["time"]],
   ["std.group.tools", ["bench", "props", "test"]],
 ];
 
