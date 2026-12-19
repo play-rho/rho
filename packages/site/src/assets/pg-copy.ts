@@ -18,6 +18,29 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho source",
     "pg.file.edited": "edited program",
     "pg.file.shared": "shared program",
+    // The IDE shell: the sidebar's views (the activity bar's rail), the
+    // bottom panel's tabs, the two separators and the status bar. Every
+    // module of the old stacked page lives in one of these regions now.
+    "pg.rail.aria": "Sidebar views",
+    "pg.view.explorer": "Explorer",
+    "pg.view.std": "Std library",
+    "pg.sidebar.toggle": "Toggle the sidebar (drag its edge, or press Arrow Left / Arrow Right, to resize it)",
+    "pg.side.split": "Resize the sidebar",
+    "pg.side.split.title": "Drag, or press Arrow Left / Arrow Right, to resize the sidebar",
+    "pg.panel.output": "Output",
+    "pg.panel.problems": "Problems",
+    "pg.panel.input": "Input",
+    "pg.panel.tabs.aria": "Panel views",
+    "pg.panel.toggle": "Toggle the panel",
+    "pg.panel.close": "Close the panel",
+    "pg.panel.split": "Resize the panel",
+    "pg.panel.split.title": "Drag, or press Arrow Up / Arrow Down, to resize the panel",
+    "pg.statusbar.problems.none": "No problems",
+    "pg.statusbar.problems.some": "{errors} errors, {warnings} warnings",
+    "pg.statusbar.wasm": "{size} wasm",
+    "pg.std.filter": "Filter units…",
+    "pg.std.filter.aria": "Filter the std units",
+    "pg.std.open.title": "Open std/{unit} in the playground",
     // The editor's own actions (the hover toolbar and the right-click
     // context menu): the labels and the tooltips that name the chords at
     // the point of use — the page carries no separate help block.
@@ -27,10 +50,10 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "Rename the symbol at the caret (F2)",
     "pg.hover.run.title": "Run the program (Ctrl+Enter)",
     "pg.download": "Download .wasm",
-    // The split handle between the code and the run stack: it is a real
+    // The split handle between the editor and the bottom panel: it is a real
     // control (drag, or arrow keys), so it names itself.
-    "pg.split": "Resize the code pane",
-    "pg.split.title": "Drag, or press Arrow Up / Arrow Down, to resize the code pane",
+    "pg.split": "Resize the panel",
+    "pg.split.title": "Drag, or press Arrow Up / Arrow Down, to resize the panel",
     "pg.stdin": "program input (stdin)",
     // The stdin strip's file half: a visitor's image or audio file rides
     // stdin as base64 text (rho 0.1's stdin is a text law), and the mode
@@ -120,6 +143,28 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho 源码",
     "pg.file.edited": "编辑过的程序",
     "pg.file.shared": "分享的程序",
+    // 与英文侧一致：IDE 外壳——侧边栏的各个视图（活动栏）、底部面板的页签、
+    // 两条分隔条和状态栏。旧堆叠页面的每个模块现在都住进其中一个区域。
+    "pg.rail.aria": "侧边栏视图",
+    "pg.view.explorer": "资源管理器",
+    "pg.view.std": "标准库",
+    "pg.sidebar.toggle": "切换侧边栏（拖动边缘，或按左/右方向键，调整其大小）",
+    "pg.side.split": "调整侧边栏大小",
+    "pg.side.split.title": "拖动，或按左/右方向键，调整侧边栏大小",
+    "pg.panel.output": "输出",
+    "pg.panel.problems": "问题",
+    "pg.panel.input": "输入",
+    "pg.panel.tabs.aria": "面板视图",
+    "pg.panel.toggle": "切换面板",
+    "pg.panel.close": "关闭面板",
+    "pg.panel.split": "调整面板大小",
+    "pg.panel.split.title": "拖动，或按上/下方向键，调整面板大小",
+    "pg.statusbar.problems.none": "没有问题",
+    "pg.statusbar.problems.some": "{errors} 个错误，{warnings} 个警告",
+    "pg.statusbar.wasm": "{size} wasm",
+    "pg.std.filter": "筛选单元…",
+    "pg.std.filter.aria": "筛选标准库单元",
+    "pg.std.open.title": "在演练场中打开 std/{unit}",
     // 与英文侧一致：编辑器自己的操作（悬停工具栏、右键菜单），标签和
     // 悬停提示在使用处标明快捷键——页面不再另设帮助块。
     "pg.format": "格式化",
@@ -128,10 +173,10 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "重命名光标处的符号（F2）",
     "pg.hover.run.title": "运行程序（Ctrl+Enter）",
     "pg.download": "下载 .wasm",
-    // 与英文侧一致：代码与运行区之间的分隔条是一个真实控件（拖动或方向键），
+    // 与英文侧一致：编辑器与底部面板之间的分隔条是一个真实控件（拖动或方向键），
     // 因此自带名称。
-    "pg.split": "调整代码窗格大小",
-    "pg.split.title": "拖动，或按上/下方向键，调整代码窗格大小",
+    "pg.split": "调整面板大小",
+    "pg.split.title": "拖动，或按上/下方向键，调整面板大小",
     "pg.stdin": "程序输入（stdin）",
     // 与英文侧一致：访客的图片/音频文件以 base64 文本走 stdin（rho 0.1 的
     // stdin 是文本规则），模式提示标明当前是哪一半；类型识别仅用于显示。

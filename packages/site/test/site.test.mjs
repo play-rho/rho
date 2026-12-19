@@ -1809,20 +1809,28 @@ describe("built website", () => {
     }
   });
 
-  it("the playground's editor status strip ships, with its bilingual copy", () => {
-    // The rewrite plan's editor deltas: line:col, indent width, compiler
-    // version and the last run's time in a quiet strip above the output —
-    // "where am I" as a read, not a hover. The engine renders the strip
-    // (out of the a11y tree; the editor conveys the caret), so the static
-    // pin holds the element's place and the copy layer holds the words.
+  it("the playground's status bar ships, with its bilingual copy", () => {
+    // The IDE's one answer row: the page's transient notes (compiler
+    // ready, a refused format) and the problems summary on the left, the
+    // quiet "where am I" strip (line:col, indent width, compiler version,
+    // last run's time — out of the a11y tree; the editor conveys the
+    // caret) and the compiled module's size on the right. The engine
+    // renders the strip, so the static pin holds the element's place and
+    // the copy layer holds the words.
     const page = readFileSync(join(DIST, "playground/index.html"), "utf8");
     const statusAt = page.indexOf('id="status"');
     const infoAt = page.indexOf('id="editor-status"');
-    const resultAt = page.indexOf('id="output"');
-    assert.ok(infoAt !== -1, "the playground has no editor status strip");
-    assert.ok(statusAt !== -1 && infoAt > statusAt, "the status strip is not after the compile status");
-    assert.ok(resultAt !== -1 && infoAt < resultAt, "the status strip is not above the result panel");
+    const barAt = page.indexOf('class="pg-statusbar"');
+    assert.ok(barAt !== -1, "the playground has no status bar");
+    assert.ok(statusAt !== -1 && statusAt > barAt, "the page's status does not live in the status bar");
+    assert.ok(infoAt !== -1 && infoAt > statusAt, "the status strip is not after the compile status");
     assert.ok(page.includes('class="pg-info" id="editor-status" aria-hidden="true"'), "the strip is not the quiet aria-hidden line");
+    assert.ok(page.includes('data-role="status-wasm"'), "the module's size readout is not in the status bar");
+    // The run's outputs are the Output panel view; the run's inputs are the
+    // Input view — neither lives in the status bar.
+    const outputAt = page.indexOf('id="output"');
+    const panelAt = page.indexOf('id="pg-lower"');
+    assert.ok(panelAt !== -1 && outputAt > panelAt, "the Output view is not inside the bottom panel");
     for (const key of ["pg.info.caret", "pg.info.tab", "pg.info.version", "pg.info.lastrun"]) {
       assert.ok(PG_COPY.en[key]?.trim(), `PG_COPY.en lacks '${key}'`);
       assert.ok(PG_COPY.zh[key]?.trim(), `PG_COPY.zh lacks '${key}'`);
@@ -4220,25 +4228,44 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the page reads top-down — picker, file list, code, input, actions and outputs", { skip }, async () => {
-    // The layout law, asserted in the live DOM: the example picker is the
-    // page's first control and sits ABOVE the file list; the editor is the
-    // protagonist; the program input follows it; the actions (with Run) and
-    // the outputs they produce sit below; the Load-file control stays
-    // inside the input panel it feeds. The bottom help block stays gone,
-    // and the page carries exactly ONE Run button.
+  it("playground: the page is an IDE — title bar, rail, sidebar views, tabbed editor, panel tabs, status bar", { skip }, async () => {
+    // The IDE shell's law, asserted in the live DOM: a TITLE BAR carries
+    // the program's name and the page's actions (Run, Format, Share,
+    // Download); an ACTIVITY RAIL switches the SIDEBAR's views (Explorer,
+    // Examples, Std, Outline, Share) and every module of the old stacked
+    // page lives in one of them; the WORKBENCH reads tab strip, editor,
+    // separator, panel from top to bottom; the PANEL carries one tab per
+    // tool (Output, Problems, Input, Exports, Module), each view present;
+    // the STATUS BAR carries the page's notes and the quiet strip. The
+    // Load-file control stays inside the input view it feeds, the help
+    // block stays gone, and the page carries exactly ONE Run button.
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const shape = await page.evaluate(`(() => {
-        const ids = ["example", "file-name", "file-tabs", "editor", "stdin-box", "stdin-load", "stdin", "run", "output", "diagnostics"];
+        const ids = ["pg-app", "run", "pg-rail", "pg-sidebar", "file-tabs", "editor", "pg-split", "pg-lower", "panel-tabs", "output", "diagnostics", "stdin-box", "stdin-load", "stdin", "status"];
         const nodes = ids.map((id) => document.getElementById(id));
         if (nodes.some((node) => node === null)) return null;
         return {
           order: nodes.slice(1).map((node, at) =>
             Boolean(nodes[at].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)),
-          pickerInPickerRow: document.getElementById("example").closest(".pg-picker") !== null,
-          runInActions: document.getElementById("run").closest(".pg-actions") !== null,
+          nameInTitlebar: document.getElementById("file-name").closest(".pg-titlebar") !== null,
+          runInTitlebar: document.getElementById("run").closest(".pg-titlebar") !== null,
+          formatInTitlebar: document.getElementById("format-tb") !== null,
+          shareInTitlebar: document.getElementById("share-tb") !== null,
+          downloadInTitlebar: document.getElementById("download").closest(".pg-titlebar") !== null,
+          railViews: [...document.querySelectorAll(".pg-rail [data-view]")].map((node) => node.dataset.view),
+          sidebarViews: [...document.querySelectorAll(".pg-sidebar .pg-view")].map((node) => node.dataset.view),
+          explorerTree: document.getElementById("file-tree") !== null,
+          galleryList: document.getElementById("example-list") !== null,
+          stdList: document.getElementById("std-list") !== null && document.getElementById("std-filter") !== null,
+          outlineInSidebar: document.getElementById("outline").closest(".pg-sidebar") !== null,
+          shareInSidebar: document.getElementById("share-link").closest(".pg-sidebar") !== null,
+          panelTabs: [...document.querySelectorAll("#panel-tabs [data-tab]")].map((node) => node.dataset.tab),
+          panelViews: [...document.querySelectorAll(".pg-panel-views > [data-view]")].map((node) => node.dataset.view),
+          problemsBadge: document.querySelector("[data-badge='problems']") !== null,
+          wasmReadout: document.querySelector("[data-role='status-wasm']") !== null,
+          problemsButton: document.getElementById("problems-toggle") !== null,
           loadBesideInput: document.getElementById("stdin-load").closest("#stdin-box") !== null,
           topbarClean: document.querySelector(".topbar #run, .topbar #example, .topbar #stdin") === null,
           hintGone: document.querySelector(".pg-hint") === null,
@@ -4247,99 +4274,102 @@ describe("website in a real browser", () => {
           oldButtonsGone: document.getElementById("format") === null && document.getElementById("rename") === null,
         };
       })()`);
-      assert.notEqual(shape, null, "the playground's structural nodes must all exist");
-      assert.deepEqual(shape.order, Array(9).fill(true));
-      assert.equal(shape.pickerInPickerRow, true, "the example picker must sit in its own row above the file list");
-      assert.equal(shape.runInActions, true, "Run must sit in the page's action bar");
-      assert.equal(shape.loadBesideInput, true, "the Load-file control must stay with the input panel");
+      assert.notEqual(shape, null, "the IDE's structural nodes must all exist");
+      assert.deepEqual(shape.order, Array(14).fill(true));
+      assert.equal(shape.nameInTitlebar, true, "the program's name must sit in the title bar");
+      assert.equal(shape.runInTitlebar, true, "Run must sit in the title bar");
+      assert.equal(shape.formatInTitlebar, true, "Format must be reachable from the title bar");
+      assert.equal(shape.shareInTitlebar, true, "Share must be reachable from the title bar");
+      assert.equal(shape.downloadInTitlebar, true, "Download must sit in the title bar");
+      assert.deepEqual(
+        shape.railViews,
+        ["explorer", "examples", "std", "outline", "share"],
+        "the rail must switch exactly the sidebar's five views",
+      );
+      assert.deepEqual(shape.sidebarViews, shape.railViews, "every rail view must have a sidebar view");
+      assert.equal(shape.explorerTree, true, "the Explorer view must carry the file tree");
+      assert.equal(shape.galleryList, true, "the Examples view must carry the gallery");
+      assert.equal(shape.stdList, true, "the Std view must carry the unit list and its filter");
+      assert.equal(shape.outlineInSidebar, true, "the Outline must be a sidebar view");
+      assert.equal(shape.shareInSidebar, true, "the share link must be a sidebar view");
+      assert.deepEqual(
+        shape.panelTabs,
+        ["output", "problems", "input", "exports", "module"],
+        "the panel must carry exactly the five tool tabs",
+      );
+      assert.deepEqual(shape.panelViews, shape.panelTabs, "every panel tab must have a view");
+      assert.equal(shape.problemsBadge, true, "the Problems tab must wear the count badge");
+      assert.equal(shape.wasmReadout, true, "the status bar must carry the module's size readout");
+      assert.equal(shape.problemsButton, true, "the status bar must carry the problems shortcut");
+      assert.equal(shape.loadBesideInput, true, "the Load-file control must stay with the input view");
       assert.equal(shape.topbarClean, true, "the topbar must not carry the page's controls");
       assert.equal(shape.hintGone, true, "the bottom help block must stay gone");
       assert.equal(shape.oneRunButton, 1, "the page must carry exactly one Run button");
-      assert.equal(shape.oldButtonsGone, true, "the Format/Rename buttons must stay out of the action bar");
+      assert.equal(shape.oldButtonsGone, true, "the Format/Rename buttons must stay out of the title bar");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
   });
 
-  it("playground: the editor is the protagonist — it fills its column and the run stack stays bounded", { skip }, async () => {
-    // The layout law in numbers, not words: at a desktop window the code
-    // pane owns most of the column (no fixed short strip while the window
-    // is tall), the run stack below the split is one bounded region that
-    // scrolls inside itself, a run may fill the outputs but must not
-    // shrink the editor back, the handle really moves the boundary (drag
-    // and arrow keys), and at stacked widths the editor keeps a dominant
-    // floor. Two more laws ride the same numbers: the side column spends
-    // its height on the outline (no idle gap below the panels, the outline
-    // row holding the column's slack), and after a run the last
-    // diagnostics line is visible without a drag — the stack carries its
-    // content, growing to the 40% cap before it lets an internal scroll
-    // hide anything. The numbers here are regression pins: if the editor
-    // loses height to the chrome again, or the columns stop distributing
-    // it, this test says so.
+  it("playground: the editor is the protagonist — the regions trade height, the editor keeps the majority", { skip }, async () => {
+    // The IDE law in numbers, not words: at a desktop window the code pane
+    // owns the majority of the viewport (55%+), the sidebar sits beside the
+    // workbench (not above it), both separators really trade pixels (drag
+    // and arrow keys), a run may fill the panel but must not shrink the
+    // editor back, the editor keeps a 240px floor however the panel is
+    // dragged, and a collapsed region is GONE (the editor takes its
+    // height). The numbers here are regression pins: if the editor loses
+    // height to the chrome again, this test says so.
     const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const geo = await page.evaluate(`(() => {
-        const col = document.querySelector('.pg-col');
-        const c = col.getBoundingClientRect();
-        const e = document.querySelector('#editor').getBoundingClientRect();
-        const lower = document.querySelector('.pg-lower');
-        const l = lower.getBoundingClientRect();
-        const s = document.querySelector('.pg-split').getBoundingClientRect();
-        const side = document.querySelector('.pg-side');
-        const sideBox = side.getBoundingClientRect();
-        const sideHeights = [...side.children].map((p) => p.getBoundingClientRect().height);
-        const sideGap = Number.parseFloat(getComputedStyle(side).rowGap) || 0;
-        const outline = document.querySelector('#outline');
-        const diag = document.querySelector('#diagnostics');
-        const diagItems = diag.querySelectorAll('li');
-        const lastDiag = diagItems.length > 0 ? diagItems[diagItems.length - 1] : diag;
+        const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const editor = box("#editor");
+        const sidebar = box(".pg-sidebar");
+        const workbench = box(".pg-workbench");
+        const panel = box(".pg-panel");
+        const rail = box(".pg-rail");
+        const app = document.querySelector(".pg-app");
         return {
-          col: c.height,
-          editor: e.height,
-          lower: l.height,
-          split: s.height,
-          colScroll: col.scrollHeight - col.clientHeight,
-          sideDead: sideBox.height - sideHeights.reduce((sum, h) => sum + h, 0) - sideGap * (sideHeights.length - 1),
-          outlinePanel: outline.parentElement.getBoundingClientRect().height,
-          lowerScroll: lower.scrollHeight - lower.clientHeight,
-          diagVisible: lastDiag.getBoundingClientRect().bottom <= l.bottom - 1,
+          viewport: { w: window.innerWidth, h: window.innerHeight },
+          editor: editor.height,
+          editorTop: editor.top,
+          sidebarRight: sidebar.right,
+          workbenchLeft: workbench.left,
+          railVisible: rail.width > 0 && rail.height > 0,
+          panelOpen: !app.classList.contains("is-panel-collapsed"),
+          panelH: panel.height,
+          frameH: box(".pg-frame").height,
+          pageScroll: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          statusbarH: box(".pg-statusbar").height,
+          titlebarH: box(".pg-titlebar").height,
+          badgeHidden: document.querySelector("[data-badge='problems']").hidden,
+          problemsHidden: document.getElementById("problems-toggle").hidden,
+          wasmShown: !document.querySelector("[data-role='status-wasm']").hidden,
         };
       })()`);
       assert.ok(geo.editor >= 400, `the editor must be tall at 1440x900, got ${geo.editor}px`);
       assert.ok(
-        geo.editor >= geo.col * 0.5,
-        `the editor must own at least half the column, got ${geo.editor}/${geo.col}`,
-      );
-      assert.equal(geo.colScroll, 0, "the framed column must not scroll at 1440x900");
-      assert.ok(geo.split > 0, "the split handle must be visible at desktop width");
-      assert.ok(
-        Math.abs(geo.sideDead) <= 2,
-        `the side column must distribute its height (no idle gap below the panels), got ${geo.sideDead}px dead`,
+        geo.editor >= geo.viewport.h * 0.55,
+        `the editor must own at least 55% of the viewport, got ${geo.editor}/${geo.viewport.h}`,
       );
       assert.ok(
-        geo.outlinePanel >= 200,
-        `the outline's panel must hold the column's slack, got ${geo.outlinePanel}px`,
+        geo.sidebarRight <= geo.workbenchLeft + 1,
+        `the sidebar must sit beside the workbench, not above it (${geo.sidebarRight} vs ${geo.workbenchLeft})`,
       );
-      assert.equal(
-        geo.lowerScroll,
-        0,
-        `a small run's output must fit the run stack with nothing hidden, got ${geo.lowerScroll}px internal scroll`,
-      );
-      assert.ok(geo.diagVisible, "the last diagnostics line must be visible without a drag");
-      assert.ok(
-        geo.lower <= geo.col * 0.4 + 2,
-        `the run stack must stay within its 40% cap, got ${geo.lower}/${geo.col}`,
-      );
-      assert.ok(
-        geo.editor > geo.lower,
-        `the editor must dominate the run stack, got editor ${geo.editor} vs lower ${geo.lower}`,
-      );
+      assert.equal(geo.railVisible, true, "the activity rail must be visible at desktop width");
+      assert.equal(geo.panelOpen, true, "the first run must open the bottom panel");
+      assert.equal(geo.pageScroll, 0, "the framed page must not scroll at 1440x900");
+      assert.equal(geo.sideways, 0, "the page must not overflow sideways");
+      assert.ok(geo.titlebarH <= 60 && geo.statusbarH <= 60, "the chrome rows must stay slim");
+      assert.equal(geo.badgeHidden, true, "a clean run must not wear the problems badge");
+      assert.equal(geo.problemsHidden, true, "a clean run must hide the problems shortcut");
+      assert.equal(geo.wasmShown, true, "a run must name the module's size in the status bar");
 
-      // A run fills the outputs; the bounded region absorbs it and the
-      // editor keeps its height. (The default example returns a value, so
-      // the run's own stats line — `.detail` — is the readiness signal.)
+      // A run fills the panel; the editor keeps its height.
       const before = geo.editor;
       await page.evaluate("document.getElementById('run').click()");
       await page.waitFor("document.querySelector('#output .detail') !== null");
@@ -4347,54 +4377,121 @@ describe("website in a real browser", () => {
       const after = await page.evaluate("document.querySelector('#editor').getBoundingClientRect().height");
       assert.ok(after >= before - 2, `a run must not shrink the editor, ${before} -> ${after}`);
 
-      // The handle moves the boundary: a drag on the bar gives the run
-      // stack more room (and the code pane yields), an ArrowDown press
-      // gives it back.
+      // The panel's separator trades pixels: a drag grows the panel (up to
+      // its cap), an ArrowDown press gives the editor its room back, and
+      // however far the panel is dragged the editor keeps its floor.
       const dragged = await page.evaluate(`(() => {
         const bar = document.getElementById('pg-split');
-        const stack = document.getElementById('pg-lower');
-        const before = stack.getBoundingClientRect().height;
+        const panel = document.querySelector('.pg-panel');
+        const before = panel.getBoundingClientRect().height;
         bar.dispatchEvent(new PointerEvent('pointerdown', { clientY: 400, bubbles: true, pointerId: 1 }));
-        bar.dispatchEvent(new PointerEvent('pointermove', { clientY: 320, bubbles: true, pointerId: 1 }));
-        bar.dispatchEvent(new PointerEvent('pointerup', { clientY: 320, bubbles: true, pointerId: 1 }));
-        const afterDrag = stack.getBoundingClientRect().height;
+        bar.dispatchEvent(new PointerEvent('pointermove', { clientY: 200, bubbles: true, pointerId: 1 }));
+        bar.dispatchEvent(new PointerEvent('pointerup', { clientY: 200, bubbles: true, pointerId: 1 }));
+        const afterDrag = panel.getBoundingClientRect().height;
+        const editorAtMax = document.querySelector('#editor').getBoundingClientRect().height;
         bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-        const afterKey = stack.getBoundingClientRect().height;
-        const editor = document.querySelector('#editor').getBoundingClientRect().height;
-        return { before, afterDrag, afterKey, editor };
+        const afterKey = panel.getBoundingClientRect().height;
+        return { before, afterDrag, afterKey, editorAtMax };
       })()`);
       assert.ok(
-        dragged.afterDrag > dragged.before,
-        `dragging the handle must grow the run stack, ${dragged.before} -> ${dragged.afterDrag}`,
+        dragged.afterDrag > dragged.before + 50,
+        `dragging the separator up must grow the panel, ${dragged.before} -> ${dragged.afterDrag}`,
       );
       assert.ok(
         dragged.afterKey < dragged.afterDrag,
-        `ArrowDown on the handle must shrink the run stack, ${dragged.afterDrag} -> ${dragged.afterKey}`,
+        `ArrowDown on the separator must shrink the panel, ${dragged.afterDrag} -> ${dragged.afterKey}`,
       );
       assert.ok(
-        dragged.editor >= 240,
-        `the editor must keep its floor however the stack is resized, got ${dragged.editor}px`,
+        dragged.editorAtMax >= 240,
+        `the editor must keep its floor however the panel is dragged, got ${dragged.editorAtMax}px`,
+      );
+
+      // The sidebar's separator trades pixels the same way, horizontally.
+      const side = await page.evaluate(`(() => {
+        const bar = document.getElementById('pg-side-split');
+        const sidebar = document.querySelector('.pg-sidebar');
+        const before = sidebar.getBoundingClientRect().width;
+        bar.dispatchEvent(new PointerEvent('pointerdown', { clientX: 300, bubbles: true, pointerId: 1 }));
+        bar.dispatchEvent(new PointerEvent('pointermove', { clientX: 420, bubbles: true, pointerId: 1 }));
+        bar.dispatchEvent(new PointerEvent('pointerup', { clientX: 420, bubbles: true, pointerId: 1 }));
+        const afterDrag = sidebar.getBoundingClientRect().width;
+        bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+        const afterKey = sidebar.getBoundingClientRect().width;
+        return { before, afterDrag, afterKey };
+      })()`);
+      assert.ok(
+        side.afterDrag > side.before + 50,
+        `dragging the sidebar's edge must widen it, ${side.before} -> ${side.afterDrag}`,
+      );
+      assert.ok(
+        side.afterKey < side.afterDrag,
+        `ArrowLeft on the separator must narrow the sidebar, ${side.afterDrag} -> ${side.afterKey}`,
+      );
+
+      // A collapsed region is gone: the toggles take the sidebar and the
+      // panel off the page entirely, and the editor takes their height.
+      const collapse = await page.evaluate(`(() => {
+        const app = document.querySelector('.pg-app');
+        const editorBefore = document.querySelector('#editor').getBoundingClientRect().height;
+        document.getElementById('tb-sidebar').click();
+        const sidebarGone = getComputedStyle(document.querySelector('.pg-sidebar')).display === 'none';
+        const editorWider = document.querySelector('#editor').getBoundingClientRect().width;
+        document.getElementById('tb-sidebar').click();
+        const sidebarBack = getComputedStyle(document.querySelector('.pg-sidebar')).display !== 'none';
+        document.getElementById('tb-panel').click();
+        const panelGone = app.classList.contains('is-panel-collapsed') &&
+          getComputedStyle(document.querySelector('.pg-panel')).display === 'none';
+        const editorTaller = document.querySelector('#editor').getBoundingClientRect().height;
+        document.getElementById('tb-panel').click();
+        const panelBack = !app.classList.contains('is-panel-collapsed');
+        return { editorBefore, sidebarGone, editorWider, sidebarBack, panelGone, editorTaller, panelBack };
+      })()`);
+      assert.equal(collapse.sidebarGone, true, "the sidebar toggle must take the sidebar off the page");
+      assert.equal(collapse.sidebarBack, true, "the sidebar toggle must bring it back");
+      assert.ok(
+        collapse.editorWider >= 1159,
+        `a collapsed sidebar must hand its width to the editor, got ${collapse.editorWider}px`,
+      );
+      assert.equal(collapse.panelGone, true, "the panel toggle must take the panel off the page");
+      assert.equal(collapse.panelBack, true, "the panel toggle must bring it back");
+      assert.ok(
+        collapse.editorTaller > collapse.editorBefore,
+        `a collapsed panel must hand its height to the editor, ${collapse.editorBefore} -> ${collapse.editorTaller}`,
       );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
 
-    // Stacked widths: the editor keeps a real, dominant floor (62% of the
-    // viewport, clamped into 320..440 — at 390x844 that is the same 440px
-    // phone pane as before, at 600-tall windows it yields to 372 instead
-    // of pinning 440 and eating the page), the split handle stands down
-    // there (a stacked column has no second pane to trade height with),
-    // and nothing overflows sideways.
+    // The same majority law at a laptop's window: 55% of 1280x720 too.
+    const laptop = await browser.open({ url: `${server.origin}/playground/`, width: 1280, height: 720 });
+    try {
+      await laptop.waitFor("document.querySelector('#output .value') !== null");
+      const share = await laptop.evaluate(
+        "document.querySelector('#editor').getBoundingClientRect().height / window.innerHeight",
+      );
+      assert.ok(share >= 0.55, `the editor must own 55% of a 1280x720 viewport, got ${(share * 100).toFixed(1)}%`);
+      assert.deepEqual(laptop.problems, []);
+    } finally {
+      await laptop.close();
+    }
+
+    // Stacked widths: the editor keeps its dominant window (62% of the
+    // viewport, clamped into 320..440), the separators stand down, the
+    // sidebar is an off-canvas drawer the title bar's toggle opens over a
+    // dimmed backdrop, and nothing overflows sideways.
     for (const [width, height] of [[390, 844], [900, 600]]) {
       const stacked = await browser.open({ url: `${server.origin}/playground/`, width, height });
       try {
         await stacked.waitFor("document.querySelector('#output .value') !== null");
         const got = await stacked.evaluate(`(() => {
           const editor = document.querySelector('#editor').getBoundingClientRect();
+          const sidebar = document.querySelector('.pg-sidebar').getBoundingClientRect();
           return {
             editor: editor.height,
-            splitHidden: document.getElementById('pg-split').offsetParent === null,
+            splitXHidden: getComputedStyle(document.getElementById('pg-side-split')).display === 'none',
+            splitYHidden: getComputedStyle(document.getElementById('pg-split')).display === 'none',
+            drawerOff: sidebar.left < 0,
             sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         })()`);
@@ -4403,20 +4500,40 @@ describe("website in a real browser", () => {
           got.editor >= floor - 2 && got.editor <= floor + 2,
           `the editor must hold its ${floor}px stacked window at ${width}x${height}, got ${got.editor}px`,
         );
-        assert.equal(got.splitHidden, true, `the split handle must hide at ${width}x${height}`);
+        assert.equal(got.splitXHidden, true, `the sidebar's separator must hide at ${width}x${height}`);
+        assert.equal(got.splitYHidden, true, `the panel's separator must hide at ${width}x${height}`);
+        assert.equal(got.drawerOff, true, `the sidebar must start off-canvas at ${width}x${height}`);
         assert.equal(got.sideways, 0, `the page must not overflow sideways at ${width}x${height}`);
+        // The drawer opens over the backdrop (a 160ms transform — the walk
+        // waits it out) and Escape closes it.
+        await stacked.evaluate("document.getElementById('tb-sidebar').click()");
+        await stacked.waitFor("document.querySelector('.pg-sidebar').getBoundingClientRect().left >= 0");
+        assert.equal(
+          await stacked.evaluate("!document.getElementById('pg-backdrop').hidden"),
+          true,
+          `the drawer must dim the page at ${width}x${height}`,
+        );
+        await stacked.evaluate(
+          "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+        );
+        await stacked.waitFor("document.querySelector('.pg-sidebar').getBoundingClientRect().left < 0");
+        assert.equal(
+          await stacked.evaluate("document.getElementById('pg-backdrop').hidden"),
+          true,
+          `Escape must close the drawer at ${width}x${height}`,
+        );
       } finally {
         await stacked.close();
       }
     }
 
-    // Under load the two new laws bite: a program with many declarations
-    // must show a real outline (tall, scrolling in place — not the old
-    // two-row sliver with the column's slack idling below the panels), and
-    // a run whose output overflows must spend the run stack's 40% cap
-    // before anything hides behind the internal scroll.
+    // Under load the two laws bite: a program with many declarations must
+    // show a real outline in its sidebar view (tall, scrolling in place —
+    // not the old two-row sliver), and a run whose output overflows must
+    // spend the panel's cap before anything hides behind an internal
+    // scroll, with the editor keeping its floor.
     const manyFns = Array.from(
-      { length: 12 },
+      { length: 34 },
       (_, i) => `fn helper_${i + 1}(n: i32) -> i32 {\n  n + ${i + 1}\n}`,
     ).join("\n\n");
     const bigSource = `fn pad(n: i32) -> i32 {\n  n\n}\n\n${manyFns}\n\nfn main() -> i32 {\n  helper_1(1)\n}\n`;
@@ -4427,49 +4544,48 @@ describe("website in a real browser", () => {
     });
     try {
       await bigPage.waitFor("document.querySelector('#output .value') !== null");
-      const loaded = await bigPage.evaluate(`(() => {
-        const col = document.querySelector('.pg-col').getBoundingClientRect();
+      const outline = await bigPage.evaluate(`(async () => {
+        window.rhoPlayground.ui.setView('outline');
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        const view = document.querySelector('.pg-view[data-view="outline"]');
+        const body = document.getElementById('outline');
+        const box = view.getBoundingClientRect();
+        return { h: box.height, sh: body.scrollHeight, ch: body.clientHeight, active: view.classList.contains('is-active') };
+      })()`);
+      assert.equal(outline.active, true, "the outline view must show when the shell switches to it");
+      assert.ok(
+        outline.h >= 140,
+        `the outline view must hold real height beside a long program, got ${outline.h}px`,
+      );
+      assert.ok(
+        outline.sh > outline.ch,
+        `the outline must scroll in place when the declarations outrun it, ${outline.ch}/${outline.sh}`,
+      );
+      const chatty =
+        "fn main() -> i32 {\n  let mut i = 0;\n  while i < 40 {\n    println(\"line ${i}\");\n    i += 1;\n  }\n  0\n}\n";
+      await bigPage.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(chatty)})`);
+      await bigPage.click("#run");
+      await bigPage.waitFor("document.querySelectorAll('#output .printed').length > 0");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const grown = await bigPage.evaluate(`(() => {
+        const panel = document.querySelector('.pg-panel').getBoundingClientRect();
         const editor = document.querySelector('#editor').getBoundingClientRect();
-        const lower = document.querySelector('.pg-lower');
-        const l = lower.getBoundingClientRect();
-        const side = document.querySelector('.pg-side');
-        const sideBox = side.getBoundingClientRect();
-        const sideHeights = [...side.children].map((p) => p.getBoundingClientRect().height);
-        const sideGap = Number.parseFloat(getComputedStyle(side).rowGap) || 0;
-        const outline = document.querySelector('#outline');
-        return {
-          col: col.height,
-          editor: editor.height,
-          lower: l.height,
-          lowerNeeded: lower.scrollHeight,
-          sideDead: sideBox.height - sideHeights.reduce((sum, h) => sum + h, 0) - sideGap * (sideHeights.length - 1),
-          outline: { h: outline.getBoundingClientRect().height, sh: outline.scrollHeight, ch: outline.clientHeight },
-        };
+        const frame = document.querySelector('.pg-frame').getBoundingClientRect();
+        const needed = document.querySelector('#output').scrollHeight + 32;
+        const cap = Math.round(frame.height * 0.42);
+        return { panelH: panel.height, editorH: editor.height, needed, cap };
       })()`);
       assert.ok(
-        loaded.outline.h >= 140,
-        `the outline must hold real height beside a long program, got ${loaded.outline.h}px`,
+        grown.panelH >= Math.min(grown.needed, grown.cap) - 2,
+        `the panel must spend its cap before hiding output behind a scroll, height ${grown.panelH} vs content ${grown.needed} (cap ${grown.cap})`,
       );
       assert.ok(
-        loaded.outline.sh > loaded.outline.ch,
-        `the outline must scroll in place when the declarations outrun it, ${loaded.outline.ch}/${loaded.outline.sh}`,
+        grown.panelH <= grown.cap + 2,
+        `the grown panel must still respect its cap, got ${grown.panelH}/${grown.cap}`,
       );
       assert.ok(
-        Math.abs(loaded.sideDead) <= 2,
-        `the side column must distribute its height under load too, got ${loaded.sideDead}px dead`,
-      );
-      const cap = Math.round(loaded.col * 0.4);
-      assert.ok(
-        loaded.lower >= Math.min(loaded.lowerNeeded, cap) - 2,
-        `the run stack must spend its cap before hiding output behind a scroll, height ${loaded.lower} vs content ${loaded.lowerNeeded} (cap ${cap})`,
-      );
-      assert.ok(
-        loaded.lower <= cap + 2,
-        `the grown run stack must still respect the 40% cap, got ${loaded.lower}/${cap}`,
-      );
-      assert.ok(
-        loaded.editor >= 240,
-        `the editor must keep its floor when the run stack grows, got ${loaded.editor}px`,
+        grown.editorH >= 240,
+        `the editor must keep its floor when the panel grows, got ${grown.editorH}px`,
       );
       assert.deepEqual(bigPage.problems, []);
     } finally {
@@ -4880,10 +4996,8 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The dropdown selects the picture example the way a click does.
-      await page.evaluate(
-        "(() => { const s = document.querySelector('#example'); s.value = '50-image-from-stdin.rho'; s.dispatchEvent(new Event('change')); })()",
-      );
+      // The gallery opens the picture example the way a row click does.
+      await page.evaluate("window.rhoPlayground.examples.open('50-image-from-stdin.rho')");
       await page.waitFor(
         "document.querySelector('#output .printed')?.textContent.includes('no file loaded') === true",
       );
@@ -4938,9 +5052,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.evaluate(
-        "(() => { const s = document.querySelector('#example'); s.value = '51-audio-from-stdin.rho'; s.dispatchEvent(new Event('change')); })()",
-      );
+      await page.evaluate("window.rhoPlayground.examples.open('51-audio-from-stdin.rho')");
       await page.waitFor("document.querySelector('#output .printed') !== null");
       const fixture = readFileSync(join(mediaFixtures, "tiny.wav")).toString("base64");
       await page.evaluate(
@@ -5253,6 +5365,71 @@ describe("website in a real browser", () => {
       assert.equal(
         await page.evaluate("window.rhoPlayground.editor.getText()"),
         mainSource,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the Explorer tree mirrors the project, and a std row opens the unit as its own project", { skip }, async () => {
+    // The sidebar's two new flows: the Explorer is the tab strip's twin
+    // (one row per file, remove on the non-root rows, the + inline input),
+    // and the std view's rows open a unit the way the ?std= door does — a
+    // main that imports it, the unit's tab showing, the program run.
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
+      // The tree mirrors the single file to start.
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.ui.tree()"), ["main.rho"]);
+      assert.equal(await page.evaluate("window.rhoPlayground.ui.view()"), "explorer", "the Explorer starts showing");
+
+      // Add a file through the tree's own inline input; the tree and the
+      // tab strip agree; removing from the tree removes the tab.
+      await page.evaluate("document.getElementById('explorer-add').click()");
+      await page.waitFor("document.querySelector('.pg-file-new') !== null");
+      await page.type(".pg-file-new", "util.rho");
+      await page.evaluate(
+        "(() => { document.querySelector('.pg-file-new').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("window.rhoPlayground.project.files().length === 2");
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.ui.tree()"), ["main.rho", "util.rho"]);
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.project.active()"),
+        "util.rho",
+        "the tree's new file must open",
+      );
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('.pg-file-close')].at(-1).click(); return true; })()",
+      );
+      await page.waitFor("window.rhoPlayground.project.files().length === 1");
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.ui.tree()"), ["main.rho"]);
+
+      // A std row opens the unit as its own project: two files, the unit's
+      // tab showing, and the run compiles through the embedded sources.
+      await page.evaluate("window.rhoPlayground.ui.setView('std')");
+      await page.waitFor("document.querySelector('.pg-view[data-view=\"std\"]').classList.contains('is-active')");
+      // The filter narrows the list; the row click opens the unit.
+      await page.evaluate("(() => { const f = document.getElementById('std-filter'); f.value = 'hex'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+      const stems = await page.evaluate(
+        "[...document.querySelectorAll('.pg-std-row .pg-std-stem')].map((node) => node.textContent)",
+      );
+      assert.ok(stems.includes("hex"), `the filter must leave the hex row, got ${stems.join(", ")}`);
+      assert.ok(!stems.includes("json"), "the filter must drop the units that do not match");
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('.pg-std-row')].find((row) => row.textContent === 'hex').click(); return true; })()",
+      );
+      await page.waitFor("window.rhoPlayground.project.files().length === 2", 30000);
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.project.active()"),
+        "std/hex.rho",
+        "the unit's tab must be the one showing",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#file-name').textContent"),
+        /std\/hex\.rho/,
+        "the title bar names the unit's tab",
       );
       assert.deepEqual(page.problems, []);
     } finally {
@@ -5884,26 +6061,26 @@ describe("website in a real browser", () => {
       await page.close();
     }
 
-    // Phone width: the outline stacks under the editor and scrolls within its
-    // capped height, and nothing sticks out sideways.
+    // Phone width: the outline lives in the sidebar's drawer now — the
+    // toggle opens it, the outline view fills the drawer's height and
+    // scrolls in place, and nothing sticks out sideways.
     const phone = await browser.open({ url: `${server.origin}/playground/`, width: 390, height: 844 });
     try {
       await phone.waitFor("document.querySelector('#output .value') !== null");
       await phone.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
       await phone.waitFor("document.querySelectorAll('#outline .outline-item').length === 8");
-      assert.equal(
-        await phone.evaluate(
-          "(() => { const node = document.querySelector('#outline'); const style = getComputedStyle(node); return node.offsetHeight > 0 && node.offsetHeight <= 200 && style.overflowY === 'auto'; })()",
-        ),
-        true,
-        "the outline must be visible and scroll inside its capped height",
+      await phone.evaluate("window.rhoPlayground.ui.setView('outline')");
+      await phone.evaluate("document.getElementById('tb-sidebar').click()");
+      await phone.waitFor("document.querySelector('.pg-sidebar').getBoundingClientRect().left >= 0");
+      await phone.waitFor(
+        '(() => { const view = document.querySelector(".pg-view[data-view=outline]"); return view !== null && view.offsetHeight > 0; })()',
       );
       assert.equal(
         await phone.evaluate(
-          "(() => { const editor = document.querySelector('#editor').getBoundingClientRect(); const outline = document.querySelector('#outline').getBoundingClientRect(); return outline.top >= editor.bottom - 1; })()",
+          "(() => { const node = document.querySelector('#outline'); const style = getComputedStyle(node); return node.offsetHeight > 0 && node.offsetHeight <= window.innerHeight && style.overflowY === 'auto'; })()",
         ),
         true,
-        "the outline must stack below the editor at phone width",
+        "the outline must scroll inside the drawer's height",
       );
       assert.equal(
         await phone.evaluate(
@@ -6339,15 +6516,15 @@ describe("website in a real browser", () => {
       // the group walk below opens one), then the chrome tools. The
       // playground's first segment: the skip link, the brand and the
       // chrome tools (search, theme, the two language buttons), then the
-      // page's own controls in reading order — the example picker, the
-      // tab strip's three buttons, then the editor itself. The editor is
-      // the walk's boundary: Tab inside it indents, the way a code editor
-      // must (its hover toolbar's buttons are visibility:hidden while the
-      // editor is not hovered or focused, so they take no stop), so the
-      // second segment below starts from the input strip and walks the
-      // actions to #run.
+      // page's own controls in reading order — the title bar's sidebar
+      // toggle and the actions Run, Format, Share, Download. Run is the
+      // walk's landmark: the page's one Run button is keyboard-first. The
+      // editor itself sits later in the order (its hover toolbar's buttons
+      // are visibility:hidden while the editor is not hovered or focused,
+      // so they take no stop), so the second segment below walks the Input
+      // view's strip in the bottom panel.
       ["/docs/guide/", 9, ["#skip-link", "#search-open", "#theme-toggle"]],
-      ["/playground/", 11, ["#skip-link", "#search-open"]],
+      ["/playground/", 13, ["#skip-link", "#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });
       try {
@@ -6379,30 +6556,40 @@ describe("website in a real browser", () => {
         for (const wanted of mustSee) {
           assert.ok(seen.includes(wanted), `${path}: the keyboard never reached ${wanted} (${seen.join(", ")})`);
         }
+        if (path === "/playground/") {
+          // The title bar is the actions row: after the chrome tools the
+          // walk lands on the sidebar toggle, then Run — the page's whole
+          // action surface, keyboard-first. (The chrome's own stop count is
+          // the topbar's business; the walk pins the pair, not its index.)
+          const at = seen.indexOf("#tb-sidebar");
+          assert.ok(
+            at !== -1 && seen[at + 1] === "#run",
+            `the walk must cross the sidebar toggle then Run in order (${seen.join(", ")})`,
+          );
+        }
         // Shift+Tab walks back to the start — the order is a cycle, not a list.
         await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
         const back = await page.evaluate("document.activeElement !== document.body");
         assert.ok(back, `${path}: Shift+Tab lost the focus entirely`);
         if (path === "/playground/") {
-          // The second segment: from the input strip through the action bar
-          // to Run — three Tab presses now (the textarea, then Download, then
-          // Run; the slimmer bar carries exactly these two buttons). The
-          // script focus keeps the keyboard modality, so :focus-visible
-          // applies at every stop exactly as on a real walk.
+          // The second segment: the Input view's strip in the bottom panel.
+          // The panel opens on Input; from Load file the walk lands on the
+          // textarea (the strip's other controls are hidden or disabled in
+          // text mode — a loaded file would disable the textarea itself,
+          // the file owning the input). The script focus keeps the keyboard
+          // modality, so :focus-visible applies exactly as on a real walk.
+          await page.evaluate("window.rhoPlayground.ui.openPanel('input')");
+          await page.waitFor("document.querySelector('#stdin-box')?.offsetParent !== null");
           await page.evaluate("document.querySelector('#stdin-load').focus()");
-          const seen = [];
-          for (let at = 0; at < 3; at += 1) {
-            await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
-            const stop = await page.evaluate(probe);
-            assert.ok(stop !== null, `${path}: Tab stop ${at + 1} left no focused element`);
-            assert.ok(stop.interactive, `${path}: Tab stop ${at + 1} is not interactive: ${JSON.stringify(stop)}`);
-            assert.ok(
-              stop.outline,
-              `${path}: Tab stop ${at + 1} (${stop.id || stop.tag}) shows no visible focus outline`,
-            );
-            seen.push(`#${stop.id || stop.tag}`);
-          }
-          assert.ok(seen.includes("#run"), `${path}: the keyboard never reached #run (${seen.join(", ")})`);
+          await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+          const stop = await page.evaluate(probe);
+          assert.ok(stop !== null, `${path}: the strip's walk lost the focus`);
+          assert.ok(stop.interactive, `${path}: the strip's next stop is not interactive: ${JSON.stringify(stop)}`);
+          assert.ok(
+            stop.outline,
+            `${path}: the strip's stop (${stop.id || stop.tag}) shows no visible focus outline`,
+          );
+          assert.equal(stop.id, "stdin", `the walk must land on the textarea, got ${stop.id}`);
         }
         if (path === "/docs/guide/") {
           // The grouped nav is keyboard-openable: Enter on a group button

@@ -1,20 +1,25 @@
 /**
  * Engine of the playground, mounted by the page's React route once the
- * frame is on the page. The editor is CodeMirror 6 (from
- * @play-rho/playground), styled by the site stylesheet; the compiler is
- * loaded from `compiler.js` next to this file and drives everything: it
+ * frame is on the page. The page is an IDE (ide-shell.ts owns the regions'
+ * shape: the activity rail, the sidebar's views, the bottom panel's tabs,
+ * the two resizable separators, the status bar); the editor is CodeMirror 6
+ * (from @play-rho/playground) and stays the dominant region. The compiler
+ * is loaded from `compiler.js` next to this file and drives everything: it
  * colors the editor through its own lexer and checks the program as the
  * visitor types. Programs themselves run in a worker (see `runner.ts`), so
  * one that never returns cannot freeze the page.
  *
- * The page's controls (the example picker, the file list, the run/download
- * bar, the program input, the status line) render as static markup in the
- * page's own fragment; this engine owns them from the mount on — React
- * never touches the fragment after the first render, so the imperative
- * updates stand. The editor's own actions (Format, Rename and a Run
- * shortcut) live in the editor itself: the hover toolbar and the
- * right-click context menu this engine builds over the editor. The worker
- * and its time limit are unchanged from the hand-rolled build.
+ * The page's regions render as static markup in the page's own fragment;
+ * this engine owns them from the mount on — React never touches the
+ * fragment after the first render, so the imperative updates stand. The
+ * modules the sidebar shows (the Explorer's file tree, the Example gallery,
+ * the std library's units, the Outline) and the tools the panel shows
+ * (Output, Problems, Input, Exports, Module) are views over this file's
+ * state; the shell never reads them and the engine never moves pixels. The
+ * editor's own actions (Format, Rename and a Run shortcut) live in the
+ * editor itself: the hover toolbar and the right-click context menu this
+ * engine builds over the editor. The worker and its time limit are
+ * unchanged from the hand-rolled build.
  */
 
 import {
@@ -54,6 +59,7 @@ import {
 } from "@play-rho/playground";
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
+import { attachIdeShell, type IdeShell } from "./ide-shell.js";
 import { exampleTitle } from "./example-titles.js";
 import {
   planStdImports,
@@ -162,19 +168,57 @@ function stdLayerOf(sources: Record<string, string>): Map<string, string> {
 
 /** Mount the whole playground onto the page's shells. */
 export function mountPlayground(examples: PlaygroundExample[]): void {
+  // The IDE shell's regions (ide-shell.ts owns their shape: sidebar width,
+  // panel height, the active view and tab, all persisted).
+  const appRoot = byId("pg-app");
+  const rail = byId("pg-rail");
+  const sidebar = byId("pg-sidebar");
+  const sideSplit = byId("pg-side-split");
+  const panelTabsBox = byId("panel-tabs");
+  const panelViewsBox = byId<HTMLElement>("pg-lower").querySelector<HTMLElement>(".pg-panel-views")!;
+
+  // The workbench.
   const editorBox = byId("editor");
-  const select = byId<HTMLSelectElement>("example");
   const fileName = byId("file-name");
   const runButton = byId<HTMLButtonElement>("run");
+  const formatButton = byId<HTMLButtonElement>("format-tb");
+  const shareButton = byId<HTMLButtonElement>("share-tb");
   const downloadButton = byId<HTMLButtonElement>("download");
+
+  // The sidebar's module views.
+  const fileTree = byId<HTMLElement>("file-tree");
+  const explorerAdd = byId<HTMLButtonElement>("explorer-add");
+  const exampleList = byId<HTMLElement>("example-list");
+  const stdList = byId<HTMLElement>("std-list");
+  const stdFilter = byId<HTMLInputElement>("std-filter");
+
+  // The bottom panel's views.
   const output = byId("output");
   const diagnosticsList = byId<HTMLElement>("diagnostics");
   const outlineBody = byId<HTMLElement>("outline");
   const exportsBody = byId<HTMLElement>("exports");
   const moduleBody = byId<HTMLElement>("module");
+
+  // The share view and the status bar.
   const shareLink = byId<HTMLInputElement>("share-link");
   const copyButton = byId<HTMLButtonElement>("copy");
   const status = byId("status");
+
+  const shell: IdeShell = attachIdeShell({
+    root: appRoot,
+    sidebar,
+    rail,
+    sideSplit,
+    panel: byId("pg-lower"),
+    panelSplit: byId("pg-split"),
+    panelTabs: panelTabsBox,
+    panelViews: panelViewsBox,
+    panelClose: byId("panel-close"),
+    sidebarToggle: byId("tb-sidebar"),
+    panelToggle: byId("tb-panel"),
+    problemsToggle: byId("problems-toggle"),
+    backdrop: byId("pg-backdrop"),
+  });
 
   /**
    * Program input (stdin): the bytes a program's readLine() calls receive,
@@ -322,136 +366,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     renderEditorStatus();
   });
   renderEditorStatus();
-
-  // ---- The split between the code and the run stack ----
-
-  // The editor takes the column's free height; the run stack below it is
-  // one bounded region. The boundary is a real handle: drag it (pointer
-  // events with capture, so a drag keeps running outside the bar) or focus
-  // it and arrow it. The handle writes a pixel height onto the run stack's
-  // inline style; the stylesheet's max-height cap still applies on top of
-  // it, so neither input path can crush the editor below its own floor.
-  // At stacked widths the handle is display:none and the run stack's
-  // `height: auto !important` discards the dragged value.
-  const splitBar = byId<HTMLElement>("pg-split");
-  const lowerBox = byId<HTMLElement>("pg-lower");
-  // The column around the editor (the fragment's .pg-col): the flex box
-  // whose height the two panes share.
-  const colBox = editorBox.parentElement as HTMLElement;
-
-  /** The run stack's floor: a small strip still shows the actions. */
-  const SPLIT_MIN = 96;
-  /** One arrow-key press moves the boundary by two rows of code. */
-  const SPLIT_STEP = 32;
-
-  /**
-   * The column's fixed rows — everything around the two panes (the picker,
-   * the file list, the handle) plus the gaps between the children. It
-   * measures live, because the picker's label wraps under the select at
-   * narrow desktop widths and the overhead grows with it.
-   */
-  function fixedColumnOverhead(): number {
-    let fixed = 0;
-    for (const child of colBox.children) {
-      if (child === editorBox || child === lowerBox) continue;
-      fixed += child.getBoundingClientRect().height;
-    }
-    const gap = Number.parseFloat(getComputedStyle(colBox).rowGap) || 0;
-    return Math.round(fixed + gap * (colBox.children.length - 1));
-  }
-
-  /** The run stack's height, clamped to its floor and the column's reach. */
-  function clampLowerHeight(height: number): number {
-    // The stylesheet caps the region at 40% of the column; the ceiling
-    // here also keeps the editor at or above its own min-height, so both
-    // input paths and the aria values agree with what actually renders —
-    // a grown stack never pushes the column into scrolling.
-    const editorFloor = Number.parseFloat(getComputedStyle(editorBox).minHeight) || 240;
-    const max = Math.max(
-      SPLIT_MIN,
-      Math.min(
-        colBox.clientHeight - editorFloor - fixedColumnOverhead(),
-        Math.round(colBox.clientHeight * 0.4),
-      ),
-    );
-    return Math.round(Math.min(Math.max(height, SPLIT_MIN), max));
-  }
-
-  /** Set the run stack's height and keep the separator's aria values live. */
-  function setLowerHeight(height: number): void {
-    lowerBox.style.height = `${clampLowerHeight(height)}px`;
-    const now = Math.round(lowerBox.getBoundingClientRect().height);
-    splitBar.setAttribute("aria-valuemax", String(clampLowerHeight(colBox.clientHeight)));
-    splitBar.setAttribute("aria-valuenow", String(now));
-  }
-
-  /**
-   * Grow the run stack to its content, up to the handle's cap — never
-   * shrink it. A run whose output is taller than the band would otherwise
-   * hide its last diagnostics line behind an internal scroll even when the
-   * column has room under the 40% cap; this spends that room first and
-   * leaves the internal scroll only for content the cap cannot hold.
-   * A no-op at stacked widths (the stack is page flow there) and whenever
-   * the content already fits.
-   */
-  function growLowerToContent(): void {
-    if (splitBar.offsetParent === null) return;
-    const needed = lowerBox.scrollHeight;
-    const current = Math.round(lowerBox.getBoundingClientRect().height);
-    if (needed > current + 1) setLowerHeight(needed);
-  }
-
-  splitBar.addEventListener("pointerdown", (event) => {
-    // A hidden handle (the stacked layout) drags nothing.
-    if (splitBar.offsetParent === null) return;
-    event.preventDefault();
-    const startHeight = lowerBox.getBoundingClientRect().height;
-    const startY = event.clientY;
-    const onMove = (move: PointerEvent): void => {
-      setLowerHeight(startHeight + (startY - move.clientY));
-    };
-    const onUp = (): void => {
-      splitBar.classList.remove("is-dragging");
-      splitBar.removeEventListener("pointermove", onMove);
-      splitBar.removeEventListener("pointerup", onUp);
-      splitBar.removeEventListener("pointercancel", onUp);
-    };
-    splitBar.addEventListener("pointermove", onMove);
-    splitBar.addEventListener("pointerup", onUp);
-    splitBar.addEventListener("pointercancel", onUp);
-    try {
-      splitBar.setPointerCapture(event.pointerId);
-    } catch {
-      // A pointer that is already gone (or an untrusted event) cannot be
-      // captured; the drag still works while the pointer stays over the
-      // bar, and pointerup on the bar always releases it.
-    }
-    splitBar.classList.add("is-dragging");
-  });
-
-  splitBar.addEventListener("keydown", (event) => {
-    if (splitBar.offsetParent === null) return;
-    const height = lowerBox.getBoundingClientRect().height;
-    switch (event.key) {
-      // Arrow up moves the boundary up: the run stack grows, the code pane
-      // yields; arrow down gives the code pane its room back.
-      case "ArrowUp":
-        setLowerHeight(height + SPLIT_STEP);
-        break;
-      case "ArrowDown":
-        setLowerHeight(height - SPLIT_STEP);
-        break;
-      case "Home":
-        setLowerHeight(SPLIT_MIN);
-        break;
-      case "End":
-        setLowerHeight(colBox.clientHeight);
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-  });
 
   // ---- The editor's own tools: hover toolbar and right-click menu ----
 
@@ -703,6 +617,96 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     checkSoon();
   }
 
+  /**
+   * The Explorer view's file tree: the same project model the tab strip
+   * shows, one row per file — the ρ glyph, the name (a click opens it),
+   * the root file's badge (a click moves the root) and a remove control on
+   * the non-root rows. Rebuilt from the same state renderTabs reads, so the
+   * two views can never disagree. The tree carries its own inline new-file
+   * row while `addingInTree` holds (the Explorer's +), separate from the
+   * tab strip's own input.
+   */
+  let addingInTree = false;
+
+  function renderFileTree(): void {
+    const rows: Node[] = [];
+    for (const name of files.keys()) {
+      const row = document.createElement("div");
+      row.className = `pg-file-row${name === activeFile ? " is-active" : ""}`;
+      row.setAttribute("role", "treeitem");
+      row.setAttribute("aria-selected", String(name === activeFile));
+      const glyph = el("span", "pg-file-ico", "ρ");
+      const open = el("button", "pg-file-open", name);
+      open.type = "button";
+      open.dataset["file"] = name;
+      const main = el("button", `pg-file-main${name === mainFile ? " is-main" : ""}`, "");
+      main.type = "button";
+      main.dataset["file"] = name;
+      main.title = t("pg.tabs.main.title");
+      main.textContent = name === mainFile ? "●" : "○";
+      row.append(glyph, open, main);
+      if (name !== mainFile) {
+        const close = el("button", "pg-file-close", "×");
+        close.type = "button";
+        close.dataset["file"] = name;
+        close.title = `${t("pg.tabs.close.title")}: ${name}`;
+        row.append(close);
+      }
+      rows.push(row);
+    }
+    if (addingInTree) {
+      const input = document.createElement("input");
+      input.className = "pg-file-new";
+      input.placeholder = "name.rho";
+      input.setAttribute("aria-label", t("pg.tabs.add.title"));
+      input.spellcheck = false;
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          addingInTree = false;
+          renderFileTree();
+          return;
+        }
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        const typed = input.value.trim();
+        addingInTree = false;
+        if (typed !== "") {
+          const reason = createFile(typed);
+          if (reason === undefined) switchToFile(typed);
+          else flashStatus(reason);
+        }
+        checkSoon();
+      });
+      window.setTimeout(() => input.focus(), 0);
+      rows.push(input);
+    }
+    fileTree.replaceChildren(...rows);
+  }
+
+  // One listener routes every tree row click: open, move the root, remove.
+  fileTree.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement;
+    const close = target.closest<HTMLElement>(".pg-file-close");
+    if (close !== null) {
+      removeFile(close.dataset["file"] ?? "");
+      return;
+    }
+    const main = target.closest<HTMLElement>(".pg-file-main");
+    if (main !== null) {
+      setMainFile(main.dataset["file"] ?? "");
+      return;
+    }
+    const open = target.closest<HTMLElement>(".pg-file-open");
+    if (open !== null) switchToFile(open.dataset["file"] ?? "");
+  });
+
+  // The Explorer's + draws the inline new-file row in the tree itself.
+  explorerAdd.addEventListener("click", () => {
+    addingInTree = true;
+    shell.setView("explorer");
+    renderFileTree();
+  });
+
   /** The strip of tabs, plus the + control (the inline name input while adding). */
   function renderTabs(): void {
     // Tab names are validated identifier stems (createFile), so interpolating
@@ -746,6 +750,8 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       });
       window.setTimeout(() => input.focus(), 0);
     }
+    // The Explorer tree reads the same model: keep it in step.
+    renderFileTree();
   }
 
   // One listener routes every tab strip click: switch tabs, move the root,
@@ -836,9 +842,94 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const programs = new Map<string, string>();
   for (const example of examples) {
     programs.set(example.file, example.program);
-    const option = el("option", "", exampleTitle(example.file, example.title ?? example.file));
-    option.value = example.file;
-    select.append(option);
+  }
+
+  /**
+   * The Example gallery (the sidebar's examples view): one row per example,
+   * titled in the page's language, the pristine example wearing the active
+   * row. A row click loads the example (and runs it), exactly what the old
+   * picker's change event did.
+   */
+  function renderExamples(): void {
+    const rows: Node[] = [];
+    for (const example of examples) {
+      const row = el("button", "pg-example-row", "");
+      row.type = "button";
+      row.dataset["file"] = example.file;
+      row.setAttribute("role", "option");
+      if (currentFile === example.file) row.classList.add("is-active");
+      row.title = exampleTitle(example.file, example.title ?? example.file);
+      row.textContent = exampleTitle(example.file, example.title ?? example.file);
+      rows.push(row);
+    }
+    exampleList.replaceChildren(...rows);
+  }
+
+  exampleList.addEventListener("click", (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".pg-example-row");
+    if (row === null) return;
+    void showExample(row.dataset["file"] ?? "");
+  });
+
+  /**
+   * The std library view: the toolchain's embedded units, one row per unit
+   * stem, narrowed by the filter input. A row click opens the unit the way
+   * the `?std=` door does (a main that imports it, the unit's tab showing).
+   */
+  function renderStdList(): void {
+    const needle = stdFilter.value.trim().toLowerCase();
+    const rows: Node[] = [];
+    for (const unit of STD_UNITS) {
+      if (needle !== "" && !unit.includes(needle)) continue;
+      const row = el("button", "pg-std-row", "");
+      row.type = "button";
+      row.dataset["unit"] = unit;
+      row.setAttribute("role", "option");
+      row.title = tf("pg.std.open.title", { unit });
+      row.append(el("span", "pg-std-stem", unit));
+      rows.push(row);
+    }
+    stdList.replaceChildren(...rows);
+  }
+
+  stdList.addEventListener("click", (event) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".pg-std-row");
+    if (row === null) return;
+    void openStdUnit(row.dataset["unit"] ?? "");
+  });
+
+  stdFilter.addEventListener("input", () => renderStdList());
+
+  /**
+   * Open one std unit as its own project: a main.rho that imports the unit
+   * (a bare unit as the root would compile its pub fns as exports, E0201),
+   * the unit's tab showing, the unit's own imports resolving against the
+   * embedded layer — the `?std=` door, one click deep from the sidebar.
+   * Returns false when the sources do not carry the stem (the caller
+   * decides what stands then); a failed chunk load is a status note.
+   */
+  async function openStdUnit(unit: string): Promise<boolean> {
+    try {
+      const sources = await loadStdSources();
+      const source = sources[unit];
+      if (source === undefined) return false;
+      stdSources = sources;
+      stdLayer = stdLayerOf(sources);
+      resetProject(`import "std/${unit}.rho";\n\nfn main() -> i32 {\n  0\n}\n`);
+      const unitPath = `std/${unit}.rho`;
+      files.set(unitPath, source);
+      renderTabs();
+      switchToFile(unitPath);
+      sharedShown = false;
+      currentFile = undefined;
+      shown = true;
+      renderFileName();
+      await run();
+      return true;
+    } catch (error) {
+      flashStatus(tf("pg.result.compilerError", { error: problem(error) }));
+      return false;
+    }
   }
 
   let api: CompilerApi | undefined;
@@ -852,6 +943,8 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   let currentFile: string | undefined;
   /** False until the first example (or shared program) has been shown. */
   let shown = false;
+  /** True while the editor holds a program that arrived through a share link. */
+  let sharedShown = false;
   /** Number of the latest run; the results of an older run are dropped. */
   let latestRun = 0;
   let checkTimer: number | undefined;
@@ -887,12 +980,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     return loading;
   }
 
-  /** The label above the editor, from the file the editor currently holds. */
+  /** The title bar's program name, from what the editor currently holds. */
   function fileNameLabel(): string {
     if (activeFile !== mainFile) return activeFile;
     if (currentFile !== undefined) return currentFile;
     if (!shown) return t("pg.file.source");
-    return select.value === "shared" ? t("pg.file.shared") : t("pg.file.edited");
+    return sharedShown ? t("pg.file.shared") : t("pg.file.edited");
   }
 
   function renderFileName(): void {
@@ -932,6 +1025,16 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     return lints;
   }
 
+  /** The shown list's counts, kept so a language switch can retitle them. */
+  let lastProblems = { errors: 0, warnings: 0 };
+
+  /** Wear the problems count on the panel tab's badge and the status bar. */
+  function renderProblemsBadge(): void {
+    const { errors, warnings } = lastProblems;
+    if (errors + warnings === 0) shell.setProblems(undefined, t("pg.statusbar.problems.none"));
+    else shell.setProblems(errors + warnings, tf("pg.statusbar.problems.some", { errors, warnings }));
+  }
+
   function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
     // The prepare's failed fetches join the compiler's own lines: one
     // readable error over each import the active tab wrote. The stored list
@@ -941,6 +1044,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         ? [...diagnostics, ...stdFailureDiagnostics(lastStdFailures)]
         : diagnostics;
     lastDiagnostics = [...diagnostics];
+    // The Problems tab's badge and the status bar's summary read this list:
+    // one count of what the editor is showing right now, never a hidden
+    // total from another tab.
+    const errors = shown.filter((d) => d.severity !== "warning").length;
+    lastProblems = { errors, warnings: shown.length - errors };
+    renderProblemsBadge();
     editor.view.dispatch(setDiagnostics(editor.view.state, lintDiagnostics(shown, editor.getText().length)));
     setDynamic(diagnosticsList, "");
     diagnosticsList.classList.toggle("is-empty", shown.length === 0);
@@ -1062,26 +1171,47 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     runButton.disabled = busy;
     hoverRun.disabled = busy;
     runButton.textContent = busy ? t("pg.running") : t("pg.run");
+    // The toolbar's Format twin follows the hover button's readiness (and
+    // never disables while a run is merely in flight — formatting during a
+    // run is the visitor's call).
+    formatButton.disabled = busy ? formatButton.disabled : !formatReady;
   }
 
   /** Whether a run is in flight, kept for the language switch's re-render. */
   let busyNow = false;
 
-  /** The ready message the status line returns to after a transient note. */
-  let readyStatus = t("pg.status.loading");
+  /**
+   * The ready message the status line returns to after a transient note.
+   * The facts are kept, not the string: a language switch re-renders the
+   * line in the page's language from the same version and load time.
+   */
+  let readyFacts:
+    | { kind: "loading" }
+    | { kind: "ready"; version: string; ms: string }
+    | { kind: "error"; error: string } = { kind: "loading" };
   let statusTimer: number | undefined;
+
+  function readyStatus(): string {
+    if (readyFacts.kind === "ready") {
+      return tf("pg.status.ready", { version: readyFacts.version, ms: readyFacts.ms });
+    }
+    if (readyFacts.kind === "error") {
+      return tf("pg.result.compilerError", { error: readyFacts.error });
+    }
+    return t("pg.status.loading");
+  }
 
   /** A short-lived note in the status line — never a browser alert. */
   function flashStatus(text: string): void {
     setDynamic(status, text);
     window.clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => {
-      status.textContent = readyStatus;
+      status.textContent = readyStatus();
     }, 3200);
   }
 
   function renderStatus(): void {
-    setDynamic(status, readyStatus);
+    setDynamic(status, readyStatus());
   }
 
   // ---- The exports panel and the module size readout ----
@@ -1123,10 +1253,14 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       moduleBody.classList.add("is-empty");
       moduleBody.textContent = t("pg.module.idle");
       moduleBody.setAttribute("data-i18n", "pg.module.idle");
+      shell.setWasmLabel(undefined);
       return;
     }
     moduleBody.classList.remove("is-empty");
     moduleBody.removeAttribute("data-i18n");
+    // The status bar names the module's size too — the one-line version of
+    // what the Module tab breaks down.
+    shell.setWasmLabel(tf("pg.statusbar.wasm", { size: kb(lastWasm.length) }));
     const sections = readWasmSections(lastWasm);
     const parts: Node[] = [
       el(
@@ -1222,9 +1356,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         diagnostics.length === 0 ? t("pg.result.noCompile") : t("pg.result.seeDiagnostics");
     }
     showDiagnostics(diagnostics);
-    // The run's own lines are on the page now: give the stack its height
-    // before the visitor reads, not after they drag.
-    growLowerToContent();
+    // The run's own lines are on the page now: spend the panel's cap on
+    // them before an internal scroll may hide anything (the open-on-run
+    // decision lives in run(), so a language switch never opens anything).
+    shell.growPanelToContent();
   }
 
   /** Compile the active project and run it in a worker. */
@@ -1282,13 +1417,24 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       exportsUi.setModule(result.wasm !== undefined ? loadedApi.readRhoAbi(result.wasm) : undefined);
       renderModule();
       show(result, view);
+      // The run's result is the point of the page: a closed panel opens on
+      // the tab that answers this run — Problems when the compile failed
+      // and the diagnostics are the answer, Output otherwise. An open
+      // panel keeps the visitor's tab (the Problems badge carries the
+      // count); show() already spent the cap on the content.
+      if (!shell.panelOpen()) {
+        // The auto-open fits the panel to the run's content before the
+        // visitor's stored height could cost the editor its majority.
+        shell.openPanel(result.ok || view.length === 0 ? "output" : "problems", { fit: true });
+      }
       // The address bar is the share link, so it must carry the root file.
       setShareFromMain();
     } catch (error) {
       if (id !== latestRun) return;
       output.classList.add("is-error");
       setDynamic(output, tf("pg.result.compilerError", { error: problem(error) }));
-      growLowerToContent();
+      shell.openPanel("output");
+      shell.growPanelToContent();
     } finally {
       if (id === latestRun) setBusy(false);
     }
@@ -1302,7 +1448,9 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     resetProject(example.program);
     currentFile = example.file;
     shown = true;
+    sharedShown = false;
     renderFileName();
+    renderExamples();
     setShare(undefined);
     // An example that imports std opens as a project: run()'s prepare step
     // resolves the units against the embedded sources (no tabs join the
@@ -1354,6 +1502,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     if (currentFile !== undefined) {
       currentFile = undefined;
       renderFileName();
+      renderExamples();
     }
   }
 
@@ -1401,8 +1550,17 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     checkSoon();
   }
 
-  select.addEventListener("change", () => void showExample(select.value));
+  // The title bar: Run (the page's one Run button), Format (the twin of the
+  // editor's hover Format), and Share (copies the link without opening the
+  // Share view; the flash names the outcome).
   runButton.addEventListener("click", () => void run());
+  formatButton.addEventListener("click", formatProgram);
+  shareButton.addEventListener("click", () => {
+    void navigator.clipboard
+      .writeText(shareLink.value)
+      .then(() => flashStatus(t("pg.share.copied")))
+      .catch(() => flashStatus(t("pg.share.manual")));
+  });
 
   editor.onDocChange(() => {
     files.set(activeFile, editor.getText());
@@ -1460,15 +1618,13 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   // The language switch: static copy swaps via data-i18n; the dynamic panels
   // re-render from the state they hold.
   onLangChange(() => {
-    for (const option of [...select.options]) {
-      const file = option.value;
-      const example = examples.find((candidate) => candidate.file === file);
-      if (example !== undefined) option.textContent = exampleTitle(file, example.title ?? example.file);
-    }
+    renderExamples();
+    renderStdList();
     renderFileName();
     renderStatus();
     renderEditorStatus();
     renderTabs();
+    renderProblemsBadge();
     exportsUi.setStrings(exportsStrings());
     renderModule();
     if (lastResult !== undefined) show(lastResult, lastDiagnostics);
@@ -1551,18 +1707,21 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       compilerVersion = loaded.VERSION;
       renderEditorStatus();
       // The editor's Format and Rename come alive with the language service
-      // (the hover toolbar's buttons and the context menu's items read this).
+      // (the hover toolbar's buttons, the toolbar's Format twin and the
+      // context menu's items read this).
       formatReady = true;
       hoverFormat.disabled = false;
-      readyStatus = tf("pg.status.ready", {
+      formatButton.disabled = false;
+      readyFacts = {
+        kind: "ready",
         version: loaded.VERSION,
         ms: ms(performance.now() - loadStart),
-      });
+      };
       renderStatus();
       check();
     },
     (error: unknown) => {
-      readyStatus = tf("pg.result.compilerError", { error: problem(error) });
+      readyFacts = { kind: "error", error: problem(error) };
       renderStatus();
     },
   );
@@ -1589,13 +1748,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const shared = programFromUrl(window.location.href);
   const stdOpen = codeQuery.get("std") ?? "";
   if (shared !== undefined) {
-    const option = el("option", "", t("pg.file.shared"));
-    option.value = "shared";
-    select.append(option);
-    select.value = "shared";
     resetProject(shared);
     currentFile = undefined;
     shown = true;
+    sharedShown = true;
     renderFileName();
     setShare(shared);
     void run();
@@ -1609,15 +1765,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     // program's flow with the extra tabs added; a link carries `?code=`,
     // `?std=`, or the `#c=` fragment, never more than one (the fragment
     // branch above ran first).
-    const option = el("option", "", t("pg.file.shared"));
-    option.value = "shared";
-    select.append(option);
-    select.value = "shared";
     resetProject(codeMain);
     for (const file of codeFiles) files.set(file.name, file.source);
     renderTabs();
     currentFile = undefined;
     shown = true;
+    sharedShown = true;
     renderFileName();
     setShare(codeMain);
     void run();
@@ -1633,34 +1786,15 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     // is refused, E0201); the visitor calls the unit's functions from main.
     // The unit's own imports — std-spelled or the bare sibling spelling a
     // unit's source uses — resolve against the embedded layer, which the
-    // branch loads eagerly (ensureProjectStd only loads it once a
-    // std-spelled import exists, and a unit's siblings are bare). The unit's
-    // tab is the one showing (that is what the visitor clicked to read);
-    // Run compiles the project from main. A stem the sources do not carry
-    // leaves the default example standing.
-    void loadStdSources()
-      .then((sources) => {
-        const source = sources[stdOpen];
-        if (source === undefined) return;
-        stdSources = sources;
-        stdLayer = stdLayerOf(sources);
-        // The example select names what the project carries, the way the
-        // shared-program branches' option does.
-        const option = el("option", "", `std/${stdOpen}`);
-        option.value = "std";
-        select.append(option);
-        select.value = "std";
-        const unitPath = `std/${stdOpen}.rho`;
-        resetProject(`import "${unitPath}";\n\nfn main() -> i32 {\n  0\n}\n`);
-        files.set(unitPath, source);
-        renderTabs();
-        switchToFile(unitPath);
-        currentFile = undefined;
-        shown = true;
-        renderFileName();
-        void run();
-      })
-      .catch(() => undefined);
+    // door loads eagerly (ensureProjectStd only loads it once a std-spelled
+    // import exists, and a unit's siblings are bare). The unit's tab is the
+    // one showing (that is what the visitor clicked to read); Run compiles
+    // the project from main. A stem the sources do not carry (or a failed
+    // chunk load) leaves the first example standing — the page is never
+    // left empty.
+    void openStdUnit(stdOpen).then((opened) => {
+      if (!opened && examples[0] !== undefined) void showExample(examples[0].file);
+    });
   } else if (examples[0] !== undefined) {
     void showExample(examples[0].file);
   }
@@ -1734,6 +1868,27 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       /** Back to text mode, the way the strip's Clear button does. */
       clear: (): void => clearFile(),
     },
+    examples: {
+      /** The gallery's file names, in shipped order. */
+      list: (): string[] => examples.map((example) => example.file),
+      /** Load an example the way a gallery row's click does. */
+      open: (file: string): Promise<void> => showExample(file),
+    },
+    ui: {
+      /** The IDE shell: open/close the panel, its tab, the sidebar's view. */
+      openPanel: (tab?: string): void => shell.openPanel(tab),
+      closePanel: (): void => shell.closePanel(),
+      panelOpen: (): boolean => shell.panelOpen(),
+      activeTab: (): string => shell.activeTab(),
+      setView: (view: string): void => shell.setView(view),
+      /** The sidebar view showing (one of the rail's data-view names). */
+      view: (): string => document.querySelector(".pg-rail .pg-rail-btn.is-active")?.getAttribute("data-view") ?? "",
+      /** The Explorer tree's file names, in tree order. */
+      tree: (): string[] =>
+        [...document.querySelectorAll("#file-tree .pg-file-open")].map(
+          (node) => node.textContent ?? "",
+        ),
+    },
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
 
@@ -1745,7 +1900,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     await compiler().catch(() => undefined);
     const runs: Array<Record<string, string>> = [];
     for (const example of examples) {
-      select.value = example.file;
       await showExample(example.file);
       runs.push({
         file: example.file,
@@ -1880,7 +2034,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       clock,
       language,
       highlighted: editorBox.querySelectorAll(".cm-editor .tok-k").length > 0,
-      shared: programFromUrl(shareLink.value) === editor.getText(),
+      shared: programFromUrl(window.location.href) === editor.getText(),
       status: status.textContent,
     });
   }
