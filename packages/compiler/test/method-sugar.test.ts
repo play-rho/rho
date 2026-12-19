@@ -412,8 +412,10 @@ describe("method sugar on a generic call's result", () => {
    * (`iter::map(xs, fn(s) => ...)`): the receiver's instantiated element type
    * enters the same sugar resolution as any other call result. The closure
    * argument was what refused the sugar — the receiver's replay re-checks it,
-   * so only a closure whose own check was clean may replay (and its capture
-   * moves attribute to it, keeping the replayed capture record intact).
+   * so only a closure whose own check added no ERROR may replay (its capture
+   * moves attribute to it, keeping the replayed capture record intact; its
+   * warnings are one-per-site, so a style lint inside the closure never
+   * blocks the sugar and never doubles on the replay).
    */
 
   it("sugars with a light closure argument and runs end to end", async () => {
@@ -642,5 +644,163 @@ describe("method sugar on a generic call's result", () => {
       },
       ["has no method 'join'", "'weird::join' is a free function of an imported unit", "call it qualified"],
     );
+  });
+});
+
+describe("method sugar when the receiver call's closure carries only a warning", () => {
+  /**
+   * The replay-refusal gate reads the closure's check by its ERROR delta:
+   * errors push unconditionally and a replay would fire any of them a second
+   * time, but every warning a closure body can emit is one-per-site (the
+   * naming and deprecation lints key their sites; the unreachable-arm lint
+   * keys its arms the same way), so a body whose only mark is a style lint
+   * replays silently. Counting warnings here refused well-typed programs —
+   * `iter::map(xs, fn(snake_x) => snake_x * 2).sum()` failed with E0206
+   * while `iter::sum(iter::map(xs, fn(snake_x) => snake_x * 2))` compiled.
+   */
+
+  /** Compile a project and return its diagnostics; asserts on nothing. */
+  function diagnosticsOf(main: string, map: Record<string, string>) {
+    const project = compileProject(main, { resolve: files(map) });
+    return project.result;
+  }
+
+  it("a naming-lint parameter sugars on a generic result and runs end to end", async () => {
+    const result = diagnosticsOf(
+      `
+      import "std/iter";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2, 3];
+        return iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+      }
+      `,
+      { "std/iter": STD_ITER },
+    );
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    const warnings = result.diagnostics.filter((d) => d.code === "W0201");
+    assert.equal(warnings.length, 1, `exactly one W0201, got ${JSON.stringify(warnings)}`);
+    assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+    const { value, live } = await runProject(
+      `
+      import "std/iter";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2, 3];
+        let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+        println(total);
+        return total;
+      }
+      `,
+      { "std/iter": STD_ITER },
+    );
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+
+  it("a deprecation lint inside the closure body sugars the same way", async () => {
+    const result = diagnosticsOf(
+      `
+      import "std/iter";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2, 3];
+        return iter::map(xs, fn(x) => array_new().len() + x).sum();
+      }
+      `,
+      { "std/iter": STD_ITER },
+    );
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    const warnings = result.diagnostics.filter((d) => d.code === "W0202");
+    assert.equal(warnings.length, 1, `exactly one W0202, got ${JSON.stringify(warnings)}`);
+    assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  });
+
+  it("the same law on a NON-generic call result (the gate never read genericity)", async () => {
+    const { value, live } = await runProject(
+      `
+      import "num.rho";
+      fn apply(f: (i32) -> i32, v: i32) -> i32 { return f(v); }
+      fn main() -> i32 {
+        return apply(fn(snake_x) => snake_x + 1, 3).twice();
+      }
+      `,
+      { "num.rho": `pub fn twice(x: i32) -> i32 { return x * 2; }` },
+    );
+    assert.equal(value, 8);
+    assert.equal(live, 0);
+  });
+
+  it("an unreachable arm inside the closure warns once, not once per replay", async () => {
+    const result = diagnosticsOf(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2];
+        let line = iter::map(xs, fn(v: i32) -> string {
+          match v {
+            _ => "rest",
+            1 => "one",
+          }
+        }).join("|");
+        if line == "rest|rest" { return line.len(); }
+        return 0;
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    const unreachable = result.diagnostics.filter(
+      (d) => d.severity === "warning" && d.message.includes("unreachable match arm"),
+    );
+    assert.equal(
+      unreachable.length,
+      1,
+      `the replay must stay silent: one unreachable-arm warning, got ${JSON.stringify(unreachable)}`,
+    );
+    assert.equal(result.diagnostics.filter((d) => d.severity === "error").length, 0);
+  });
+
+  it("a genuinely mismatched receiver keeps the E0206 hint (the banked repro's spelling)", () => {
+    // `iter::map` over i32 yields Array[i32]; text::join's first parameter is
+    // Array[string], so nothing takes the receiver — the no-method error and
+    // its qualified-call hint are the designed carriers, warning or not.
+    expectProjectError(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2, 3];
+        let s = iter::map(xs, fn(x) => x * 2).join(" ");
+        return s.len();
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+      ["type 'Array[i32]' has no method 'join'", "'text::join' is a free function of an imported unit", "call it qualified"],
+    );
+  });
+
+  it("a closure whose check adds an ERROR still refuses the replay (its error fires once)", () => {
+    // The E0200 mismatch inside the closure makes the replay unsafe: the
+    // closure's error must fire exactly once and the sugar keeps its hint.
+    const result = diagnosticsOf(
+      `
+      import "std/iter";
+      import "std/text";
+      fn main() -> i32 {
+        let xs: Array[i32] = [1, 2, 3];
+        let line = iter::map(xs, fn(x: i32) -> string { x }).join(" ");
+        return line.len();
+      }
+      `,
+      { "std/iter": STD_ITER, "std/text": STD_TEXT },
+    );
+    assert.equal(result.ok, false, "the mismatched closure body must refuse");
+    const mismatches = result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message.includes("expected 'string', found 'i32'"),
+    );
+    assert.equal(mismatches.length, 1, `exactly one E0200, got ${JSON.stringify(mismatches)}`);
+    const hints = result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message.includes("'text::join' is a free function"),
+    );
+    assert.equal(hints.length, 1, `the E0206 hint survives, got ${JSON.stringify(hints)}`);
   });
 });

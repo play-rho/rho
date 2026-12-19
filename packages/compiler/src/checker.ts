@@ -312,13 +312,17 @@ export interface ClosureInfo {
   /** The closure's own function type `(params) -> ret`. */
   fnType: FnType;
   /**
-   * How many diagnostics the closure's own check added (`after - before`).
-   * The method-sugar receiver replay consults this: a clean check replays
-   * silently (its records are identity-keyed and the capture moves attribute
-   * to it, see `LocalVar.movedBy`), a check that added any diagnostic is
-   * refused the replay so nothing fires twice.
+   * How many ERRORS the closure's own check added (`after - before`).
+   * The method-sugar receiver replay consults this: a check that added no
+   * error replays silently (its records are identity-keyed, the capture
+   * moves attribute to it — see `LocalVar.movedBy` — and every warning the
+   * body can emit is one-per-site, so the replay stays warning-silent too),
+   * a check that added any error is refused the replay so nothing fires
+   * twice. Warnings never count (a style lint is not a refusal) — counting
+   * them refused well-typed programs whose only mark was a W0201/W0202
+   * inside the closure.
    */
-  diagDelta: number;
+  errorDelta: number;
 }
 
 /** A top-level function referenced as a first-class value (without calling it). */
@@ -2609,6 +2613,20 @@ class Checker {
 
   /** Callee spans the deprecation lint already reported (one warning per call site). */
   private deprecatedWarned = new Set<number>();
+
+  /**
+   * Then-branch spans the discarded-if-value lint already reported (one
+   * warning per site, the same law the two lints above state). The site
+   * keying is what keeps the method-sugar receiver replay silent: the replay
+   * re-checks a closure body, and an unkeyed warning there would fire twice.
+   */
+  private ifDiscardWarned = new Set<number>();
+
+  /**
+   * Arm spans the unreachable-arm lint already reported (one warning per
+   * site — same law, same replay-silence reason as `ifDiscardWarned`).
+   */
+  private unreachableArmWarned = new Set<number>();
 
   /**
    * The deprecation lint (W0202, see DEPRECATION_LINT_CODE above): one
@@ -9656,9 +9674,9 @@ class Checker {
    * struct literals) keep their effects out of the sugar by the same
    * conservatism. A call RESULT still sugars — its replay is the argument
    * checks' own idempotent replay — including when an argument is a closure
-   * literal whose own check was clean (the closure's replay re-records its
-   * captures; see the `ClosureExpr` case) — while a slice creation does not
-   * (spell the qualified call; the hint names it).
+   * literal whose own check added no error (the closure's replay re-records
+   * its captures; see the `ClosureExpr` case) — while a slice creation does
+   * not (spell the qualified call; the hint names it).
    */
   private replaySafeReceiver(recv: Expr): boolean {
     switch (recv.kind) {
@@ -9685,16 +9703,21 @@ class Checker {
         return this.replaySafeReceiver(recv.expr);
       case "ClosureExpr":
         // A closure argument (light or typed) re-checks idempotently when its
-        // own check added no diagnostic — a replay would fire any of them a
-        // second time. The other replay hazard, a capture MOVE of an outer
-        // binding, is attributed to the closure itself (`LocalVar.movedBy`),
-        // so the replayed capture takes the same-check path: no second error,
-        // and the capture re-records into the replay's environment instead of
+        // own check added no ERROR — errors push unconditionally and a replay
+        // would fire any of them a second time. Warnings never block the
+        // replay: every warning a body can emit is one-per-site (the naming
+        // and deprecation lints keyed their sites all along; the
+        // discarded-if-value and unreachable-arm lints key theirs the same
+        // way), so a body whose only mark is a style lint replays silently.
+        // The other replay hazard, a capture MOVE of an outer binding, is
+        // attributed to the closure itself (`LocalVar.movedBy`), so the
+        // replayed capture takes the same-check path: no second error, and
+        // the capture re-records into the replay's environment instead of
         // wiping the site's capture list. A dirty check keeps the qualified
         // spelling; the hint names it.
         {
           const site = this.closureSites.get(recv);
-          return site !== undefined && site.diagDelta === 0;
+          return site !== undefined && site.errorDelta === 0;
         }
       case "InterpStringExpr":
         return recv.parts.every((p) => p.kind !== "expr" || this.replaySafeReceiver(p.expr));
@@ -9710,7 +9733,7 @@ class Checker {
       case "CallExpr":
         return this.replaySafeReceiver(recv.callee) && recv.args.every((a) => this.replaySafeReceiver(a));
       default:
-        // SliceExpr, TryExpr, ClosureExpr, BlockExpr, IfExpr, MatchExpr,
+        // SliceExpr, TryExpr, BlockExpr, IfExpr, MatchExpr,
         // StructLitExpr, ErrorExpr.
         return false;
     }
@@ -11869,7 +11892,7 @@ class Checker {
     this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [] };
     const prevClosureBody = this.closureBodyChecking;
     this.closureBodyChecking = expr;
-    const diagsAtEntry = this.diagnostics.length;
+    const errorsAtEntry = this.errorCount;
     const recorder: CaptureRecorder = { baseDepth: this.scope.length, captures: [], has: new Set() };
     this.captureRecorders.push(recorder);
     this.pushScope();
@@ -11922,7 +11945,7 @@ class Checker {
     this.closureSites.set(expr, {
       captures: recorder.captures.map((c) => ({ ...c })),
       fnType,
-      diagDelta: this.diagnostics.length - diagsAtEntry,
+      errorDelta: this.errorCount - errorsAtEntry,
     });
     return fnType;
   }
@@ -12014,10 +12037,13 @@ class Checker {
       const flowBefore = new Set(this.assignedFlow);
       const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
       if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
-        this.warning(
-          "value of 'if' expression without 'else' is discarded",
-          expr.thenBranch.span,
-        );
+        if (!this.ifDiscardWarned.has(expr.thenBranch.span.start)) {
+          this.ifDiscardWarned.add(expr.thenBranch.span.start);
+          this.warning(
+            "value of 'if' expression without 'else' is discarded",
+            expr.thenBranch.span,
+          );
+        }
       }
       // Definite assignment: only the condition-false path leaves this
       // construct, and it never ran the branch — the branch's assignments
@@ -12148,10 +12174,13 @@ class Checker {
       const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
       this.popScope();
       if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
-        this.warning(
-          "value of 'if' expression without 'else' is discarded",
-          expr.thenBranch.span,
-        );
+        if (!this.ifDiscardWarned.has(expr.thenBranch.span.start)) {
+          this.ifDiscardWarned.add(expr.thenBranch.span.start);
+          this.warning(
+            "value of 'if' expression without 'else' is discarded",
+            expr.thenBranch.span,
+          );
+        }
       }
       this.assignedFlow = flowBefore;
       return this.ctx.unit;
@@ -12321,12 +12350,18 @@ class Checker {
       const info = infos[i]!;
       if (info.kind === "guarded") continue;
       if (st.sawTopTotal) {
-        this.warning(
-          "unreachable match arm: a previous arm already matches everything",
-          expr.arms[i]!.pattern.span,
-        );
+        if (!this.unreachableArmWarned.has(expr.arms[i]!.pattern.span.start)) {
+          this.unreachableArmWarned.add(expr.arms[i]!.pattern.span.start);
+          this.warning(
+            "unreachable match arm: a previous arm already matches everything",
+            expr.arms[i]!.pattern.span,
+          );
+        }
       } else if (unreachableByEarlier(info, scrutineeType, st)) {
-        this.warning("unreachable match arm", expr.arms[i]!.pattern.span);
+        if (!this.unreachableArmWarned.has(expr.arms[i]!.pattern.span.start)) {
+          this.unreachableArmWarned.add(expr.arms[i]!.pattern.span.start);
+          this.warning("unreachable match arm", expr.arms[i]!.pattern.span);
+        }
       }
       // A warned arm still folds into the state: the pairwise form kept it
       // in the earlier set for the arms after it.
