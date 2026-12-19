@@ -2631,7 +2631,7 @@ describe("website in a real browser", () => {
       // one project (main.rho + geometry.rho, like the CLI compiles a
       // directory), and test cards run std/test.rho's Suite through
       // data-needs. Raise the count when the guide teaches a new card.
-      assert.equal(report.cards.length, 38, "every guide card runs");
+      assert.equal(report.cards.length, 39, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
