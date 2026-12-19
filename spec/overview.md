@@ -995,12 +995,14 @@ by zero traps at run time.
   `impl Eq` (below); tuples whose every element type supports it — element-wise,
   recursing through nested tuples, with string elements compared by content; and
   the builtin structural collections under the same element law — `Array[T]`,
-  `[T; N]` and `Bytes` (below). `unit`, function values and the remaining aggregates
+  `[T; N]`, `Bytes` and `Slice[T]` (below). `unit`, function values and the remaining aggregates
   (`Option`, maps, sets, and structs/enums without an `Eq` impl) cannot be compared.
   Array equality is element-wise after a length gate (unequal lengths answer false
   without touching an element), recursing through nested arrays and tuples;
   `[T; N]` compares member-wise (no loop: the length is part of the type); `Bytes`
-  compares bytewise. An element type that itself does not support `==` — a struct
+  compares bytewise; a `Slice[T]` compares the two windows under the slices
+  section's own law (a length gate, then the element walk through each view's own
+  bounds check). An element type that itself does not support `==` — a struct
   or enum, even one with an `impl Eq` — refuses at compile time with the tuple
   wording's own message: element comparisons inside a synthesized comparison are
   not wired for user impls, the tuple law's boundary, mirrored for the collections.
@@ -1009,8 +1011,9 @@ by zero traps at run time.
   operator compares the impl method's i32 result against zero. On `Bytes` the comparison
   is the builtin lexicographic byte order: the first differing byte decides by its
   unsigned value, and a prefix tie orders the shorter buffer first — the standard
-  byte-string order, the content law `==` spells bytewise. `Array[T]` and tuples cannot
-  be ordered; spell out the element comparison you need.
+  byte-string order, the content law `==` spells bytewise. `Array[T]`, `[T; N]`,
+  `Slice[T]` and tuples cannot be ordered; spell out the element comparison you
+  need.
 - `+` concatenates two strings as well as adding numbers; `"a" + 1` is an error that
   points at interpolation instead.
 - `&`, `|`, `^`, `<<`, `>>` work on `i32`, `i64` and `byte`. `>>` is arithmetic on
@@ -2035,7 +2038,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
 | `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
-| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop) |
+| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding (directly or over a field path rooted at one) or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would take a second root view of a moved binding), a second live view over the same field path (one field path yields one root view), or assigned into a binding whose scope is shallower than the owner's (the outlives law — a binding view would dangle after the owner's drop, a field-path view outlives its creating scope) |
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
