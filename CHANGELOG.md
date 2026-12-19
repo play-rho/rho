@@ -8,6 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **std/iter 1.4: the lazy view — combinators that allocate nothing per
+  element** — `iter::lazy(xs)` wraps an array in a `Lazy[T, U]` struct
+  holding the whole pipeline (the root array, the filter and map stage
+  closures, two presence flags, `take`'s survivor bound), `.filter(p)` /
+  `.map(g)` / `.take(n)` compose by rebuilding that struct (one small
+  allocation per wrap, a closure only when a second stage of the same kind
+  composes — never an array of elements; the first filter or map installs
+  the caller's fn directly, so a depth-1 pipeline's fused loop makes exactly
+  the calls the hand-rolled loop makes), and the terminals — `.count()`,
+  `.sum()` / `.sumI64()` / `.sumF64()` (each body monomorphizing per element
+  type; a non-numeric element refuses at the call site, naming the
+  operation), `.collect()`, `.forEach(f)`, `.first()`, `.join(sep)` — each
+  run ONE fused loop with zero per-element heap traffic, so a filter that
+  drops most of a large input never materializes what it drops and the peak
+  pages stay at the root's. The stage laws are stated where the eager half's
+  are: `.filter` always tests the RAW element (even after a map — the
+  mapped-value reading is the eager twin's to spell), `.map` composes in
+  written order, `.take` bounds survivors, the view holds its root alive and
+  never mutates it, every answer pinned in the driver beside an eager twin.
+  The cross-type projection is the free function `iter::lazyMap[T, U, V]`
+  (a generic impl method cannot declare its own type parameters — the unit
+  documents the boundary and its two siblings: no partial impl
+  instantiation, and the branch-merge law that forces the dormant-identity
+  design). Measured (lab/notes/std-iter-lazy.md, loud-machine caveat):
+  filter+map+sum over 100k i32 — same peak pages as the hand-rolled loop,
+  zero pipeline allocations, wall between the loop and the eager spelling,
+  with the remaining gap attributed instruction-exact to first-class fn
+  values being indirect calls (a compiler devirtualization lever, recorded
+  for the roadmap). Bench trio + runner live in `lab/iterlazy/`, the record
+  in `lab/results/lane-stditerlazy.json`.
 - **calling rho never requires naming a `.wasm` — sources and project
   directories are the interface** — every manifest-aware command (`rho run`,
   `rho build`, `rho check`, `rho doc`, `rho test`, `rho package`) takes a

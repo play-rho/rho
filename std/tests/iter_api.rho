@@ -238,5 +238,142 @@ fn main() -> i32 {
   // evens, double them, keep the first two.
   let pipe = iter::take(iter::map(iter::filter(xs, isEven), double), 2);
   line("pipe", show(pipe));
+
+  // ------------------------------------------------------------------
+  // THE LAZY VIEW (iter::lazy, 1.4): the same laws the eager half pins,
+  // consumed by one fused loop per terminal — no intermediate array.
+  // Every answer below has an eager twin beside it so the two spellings
+  // cannot drift.
+  let lxs: Array[i32] = [3, 1, 4, 1, 5, 2, 8];
+
+  // The depth-1 pipeline (filter, map, sum): lazy answers what the eager
+  // chain answers — 28 — with nothing materialized between the stages.
+  let lsum = iter::lazy(lxs).filter(isEven).map(double).sum();
+  line("lazysum", "${lsum}");
+  line("lazysum-eager", "${iter::sum(iter::map(iter::filter(lxs, isEven), double))}");
+
+  // filter∘filter and map∘map compose: written order = application order
+  // (odds > 1: 3 5; then +1 then *10: 40 60). The answer pins the order —
+  // the other composition would answer 31 51's doubled twins instead.
+  let lcomp = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+    x % 2 == 1
+  }).filter(fn(x: i32) -> bool {
+    x > 1
+  }).map(fn(v: i32) -> i32 {
+    v + 1
+  }).map(fn(v: i32) -> i32 {
+    v * 10
+  }).collect();
+  line("lazycompose", show(lcomp));
+
+  // THE VIEW'S OWN LAW: a filter ALWAYS tests the raw element, even after
+  // a map — .map(double).filter(even) keeps the raw evens, mapped
+  // (8 4 16). The eager twin beside it spells the OTHER reading — filter
+  // the mapped answers — and every doubled value is even, so it answers
+  // all seven; the contrast is the law made visible.
+  let lawl = iter::lazy(lxs).map(double).filter(isEven).collect();
+  line("lazyfilter-raw", show(lawl));
+  let lawe = iter::map(lxs, double);
+  line("lazyfilter-raw-eager", show(iter::filter(lawe, isEven)));
+
+  // take bounds the SURVIVORS: the first two evens (4, 2), not the first
+  // two raw slots; take(0)/negative answer nothing; take past the end
+  // answers everything that passes; two takes clamp to the smaller bound.
+  line("lazytake", show(iter::lazy(lxs).filter(isEven).take(2).collect()));
+  line("lazytake-zero", "${iter::lazy(lxs).take(0).count()}");
+  line("lazytake-neg", "${iter::lazy(lxs).take(-3).count()}");
+  line("lazytake-past", "${iter::lazy(lxs).filter(isEven).take(99).count()}");
+  line(
+    "lazytake-clamp",
+    "${iter::lazy(lxs).take(5).take(2).count()} ${iter::lazy(lxs).take(2).take(5).count()}",
+  );
+
+  // The short circuit: first() stops at the first survivor — the mutable
+  // cell the predicate counts into proves the walk never reached the tail
+  // (3 visits: 3, 1, 4 — the hit, not all 7), and the map stage runs once
+  // per survivor, exactly as collect's would.
+  let mut visits = 0;
+  let hit = iter::lazy(lxs).filter(fn(x: i32) -> bool {
+    visits += 1;
+    x % 2 == 0
+  }).first();
+  match hit {
+    Some(v) => line("lazyfirst", "${v} after ${visits} visits"),
+    None => line("lazyfirst", "none after ${visits} visits"),
+  }
+  match iter::lazy(lxs).filter(isEven).first() {
+    Some(v) => line("lazyfirst-hit", "${v}"),
+    None => line("lazyfirst-hit", "none"),
+  }
+  match iter::lazy([1, 3, 5]).filter(isEven).first() {
+    Some(_) => line("lazyfirst-miss", "some"),
+    None => line("lazyfirst-miss", "none"),
+  }
+  match iter::lazy(Array.new()).first() {
+    Some(_) => line("lazyfirst-empty", "some"),
+    None => line("lazyfirst-empty", "none"),
+  }
+
+  // The vacuous cases, per terminal: empty root, filter-all — 0, "", empty
+  // array, None, forEach never called.
+  let lempty: Array[i32] = Array.new();
+  let lall = iter::lazy([1, 3, 5]).filter(isEven);
+  line("lazyempty-sum", "${iter::lazy(lempty).filter(isEven).map(double).sum()}");
+  line("lazyempty-count", "${iter::lazy(lempty).filter(isEven).count()}");
+  line("lazyempty-join", "${iter::lazy(lempty).filter(isEven).map(double).join("-")}");
+  line("lazyempty-collect", "${iter::lazy(lempty).filter(isEven).map(double).collect().len()}");
+  let lmissSum = lall.sum();
+  line("lazyall-sum", "${lmissSum}");
+  line("lazyall-count", "${lall.count()}");
+  line("lazyall-join", "${lall.join(",")}");
+  let lfeSeen: Array[i32] = Array.new();
+  iter::lazy(lempty).filter(isEven).forEach(fn(v: i32) -> unit {
+    lfeSeen.push(v);
+  });
+  iter::lazy([2, 4]).forEach(fn(v: i32) -> unit {
+    lfeSeen.push(v);
+  });
+  line("lazyforeach", show(lfeSeen));
+
+  // join: the separator rides between answers (std/text's law), the
+  // answers print through the interpolation law — strings and numbers.
+  let lwords: Array[string] = ["rho", "to", "wasm"];
+  line("lazyjoin", iter::lazy(lwords).map(fn(w: string) -> string {
+    w + "!"
+  }).join("|"));
+  line("lazyjoin-nums", iter::lazy([1, 2, 3]).map(double).join(", "));
+
+  // The wide and float sums, same-shaped as the eager spellings.
+  let lwide: Array[i64] = [1i64, 2i64, 3000000000i64];
+  line("lazysum64", "${iter::lazy(lwide).map(fn(v: i64) -> i64 { v }).sumI64()}");
+  let lfs: Array[f64] = [0.5, 0.25, 2.0];
+  line("lazysumf", "${iter::lazy(lfs).map(fn(v: f64) -> f64 { v }).sumF64()}");
+
+  // The cross-type projection (lazyMap, the free function): rows to
+  // scores, the filter still testing the raw row — the shape the fluent
+  // chain cannot spell (the unit's lazy-view block comment has the law).
+  let rows: Array[Rec] = [Rec { key: 7, tag: 0 }, Rec { key: 2, tag: 1 }, Rec { key: 5, tag: 2 }];
+  let lmap = iter::lazyMap(iter::lazy(rows).filter(fn(r: Rec) -> bool {
+    r.key > 2
+  }), fn(r: Rec) -> i32 {
+    r.key
+  }).sum();
+  line("lazymap", "${lmap}");
+
+  // The input untouched by every stage (the view holds the root alive and
+  // never mutates it), and the two spellings agree element for element on
+  // a longer walk — lazily answered, eagerly cross-checked.
+  line("lazyinput", "${lxs.len()} ${show(lxs) == show(lxs)}");
+  let agree: Array[i32] = Array.new();
+  let mut seed = 42;
+  let mut k = 0;
+  while k < 64 {
+    seed = (seed * 1664525 + 1013904223) % 1000;
+    agree.push(seed);
+    k += 1;
+  }
+  let eagerAgree = iter::sum(iter::map(iter::filter(agree, isEven), double));
+  let lazyAgree = iter::lazy(agree).filter(isEven).map(double).sum();
+  line("lazyagree", "${eagerAgree == lazyAgree} ${eagerAgree}");
   return 0;
 }

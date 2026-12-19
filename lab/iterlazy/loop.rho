@@ -1,0 +1,32 @@
+// title: iterLazyLoop(100_000)
+// expect: 2503024
+
+// The hand-rolled spelling of the measurement pipeline: the same map +
+// filter + sum over the same 100k LCG elements as one while loop — the
+// shape the std docs tell the reader to beat. No import: the whole point
+// is that the loop needs nothing. The lab note
+// (lab/notes/std-iter-lazy.md) carries the method and the caveat.
+fn fill(xs: Array[i32], n: i32) -> Array[i32] {
+  let mut state = 12345;
+  let mut i = 0;
+  while i < n {
+    state = (state * 1664525 + 1013904223) % 1000;
+    xs.push(state);
+    i += 1;
+  }
+  xs
+}
+
+fn main() -> i32 {
+  let xs = fill(Array.new(), 100000);
+  let mut total = 0;
+  let mut i = 0;
+  while i < xs.len() {
+    let x = xs[i];
+    if x % 2 == 0 {
+      total += x * 2;
+    }
+    i += 1;
+  }
+  total
+}
