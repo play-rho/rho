@@ -4287,6 +4287,52 @@ fn main() -> i32 {
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
+  // The frozen-copy law (strength.ts): a write-once copy of the induction
+  // created BEFORE the loop (`let j = i`) snapped the induction's ENTRY
+  // value, so the site's index never steps — the register walk must refuse
+  // it and the per-access address must stay. resolve() used to descend
+  // through the copy, alias the live induction, and walk the frozen site at
+  // the induction's rate: this program then read a[1],a[2],a[3] (60) instead
+  // of a[1] three times (30).
+  ["opt/strength-frozen-copy-refused",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let j = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(j);\n    i += 1;\n  }\n  s\n}\n',
+    "", 30],
+  // The frozen base in a COMBINATION index (`a.get(base + i)`): the base
+  // atom stays a loop-invariant prologue term while only `i` steps, so the
+  // register walks at 1x from base. resolve() used to fold the frozen copy
+  // into the live induction and walk at 2x from the entry, reading past the
+  // true indices: this program must read a[2],a[3],a[4] = 90.
+  ["opt/strength-frozen-base-value",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    "", 90],
+  // The perf half of the frozen-base case, pinned structurally: the frozen
+  // atom must keep the site ELIGIBLE — the combination's register fires and
+  // the rewritten site carries an addrLocal. A regression that simply
+  // refuses frozen atoms (behaviorally safe — the value probe above stays
+  // green) would silently drop the walk; this shape check catches it.
+  ["opt/strength-frozen-base-irshape",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut t = 0;\n  while t < len {\n    a.push(t * 10);\n    t += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(6);\n  let mut i = 1;\n  let base = i;\n  let mut s = 0;\n  while i < 4 {\n    s += a.get(base + i);\n    i += 1;\n  }\n  s\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        expect(main !== undefined, true, "main present");
+        let annotated = 0;
+        let total = 0;
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call" && instr.func.includes("array_get")) {
+              total += 1;
+              if (instr.addrLocal !== undefined) annotated += 1;
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        walk(main.body);
+        expect(total, 1, "one array_get site in main");
+        expect(annotated, 1, "the frozen-base combination site keeps its register (addrLocal)");
+      } }],
   // The for spellings are recognized: `for v in a` const-initializes its
   // cursor temp and `for i in a..b` copies the start temp in — spellings the
   // counting proof always chased but the interval law and the strength pass

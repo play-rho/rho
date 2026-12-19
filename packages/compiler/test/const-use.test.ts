@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, instantiateRho } from "../src/index.js";
+import { instrReadLocals, instrReadsLocal } from "../src/wasm/emit.js";
+import type { IrInstr } from "../src/ir.js";
 
 /**
  * Const-at-use inlining (the emitter plan's stack-free fold): a temporary
@@ -478,5 +480,81 @@ describe("set-value reposition: the measured size pin", () => {
       fn main() -> i32 { return fill(64, 123456789); }
     `);
     assert.equal(wasm.length, 3680);
+  });
+});
+
+/**
+ * The plan's const-at-use scan answers "who reads this temp" from a per-list
+ * reader index built on `instrReadLocals`' enumeration, while the windowed
+ * walks (pair fold, set/setBytes reposition) keep asking `instrReadsLocal`'s
+ * predicate directly. The two must agree on every instruction kind and every
+ * candidate slot, or the index claims (or refuses) a reader the walks' own
+ * law disagrees with. The battery is keyed by the full `IrInstr["k"]` union,
+ * so a new instruction kind fails to compile until it joins, and each row
+ * states its exact read set — a renamed operand field would enumerate
+ * undefined and miss the stated reads loudly. The deliberate absences are
+ * the law: a `dup`/`dupReg` copy, a `drop`/`dropField` disposal, and a
+ * `storeField`'s base slot are not operand reads.
+ */
+describe("const-at-use: the reader index enumerates exactly what the predicate reads", () => {
+  it("enumeration and predicate agree on every instruction kind", () => {
+    const i32Prim = { kind: "prim", name: "i32", wasm: "i32", heap: false } as const;
+    const f32Prim = { kind: "prim", name: "f32", wasm: "f32", heap: false } as const;
+    const battery: Record<IrInstr["k"], { instr: IrInstr; reads: number[] }> = {
+      const: { instr: { k: "const", dst: 9, wasm: "i32", value: 1 }, reads: [] },
+      loadStaticString: { instr: { k: "loadStaticString", dst: 9, dataOffset: 0, len: 3 }, reads: [] },
+      concatN: { instr: { k: "concatN", dst: 9, pieces: [1, 2] }, reads: [1, 2] },
+      allocStruct: { instr: { k: "allocStruct", dst: 9, typeId: 1, size: 16, fields: [{ offset: 8, src: 2, wasm: "i32" }] }, reads: [2] },
+      allocEnum: { instr: { k: "allocEnum", dst: 9, typeId: 1, size: 16, variantTag: 0, payloads: [{ slot: 0, offset: 8, src: 3, wasm: "i32" }] }, reads: [3] },
+      allocClosure: { instr: { k: "allocClosure", dst: 9, typeId: 1, size: 24, fnSlot: 0, captures: [{ offset: 16, src: 4, wasm: "i32" }] }, reads: [4] },
+      allocDyn: { instr: { k: "allocDyn", dst: 9, typeId: 1, size: 24, vtableSlot: 0, vtableCount: 1, payloadOffset: 16, payload: 5, payloadWasm: "i32" }, reads: [5] },
+      loadLocal: { instr: { k: "loadLocal", dst: 9, src: 1, wasm: "i32" }, reads: [1] },
+      storeLocal: { instr: { k: "storeLocal", dst: 8, src: 1, wasm: "i32" }, reads: [1] },
+      declareLocal: { instr: { k: "declareLocal", local: 9, init: 2 }, reads: [2] },
+      binop: { instr: { k: "binop", dst: 9, op: "add", wasm: "i32", lhs: 1, rhs: 2 }, reads: [1, 2] },
+      unop: { instr: { k: "unop", dst: 9, op: "neg", wasm: "i32", src: 1 }, reads: [1] },
+      convert: { instr: { k: "convert", dst: 9, src: 1, from: i32Prim, to: f32Prim }, reads: [1] },
+      convertInt: { instr: { k: "convertInt", dst: 9, src: 1, to: "i64" }, reads: [1] },
+      reinterpret: { instr: { k: "reinterpret", dst: 9, src: 1, wasm: "i32" }, reads: [1] },
+      enumTag: { instr: { k: "enumTag", dst: 9, local: 3 }, reads: [3] },
+      loadField: { instr: { k: "loadField", dst: 9, local: 3, offset: 8, wasm: "i32", heap: true }, reads: [3] },
+      loadPayload: { instr: { k: "loadPayload", dst: 9, local: 3, slot: 0, offset: 8, wasm: "i32", heap: true }, reads: [3] },
+      storeField: { instr: { k: "storeField", local: 3, offset: 8, wasm: "i32", src: 1 }, reads: [1] },
+      dropField: { instr: { k: "dropField", local: 3, offset: 8 }, reads: [] },
+      drop: { instr: { k: "drop", local: 3 }, reads: [] },
+      dup: { instr: { k: "dup", dst: 9, src: 1 }, reads: [] },
+      dupReg: { instr: { k: "dupReg", reg: 5 }, reads: [] },
+      call: { instr: { k: "call", dst: 9, func: "rho_array_len", args: [1, 2] }, reads: [1, 2] },
+      callIndirect: { instr: { k: "callIndirect", dst: 9, callee: 1, slot: 2, args: [3], paramWasm: ["i32"], retWasm: "none" }, reads: [1, 2, 3] },
+      if: { instr: { k: "if", cond: 1, then: [], else: [] }, reads: [1] },
+      while: { instr: { k: "while", cond: 1, condInstrs: [], body: [] }, reads: [1] },
+      return: { instr: { k: "return", src: 1 }, reads: [1] },
+      brk: { instr: { k: "brk" }, reads: [] },
+      continue: { instr: { k: "continue" }, reads: [] },
+      unreachable: { instr: { k: "unreachable" }, reads: [] },
+      blockScope: { instr: { k: "blockScope", body: [] }, reads: [] },
+      leaveBlock: { instr: { k: "leaveBlock" }, reads: [] },
+      groupInit: { instr: { k: "groupInit", dst: 9, fields: [{ src: 1, wasm: "i32" }] }, reads: [1] },
+      groupGet: { instr: { k: "groupGet", dst: 9, src: 3, member: 0, wasm: "i32" }, reads: [3] },
+      groupSet: { instr: { k: "groupSet", dst: 8, member: 0, src: 3, wasm: "i32" }, reads: [3] },
+      simdSplat: { instr: { k: "simdSplat", dst: 9, src: 1, lanes: "f32x4" }, reads: [1] },
+      simdExtractLane: { instr: { k: "simdExtractLane", dst: 9, src: 1, lane: 0, lanes: "f32x4" }, reads: [1] },
+      simdReplaceLane: { instr: { k: "simdReplaceLane", dst: 9, src: 1, value: 2, lane: 0, lanes: "f32x4" }, reads: [1, 2] },
+    };
+    const candidates = [0, 1, 2, 3, 4, 5, 7, 8, 9, -1];
+    for (const [kind, row] of Object.entries(battery) as Array<[IrInstr["k"], { instr: IrInstr; reads: number[] }]>) {
+      const reads = instrReadLocals(row.instr);
+      assert.deepEqual(reads, row.reads, `${kind}: the enumeration's read set drifted`);
+      for (const l of candidates) {
+        assert.equal(
+          instrReadsLocal(row.instr, l),
+          reads.includes(l),
+          `${kind}: predicate and enumeration disagree on slot ${l}`,
+        );
+      }
+    }
+    // A bare `return` reads nothing (the src-less spelling).
+    assert.deepEqual(instrReadLocals({ k: "return" } as IrInstr), []);
+    assert.equal(instrReadsLocal({ k: "return" } as IrInstr, 1), false);
   });
 });

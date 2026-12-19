@@ -1702,6 +1702,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **the compiler's const-at-use scan and dead-binding cleanup shed their
+  quadratic walks** — two compile-side scans that the flat-output shapes
+  (one very long function, thousands of single-use locals) paid
+  quadratically are now indexed and batched. `planFunc`'s const-at-use
+  reader search (`packages/compiler/src/wasm/emit.ts`) used to answer each
+  write-once temp's "who reads me once?" with a `find` over the whole
+  instruction list — O(producers x instructions) per function; the plan now
+  builds one reader index per list (the first reader per local, with
+  exactly the absences the `instrReadsLocal` predicate keeps: dup copies,
+  drop disposals, store-field bases) and looks the reader up in O(1); the
+  enumeration is exported as `instrReadLocals` beside the predicate, and a
+  parity battery in `packages/compiler/test/const-use.test.ts` pins the two
+  to agree on every instruction family. `cleanupOrphans`
+  (`packages/compiler/src/constprop.ts`) used to `indexOf`-and-splice its
+  list per removed binding, so a removal cascade paid O(removed x list);
+  the pass now marks the doomed locals in a set and compacts each touched
+  list once, order-preserving, refusing a double-feed exactly as the index
+  check did. Compiled output is byte-for-byte identical with and without
+  both patches (the 97-module examples corpus hashes the same), so the win
+  is pure compile time: per-compile CPU (min-of-3, `process.cpuUsage`,
+  load-immune; 2026-12-19) at 12,000-unit shapes drops 1907 -> 188 ms
+  (many single-use locals), 1551 -> 137 ms (a local chain of the same
+  length) and 1559 -> 143 ms (one long function) — 9-11x less CPU — and
+  the compile-cadence ratios at N vs 4N fall from the quadratic band
+  (8.5-21.7x) into the linear one (2.8-4.4x).
 - **the packages' pre-registry consumption story is documented where an
   installer actually looks, with the module-type facts beside it** — every
   claim driven against the real packed tarballs. The root README's Packages
@@ -2225,6 +2250,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **a frozen copy of the induction no longer walks the strength register** —
+  `reduceInductionAddresses` (`packages/compiler/src/strength.ts`) resolved
+  a site index THROUGH write-once copies of the induction as if every copy
+  were a live alias: with `let j = i` before the loop and `a.get(j)` inside
+  it, the register walked at the induction's rate and the program read
+  a[1], a[2], a[3] where it reads a[1] three times (60 instead of 30); and
+  a frozen base in a combination (`let base = i` before the loop,
+  `a.get(base + i)` inside) folded the base into the live induction and
+  walked past the true indices (60 instead of 90). The resolve now knows
+  which instruction lists the loop contains: a copy producer OUTSIDE them
+  executed once before the loop, so the local it wrote is a frozen
+  snapshot of the induction's entry value — the site's index never steps,
+  the register refuses it and the per-access address stays; a copy INSIDE
+  the loop re-reads its source every iteration and stays live exactly as
+  before, so the walker-sharing shapes keep every register. Three probes
+  in `tools/claimcheck.mjs` pin the law: `opt/strength-frozen-copy-refused`
+  (the frozen-site program answers 30), `opt/strength-frozen-base-value`
+  (the frozen-base combination answers 90) and
+  `opt/strength-frozen-base-irshape` (the combination's register still
+  fires — a refusal regression would be silently slower, not wrong).
 - **`rho check <file>` checks the file the way its project uses it** — naming one
   module of a multi-file project used to run the single-file law on it and
   false-fail: a library file's `pub struct`/`pub enum` refused with E0201

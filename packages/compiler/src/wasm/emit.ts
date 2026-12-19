@@ -7113,7 +7113,7 @@ function isCommutativeBinop(op: IrBinOp): boolean {
  * walk there). Heap-base operands are absent — a temp producer can never
  * name one.
  */
-function instrReadsLocal(instr: IrInstr, local: number): boolean {
+export function instrReadsLocal(instr: IrInstr, local: number): boolean {
   switch (instr.k) {
     case "loadLocal":
     case "storeLocal":
@@ -7164,6 +7164,65 @@ function instrReadsLocal(instr: IrInstr, local: number): boolean {
       return instr.src === local;
     default:
       return false;
+  }
+}
+
+/**
+ * The locals this instruction reads as operands, in operand order — the
+ * enumeration twin of `instrReadsLocal`'s predicate. The plan's reader index
+ * is built from this enumeration, so the two must stay in step: a read the
+ * enumeration misses but the predicate matches (or the reverse) makes the
+ * index claim, or refuse, a reader the scan's own law disagrees with. The
+ * deliberate absences mirror the predicate exactly: a `dup`/`dupReg` copy, a
+ * `drop`/`dropField` disposal, and a `storeField`'s base (`local`) are not
+ * operand reads here.
+ */
+export function instrReadLocals(instr: IrInstr): number[] {
+  switch (instr.k) {
+    case "loadLocal":
+    case "storeLocal":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "simdSplat":
+    case "simdExtractLane":
+    case "groupGet":
+    case "groupSet":
+    case "storeField":
+      return [instr.src];
+    case "simdReplaceLane":
+      return [instr.src, instr.value];
+    case "binop":
+      return [instr.lhs, instr.rhs];
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+      return [instr.local];
+    case "call":
+      return instr.args;
+    case "callIndirect":
+      return [instr.callee, instr.slot, ...instr.args];
+    case "if":
+    case "while":
+      return [instr.cond];
+    case "return":
+      return instr.src !== undefined ? [instr.src] : [];
+    case "declareLocal":
+      return instr.init !== undefined ? [instr.init] : [];
+    case "concatN":
+      return instr.pieces;
+    case "allocStruct":
+    case "groupInit":
+      return instr.fields.map((f) => f.src);
+    case "allocEnum":
+      return instr.payloads.map((p) => p.src);
+    case "allocClosure":
+      return instr.captures.map((c) => c.src);
+    case "allocDyn":
+      return [instr.payload];
+    default:
+      return [];
   }
 }
 
@@ -7356,6 +7415,26 @@ function planFunc(fn: IrFunc): FnPlan {
       if ((writes.get(dst) ?? 0) === 1) producerOf.set(dst, instr);
       else producerOf.delete(dst);
     }
+  }
+
+  // Per-list reader index for the const-at-use scan: local -> the first
+  // instruction reading it, in list order (`instrReadsLocal`'s predicate,
+  // enumerated by `instrReadLocals`). The scan used to answer "who reads
+  // this temp" with a full-list `find` per candidate producer — O(producers
+  // x instructions) on a function with many single-use constants (a wide
+  // struct literal, a long straight-line body, a big array literal); one
+  // shared pass answers every lookup. The scan runs before any list is
+  // rewritten (the plan's walks only annotate), so the index cannot go
+  // stale inside this function.
+  const readerIndexOf = new Map<IrInstr[], Map<number, IrInstr>>();
+  for (const instrs of lists) {
+    const index = new Map<number, IrInstr>();
+    for (const mid of instrs) {
+      for (const l of instrReadLocals(mid)) {
+        if (!index.has(l)) index.set(l, mid);
+      }
+    }
+    readerIndexOf.set(instrs, index);
   }
 
   // Element-access decisions. The heap-flag arguments are always fresh
@@ -7586,7 +7665,10 @@ function planFunc(fn: IrFunc): FnPlan {
       if (local === undefined || local.heap || !local.isTemp || local.wasm === "none" || local.wasm === "v128") continue;
       if (isGroup(dst)) continue;
       if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
-      const reader = instrs.find((mid) => mid !== producer && instrReadsLocal(mid, dst));
+      // The lookup answers the scan's old `find` exactly: a `const` reads no
+      // operand, so the producer itself can never be the match, and the
+      // index keeps the first reading instruction in list order.
+      const reader = readerIndexOf.get(instrs)!.get(dst);
       if (reader === undefined) continue;
       if (plan.skipInstr.has(reader) || plan.deferSet.has(reader)) continue;
       if (isSaturatedByteCast(reader)) continue;

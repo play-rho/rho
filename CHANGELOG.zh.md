@@ -1269,6 +1269,25 @@
 
 ### 变更
 
+- **编译器的 const-at-use 扫描与死绑定清理甩掉了二次方走查** ——
+  两处对扁平输出形态（一个很长的函数、上千个单次使用的局部变量）收二
+  次方税的编译期扫描，如今一个改为索引、一个改为批量。`planFunc` 的
+  const-at-use 读者搜索（`packages/compiler/src/wasm/emit.ts`）过去对每
+  个单写临时量都用 `find` 扫整条指令表来回答"谁读我一次"——每个函数
+  O(生产者数 x 指令数)；计划现在为每张表建一个读者索引（每个局部记第
+  一个读者，缺席处与 `instrReadsLocal` 谓词完全一致：dup 复制、drop 丢
+  弃、store 字段的基底不算读），读者查找降为 O(1)；枚举以
+  `instrReadLocals` 导出在谓词旁，两者在每条指令族上一致的法则由
+  `packages/compiler/test/const-use.test.ts` 的一致性电池钉住。
+  `cleanupOrphans`（`packages/compiler/src/constprop.ts`）过去每删一个绑
+  定就 `indexOf` 加 splice 一次，级联删除要付 O(删除数 x 表长)；现在先
+  把待删局部收进集合，再对每张被触及的表做一次保序压缩，重复投喂的拒
+  绝与原来的索引检查一致。两个补丁前后编译产物逐字节相同（97 个模块的
+  examples 语料哈希一致），所以收益是纯编译时间：单次编译 CPU
+  （min-of-3，`process.cpuUsage`，不受负载影响；2026-12-19）在 12000 规
+  模的形态上 1907 -> 188 ms（大量单用局部）、1551 -> 137 ms（等长局部
+  链）、1559 -> 143 ms（一个长函数）——少 9-11 倍 CPU——N 对 4N 的编
+  译节奏比也从二次方带（8.5-21.7x）落进线性带（2.8-4.4x）。
 - **包的"进注册表之前"消费故事写进了安装者真正会看的地方，模块类型的事
   实就摆在旁边** —— 每一条主张都对着真实打包出的 tarball 驱动过。根
   README 的 Packages 一节、编译器 README 的 Install 一节和 CLI README 的
@@ -1654,6 +1673,21 @@
 
 ### 修复
 
+- **归纳变量的冻结副本不再让强度寄存器走查** ——
+  `reduceInductionAddresses`（`packages/compiler/src/strength.ts`）解析站
+  点索引时曾把穿过归纳变量单写副本的链当作活别名：循环前 `let j = i`、
+  循环内 `a.get(j)`，寄存器就按归纳变量的步率走查，程序读 a[1]、a[2]、
+  a[3] 而它本该读三次 a[1]（60 而非 30）；组合索引里的冻结基底（循环前
+  `let base = i`、循环内 `a.get(base + i)`）则把基底折进活归纳变量，越
+  过真实下标去读（60 而非 90）。resolve 现在知道循环包含哪些指令表：表
+  之外的副本生产者只在循环前执行一次，它写的局部是归纳变量入口值的冻
+  结快照——站点下标永不步进，寄存器拒绝它，逐次寻址保持原样；表之内
+  的副本每次迭代都重读来源，与从前一样保持活跃，所以共享走查器的形态
+  寄存器一个不少。`tools/claimcheck.mjs` 里三根探针钉住这条法则：
+  `opt/strength-frozen-copy-refused`（冻结站点程序回答 30）、
+  `opt/strength-frozen-base-value`（冻结基底组合回答 90）与
+  `opt/strength-frozen-base-irshape`（组合的寄存器仍然点火——拒绝型退
+  化只会悄悄变慢，不会出错）。
 - **`rho check <file>` 按其项目使用文件的方式检查它** —— 在多文件项目里点
   名一个模块曾套用单文件法则而误报：库文件的 `pub struct`/`pub enum` 以
   E0201（「'pub' …… 尚不支持」）拒绝，其富类型的 `pub fn` 以导出形状拒

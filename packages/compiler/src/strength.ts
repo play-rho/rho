@@ -159,25 +159,91 @@ function reduceFunc(fn: IrFunc): void {
    * a write-once local with any other producer, a multi-write local, and a
    * parameter stop as atoms (the caller then demands loop invariance).
    */
-  const resolve = (local: number, ind: number, depth: number): Form | undefined => {
+  /**
+   * Whether the write-once chain from `local` reaches the induction through
+   * any producer. Such a local is a FROZEN SNAPSHOT of the induction (`let
+   * base = i` binds the entry value), never a live alias — its value stands
+   * still while the induction steps — so the register law must treat it as
+   * an invariant atom, not walk it at the induction's rate.
+   */
+  const reachesCache = new Map<string, boolean>();
+  const reachesInd = (local: number, ind: number, depth: number): boolean => {
+    const key = `${local}:${ind}`;
+    const hit = reachesCache.get(key);
+    if (hit !== undefined) return hit;
+    if (local === ind) return true;
+    if (depth > counts.length + 8) return false;
+    const ty = fn.locals[local];
+    if (ty === undefined || ty.heap || ty.wasm !== "i32") return false;
+    const instr = counts[local] === 1 ? producers.get(local)?.instr : undefined;
+    let out = false;
+    if (instr !== undefined) {
+      switch (instr.k) {
+        case "loadLocal":
+        case "storeLocal":
+          out = reachesInd(instr.src, ind, depth + 1);
+          break;
+        case "declareLocal":
+          out = instr.init !== undefined && reachesInd(instr.init, ind, depth + 1);
+          break;
+        case "binop":
+          if (instr.wasm === "i32" && instr.mask !== true && (instr.op === "add" || instr.op === "sub" || instr.op === "mul")) {
+            out = reachesInd(instr.lhs, ind, depth + 1) || reachesInd(instr.rhs, ind, depth + 1);
+          }
+          break;
+        default:
+          break;
+      }
+    }
+    reachesCache.set(key, out);
+    return out;
+  };
+  /**
+   * One loop-scoped resolution context: the instruction lists the loop
+   * contains. A copy producer OUTSIDE them executed once, before the loop,
+   * so the local it wrote is a frozen snapshot even when its chain reaches
+   * the induction; a copy INSIDE the loop re-reads its source every
+   * iteration and stays live.
+   */
+  type ResolveCtx = { innerLists: Set<IrInstr[]> } | undefined;
+  const resolve = (
+    local: number,
+    ind: number,
+    depth: number,
+    ctx: ResolveCtx = undefined,
+  ): Form | undefined => {
     if (depth > counts.length + 8) return undefined;
     if (local === ind) return { atoms: new Map([[ind, 1]]), c: 0 };
     const ty = fn.locals[local];
     if (ty === undefined || ty.heap || ty.wasm !== "i32") return undefined;
-    const instr = counts[local] === 1 ? producers.get(local)?.instr : undefined;
+    const prod = counts[local] === 1 ? producers.get(local) : undefined;
+    const instr = prod?.instr;
+    if (
+      prod !== undefined &&
+      (instr!.k === "loadLocal" || instr!.k === "declareLocal" || instr!.k === "storeLocal") &&
+      ctx !== undefined &&
+      !ctx.innerLists.has(prod.list) &&
+      reachesInd(local, ind, depth)
+    ) {
+      // A pre-loop write-once COPY of a value whose chain reaches the
+      // induction: the copy froze the induction's entry value, so this site
+      // skips the walk (its index never steps). Descending through the copy
+      // would alias the live induction and read ahead of the true index.
+      return { atoms: new Map([[local, 1]]), c: 0 };
+    }
     if (instr?.k === "const" && instr.wasm === "i32") {
       const v = Number(instr.value);
       return Number.isInteger(v) ? { atoms: new Map(), c: v } : undefined;
     }
-    if (instr?.k === "loadLocal") return resolve(instr.src, ind, depth + 1);
+    if (instr?.k === "loadLocal") return resolve(instr.src, ind, depth + 1, ctx);
     if (instr?.k === "declareLocal" && instr.init !== undefined) {
-      return resolve(instr.init, ind, depth + 1);
+      return resolve(instr.init, ind, depth + 1, ctx);
     }
-    if (instr?.k === "storeLocal") return resolve(instr.src, ind, depth + 1);
+    if (instr?.k === "storeLocal") return resolve(instr.src, ind, depth + 1, ctx);
     if (instr?.k === "binop" && instr.wasm === "i32" && instr.mask !== true) {
       if (instr.op === "add" || instr.op === "sub") {
-        const a = resolve(instr.lhs, ind, depth + 1);
-        const b = resolve(instr.rhs, ind, depth + 1);
+        const a = resolve(instr.lhs, ind, depth + 1, ctx);
+        const b = resolve(instr.rhs, ind, depth + 1, ctx);
         if (a === undefined || b === undefined) return undefined;
         const atoms = new Map(a.atoms);
         for (const [k, v] of b.atoms) {
@@ -188,8 +254,8 @@ function reduceFunc(fn: IrFunc): void {
         return { atoms, c: instr.op === "add" ? a.c + b.c : a.c - b.c };
       }
       if (instr.op === "mul") {
-        const a = resolve(instr.lhs, ind, depth + 1);
-        const b = resolve(instr.rhs, ind, depth + 1);
+        const a = resolve(instr.lhs, ind, depth + 1, ctx);
+        const b = resolve(instr.rhs, ind, depth + 1, ctx);
         if (a === undefined || b === undefined) return undefined;
         // Multiplication composes only against a pure constant; a product of
         // two symbolic terms is refused (its atoms would not be invariant).
@@ -588,6 +654,10 @@ function reduceFunc(fn: IrFunc): void {
     collect(loop.condInstrs);
     collect(loop.body);
     if (sites.length === 0) return;
+    // A copy producer outside `innerLists` executed once, before the loop, so
+    // the local it wrote is a frozen snapshot of whatever its chain read; a
+    // copy inside the loop re-reads its source every iteration and stays live.
+    const ctx: ResolveCtx = { innerLists };
 
     /** Site groups this loop builds one register for, keyed by pointer +
      *  scaled form; the anchor constant (the group's minimum) rides along
@@ -612,7 +682,7 @@ function reduceFunc(fn: IrFunc): void {
       // stays.
       const ptrProd = producers.get(ptrL);
       if (ptrProd === undefined || innerLists.has(ptrProd.list)) continue;
-      const form = resolve(site.args[1]!, ind, 0);
+      const form = resolve(site.args[1]!, ind, 0, ctx);
       if (form === undefined) continue;
       const m = form.atoms.get(ind) ?? 0;
       const atoms = new Map(form.atoms);
