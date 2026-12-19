@@ -1,4 +1,4 @@
-// version: 1.3.0
+// version: 1.4.0
 /// json — a JSON parser, serializer and structural equality, written in rho.
 ///
 /// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
@@ -67,7 +67,12 @@
 /// reads carry the fallback spellings `getOr` and `atOr` — the builtin
 /// Map's `getOr` law over the tree: one call per lookup, a miss answering
 /// the caller's value (the `Json::Null` stand-in keeps every later shape
-/// question total without a match per site).
+/// question total without a match per site). Since 1.4 the byte helpers
+/// `bytesEqual`/`bytesCompare` are DEPRECATED — the language's own `Bytes`
+/// `==` and ordering operators carry both laws as builtins — and the
+/// unit's own member walks read the operators directly; both fns keep
+/// working for the callers that import them (spec/versions.md's
+/// deprecation law; removable no earlier than 1.5.0).
 ///
 /// Deterministic behavior: every function is a pure function of its input;
 /// the same bytes always yield the same value, error, or output; no input
@@ -188,10 +193,18 @@ fn utf8Encode(out: Bytes, cp: i32) {
   }
 }
 
-/// Byte-wise lexicographic compare; -1, 0 or 1. The language's own `Bytes`
-/// ordering (`<` and friends) carries this law as a builtin — lexicographic
-/// by unsigned byte, the shorter buffer ordering first on a prefix tie — so
-/// the three-way answer reads straight off the operators.
+/// Byte-wise lexicographic compare; -1, 0 or 1.
+///
+/// # Deprecated
+///
+/// The language's own `Bytes` ordering carries this law as a builtin —
+/// `<`, `<=`, `>`, `>=` and `==` compare lexicographically by unsigned
+/// byte, the shorter buffer ordering first on a prefix tie — so the
+/// three-way answer reads straight off the operators and this fn adds
+/// nothing but a name. Deprecated in json 1.4.0; kept working for the
+/// callers that import it, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own member walks
+/// read the operators directly.
 pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   if a < b {
     return -1;
@@ -202,14 +215,18 @@ pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   1
 }
 
-/// Byte-for-byte equality of two buffers. THE SEAM (docs-only, the shape
-/// std/checked documents for its arithmetic twins): the language's own
-/// `==`/`!=` on `Bytes` carry the same law as a builtin — structural
-/// equality, length gate then bytewise walk, capacity and construction
-/// history not compared — so an operator call site needs neither this fn
-/// nor an import. This named spelling stays for the boundary code that
-/// reads `bytesEqual(want, got)` as a claim, the module's own key checks
-/// included. Neither spelling delegates to the other.
+/// Byte-for-byte equality of two buffers.
+///
+/// # Deprecated
+///
+/// The language's own `==`/`!=` on `Bytes` carry the same law as a
+/// builtin — structural equality, length gate then bytewise walk,
+/// capacity and construction history not compared — so an operator call
+/// site needs neither this fn nor an import. Deprecated in json 1.4.0;
+/// kept working for the boundary code that reads
+/// `bytesEqual(want, got)` as a claim, removable no earlier than 1.5.0
+/// (spec/versions.md's deprecation law). The unit's own key checks read
+/// the operators directly.
 pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
@@ -235,11 +252,7 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 /// import "std/text";
 ///
 /// fn text(b: Bytes) -> string {
-///   if let Option::Some(s) = string::from_bytes(b) {
-///     s
-///   } else {
-///     "?"
-///   }
+///   string::from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> Result[i32, string] {
@@ -605,7 +618,7 @@ fn keySlot(members: Array[Member], key: Bytes) -> i32 {
   let mut hi = members.len();
   while lo < hi {
     let mid = lo + (hi - lo) / 2;
-    if bytesCompare(members[mid].key, key) < 0 {
+    if members[mid].key < key {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -620,7 +633,7 @@ fn keySlot(members: Array[Member], key: Bytes) -> i32 {
 // what an Array-backed member list costs per fresh key.
 fn insertMember(members: Array[Member], key: Bytes, val: Json) {
   let idx = keySlot(members, key);
-  if idx < members.len() && bytesEqual(members[idx].key, key) {
+  if idx < members.len() && members[idx].key == key {
     members[idx] = Member { key: key, val: val };
     return;
   }
@@ -1930,7 +1943,7 @@ pub fn equal(a: Json, b: Json) -> bool {
       Json::Str(sa) => {
         match p.y {
           Json::Str(sb) => {
-            if !bytesEqual(sa, sb) {
+            if sa != sb {
               ok = false;
             }
           },
@@ -1968,7 +1981,7 @@ pub fn equal(a: Json, b: Json) -> bool {
               while i < members.len() {
                 let m = members[i];
                 let o = other[i];
-                if !bytesEqual(m.key, o.key) {
+                if m.key != o.key {
                   ok = false;
                 } else {
                   work.push(EqTask { x: m.val, y: o.val });
@@ -2090,7 +2103,7 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
     Json::Obj(members) => {
       let idx = keySlot(members, key);
-      if idx < members.len() && bytesEqual(members[idx].key, key) {
+      if idx < members.len() && members[idx].key == key {
         return Option::Some(members[idx].val);
       }
       Option::None
@@ -2270,7 +2283,7 @@ fn sortMembers(members: Array[Member]) -> Array[Member] {
     out.push(m);
     while slot > 0 {
       let before = out[slot - 1];
-      if bytesCompare(before.key, m.key) > 0 {
+      if before.key > m.key {
         out[slot] = before;
         out[slot - 1] = m;
         slot -= 1;

@@ -2416,6 +2416,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   proven), so `rho check`'s tally reads `3 errors in 1 file (2 roots,
   1 downstream)` instead of a wall of three. Pins across the quality
   corpus's one-root-cause cases and cascade-attribution describes.
+- **`std/hash`'s fixed-width hex spellings are one line over `std/hex`** —
+  `u32Hex`/`u64Hex` re-expressed as `hex::encodeI32(v, 8, false)` /
+  `hex::encodeI64(v, 16, false)`: the same digits they always printed —
+  eight and sixteen lower-case hex digits, most significant first — now
+  spelled by the one home the nibble loop has owned since hex 1.2.0 (a
+  32-bit pattern is never wider than eight digits, so the width floor
+  always answers exactly the digest width; the same holds at sixteen for
+  the 64-bit pattern). The output is byte-identical, and the hash driver
+  now pins the two spellings agreeing on the corners — zero, one, the
+  all-ones views, both sign bits, and the digest-shaped values. The
+  names stay for compatibility (the digest callers keep their spelling);
+  the unit moves to 1.2.0, the audit row and the doc runs stating the
+  wrapper shape.
+
+### Deprecated
+
+- **`json::bytesEqual` / `json::bytesCompare` — deprecated; the
+  language's own `Bytes` operators are the equality and ordering
+  spelling** — both fns carry laws the builtins have owned since `Bytes`
+  gained its total order: `==`/`!=` are byte-for-byte structural
+  equality (length gate then bytewise walk, capacity and construction
+  history not compared) and `<` and friends are lexicographic order by
+  unsigned byte, the shorter buffer first on a prefix tie — exactly what
+  the two helpers answered, so an operator call site needs neither fn
+  nor an import. Deprecated per spec/versions.md's deprecation law: both
+  doc runs grow a `# Deprecated` section naming the operators as the
+  replacement, the unit's own member walks (the key binary searches, the
+  equality walker, the sorted construction) read the operators directly,
+  and both fns keep working — every existing caller compiles unchanged.
+  The minor that deprecates is json 1.4.0, and the earliest version that
+  may remove them is 1.5.0. The compiler's deprecation lint (W0202)
+  today sees only the legacy bare-constructor builtins, so for these
+  functions the doc mark and this entry are the warning surface.
 
 ### Fixed
 

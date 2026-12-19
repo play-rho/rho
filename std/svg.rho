@@ -180,7 +180,10 @@ pub struct Subpaths {
 
 // ------------------------------------------------------------ scanner --
 
-// SVG whitespace: space, tab, CR, LF, FF.
+// SVG whitespace: space, tab, CR, LF, FF. NOT text::isAsciiWhitespace's
+// set — that predicate takes the four layout characters (space, \t, \n,
+// \r) and leaves out FF, which SVG's grammar counts as whitespace — so
+// the unit keeps its own five-character test.
 fn isWsp(c: i32) -> bool {
   c == 32 || c == 9 || c == 10 || c == 12 || c == 13
 }

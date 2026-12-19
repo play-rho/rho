@@ -125,11 +125,7 @@ fn closeUnquotedField(
 /// import "std/csv";
 ///
 /// fn show(b: Bytes) -> string {
-///   if let Option::Some(s) = string::from_bytes(b) {
-///     s
-///   } else {
-///     "?"
-///   }
+///   string::from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> Result[i32, string] {
@@ -401,11 +397,7 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 /// import "std/csv";
 ///
 /// fn show(b: Bytes) -> string {
-///   if let Option::Some(s) = string::from_bytes(b) {
-///     s
-///   } else {
-///     "?"
-///   }
+///   string::from_bytes(b).unwrapOr("?")
 /// }
 ///
 /// fn main() -> Result[i32, string] {
@@ -575,9 +567,7 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 ///   let doc = "n,lang\n1,\"rho\"\n".intoBytes();
 ///   let p = csv::parse(doc).mapErr(fn(e) => e.msg)?;
 ///   let out = csv::writeJson(doc, p);
-///   if let Option::Some(s) = string::from_bytes(out) {
-///     print(s);
-///   }
+///   print(string::from_bytes(out).unwrapOr(""));
 ///   Result::Ok(0)
 /// }
 /// ```
@@ -707,9 +697,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 ///   let doc = "x,\"y,z\",\"q\"\"q\"\n".intoBytes();
 ///   let p = csv::parse(doc).mapErr(fn(e) => e.msg)?;
 ///   let out = csv::writeCsv(doc, p);
-///   if let Option::Some(s) = string::from_bytes(out) {
-///     print(s);
-///   }
+///   print(string::from_bytes(out).unwrapOr(""));
 ///   Result::Ok(0)
 /// }
 /// ```

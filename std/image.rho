@@ -161,6 +161,7 @@
 import "bytesio.rho";
 import "hash.rho";
 import "inflate.rho";
+import "math.rho";
 import "simd.rho";
 
 // ------------------------------------------------------------- errors --
@@ -347,7 +348,7 @@ pub fn maskSet(m: Mask, x: i32, y: i32, v: i32) {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return;
   }
-  m.cov[y * m.w + x] = clampCh(v);
+  m.cov[y * m.w + x] = math::clamp(v, 0, 255);
 }
 
 /// The union compose of two same-sized masks: pixel k's coverage is
@@ -422,19 +423,6 @@ pub fn rgbaNew(w: i32, h: i32) -> Rgba {
 // up front the pushes never reallocate (the known-size-builder law).
 fn blankRgba(w: i32, h: i32) -> Rgba {
   Rgba { w, h, pixels: Bytes.new(w * h * 4) }
-}
-
-// One channel clamped into 0..255 (no wrap surprise — the paint laws).
-fn clampCh(v: i32) -> i32 {
-  if v < 0 {
-    0
-  } else {
-    if v > 255 {
-      255
-    } else {
-      v
-    }
-  }
 }
 
 // One contribution capped at 255 (the additive op's saturation law).
@@ -564,7 +552,7 @@ pub fn plus(src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
 /// the identity, 255 clears every alpha to 0. Fresh surface; the
 /// argument's pixels are untouched.
 pub fn erase(img: Rgba, amount: i32) -> Rgba {
-  let amt = clampCh(amount);
+  let amt = math::clamp(amount, 0, 255);
   let out = blankRgba(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
@@ -590,10 +578,10 @@ pub fn erase(img: Rgba, amount: i32) -> Rgba {
 /// the paint path's law, std/geom's fills' own — and the answer counts
 /// the pixels written.
 pub fn maskOnto(dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
-  let rr = clampCh(r);
-  let gg = clampCh(g);
-  let bb = clampCh(b);
-  let aa = clampCh(a);
+  let rr = math::clamp(r, 0, 255);
+  let gg = math::clamp(g, 0, 255);
+  let bb = math::clamp(b, 0, 255);
+  let aa = math::clamp(a, 0, 255);
   // The mask's window on the surface, clipped once (no per-pixel bounds
   // work): rows first, then columns.
   let mut my = 0;
@@ -685,18 +673,6 @@ fn pushDec(out: Bytes, v: i32) {
 // every negative lands on 0). The one byte-rounding rule all the ops share.
 fn clampByte(v: f64) -> i32 {
   (v + 0.5) as byte as i32
-}
-
-fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
-  if v < lo {
-    lo
-  } else {
-    if v > hi {
-      hi
-    } else {
-      v
-    }
-  }
 }
 
 // The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
@@ -1590,7 +1566,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     };
     let x0 = sc as i32;
     xs0.push(x0);
-    xs1.push(clampi(x0 + 1, 0, img.width - 1));
+    xs1.push(math::clamp(x0 + 1, 0, img.width - 1));
     fx.push(sc - x0 as f64);
     x += 1;
   }
@@ -1607,7 +1583,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       }
     };
     let y0 = sc as i32;
-    let y1 = clampi(y0 + 1, 0, img.height - 1);
+    let y1 = math::clamp(y0 + 1, 0, img.height - 1);
     let fy = sc - y0 as f64;
     let row0 = y0 * img.width * 3;
     let row1 = y1 * img.width * 3;
@@ -1711,10 +1687,10 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
         let mut acc: f32 = 0.0;
         let mut ky = 0;
         while ky < 3 {
-          let ny = clampi(y + ky - 1, 0, img.height - 1);
+          let ny = math::clamp(y + ky - 1, 0, img.height - 1);
           let mut kx = 0;
           while kx < 3 {
-            let nx = clampi(x + kx - 1, 0, img.width - 1);
+            let nx = math::clamp(x + kx - 1, 0, img.width - 1);
             acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
             kx += 1;
           }

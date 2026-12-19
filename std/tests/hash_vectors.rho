@@ -7,6 +7,7 @@
 // and Bytes) with the multibyte string built byte by byte, proving the
 // two paths agree.
 import "../hash.rho";
+import "../hex.rho";
 
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).
@@ -150,5 +151,33 @@ fn main() -> i32 {
   println(hash::u64Hex(hash::siphash24Str("héllo 😀", sk0, sk1)));
   println(hash::u64Hex(hash::siphash24(raw, sk0, sk1)));
   println(hash::u64Hex(hash::siphash24Str("hello", 1i64, 2i64)));
+
+  // The fixed-width hex spellings agree: hash::u32Hex/u64Hex are one line
+  // over hex::encodeI32(v, 8, false)/encodeI64(v, 16, false), so both
+  // spellings print the same digits on every corner (zero, one, the all
+  // -1s patterns, the sign bit, and the digest-shaped values).
+  let i32Corners = [0, 1, 0 - 1, 0x7F, 0xE40C292C, 0x7FFFFFFF, 0 - 2147483647 - 1];
+  let mut ci = 0;
+  while ci < i32Corners.len() {
+    let hv = hash::u32Hex(i32Corners[ci]);
+    let hx = hex::encodeI32(i32Corners[ci], 8, false);
+    println("u32 ${hv} ${hx} ${hv == hx}");
+    ci += 1;
+  }
+  let i64Corners = [
+    0i64,
+    1i64,
+    0 - 1i64,
+    0x726FDB47DD0E0E31i64,
+    0x7FFFFFFFFFFFFFFFi64,
+    0 - 9223372036854775807i64 - 1i64,
+  ];
+  ci = 0;
+  while ci < i64Corners.len() {
+    let hv = hash::u64Hex(i64Corners[ci]);
+    let hx = hex::encodeI64(i64Corners[ci], 16, false);
+    println("u64 ${hv} ${hx} ${hv == hx}");
+    ci += 1;
+  }
   0
 }
