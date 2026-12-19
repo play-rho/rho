@@ -714,6 +714,9 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/i32-min-mul-overflow-debug`
 - `trap/i64-add-overflow-debug`
 - `trap/i64-mul-overflow-debug`
+- `trap/trace-list-overflow-debug`
+- `trap/trace-caller-chain-debug`
+- `trap/trace-reentry-fresh-debug`
 
 ## errmain
 

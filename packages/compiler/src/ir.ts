@@ -560,6 +560,14 @@ export type IrInstr =
       retWasm: WasmVal | "none";
       /** Flattened result widths of a value-struct result (see flattenWasmResults). */
       retWasmList?: WasmVal[];
+      /**
+       * The user-written call expression's site, stamped by the expression
+       * lowering (a fn-value call, a trait-object dispatch) for the debug
+       * build's shadow entry. Compiler-introduced dispatch — a `show` call,
+       * a fill closure — carries none, and its trace frame renders without a
+       * location.
+       */
+      span?: { start: number };
     }
   | { k: "if"; cond: number; then: IrInstr[]; else: IrInstr[] }
   | { k: "while"; condInstrs: IrInstr[]; cond: number; body: IrInstr[] }
@@ -687,6 +695,17 @@ export interface IrModule {
    * location; hosts that compiled from a string without a path see count 0.
    */
   sourcePath?: string;
+  /**
+   * Function name -> its pool bytes as (ptr, len), for the debug build's
+   * shadow call stack: each pushed trace entry names the CALLER function, so
+   * a call site needs its enclosing function's name address and length to
+   * hand the host. Present only in a debug build (the lowering interns every
+   * lowered function's name — user functions, closure bodies, hoisted
+   * helpers — into the string pool; the emitter reads the map when the
+   * instrumentation is on). A release build carries no map and pushes no
+   * entries.
+   */
+  traceNames?: Map<string, { ptr: number; len: number }>;
 }
 
 /**
@@ -720,7 +739,10 @@ export interface IrModule {
  *    3864..3876 drop-stack state: the disposal walk's stack base address
  *               (0 = never reserved), live entry count and entry capacity
  *               (see wasm/emit.ts)
- *    3876..3904 reserved for future trap-record fields
+ *    3876..3888 shadow-stack state (debug builds only): the trace stack's
+ *               heap base address (0 = never reserved), live entry count and
+ *               entry capacity (see TRACE_STACK_BASE below)
+ *    3888..3904 reserved for future trap-record fields
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
  *               entry source path the compiler was given (no trailing NUL).
  *               A path longer than the 188-byte capacity, or no path at all,
@@ -933,6 +955,48 @@ export const MAP_MUTATED_TRAP_MESSAGE = "map changed during iteration";
  */
 export const TRAP_SOURCE_NAME = 3904;
 export const TRAP_SOURCE_NAME_CAPACITY = 188;
+
+/**
+ * Base of the shadow call stack's state cells (debug builds only — see the
+ * layout table above), in the window the trap record's reservation kept for
+ * future record fields: a u32 heap base address at TRACE_STACK_BASE (0 =
+ * never reserved — a release build never writes these cells, which is how a
+ * host tells a debug module from a release one), the live entry count at
+ * TRACE_STACK_COUNT, and the reserved entry capacity at TRACE_STACK_CAPACITY.
+ *
+ * The entries themselves live in a bump-reserved heap region that grows by
+ * doubling (the drop-stack's reservation law), TRACE_ENTRY_BYTES per entry:
+ *
+ *   +0  namePtr: u32 — absolute address of the CALLER function's UTF-8 name
+ *       bytes (the frame the entry describes was executing this function),
+ *       interned in the static string pool, immortal like every pool literal
+ *   +4  nameLen: u32 — the name's byte length
+ *   +8  site:    u32 — 0-based byte offset of the call site in the composite
+ *       source (the same span the trap record's offset field carries, so the
+ *       same host resolution applies)
+ *
+ * Every IR-level call pushes one entry before anything the call can trap on;
+ * every return path pops the innermost entry (guarded: a count of 0 never
+ * decrements, so the reset an exported function's prologue performs cannot
+ * drive the count negative). A trap unwinds without running any return path,
+ * so the entries for the frames in flight survive in linear memory until the
+ * host reads them after the trap — engine-independent by construction (the
+ * same law the trap record itself has: the bytes are there, and the host
+ * that can reach the memory renders them).
+ */
+export const TRACE_STACK_BASE = 3876;
+export const TRACE_STACK_COUNT = 3880;
+export const TRACE_STACK_CAPACITY = 3884;
+/** One shadow-stack entry's bytes: the caller's name pointer, length and the call-site offset. */
+export const TRACE_ENTRY_BYTES = 12;
+/**
+ * The frames a host renders before eliding: a runaway recursion's trace shows
+ * the innermost 20 frames and then `... N more`. A render cap, not a capture
+ * cap — the stack itself holds every frame the budget admits.
+ */
+export const TRACE_STACK_MAX_FRAMES = 20;
+/** The first shadow-stack reservation's entry capacity (later steps double it). */
+export const TRACE_STACK_INIT_CAP = 64;
 
 
 export function isHeapLocal(local: IrLocal): boolean {

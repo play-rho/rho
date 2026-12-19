@@ -35,6 +35,21 @@
  *   becomes a located record. Release builds stamp nothing and wrap, and
  *   the lowering's own arithmetic (cursor steps, address registers) never
  *   carries the stamp, so it stays unchecked in every build.
+ * - Shadow call stack (debug builds only, the same `EmitOptions.debug`):
+ *   every call whose callee has a rho frame pushes one entry — the CALLER
+ *   function's pool-interned name and the call site's source offset — onto
+ *   a linear-memory shadow stack (state cells at TRACE_STACK_BASE, entries
+ *   bump-reserved, doubling; see ir.ts), and every return path pops the
+ *   innermost entry.
+ *   A trap unwinds without running any return path, so the frames in flight
+ *   survive in memory until the host renders them innermost-first as
+ *   `at fn (file:line:col) ← ...` after the trap's own line; a runaway
+ *   recursion's trace is depth-capped by the host (TRACE_STACK_MAX_FRAMES).
+ *   `main` and the `pub fn` exports reset the entry count like they reset
+ *   g_stack, so re-entry after a trap starts clean; the budget's frameBytes
+ *   charges TRACE_ENTRY_BYTES extra per frame in a debug build, so the two
+ *   features compose. Release builds push nothing, include no helper and
+ *   stay byte-identical to the unchecked shape.
  * - Stack-budget check (on by default; `stackBudget: false` restores the
  *   check-free shape): one mutable global counts the stack bytes every
  *   function prologue charges (`frameBytes`, measured per function from its
@@ -186,6 +201,17 @@ export interface EmitOptions {
    * to nothing: its condition was type-checked but is not evaluated, so a
    * debug_assert condition must be side-effect-free to stay meaningful in
    * release builds. Plain `assert` and `unreachable` are unaffected.
+   *
+   * The flag's third instrument is the shadow call stack: every IR-level
+   * call pushes (caller's pool-interned name, call-site offset) onto a
+   * linear-memory shadow stack and every return path pops it, so after a
+   * trap the frames in flight are still there for the host to render as an
+   * `at fn (file:line:col) ← ...` call stack (see the header's shadow-stack
+   * bullet and TRACE_STACK_BASE in ir.ts). The lowering interns the function
+   * names the entries carry; the stack-budget's frameBytes charges
+   * TRACE_ENTRY_BYTES extra per frame so the depth check accounts for the
+   * shadow words. Like every debug instrument, release builds carry none of
+   * it.
    */
   debug?: boolean;
   /**
@@ -322,6 +348,11 @@ import {
   TRAP_RECORD_ADDR,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
+  TRACE_ENTRY_BYTES,
+  TRACE_STACK_BASE,
+  TRACE_STACK_CAPACITY,
+  TRACE_STACK_COUNT,
+  TRACE_STACK_INIT_CAP,
   isOverflowCheckedBinop,
 } from "../ir.js";
 import {
@@ -677,6 +708,26 @@ const FRAME_FIXED_OVERHEAD_BYTES = 448;
 let stackEmit: { on: boolean; budget: number } = { on: false, budget: DEFAULT_STACK_BUDGET };
 
 /**
+ * Whether the module currently being emitted carries the debug build's
+ * shadow call stack (`EmitOptions.debug`): every IR-level call pushes one
+ * entry — the caller's pool-interned name and the call-site offset — onto
+ * the linear-memory shadow stack, and every return path pops the innermost
+ * one. Release builds push nothing, include no helper and stay
+ * byte-identical to the unchecked shape. Read by FuncEmitter's call/return
+ * lowering and prologue reset; `emitWasm` sets it (with `traceNamesEmit`)
+ * before emitting anything; it runs to completion before another emit
+ * starts.
+ */
+let traceEmit = false;
+/**
+ * The function-name map the shadow entries carry (the lowering's
+ * `IrModule.traceNames`, debug builds only): function name -> the pool
+ * address and byte length of its UTF-8 name bytes. FuncEmitter resolves its
+ * own function's entry once per function.
+ */
+let traceNamesEmit: Map<string, { ptr: number; len: number }> | undefined;
+
+/**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
  * region below the string pool (right after the stdin queue buffer). Class `i`
  * holds the LIFO list of free blocks whose capacity is the class size — the
@@ -831,6 +882,15 @@ const FN_RHO_BYTES_CMP_BORROW = 56;
 // The `Array.new(count, fill)` constructor and its heap-element twin.
 const FN_RHO_ARRAY_FILL_VAL = 57;
 const FN_RHO_ARRAY_FILL_VAL_H = 58;
+/**
+ * The debug build's shadow-stack push (`__rho_trace_push(namePtr, nameLen,
+ * site)`): appends one entry — the CALLER function's pool-interned name and
+ * the call site's source offset — to the linear-memory shadow stack (state
+ * cells at TRACE_STACK_BASE, entries bump-reserved with doubling growth;
+ * see ir.ts). Included only in a debug build, and only when some kept body
+ * actually calls. Appended so the existing ordinals never move.
+ */
+const FN_RHO_TRACE_PUSH = 59;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -856,7 +916,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(60).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(61).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -1872,6 +1932,109 @@ function emitRhoDropPushBody(): Uint8Array {
   w.byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(DROP_STACK_TOP);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_trace_push(namePtr: i32, nameLen: i32, site: i32)`: append one
+ * shadow-stack entry — the CALLER function's pool-interned name bytes and
+ * the call site's source offset — for the debug build's backtraces. The
+ * state cells sit in the reserved runtime region (TRACE_STACK_BASE; see
+ * ir.ts); the entries live in a bump-reserved heap region that grows by
+ * doubling, the drop-stack's reservation law (a raw advance of the bump
+ * pointer — never `rho_alloc`, whose free-list pop could hand a frame's
+ * bookkeeping memory to an allocation). On exhaustion the region moves to a
+ * fresh bump block twice the size and the live entries are copied; a refused
+ * memory grow reports OOM through the imported `rho.oom`, like the
+ * allocator's bump path. The region is kept after the entries pop (only the
+ * count cell returns to 0 — main's and the exports' reset), so repeated deep
+ * call chains reuse the same reservation.
+ */
+function emitRhoTracePushBody(): Uint8Array {
+  // params: 0 = namePtr, 1 = nameLen, 2 = site
+  // locals: 3 = count, 4 = cap, 5 = entryAddr, 6 = newBase, 7 = newEnd, 8 = newBytes
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_CAPACITY).byte(OP_I32_LOAD).u32(2).u32(0).byte(OP_LOCAL_SET).u32(4);
+
+  // Fast path: count < cap — store the three words at base + count*12 and
+  // bump the count. (count*12 = (count << 3) + (count << 2).)
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(3).byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // Grow: newCap = cap == 0 ? 64 : cap * 2; newBytes = newCap * 12
+  // ((cap << 3) + (cap << 2) — the entry stride is 12 bytes).
+  w.byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_SHL).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_INIT_CAP).byte(OP_LOCAL_SET).u32(4);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(3).byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(8); // newCap * 12
+
+  // newBase = g_heap_ptr; grow memory as needed; g_heap_ptr = newBase + newBytes.
+  emitBumpPath(w, 6, 8, 7);
+
+  // Move the live entries (a first reservation has none).
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(6); // dst = newBase
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0); // src = old base
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(3).byte(OP_I32_SHL); // len = count * 12
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00);
+  w.byte(OP_END);
+
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_CAPACITY).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_STORE).u32(2).u32(0);
+
+  // Store the entry at the new base and bump the count (as in the fast path).
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_BASE).byte(OP_I32_LOAD).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(3).byte(OP_I32_SHL);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(2).byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(4).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_I32_CONST).s32(8).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_STORE).u32(2).u32(0);
+  w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT);
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD);
   w.byte(OP_I32_STORE).u32(2).u32(0);
 
   w.byte(OP_END);
@@ -9205,6 +9368,28 @@ class FuncEmitter {
    */
   private readonly resetStackBytes: boolean;
   /**
+   * True in a debug build (the shadow call stack on) when this function's
+   * prologue RESETS the trace entry count to 0 before its body runs: `main`
+   * and every root-module `pub fn` export — the same instance entries that
+   * reset g_stack, for the same reason (globals persist across calls, so a
+   * prior trapped call's never-popped entries must not poison re-entry).
+   * A reset function's own return paths never pop (its invocation entered
+   * through no pushed entry); every other function's return paths pop the
+   * innermost entry, guarded so a count already reset to 0 by an exported
+   * callee cannot drive the count negative — the same restart law the
+   * budget's reset documents, minus its underflow.
+   */
+  private readonly resetTraceCount: boolean;
+  /**
+   * The pool address and byte length of this function's own name in a debug
+   * build — the words every call site in this function pushes as the entry's
+   * caller-name pair (the frame an entry describes was executing THIS
+   * function). Undefined when the build carries no trace (release) or the
+   * lowering left no name (none does today: every FuncEmitter-emitted
+   * function is lowered, and the lowering interns every lowered name).
+   */
+  private readonly traceName: { ptr: number; len: number } | undefined;
+  /**
    * The function's frame slots in 8-byte units — every parameter slot (value
    * structs flatten) plus every declared local slot, a v128 slot weighing two
    * units (16 bytes) and everything else one. Combined with the emitted
@@ -9239,6 +9424,8 @@ class FuncEmitter {
     this.resetTrapRecord = resetTrapRecord;
     this.counters = counters;
     this.resetStackBytes = stackEmit.on && (fn.name === "main" || fn.exported === true);
+    this.resetTraceCount = traceEmit && (fn.name === "main" || fn.exported === true);
+    this.traceName = traceEmit ? traceNamesEmit?.get(fn.name) : undefined;
 
     // Assign Wasm local indices: params first (skipping unit params), then
     // non-param locals. A VALUE STRUCT local (an inline group) takes ONE
@@ -9427,6 +9614,14 @@ class FuncEmitter {
       // (or runs it after an earlier trapped call) never reports a stale one.
       this.w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_I32_CONST).s32(TRAP_KIND_NONE).byte(OP_I32_STORE).u32(2).u32(0);
     }
+    if (this.resetTraceCount) {
+      // The instance-entry reset (see resetTraceCount): a prior trapped
+      // call's entries were never popped — the trap unwound without running
+      // any return path — so the count starts this entry from 0. The
+      // reservation (base and capacity cells) is kept; only the count
+      // restarts.
+      this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(0);
+    }
     if (stackEmit.on) {
       if (this.resetStackBytes) {
         // The instance-entry reset (see resetStackBytes): a trap unwinds the
@@ -9471,6 +9666,13 @@ class FuncEmitter {
       // lowering.
       this.popStackBytes();
     }
+    if (traceEmit) {
+      // The implicit return path's shadow entry: the call this function
+      // answered pushed one entry, which its return pops (guardedly — see
+      // popTraceEntry). A reset function (main, an export) pushed nothing
+      // and pops nothing.
+      this.popTraceEntry();
+    }
     this.w.byte(OP_END);
     return this.w.bytes;
   }
@@ -9491,6 +9693,43 @@ class FuncEmitter {
     this.frameBytesConst();
     this.w.byte(OP_I32_SUB);
     this.w.byte(OP_GLOBAL_SET).u32(GLOBAL_STACK_BYTES);
+  }
+
+  /**
+   * Push this frame's shadow entry (debug builds only): the enclosing
+   * function's pool-interned name plus the call site's source offset, handed
+   * to `__rho_trace_push` BEFORE the arguments are evaluated, so a trap
+   * anywhere in the call's own evaluation — an argument's bounds check, the
+   * callee's depth-checked prologue, the callee's body — leaves the entry
+   * describing the call in flight. Emitted ahead of the argument pushes, so
+   * it never interleaves with them (any folded operand already on the
+   * operand stack stays untouched: the helper consumes its own three words).
+   */
+  private pushTraceEntry(siteOffset: number): void {
+    const name = this.traceName;
+    this.w.byte(OP_I32_CONST).s32(name?.ptr ?? 0);
+    this.w.byte(OP_I32_CONST).s32(name?.len ?? 0);
+    this.w.byte(OP_I32_CONST).s32(siteOffset);
+    this.w.byte(OP_CALL).u32(rt(FN_RHO_TRACE_PUSH));
+  }
+
+  /**
+   * Pop the innermost shadow entry (debug builds only, every return path of
+   * a non-reset function): the branchless law `count -= (count != 0)` — the
+   * guard keeps a prologue reset an exported callee performed mid-chain from
+   * driving the count negative (its law mirrors the budget's: a chain that
+   * passes through an exported function restarts the count, and the frames
+   * above that boundary are gone by design). Two loads against one branch:
+   * the plain paths stay straight-line code.
+   */
+  private popTraceEntry(): void {
+    if (this.resetTraceCount) return;
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT);
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_LOAD).u32(2).u32(0);
+    this.w.byte(OP_I32_CONST).s32(TRACE_STACK_COUNT).byte(OP_I32_LOAD).u32(2).u32(0);
+    this.w.byte(OP_I32_CONST).s32(0).byte(OP_I32_NE);
+    this.w.byte(OP_I32_SUB);
+    this.w.byte(OP_I32_STORE).u32(2).u32(0);
   }
 
   /**
@@ -10312,6 +10551,17 @@ class FuncEmitter {
           // corrupt the operand stack silently).
           throw new Error(`internal: call to '${instr.func}' has no function index`);
         }
+        // The debug build's shadow entry goes on BEFORE the arguments, and
+        // only when the callee has a rho frame to pop it: a user function or
+        // hoisted closure body pops on its own return paths. A runtime
+        // helper reached as an IR call (a constructor, a push's grow path) or
+        // an extern import has no rho return path, so it neither pushes nor
+        // pops — the shadow stack holds exactly the rho frames.
+        const callee = this.allFuncs?.get(instr.func);
+        const calleeHasRhoFrame = callee !== undefined && callee.extern === undefined;
+        if (traceEmit && calleeHasRhoFrame) {
+          this.pushTraceEntry(instr.span?.start ?? 0);
+        }
         // A checked access helper stages its call site's source offset for the
         // cold trap path inside the helper (which cannot know the site). Zero
         // when the lowerer carried no span, so a location is never stale.
@@ -10508,6 +10758,14 @@ class FuncEmitter {
         const callee = this.wIdx(instr.callee);
         const slot = this.wIdx(instr.slot);
         if (callee === undefined || slot === undefined) return;
+        // The debug build's shadow entry rides an indirect call too: the
+        // dispatch target is only known at run time, but the frame the entry
+        // describes (this function, at this call site) is not. The callee —
+        // always a rho function (a hoisted closure body or a fn-reference
+        // thunk) — pops the entry on its own return paths.
+        if (traceEmit) {
+          this.pushTraceEntry(instr.span?.start ?? 0);
+        }
         // The static signature (env first) selects the type index; it was
         // interned during the pre-pass before the type section was written.
         // A value-struct result's flattened member widths ride `retWasmList`
@@ -10599,6 +10857,13 @@ class FuncEmitter {
           // never reach here: an inlined body runs inside the caller's one
           // frame, which is exactly the frame the counter charged for.)
           this.popStackBytes();
+        }
+        if (traceEmit) {
+          // Every return path pops the shadow entry this invocation's call
+          // pushed — the same pairing law the discharge above follows, and
+          // the same inliner note: an inlined body never returns here, so
+          // its frame's entry belongs to the outer call that inlined past.
+          this.popTraceEntry();
         }
         w.byte(OP_RETURN);
         return;
@@ -11064,6 +11329,7 @@ const RUNTIME_DEPS: number[][] = [
   /* 56 rho_bytes_cmp_borrow */ [], // pure buffer reads, calls nothing
   /* 57 rho_array_fill_val */ [0, 5],
   /* 58 rho_array_fill_val_h */ [0, 5, 1, 2], // + rho_dup (slots past 0) and rho_drop (the zero-length transfer)
+  /* 59 __rho_trace_push */ [], // the bump path reports OOM through __rho_trap in trap mode (added below)
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -11301,6 +11567,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // release build stamps nothing, so the predicate can never fire and the
   // module stays byte-identical to the unchecked shape.
   overflowChecksEmit = opts?.debug === true;
+  // The same flag's shadow call stack: calls push (caller name, call site)
+  // onto the linear-memory trace stack, returns pop. The name map comes from
+  // the lowering (debug builds intern every function's name into the pool).
+  traceEmit = opts?.debug === true;
+  traceNamesEmit = traceEmit ? module.traceNames : undefined;
   // The stack-budget check defaults on; `false` (or the CLI's
   // `stack-budget = 0`) removes it entirely — no g_stack global, no prologue
   // work, no frame-size measurement.
@@ -11451,6 +11722,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // the call site with the located record, so `n` arrives non-negative.
     ["rho_array_fill_val", [I, I, I], [I], true],
     ["rho_array_fill_val_h", [I, I, I], [I], true],
+    // The debug build's shadow-stack push: (namePtr, nameLen, site) -> (),
+    // appending one entry to the linear-memory trace stack (see ir.ts and
+    // emitRhoTracePushBody). Included only in a debug build with at least
+    // one kept call site; appends keep the existing ordinals in place.
+    ["__rho_trace_push", [I, I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -12114,6 +12390,49 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `__rho_live_objects` is exported from every module (the host's exit-time
   // leak checks read it), so its helper is always in.
   called.add("__rho_live_objects");
+  // The debug build's shadow call stack: every call site whose callee has a
+  // rho frame pushes one entry through `__rho_trace_push` (the emitter
+  // writes the pushes, not the IR — the IR `call`s keep their own names).
+  // The helper comes in when the debug instrumentation is on AND at least
+  // one kept body actually calls such a callee — a call-free debug module
+  // (or one calling only runtime helpers and externs) carries neither the
+  // pushes nor the body.
+  if (traceEmit) {
+    let anyKeptCall = false;
+    const scanTraceCalls = (owner: IrFunc, instrs: IrInstr[]): boolean => {
+      const stack: IrInstr[][] = [instrs];
+      while (stack.length > 0) {
+        for (const instr of stack.pop()!) {
+          if (instr.k === "callIndirect") {
+            // An indirect dispatch always targets a hoisted rho body.
+            return true;
+          }
+          if (instr.k === "call") {
+            // An inlined element-access site is not a call at run time, and
+            // a runtime-helper or extern callee has no rho frame to pop the
+            // entry — neither pushes.
+            if (plans.get(owner)?.elementInline?.has(instr)) continue;
+            const callee = allFuncs.get(instr.func);
+            if (callee !== undefined && callee.extern === undefined) return true;
+            continue;
+          }
+          if (instr.k === "if") stack.push(instr.else, instr.then);
+          else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+          else if (instr.k === "blockScope") stack.push(instr.body);
+        }
+      }
+      return false;
+    };
+    for (const fn of keptFuncs) {
+      if (scanTraceCalls(fn, fn.body)) {
+        anyKeptCall = true;
+        break;
+      }
+    }
+    if (anyKeptCall) {
+      called.add("__rho_trace_push");
+    }
+  }
   // With the stack-budget check on, every function prologue's overflow path
   // calls `__rho_trap` directly (the emitter writes those calls, not the IR).
   if (stackEmit.on) {
@@ -12326,6 +12645,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitRhoBytesCmpBorrowBody,
     () => emitRhoFillValBody(WORD_SLOT), // rho_array_fill_val (word slots)
     emitRhoFillValHeapBody, // rho_array_fill_val_h (heap-typed word-slot fills)
+    emitRhoTracePushBody, // __rho_trace_push (the debug build's shadow stack)
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -12342,11 +12662,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // bodies' edge sets.
   const fixedDeps = RUNTIME_DEPS.map((deps, ord) => {
     const out = ord === FN_RHO_DROP && moduleHasWeakSlots(module) ? [...deps, FN_RHO_WEAK_DROP] : [...deps];
-    // In trap OOM mode every body with a bump path (the two allocators and
-    // the drop-stack reservation) reports through `__rho_trap`.
+    // In trap OOM mode every body with a bump path (the two allocators, the
+    // drop-stack reservation and the trace-stack reservation) reports
+    // through `__rho_trap`.
     if (
       oomEmit === "trap" &&
-      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH)
+      (ord === FN_RHO_ALLOC || ord === FN_RHO_RAW_ALLOC || ord === FN_RHO_DROP_PUSH || ord === FN_RHO_TRACE_PUSH)
     ) {
       out.push(FN_RHO_TRAP);
     }
@@ -12397,7 +12718,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // quiet unit-main program imports nothing at all.
   const wantsProcExit =
     mainFunc !== undefined && (mainFunc.wasmRet === "i32" || mainFunc.wasmRet === "i64");
-  const wantsOom = oomEmit === "hook" && (called.has("rho_alloc") || called.has("rho_raw_alloc"));
+  // The shadow-stack push counts as allocation-reachable too: its region
+  // grow is a bump path, and in hook mode it reports through the same
+  // `rho.oom` import the allocators use — a debug module whose only bump
+  // path is the trace region still needs the import (or the helper would
+  // reference a function index the module never imported).
+  const wantsOom =
+    oomEmit === "hook" &&
+    (called.has("rho_alloc") || called.has("rho_raw_alloc") || called.has("__rho_trace_push"));
   const imports: { module: string; name: string; typeIndex: number }[] = [];
   if (wantsOom) {
     fnRhoOom = imports.length;
@@ -12892,7 +13220,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
           throw new Error(`internal: stack-depth scan failed for function '${fn.name}': ${String(err instanceof Error ? err.message : err)}`);
         }
       })();
-      const frameBytes = FRAME_FIXED_OVERHEAD_BYTES + 8 * (emitter.frameSlotUnits + peakUnits);
+      // The debug build's shadow entry rides the charge: TRACE_ENTRY_BYTES
+      // per frame, so a depth the budget admits has exactly the memory its
+      // shadow stack needs for it — the two features compose (and the
+      // measured frames-that-fit law keeps holding, a debug frame being a
+      // fixed number of bytes deeper than the release frame of the same
+      // function).
+      const frameBytes =
+        FRAME_FIXED_OVERHEAD_BYTES + 8 * (emitter.frameSlotUnits + peakUnits) + (traceEmit ? TRACE_ENTRY_BYTES : 0);
       if (!Number.isSafeInteger(frameBytes) || frameBytes > 0x7fffffff) {
         throw new Error(`internal: function '${fn.name}' measured a frame of ${frameBytes} bytes, past the s32 range`);
       }

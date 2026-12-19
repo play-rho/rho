@@ -28,6 +28,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   checkProject,
   compileProject,
+  formatTraceLine,
+  readTraceStack,
   formatDiagnostic,
   formatResult,
   generateDeclarations,
@@ -1543,6 +1545,8 @@ type MainRun =
       reason: string;
       /** The record the module left, when the trap was a checked failure. */
       trap?: TrapRecord;
+      /** The instance, for post-mortem reads past the record (the debug build's shadow call stack). */
+      instance?: WebAssembly.Instance;
     }
   | {
       ok: false;
@@ -1550,6 +1554,7 @@ type MainRun =
       reason: string;
       /** The kind-7 record, for the caller's site resolution. */
       trap: TrapRecord;
+      instance?: WebAssembly.Instance;
     };
 
 /**
@@ -1678,6 +1683,34 @@ function trapMessage(
 }
 
 /**
+ * The debug build's shadow-call-stack line, composed the way `trapMessage`
+ * locates the trap itself: one `at <fn> (<file>:<line>:<col>)` per frame,
+ * innermost first, joined by ` ← `, capped with `... N more`. Undefined when
+ * the run left no frames — a release module pushes none and a finished run
+ * pops them all. A prebuilt module (no project) resolves no source position,
+ * the same answer its trap records give.
+ */
+function traceLine(
+  instance: WebAssembly.Instance | undefined,
+  project: ProjectCompileResult | undefined,
+  label: string,
+): string | undefined {
+  if (instance === undefined) return undefined;
+  return formatTraceLine(readTraceStack(instance), (frame) => {
+    if (project === undefined || frame.offset <= 0 || frame.offset >= project.composite.length) {
+      return undefined;
+    }
+    const { module, local } = locateDiagnostic(
+      { severity: "error", message: "", start: frame.offset, end: frame.offset },
+      project.modules,
+    );
+    const fileLabel = module.base === 0 ? label : displayPath(module.path);
+    const loc = offsetToLineCol(module.source, local.start);
+    return `${fileLabel}:${loc.line}:${loc.col}`;
+  });
+}
+
+/**
  * Call an instantiated module's `main()` and report what that did. A run that
  * cannot happen — there is no `main` to call — or cannot finish — the
  * allocator hit the memory limit, or a checked runtime failure (an
@@ -1713,9 +1746,9 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean, 
         // before trapping, so the host stays quiet (`rho run` relays stderr
         // live); the reason only names what failed, for test reports.
         if (trap.kind === TRAP_KIND_RESULT_ERR) {
-          return { ok: false, kind: "result-err", reason: resultErrWhat(instance, trap), trap };
+          return { ok: false, kind: "result-err", reason: resultErrWhat(instance, trap), trap, instance };
         }
-        return { ok: false, kind: "trap", reason: trapWhat(trap), trap };
+        return { ok: false, kind: "trap", reason: trapWhat(trap), trap, instance };
       }
     }
     throw err;
@@ -3046,6 +3079,13 @@ async function runCommand(): Promise<void> {
         // memory the trap record reports (hook-less trap mode) — names its
         // kind and, when the record carries an offset, the source position.
         console.error(`error: ${trapMessage(run.trap, project, label)}`);
+        // Under it, the debug build's shadow call stack: the frames that were
+        // in flight when the trap fired, innermost first. A release module
+        // pushes no entries, so ordinary runs print nothing here.
+        const trace = traceLine(run.instance, project, label);
+        if (trace !== undefined) {
+          console.error(trace);
+        }
       } else if (run.kind === "oom") {
         // The hook path: the module's allocator called rho.oom and the shim
         // threw RhoOOM — no record, no size, just the failure.

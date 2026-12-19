@@ -1980,6 +1980,29 @@ saturating included — are exact in both builds and stay the home of deliberate
 overflow handling: a suite that pins wrapped values is a release artifact, because
 in a debug build its own wrap-computing checks trap at their operators.
 
+A debug build also keeps a shadow call stack, so a trap prints more than one
+line. Every call pushes one entry onto a linear-memory stack — the calling
+function's name and the call site's offset — and every return path pops it;
+a trap unwinds without running any return path, so the frames that were in
+flight are still there when the host reads the memory after the trap. `rho
+run` prints them under the trap's own line as `at <fn> (<file>:<line>:<col>)
+← <caller> (<file>:<line>:<col>) ← ...`, innermost first; the innermost line
+of the whole stack is the trap line itself, which already names the faulting
+site. A runaway recursion keeps every frame the stack budget admits, so the
+render is depth-capped: the innermost 20 frames, then `... N more`. The
+shadow stack is linear memory, so the run is engine-independent by
+construction — under every engine the program behaves the same and the bytes
+survive the trap; the located rendering is the host's, and an external
+`wasmtime run` — which exposes no memory after a trap — shows its own crash
+report, the same boundary the trap record itself has. `main` and every `pub
+fn` export reset the entry count the way they reset the stack bytes, so
+re-entry after a trap starts clean; a chain through an exported function
+restarts the trace at that boundary, exactly like the budget restarts its
+count. The stack budget charges the shadow words (12 bytes per frame) with
+the frame, so a depth the budget admits has exactly the memory its shadow
+stack needs. Release builds push nothing — no entries, no reservation, no
+helper — and stay byte-identical to the unchecked shape.
+
 ### Documentation
 
 A declaration's description is a contiguous run of `///` comment lines whose last line

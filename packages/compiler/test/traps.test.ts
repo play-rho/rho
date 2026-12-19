@@ -1,19 +1,22 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compile,
-  instantiateRho,
-  offsetToLineCol,
   MAP_MUTATED_TRAP_MESSAGE,
   OPTION_NONE_TRAP_MESSAGE,
+  TRACE_STACK_COUNT,
   TRAP_KIND_ASSERT,
-  TRAP_KIND_STACK,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_MAP_MUTATED,
   TRAP_KIND_NONE,
   TRAP_KIND_OPTION_NONE,
+  TRAP_KIND_STACK,
   TRAP_RECORD_ADDR,
+  compile,
+  instantiateRho,
+  offsetToLineCol,
+  readTraceStack,
+  type TraceStackFrame,
 } from "../src/index.js";
 
 /**
@@ -1341,5 +1344,249 @@ fn main() -> i32 {
     assert.equal(rec.kind, TRAP_KIND_MAP_MUTATED);
     const loc = offsetToLineCol(source, rec.offset);
     assert.equal(loc.line, 4);
+  });
+});
+
+describe("traps: the debug build's shadow call stack", () => {
+  // The debug flag's third instrument: every call whose callee has a rho
+  // frame pushes one entry — the caller's pool-interned name and the call
+  // site's offset — onto a linear-memory shadow stack, and every return path
+  // pops it. A trap leaves the frames in flight readable in memory; a clean
+  // run pops them all; main and the exports reset the count like they reset
+  // g_stack. Release builds push nothing and stay byte-identical.
+
+  const LIST_OVERFLOW = `fn sum(list: Array[i32], i: i32) -> i32 {
+  if i >= list.len() {
+    2147483647
+  } else {
+    sum(list, i + 1) + list.get(i)
+  }
+}
+fn main() -> i32 {
+  let mut list: Array[i32] = Array.new();
+  let mut k = 0;
+  while k < 64 {
+    list.push(5);
+    k += 1;
+  }
+  sum(list, 0)
+}`;
+
+  /** Compile in debug, run main expecting the trap, and return the trace frames. */
+  async function trappedTrace(source: string): Promise<TraceStackFrame[]> {
+    const result = compile(source, { build: { debug: true } });
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // The trap is the point.
+    }
+    return readTraceStack(instance);
+  }
+
+  it("a trapping deep recursion leaves the frames in flight, innermost first", async () => {
+    const frames = await trappedTrace(LIST_OVERFLOW);
+    assert.ok(frames.length >= 20, `a 64-deep descent leaves its frames, got ${frames.length}`);
+    // Every recursive level called at the same site: the innermost frames all
+    // name sum at the recursion's line.
+    for (let i = 0; i < 20; i++) {
+      assert.equal(frames[i]!.name, "sum");
+      const loc = offsetToLineCol(LIST_OVERFLOW, frames[i]!.offset);
+      assert.equal(loc.line, 5, "the recursive call site");
+    }
+    // The outermost frame is main, at its call into sum.
+    const bottom = frames[frames.length - 1]!;
+    assert.equal(bottom.name, "main");
+    const loc = offsetToLineCol(LIST_OVERFLOW, bottom.offset);
+    assert.equal(loc.line, 15, "main's call into sum");
+    assert.ok(bottom.offset > 0);
+  });
+
+  it("a shallow trap names the caller chain exactly", async () => {
+    // Bodies padded past the inliner's per-caller cap, so every frame
+    // survives as a real frame: inner is the trapping frame (the record's
+    // line), middle and main are the trace.
+    const pad = (n: number): string =>
+      Array.from({ length: n }, (_, k) => `  s += ${k + 1};`).join("\n");
+    const source = `fn inner() -> i32 {
+  let mut s = 0;
+${pad(40)}
+  let big = 2147483647;
+  s + big
+}
+fn middle(x: i32) -> i32 {
+  let mut s = x;
+${pad(40)}
+  s + inner()
+}
+fn main() -> i32 {
+  middle(2)
+}`;
+    const frames = await trappedTrace(source);
+    assert.equal(frames.length, 2, "inner is the trapping frame (the record's line); middle and main are the trace");
+    assert.deepEqual(frames.map((f) => f.name), ["middle", "main"]);
+    assert.equal(offsetToLineCol(source, frames[0]!.offset).line, 88, "middle's call into inner");
+    assert.equal(offsetToLineCol(source, frames[1]!.offset).line, 91, "main's call into middle");
+  });
+
+  it("a clean run pops every entry, and re-entry after a trap starts fresh", async () => {
+    const result = compile(LIST_OVERFLOW, { build: { debug: true } });
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    const main = instance.exports["main"] as () => unknown;
+    const trapped = (() => {
+      try {
+        main();
+        return false;
+      } catch {
+        return true;
+      }
+    })();
+    assert.equal(trapped, true);
+    const afterTrap = readTraceStack(instance).length;
+    assert.ok(afterTrap >= 20, "the trap left its frames");
+    // Re-entry: main's prologue resets the count, so the second run reports
+    // exactly the frames of its own descent — not the first run's plus them.
+    const second = (() => {
+      try {
+        main();
+        return "clean";
+      } catch {
+        return "trapped";
+      }
+    })();
+    assert.equal(second, "trapped");
+    assert.equal(readTraceStack(instance).length, afterTrap, "the second run's frame count is its own");
+    // A clean program's run leaves nothing.
+    const clean = compile(`fn main() -> i32 {\n  7\n}`, { build: { debug: true } });
+    const cleanInstance = await instantiateRho(clean.wasm!.slice(), () => {});
+    (cleanInstance.exports["main"] as () => unknown)();
+    assert.equal(readTraceStack(cleanInstance).length, 0, "a finished run pops every entry");
+  });
+
+  it("a chain through an exported function restarts the count and stays clean", async () => {
+    // The reset law main shares with the exports: mid's prologue resets the
+    // count to 0, erasing the entries above it; its own return paths pop
+    // nothing, and the callers' pops are guarded, so the count can never go
+    // negative and the next trap reports only the frames below the boundary.
+    const source = `fn leaf(n: i32) -> i32 {
+  n + 1
+}
+pub fn mid(n: i32) -> i32 {
+  leaf(n) * 2
+}
+fn f(n: i32) -> i32 {
+  mid(n) + 1
+}
+fn main() -> i32 {
+  f(1)
+}`;
+    const result = compile(source, { build: { debug: true } });
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => unknown)(), 5);
+    assert.equal(readTraceStack(instance).length, 0, "the run ends with the count at 0");
+    // A host call into the export resets the count the same way, and the
+    // next main still runs clean.
+    (instance.exports["mid"] as (n: number) => unknown)(9);
+    assert.equal((instance.exports["main"] as () => unknown)(), 5);
+    assert.equal(readTraceStack(instance).length, 0);
+  });
+
+  it("an indirect call through a closure value leaves its frames too", async () => {
+    // The callee rides an array slot, so the dispatch is a true call_indirect
+    // (the devirtualizer cannot know the target), and both bodies are padded
+    // past the inliner's cap: the trapping add stays in the closure's frame,
+    // run's dispatch and main's call are the frames above it.
+    const pad = (indent: string): string =>
+      Array.from({ length: 40 }, (_, k) => `${indent}s += ${k + 1};`).join("\n");
+    const source = `fn run(f: (i32) -> i32, x: i32) -> i32 {
+  let mut s = x;
+${pad("  ")}
+  f(x) + x
+}
+fn main() -> i32 {
+  let mut fs: Array[(i32) -> i32] = Array.new();
+  fs.push(fn(n: i32) -> i32 {
+    let mut s = n;
+${pad("    ")}
+    let big = 2147483647;
+    s + big
+  });
+  run(fs.get(0), 3)
+}`;
+    const frames = await trappedTrace(source);
+    assert.equal(frames.length, 2, "the closure's trapping frame is the record's line; run and main are the trace");
+    assert.deepEqual(frames.map((f) => f.name), ["run", "main"]);
+    const dispatchLine = source.split("\n").findIndex((l) => l.includes("f(x) + x")) + 1;
+    const callLine = source.split("\n").findIndex((l) => l.includes("run(fs.get(0), 3)")) + 1;
+    assert.equal(offsetToLineCol(source, frames[0]!.offset).line, dispatchLine, "run's dispatch site");
+    assert.equal(offsetToLineCol(source, frames[1]!.offset).line, callLine, "main's call into run");
+  });
+
+  it("the stack budget charges the shadow bytes: a debug frame is deeper than the release frame", async () => {
+    // The composition law: frameBytes includes TRACE_ENTRY_BYTES in a debug
+    // build, so the same budget admits strictly fewer frames of the same
+    // function. The budget binds first (65536 fires far above the engine's
+    // own stack), and both builds trap with rho's kind-4 record — the
+    // measured depths are deterministic, never wall-clock.
+    const source = `fn spin(n: i32) -> i32 {
+  if n <= 0 { 0 } else { 1 + spin(n - 1) }
+}
+pub fn drive(n: i32) -> i32 {
+  spin(n)
+}
+fn main() -> i32 {
+  spin(3)
+}`;
+    const depthOf = async (debug: boolean): Promise<number> => {
+      const result = compile(source, { build: { stackBudget: 65536, ...(debug ? { debug: true } : {}) } });
+      assert.equal(result.ok, true);
+      const instance = await instantiateRho(result.wasm!.slice(), () => {});
+      const f = instance.exports["drive"] as (n: number) => unknown;
+      let lo = 0;
+      let hi = 20000;
+      let ok = false;
+      try {
+        f(hi);
+        lo = hi;
+        ok = true;
+      } catch {
+        // search inside
+      }
+      if (!ok) {
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          try {
+            f(mid);
+            lo = mid;
+          } catch {
+            hi = mid;
+          }
+        }
+      }
+      return lo;
+    };
+    const release = await depthOf(false);
+    const debug = await depthOf(true);
+    assert.ok(debug < release, `the debug frame's shadow bytes must cost depth: debug ${debug} vs release ${release}`);
+  });
+
+  it("a release build pushes nothing and stays byte-identical to the flag-off shape", async () => {
+    const plain = compile(LIST_OVERFLOW);
+    const flagged = compile(LIST_OVERFLOW, { build: { debug: false } });
+    assert.ok(plain.ok && flagged.ok);
+    assert.deepEqual([...flagged.wasm!], [...plain.wasm!], "an explicit debug:false is the default build, byte for byte");
+    const instance = await instantiateRho(plain.wasm!.slice(), () => {});
+    try {
+      (instance.exports["main"] as () => unknown)();
+    } catch {
+      // the stack budget's own trap; the record is the point
+    }
+    assert.equal(readTraceStack(instance).length, 0, "a release module pushes no entries");
+    // And the trace helper is not in a release module at all: the standard
+    // name section carries only the program's own functions and the runtime.
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const view = new DataView(memory.buffer);
+    assert.equal(view.getUint32(TRACE_STACK_COUNT, true), 0, "the cells a debug build writes stay zero");
   });
 });

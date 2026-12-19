@@ -19,6 +19,8 @@ import { instantiateRho } from "@play-rho/compiler";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 
+const hasWasmtime = spawnSync("wasmtime", ["--version"], { encoding: "utf8" }).status === 0;
+
 /** Run the CLI from inside `dir`, so manifest discovery sees that tree. */
 function rhoIn(dir, ...args) {
   const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
@@ -462,3 +464,95 @@ function existsSyncFor(path) {
     return false;
   }
 }
+
+describe("rho CLI: the debug build's shadow-call-stack backtrace", () => {
+  // A `debug = true` build leaves its shadow call stack in linear memory on a
+  // trap, and `rho run` prints it under the trap's own line: `at <fn>
+  // (<file>:<line>:<col>) ← ...`, innermost first, depth-capped at 20 frames
+  // with `... N more`. A release build pushes no entries, so its stderr is
+  // the one `error:` line. The shadow stack is linear memory, so the run
+  // itself is engine-independent; `--wasmtime` still shows its own crash
+  // report, because the engine exposes no memory after a trap — the same
+  // boundary the trap record itself has.
+
+  /** A non-tail recursion over a list, overflowing in the frames in flight. */
+  const LIST_OVERFLOW = [
+    "fn sum(n: i32) -> i32 {",
+    "  if n <= 0 {",
+    "    2147483647",
+    "  } else {",
+    "    sum(n - 1) + n",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  sum(2)",
+    "}",
+  ].join("\n");
+
+  it("a debug run prints the trap line and the call stack under it; release prints the trap line alone", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "trace", ["[profiles.debug]", "debug = true", ""].join("\n"), LIST_OVERFLOW);
+      const debug = rhoIn(project, "run", "--profile", "debug");
+      assert.equal(debug.status, 1);
+      assert.equal(
+        debug.stderr,
+        "error: integer overflow at src/main.rho:5:5\nat sum (src/main.rho:5:5) ← main (src/main.rho:10:3)\n",
+        "the trap line, then the call stack under it, innermost first",
+      );
+      const release = rhoIn(project, "run");
+      assert.equal(release.stderr, "", "a release run prints no trace");
+      assert.equal(release.status, 2, "the release build wraps through the same program (the wrapped value's low byte)");
+    }));
+
+  it("a shallow debug trap names the caller chain up to main", () =>
+    inScratch(async (dir) => {
+      // The padding keeps every frame real: the inliner would fold a tiny
+      // chain into main, and the trace would have nothing to show.
+      const pad = (n) => Array.from({ length: n }, (_, k) => `  s += ${k + 1};`).join("\n");
+      const chain = [
+        "fn inner() -> i32 {",
+        "  let mut s = 0;",
+        ...pad(40).split("\n"),
+        "  let big = 2147483647;",
+        "  s + big",
+        "}",
+        "",
+        "fn middle(x: i32) -> i32 {",
+        "  let mut s = x;",
+        ...pad(40).split("\n"),
+        "  s + inner()",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  middle(2)",
+        "}",
+      ].join("\n");
+      const project = makeProject(dir, "chain", ["[build]", "debug = true", ""].join("\n"), chain);
+      const debug = rhoIn(project, "run");
+      assert.equal(debug.status, 1);
+      // Line math for the constructed file: inner's `s + big` lands on line
+      // 44 (1 fn + 1 let + 40 pad + 1 let + 1 add), middle's call on 89 and
+      // main's on 93 (the second pad pushes them past inner's).
+      assert.equal(
+        debug.stderr,
+        "error: integer overflow at src/main.rho:44:3\n" +
+          "at middle (src/main.rho:89:7) ← main (src/main.rho:93:3)\n",
+      );
+    }));
+
+  it("the same debug module runs under --wasmtime with the same stdout; the trace rendering stays the in-process host's", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "engines", ["[build]", "debug = true", ""].join("\n"), LIST_OVERFLOW);
+      const inProcess = rhoIn(project, "run");
+      assert.equal(inProcess.status, 1);
+      const external = rhoIn(project, "run", "--wasmtime");
+      assert.notEqual(external.status, 0, "the debug module traps under wasmtime too (wasmtime's own crash status)");
+      // Both engines see the same module: the shadow stack rides linear
+      // memory, so the run's behavior — the trap, the exit status — is
+      // engine-independent. wasmtime's crash report (its own stderr, no rho
+      // source position) stands in for the located lines its engine cannot
+      // read out of the memory it does not expose.
+      assert.equal(external.stdout, inProcess.stdout, "the program's own output is identical");
+    }));
+});

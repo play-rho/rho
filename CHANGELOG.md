@@ -353,6 +353,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The interop page gains a "Node, no bundler" section whose three cards are
   pinned by the site-docs suite to real runs of the documented commands.
   webpack's plugin waits for the same surface.
+- **debug builds keep a shadow call stack — a trapped run prints its rho
+  stack with locations** — the third instrument behind `debug = true`
+  (beside `debug_assert` and the overflow checks): every call whose callee
+  has a rho frame pushes one entry — the CALLER function's pool-interned
+  name and the call site's composite-source offset — onto a linear-memory
+  shadow stack (state cells in the trap record's reserved window, entries
+  bump-reserved with doubling growth, the drop-stack's reservation law),
+  and every return path pops the innermost entry. A trap unwinds without
+  running any return path, so the frames in flight survive in memory until
+  the host reads them — engine-independent by construction, the same law
+  the trap record has — and `rho run` prints them under the trap's own
+  line as `at sum (list.rho:5:5) ← main (list.rho:10:3)`, innermost first,
+  the innermost line of the whole stack being the trap line itself; a
+  runaway recursion's render is depth-capped at the innermost 20 frames
+  plus `... N more`. `main` and every `pub fn` export reset the entry
+  count like they reset g_stack, so re-entry after a trap starts fresh,
+  and a chain through an exported function restarts the trace at that
+  boundary — the budget's own restart law; the pops are guarded so that
+  restart can never drive the count negative. The two features compose:
+  the stack budget charges the 12 shadow bytes with every frame
+  (`frameBytes`), so a depth the budget admits has exactly the memory its
+  shadow stack needs. Release builds push nothing, include no helper,
+  carry no name pool and stay byte-identical to the unchecked shape
+  (verified once against the pre-change compiler, pinned by
+  debug-false-is-the-default byte equality). The compiler exposes
+  `readTraceStack` (frames innermost-first, names decoded) and
+  `formatTraceLine` (the joined, capped `at ...` line); `run()` composes a
+  `trace` field beside `error`; the playground's `executeProgram` decodes
+  the same cells into the rendered text's second line and a structured
+  `stackTrace` array. Tests: the compiler suite pins the frame walk (deep
+  and shallow chains, an indirect call through an array-dispatched
+  closure), the clean-run zero, the re-entry and export-boundary resets,
+  the budget-composition depth law, and the release byte law;
+  `tools/debug-backtrace.test.mjs` pins `run()`'s exact `error` + `trace`
+  lines including the cap; the CLI suite pins `rho run`'s stderr (debug
+  and release) and the wasmtime leg's engine-independence; the new
+  claimcheck probes (`trap/trace-list-overflow-debug`,
+  `trap/trace-caller-chain-debug`, `trap/trace-reentry-fresh-debug`) hold
+  the stack, the caller chain and the re-entry law through the real
+  pipeline.
 
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
