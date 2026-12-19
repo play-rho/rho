@@ -384,6 +384,37 @@ describe("std/iter", () => {
       "fcontains-negzero=true",
       "fe=3 1 4 1 5", // forEach ran once per element, in order
       "pipe=8", // take 2 of map double of filter evens: the one intermediate array
+      // the lazy view (1.4): the same laws, one fused loop per terminal,
+      // every answer riding with its eager twin so the spellings cannot drift
+      "lazysum=28", // evens 4 2 8 doubled, summed — the bench pipeline's shape
+      "lazysum-eager=28", // the eager twin answers the same number
+      "lazycompose=40 60", // filter∘filter then map∘map: written order = application order
+      "lazyfilter-raw=8 4 16", // THE VIEW'S OWN LAW: filter tests the RAW element even after a map
+      "lazyfilter-raw-eager=6 2 8 2 10 4 16", // the eager twin spells the OTHER reading (all doubled values are even)
+      "lazytake=4 2", // take bounds the first two SURVIVORS, not the first two raw slots
+      "lazytake-zero=0", // the clamp law
+      "lazytake-neg=0",
+      "lazytake-past=3", // past the end: everything that passes
+      "lazytake-clamp=2 2", // two takes clamp to the smaller bound, in either order
+      "lazyfirst=4 after 3 visits", // the short circuit: the walk stopped at the first survivor
+      "lazyfirst-hit=4",
+      "lazyfirst-miss=none", // filter-all answers None
+      "lazyfirst-empty=none", // the empty root answers None
+      "lazyempty-sum=0", // the vacuous cases, per terminal: empty root
+      "lazyempty-count=0",
+      "lazyempty-join=", // empty in, "" out
+      "lazyempty-collect=0",
+      "lazyall-sum=0", // filter-all: nothing survives any terminal
+      "lazyall-count=0",
+      "lazyall-join=",
+      "lazyforeach=2 4", // forEach ran on the survivors, in order; the empty root contributed nothing
+      "lazyjoin=rho!|to!|wasm!", // the separator rides between answers
+      "lazyjoin-nums=2, 4, 6", // numbers print through the interpolation law
+      "lazysum64=3000000003", // the wide spelling, same-shaped as the eager one
+      "lazysumf=2.75", // the float spelling
+      "lazymap=12", // lazyMap: rows to scores, the filter still testing the raw row
+      "lazyinput=7 true", // the view held the root alive and never mutated it
+      "lazyagree=true 1600", // 64 LCG elements: the two spellings agree element for element
       "",
     ]);
   });

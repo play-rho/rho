@@ -222,7 +222,7 @@ const STD_UNIT_VERSIONS = {
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
   font: ["1.0.0", "fresh unit; nothing after"],
-  iter: ["1.3.0", "minor: find (position's element-shaped twin, short-circuit) and flatMap (map + flatten in one walk, no array-of-arrays) added after 1.2.0's extremes; the eager Array[T] combinators and every existing pin unchanged"],
+  iter: ["1.4.0", "minor: the lazy view added after 1.3.0's find/flatMap — iter::lazy + the Lazy[T, U] struct (filter/map/take composing by wrap, the fused-loop terminals count/sum/sumI64/sumF64/collect/forEach/first/join) and the free lazyMap cross-type projection; the eager Array[T] combinators and every existing pin unchanged"],
   geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, added after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the hard fill's bytes pinned unchanged)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],

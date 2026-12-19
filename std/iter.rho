@@ -1,15 +1,17 @@
-// version: 1.3.0
-/// iter — eager combinators over Array[T], written in rho.
+// version: 1.4.0
+/// iter — eager combinators over Array[T] plus the lazy view, written in
+/// rho.
 ///
-/// THE SHAPE, stated honestly up front: every combinator is EAGER. `map`
-/// allocates its answer array and walks the whole input before answering;
-/// there are no lazy iterators, no views, no per-step machinery — the
-/// allocation per combinator is the design, and rho's deterministic
-/// reference counting releases each intermediate array exactly when its
-/// last reference dies (the driver's leak check pins zero live objects
-/// through chained pipelines). A pipeline `iter::map(iter::filter(xs, p),
-/// f)` costs one intermediate array; when a hand-rolled single loop would
-/// beat that, write the loop — the combinators buy clarity, not magic.
+/// THE EAGER SHAPE, stated honestly up front: every free-function
+/// combinator is EAGER. `map` allocates its answer array and walks the
+/// whole input before answering — the allocation per combinator is the
+/// design, and rho's deterministic reference counting releases each
+/// intermediate array exactly when its last reference dies (the driver's
+/// leak check pins zero live objects through chained pipelines). A
+/// pipeline `iter::map(iter::filter(xs, p), f)` costs one intermediate
+/// array per stage; when a hand-rolled single loop would beat that, write
+/// the loop or reach for the lazy view below — the combinators buy
+/// clarity, not magic.
 ///
 /// FUNCTIONS, not functors. The per-element logic rides a first-class fn
 /// parameter (the light closures `fn(x) => expr`, whose types the
@@ -26,7 +28,47 @@
 /// hit); min/maxBy answer the first of equal elements (the walk keeps a
 /// strictly-better test). Every function returns a NEW array or a scalar;
 /// no input is ever mutated. Empty in, empty (or false / zero / None)
-/// out — no combinator traps.
+/// out — no combinator traps. The lazy view (below) obeys the same laws,
+/// one fused loop at a time.
+///
+/// EAGER OR LAZY. The free functions above are the tool when the answer
+/// ARRAY is the product — kept, reused, indexed, or consumed more than
+/// once — and when the pipeline is short enough that clarity is the whole
+/// job. The lazy view (`iter::lazy`, the `Lazy[T, U]` struct at the bottom
+/// of this unit) is the tool when ONE consumer walks a big input once:
+/// `.filter(p).map(g).take(n)` compose by wrapping (each wrap allocates
+/// one small struct, never an array of elements) and the terminal
+/// (`.sum()`, `.count()`, `.collect()`, `.join(sep)`, `.forEach(f)`,
+/// `.first()`, the wide sums) runs ONE fused loop over the whole chain —
+/// zero per-element heap traffic, so a filter that drops most of a large
+/// input never materializes what it drops, and the peak pages stay at the
+/// root's. The measured shape (lab/notes/std-iter-lazy.md, method and
+/// attribution there): on a filter+map+sum over 100k i32 the lazy pipeline
+/// allocates NOTHING per element — the same peak pages as the hand-rolled
+/// loop, no intermediate array — and lands between the hand-rolled loop
+/// and the eager spelling. The remaining wall distance is the compiler's,
+/// not the view's: the loop's predicate and transform are direct
+/// named-fn calls and today's compiler inlines them into the body, while
+/// the view's stages are first-class fn VALUES held in struct fields,
+/// which are indirect calls — the view already holds the call count at
+/// the loop's own floor (one predicate, one transform per element, never
+/// a wrapper call), so devirtualization through struct fields is the
+/// lever that closes it. A view is consumed once, though — pull the same
+/// elements twice and the eager spelling (or `.collect()`) is the honest
+/// choice.
+///
+/// THE VIEW'S OWN LAW, stated here because every method obeys it: the
+/// chain is `raw element -> keep?(raw) -> f?(raw) -> limit survivors`.
+/// `.filter(p)` ALWAYS tests the RAW element (the root array's own element
+/// type `T`) — never a mapped value; `.map(g)` transforms raw to current
+/// and a second `.map` composes (`g` after the earlier map, written order
+/// = application order); `.take(n)` bounds the first n elements that PASS
+/// the filters, not the first n raw slots. A predicate that needs the
+/// MAPPED value is either folded into a raw-domain test by hand
+/// (`.map(g).filter(fn(x: T) => q(g(x)))` — the transform then runs once
+/// for the test and once for the answer) or spelled eagerly. The view
+/// holds its root array alive for as long as the view lives and never
+/// mutates it.
 ///
 /// WHAT LIVES WHERE. One home per function across the array units: the
 /// closure-carrying combinators live HERE; the permutation-and-search
@@ -613,5 +655,414 @@ pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
   while i < n {
     f(xs[i]);
     i += 1;
+  }
+}
+
+// ------------------------------------------------------------- the lazy view --
+
+// The unit header's EAGER OR LAZY section carries the when-to-use law; this
+// block carries the HOW. A view is a struct holding the root array, the two
+// stage closures and the take bound — that is the whole machinery, and the
+// language expresses it exactly: generic struct with fn-typed fields, the
+// light closures the expected fn types name, and composition by rebuilding
+// the struct with a composed closure. Three compiler boundaries shaped the
+// surface, stated here so the next designer does not re-derive them: a
+// method of a generic impl cannot declare its own type parameters
+// (`map[V]` is refused), so the cross-type projection is the free function
+// `lazyMap` while the fluent `.map` spells the same-element transform; an
+// impl block must carry ALL of the struct's type parameters (no
+// `impl Lazy[T, i32]`), so the numeric sums are three methods whose bodies
+// monomorphize per element type — calling `.sum()` on a non-i32 element
+// refuses at the call site, naming the operation, exactly the "checked when
+// first needed" law spec/overview.md gives generic bodies; and a terminal's
+// pass-through branch is inexpressible (`y = if hasMap { f(x) } else { x }`
+// mixes T and U — the checker cannot see that hasMap false implies U == T),
+// which is why a fresh view stores dormant accept-all/identity closures
+// beside the hasKeep/hasMap flags instead of an absent-stage marker, and why
+// the flags branch only in the WRAPS (there both branches are fn values of
+// the same type) — the depth-1 pipeline never executes a wrapper, and the
+// dormant identity is the one call a no-map view still makes.
+
+/// The lazy view over `xs`: the root array, the filter and map stages, and
+/// the take bound. Build one with `lazy`, compose with `.filter` / `.map` /
+/// `.take` / `lazyMap`, consume once with a terminal (`.sum`, `.count`,
+/// `.collect`, `.join`, `.forEach`, `.first`, the wide sums). Treat the
+/// fields as private: every legal pipeline is spelled through the methods,
+/// and the terminal loop reads them so the caller never has to.
+///
+/// The fields, for the record (the unit header's THE VIEW'S OWN LAW has the
+/// semantics): `data` is the root the view holds alive and never mutates;
+/// `keep` is the filter stage over the RAW element — the stage the FIRST
+/// `.filter` installs directly (a fresh view's slot holds a dormant
+/// accept-all that no terminal calls), a second filter composes
+/// `old && new`; `f` is the map stage raw-to-current, the first `.map`'s
+/// `g` directly, a second composed `g∘f` (the root's slot holds a dormant
+/// identity); `hasKeep` / `hasMap` say the dormant stages are live, so a
+/// depth-1 pipeline's fused loop makes exactly the calls the hand-rolled
+/// loop makes — one predicate, one transform — and no wrapper ever runs;
+/// `limit` is the survivor bound `take` wrote, negative until then.
+pub struct Lazy[T, U] {
+  data: Array[T],
+  keep: (T) -> bool,
+  hasKeep: bool,
+  f: (T) -> U,
+  hasMap: bool,
+  limit: i32,
+}
+
+/// The lazy view of `xs` — an empty pipeline (no filter, no map, no take
+/// bound) that consumes nothing until a terminal runs it. Building it
+/// allocates one small struct plus the two dormant stage closures the
+/// fields require (no stage is live, so no terminal ever calls them);
+/// each combinator wrap rebuilds the struct, and a wrap that composes a
+/// second stage of the same kind allocates that closure too — never an
+/// array of elements. The terminal runs ONE fused loop applying the whole
+/// chain per element. `xs` is held, not copied: the view keeps the root
+/// alive and never mutates it. The unit header (EAGER OR LAZY) has the
+/// when-to-use law against the eager combinators.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 28
+/// // expect-print: 8 4 16
+/// // expect-print: 2
+/// import "std/iter";
+///
+/// fn main() -> i32 {
+///   // One fused loop per terminal: the filter drops the odds, the map
+///   // doubles the evens, and no intermediate array exists anywhere —
+///   // sum answers 8+4+16 without materializing either stage.
+///   let xs = [3, 1, 4, 1, 5, 2, 8];
+///   let total = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///     .map(fn(v: i32) -> i32 { v * 2 }).sum();
+///   println("${total}");
+///   let doubled = iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 })
+///     .map(fn(v: i32) -> i32 { v * 2 }).collect();
+///   let mut line = "";
+///   let mut i = 0;
+///   while i < doubled.len() {
+///     if i > 0 {
+///       line += " ";
+///     }
+///     line += "${doubled[i]}";
+///     i += 1;
+///   }
+///   println(line);
+///   // take bounds the SURVIVORS: the first two evens, not the first two
+///   // raw slots — the walk stops once the bound is met.
+///   println("${iter::lazy(xs).filter(fn(v: i32) -> bool { v % 2 == 0 }).take(2).count()}");
+///   0
+/// }
+/// ```
+pub fn lazy[T](xs: Array[T]) -> Lazy[T, T] {
+  // The dormant slots: the flags say no stage is live, so no terminal
+  // ever calls these — they exist because the fields need a fn value.
+  Lazy { data: xs, keep: fn(x: T) -> bool {
+    true
+  }, hasKeep: false, f: fn(x: T) -> T {
+    x
+  }, hasMap: false, limit: -1 }
+}
+
+/// The CROSS-TYPE projection: `v` with each current element through `g`,
+/// as a view over `g`'s element type. The fluent `.map` cannot spell this
+/// stage — a method of a generic impl cannot declare its own type
+/// parameters, the language boundary this unit documents (see the lazy
+/// view's block comment) — so the one stage that changes the element type
+/// is a free function, and the chain it sits in reads
+/// `lazyMap(iter::lazy(rows).filter(p), fn(r) => r.score).sum()`. `g` composes
+/// onto whatever map stage `v` already carries (written order = application
+/// order); filters keep testing the RAW element (the view's own law).
+pub fn lazyMap[T, U, V](v: Lazy[T, U], g: (U) -> V) -> Lazy[T, V] {
+  let oldF = v.f;
+  Lazy[T, V] { data: v.data, keep: v.keep, hasKeep: v.hasKeep, f: fn(x: T) -> V {
+    g(oldF(x))
+  }, hasMap: true, limit: v.limit }
+}
+
+/// The view's state surface. Every wrap (filter/map/take) rebuilds the view
+/// value — fields are immutable, the input view is never touched — and every
+/// terminal (count/sum/sumI64/sumF64/collect/forEach/first/join) spells its
+/// own fused walk: one bounds-checked index, the keep test, the map call,
+/// the survivor-bound check, with the fields hoisted into locals. That shape
+/// is what keeps the lazy pipeline's per-element cost at the hand-rolled
+/// loop's own call floor (lab/notes/std-iter-lazy.md has the numbers and the
+/// attribution of what remains).
+impl Lazy[T, U] {
+  /// `v` keeping the raw elements `p` accepts. `p` ALWAYS tests the raw
+  /// element — the root array's own element type `T` — never a mapped
+  /// value (the view's own law): the chain
+  /// `.filter(p).map(g)` runs p then g per element, and a `.filter` after a
+  /// `.map` filters the same raw slots, not the mapped answers. The first
+  /// filter installs `p` directly (the dormant accept-all never runs); a
+  /// second composes (`old(x) && p(x)`, one closure allocation); order
+  /// preserved; the input view untouched.
+  pub fn filter(self, p: (T) -> bool) -> Lazy[T, U] {
+    let oldKeep = self.keep;
+    let newKeep = if self.hasKeep {
+      fn(x: T) -> bool {
+        oldKeep(x) && p(x)
+      }
+    } else {
+      p
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: newKeep,
+      hasKeep: true,
+      f: self.f,
+      hasMap: self.hasMap,
+      limit: self.limit,
+    }
+  }
+
+  /// `v` with each current element through `g` — the same-element
+  /// transform, `g: (U) -> U`. The first `.map` installs `g` directly; a
+  /// second composes (`g` runs after the earlier map, written order =
+  /// application order, one closure allocation); the element type never
+  /// changes, which is what lets this stage ride the fluent chain (the
+  /// cross-type projection is `lazyMap`, the free function, for the
+  /// language boundary the unit documents). Filters keep testing the raw
+  /// element; the input view untouched.
+  pub fn map(self, g: (U) -> U) -> Lazy[T, U] {
+    let oldF = self.f;
+    let newF = if self.hasMap {
+      fn(x: T) -> U {
+        g(oldF(x))
+      }
+    } else {
+      g
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: self.keep,
+      hasKeep: self.hasKeep,
+      f: newF,
+      hasMap: true,
+      limit: self.limit,
+    }
+  }
+
+  /// `v` answering at most `n` SURVIVORS — the first n elements that pass
+  /// the filters, not the first n raw slots. The clamp law eager `take`
+  /// spells, on the survivor count: a negative n answers nothing, an n
+  /// past the end answers everything that passes; two takes clamp to the
+  /// smaller bound. The input view untouched.
+  pub fn take(self, n: i32) -> Lazy[T, U] {
+    let lim = if n < 0 {
+      0
+    } else {
+      n
+    };
+    let newLimit = if self.limit < 0 {
+      lim
+    } else {
+      if lim < self.limit {
+        lim
+      } else {
+        self.limit
+      }
+    };
+    Lazy[T, U] {
+      data: self.data,
+      keep: self.keep,
+      hasKeep: self.hasKeep,
+      f: self.f,
+      hasMap: self.hasMap,
+      limit: newLimit,
+    }
+  }
+
+  /// How many elements of the chain pass — the fused walk counting
+  /// survivors within the take bound. 0 for an empty root, for a
+  /// filter that accepts nothing, and for take(0).
+  pub fn count(self) -> i32 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        // The map stage runs once per survivor, exactly as collect's
+        // would — count answers the chain's yield, not the filter's.
+        f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    seen
+  }
+
+  /// The chain's elements' sum, the i32 spelling. Empty in, 0 out. The
+  /// body monomorphizes per element type (the unit's lazy-view block
+  /// comment has the law), so calling `.sum` on a view whose element is
+  /// not i32 refuses at the call site, naming the operation; sumI64 and
+  /// sumF64 are the wide and floating spellings.
+  pub fn sum(self) -> i32 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's elements' sum, the i64 spelling (the i32 walk's exact
+  /// wide twin). Empty in, 0 out; non-i64 elements refuse at the call
+  /// site, naming the operation.
+  pub fn sumI64(self) -> i64 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0i64;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's elements' sum, the f64 spelling — plain left-to-right
+  /// `+`, the language's own float law. Empty in, 0.0 out; non-f64
+  /// elements refuse at the call site, naming the operation.
+  pub fn sumF64(self) -> f64 {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut total = 0.0;
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        total += f(x);
+        seen += 1;
+      }
+      i += 1;
+    }
+    total
+  }
+
+  /// The chain's surviving elements, in input order, as a NEW array — the
+  /// one terminal that allocates an answer array, because the caller
+  /// asked for one. Empty in, empty out; the root is never aliased into
+  /// the answer (each element rides the map stage first).
+  pub fn collect(self) -> Array[U] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let out: Array[U] = Array.new();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        out.push(f(x));
+        seen += 1;
+      }
+      i += 1;
+    }
+    out
+  }
+
+  /// Run `visit` on every surviving element, in input order, for the side
+  /// effects; answers unit. The fused walk's forEach shape — the honest
+  /// spelling of a view consumed for its effects (print, push, mutate).
+  pub fn forEach(self, visit: (U) -> unit) -> unit {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        visit(f(x));
+        seen += 1;
+      }
+      i += 1;
+    }
+  }
+
+  /// The FIRST surviving element, in an Option — None when nothing passes
+  /// (an empty root, a filter that accepts nothing, take(0) included).
+  /// The chain's short circuit: the walk stops at the first hit, which is
+  /// where the laziness pays — a pipeline answered by `.first` never
+  /// touches the elements past it.
+  pub fn first(self) -> Option[U] {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        return Option::Some(f(x));
+      }
+      i += 1;
+    }
+    Option::None
+  }
+
+  /// The surviving elements joined with `sep`, one string — the fused
+  /// walk's join shape (std/text's joinChars law, carried over: the
+  /// separator rides BETWEEN answers, never before the first or after the
+  /// last; empty in, "" out). Each answer prints through the language's
+  /// interpolation law, so the view's element type only needs to print.
+  pub fn join(self, sep: string) -> string {
+    let data = self.data;
+    let keep = self.keep;
+    let f = self.f;
+    let limit = self.limit;
+    let n = data.len();
+    let mut out = "";
+    let mut seen = 0;
+    let mut i = 0;
+    while i < n && (limit < 0 || seen < limit) {
+      let x = data[i];
+      if keep(x) {
+        let piece = "${f(x)}";
+        if seen > 0 {
+          out += sep;
+        }
+        out += piece;
+        seen += 1;
+      }
+      i += 1;
+    }
+    out
   }
 }

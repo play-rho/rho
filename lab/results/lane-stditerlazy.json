@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-19",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "loadAverageAtRun": "7.17",
+    "loadCaveat": "interleaved passes (each pass runs all three spellings once) with best-of per variant; byte/page/live columns are exact and load-independent"
+  },
+  "method": "3 untimed warm-ups, then 8 interleaved timed passes; the timed unit is instantiate + main() (bench-run.mjs's shape); wall = best pass; checksums asserted equal across the spellings before recording; live == 0 asserted",
+  "pipeline": "LCG fill of 100k i32 (state = state*1664525 + 1013904223 mod 1000), then sum of the doubled evens",
+  "programs": {
+    "eager": {
+      "bestMs": 1.622,
+      "moduleBytes": 4653,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one intermediate array per stage"
+    },
+    "lazy": {
+      "bestMs": 1.235,
+      "moduleBytes": 5902,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "one fused loop, zero per-element heap traffic"
+    },
+    "loop": {
+      "bestMs": 0.541,
+      "moduleBytes": 3768,
+      "initialPages": 1,
+      "peakPages": 24,
+      "live": 0,
+      "checksum": 2503024,
+      "caveat": "the hand-rolled baseline"
+    },
+    "ratios": {
+      "eagerOverLoop": 2.995,
+      "lazyOverLoop": 2.281,
+      "lazyOverEager": 0.762
+    }
+  }
+}
