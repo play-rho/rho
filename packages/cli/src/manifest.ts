@@ -176,8 +176,25 @@ export interface Manifest {
   dependencies: ManifestDependency[];
 }
 
-/** Load failed: the message is the full `error: …` line to print. */
+/**
+ * Load failed: the message is the full `error: …` line to print. The
+ * manifest's path rides the message through `disp`, so it displays by the
+ * CLI's law (relative to the working directory when that is shorter) — new
+ * messages interpolate `disp(filePath)`, never the raw path.
+ */
 export class ManifestError extends Error {}
+
+/**
+ * A manifest path as the error messages display it: relative to the working
+ * directory when that is shorter and does not climb out, absolute otherwise —
+ * the same display law the CLI's printers keep, so a project worked on in
+ * place sees `rho.toml: …`, and one named from elsewhere still sees the full
+ * path.
+ */
+function disp(filePath: string): string {
+  const rel = relative(process.cwd(), filePath);
+  return rel.length > 0 && !rel.startsWith("..") ? rel : filePath;
+}
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
@@ -215,19 +232,19 @@ export function loadManifest(filePath: string): Manifest {
     text = readFileSync(filePath, "utf8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new ManifestError(`failed to read '${filePath}': ${msg}`);
+    throw new ManifestError(`failed to read '${disp(filePath)}': ${msg}`);
   }
   const parsed = parseToml(text);
   if (!parsed.ok) {
     const { line, column, message } = parsed.error;
-    throw new ManifestError(`${filePath}:${line}:${column}: ${message}`);
+    throw new ManifestError(`${disp(filePath)}:${line}:${column}: ${message}`);
   }
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
     if (key !== "package" && key !== "build" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
+        `${disp(filePath)}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -235,10 +252,10 @@ export function loadManifest(filePath: string): Manifest {
   const dir = dirname(filePath);
   const pkg = root["package"];
   if (pkg === undefined) {
-    throw new ManifestError(`${filePath}: missing '[package]' table`);
+    throw new ManifestError(`${disp(filePath)}: missing '[package]' table`);
   }
   if (typeof pkg !== "object" || pkg === null || Array.isArray(pkg)) {
-    throw new ManifestError(`${filePath}: '[package]' must be a table`);
+    throw new ManifestError(`${disp(filePath)}: '[package]' must be a table`);
   }
 
   let name = basename(dir);
@@ -249,14 +266,14 @@ export function loadManifest(filePath: string): Manifest {
     const value = pkg[key];
     if (key === "name" || key === "version" || key === "entry") {
       if (typeof value !== "string") {
-        throw new ManifestError(`${filePath}: '${key}' must be a quoted string, found ${typeName(value)}`);
+        throw new ManifestError(`${disp(filePath)}: '${key}' must be a quoted string, found ${typeName(value)}`);
       }
       if (key === "name") name = value;
       else if (key === "version") version = value;
       else entry = value;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown '[package]' key '${key}' — known keys: name, version, entry`,
+        `${disp(filePath)}: unknown '[package]' key '${key}' — known keys: name, version, entry`,
       );
     }
   }
@@ -264,7 +281,7 @@ export function loadManifest(filePath: string): Manifest {
   const rawBuild = root["build"];
   if (rawBuild !== undefined) {
     if (typeof rawBuild !== "object" || rawBuild === null || Array.isArray(rawBuild)) {
-      throw new ManifestError(`${filePath}: '[build]' must be a table`);
+      throw new ManifestError(`${disp(filePath)}: '[build]' must be a table`);
     }
     build = parseBuildSection(filePath, rawBuild);
   }
@@ -279,17 +296,17 @@ export function loadManifest(filePath: string): Manifest {
   const rawProfiles = root["profiles"];
   if (rawProfiles !== undefined) {
     if (typeof rawProfiles !== "object" || rawProfiles === null || Array.isArray(rawProfiles)) {
-      throw new ManifestError(`${filePath}: '[profiles]' must be a table of '[profiles.<name>]' tables`);
+      throw new ManifestError(`${disp(filePath)}: '[profiles]' must be a table of '[profiles.<name>]' tables`);
     }
     for (const name of Object.keys(rawProfiles)) {
       const table = rawProfiles[name];
       if (!NAME_PATTERN.test(name)) {
         throw new ManifestError(
-          `${filePath}: invalid profile name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+          `${disp(filePath)}: invalid profile name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
         );
       }
       if (typeof table !== "object" || table === null || Array.isArray(table)) {
-        throw new ManifestError(`${filePath}: '[profiles.${name}]' must be a table of build keys`);
+        throw new ManifestError(`${disp(filePath)}: '[profiles.${name}]' must be a table of build keys`);
       }
       profiles[name] = parseBuildTable(filePath, table, `'${name}' profile`);
     }
@@ -299,7 +316,7 @@ export function loadManifest(filePath: string): Manifest {
   const rawWeb = root["web"];
   if (rawWeb !== undefined) {
     if (typeof rawWeb !== "object" || rawWeb === null || Array.isArray(rawWeb)) {
-      throw new ManifestError(`${filePath}: '[web]' must be a table`);
+      throw new ManifestError(`${disp(filePath)}: '[web]' must be a table`);
     }
     web = parseWebSection(filePath, rawWeb);
   }
@@ -308,24 +325,24 @@ export function loadManifest(filePath: string): Manifest {
   const rawDependencies = root["dependencies"];
   if (rawDependencies !== undefined) {
     if (typeof rawDependencies !== "object" || rawDependencies === null || Array.isArray(rawDependencies)) {
-      throw new ManifestError(`${filePath}: '[dependencies]' must be a table`);
+      throw new ManifestError(`${disp(filePath)}: '[dependencies]' must be a table`);
     }
     dependencies = parseDependenciesSection(filePath, dir, rawDependencies);
   }
 
   if (!NAME_PATTERN.test(name)) {
     throw new ManifestError(
-      `${filePath}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+      `${disp(filePath)}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
     );
   }
   if (!VERSION_PATTERN.test(version)) {
     throw new ManifestError(
-      `${filePath}: invalid version '${version}' — use three numbers like '0.1.0' (optional -suffix)`,
+      `${disp(filePath)}: invalid version '${version}' — use three numbers like '0.1.0' (optional -suffix)`,
     );
   }
   if (isAbsolute(entry) || entry.split(/[\\/]/).includes("..") || !entry.endsWith(".rho")) {
     throw new ManifestError(
-      `${filePath}: invalid entry '${entry}' — the entry is a .rho path inside the project, relative to rho.toml`,
+      `${disp(filePath)}: invalid entry '${entry}' — the entry is a .rho path inside the project, relative to rho.toml`,
     );
   }
 
@@ -359,32 +376,32 @@ function parseDependenciesSection(
     const value = table[name];
     if (!NAME_PATTERN.test(name)) {
       throw new ManifestError(
-        `${filePath}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+        `${disp(filePath)}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
       );
     }
     if (typeof value === "string") {
       if (value.length === 0) {
-        throw new ManifestError(`${filePath}: dependency '${name}' has an empty path`);
+        throw new ManifestError(`${disp(filePath)}: dependency '${name}' has an empty path`);
       }
       if (value.startsWith("path:") || value.startsWith("file:")) {
         throw new ManifestError(
-          `${filePath}: dependency '${name}' '${value}' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, '${name}' = { npm = "..." }`,
+          `${disp(filePath)}: dependency '${name}' '${value}' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, '${name}' = { npm = "..." }`,
         );
       }
       if (isAbsolute(value)) {
         throw new ManifestError(
-          `${filePath}: dependency '${name}' '${value}' must be a relative path, relative to rho.toml`,
+          `${disp(filePath)}: dependency '${name}' '${value}' must be a relative path, relative to rho.toml`,
         );
       }
       if (value.split(/[\\/]/).includes("..")) {
         throw new ManifestError(
-          `${filePath}: dependency '${name}' '${value}' must not climb out of the project with '..'`,
+          `${disp(filePath)}: dependency '${name}' '${value}' must not climb out of the project with '..'`,
         );
       }
       const root = resolve(dir, value);
       if (root === dir) {
         throw new ManifestError(
-          `${filePath}: dependency '${name}' must not point at the project itself`,
+          `${disp(filePath)}: dependency '${name}' must not point at the project itself`,
         );
       }
       // Relative with no `..` segment and not the project itself: the root is
@@ -397,7 +414,7 @@ function parseDependenciesSection(
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}' must be a quoted relative path or an { npm = "..." } table, found ${typeName(value)}`,
+        `${disp(filePath)}: dependency '${name}' must be a quoted relative path or an { npm = "..." } table, found ${typeName(value)}`,
       );
     }
     // The npm spelling: exactly one key, `npm`, a non-empty range string.
@@ -406,19 +423,19 @@ function parseDependenciesSection(
     for (const key of Object.keys(value)) {
       if (key !== "npm") {
         throw new ManifestError(
-          `${filePath}: dependency '${name}' accepts only the 'npm' key ({ npm = "..." }), found '${key}'`,
+          `${disp(filePath)}: dependency '${name}' accepts only the 'npm' key ({ npm = "..." }), found '${key}'`,
         );
       }
     }
     const range = value["npm"];
     if (range === undefined) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}' must spell a range: '${name}' = { npm = "..." }`,
+        `${disp(filePath)}: dependency '${name}' must spell a range: '${name}' = { npm = "..." }`,
       );
     }
     if (typeof range !== "string" || range.length === 0) {
       throw new ManifestError(
-        `${filePath}: dependency '${name}': 'npm' must be a non-empty quoted version range, found ${typeName(range)}`,
+        `${disp(filePath)}: dependency '${name}': 'npm' must be a non-empty quoted version range, found ${typeName(range)}`,
       );
     }
     deps.push({ name, kind: "npm", path: "", range, root: "" });
@@ -441,11 +458,11 @@ function typeName(value: TomlValue | undefined): string {
  */
 function parsePagesValue(filePath: string, key: string, value: TomlValue | undefined): number {
   if (typeof value !== "number") {
-    throw new ManifestError(`${filePath}: '${key}' must be an integer, found ${typeName(value)}`);
+    throw new ManifestError(`${disp(filePath)}: '${key}' must be an integer, found ${typeName(value)}`);
   }
   if (!Number.isInteger(value) || value < 1 || value > MAX_PAGES) {
     throw new ManifestError(
-      `${filePath}: invalid ${key} '${value}' — must be an integer from 1 to ${MAX_PAGES}`,
+      `${disp(filePath)}: invalid ${key} '${value}' — must be an integer from 1 to ${MAX_PAGES}`,
     );
   }
   return value;
@@ -489,10 +506,10 @@ function parseBuildTable(
     spelled.push(key);
     if (key === "oom") {
       if (typeof value !== "string") {
-        throw new ManifestError(`${filePath}: 'oom' must be a quoted string, found ${typeName(value)}`);
+        throw new ManifestError(`${disp(filePath)}: 'oom' must be a quoted string, found ${typeName(value)}`);
       }
       if (value !== "trap" && value !== "hook") {
-        throw new ManifestError(`${filePath}: invalid oom '${value}' — use "trap" or "hook"`);
+        throw new ManifestError(`${disp(filePath)}: invalid oom '${value}' — use "trap" or "hook"`);
       }
       build.oom = value;
     } else if (key === "initial-pages") {
@@ -502,21 +519,21 @@ function parseBuildTable(
     } else if (key === "fixed-memory") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
-          `${filePath}: 'fixed-memory' must be true or false, found ${typeName(value)}`,
+          `${disp(filePath)}: 'fixed-memory' must be true or false, found ${typeName(value)}`,
         );
       }
       build.fixedMemory = value;
     } else if (key === "module-name") {
       if (typeof value !== "string") {
         throw new ManifestError(
-          `${filePath}: 'module-name' must be a quoted string, found ${typeName(value)}`,
+          `${disp(filePath)}: 'module-name' must be a quoted string, found ${typeName(value)}`,
         );
       }
       build.moduleName = value;
     } else if (key === "depth-limit") {
       if (typeof value !== "number") {
         throw new ManifestError(
-          `${filePath}: 'depth-limit' must be an integer, found ${typeName(value)}`,
+          `${disp(filePath)}: 'depth-limit' must be an integer, found ${typeName(value)}`,
         );
       }
       // 0 disables the call-depth check (TOML has no spelling for the
@@ -524,34 +541,34 @@ function parseBuildTable(
       // limit the prologue's compare carries.
       if (!Number.isInteger(value) || value < 0 || value > 0x7fffffff) {
         throw new ManifestError(
-          `${filePath}: invalid depth-limit '${value}' — must be an integer from 0 to 2147483647 (0 disables the check)`,
+          `${disp(filePath)}: invalid depth-limit '${value}' — must be an integer from 0 to 2147483647 (0 disables the check)`,
         );
       }
       build.depthLimit = value;
     } else if (key === "dts") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
-          `${filePath}: 'dts' must be true or false, found ${typeName(value)}`,
+          `${disp(filePath)}: 'dts' must be true or false, found ${typeName(value)}`,
         );
       }
       build.dts = value;
     } else if (key === "simd") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
-          `${filePath}: 'simd' must be true or false, found ${typeName(value)}`,
+          `${disp(filePath)}: 'simd' must be true or false, found ${typeName(value)}`,
         );
       }
       build.simd = value;
     } else if (key === "debug") {
       if (typeof value !== "boolean") {
         throw new ManifestError(
-          `${filePath}: 'debug' must be true or false, found ${typeName(value)}`,
+          `${disp(filePath)}: 'debug' must be true or false, found ${typeName(value)}`,
         );
       }
       build.debug = value;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
+        `${disp(filePath)}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
       );
     }
   }
@@ -560,7 +577,7 @@ function parseBuildTable(
   // constrain what the manifest spelled out.
   if (build.initialPages !== undefined && maxPages !== undefined && maxPages < build.initialPages) {
     throw new ManifestError(
-      `${filePath}: invalid max-pages '${maxPages}' — must be at least initial-pages (${build.initialPages})`,
+      `${disp(filePath)}: invalid max-pages '${maxPages}' — must be at least initial-pages (${build.initialPages})`,
     );
   }
   if (
@@ -570,7 +587,7 @@ function parseBuildTable(
     maxPages !== build.initialPages
   ) {
     throw new ManifestError(
-      `${filePath}: invalid fixed-memory — it pins the memory maximum at initial-pages (${build.initialPages}), but 'max-pages' is ${maxPages} — drop 'max-pages' or set it to ${build.initialPages}`,
+      `${disp(filePath)}: invalid fixed-memory — it pins the memory maximum at initial-pages (${build.initialPages}), but 'max-pages' is ${maxPages} — drop 'max-pages' or set it to ${build.initialPages}`,
     );
   }
   // Fixed mode pins the maximum at the initial size, so no maximum is carried.
@@ -593,7 +610,7 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
     const value = table[key];
     if (key === "views") {
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        throw new ManifestError(`${filePath}: 'web.views' must be a table keyed by export name`);
+        throw new ManifestError(`${disp(filePath)}: 'web.views' must be a table keyed by export name`);
       }
       const views: Record<string, true | Record<string, boolean>> = {};
       for (const [name, spec] of Object.entries(value)) {
@@ -604,12 +621,12 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
           for (const [valueKey, valueFlag] of Object.entries(spec)) {
             if (valueFlag !== true) {
               throw new ManifestError(
-                `${filePath}: 'web.views.${name}.${valueKey}' must be true — list only the values that cross as views, found ${typeName(valueFlag)}`,
+                `${disp(filePath)}: 'web.views.${name}.${valueKey}' must be true — list only the values that cross as views, found ${typeName(valueFlag)}`,
               );
             }
             if (valueKey !== "result" && !/^arg\d+$/.test(valueKey)) {
               throw new ManifestError(
-                `${filePath}: invalid 'web.views.${name}.${valueKey}' — name a parameter as arg0, arg1, ... or the result`,
+                `${disp(filePath)}: invalid 'web.views.${name}.${valueKey}' — name a parameter as arg0, arg1, ... or the result`,
               );
             }
             selectors[valueKey] = valueFlag;
@@ -617,31 +634,31 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
           views[name] = selectors;
         } else {
           throw new ManifestError(
-            `${filePath}: 'web.views.${name}' must be true or a table keyed arg0.../result, found ${typeName(spec)}`,
+            `${disp(filePath)}: 'web.views.${name}' must be true or a table keyed arg0.../result, found ${typeName(spec)}`,
           );
         }
       }
       web.views = views;
     } else if (key === "chars") {
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        throw new ManifestError(`${filePath}: 'web.chars' must be a table keyed by export name`);
+        throw new ManifestError(`${disp(filePath)}: 'web.chars' must be a table keyed by export name`);
       }
       const chars: Record<string, string> = {};
       for (const [name, mapping] of Object.entries(value)) {
         if (typeof mapping !== "string") {
           throw new ManifestError(
-            `${filePath}: 'web.chars.${name}' must be the quoted string "string", found ${typeName(mapping)}`,
+            `${disp(filePath)}: 'web.chars.${name}' must be the quoted string "string", found ${typeName(mapping)}`,
           );
         }
         if (mapping !== "string") {
-          throw new ManifestError(`${filePath}: invalid 'web.chars.${name}' '${mapping}' — use "string"`);
+          throw new ManifestError(`${disp(filePath)}: invalid 'web.chars.${name}' '${mapping}' — use "string"`);
         }
         chars[name] = mapping;
       }
       web.chars = chars;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown '[web]' key '${key}' — known keys: views, chars`,
+        `${disp(filePath)}: unknown '[web]' key '${key}' — known keys: views, chars`,
       );
     }
   }
@@ -656,7 +673,7 @@ function parseWebSection(filePath: string, table: Record<string, TomlValue | und
 export function entryPath(manifest: Manifest): string {
   const path = join(manifest.dir, manifest.entry);
   if (!entryExists(path)) {
-    throw new ManifestError(`${manifest.filePath}: entry '${manifest.entry}' does not exist`);
+    throw new ManifestError(`${disp(manifest.filePath)}: entry '${manifest.entry}' does not exist`);
   }
   return path;
 }
@@ -732,12 +749,12 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
           stats = statSync(root);
         } catch {
           throw new ManifestError(
-            `${m.filePath}: dependency '${dep.name}' path '${declared.path}' does not exist`,
+            `${disp(m.filePath)}: dependency '${dep.name}' path '${declared.path}' does not exist`,
           );
         }
         if (!stats.isDirectory()) {
           throw new ManifestError(
-            `${m.filePath}: dependency '${dep.name}' path '${declared.path}' is not a directory`,
+            `${disp(m.filePath)}: dependency '${dep.name}' path '${declared.path}' is not a directory`,
           );
         }
       }
@@ -747,7 +764,7 @@ export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
             dir === manifest.dir ? "." : relative(manifest.dir, dir).split(sep).join("/"),
           )
           .join(" -> ");
-        throw new ManifestError(`${m.filePath}: circular dependency: ${chain}`);
+        throw new ManifestError(`${disp(m.filePath)}: circular dependency: ${chain}`);
       }
       // A dependency that declares its own rho.toml is a project: load and
       // validate that manifest like any other (a bad table surfaces as the
@@ -786,7 +803,7 @@ function rootOfNpmDependency(m: Manifest, dep: ManifestDependency): string {
   const found = nodeModulesPackageRoot(m.dir, dep.name);
   if (found === null) {
     throw new ManifestError(
-      `${m.filePath}: dependency '${dep.name}' ({ npm = "${dep.range}" }) is not installed — run 'npm install ${dep.name}' (rho never fetches; installing is npm's job)`,
+      `${disp(m.filePath)}: dependency '${dep.name}' ({ npm = "${dep.range}" }) is not installed — run 'npm install ${dep.name}' (rho never fetches; installing is npm's job)`,
     );
   }
   return found;

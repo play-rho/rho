@@ -467,4 +467,25 @@ describe("rho watch — the dev loop", () => {
       });
     });
   });
+
+  it("a RHO_WATCH_DEBOUNCE_MS that is not a nonnegative integer refuses before anything is watched", async () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "app.rho"), "fn main() -> i32 {\n  1\n}\n");
+      for (const bad of ["abc", "-5", "1.5"]) {
+        const proc = spawnSync(process.execPath, [CLI, "watch", "app.rho"], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, RHO_WATCH_DEBOUNCE_MS: bad },
+          timeout: 15000,
+        });
+        assert.equal(proc.status, 1, `RHO_WATCH_DEBOUNCE_MS=${bad} must refuse`);
+        assert.equal(
+          proc.stderr,
+          `error: RHO_WATCH_DEBOUNCE_MS must be a nonnegative integer (milliseconds), found '${bad}'\n`,
+          `RHO_WATCH_DEBOUNCE_MS=${bad}`,
+        );
+        // No banner, no build line: the refusal is the whole session.
+        assert.equal(proc.stdout, "", `RHO_WATCH_DEBOUNCE_MS=${bad} must not start watching`);
+      }
+    }));
 });

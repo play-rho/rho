@@ -327,7 +327,7 @@ describe("rho path dependencies", () => {
       assert.match(
         run.stderr,
         new RegExp(
-          `error: .*/vendor/geom/rho\\.toml: unknown table '\\[dependencys\\]' — rho\\.toml only has`,
+          `error: vendor/geom/rho\\.toml: unknown table '\\[dependencys\\]' — rho\\.toml only has`.replaceAll("/", "[/\\\\]"),
         ),
       );
     }));
@@ -340,7 +340,7 @@ describe("rho path dependencies", () => {
         "rho.toml",
         ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", depLine, "", ""].join("\n"),
       );
-      return { run: rhoIn(inner, "run"), dir: realpathSync(inner) };
+      return { run: rhoIn(inner, "run") };
     });
 
   it("rejects a dependency path that does not exist", () =>
@@ -349,9 +349,11 @@ describe("rho path dependencies", () => {
       put(dir, "src/main.rho", MAIN_GEOM);
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 1);
+      // The manifest's path follows the CLI's display law: relative to the
+      // working directory the run sits in.
       assert.equal(
         run.stderr,
-        `error: ${join(realpathSync(dir), "rho.toml")}: dependency 'geom' path 'vendor/ghost' does not exist\n`,
+        `error: rho.toml: dependency 'geom' path 'vendor/ghost' does not exist\n`,
       );
     }));
 
@@ -389,11 +391,11 @@ describe("rho path dependencies", () => {
 
   it("names the npm table spelling when a path: or file: prefix is used", () =>
     inScratch(async (dir) => {
-      const { run, dir: inner } = await manifestFault('geom = "path:vendor/geom"');
+      const { run } = await manifestFault('geom = "path:vendor/geom"');
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: ${join(inner, "rho.toml")}: dependency 'geom' 'path:vendor/geom' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, 'geom' = { npm = "..." }\n`,
+        `error: rho.toml: dependency 'geom' 'path:vendor/geom' — a quoted string is a bare relative path like "vendor/geom"; an npm dependency is the table spelling, 'geom' = { npm = "..." }\n`,
       );
     }));
 
@@ -425,9 +427,10 @@ describe("rho path dependencies", () => {
       put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
       const run = rhoIn(dir, "run");
       assert.equal(run.status, 1);
+      // The dependency's own manifest, at its project-relative display path.
       assert.equal(
         run.stderr,
-        `error: ${join(realpathSync(dir), "vendor", "a", "rho.toml")}: dependency 'b' path 'vendor/missing' does not exist\n`,
+        `error: vendor/a/rho.toml: dependency 'b' path 'vendor/missing' does not exist\n`,
       );
     }));
 
@@ -656,7 +659,7 @@ describe("rho npm dependencies ({ npm = ... })", () => {
       assert.equal(run.status, 1);
       assert.equal(
         run.stderr,
-        `error: ${join(realpathSync(dir), "rho.toml")}: dependency 'words' ({ npm = "^1.0.0" }) is not installed — run 'npm install words' (rho never fetches; installing is npm's job)\n`,
+        `error: rho.toml: dependency 'words' ({ npm = "^1.0.0" }) is not installed — run 'npm install words' (rho never fetches; installing is npm's job)\n`,
       );
     }));
 

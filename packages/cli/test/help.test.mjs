@@ -322,3 +322,104 @@ describe("help ↔ parser cross-check", () => {
     assert.match(r.stderr, /run 'rho help run' for this command's manual/);
   });
 });
+
+describe("refusal cures: did-you-mean suggestions and the help command's own edges", () => {
+  let probeDir;
+
+  before(() => {
+    probeDir = mkdtempSync(join(tmpdir(), "rho-help-cures-"));
+  });
+
+  after(() => {
+    rmSync(probeDir, { recursive: true, force: true });
+  });
+
+  /** Run the CLI from `probeDir`, resolved when the process exits. */
+  function run(args) {
+    return new Promise((resolve, reject) => {
+      const p = spawn(process.execPath, [CLI, ...args], { cwd: probeDir, encoding: "utf8" });
+      let out = "";
+      let err = "";
+      p.stdout.on("data", (d) => (out += d));
+      p.stderr.on("data", (d) => (err += d));
+      p.on("error", reject);
+      p.on("close", (code) => resolve({ code, stdout: out, stderr: err }));
+    });
+  }
+
+  it("the full manual carries every command manual's topic paragraph", async () => {
+    // `rho help` promises "every command and every topic paragraph": each
+    // topic block of each command's manual must appear in the full manual's
+    // output verbatim. The check skips each manual's header, usage line,
+    // summary line and trailing pointer — what stays is exactly the topics.
+    const full = (await run(["--help"])).stdout;
+    for (const c of COMMANDS) {
+      const text = (await run(["help", c])).stdout;
+      const blocks = text.split("\n").filter((line) => line !== "");
+      const body = blocks.filter(
+        (line) =>
+          !/^rho \d+\.\d+\.\d+ — /.test(line) && // the version banner
+          !line.startsWith("Usage: rho ") && // the usage line
+          !line.startsWith("  ") && // the one-line summary
+          line !== "See 'rho --help' for every command and the full manual.",
+      );
+      assert.ok(body.length > 0, `rho help ${c} keeps topic paragraphs to filter`);
+      for (const paragraph of body) {
+        assert.ok(
+          full.includes(paragraph),
+          `the full manual is missing 'rho help ${c}'s topic paragraph: ${paragraph.slice(0, 80)}…`,
+        );
+      }
+    }
+  });
+
+  it("a typo'd flag names the closest real flag; a distant one guesses nothing", async () => {
+    const near = await run(["build", "ok.rho", "--max-page", "4"]);
+    assert.equal(near.code, 1);
+    assert.match(near.stderr, /error: unknown flag '--max-page' for 'rho build' — did you mean '--max-pages'\?/);
+
+    // A short flag suggests only its own case-variant, and only when the
+    // case-variant exists on this command.
+    const q = await run(["test", "-Q"]);
+    assert.equal(q.code, 1);
+    assert.match(q.stderr, /error: unknown flag '-Q' for 'rho test' — did you mean '-q'\?/);
+    const qBuild = await run(["build", "ok.rho", "-Q"]);
+    assert.equal(qBuild.code, 1);
+    assert.doesNotMatch(qBuild.stderr, /did you mean/, "build has no -q: '-Q' must not guess '-o'");
+
+    const far = await run(["build", "ok.rho", "--zzzqqq"]);
+    assert.equal(far.code, 1);
+    assert.doesNotMatch(far.stderr, /did you mean/, "nothing sits close: no suggestion");
+    // The suggestion is additive: the hint and the manual pointer stay.
+    assert.match(near.stderr, /accepted flags: /);
+    assert.match(near.stderr, /run 'rho help build' for this command's manual/);
+  });
+
+  it("a typo'd command name names the closest command, at the dispatcher and in rho help", async () => {
+    const dispatcher = await run(["buld"]);
+    assert.equal(dispatcher.code, 1);
+    assert.match(dispatcher.stderr, /error: unknown command 'buld' — did you mean 'build'\?/);
+    // The known-commands list stays the no-suggestion cure.
+    const stranger = await run(["frobnicate"]);
+    assert.equal(stranger.code, 1);
+    assert.doesNotMatch(stranger.stderr, /did you mean/);
+
+    const viaHelp = await run(["help", "tst"]);
+    assert.equal(viaHelp.code, 1);
+    assert.match(viaHelp.stderr, /error: unknown command 'tst' — did you mean 'test'\?/);
+  });
+
+  it("'rho help <command>' takes one topic: an extra argument is refused, a later --help is not", async () => {
+    const extra = await run(["help", "build", "extra"]);
+    assert.equal(extra.code, 1);
+    assert.equal(
+      extra.stderr,
+      "error: unexpected argument 'extra' for 'rho help' — it takes one command name; 'rho help' with none prints the full manual\n",
+    );
+
+    // A trailing --help is a help request, not a stray argument.
+    const aliased = await run(["help", "build", "--help"]);
+    assert.equal(aliased.code, 0);
+    assert.equal(aliased.stdout, (await run(["help", "build"])).stdout);
+  });
+});

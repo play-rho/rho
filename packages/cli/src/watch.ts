@@ -86,14 +86,20 @@ export interface WatchTarget {
 const DEFAULT_BUILD: BuildConfig = { oom: "trap", fixedMemory: false };
 
 /**
- * The debounce window in milliseconds: 50, or the `RHO_WATCH_DEBOUNCE_MS`
- * environment variable when it spells a nonnegative integer — the knob the
- * tests drive to run fast and to prove a save-all storm coalesces.
+ * The `RHO_WATCH_DEBOUNCE_MS` override: a nonnegative integer in milliseconds,
+ * or undefined when unset. A set-but-invalid value is refused — the message is
+ * printed and the process exits 1 before anything is watched — the same
+ * strict law the command flags keep, never a silent fall-back to the default
+ * window.
  */
-function debounceMs(): number {
+function debounceOverride(): number | undefined {
   const raw = process.env.RHO_WATCH_DEBOUNCE_MS;
-  if (raw !== undefined && /^[0-9]+$/.test(raw)) return Math.max(0, parseInt(raw, 10));
-  return 50;
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw)) {
+    console.error(`error: RHO_WATCH_DEBOUNCE_MS must be a nonnegative integer (milliseconds), found '${raw}'`);
+    process.exit(1);
+  }
+  return Math.max(0, parseInt(raw, 10));
 }
 
 /** A path's filesystem-real spelling, falling back to the resolved one when the file is gone. */
@@ -185,6 +191,10 @@ interface BuildOutcome {
  * (Ctrl-C, SIGTERM, or a fatal watch error), carrying the process exit code.
  */
 export async function runWatch(target: WatchTarget, cliEntry: string): Promise<number> {
+  // The override is read (and a bad one refused) before anything is watched,
+  // so a mis-set RHO_WATCH_DEBOUNCE_MS is a clean exit-1 at start, the same
+  // class as a target that does not resolve.
+  const debounceWindow = debounceOverride() ?? 50;
   const show = (p: string): string => displayPath(target.cwd, p);
 
   /** The files whose change rebuilds: absolute, filesystem-real spellings. */
@@ -342,7 +352,7 @@ export async function runWatch(target: WatchTarget, cliEntry: string): Promise<n
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       void rebuild();
-    }, debounceMs());
+    }, debounceWindow);
   }
 
   async function rebuild(): Promise<void> {

@@ -10,7 +10,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -330,9 +330,9 @@ describe("rho build options", () => {
   it("malformed [build] keys are hard errors naming the key and the constraint", () =>
     inScratch((dir) => {
       const project = makeProject(dir, "sick");
-      // The error names the manifest through its resolved path (macOS tmpdirs
-      // sit behind a symlink), so the expectation resolves it the same way.
-      const manifestPath = realpathSync(join(project, "rho.toml"));
+      // The error names the manifest at its display path — relative to the
+      // run's working directory, which sits in the project here.
+      const manifestPath = join(project, "rho.toml");
       const cases = [
         ['[build]\noom = "sleep"\n', `invalid oom 'sleep' — use "trap" or "hook"`],
         ["[build]\noom = 1\n", `'oom' must be a quoted string, found integer`],
@@ -372,7 +372,7 @@ describe("rho build options", () => {
         for (const command of ["build", "run", "package"]) {
           const result = rhoIn(project, command);
           assert.equal(result.status, 1, `${command} should fail on: ${extra}`);
-          assert.equal(result.stderr, `error: ${manifestPath}: ${message}\n`, `${command} on: ${extra}`);
+          assert.equal(result.stderr, `error: rho.toml: ${message}\n`, `${command} on: ${extra}`);
         }
       }
 
@@ -381,7 +381,7 @@ describe("rho build options", () => {
       writeFileSync(manifestPath, 'build = 3\n[package]\nname = "sick"\n');
       const notTable = rhoIn(project, "build");
       assert.equal(notTable.status, 1);
-      assert.equal(notTable.stderr, `error: ${manifestPath}: '[build]' must be a table\n`);
+      assert.equal(notTable.stderr, `error: rho.toml: '[build]' must be a table\n`);
     }));
 
   it("a valid [build] section using every key builds with the requested shape", () =>

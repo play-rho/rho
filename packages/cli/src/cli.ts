@@ -175,6 +175,10 @@ interface CommandManual {
   details: string[];
 }
 
+/** The `rho help` paragraph (the full manual's own reading guide). */
+const HELP_HELP =
+  "rho help: with no command, the full manual — every command and every topic paragraph. A command name gives just that command's usage, summary and topics, and 'rho <command> --help' prints the same thing; a `--` in the arguments ends the flags first, so a path named '--help' still reaches the compiler.";
+
 /**
  * Every command's manual, in help order. One row per usage line (init and
  * new share a paragraph, not a row), so `rho help <command>` always answers
@@ -266,7 +270,7 @@ const COMMAND_MANUALS: CommandManual[] = [
     usage: "help [<command>]",
     summary: "Print the full manual, or one command's",
     details: [
-      "rho help: with no command, the full manual — every command and every topic paragraph. A command name gives just that command's usage, summary and topics, and 'rho <command> --help' prints the same thing; a `--` in the arguments ends the flags first, so a path named '--help' still reaches the compiler.",
+      HELP_HELP,
       HELP_EXIT,
     ],
   },
@@ -275,6 +279,53 @@ const COMMAND_MANUALS: CommandManual[] = [
 /** The manual for a command name, or undefined when no such command. */
 function commandManual(cmd: string): CommandManual | undefined {
   return COMMAND_MANUALS.find((manual) => manual.name === cmd);
+}
+
+/** The edit distance between two short tokens (command and flag names). */
+function editDistance(a: string, b: string): number {
+  // One row of Levenshtein's DP: the flags and commands are a handful of
+  // characters, so no banding is needed.
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j]! + 1,
+        current[j - 1]! + 1,
+        previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length]!;
+}
+
+/** How far a typo may sit from the real spelling for a suggestion to fire. */
+const SUGGEST_DISTANCE = 2;
+
+/**
+ * The candidate a mistyped token most plausibly meant, or undefined when none
+ * sits close enough — a suggestion names the cure, never a guess. A long
+ * token (a `--` flag, a command name) matches within a small edit distance,
+ * case-blind. A one- or two-character token — a short flag — is too close to
+ * its letter neighbors for distance to mean anything, so it suggests only
+ * its own case-variant (`-Q` suggests `-q`, never `-o`).
+ */
+function closestMatch(token: string, candidates: string[]): string | undefined {
+  const lower = token.toLowerCase();
+  if (lower.length <= 2) {
+    return candidates.find((candidate) => candidate.toLowerCase() === lower && candidate !== token);
+  }
+  let best: string | undefined;
+  let bestDistance = Infinity;
+  for (const candidate of candidates) {
+    const distance = editDistance(lower, candidate.toLowerCase());
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  return bestDistance > 0 && bestDistance <= SUGGEST_DISTANCE ? best : undefined;
 }
 
 /** Print the full manual: the usage block, then every topic paragraph. */
@@ -287,17 +338,20 @@ function printHelp(): void {
   console.log(HELP_RUN_STDIN);
   console.log(HELP_RUN_EXTERN);
   console.log(HELP_RUN_CLOCK);
+  console.log(HELP_RUN_WASM);
   console.log(HELP_DIAGNOSTICS);
   console.log(HELP_TEST);
   console.log(HELP_FMT);
   console.log(HELP_WATCH);
   console.log(HELP_DOC);
+  console.log(HELP_INIT);
   console.log(HELP_BUILD_OPTIONS);
   console.log(HELP_PROFILES);
   console.log(HELP_DECLARATIONS);
   console.log(HELP_WEB_GLUE);
   console.log(HELP_WEB_IMPORTS);
   console.log(HELP_LIB);
+  console.log(HELP_HELP);
   console.log("");
   console.log(HELP_PROJECTS);
   console.log("");
@@ -1285,7 +1339,9 @@ function parseArgs(
         attached = arg.slice(eq + 1);
       }
       if (!allowed.includes(flag)) {
-        console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'`);
+        // An obvious typo names the real spelling: the cure is the flag.
+        const near = closestMatch(flag, allowed);
+        console.error(`error: unknown flag '${arg}' for 'rho ${cmd}'${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
         console.error(hint);
         console.error(`run 'rho help ${cmd}' for this command's manual`);
         process.exit(1);
@@ -1325,7 +1381,11 @@ function parseArgs(
     }
   }
   if (positional.length === 0 && !multipleInputs && !allowNoInput) {
+    // Dormant today (every command either names a project fallback or takes a
+    // path list), but kept in the house voice should a command ever reach it.
     console.error("error: missing input file");
+    console.error(hint);
+    console.error(`run 'rho help ${cmd}' for this command's manual`);
     process.exit(1);
   }
   if (positional.length > 1 && !multipleInputs) {
@@ -1785,8 +1845,20 @@ async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
     try {
       mod = await import(url);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`error: --extern: failed to load '${spec.path}': ${msg}`);
+      // A module that is not there at all is the common case and gets the
+      // pointed message — where the resolver looked, and the path law —
+      // instead of the loader's raw text (which names this CLI's own path as
+      // the importer and reads like a bug here). Any other failure (a syntax
+      // error in the shim, a bad transitive import) keeps the loader's own
+      // message: it says exactly what broke.
+      if ((err as NodeJS.ErrnoException | null)?.code === "ERR_MODULE_NOT_FOUND") {
+        console.error(
+          `error: --extern: failed to load '${spec.path}': no module file there (looked for '${resolve(spec.path)}') — the path resolves against the working directory`,
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: --extern: failed to load '${spec.path}': ${msg}`);
+      }
       process.exit(1);
     }
     const table: Record<string, unknown> =
@@ -2160,10 +2232,22 @@ async function runCommand(): Promise<void> {
       printHelp();
       process.exit(0);
     }
+    // One topic only — and a later --help/-h is still a help request, never
+    // a stray argument. Anything else is refused, never silently ignored.
+    const extra = args.slice(2).find((a) => a !== "--help" && a !== "-h");
+    if (extra !== undefined) {
+      console.error(
+        `error: unexpected argument '${extra}' for 'rho help' — it takes one command name; 'rho help' with none prints the full manual`,
+      );
+      process.exit(1);
+    }
     const manual = commandManual(topic);
     if (manual === undefined) {
+      const near = closestMatch(topic, COMMAND_MANUALS.map((m) => m.name));
       console.error(
-        `error: unknown command '${topic}' — 'rho help' knows: ${COMMAND_MANUALS.map((m) => m.name).join(", ")}`,
+        `error: unknown command '${topic}' — ${
+          near !== undefined ? `did you mean '${near}'?` : `'rho help' knows: ${COMMAND_MANUALS.map((m) => m.name).join(", ")}`
+        }`,
       );
       process.exit(1);
     }
@@ -3300,7 +3384,8 @@ async function runCommand(): Promise<void> {
     process.exit(0);
   }
 
-  console.error(`error: unknown command '${cmd}'`);
+  const near = closestMatch(cmd, COMMAND_MANUALS.map((m) => m.name));
+  console.error(`error: unknown command '${cmd}'${near !== undefined ? ` — did you mean '${near}'?` : ""}`);
   console.error("run 'rho help <command>' for one command's manual, or 'rho --help' for the full one");
   console.error("");
   console.error("Usage:");
