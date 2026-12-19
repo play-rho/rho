@@ -8194,7 +8194,16 @@ describe("std/clock + std/bench", () => {
   it("pins the clock laws (monotonic order, wall floor, RFC stamp vectors) and the bench stats' ordering, leak-free", async () => {
     // Every line is a boolean law or an argument-derived number: the host
     // clock supplies the measured spans, never an expected value, so the
-    // whole run stays deterministic on any (loaded or quiet) machine.
+    // whole run stays deterministic on any (loaded or quiet) machine. The
+    // machine-dependent lines' invariants, for flake triage: the monotone
+    // laws are non-negative (ties legal — a quantized tick cannot
+    // false-fire them), "elapsed > 0.0" rides busy(50000)'s real-work span
+    // (tens of microseconds against a sub-microsecond host tick; load only
+    // lengthens it), and the bench orderings are exact consequences of
+    // sorting non-negative samples. The leg's one historical flake was
+    // std/time::isNegative's sign bug firing through "since nonnegative"
+    // on a loaded run's [1ms, 1s) span — the line caught the std bug; the
+    // clock was never the suspect.
     const out = await driverLines("clock_api.rho", true);
     assert.deepEqual(out.split("\n"), [
       "mono ordered: true",
