@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **import aliases, and per-file module namespaces** — `import "std/json" as j;`
+  names the module in this file, so a long stem repeats once instead of at
+  every use and two dependencies can both ship a `vec.rho` (imported side by
+  side under two aliases). Module names live per file now: the project-wide
+  stem-uniqueness rule is gone, and two imports of one file that land on the
+  same name are one error naming both lines and the `as` fix. An alias is an
+  identifier — not a keyword, not reserved (`Option`/`Result`), and not
+  colliding with a top-level item of its file — and it replaces the stem
+  entirely, so a file whose stem is no usable identifier becomes importable.
+  The plain form is unchanged: without `as`, the stem is the module name, and
+  every existing import compiles as it did. The formatter prints the alias
+  back unchanged; `rho doc` titles the module with its stem; the LSP resolves
+  go-to-definition through an alias to the target file, renames an alias
+  file-locally (the `as` token and every use in that one file), and its
+  auto-import quick fixes keep generating the plain form. Pinned by the
+  compiler's multi-file suite, a `tests/language` suite over two same-stem
+  units, two claimcheck probes (`alias/two-same-stem-run`,
+  `alias/collision-reject`) and the LSP alias tests.
+
 - **the guide teaches the modern surface: slices at work, lazy views, and
   dispatch through `dyn`** — three runnable cards on the teaching page,
   each compiled and run by the browser selftest like every card there.

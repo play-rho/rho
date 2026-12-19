@@ -116,6 +116,26 @@ describe("rho doc: a single file", () => {
     });
   });
 
+  it("titles an aliased module with its stem — the alias is the importer's local name", async () => {
+    await inScratch(async (dir) => {
+      // The importer binds `hexy.rho` under an alias; `rho doc` documents the
+      // FILE, and the file's title is its stem — the alias never appears.
+      writeFileSync(join(dir, "hexy.rho"), "pub fn encode(b: Bytes) -> string {\n  \"\"\n}\n");
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "hexy.rho" as h;\nfn main() -> i32 {\n  h::encode(Bytes.new()).len()\n}\n',
+      );
+      const run = rho("doc", join(dir, "hexy.rho"));
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stdout.startsWith("# hexy\n"), `expected the stem heading, got:\n${run.stdout.slice(0, 80)}`);
+      assert.ok(!run.stdout.includes("as h"), "the importer's alias is not the module's name");
+      // The importing project still compiles — the alias law changes nothing
+      // about the documented surface.
+      const check = rho("check", join(dir, "main.rho"));
+      assert.equal(check.status, 0, check.stderr);
+    });
+  });
+
   it("omits descriptions when a declaration carries no /// run", async () => {
     await inScratch(async (dir) => {
       const file = join(dir, "bare.rho");

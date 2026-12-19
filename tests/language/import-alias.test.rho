@@ -1,0 +1,58 @@
+// title: language — import aliases and per-file module names
+//
+// In-code pins for `import "path" as name;` in the std/test form whose exit
+// status is the verdict: two same-stem modules import side by side under two
+// aliases and every qualified form (fn call, struct literal, type
+// annotation, enum variant, pattern) resolves through the alias the file
+// spells; one path binds under two names in one file; and an aliased std
+// unit calls exactly like a plain one.
+
+import "alias/a/vec.rho" as va;
+import "alias/a/vec.rho";
+import "alias/b/vec.rho" as vb;
+import "std/hex" as hx;
+import "std/test";
+
+fn describe(k: va::Kind) -> i32 {
+  match k {
+    va::Kind::A => 1,
+    va::Kind::B => 10,
+  }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  // Two same-stem units under two aliases: every qualified form rides the
+  // name this file spells.
+  let p = va::Point { x: 3, y: 4 };
+  let s = test::eqI32(s, "an aliased fn call answers through the alias", 25, va::dot(p, p));
+  let s = test::eqI32(s, "the sibling same-stem unit answers through its own alias", 7, vb::unit());
+  let s = test::eqI32(
+    s,
+    "an aliased struct literal builds the aliased unit's type",
+    7,
+    va::Point { x: 2, y: 5 }.x + 5,
+  );
+  let q: va::Point = va::Point { x: 1, y: 2 };
+  let s = test::eqI32(s, "an aliased type annotates a binding", 5, va::dot(q, q));
+  let s = test::eqI32(s, "an aliased variant constructs", 10, describe(va::Kind::B));
+  let s = test::eqI32(s, "an aliased variant pattern matches", 1, describe(va::Kind::A));
+
+  // One path, two names in one file: the plain stem and the alias bind the
+  // same resolved file — either qualifies.
+  let s = test::eqI32(s, "the plain stem binding answers like the alias", 25, vec::dot(p, p));
+
+  // An aliased std unit: the dependency route under a file-local name.
+  let bytes = Bytes.new();
+  bytes.push(250);
+  let s = test::eqStr(
+    s,
+    "an aliased std unit calls exactly like a plain one",
+    "fa",
+    hx::encode(bytes, false),
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

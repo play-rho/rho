@@ -7326,6 +7326,17 @@ fn main() -> i32 {
   // through the outer binding. got=5, both reads 5, one element -> 551.
   ["closure/immutable-capture-aliases-table", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let put = fn(k: string, v: i32) -> i32 { m.set(k, v); 0 };\n  put("a", 5);\n  let got = match m.get("a") {\n    Some(v) => v,\n    None => 0,\n  };\n  let xs: Array[i32] = Array.new();\n  let push1 = fn(v: i32) -> i32 { xs.push(v); 0 };\n  push1(7);\n  return got * 100 + m.get("a").unwrapOr(0) * 10 + xs.len();\n}\n', "", 551],
 
+  // ---- import aliases: two same-stem modules, per-file module names ----
+  // Two DIFFERENT units named util.rho import side by side under two
+  // aliases, and every qualified form resolves through the alias the file
+  // spells: dot(3,4)=25 -> 250, unit()=7, variant B -> 200. The bare stem
+  // would be the collision (alias/collision-reject pins that); the aliases
+  // make the pair legal.
+  ["alias/two-same-stem-run", 'ALIAS import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\nfn main() -> i32 {\n  let p = ua::Point { x: 3, y: 4 };\n  return ua::dot(p, p) * 10 + ub::unit() + match ua::Kind::B { ua::Kind::A => 1, ua::Kind::B => 2 } * 100;\n}\n', "", 457],
+  // The same two units imported by their bare stems in one file: one error,
+  // naming both lines and the `as` fix — the per-file collision law.
+  ["alias/collision-reject", 'ALIAS-COLLIDE both bind the module name \'util\'|import "a/util.rho";\nimport "b/util.rho";\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
 ];
 
 function typeEq(a, b) {
@@ -7838,6 +7849,79 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // ALIAS probes: the import-alias claim through the real multi-file
+  // pipeline. "ALIAS <main-source>" compiles the source with an inline
+  // resolver answering TWO different same-stem units ("a/util.rho" and
+  // "b/util.rho"), which the source imports under two aliases — the per-file
+  // namespace law — then the usual result/leak checks.
+  if (src.startsWith("ALIAS ")) {
+    const main = src.slice("ALIAS ".length);
+    const pc = compileProject(main, {
+      path: join(claimDir, "alias-main.rho"),
+      resolve: (p) =>
+        p === "a/util.rho"
+          ? 'pub struct Point {\n  x: i32,\n  y: i32,\n}\npub enum Kind {\n  A,\n  B,\n}\npub fn dot(p: Point, q: Point) -> i32 {\n  p.x * q.x + p.y * q.y\n}\n'
+          : p === "b/util.rho"
+            ? 'pub fn unit() -> i32 {\n  7\n}\n'
+            : null,
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      const pinst = await instantiateRho(pc.result.wasm.slice(), () => {});
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", live=" + plive);
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // ALIAS-COLLIDE probes: "ALIAS-COLLIDE <needle>|<main-source>" must fail
+  // to compile with EXACTLY ONE error whose message contains the needle —
+  // the per-file collision is one diagnostic naming both lines and the `as`
+  // fix, not a cascade.
+  if (src.startsWith("ALIAS-COLLIDE ")) {
+    const split = src.slice("ALIAS-COLLIDE ".length);
+    const bar = split.indexOf("|");
+    const needle = split.slice(0, bar);
+    const main = split.slice(bar + 1);
+    const pc = compileProject(main, {
+      path: join(claimDir, "alias-collide-main.rho"),
+      resolve: (p) =>
+        p === "a/util.rho"
+          ? 'pub fn one() -> i32 {\n  1\n}\n'
+          : p === "b/util.rho"
+            ? 'pub fn two() -> i32 {\n  2\n}\n'
+            : null,
+    });
+    const errors = pc.result.diagnostics.filter((d) => d.severity === "error");
+    const first = errors[0];
+    if (pc.result.ok || errors.length !== 1 || first === undefined || !first.message.includes(needle)) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — want one error containing '" + needle + "', got: " +
+        JSON.stringify(errors.map((d) => d.message.slice(0, 90))));
+    } else {
+      green++;
+      console.log("OK  " + name + " (rejected: " + first.message.slice(0, 70) + ")");
     }
     continue;
   }

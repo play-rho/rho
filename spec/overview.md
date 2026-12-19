@@ -1561,14 +1561,25 @@ line count or a documented cap.
 resolved relative to the importing file's directory, and the file's stem — which must be
 a usable identifier — becomes the module's name. An import without the `.rho` extension
 names the `.rho` file: `import "vector";` and `import "vector.rho";` are the same
-module, spelled two ways.
+module, spelled two ways. `import "std/json" as j;` names the module in this file: the
+alias is an ordinary identifier (a keyword cannot spell one, it must not collide with a
+top-level item of the importing file, and the built-in `Option`/`Result` stay
+reserved), and it replaces the stem entirely — so a file whose stem is no usable
+identifier becomes importable under a name that is.
+
+Module names live **per file**: another file may bind the same path — or a different
+file with the same stem — under any name it likes, and two dependencies can both ship a
+`vec.rho` (a file wanting both spells two aliases). Two imports of ONE file that land on
+the same name are one compile error naming both lines and the `as` fix; the same
+resolved file imported twice is one module bound under every name its imports spell.
 
 The law:
 
 - Every imported item is used **qualified**: `vector::Item` for types, enums, traits and
   structs, `vector::fn_name(...)` for functions, `vector::Color::Red` for enum variants.
   Inside its own file an item keeps its plain name; two files can both define `helper`
-  without colliding.
+  without colliding. An alias qualifies the same way (`j::parse`, `j::Color::Red`) and
+  the formatter prints it back unchanged.
 - **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
   receiver's own surface cannot answer — built-in methods, impl and trait methods, the
   enum vocabulary — resolves to an imported unit's free function `name` whose first
@@ -1604,6 +1615,11 @@ The law:
   hint.
 - **Cycles are compile errors** naming the chain (`circular import: a -> b -> a`). The
   same file imported twice through different spellings is one module.
+- The language server holds the aliases the same way: go-to-definition on an alias —
+  the `as` name or any `j.` qualified head — opens the target file, renaming an alias
+  is a file-local rename (the `as` token and every use in that one file), and the
+  auto-import quick fixes always generate the plain form; `rho doc` titles a module
+  with its stem, whatever its importers call it.
 - Imported modules are checked as part of the program, and their diagnostics are
   reported under their own file name. Generic functions monomorphize per use site,
   across module boundaries.
@@ -1655,9 +1671,10 @@ The law:
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own
   table. A dependency without a manifest is a plain source directory.
-- Module names stay file stems in the **one project-wide namespace**, so a dependency's
-  `vec.rho` is reached as `vec::` everywhere — and two dependencies cannot both ship a
-  `vec.rho`.
+- Module names are **per file**: a dependency's `vec.rho` is reached as `vec::` wherever
+  its stem is the bound name, two dependencies can both ship a `vec.rho` (imported side
+  by side under two aliases), and one file binding the same name to two different
+  modules is the collision error of the previous section.
 - Import cycles across project bounds stay compile errors (`circular import: …` names
   the chain).
 - `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and

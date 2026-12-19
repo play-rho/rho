@@ -929,13 +929,39 @@ describe("multi-file: import diagnostics are pinned", () => {
       { "Option.rho": "fn f() -> i32 { 0 }" },
       "import 'Option.rho': module name 'Option' is reserved; rename the file",
     );
-    expectProjectError(
-      'import "a/vector.rho";\nimport "b/vector.rho";',
-      {
+    // Two imports of ONE file binding the same name to two different
+    // modules: the per-file collision, one error naming both lines and the
+    // `as` fix. The project-wide stem-uniqueness rule is gone — two files
+    // with the same stem import side by side under aliases (pinned below).
+    const collision = compileProject('import "a/vector.rho";\nimport "b/vector.rho";', {
+      resolve: files({
         "a/vector.rho": "fn f() -> i32 { 0 }",
         "b/vector.rho": "fn g() -> i32 { 0 }",
-      },
-      "module 'vector' is already imported from a different file; module names come from file stems and must be unique",
+      }),
+    });
+    assert.equal(collision.result.ok, false);
+    const collisionErrors = collision.result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(collisionErrors.length, 1, `expected one error, got: ${JSON.stringify(collisionErrors.map((d) => d.message))}`);
+    assert.ok(
+      collisionErrors[0]!.message.includes("both bind the module name 'vector'"),
+      collisionErrors[0]!.message,
+    );
+    assert.ok(collisionErrors[0]!.message.includes("(line 1 and line 2)"), collisionErrors[0]!.message);
+    assert.ok(collisionErrors[0]!.message.includes("rename one with 'as'"), collisionErrors[0]!.message);
+    expectProjectError(
+      'import "a/util.rho" as helper;\nfn helper() -> i32 { return 0; }\nfn main() -> i32 { return helper(); }',
+      { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
+      "import 'a/util.rho': alias 'helper' collides with a top-level fn of this file; choose another name",
+    );
+    expectProjectError(
+      'import "a/util.rho" as Option;\nfn main() -> i32 { return 0; }',
+      { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
+      "import 'a/util.rho': module alias 'Option' is reserved; choose another name",
+    );
+    expectProjectError(
+      'import "a/util.rho" as fn;\nfn main() -> i32 { return 0; }',
+      { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
+      "an identifier after 'as'",
     );
   });
 
@@ -945,6 +971,98 @@ describe("multi-file: import diagnostics are pinned", () => {
       { "vector.rho": "pub fn one() -> i32 { 1 }" },
       "path 'vector::one::two::three' has too many segments; at most module::Type::Variant is supported",
     );
+  });
+});
+
+// Import aliases: `import "path" as name;` binds the module under a
+// file-local name. The law under test:
+// - two same-stem modules import together under two aliases, and every
+//   qualified form (fn, struct literal, type, variant, pattern) resolves
+//   through the alias;
+// - the same name binds DIFFERENTLY in different files — module namespaces
+//   are per file;
+// - the same resolved file imported twice (plain and aliased) is one module
+//   bound under two names;
+// - an alias replaces the stem entirely, so a file whose stem is no usable
+//   identifier becomes importable.
+describe("multi-file: import aliases", () => {
+  it("imports two same-stem modules under two aliases and runs qualified uses", async () => {
+    const { value, live } = await runProject(
+      `
+      import "a/vec.rho" as va;
+      import "b/vec.rho" as vb;
+      fn main() -> i32 {
+        let p = va::Point { x: 20, y: 22 };
+        let q = vb::Point { x: 3, y: 4 };
+        let s = va::Shape::Square(4);
+        return va::sum(p) * 100 + vb::sum(q) * 10 + va::area(s) + match s {
+          va::Shape::Square(n) => n,
+          va::Shape::Circle(_) => 0,
+        };
+      }
+      `,
+      {
+        "a/vec.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub enum Shape { Circle(i32), Square(i32) }
+        pub fn sum(p: Point) -> i32 { return p.x + p.y; }
+        pub fn area(s: Shape) -> i32 {
+          return match s { Shape::Circle(r) => 3 * r * r, Shape::Square(n) => n };
+        }
+        `,
+        "b/vec.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn sum(p: Point) -> i32 { return p.x + p.y; }
+        `,
+      },
+    );
+    assert.equal(value, 4278);
+    assert.equal(live, 0);
+  });
+
+  it("binds the same name to different modules in different files", async () => {
+    const { value, live } = await runProject(
+      `
+      import "mid.rho";
+      fn main() -> i32 { return mid::pick(); }
+      `,
+      {
+        "mid.rho": `
+        import "a/util.rho" as util;
+        import "b/util.rho" as other;
+        pub fn pick() -> i32 { return util::one() * 10 + other::two(); }
+        `,
+        "a/util.rho": "pub fn one() -> i32 { return 1; }",
+        "b/util.rho": "pub fn two() -> i32 { return 2; }",
+      },
+    );
+    assert.equal(value, 12);
+    assert.equal(live, 0);
+  });
+
+  it("binds one resolved file under two names when imported twice", async () => {
+    const { value, live } = await runProject(
+      `
+      import "a/util.rho";
+      import "a/util.rho" as again;
+      fn main() -> i32 { return util::one() + again::one(); }
+      `,
+      { "a/util.rho": "pub fn one() -> i32 { return 1; }" },
+    );
+    assert.equal(value, 2);
+    assert.equal(live, 0);
+  });
+
+  it("an alias replaces the stem, so an unidentifiable stem becomes importable", async () => {
+    const { value, live } = await runProject(
+      `
+      import "my-tools.rho" as tools;
+      fn main() -> i32 { return tools::answer(); }
+      `,
+      { "my-tools.rho": "pub fn answer() -> i32 { return 42; }" },
+    );
+    assert.equal(value, 42);
+    assert.equal(live, 0);
   });
 });
 

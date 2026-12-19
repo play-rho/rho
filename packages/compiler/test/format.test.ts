@@ -824,9 +824,13 @@ describe("formatter: import runs", () => {
       }
     };
     for (const item of mod.items) {
+      // An aliased import shapes as `path as alias`, so the comparison holds
+      // the alias to the same no-loss law as the path.
       const path = item.kind === "ImportDecl" ? (item.path as string) : undefined;
-      if (path !== undefined) run.push(path);
-      else {
+      if (path !== undefined) {
+        const alias = item.alias as string | undefined;
+        run.push(alias !== undefined ? `${path} as ${alias}` : path);
+      } else {
         flush();
         items.push(item);
       }
@@ -895,6 +899,27 @@ describe("formatter: import runs", () => {
     assertRunFormatted(
       'import "a.rho";\nimport "a.rho";\nfn main() -> i32 {\n  0\n}\n',
       'import "a.rho";\nimport "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("prints an alias back unchanged and sorts an aliased run by path", () => {
+    assertRunFormatted(
+      'import "b/util.rho" as ub;\n\nimport "a/util.rho" as ua;\nfn main() -> i32 {\n  0\n}\n',
+      'import "a/util.rho" as ua;\nimport "b/util.rho" as ub;\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("keeps equal paths with different aliases in their written order", () => {
+    assertRunFormatted(
+      'import "a/util.rho" as second;\nimport "a/util.rho" as first;\nfn main() -> i32 {\n  0\n}\n',
+      'import "a/util.rho" as second;\nimport "a/util.rho" as first;\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("moves a comment attached to an aliased import with it", () => {
+    assertRunFormatted(
+      'import "std/wav";\n// the aliased unit owns this note\nimport "std/dsp" as dsp;\nimport "std/math";\n',
+      '// the aliased unit owns this note\nimport "std/dsp" as dsp;\nimport "std/math";\nimport "std/wav";\n',
     );
   });
 

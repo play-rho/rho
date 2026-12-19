@@ -1242,8 +1242,14 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   );
 }
 
-/** One run entry: the import path, its leading comment lines, its same-line comments. */
-type ImportEntry = [path: string, lead: string, tail: string];
+/** One printed import of a run: its path, its placed comments, its alias. */
+interface ImportEntry {
+  path: string;
+  lead: string;
+  tail: string;
+  /** The alias as written (`j` of `import "std/json" as j;`), when spelled. */
+  alias?: string;
+}
 
 /**
  * Prints one run of import items — consecutive imports the source separates
@@ -1287,12 +1293,23 @@ function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
     while (s < cs.length && sameLine(ctx, imp.span.end, cs[s]!.start)) {
       tail += ` ${cs[s++]!.text.trim()}`;
     }
-    entries.push([imp.path, lead, tail]);
+    // The alias rides its import (`import "std/json" as j;`): the entry
+    // keeps it so the run's reordering prints it back, unchanged, on the
+    // same line as its path.
+    const entry: ImportEntry = { path: imp.path, lead, tail };
+    if (imp.alias !== undefined) entry.alias = imp.alias;
+    entries.push(entry);
   }
   if (ambiguous) return "";
   ctx.next = s;
-  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return entries.map(([path, lead, tail]) => `${lead}import "${path}";${tail}`).join("\n");
+  entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return entries
+    .map((entry) =>
+      entry.alias !== undefined
+        ? `${entry.lead}import "${entry.path}" as ${entry.alias};${entry.tail}`
+        : `${entry.lead}import "${entry.path}";${entry.tail}`,
+    )
+    .join("\n");
 }
 
 function formatExternDecl(ex: ExternDecl): string {

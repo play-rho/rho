@@ -12,7 +12,9 @@
  * - a bare `import "vec.rho";` never reaches into a dependency;
  * - a dependency's own files route imports against THAT dependency's own
  *   table (transitive path dependencies), never the root's;
- * - module names stay file stems in the one project-wide namespace;
+ * - module names are per file: two dependencies can ship the same stem
+ *   (imported under two aliases), while one file binding the same name to
+ *   two different modules is the collision error;
  * - containment (every dependency root sits strictly inside its declaring
  *   project) keeps the graph acyclic; an import cycle across projects is
  *   still the circular-import error;
@@ -280,8 +282,14 @@ describe("project dependencies: resolution", () => {
     );
   });
 
-  it("keeps module stems in one namespace across dependencies", () => {
-    const main = 'import "a/util.rho";\nimport "c/util.rho";\nfn main() -> i32 { return 0; }';
+  it("lets two dependencies ship the same stem under two aliases, and collides the bare form", async () => {
+    const aliased =
+      'import "a/util.rho" as au;\nimport "c/util.rho" as cu;\nfn main() -> i32 { return au::one() * 10 + cu::two(); }';
+    const map = {
+      "/proj/src/main.rho": aliased,
+      "/proj/vendor/a/util.rho": "pub fn one() -> i32 { return 1; }",
+      "/proj/vendor/c/util.rho": "pub fn two() -> i32 { return 2; }",
+    };
     const scopes: ProjectScope[] = [
       {
         dir: "/proj",
@@ -293,15 +301,26 @@ describe("project dependencies: resolution", () => {
       { dir: "/proj/vendor/a", dependencies: [] },
       { dir: "/proj/vendor/c", dependencies: [] },
     ];
+    // Module names are per file: two same-stem units import together, each
+    // under the name its import spells.
+    const project = compileProject(aliased, { resolve: files(map), scopes });
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+    );
+    const instance = await instantiateRho(project.result.wasm!.slice());
+    assert.equal((instance.exports.main as () => number)(), 12);
+    assert.equal((instance.exports.__rho_live_objects as () => number)(), 0);
+
+    // The bare form binds the same name twice in one file — one error naming
+    // both lines and the `as` fix.
+    const bare = 'import "a/util.rho";\nimport "c/util.rho";\nfn main() -> i32 { return 0; }';
     expectProjectError(
-      main,
-      {
-        "/proj/src/main.rho": main,
-        "/proj/vendor/a/util.rho": "pub fn one() -> i32 { return 1; }",
-        "/proj/vendor/c/util.rho": "pub fn two() -> i32 { return 2; }",
-      },
+      bare,
+      { ...map, "/proj/src/main.rho": bare },
       scopes,
-      "module 'util' is already imported from a different file; module names come from file stems and must be unique",
+      "two imports of this file both bind the module name 'util'",
     );
   });
 

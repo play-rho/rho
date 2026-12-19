@@ -200,7 +200,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "project driver",
     family: "import paths & module names",
     summary:
-      "import path and module-name errors: empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a main in an imported file",
+      "import path and module-name errors: empty, absolute, a stem that is no usable identifier, a reserved stem or alias, an alias colliding with a top-level item of its file, two imports of one file binding the same name to different modules, imports in non-root files, a main in an imported file",
     example: "main is only valid in the program's root file",
   },
   {

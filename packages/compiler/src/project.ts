@@ -4,15 +4,25 @@
  * The law, as implemented here:
  * - An import is `import "vector.rho";` at the top level of a file. The path
  *   resolves relative to the importing file's directory; the module's NAME is
- *   the file's stem and must be a usable identifier (not a keyword, not
- *   `Option`/`Result`, which would hijack built-in `::` paths).
+ *   the file's stem, or the alias the import spells (`import "std/json" as
+ *   j;` names it `j` in this file). A name must be a usable identifier (not
+ *   a keyword, not `Option`/`Result`, which would hijack built-in `::`
+ *   paths), and an alias must not collide with a top-level item of its file.
+ * - Module names live PER FILE: the same name can bind differently in
+ *   different files, two files with the same stem import side by side (under
+ *   aliases when one file wants both), and two imports of ONE file that land
+ *   on the same name are a compile error naming both lines and the `as` fix.
+ *   Internally each loaded file still carries one project-wide unique name
+ *   (the stem, disambiguated with a `$N` suffix when distinct files share
+ *   it) — the merged program's mangled item names are built from it, so the
+ *   flattening below stays collision-free.
  * - Every imported item is used QUALIFIED: `vector::Item` for types/enums/
  *   traits/structs, `vector::fn_name(...)` for functions. There is no flat
  *   re-export, and transitive imports are not re-exported either — each file
  *   imports what it uses.
  * - Cycles are a compile error naming the chain (`circular import: a -> b -> a`).
- * - The same file imported twice via different spellings normalizes to one
- *   module (same stem + same source text).
+ * - The same resolved file imported twice (through any spellings, aliased
+ *   or not) normalizes to one module.
  * - Modules are checked as one merged program; every diagnostic carries
  *   composite-source spans plus the `file` it belongs to.
  * - The ROOT file owns `main`; a module defining `main` is a diagnostic and
@@ -43,9 +53,10 @@
  * - Each project's dependency table applies only to its own files: a file
  *   inside a dependency routes imports against THAT dependency's own table
  *   (its rho.toml [dependencies], walked by the host), never the root's.
- *   The module name stays the file's stem, and all stems share the one
- *   project-wide namespace, so a collision across dependencies is the
- *   existing duplicate-module error.
+ *   Module names are per file (the stem, or the import's alias), so two
+ *   dependencies can both ship a `vec.rho` — a file wanting both spells two
+ *   aliases; a file binding the same name to two different files is the
+ *   collision error below.
  * - Dependencies live strictly inside their declaring project, so a
  *   dependency graph cannot cycle; the remaining cycles are import cycles,
  *   and the circular-import diagnosis covers those across boundaries too.
@@ -159,18 +170,30 @@ export interface ProjectImportInfo {
   path: string;
   /** Span of the whole import declaration, in composite-source coordinates. */
   span: Span;
-  /** The module name when the import resolved. */
+  /**
+   * The name the import binds in its file: the alias when one is spelled,
+   * else the path's stem. This is the name qualified references in the
+   * importing file are written against (`j::parse`).
+   */
+  name: string;
+  /** The alias as written (`j` of `import "std/json" as j;`), when spelled. */
+  alias?: string;
+  /** The loaded module's name when the import resolved and bound. */
   module?: string;
 }
 
 /** One loaded file of the project, root first in load order. */
 export interface ProjectModuleInfo {
   /**
-   * The file's stem. Imported modules use it as the qualifier for their
-   * items (`vector::Item`); the root file keeps it only for cycle detection
-   * — its own items stay unqualified.
+   * The module's internal name: the file's stem, kept unique project-wide
+   * with a `$N` suffix when distinct files share a stem. It prefixes the
+   * merged program's mangled item names (`vector::Item`) — the root file's
+   * own items stay unqualified. The name an importing FILE writes is its
+   * own binding (the import's alias or the stem); see ProjectImportInfo.
    */
   name: string;
+  /** The file's stem — the default module name an import of this file binds. */
+  stem: string;
   /** Display path: the root path as given, or the lexically joined import path. */
   path: string;
   /** Offset of this file's first character inside the composite source. */
@@ -246,7 +269,12 @@ const KEYWORD_MODULE_NAMES = new Set([
   "impl", "for", "as", "self",
 ]);
 
-/** Module names that would hijack built-in `::` paths. */
+/**
+ * Module names that would hijack built-in `::` paths. Stems face the whole
+ * set (a file named `as.rho` cannot bind a nameable module); aliases face it
+ * too, though the parser already refuses the keyword spellings — the
+ * identifier expectation after `as` cannot accept an `As`/`Fn`/… token.
+ */
 const RESERVED_MODULE_NAMES = new Set([...KEYWORD_MODULE_NAMES, "Option", "Result"]);
 
 function isValidModuleName(name: string): boolean {
@@ -335,7 +363,10 @@ function errorAt(diags: Diagnostic[], message: string, span: Span, code = "E0210
 interface LoaderState {
   options: ProjectOptions;
   order: ProjectModuleInfo[];
-  byName: Map<string, ProjectModuleInfo>;
+  /** Loaded files by resolved display path — the module identity law. */
+  byPath: Map<string, ProjectModuleInfo>;
+  /** Internal names already handed out, for the `$N` disambiguation. */
+  usedNames: Set<string>;
   /** Per-module name sets for the rewriter, parallel to `order`. */
   scopes: Map<ProjectModuleInfo, ModuleScope>;
   /** Modules whose load is still in progress (the DFS stack), for cycles. */
@@ -398,7 +429,8 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
   const state: LoaderState = {
     options,
     order: [],
-    byName: new Map(),
+    byPath: new Map(),
+    usedNames: new Set(),
     scopes: new Map(),
     stack: [],
     diagnostics: [],
@@ -411,17 +443,30 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     })),
   };
 
-  // The root file's name is its stem when the caller gave a path (so a file
-  // importing the root by its stem is a cycle), but the root's items are
+  // The root file's stem keeps it reachable in cycle detection (a file
+  // importing the root's path re-enters it), but the root's items are
   // always unqualified: `prefix` below stays "" for the root.
-  const rootName = options.path !== undefined ? stemOf(options.path) : "";
-  loadOne(state, rootName, options.path ?? "<root>", source, undefined, 0, undefined, true);
+  const rootStem = options.path !== undefined ? stemOf(options.path) : "";
+  loadOne(state, rootStem, options.path ?? "<root>", source, undefined, 0, undefined, true);
   return state;
+}
+
+/**
+ * The unique internal name for a loaded file: its stem, or the stem with a
+ * `$N` suffix when a DIFFERENT file already took the plain stem. `$` cannot
+ * appear in a rho identifier (stems and aliases are identifier text), so the
+ * suffixed name can never collide with a user-written module binding.
+ */
+function internalNameFor(state: LoaderState, stem: string): string {
+  if (!state.usedNames.has(stem)) return stem;
+  let n = 2;
+  while (state.usedNames.has(`${stem}$${n}`)) n++;
+  return `${stem}$${n}`;
 }
 
 function loadOne(
   state: LoaderState,
-  name: string,
+  stem: string,
   displayPath: string,
   source: string,
   /** The import declaration that pulled this file in (composite coordinates). */
@@ -430,25 +475,20 @@ function loadOne(
   rootImportSpan: Span | undefined,
   isRoot = false,
 ): void {
-  const existing = state.byName.get(name);
+  // Module identity is the resolved file: the same display path loaded twice
+  // is one module, whatever the spellings or aliases of the imports that
+  // reached it.
+  const existing = state.byPath.get(displayPath);
   if (existing !== undefined) {
     const span = viaImport?.span ?? { start: base, end: base + source.length };
-    const chainIndex = state.stack.indexOf(name);
+    const chainIndex = state.stack.indexOf(existing.name);
     if (chainIndex !== -1) {
-      // An ancestor of the same name: a cycle through the current chain.
-      const chain = [...state.stack.slice(chainIndex), name].join(" -> ");
+      // An ancestor of the same file: a cycle through the current chain.
+      const chain = [...state.stack.slice(chainIndex), existing.name].join(" -> ");
       errorAt(state.diagnostics, `circular import: ${chain}`, span);
-      return;
     }
-    // Off the stack: a repeat import. Identical text normalizes to the one
-    // loaded module; a different file under the same stem is ambiguous.
-    if (existing.source !== source) {
-      errorAt(
-        state.diagnostics,
-        `module '${name}' is already imported from a different file; module names come from file stems and must be unique`,
-        span,
-      );
-    }
+    // Off the stack: a repeat import of the same file — one module, bound
+    // again under whatever name this import spells. Nothing to load.
     return;
   }
 
@@ -462,16 +502,26 @@ function loadOne(
   // checker's per-node maps address the same objects for the root file.
   const ast: Module = base === 0 ? parsed.module : shiftSpans(parsed.module, base);
 
-  const info: ProjectModuleInfo = { name, path: displayPath, base, source, imports: [], ast };
+  const name = internalNameFor(state, stem);
+  state.usedNames.add(name);
+  const info: ProjectModuleInfo = {
+    name,
+    stem,
+    path: displayPath,
+    base,
+    source,
+    imports: [],
+    ast,
+  };
   if (rootImportSpan !== undefined) info.rootImportSpan = rootImportSpan;
-  state.byName.set(name, info);
+  state.byPath.set(displayPath, info);
   state.order.push(info);
   state.stack.push(name);
 
   const scope: ModuleScope = {
     name,
     prefix: isRoot || name === "" ? "" : `${name}::`,
-    imports: new Set(),
+    imports: new Map(),
     types: new Set(),
     fns: new Set(),
     consts: new Set(),
@@ -481,7 +531,8 @@ function loadOne(
   };
   state.scopes.set(info, scope);
 
-  // This file's own top-level names, for the reference rewriter.
+  // This file's own top-level names, for the reference rewriter — and the
+  // set an import alias must not collide with.
   for (const item of ast.items) {
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(item.name);
     else if (item.kind === "FnDecl") scope.fns.add(item.name);
@@ -490,10 +541,26 @@ function loadOne(
     else if (item.kind === "TraitDecl") scope.traits.add(item.name);
   }
 
+  // A binding lands here once its import resolved: name -> module. The
+  // collision law reads it: a second import binding the same name to a
+  // DIFFERENT module is one error naming both lines and the `as` fix.
+  const bound = new Map<string, { module: string; decl: ImportDecl }>();
+
+  /** The 1-based line of a composite span inside THIS file's own source. */
+  const lineOf = (span: Span): number =>
+    source.slice(0, Math.max(0, Math.min(source.length, span.start - base))).split("\n").length;
+
   for (const item of ast.items) {
     if (item.kind !== "ImportDecl") continue;
     const decl = item;
-    const importInfo: ProjectImportInfo = { path: decl.path, span: decl.span };
+    // The name this import binds: the alias when spelled, else the stem.
+    const localName = decl.alias ?? stemOf(decl.path);
+    const importInfo: ProjectImportInfo = {
+      path: decl.path,
+      span: decl.span,
+      name: localName,
+      ...(decl.alias !== undefined ? { alias: decl.alias } : {}),
+    };
     info.imports.push(importInfo);
 
     state.options.onPath?.(displayPath, decl.path);
@@ -503,22 +570,60 @@ function loadOne(
       errorAt(state.diagnostics, invalid, decl.span);
       continue;
     }
-    const moduleName = stemOf(decl.path);
-    if (!isValidModuleName(moduleName)) {
-      errorAt(
-        state.diagnostics,
-        `import '${decl.path}': module names come from the file's stem, and '${moduleName}' is not a valid identifier`,
-        decl.span,
-      );
-      continue;
-    }
-    if (RESERVED_MODULE_NAMES.has(moduleName)) {
-      errorAt(
-        state.diagnostics,
-        `import '${decl.path}': module name '${moduleName}' is reserved; rename the file`,
-        decl.span,
-      );
-      continue;
+
+    // The name laws. Without an alias the stem is the module name and faces
+    // the whole stem law (usable identifier, not reserved); with one, the
+    // alias is the module name — the parser already refused keyword
+    // spellings, the reservation set still applies, and the alias must not
+    // collide with a top-level item of this file.
+    if (decl.alias !== undefined) {
+      if (RESERVED_MODULE_NAMES.has(decl.alias)) {
+        errorAt(
+          state.diagnostics,
+          `import '${decl.path}': module alias '${decl.alias}' is reserved; choose another name`,
+          decl.aliasSpan ?? decl.span,
+        );
+        scope.failedImports.add(localName);
+        continue;
+      }
+      const itemKind = scope.types.has(decl.alias)
+        ? "type"
+        : scope.fns.has(decl.alias)
+          ? "fn"
+          : scope.consts.has(decl.alias)
+            ? "const"
+            : scope.traits.has(decl.alias)
+              ? "trait"
+              : undefined;
+      if (itemKind !== undefined) {
+        errorAt(
+          state.diagnostics,
+          `import '${decl.path}': alias '${decl.alias}' collides with a top-level ${itemKind} of this file; choose another name`,
+          decl.aliasSpan ?? decl.span,
+        );
+        scope.failedImports.add(localName);
+        continue;
+      }
+    } else {
+      const moduleName = localName;
+      if (!isValidModuleName(moduleName)) {
+        errorAt(
+          state.diagnostics,
+          `import '${decl.path}': module names come from the file's stem, and '${moduleName}' is not a valid identifier; name the module with 'as' — for example import "${decl.path}" as vector`,
+          decl.span,
+        );
+        scope.failedImports.add(localName);
+        continue;
+      }
+      if (RESERVED_MODULE_NAMES.has(moduleName)) {
+        errorAt(
+          state.diagnostics,
+          `import '${decl.path}': module name '${moduleName}' is reserved; rename the file`,
+          decl.span,
+        );
+        scope.failedImports.add(localName);
+        continue;
+      }
     }
 
     // Candidate resolution. The candidates are, in law order: the importing
@@ -565,7 +670,7 @@ function loadOne(
         decl.span,
         "E0212",
       );
-      scope.failedImports.add(moduleName);
+      scope.failedImports.add(localName);
       continue;
     }
     let childDisplay: string;
@@ -596,25 +701,44 @@ function loadOne(
         decl.span,
         "E0211",
       );
-      scope.failedImports.add(moduleName);
+      scope.failedImports.add(localName);
       continue;
     }
 
     loadOne(
       state,
-      moduleName,
+      stemOf(childDisplay),
       childDisplay,
       resolved,
       decl,
       nextBase(state),
       rootImportSpan ?? decl.span,
     );
-    // loadOne may have rejected the child (cycle/uniqueness); record the
-    // import as resolved only when a module exists under the name.
-    if (state.byName.has(moduleName)) {
-      scope.imports.add(moduleName);
-      importInfo.module = moduleName;
+    const child = state.byPath.get(childDisplay);
+    // loadOne may have rejected the child (a cycle); record the import as
+    // resolved only when the file actually loaded.
+    if (child === undefined) continue;
+
+    // The collision law: two imports of this file binding the same name to
+    // two DIFFERENT modules. One diagnostic, at the second import, naming
+    // both lines and the `as` fix; the name stays bound to the first import
+    // and joins failedImports, so every use through it stays silent instead
+    // of cascading.
+    const earlier = bound.get(localName);
+    if (earlier !== undefined && earlier.module !== child.name) {
+      errorAt(
+        state.diagnostics,
+        `two imports of this file both bind the module name '${localName}' (line ${lineOf(
+          earlier.decl.span,
+        )} and line ${lineOf(decl.span)}); module names are per file — rename one with 'as', for example import "${decl.path}" as ${localName}2;`,
+        decl.span,
+      );
+      scope.failedImports.add(localName);
+      continue;
     }
+    scope.imports.set(localName, child.name);
+    importInfo.module = child.name;
+    if (earlier === undefined) bound.set(localName, { module: child.name, decl });
   }
 
   state.stack.pop();
@@ -654,11 +778,17 @@ function validateImportPath(path: string): string | undefined {
 
 /** Per-file names the rewriter needs: what this module defines and imports. */
 interface ModuleScope {
-  /** The module's name; "" for the root file. */
+  /** The module's internal name; "" for the root file. */
   name: string;
   /** The rename prefix: "" for the root, otherwise `${name}::`. */
   prefix: string;
-  imports: Set<string>;
+  /**
+   * This file's module bindings: the name its imports WRITE (alias or stem)
+   * -> the loaded module's internal name. Per file by law — the same written
+   * name binds differently in different files, and the rewriter resolves
+   * every qualified head through THIS map.
+   */
+  imports: Map<string, string>;
   /** Top-level struct/enum names declared in this file (generic included). */
   types: Set<string>;
   /** Top-level function names declared in this file (generic included; externs too — they are module-scope functions). */
@@ -667,14 +797,14 @@ interface ModuleScope {
   consts: Set<string>;
   /** Top-level trait names declared in this file. */
   traits: Set<string>;
-  /** Every module name loaded anywhere in the project. */
+  /** Every module stem loaded anywhere in the project (the not-imported hint). */
   allModuleNames: Set<string>;
   /**
-   * Module names this file's imports WOULD have introduced but whose import
-   * failed to load (unresolvable, E0211, or ambiguous, E0212): the failure's
-   * own diagnostic already names the import, so every qualified use through
-   * such a name stays silent instead of re-reporting as an unknown name —
-   * one root cause, one report.
+   * Module names this file's imports WOULD have bound but whose import
+   * failed to load (unresolvable, E0211, ambiguous, E0212, a name-law or
+   * collision error): the failure's own diagnostic already names the import,
+   * so every qualified use through such a name stays silent instead of
+   * re-reporting as an unknown name — one root cause, one report.
    */
   failedImports: Set<string>;
 }
@@ -693,7 +823,11 @@ interface RewriteContext {
  * Rewrite one module's items so the merged single `Module` resolves the way
  * the per-file law requires:
  * - this module's own top-level items become `name::item` (no-op for the root);
- * - qualified references through imported modules join into that form;
+ * - qualified references through imported modules join into that form — the
+ *   written head (alias or stem) resolves through this file's import map to
+ *   the loaded module's internal name, in expressions AND in every type,
+ *   pattern, struct-literal and impl position that can carry a module
+ *   qualifier;
  * - unqualified references to another module's items are left alone, where
  *   the flat table correctly reports them undefined — nothing is re-exported.
  */
@@ -747,6 +881,20 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
   return out;
 }
 
+/**
+ * Rewrite a qualified name's module head through this file's import map: the
+ * written head (`j` of `import "std/json" as j;`) is replaced with the bound
+ * module's internal name, so the merged program's mangled names answer the
+ * reference. A head this file binds nothing by is left untouched — the
+ * checker reports it, or the not-imported law already did.
+ */
+function rewriteQualifiedHead(name: string, ctx: RewriteContext): string {
+  const cut = name.indexOf("::");
+  if (cut <= 0) return name;
+  const bound = ctx.scope.imports.get(name.slice(0, cut));
+  return bound === undefined ? name : `${bound}${name.slice(cut)}`;
+}
+
 function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
   for (const method of decl.methods) {
     for (const param of method.params) rewriteTypeExpr(param.type, ctx);
@@ -759,6 +907,8 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   if (decl.traitName !== undefined) {
     if (!decl.traitName.includes("::") && ctx.scope.traits.has(decl.traitName)) {
       decl.traitName = ctx.scope.prefix + decl.traitName;
+    } else {
+      decl.traitName = rewriteQualifiedHead(decl.traitName, ctx);
     }
   }
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
@@ -771,12 +921,16 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
   }
   // A bound names this module's traits the same way an impl header does: the
   // trait itself gains the module prefix during the merge, so an unqualified
-  // bound must be prefixed too or it dangles after the merge.
+  // bound must be prefixed too or it dangles after the merge. A qualified
+  // bound (`j::Shape`) resolves through the import map like any qualified
+  // name.
   if (ctx.scope.prefix !== "" && decl.typeParamBounds !== undefined) {
     for (const bound of decl.typeParamBounds) {
       for (const trait of bound.traits) {
         if (!trait.name.includes("::") && ctx.scope.traits.has(trait.name)) {
           trait.name = ctx.scope.prefix + trait.name;
+        } else {
+          trait.name = rewriteQualifiedHead(trait.name, ctx);
         }
       }
     }
@@ -793,20 +947,25 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
 /** Rewrite a type expression's named types to this module's mangled form. */
 function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
   if (te.kind === "NamedType") {
-    // A qualified name was written against another module (`vector::Item`)
-    // and already matches the registered (mangled) declaration; an
-    // unqualified name is this module's own item when declared here.
-    if (!te.name.includes("::") && ctx.scope.types.has(te.name) && ctx.scope.prefix !== "") {
+    // A qualified name is written against another module (`vector::Item`,
+    // `j::Vec3`): its module head resolves through this file's import map —
+    // an unqualified name is this module's own item when declared here.
+    if (te.name.includes("::")) {
+      te.name = rewriteQualifiedHead(te.name, ctx);
+    } else if (ctx.scope.types.has(te.name) && ctx.scope.prefix !== "") {
       te.name = ctx.scope.prefix + te.name;
     }
     for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx);
     return;
   }
   // `dyn Trait` names a trait the same way an impl header does: an
-  // unqualified name of this module's trait gains the module prefix.
+  // unqualified name of this module's trait gains the module prefix; a
+  // qualified one (`j::Shape`) resolves through the import map.
   if (te.kind === "DynTypeExpr") {
     if (!te.name.includes("::") && ctx.scope.traits.has(te.name) && ctx.scope.prefix !== "") {
       te.name = ctx.scope.prefix + te.name;
+    } else {
+      te.name = rewriteQualifiedHead(te.name, ctx);
     }
     return;
   }
@@ -1055,6 +1214,10 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
 function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext): void {
   if (!expr.name.includes("::") && ctx.scope.types.has(expr.name) && ctx.scope.prefix !== "") {
     expr.name = ctx.scope.prefix + expr.name;
+  } else {
+    // A qualified literal head (`j::Vec3 { ... }`) resolves through this
+    // file's import map like any qualified name.
+    expr.name = rewriteQualifiedHead(expr.name, ctx);
   }
   if (expr.typeArgs !== undefined) {
     for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
@@ -1069,7 +1232,12 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
   if (pattern.enumName !== undefined) {
     if (pattern.enumName.includes("::")) {
       const head = pattern.enumName.split("::")[0]!;
-      if (ctx.scope.allModuleNames.has(head) && !ctx.scope.imports.has(head)) {
+      const bound = ctx.scope.imports.get(head);
+      if (bound !== undefined) {
+        // `j::Color::Red` under the alias: the enum head joins the bound
+        // module's internal name so the merged table answers.
+        pattern.enumName = `${bound}${pattern.enumName.slice(head.length)}`;
+      } else if (ctx.scope.allModuleNames.has(head)) {
         errorAt(
           ctx.diagnostics,
           `module '${head}' is not imported here; imports are not re-exported, add import "${head}${MODULE_EXT}" to this file`,
@@ -1078,8 +1246,7 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
         // Blank the pattern so the checker does not repeat the diagnosis.
         Object.assign(pattern, { kind: "ErrorPat" });
         return;
-      }
-      if (ctx.scope.failedImports.has(head)) {
+      } else if (ctx.scope.failedImports.has(head)) {
         // The import failed at its declaration (E0211/E0212 named it); the
         // pattern through its name is derivative — blank it for the checker.
         Object.assign(pattern, { kind: "ErrorPat" });
@@ -1093,11 +1260,13 @@ function rewritePattern(pattern: Pattern, ctx: RewriteContext): void {
 }
 
 /**
- * Rewrite a `::` path expression. The first segment decides:
- * - an imported module name → join into the mangled item name
- *   (`vector::helper` used as a value, `vector::Color::Red` as a variant);
+ * Rewrite a `::` path expression. The first segment — the name this file
+ * WRITES, alias or stem — decides:
+ * - a module this file imports → resolve through the import map and join
+ *   into the mangled item name (`vector::helper` used as a value,
+ *   `vector::Color::Red` as a variant);
  * - this module's own enum name → prefix it (the ordinary `Color::Red`);
- * - any other module name that exists in the project → "not imported" (the
+ * - any other module stem that exists in the project → "not imported" (the
  *   no-re-export law); anything else is left for the checker to report, which
  *   keeps the single-file "unknown enum 'X'" message for plain typos.
  */
@@ -1106,20 +1275,23 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
   const head = segments[0]!;
   if (segments.length < 2) return;
 
-  if (ctx.scope.imports.has(head)) {
+  const bound = ctx.scope.imports.get(head);
+  if (bound !== undefined) {
     if (segments.length === 2) {
-      // `vector::helper` used as a value: an IdentExpr with the mangled name.
-      // Rewritten in place (the node's parents hold it by identity); the
-      // leftover `segments` field is emptied and dropped.
+      // `vector::helper` used as a value: an IdentExpr with the mangled name
+      // — the written head resolves through the import map first, so an
+      // alias joins the bound module's internal name. Rewritten in place
+      // (the node's parents hold it by identity); the leftover `segments`
+      // field is emptied and dropped.
       const record = expr as unknown as Record<string, unknown>;
       record.kind = "IdentExpr";
-      record.name = segments.join("::");
+      record.name = `${bound}::${segments[1]}`;
       delete record.segments;
       return;
     }
     if (segments.length === 3) {
       // `vector::Color::Red` — collapse the module into the enum name.
-      segments[0] = `${head}::${segments[1]}`;
+      segments[0] = `${bound}::${segments[1]}`;
       segments.splice(1, 1);
       return;
     }
@@ -1174,9 +1346,12 @@ function rewritePathExpr(expr: Extract<Expr, { kind: "PathExpr" }>, ctx: Rewrite
 // ----------------------------------------------------------------------
 
 function mergeModules(state: LoaderState): { module: Module; rootModule: Module } {
+  // The not-imported hint keys on STEMS — the names a file's qualified
+  // references are written against when they reach for a module by its
+  // default name. Internal `$N`-disambiguated names are never written.
   const allModuleNames = new Set<string>();
   for (const info of state.order) {
-    if (info.name !== "") allModuleNames.add(info.name);
+    if (info.stem !== "") allModuleNames.add(info.stem);
   }
   for (const scope of state.scopes.values()) {
     scope.allModuleNames = allModuleNames;
