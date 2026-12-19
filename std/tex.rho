@@ -103,22 +103,55 @@
 ///   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
 /// }
 ///
-/// fn main() -> Result[i32, string] {
+/// // The example's own error type: one variant per unit the chain crosses
+/// // (std/base64, std/font, std/tex), each unit's error lifted by a From
+/// // bridge (the `?` operator's conversion) — the style guide's error
+/// // convention.
+/// enum AppErr {
+///   Base64(base64::Base64Err),
+///   Font(font::FontErr),
+///   Tex(tex::TexErr),
+/// }
+///
+/// impl From[base64::Base64Err] for AppErr {
+///   fn from(e: base64::Base64Err) -> AppErr {
+///     return AppErr::Base64(e);
+///   }
+/// }
+///
+/// impl From[font::FontErr] for AppErr {
+///   fn from(e: font::FontErr) -> AppErr {
+///     return AppErr::Font(e);
+///   }
+/// }
+///
+/// impl From[tex::TexErr] for AppErr {
+///   fn from(e: tex::TexErr) -> AppErr {
+///     return AppErr::Tex(e);
+///   }
+/// }
+///
+/// fn main() -> Result[i32, AppErr] {
 ///   // The badness law itself: one point of excess over one point of
 ///   // stretch is exactly badness 100 (TeX's classic example).
 ///   println("badness(65536, 65536) = ${tex::badness(65536, 65536)}");
-///   let data = base64::decode(fixtureB64()).mapErr(fn(e) => e.msg)?;
-///   let face = font::faceNew(data).mapErr(fn(e) => font::errMsg(e))?;
-///   let f = tex::fontNew(face, 10.0).mapErr(fn(e) => tex::errMsg(e))?;
-///   let t = tex::typesetNew(f, 60.0, 200.0).mapErr(fn(e) => tex::errMsg(e))?;
+///   let data = base64::decode(fixtureB64())?;
+///   let face = font::faceNew(data)?;
+///   let f = tex::fontNew(face, 10.0)?;
+///   let t = tex::typesetNew(f, 60.0, 200.0)?;
 ///   let nodes = tex::paraOf(t, "A A A A A A A A A A A A");
-///   let b = tex::breakPara(t, nodes).mapErr(fn(e) => tex::errMsg(e))?;
+///   let b = tex::breakPara(t, nodes)?;
 ///   println("lines=${b.at.len()} overfull=${tex::overfullCount(b)}");
 ///   Result::Ok(0)
 /// }
 /// ```
 ///
 /// Prints `badness(65536, 65536) = 100`, then `lines=3 overfull=0`.
+///
+/// The three `?` crossings convert through the bridges with no `mapErr`,
+/// and a failure line rides the compiler-synthesized `Show` — the
+/// variant's name and its payload, one line (`error: Font(Truncated("..."))
+/// at example.rho:41:9`).
 
 import "fmt.rho";
 import "font.rho";
@@ -129,7 +162,9 @@ import "hyphen.rho";
 /// One argument-level refusal (a non-positive measure or font size, a
 /// run that is not shaped like the flat node encoding). Font-parse
 /// failures surface at `fontNew` through std/font's own pointed errors.
-enum TexErr {
+/// Pub so a caller can match the unit's own error type (the style
+/// guide's error convention: every unit's `XxxErr` names and matches).
+pub enum TexErr {
   /// The reason, spelled out.
   BadArgs(string),
 }

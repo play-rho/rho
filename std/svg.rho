@@ -133,6 +133,17 @@ pub fn errPos(e: SvgErr) -> i32 {
   }
 }
 
+/// The geometry boundary, spelled once: `?` carries a std/geom refusal
+/// into this unit's own error type through the compiler's From
+/// conversion (spec/style.md's error convention) — the geometry reason
+/// rides a `BadArgs` whose position is 0, the argument-level spelling,
+/// so `errMsg`/`errPos` read a bridged refusal like any other.
+impl From[geom::GeomErr] for SvgErr {
+  fn from(e: geom::GeomErr) -> SvgErr {
+    return SvgErr::BadArgs(geom::errMsg(e), 0);
+  }
+}
+
 /// The paint recipe `fillPath` renders with: the device transform (an
 /// identity `geom::Mat2d` draws the path's own coordinates), the fill rule,
 /// the flattening tolerance in DEVICE pixels (`geom`'s flattening law —
@@ -394,19 +405,13 @@ fn appendCubic(
   let q1 = geom::matApply(m, x1, y1);
   let q2 = geom::matApply(m, x2, y2);
   let p3 = geom::matApply(m, x, y);
-  match geom::flattenCubic(p0, q1, q2, p3, tol) {
-    Result::Ok(pts) => {
-      let mut k = 2;
-      while k < pts.len() {
-        xy.push(pts[k]);
-        k += 1;
-      }
-      Result::Ok(pts.len() / 2 - 1)
-    },
-    Result::Err(g) => {
-      Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
-    },
+  let pts = geom::flattenCubic(p0, q1, q2, p3, tol)?;
+  let mut k = 2;
+  while k < pts.len() {
+    xy.push(pts[k]);
+    k += 1;
   }
+  Result::Ok(pts.len() / 2 - 1)
 }
 
 // One quadratic segment, the same law as appendCubic.
@@ -424,19 +429,13 @@ fn appendQuad(
   let p0 = geom::matApply(m, cx, cy);
   let q1 = geom::matApply(m, x1, y1);
   let p2 = geom::matApply(m, x, y);
-  match geom::flattenQuad(p0, q1, p2, tol) {
-    Result::Ok(pts) => {
-      let mut k = 2;
-      while k < pts.len() {
-        xy.push(pts[k]);
-        k += 1;
-      }
-      Result::Ok(pts.len() / 2 - 1)
-    },
-    Result::Err(g) => {
-      Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
-    },
+  let pts = geom::flattenQuad(p0, q1, p2, tol)?;
+  let mut k = 2;
+  while k < pts.len() {
+    xy.push(pts[k]);
+    k += 1;
   }
+  Result::Ok(pts.len() / 2 - 1)
 }
 
 // One elliptical arc segment (A a), per THE ARC in the module header: the
@@ -1285,12 +1284,8 @@ pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgE
     return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));
   }
   let poly = pathPoly(d, fill.transform, fill.tol)?;
-  match geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b) {
-    // The one cross-kind edge: geom's own error answers as a `BadArgs`
-    // naming it (the bridge `?` cannot spell).
-    Result::Ok(painted) => Result::Ok(painted),
-    Result::Err(g) => Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0)),
-  }
+  let painted = geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b)?;
+  Result::Ok(painted)
 }
 
 /// Parse (THE RENDER pipeline's stroke half) and stroke: the path walk
@@ -1345,21 +1340,23 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
         sub.push(sp.xy[i]);
         i += 1;
       }
-      match geom::strokeOutline(sub, sp.closed[k], s.width, s.cap, s.join, s.miterLimit, s.tol) {
-        Result::Err(g) => {
-          return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
-        },
-        Result::Ok(poly) => {
-          let mut j = 0;
-          while j < poly.xy.len() {
-            if !finOk(poly.xy[j]) {
-              return Result::Err(SvgErr::BadArgs("stroke outline not representable", 0));
-            }
-            j += 1;
-          }
-          outlines.push(poly);
-        },
+      let poly = geom::strokeOutline(
+        sub,
+        sp.closed[k],
+        s.width,
+        s.cap,
+        s.join,
+        s.miterLimit,
+        s.tol,
+      )?;
+      let mut j = 0;
+      while j < poly.xy.len() {
+        if !finOk(poly.xy[j]) {
+          return Result::Err(SvgErr::BadArgs("stroke outline not representable", 0));
+        }
+        j += 1;
       }
+      outlines.push(poly);
     }
     start = end;
     k += 1;
@@ -1368,14 +1365,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
   let mut total = 0;
   let mut p = 0;
   while p < outlines.len() {
-    match geom::fillRings(img, outlines.get(p), geom::FillRule::Nonzero, s.r, s.g, s.b) {
-      Result::Ok(n) => {
-        total += n;
-      },
-      Result::Err(g) => {
-        return Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0));
-      },
-    }
+    total += geom::fillRings(img, outlines.get(p), geom::FillRule::Nonzero, s.r, s.g, s.b)?;
     p += 1;
   }
   Result::Ok(total)

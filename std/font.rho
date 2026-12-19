@@ -733,12 +733,32 @@ pub struct Metrics {
 ///   "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
 /// }
 ///
-/// fn main() -> Result[i32, string] {
+/// // The example's own error type: one variant per unit the chain crosses,
+/// // each unit's error lifted by a From bridge (the `?` operator's
+/// // conversion).
+/// enum AppErr {
+///   Base64(base64::Base64Err),
+///   Font(font::FontErr),
+/// }
+///
+/// impl From[base64::Base64Err] for AppErr {
+///   fn from(e: base64::Base64Err) -> AppErr {
+///     return AppErr::Base64(e);
+///   }
+/// }
+///
+/// impl From[font::FontErr] for AppErr {
+///   fn from(e: font::FontErr) -> AppErr {
+///     return AppErr::Font(e);
+///   }
+/// }
+///
+/// fn main() -> Result[i32, AppErr] {
 ///   // faceNew bounds-checks every table against the whole file before
 ///   // anything answers; metrics scales hhea's line by size/unitsPerEm;
 ///   // advance and kern answer FONT UNITS — scale at the call site.
-///   let data = base64::decode(fixtureB64()).mapErr(fn(e) => e.msg)?;
-///   let face = font::faceNew(data).mapErr(fn(e) => font::errMsg(e))?;
+///   let data = base64::decode(fixtureB64())?;
+///   let face = font::faceNew(data)?;
 ///   let m = font::metrics(face, 16.0);
 ///   println("${m.asc} ${m.desc} ${m.adv}");
 ///   println(font::advance(face, 65));
@@ -748,6 +768,14 @@ pub struct Metrics {
 /// ```
 ///
 /// Prints `12.8 -3.2 17.6` — the fixture's line metrics scaled to 16 pt — then `600` and `-100`, advance and kern in font units.
+///
+/// The chain crosses TWO units' errors (std/base64's then std/font's), so
+/// the example carries its own error enum with one variant per unit and a
+/// `From` bridge apiece — the style guide's error convention. Each `?`
+/// converts implicitly (no `mapErr` at the crossing), and a failure line
+/// rides the compiler-synthesized `Show`: a truncated file reports
+/// `error: Font(Truncated("...")) at example.rho:29:9` — the variant's
+/// name and its payload, one line.
 pub fn metrics(face: Face, size: f64) -> Metrics {
   let scale = size / face.unitsPerEm as f64;
   Metrics {

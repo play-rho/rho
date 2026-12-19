@@ -180,6 +180,17 @@ pub fn errMsg(e: DesignErr) -> string {
   }
 }
 
+/// The geometry boundary, spelled once: `?` carries a std/geom refusal
+/// into this unit's own error type through the compiler's From
+/// conversion (spec/style.md's error convention), so a call site writes
+/// the call and a `?` — no per-site wrapper ladder. The variant carries
+/// the geometry unit's own message, the voice `errMsg` reads back.
+impl From[geom::GeomErr] for DesignErr {
+  fn from(e: geom::GeomErr) -> DesignErr {
+    return DesignErr::GeomErr(geom::errMsg(e));
+  }
+}
+
 // Round half up and clamp into 0..255 (the byte-cast idiom: the cast
 // truncates toward zero and saturates, so the +0.5 before it rounds).
 fn roundByte(v: f64) -> i32 {
@@ -901,12 +912,7 @@ fn paintPoly(
     });
     k += 1;
   }
-  match geom::fillRingsCov(mask, geom::Poly { xy: moved, ringEnds: poly.ringEnds }, rule) {
-    Result::Err(e) => {
-      return Result::Err(DesignErr::GeomErr(geom::errMsg(e)));
-    },
-    Result::Ok(_) => {},
-  }
+  geom::fillRingsCov(mask, geom::Poly { xy: moved, ringEnds: poly.ringEnds }, rule)?;
   Result::Ok(paint(mask, bx0, by0))
 }
 
@@ -1052,29 +1058,23 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom:
   let mut q = 0;
   while q < 4 {
     let base = q * 8;
-    match geom::flattenCubic(
+    let pts = geom::flattenCubic(
       (quads[base], quads[base + 1]),
       (quads[base + 2], quads[base + 3]),
       (quads[base + 4], quads[base + 5]),
       (quads[base + 6], quads[base + 7]),
       tol,
-    ) {
-      Result::Err(e) => {
-        return Result::Err(DesignErr::GeomErr(geom::errMsg(e)));
-      },
-      Result::Ok(pts) => {
-        let start = if q == 0 {
-          0
-        } else {
-          2
-        };
-        let mut i = start;
-        while i < pts.len() {
-          xy.push(pts[i]);
-          count += 1;
-          i += 1;
-        }
-      },
+    )?;
+    let start = if q == 0 {
+      0
+    } else {
+      2
+    };
+    let mut i = start;
+    while i < pts.len() {
+      xy.push(pts[i]);
+      count += 1;
+      i += 1;
     }
     q += 1;
   }
@@ -1143,14 +1143,16 @@ pub fn strokeOnto(
   closed: bool,
   c: color::Rgba,
 ) -> Result[i32, DesignErr] {
-  match geom::strokeOutline(xy, closed, pen.width, pen.cap, pen.join, pen.miterLimit, pen.tol) {
-    Result::Err(e) => {
-      return Result::Err(DesignErr::GeomErr(geom::errMsg(e)));
-    },
-    Result::Ok(poly) => {
-      fillPolyOnto(dst, poly, geom::FillRule::Nonzero, c)
-    },
-  }
+  let poly = geom::strokeOutline(
+    xy,
+    closed,
+    pen.width,
+    pen.cap,
+    pen.join,
+    pen.miterLimit,
+    pen.tol,
+  )?;
+  fillPolyOnto(dst, poly, geom::FillRule::Nonzero, c)
 }
 
 // ----------------------------------------------------------------- text --
@@ -1253,12 +1255,7 @@ fn glyphPaint(
     Result::Ok(v) => v,
   };
   let m = geom::matCompose(geom::matTranslate(penX, y), geom::matScale(scale, -scale));
-  let poly = match font::pathPolyT(path, m, tol) {
-    Result::Err(e) => {
-      return Result::Err(DesignErr::GeomErr(geom::errMsg(e)));
-    },
-    Result::Ok(v) => v,
-  };
+  let poly = font::pathPolyT(path, m, tol)?;
   fillPolyOnto(dst, poly, geom::FillRule::Nonzero, c)
 }
 

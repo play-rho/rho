@@ -1930,6 +1930,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pub-surface-import` — a non-root file's pub struct, enum, trait and const
   all usable through the import, leak-free — and `pub/root-surface-kinds` —
   the same kinds accepted in the root file itself).
+- **the error convention, stated and applied: one `XxxErr` per unit,
+  `From` bridges at the crossings, `Show` for the report** —
+  spec/style.md's Errors section grows from two bullets to the full law
+  (en + zh): the error type is a pub, matchable enum named `<Thing>Err`
+  traveling as `Result[T, ThingErr]`, its variants positioned (the
+  reason and where it sits ride together); a unit that calls another
+  unit bridges the crossing once with `impl From[E] for F` and every
+  call site writes the call and a `?` — no per-site `mapErr` ladder;
+  `Result[_, string]` is for `main` and the examples only; and a failure
+  line rides the compiler-synthesized Show — `error:
+  Font(Truncated("…")) at example.rho:29:9`, the variant's name, its
+  payloads and the position. Applied to the units that still spelled
+  crossings by hand: std/svg declares `From[geom::GeomErr] for SvgErr`
+  once and its five geometry crossings read as plain calls; std/design
+  bridges `GeomErr` into `DesignErr::GeomErr` the same way (four sites);
+  std/image's IDAT inflate and std/audio's dsp crossings lose their
+  hand-rolled wrapper helpers for the bridges (`From[InflateErr] for
+  ImageErr`, `From[dsp::DspErr] for AudioErr` — the one dsp rejection a
+  spectrum call can hit is the size law, answered as `BadParams`);
+  every refusal is byte-identical to what the wrappers wrote, and the
+  design and svg drivers gain the bridged-refusal probes (a non-finite
+  coordinate refusing inside std/geom, landing as the wrapped variant,
+  matched by name), with `err/from-bridge-std` joining the claimcheck
+  registry for the two-`?`-deep shape. std/tex's `TexErr` goes pub so a caller can match
+  the unit's own error type — the last std error type a caller could
+  not name. The std/font and std/tex doc fences now teach the
+  convention with runnable two- and three-unit chains (a small local
+  enum, a `From` bridge apiece, bare `?` crossings, no `mapErr`), and
+  tests/language/error-from.test.rho pins the language shape: the
+  bridged `?` returning early, the inner variant matched through both
+  lifts, and the Show text pinned character-exactly.
 - **the two fir transforms reverted for their byte cost re-land on the
   current pass architecture: the accumulator-chain fusion and the
   while-condition inversion** — the bundle-size pin that reverted them is

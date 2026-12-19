@@ -219,6 +219,30 @@ fn main() -> i32 {
   // An empty path paints nothing and answers 0 — defined, not refused.
   let imgE = image::newImage(4, 4);
   fillCase(imgE, "", penI(), "emptyD");
+  // The geometry crossing rides the unit's From[geom::GeomErr] bridge
+  // (spec/style.md's error convention): a transform that pushes a finite
+  // path point past f64's range refuses inside std/geom's flattener and
+  // lands here as a positioned `BadArgs` (position 0, the argument-level
+  // spelling), matched by name — the `?` at the crossing needs no mapErr.
+  let blowup = svg::SvgFill {
+    transform: geom::matScale(1.0e308, 1.0e308),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 200,
+    g: 20,
+    b: 60,
+  };
+  match svg::fillPath(image::newImage(6, 6), "M 3 1 L 4 1 L 4 4 Z", blowup) {
+    Result::Ok(_) => {
+      println("bridge accepted?!");
+    },
+    Result::Err(svg::SvgErr::BadArgs(m, 0)) => {
+      println("bridge ${m}@0");
+    },
+    Result::Err(_) => {
+      println("bridge wrong variant");
+    },
+  }
   // The refusal law: one clean positioned error each (THE REFUSAL LAW).
   println("eX ${shapeLine(svg::pathPoly("X 5", geom::matIdentity(), 0.25))}");
   println("eSemi ${shapeLine(svg::pathPoly(";", geom::matIdentity(), 0.25))}");
