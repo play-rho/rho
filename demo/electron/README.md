@@ -25,8 +25,8 @@ renderer, the same browser-safe compiler bundle the website ships
   detection law the playground applies (byte-per-character reconstruction
   included), so `picture-ppm.rho`'s stdout becomes a raster.
 
-The four built-ins, each a verbatim copy of the repo's showcased example with
-its pins intact:
+The four built-ins, runnable showcase programs whose results the smoke pins
+in code (`renderer/app.ts`'s `DEMOS` — program comments carry prose only):
 
 | Demo | What it exercises | Pinned result |
 | --- | --- | --- |
@@ -49,10 +49,10 @@ npx electron .       # the window, interactive
 
 The pinned headless proof — compiles and runs every built-in and every
 new-surface probe through the same path the Run button uses, asserts each
-demo's `// expect:` value and every `// expect-print:` line, checks 0 leaked
-objects, compares each probe's stdout BYTE FOR BYTE against the CLI answer
-captured beside it, screenshots the window, and exits 0 only when everything
-pinned:
+demo's pinned result and stdout lines (from `DEMOS` in the renderer's code),
+checks 0 leaked objects, requires each probe's exit status 0 and compares its
+stdout BYTE FOR BYTE against the CLI answer captured beside it, screenshots
+the window, and exits 0 only when everything pinned:
 
 ```sh
 npx electron . --smoke
@@ -82,12 +82,14 @@ renderer/run-worker.ts  the run Worker: instantiateRho + live fd_write
                         streaming + the checked-trap decoder the playground
                         core carries
 renderer/index.html, renderer/app.css     the shell the bundles load into
-programs/*.rho          the built-in programs (verbatim examples/, pins intact)
+programs/*.rho          the built-in programs (showcase programs; the smoke pins
+                        their results in code)
 probes/*.rho            the new-surface probes, run and byte-compared by the smoke
 probes/*.stdout         each probe's byte-exact CLI answer, captured from `rho run`
-std/*.rho               the import closure of the programs and probes (image, simd,
-                        iter and the five units they pull in), served under the
-                        same origin
+std/*.rho               verbatim copies of the repo's std units — the import closure
+                        of the programs and probes (image, simd, iter and the five
+                        units they pull in), refreshed from the repository's std/
+                        when a unit moves, served under the same origin
 ```
 
 The renderer and the worker share ONE compiler file (`vendor/compiler.js`,

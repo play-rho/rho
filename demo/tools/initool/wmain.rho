@@ -1,5 +1,4 @@
 // title: initool — INI to normalized INI, written in rho
-// expect: 0
 //
 // Run with: rho run demo/tools/initool/wmain.rho < file.ini
 //

@@ -1,13 +1,12 @@
 // title: Word frequency — traits, maps and tuples together
-// expect: 1
-// expect-print: #1 the × 4
-// expect-print: #2 fox × 2
-// expect-print: #3 jumps × 1
 
 // One small program exercising the pieces at once: a struct with a `Cmp`
 // impl so `<` orders it, a `Map[string, i32]` counted through `Option`
 // matching, `for (word, count) in m` iterating a snapshot of pairs, and an
-// insertion sort that orders by frequency, most counts first.
+// insertion sort that orders by frequency, most counts first. The run
+// prints the podium — `#1 the × 4`, `#2 fox × 2`, `#3 jumps × 1` — and
+// main() answers 1, the top count minus the podium size (4 - 3): 0 would
+// mean the ranking lost its most frequent word.
 struct Word {
   text: string,
   count: i32,

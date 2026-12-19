@@ -1,13 +1,10 @@
 // title: std/base64 — the RFC 4648 vectors, strict refusal and the round trip
-// expect: 0
-// expect-print: enc f/fo/foo/foob/foobar = Zg== / Zm8= / Zm9v / Zm9vYg== / Zm9vYmFy
-// expect-print: dec Zm9vYmFy -> foobar
-// expect-print: dec Zg= -> refused (invalid base64 length) at 3
 //
 // The std-exercise driver for std/base64.rho: one runnable place where the
 // unit's padding law, its strict refusal of non-canonical input, and its
 // string round trip can be watched. tools/demo.test.mjs compiles and runs
-// this file and pins the lines above.
+// this file and pins the printed lines in code; the verdict is the exit
+// status (0).
 
 import "../../../std/base64.rho";
 

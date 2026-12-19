@@ -1,5 +1,4 @@
 // title: initool — INI to JSON, written in rho
-// expect: 0
 //
 // Run with: rho run demo/tools/initool/main.rho < file.ini
 //

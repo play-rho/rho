@@ -1,11 +1,11 @@
 // title: JSON demo — the showcase entry point
-// expect: 0
-// expect-print: canonical: {"name":"rho JSON demo","nums":[0,0.5,-0,1e999,100000000000000000000],"ok":true,"tags":["json","wasm"]}
-// expect-print: roundtrip: ok
-// expect-print: depth 600: ok
-// expect-print: error demo at byte 4: expected ':' after object key
 //
 // Run with: rho run demo/tools/json/main.rho
+//
+// The run prints the canonical document, the round trip, the 600-deep
+// nesting check and the error demo; every check answers through the exit
+// status (0 = all held), and tools/demo.test.mjs pins the printed lines
+// in code.
 //
 // The engine lives in std/json.rho; this root file gives it a `main` and
 // carries the showcase itself (a file that is imported cannot define

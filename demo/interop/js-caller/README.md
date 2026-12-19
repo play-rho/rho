@@ -80,6 +80,6 @@ the same build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:
   `liveObjects() = 0`;
 - type-checks `caller.mjs` against the generated declarations (`tsc -p .`),
   positively and against a deliberately mis-typed call;
-- runs the entry under `rho run` and honors its `// expect:` /
-  `// expect-print:` headers;
+- runs the entry under `rho run` and judges it by its exit status, the
+  report lines pinned in the test's code;
 - formatter-checks every `.rho` source here.

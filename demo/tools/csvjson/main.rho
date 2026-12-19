@@ -1,5 +1,4 @@
 // title: csvjson — CSV to JSON, written in rho
-// expect: 0
 //
 // Run with: rho run demo/tools/csvjson/main.rho < file.csv
 //

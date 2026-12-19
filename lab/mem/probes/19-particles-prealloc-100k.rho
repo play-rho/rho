@@ -1,5 +1,3 @@
-// expect: 0
-
 // The champion's controlled twin (round two): the SAME 100k-particle
 // population in a PREALLOCATED array (Array.new(100000)), so no keep-array
 // doubling chain and no retired buffers share the peak — the measured
@@ -11,6 +9,9 @@
 // buffer — 3.2 MiB rounds into the 4 MiB pow2 class, predicting ~-33%
 // pages here (~-48% if the string lever's grow-to-class cap fill
 // generalizes to array buffers). Measured gate for the landing.
+// The in-code pin: the integrated head and tail read back the exact step
+// values (the `- 100001.0 - 4.0` deviation) — exit 0 says the preallocated
+// arena's objects took the step.
 fn main() -> i32 {
   let mut ps: Array[P] = Array.new(100000);
   let mut i = 0;

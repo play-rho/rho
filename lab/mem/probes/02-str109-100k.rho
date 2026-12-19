@@ -1,8 +1,8 @@
-// expect: 218
-
 // 100k LIVE 109-char strings (request align8(20 + 109) = 136 -> the 160 B
 // fine-band class; on pre-fine-band master this was the 256 B class).
 // Isolates: class rounding at the fine band's upper steps.
+// The in-code pin: both pinned strings read back at the full 109 characters
+// (109 + 109) — exit 0 says the fine band's upper step holds them.
 fn main() -> i32 {
   let mut keep: Array[string] = Array.new();
   let mut base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -11,5 +11,9 @@ fn main() -> i32 {
     keep.push(base + "x");
     i += 1;
   }
-  keep.get(0).len() + keep.get(99999).len()
+  if keep.get(0).len() == 109 && keep.get(99999).len() == 109 {
+    0
+  } else {
+    1
+  }
 }

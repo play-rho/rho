@@ -1,5 +1,4 @@
 // title: SIMD — four lanes at once
-// expect: 90
 
 // A V128 carries four f32 lanes (or four i32 lanes) in one wasm vector
 // local, and every operation on it is one WebAssembly SIMD instruction.
@@ -34,7 +33,8 @@ fn main() -> i32 {
   let last = xs.loadF32x4(4).f32x4ExtractLane(3);
 
   // A scalar fold over the four-lane result pins the values:
-  // 2 + 4 + ... + 16 = 72.
+  // 2 + 4 + ... + 16 = 72. main() answers 90 — 72 plus the walked-back
+  // lane (8.0 * 2.0 = 16) plus the splat's own read-back (2).
   let mut total: i32 = 0;
   for x in xs {
     total += x as i32;

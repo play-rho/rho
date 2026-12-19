@@ -28,8 +28,9 @@ exit-time leak checks read — `packages/compiler/src/wasm/emit.ts:1075`). There
 is no peak counter, and none is needed: wasm linear memory only grows, so
 `memory.buffer.byteLength` read AFTER `main()` returns **is** the peak ever
 reached. Initial memory is the same export read before `main()`. The harness
-also verifies every program's `// expect:` value and expects `live == 0` at
-exit (the leak law).
+judges the probes by their exit status — every probe pins its own laws in
+code and `main()` answers 0 when they held — and expects `live == 0` at exit
+(the leak law); the workload examples ride along measured, not judged.
 
 ## Layout as built (ground truth, with sources)
 
@@ -88,7 +89,8 @@ this audit starts at 1 page (heapStart ~ 4 KB + string pool).
 | 16-str-append-64k | one string `+=`-grown past 64 KiB (class-rounded cap law landed: 7 pages) | 3515 | 13 (R1) / 7 (R2) | 0.81 / 0.44 | 0 | 0.9 |
 | 17-churn-mixed-200k | 400k mixed-size string builds, dropped immediately | 3720 | 1 | 0.06 | 0 | 12.3 |
 
-All probes returned their `// expect:` value and ended leak-free (live 0).
+All probes answered exit 0 — every in-code pin held — and ended leak-free
+(live 0).
 
 ### Per-object accounting
 
@@ -180,11 +182,13 @@ landed law because doubling growth always rides class tops for free; adding
 beneficiaries — refused by the speculative-lever law.
 
 A fresh full run of the harness reproduces both saved re-measurement records
-(`results/round2-run-1.json`, `round2-run-2.json`) on every `initialPages`,
-`peakPages`, `live`, `ret` and `expect` column of all 25 programs. Only
-module bytes move: all probes ±3 B of ABI drift, and 25-word-frequency
-10,404 -> 10,693 B because the program adopted `std/iter`'s lazy view (a real
-program change, not drift).
+(`results/round2-run-1.json`, `round2-run-2.json`) on the memory columns —
+`initialPages`, `peakPages`, `live` — of all 25 programs. Only module bytes
+move: all probes ±3 B of ABI drift, and 25-word-frequency 10,404 -> 10,693 B
+because the program adopted `std/iter`'s lazy view (a real program change,
+not drift). The records' `ret` and `expect` columns speak for the harness of
+their day: a probe's verdict now lives in its own code — main() answers 0
+when every in-code pin held — not in a parsed header.
 
 ## The page staircase — a measured law
 
@@ -457,7 +461,7 @@ Same readout and conventions as the probe set; pages and bytes exact and
 load-independent, wall ms load-caveated (the box carried parallel load,
 ~3-5, during these runs). Two full runs, byte/page/live columns identical
 (`results/round3-run-1.json`, `results/round3-run-2.json`); every probe
-returned its `// expect:` value and ended leak-free (live 0). Probes
+passed its checks and ended leak-free (live 0). Probes
 `lab/mem/probes/21-*.rho` through `31-*.rho`; registered in `run.mjs`'s
 `POPULATIONS` (the `lawBytes` comment block explains each per-object law).
 The sort/iter/sugar probes import std, so the runner compiles probes with
@@ -570,11 +574,12 @@ must clear.
 
 ## Files
 
-- `lab/mem/run.mjs` — the runner (compile + instantiate + readout + expect
-  checks + per-object accounting; `--save`, `--only`; `POPULATIONS` rows for
-  every probe).
-- `lab/mem/probes/*.rho` — the probes, one cost each, `// expect:` headers
-  (00-17 the core set; 18/19/20 the champions; 21-31 the new surfaces).
+- `lab/mem/run.mjs` — the runner (compile + instantiate + readout + exit
+  status/live judgment + per-object accounting; `--save`, `--only`;
+  `POPULATIONS` rows for every probe).
+- `lab/mem/probes/*.rho` — the probes, one cost each, their laws pinned in
+  code (exit 0 when the pin holds; 00-17 the core set; 18/19/20 the
+  champions; 21-31 the new surfaces).
 - `lab/mem/results/audit-run-1.json`, `audit-run-2.json` — the first pass's
   two runs.
 - `lab/mem/results/round2-run-1.json`, `round2-run-2.json` — the

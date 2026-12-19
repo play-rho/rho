@@ -1,13 +1,9 @@
 // title: std/deque — FIFO and LIFO through one ring buffer
-// expect: 0
-// expect-print: fifo 1..5 = 1 2 3 4 5
-// expect-print: peek front=1 back=5, len=5
-// expect-print: lifo 1..5 = 5 4 3 2 1
-// expect-print: pop empty = None, front empty = None
 //
 // The std-exercise driver for std/deque.rho: pushBack/popFront as a FIFO,
 // pushFront/popBack as a LIFO, the peeks, and the empty-deque None paths.
-// tools/demo.test.mjs compiles and runs this file and pins the lines above.
+// tools/demo.test.mjs compiles and runs this file and pins the printed
+// lines in code; the verdict is the exit status (0).
 
 import "../../../std/deque.rho";
 

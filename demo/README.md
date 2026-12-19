@@ -70,9 +70,9 @@ and `chars()` snapshots the token printer slices lexemes out of.
 
 One directory per unit: `base64`, `checked`, `deque`, `inflate`,
 `parse`, `time`, `wav`. Each `demo/std/<unit>/main.rho` is a
-self-contained root that pins its unit's headline laws in
-`// expect:` / `// expect-print:` headers (the same law
-`tools/demo.test.mjs` applies to the JSON showcase), so the units a
+self-contained root that prints its unit's headline laws — the exit
+status judges (0), and `tools/demo.test.mjs` pins the printed lines in
+code (the same law it applies to the JSON showcase), so the units a
 visitor could otherwise not see running anywhere have a runnable home.
 
 ## The interop demos (`demo/interop/`)

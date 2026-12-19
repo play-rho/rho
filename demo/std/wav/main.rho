@@ -1,15 +1,11 @@
 // title: std/wav — write, read back, and the round trip's bit-exactness
-// expect: 0
-// expect-print: 32-bit mono, 8 frames -> 76 bytes (44-byte header + 32 data)
-// expect-print: read ch=1 rate=8000 bits=32 frames=8, first=-3500 last=3500
-// expect-print: write-read-write stable = true
-// expect-print: 8-bit mono, 3 samples -> 48 bytes (odd data size pads to even)
 //
 // The std-exercise driver for std/wav.rho: the canonical 44-byte header
 // the writer emits, the reader's format facts, the odd-size pad law and
 // the write->read->write bit-exact round trip (samples are i32-normalized;
 // at 32 bits they store verbatim). tools/demo.test.mjs compiles and runs
-// this file and pins the lines above.
+// this file and pins the printed lines in code; the verdict is the exit
+// status (0).
 
 import "../../../std/wav.rho";
 

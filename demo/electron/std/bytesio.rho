@@ -186,7 +186,6 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: -1 65535 same true
 /// import "std/bytesio";
 ///
 /// fn main() -> i32 {
@@ -205,6 +204,8 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `-1 65535 same true` — the same two bytes, the reader's choice picking the value.
 pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   let (v, next) = readU16LE(b, pos)?;
   let sv = if v >= 0x8000 {
@@ -231,8 +232,6 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 16909060 at 4
-/// // expect-print: exhausted at 3
 /// import "std/bytesio";
 ///
 /// fn main() -> i32 {
@@ -251,6 +250,8 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `16909060 at 4`, then `exhausted at 3`.
 pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
     return Result::Err(fail("exhausted", pos));

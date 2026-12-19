@@ -1,5 +1,3 @@
-// expect: 10
-
 // The hand-rolled compare loop 23's slice == replaces (round three): the
 // same two regions, the same two questions (full-length false, half true),
 // spelled as while loops with the mismatch early exit — the shape every
@@ -8,6 +6,9 @@
 // The law under measurement: identical peak pages to 23 (both own only
 // the two arrays) — the comparison spelling moves WALL, not pages; the
 // recorded delta is the bounded-in-runtime builtin walk vs the user loop.
+// The in-code pin: the half loop answers true and the full loop false (the
+// arrays differ at the last element) — exit 0 says both decided the way the
+// law says, the same pin 23's builtin walk carries.
 fn main() -> i32 {
   let mut a: Array[i32] = Array.new(100000);
   let mut b: Array[i32] = Array.new(100000);
@@ -38,5 +39,9 @@ fn main() -> i32 {
       m += 1;
     }
   }
-  10 * (if halfEq { 1 } else { 0 }) + (if fullEq { 1 } else { 0 })
+  if halfEq && !fullEq {
+    0
+  } else {
+    1
+  }
 }

@@ -1,5 +1,3 @@
-// expect: 4950
-
 // The owning-snapshot idiom 21 replaces (round three): the SAME 1000-row
 // walk, but each row is COPIED into a fresh heap Array (the pre-slice
 // spelling — a call result or field path could not be borrowed, so the
@@ -12,6 +10,9 @@
 // transient-snapshot spelling (drop each row after summing) would churn
 // without page cost — the kept-rows shape is the honest "what the view
 // cannot express" twin.
+// The in-code pin: the row sums read back 4950 per row (acc / img.h) and the
+// mutated byte of the last kept row reads back 1098 (99 + 999) — exit 0 says
+// the owned copies carried the same work the view idiom does.
 fn main() -> i32 {
   let img = Img { w: 100, h: 1000, data: Array.new(100000) };
   let mut i = 0;
@@ -36,7 +37,11 @@ fn main() -> i32 {
     snap.set(99, snap.get(99) + row);
     rows.push(snap);
   }
-  acc / img.h + rows.get(999).get(99) - 1098
+  if acc / img.h == 4950 && rows.get(999).get(99) == 1098 {
+    0
+  } else {
+    1
+  }
 }
 
 struct Img {

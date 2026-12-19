@@ -1,12 +1,13 @@
 // title: Probe — method sugar on a generic call's result
-// expect: 0
 
 // `recv.name(args)` where the receiver's own surface has no `name` resolves
 // to an imported unit's free function whose first parameter takes the
 // receiver. The receiver here is a GENERIC call's result
 // (`iter::map(xs, closure)`), and the closure argument carries only a style
 // warning (the snake_case parameter names W0201) — the sugar still resolves,
-// the program compiles and runs, and the warning fires once.
+// the program compiles and runs, and the warning fires once. Every printed
+// line states the answer it expects; the verdict is main()'s exit status (0)
+// plus stdout matching the captured CLI answer byte for byte.
 
 import "std/iter";
 import "std/text";

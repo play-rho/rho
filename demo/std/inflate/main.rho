@@ -1,12 +1,10 @@
 // title: std/inflate — zlib and gzip round trips over a real document
-// expect: 0
-// expect-print: doc 360 bytes -> zlib 56, gzip 68
-// expect-print: zlib round trip true, gzip round trip true, raw round trip true
 //
 // The std-exercise driver for std/inflate.rho: the DEFLATE compressor's
 // zlib and gzip wrappers and the raw stream, each taken around the
 // matching inflater and compared byte for byte. tools/demo.test.mjs
-// compiles and runs this file and pins the lines above.
+// compiles and runs this file and pins the printed lines in code; the
+// verdict is the exit status (0).
 
 import "../../../std/inflate.rho";
 

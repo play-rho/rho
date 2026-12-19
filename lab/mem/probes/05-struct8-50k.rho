@@ -1,8 +1,8 @@
-// expect: 0
-
 // 50k LIVE eight-i32-field heap structs. Layout law: 12 + 32 = 44 -> align8
 // -> 48 B class. Isolates: header share falling with size (12/48 = 25%) and
 // the 4-byte padding at the class edge.
+// The in-code pin: the tail element's h field reads back a + 7, the stored
+// relation — exit 0 says the 48 B class held both ends of it.
 fn main() -> i32 {
   let mut keep: Array[S8] = Array.new();
   let mut i = 0;
@@ -10,7 +10,11 @@ fn main() -> i32 {
     keep.push(S8 { a: i, b: i, c: i, d: i, e: i, f: i, g: i, h: i + 7 });
     i += 1;
   }
-  keep.get(49999).h - keep.get(49999).a - 7 + keep.get(0).a - keep.get(0).a
+  if keep.get(49999).h - keep.get(49999).a == 7 {
+    0
+  } else {
+    1
+  }
 }
 
 struct S8 {

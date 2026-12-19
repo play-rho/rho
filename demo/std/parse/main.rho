@@ -1,13 +1,9 @@
 // title: std/parse — integers in two radices, the i32 bound, and f64
-// expect: 0
-// expect-print: parseI32 2147483647 = ok 2147483647, 2147483648 = refused
-// expect-print: parseI64In ff/16 = ok 255, parseI64 -9223372036854775808 = ok -9223372036854775808
-// expect-print: parseF64 2.5e3 = ok 2500, 1e999 = inf, abc = refused
 //
 // The std-exercise driver for std/parse.rho: the integer parser's bounds
 // and radix form, and the f64 parser's exponent form, infinity and its
 // refusal of words. tools/demo.test.mjs compiles and runs this file and
-// pins the lines above.
+// pins the printed lines in code; the verdict is the exit status (0).
 
 import "../../../std/parse.rho";
 

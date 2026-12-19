@@ -13,6 +13,12 @@
 //   - wall ms        — LOAD-CAVEATED (shared machine); every byte/page/live
 //                      number is exact and load-independent
 //
+// The verdict, probes only: the exit status — main()'s return IS the exit
+// code, 0 means every in-code pin held (comments carry prose; the checks
+// live in the probe code) — plus the leak law live == 0, flagged as CHECK
+// when either fails. The workload examples are measured here, not judged;
+// their behavior is pinned by the example test suites.
+//
 //   node lab/mem/run.mjs                 # table to stdout
 //   node lab/mem/run.mjs --save lab/mem/results/run.json
 //   node lab/mem/run.mjs --only 01-str   # substring filter on program names
@@ -109,20 +115,7 @@ const STD_SCOPES = [
   { dir: join(ROOT, "examples"), dependencies: [{ name: "std", root: join(ROOT, "std") }] },
 ];
 
-function parseExpect(src) {
-  const expect = [];
-  const expectPrint = [];
-  for (const line of src.split("\n", 12)) {
-    let m = line.match(/^\/\/ expect:\s*(.+)$/);
-    if (m) expect.push(m[1].trim());
-    m = line.match(/^\/\/ expect-print:\s*(.+)$/);
-    if (m) expectPrint.push(m[1].trim());
-  }
-  return { expect, expectPrint };
-}
-
-async function measureProgram(label, src, displayPath, useResolver) {
-  const { expect, expectPrint } = parseExpect(src);
+async function measureProgram(label, src, displayPath, useResolver, judged) {
   const opts = { path: displayPath };
   if (useResolver) {
     opts.resolve = resolveImport;
@@ -143,6 +136,8 @@ async function measureProgram(label, src, displayPath, useResolver) {
 
   const stdout = [];
   let mem = null;
+  // The stream capture stays inert today: a future probe that prints its own
+  // verdict lines would be judged against `stdout.join("")` here.
   const write = (t) => {
     stdout.push(t);
     void mem; // the write callback fires mid-run; kept for future phase probes
@@ -157,11 +152,12 @@ async function measureProgram(label, src, displayPath, useResolver) {
 
   const peakPages = mem.buffer.byteLength / PAGE;
   const live = inst.exports.__rho_live_objects();
-  const out = stdout.join("");
 
-  const printFail = expectPrint.filter((line) => !out.includes(line));
-  const retOk =
-    expect.length === 0 || expect.some((e) => String(Number(e)) === String(ret));
+  // The verdict: the exit status judges (main returned 0 = every in-code pin
+  // held) and the leak law demands live == 0. A probe that prints its own
+  // verdict lines can have them checked against the captured stdout here —
+  // none do today.
+  const exitOk = !judged || ret === 0;
   return {
     label,
     moduleBytes,
@@ -170,10 +166,8 @@ async function measureProgram(label, src, displayPath, useResolver) {
     peakMiB: +((peakPages * PAGE) / 1048576).toFixed(2),
     live,
     ret,
-    expect: expect.join(" | "),
-    retOk,
-    printOk: printFail.length === 0,
-    printFail,
+    judged,
+    exitOk,
     wallMs: +wallMs.toFixed(1),
   };
 }
@@ -199,6 +193,8 @@ if (existsSync(probeDir)) {
       // Probes may import std (round three's sort/iter/sugar probes do);
       // the resolver+scopes are inert for the probes without imports.
       useResolver: true,
+      // Probes are judged: the exit status (their in-code pins) + live == 0.
+      judged: true,
     });
   }
 }
@@ -210,18 +206,19 @@ for (const w of WORKLOADS) {
     src: readFileSync(join(ROOT, w), "utf8"),
     displayPath: join(ROOT, w),
     useResolver: true,
+    // The workload examples are measured here, not judged — the example
+    // test suites pin their behavior.
+    judged: false,
   });
 }
 
 const results = [];
 for (const p of programs) {
-  const r = await measureProgram(p.label, p.src, p.displayPath, p.useResolver);
+  const r = await measureProgram(p.label, p.src, p.displayPath, p.useResolver, p.judged);
   results.push(r);
   const flag =
-    !r.retOk || !r.printOk || r.live !== 0
-      ? `  <-- CHECK (ret ${r.ret} expect ${r.expect}, live ${r.live}${
-          r.printFail.length ? `, prints missing: ${r.printFail.join(" / ")}` : ""
-        })`
+    !r.exitOk || r.live !== 0
+      ? `  <-- CHECK (exit ${r.ret}, live ${r.live})`
       : "";
   console.log(
     `${r.label.padEnd(24)} module ${String(r.moduleBytes).padStart(6)} B` +

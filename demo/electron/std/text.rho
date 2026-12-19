@@ -309,8 +309,6 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: éllo
-/// // expect-print: é
 /// import "std/text";
 ///
 /// fn main() -> i32 {
@@ -323,6 +321,8 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 ///   0
 /// }
 /// ```
+///
+/// Prints `éllo`, then `é` — a slice never splits a code point.
 pub fn substring(s: string, start: i32, end: i32) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -362,9 +362,6 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: alpha|beta
-/// // expect-print: x-y-z
 /// import "std/text";
 ///
 /// fn main() -> i32 {
@@ -378,6 +375,8 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2`, `alpha|beta`, then `x-y-z`.
 pub fn split(s: string, sep: string) -> Array[string] {
   let out: Array[string] = Array.new();
   let cs = s.chars();
@@ -417,9 +416,6 @@ pub fn split(s: string, sep: string) -> Array[string] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: a|b
-/// // expect-print: 0
 /// import "std/text";
 ///
 /// fn show(parts: Array[string]) -> string {
@@ -435,6 +431,8 @@ pub fn split(s: string, sep: string) -> Array[string] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2`, `a|b`, then `0`.
 pub fn splitWhitespace(s: string) -> Array[string] {
   let out: Array[string] = Array.new();
   let cs = s.chars();
@@ -468,9 +466,6 @@ pub fn splitWhitespace(s: string) -> Array[string] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: 2
-/// // expect-print: a|b
-/// // expect-print: 0
 /// import "std/text";
 ///
 /// fn show(parts: Array[string]) -> string {
@@ -486,6 +481,8 @@ pub fn splitWhitespace(s: string) -> Array[string] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `2`, `a|b`, then `0` — the final newline adds no line.
 pub fn lines(s: string) -> Array[string] {
   let out: Array[string] = Array.new();
   let cs = s.chars();
@@ -848,8 +845,6 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: HÉLLO
-/// // expect-print: ω ж
 /// import "std/text";
 ///
 /// fn main() -> i32 {
@@ -861,6 +856,8 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `HÉLLO`, then `ω ж` — Greek and Cyrillic pass through for std/case.
 pub fn toUpper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -1648,9 +1645,6 @@ pub fn breakPoints(text: string) -> Array[i32] {
 /// # Example
 ///
 /// ```rho
-/// // expect-print: The quick|brown fox|jumps
-/// // expect-print: 漢字|テス|ト
-/// // expect-print: aa bb|cc
 /// import "std/text";
 ///
 /// fn main() -> i32 {
@@ -1667,6 +1661,8 @@ pub fn breakPoints(text: string) -> Array[i32] {
 ///   0
 /// }
 /// ```
+///
+/// Prints `The quick|brown fox|jumps`, `漢字|テス|ト`, then `aa bb|cc`.
 pub fn lineBreaks(text: string, maxWidth: i32, measure: (string) -> i32) -> Array[string] {
   let lines: Array[string] = Array.new();
   let pts = breakPoints(text);

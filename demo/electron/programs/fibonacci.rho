@@ -1,8 +1,7 @@
 // title: Fibonacci
-// expect: 55
 
 // `if` is an expression: the branch taken
-// is the value of the whole `if`.
+// is the value of the whole `if`. main() answers 55 — fib(10).
 fn fib(n: i32) -> i32 {
   if n <= 1 {
     n

@@ -1,10 +1,11 @@
 // title: Probe — Bytes equality and the total order
-// expect: 0
 
 // `Bytes` compares by content: `==` / `!=` are the bytewise equality, and
 // `<` `<=` `>` `>=` extend it to a total order — the first differing
 // UNSIGNED byte decides, and a prefix tie orders the shorter buffer first
-// (the standard byte-string order).
+// (the standard byte-string order). Every printed line states the answer
+// it expects; the verdict is main()'s exit status (0) plus stdout matching
+// the captured CLI answer byte for byte.
 
 fn main() -> i32 {
   let mut a = Bytes.new();

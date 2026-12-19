@@ -1,9 +1,9 @@
-// expect: 65535
-
 // ONE Array[i32] pushed to exactly 65536 elements. Isolates: element cost
 // (4 B/element data) plus the doubling chain (retired buffers ~ the final
 // buffer again) plus the grow policy's `+ size/2 + 1` page slack. The
 // documented growth-law cost; continuity with lab/notes/mem-survey.md.
+// The in-code pin: the first and last elements read back what was pushed —
+// exit 0 says the doubling chain kept every one of them.
 fn main() -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
@@ -11,5 +11,9 @@ fn main() -> i32 {
     a.push(i);
     i += 1;
   }
-  a.get(65535) - a.get(0)
+  if a.get(65535) == 65535 && a.get(0) == 0 {
+    0
+  } else {
+    1
+  }
 }

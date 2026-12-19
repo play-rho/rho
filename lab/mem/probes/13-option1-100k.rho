@@ -1,11 +1,11 @@
-// expect: 0
-
 // 100k LIVE Option[i32] values, all Some. Enum layout law (packed variant
 // tag): header 12 + payload 4 from +12 = 16 -> the 16 B class — the variant
 // rides the type-tag word's high half, no variant word of its own. Isolates:
 // the per-wrapper cost of optional scalars — 16 B per value carried vs 4 B
 // for the bare i32. (Array.get returns the element itself; only Map/Set
 // lookups wrap in Option.)
+// The in-code pin: the unwrapped head and tail read back their stored
+// scalars (0 and 99999) — exit 0 says the 16 B class held the wrappers.
 fn main() -> i32 {
   let mut keep: Array[Option[i32]] = Array.new();
   let mut i = 0;
@@ -21,5 +21,9 @@ fn main() -> i32 {
     Some(v) => v,
     None => -1,
   };
-  a + b - a - b
+  if a == 0 && b == 99999 {
+    0
+  } else {
+    1
+  }
 }

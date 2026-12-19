@@ -1,5 +1,3 @@
-// expect: 0
-
 // CHAMPION WORKLOAD (round two) — a particle system over Array[P]: 100k
 // live 4 x f64 heap structs, push-built, then integrated one step through
 // the get/mutate/set dance a real physics step uses. This is the workload
@@ -12,6 +10,9 @@
 // -built, so the keep-array doubling chain and the page-grow reserve are
 // part of the honest cost; 19 is the preallocated arena twin that
 // isolates the population term.
+// The in-code pin: the integrated head and tail read back the exact step
+// values (the `- 100001.0 - 4.0` deviation) — exit 0 says the get/mutate/set
+// dance round-tripped through the 48 B objects.
 fn main() -> i32 {
   let mut ps: Array[P] = Array.new();
   let mut i = 0;
