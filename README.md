@@ -1088,7 +1088,7 @@ line.
 
 ### The standard library
 
-`std/` is 45 units of verified rho — ~38,400 lines, every public
+`std/` is 47 units of verified rho — ~40,800 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1116,9 +1116,11 @@ the exactness and determinism claims the drivers pin.
 | `fmt` | ~750 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
 | `bits` | ~490 | MSB/LSB bit-level readers and writers over `Bytes`, plus the unsigned decimal spellings (`u32Decimal`/`u64Decimal` print a bit pattern as its 2^32/2^64 complement value) — the unsigned ordering itself is the language's builtins (`ult`/`ule`/`ugt`/`uge` answer bool, `ucmp` the three-way `Cmp` sign convention), one home per operation |
 | `bytesio` | ~540 | endian-aware readers and writers for every width |
+| `io` | ~1,010 | the byte-cursor objects: a `Reader` over `Bytes`, `Array[byte]` or a host stream (`read(n)` answering `Option` at the clean end, `readUntil`/`readAll`/`skip`/`seek`, every failure a positioned `IoErr` whose failed call consumes nothing — the host stream rides the `rho_stream` extern inside `overHost`, so buffered programs carry no import) and a `Writer` over a growable `Bytes` carrying bytesio's endian writes |
 | `case` | ~990 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
 | `bitset` | ~670 | word-packed sets with range and set operations |
 | `base64` | ~300 | RFC 4648 encode/decode with strict errors |
+| `codec` | ~1,110 | the wire-format kit: LEB128 varints signed and unsigned (canonical encoders, ten-byte-budget decoders, positioned `Overlong` refusals), the tagged-field key shape (29-bit field ids, wire types 0/1/2/5, the unknown-field skip walk), COBS byte stuffing over a 0x00 delimiter (at most one byte of overhead per 254) and CRC-32 checksum framing over std/hash — every decode through std/io's `Reader`, every failure a positioned `CdcErr`, truncation and corruption pinned refused at every byte position |
 | `deque` | ~440 | ring-buffer double-ended queue |
 | `design` | ~1,320 | the image-design toolkit: layers with blend modes over std/image's alpha laws, affine transforms, gradients, coverage strokes, and outline text through std/font |
 | `random` | ~710 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles — with the `Rng` object beside the pure functions (`random::new(seed)`, the mut-self methods advancing the state in place, `save`/`restore` for the snapshot), stream-identical to the pure path from the same seed |

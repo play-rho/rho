@@ -106,6 +106,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`std-law/text-literal-seam-leakfree`) holds the whole seam leak-free
   through the real pipeline. The unit moves to 1.9.0; every existing pin
   unchanged.
+- **`std/io` and `std/codec` — the byte-cursor objects and the wire-format
+  kit (todo 38)** — every decoder in the tree hand-rolled `bytesio` calls
+  with its own position variable; protocol work (Serial/USB, containers)
+  needed a reader whose end is an `Option` and the varints, tagged fields
+  and checksum framing the roadmap's stage 8 assumes. `std/io` answers
+  with a `Reader` over a `Bytes`, an `Array[byte]` or a HOST STREAM —
+  `read(n)` answers `Result[Option[Bytes], IoErr]` (`Ok(None)` at the
+  clean end, exactly `n` bytes otherwise, a positioned `Truncated` at the
+  asking position when the source ends first, the failed call consuming
+  nothing), the typed reads `readByte`/`readI8`/`readU16LE`…
+  `readI64BE` mirror bytesio's widths in place, `readUntil` reads through
+  a delimiter byte, `readAll` drains, `skip`/`seek` bound and position,
+  and a `Writer` over a growable `Bytes` carries bytesio's endian writes
+  (`writeU8`…`writeI64BE`, `writeBytes`, `writeStr`). The host stream
+  rides the `rho_stream` extern namespace — but the pull is a function
+  value stored INSIDE the reader, named only in `overHost`'s closure, so
+  a program whose readers are all buffered carries no host import at
+  all; a bound host serves short chunks that the reader reassembles and
+  retains (the std suite drives it against a chunked JS host). The
+  cursor objects are `mut self` (the receiver roots in a `let mut`
+  binding; a copy is another view of the SAME cursor), and the unit's
+  error law is the style guide's: one `IoErr` enum with positioned
+  variants (`Truncated`/`OutOfRange`/`NegativeLength`), `errMsg`/`errPos`
+  readers, nothing traps. `std/codec` builds on it: LEB128 varints
+  unsigned and signed (canonical encoders; decoders liberal within the
+  ten-byte i64 budget, refusing wider encodings or bits past the
+  value/sign as positioned `Overlong`), the tagged-field key shape
+  `(field id << 3) | wire type` with field ids 1..=0x1FFFFFFF and wire
+  types 0/1/2/5 (groups refused; unknown fields skip, the
+  forward-compatibility law; hostile lengths bound against the reader's
+  remaining bytes before anything is pulled), COBS byte stuffing over a
+  0x00 delimiter (at most one overhead byte per 254, no escapes, the
+  frame exactly what `readUntil(0)` yields) and CRC-32 checksum framing
+  over std/hash (the checksum computed over the raw payload, verified
+  before anything answers). Every decode rides the `From[io::IoErr]`
+  bridge and reports where the failed ELEMENT started; encoders and
+  decoders are `mut self` methods on `Encoder`/`Decoder` (a mut
+  parameter cannot be spelled on a free function), the framing half
+  total functions over whole buffers. THE ACCEPTANCE: a recorded serial
+  frame — a fixed 36-byte sequence as a UART link carries it, rebuilt
+  independently by the JS oracle in `tools/std.test.mjs` — decodes
+  through both units with no index arithmetic
+  (`std/tests/serial_frame.rho`), and the recording truncated at EVERY
+  byte position, plus every single-byte corruption, answers a positioned
+  refusal, never a trap (`std/tests/codec_hostile.rho`). The drivers'
+  law tables are pinned exactly in `tools/std.test.mjs` against
+  independent JS oracles (DataView, BigInt LEB128, a JS COBS and CRC-32),
+  the claimcheck registry gains `std-law/io-unit-surface`,
+  `std-law/codec-wire-laws` and
+  `std-law/io-codec-serial-frame` (status page regenerated), the doc
+  fences' outputs are pinned in the codecs std-docs suite, and both
+  units ship at 1.0.0 with their version-audit rows.
 - **`std/random` grows the `Rng` object — the stateful surface beside the
   pure functions** — `random::new(seed)` builds one, and the `impl Rng`
   methods advance the four words in place under the mut-self law (the

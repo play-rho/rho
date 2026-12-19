@@ -125,6 +125,11 @@ describe("release metadata", () => {
  * Docs-only, layout-only and bit-identical performance changes justify NO
  * bump. Verdicts:
  *
+ *  - codec 1.0.0        fresh unit: the wire-format kit (LEB128 varints
+ *                       signed and unsigned, tagged fields, COBS stuffing,
+ *                       CRC-32 framing over std/hash) — nothing after.
+ *  - io 1.0.0           fresh unit: the Reader/Writer cursor objects over
+ *                       std/bytesio's endian surface — nothing after.
  *  - audio 1.0.1        patch — `resample` refuses an output length past the
  *                       i32 frame domain with BadParams (was a silent i32 wrap,
  *                       a wrong result); commit c16b80dc.
@@ -237,6 +242,7 @@ const STD_UNIT_VERSIONS = {
   case: ["1.0.0", "set at introduction (bfb40969); nothing after"],
   checked: ["1.3.0", "minor: the internals went trap-free under the debug builds' overflow checks — the i32 forms compute widened, the i64 checked forms delegate to the builtin methods, the i64 wrapping forms reassemble the wrapped value from 32-bit lanes; the surface is unchanged and the results stay bit-exact in every build"],
   clock: ["1.0.0", "docs-only since 628eba0e"],
+  codec: ["1.0.0", "fresh unit: the wire-format kit — LEB128 varints (signed and unsigned), the tagged-field key shape, COBS byte stuffing and CRC-32 checksum framing over std/hash, decoding through std/io; nothing after"],
   color: ["1.1.0", "break->minor: alphaOf/combineAlpha/blendChannel removed after 1.0.0 — the alpha laws' one home is std/image, which overPx now calls directly"],
   design: ["1.0.0", "added today: the blend modes and the layer stack, the affine drawImage, the multi-stop gradients, the coverage strokes and fills, and the outline-set text — a fresh unit on std/image's alpha laws and std/geom's Mat2d/coverage machinery, neither touched"],
   csv: ["1.0.0", "docs/layout/showcase only"],
@@ -251,6 +257,7 @@ const STD_UNIT_VERSIONS = {
   image: ["1.1.0", "minor: the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws added after 1.0.1 (the RGB8 API and its pins untouched)"],
   inflate: ["1.1.0", "set by the DEFLATE work (bfb40969); docs/exact spelling after"],
   ini: ["1.1.0", "break->minor: three pub functions removed (1201868f)"],
+  io: ["1.0.0", "fresh unit: the Reader (over Bytes, Array[byte] or a host stream, the end an Option, every failure a positioned IoErr that consumes nothing) and the Writer over a growable Bytes carrying bytesio's endian writes; nothing after"],
   json: ["1.4.0", "minor: 1.1.0 added the string-key spellings get/member/asText — the .intoBytes() tax carried at the boundary, asStr + from_bytes folded into one Option; 1.2.0 added obj (the sorted-construction spelling: a copy sorted by key bytes, so a hand-built object holds the parsed tree's laws) and serializeText (the canonical bytes as a string); 1.3.0 added the fallback reads getOr/atOr (the builtin Map's getOr law over the tree, the Null-stand-in walk shape the doc walks and their pins carried by hand); 1.4.0 deprecated bytesEqual/bytesCompare (the Bytes == and ordering operators are the equality/ordering spelling — marked in a # Deprecated section per spec/versions.md, changelog states the replacement and the earliest removal, 1.5.0), the unit's own member walks reading the operators directly, both fns kept working; parser, serializer, equality and every existing pin unchanged"],
   math: ["1.4.0", "minor: 1.3.0 added the scalar-integer family — abs/absI64, min/max/minI64/maxI64, clamp/clampI64/clampF64 (the integer shapes the tree kept re-spelling by hand: private copies in std/color, std/design, std/image, std/geom, std/audio); 1.4.0 added round, the ties-AWAY-FROM-ZERO integer rounding the builtin nearest (ties to even) does not carry; f64/f32 receivers keep the builtin abs/min/max methods, every float pin unchanged"],
   nn: ["1.1.0", "minor: training half + NnErr::BadParams after 1.0.0 (2cd5f7b5)"],

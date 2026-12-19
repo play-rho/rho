@@ -476,6 +476,9 @@ registry disagree, so the page cannot drift from the probes.
 - `std-law/clock-instant-wall`
 - `std-law/bench-span-order`
 - `std-law/simd-module-spellings`
+- `std-law/io-unit-surface`
+- `std-law/codec-wire-laws`
+- `std-law/io-codec-serial-frame`
 
 ## bounds
 

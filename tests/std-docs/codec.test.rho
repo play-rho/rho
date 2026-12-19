@@ -1,4 +1,4 @@
-// title: std docs: codecs — base64, bytesio, csv, hash, ini, inflate, json
+// title: std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json
 //
 // The std doc-comment examples' real checks for the serialization and
 // container units. Each `ex*` function rebuilds one doc example's exact
@@ -7,10 +7,13 @@
 
 import "../../std/base64.rho";
 import "../../std/bytesio.rho";
+import "../../std/codec.rho";
 import "../../std/csv.rho";
 import "../../std/hash.rho";
+import "../../std/hex.rho";
 import "../../std/inflate.rho";
 import "../../std/ini.rho";
+import "../../std/io.rho";
 import "../../std/json.rho";
 import "../../std/test.rho";
 
@@ -445,6 +448,296 @@ fn exJsonObj() -> string {
   out
 }
 
+// ---- io: the Reader and Writer fences ----
+
+fn exIoHeader() -> string {
+  let mut out = "";
+  let mut w = io::writer();
+  w.writeU16LE(0x0102);
+  w.writeByte(0x7F);
+  let mut r = io::overBytes(w.intoBytes());
+  if let Result::Ok(v) = r.readU16LE() {
+    out += "pair ${v}\n";
+  }
+  if let Result::Ok(v) = r.readByte() {
+    out += "byte ${v} left ${r.remaining()}\n";
+  }
+  out
+}
+
+fn exIoOverBytes() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  bytesio::writeU16LE(b, 0x0102);
+  let mut r = io::overBytes(b);
+  if let Result::Ok(v) = r.readU16LE() {
+    out += "${v}\n";
+  }
+  if let Result::Err(e) = r.readU16LE() {
+    out += "${io::errMsg(e)} at ${io::errPos(e)}\n";
+  }
+  out
+}
+
+fn exIoOverArray() -> string {
+  let mut out = "";
+  let xs: Array[byte] = [9, 8, 7];
+  let mut r = io::overArray(xs);
+  if let Result::Ok(v) = r.readByte() {
+    out += "${v} ${r.remaining()}\n";
+  }
+  out
+}
+
+fn exIoRead() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  b.push(1);
+  b.push(2);
+  let mut r = io::overBytes(b);
+  match r.read(2) {
+    Result::Ok(Option::Some(bytes)) => {
+      out += "got ${bytes.len()}\n";
+    },
+    Result::Ok(Option::None) => {
+      out += "end\n";
+    },
+    Result::Err(e) => {
+      out += "err ${io::errMsg(e)}\n";
+    },
+  }
+  match r.read(1) {
+    Result::Ok(Option::Some(_)) => {
+      out += "more\n";
+    },
+    Result::Ok(Option::None) => {
+      out += "end\n";
+    },
+    Result::Err(e) => {
+      out += "err ${io::errMsg(e)}\n";
+    },
+  }
+  out
+}
+
+fn exIoReadAll() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  b.push(65);
+  let mut r = io::overBytes(b);
+  let _ = r.readByte();
+  if let Result::Ok(rest) = r.readAll() {
+    out += "rest ${rest.len()}\n";
+  }
+  out
+}
+
+fn exIoReadUntil() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  b.push(3);
+  b.push(0);
+  b.push(4);
+  let mut r = io::overBytes(b);
+  if let Result::Ok(frame) = r.readUntil(0) {
+    out += "frame ${frame.len()} at ${r.position()}\n";
+  }
+  if let Result::Err(e) = r.readUntil(0) {
+    out += "${io::errMsg(e)} at ${io::errPos(e)}\n";
+  }
+  out
+}
+
+fn exIoReadByte() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  b.push(0xAB);
+  let mut r = io::overBytes(b);
+  if let Result::Ok(v) = r.readByte() {
+    out += "${v}\n";
+  }
+  if let Result::Err(e) = r.readByte() {
+    out += "${io::errMsg(e)} at ${io::errPos(e)}\n";
+  }
+  out
+}
+
+fn exIoReadU32() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  bytesio::writeU32LE(b, 0x01020304);
+  let mut r = io::overBytes(b);
+  if let Result::Ok(v) = r.readU32LE() {
+    out += "${v}\n";
+  }
+  let _ = r.seek(1);
+  if let Result::Err(e) = r.readU32LE() {
+    out += "${io::errMsg(e)} at ${io::errPos(e)}\n";
+  }
+  out
+}
+
+fn exIoSkip() -> string {
+  let mut out = "";
+  let mut b = Bytes.new();
+  b.push(1);
+  b.push(2);
+  b.push(3);
+  let mut r = io::overBytes(b);
+  if let Result::Ok(at) = r.skip(2) {
+    out += "${at} ${r.remaining()}\n";
+  }
+  out
+}
+
+fn exIoWriter() -> string {
+  let mut w = io::writer();
+  w.writeU16LE(0x0102);
+  w.writeByte(0xFF);
+  let out = hex::encode(w.intoBytes(), false) + "\n";
+  out
+}
+
+fn exIoIntoBytes() -> string {
+  let mut out = "";
+  let mut w = io::writer();
+  w.writeU32BE(1);
+  let b = w.intoBytes();
+  w.writeByte(9);
+  out += "${b.len()} ${w.len()}\n";
+  out
+}
+
+// ---- codec: the varint, tag and framing fences ----
+
+fn exCodecHeader() -> string {
+  let mut out = "";
+  let mut e = codec::encoder();
+  let _ = e.varint(1, 1337);
+  let _ = e.text(2, "temp");
+  let _ = e.fixed32(3, 3300);
+  let mut r = io::overBytes(e.intoBytes());
+  let mut d = codec::decoder(r);
+  if let Result::Ok(v) = d.uvarintField(1) {
+    out += "seq ${v}\n";
+  }
+  if let Result::Ok(s) = d.bytesField(2) {
+    if let Option::Some(text) = string::from_bytes(s) {
+      out += "label ${text}\n";
+    }
+  }
+  if let Result::Ok(v) = d.fixed32Field(3) {
+    out += "mv ${v}\n";
+  }
+  if let Result::Ok(Option::None) = d.tag() {
+    out += "end\n";
+  }
+  out
+}
+
+fn exCodecEncoder() -> string {
+  let mut e = codec::encoder();
+  let _ = e.varint(1, 1337);
+  let out = hex::encode(e.intoBytes(), false) + "\n";
+  out
+}
+
+fn exCodecVarint() -> string {
+  let mut out = "";
+  let mut e = codec::encoder();
+  let _ = e.varint(1, 0);
+  let _ = e.varint(2, 0 - 1i64);
+  out += "${e.len()}\n";
+  out
+}
+
+fn exCodecUvarint() -> string {
+  let mut out = "";
+  let mut e = codec::encoder();
+  e.rawUvarint(0 - 1i64);
+  let mut r = io::overBytes(e.intoBytes());
+  let mut d = codec::decoder(r);
+  if let Result::Ok(v) = d.uvarint() {
+    out += "all-ones ${v == 0 - 1i64}\n";
+  }
+  if let Result::Err(err) = d.uvarint() {
+    out += "${codec::errMsg(err)} at ${codec::errPos(err)}\n";
+  }
+  out
+}
+
+fn exCodecSvarint() -> string {
+  let mut out = "";
+  let mut e = codec::encoder();
+  e.rawSvarint(0 - 1i64);
+  e.rawSvarint(0 - 65i64);
+  e.rawSvarint(0 - 9223372036854775807i64 - 1);
+  let mut r = io::overBytes(e.intoBytes());
+  let mut d = codec::decoder(r);
+  if let Result::Ok(a) = d.svarint() {
+    if let Result::Ok(b) = d.svarint() {
+      if let Result::Ok(c) = d.svarint() {
+        out += "${a} ${b} ${c}\n";
+      }
+    }
+  }
+  out
+}
+
+fn exCodecTag() -> string {
+  let mut out = "";
+  let mut e = codec::encoder();
+  let _ = e.varint(1, 7);
+  let _ = e.text(9, "unknown later");
+  let _ = e.fixed32(2, 99);
+  let mut r = io::overBytes(e.intoBytes());
+  let mut d = codec::decoder(r);
+  while let Result::Ok(Option::Some(t)) = d.tag() {
+    if t.id == 1 {
+      if let Result::Ok(v) = d.uvarint() {
+        out += "seq ${v}\n";
+      }
+    } else {
+      let _ = d.skipField(t.wire);
+      out += "skipped ${t.id}\n";
+    }
+  }
+  out
+}
+
+fn exCodecUvarintLen() -> string {
+  let mut out = "";
+  out += "${codec::uvarintLen(0)} ${codec::uvarintLen(127)} ${codec::uvarintLen(128)} ${codec::uvarintLen(0 - 1i64)}\n";
+  out
+}
+
+fn exCodecCobs() -> string {
+  let mut out = "";
+  let mut p = Bytes.new();
+  p.push(97);
+  p.push(0);
+  p.push(98);
+  out += hex::encode(codec::cobsEncode(p), false) + "\n";
+  out += hex::encode(codec::cobsEncode(Bytes.new()), false) + "\n";
+  out
+}
+
+fn exCodecFrame() -> string {
+  let mut out = "";
+  let mut p = Bytes.new();
+  p.push(7);
+  p.push(0);
+  p.push(9);
+  let frame = codec::frameCrc32(p);
+  let mut r = io::overBytes(frame);
+  if let Result::Ok(wire) = r.readUntil(0) {
+    if let Result::Ok(back) = codec::unframeCrc32(wire) {
+      out += "round trip ${back == p} of ${wire.len()} wire bytes\n";
+    }
+  }
+  out
+}
+
 fn main() -> i32 {
   let s = test::suiteNew();
   let s = check(s, "base64::encodeStr", "SGVsbG8sIHJobyE=\nZm8=\n", exBase64Encode());
@@ -452,6 +745,15 @@ fn main() -> i32 {
   let s = check(s, "bytesio::writeI16LE", "-1 65535 same true\n", exBytesioI16());
   let s = check(s, "bytesio::repeat", "6 bytes, 128 128\n44 0\n", exBytesioRepeat());
   let s = check(s, "bytesio::readU32LE", "16909060 at 4\nexhausted at 3\n", exBytesioU32());
+  let s = check(s, "codec::encoder", "08b90a\n", exCodecEncoder());
+  let s = check(s, "codec::varint", "13\n", exCodecVarint());
+  let s = check(s, "codec::uvarint", "all-ones true\ntruncated at 10\n", exCodecUvarint());
+  let s = check(s, "codec::svarint", "-1 -65 -9223372036854775808\n", exCodecSvarint());
+  let s = check(s, "codec::tag", "seq 7\nskipped 9\nskipped 2\n", exCodecTag());
+  let s = check(s, "codec::uvarintLen", "1 1 2 10\n", exCodecUvarintLen());
+  let s = check(s, "codec::cobsEncode", "02610262\n01\n", exCodecCobs());
+  let s = check(s, "codec::frameCrc32", "round trip true of 9 wire bytes\n", exCodecFrame());
+  let s = check(s, "codec header walk", "seq 1337\nlabel temp\nmv 3300\nend\n", exCodecHeader());
   let s = check(s, "csv::fieldBytes", "2 records\nname=Ada lang=rho, \"wasm\"\n", exCsvFields());
   let s = check(s, "csv::fieldBytes outside", "2 records\nrho, \"wasm\"\n0\n", exCsvOutside());
   let s = check(
@@ -469,6 +771,17 @@ fn main() -> i32 {
   let s = check(s, "ini::writeJson", "{\"a\":{\"x\":\"1\"}}\n", exIniJson());
   let s = check(s, "ini::writeIni", "[a]\nx = 1\n[b]\ny = 2\n", exIniNormalize());
   let s = check(s, "inflate::inflateGzip", "true\ntrailing data after stream\n", exInflateGzip());
+  let s = check(s, "io header walk", "pair 258\nbyte 127 left 0\n", exIoHeader());
+  let s = check(s, "io::overBytes", "258\ntruncated at 2\n", exIoOverBytes());
+  let s = check(s, "io::overArray", "9 2\n", exIoOverArray());
+  let s = check(s, "io::Reader::read", "got 2\nend\n", exIoRead());
+  let s = check(s, "io::readAll", "rest 0\n", exIoReadAll());
+  let s = check(s, "io::readUntil", "frame 2 at 2\ntruncated at 2\n", exIoReadUntil());
+  let s = check(s, "io::readByte", "171\ntruncated at 1\n", exIoReadByte());
+  let s = check(s, "io::readU32LE", "16909060\ntruncated at 1\n", exIoReadU32());
+  let s = check(s, "io::skip", "2 1\n", exIoSkip());
+  let s = check(s, "io::writer", "0201ff\n", exIoWriter());
+  let s = check(s, "io::intoBytes", "5 5\n", exIoIntoBytes());
   let s = check(s, "json::serialize", "{\"a\":1,\"b\":2,\"n\":2}\n", exJsonCanonical());
   let s = check(s, "json::serializeText", "{\"n\":2,\"tag\":\"attic\"}\n", exJsonSerializeText());
   let s = check(s, "json::obj", "{\"alpha\":2,\"mid\":3,\"zeta\":1}\n2\n", exJsonObj());

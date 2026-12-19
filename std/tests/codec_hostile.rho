@@ -1,0 +1,166 @@
+// std/codec hostile-input driver: truncation at EVERY byte position and
+// single-byte corruption of EVERY byte, run through the full decode path
+// (readUntil, unframeCrc32, typed field reads) — every case answers a
+// positioned refusal or a different-but-refused value, never a trap,
+// never a wrong accept. JS asserts the exact counts and the exact
+// positions the unit's records carry.
+import "../codec.rho";
+import "../io.rho";
+
+fn main() -> i32 {
+  // The sample message: the same shape as a serial frame — three tagged
+  // fields (a varint, a length-delimited payload with zeros inside, a
+  // fixed32), checksummed and COBS-framed.
+  let mut inner = codec::encoder();
+  let _ = inner.varint(1, 1337);
+  let mut blob = Bytes.new();
+  blob.push(0);
+  blob.push(200);
+  blob.push(0);
+  let _ = inner.bytes(2, blob);
+  let _ = inner.fixed32(3, 3300);
+  let frame = codec::frameCrc32(inner.intoBytes());
+  println("frame=${frame.len()}");
+  // Truncation sweep: every prefix of the frame through the full decode.
+  // The law: every prefix is refused (the frame is never accepted
+  // half-read), and every refusal carries a position inside the prefix.
+  let mut refused = 0;
+  let mut positioned = 0;
+  let mut t = 0;
+  while t < frame.len() {
+    let mut prefix = Bytes.new();
+    let mut k = 0;
+    while k < t {
+      prefix.push(frame[k]);
+      k += 1;
+    }
+    match decode(prefix) {
+      Option::Some(p) => {
+        refused += 1;
+        if p >= 0 && p <= t {
+          positioned += 1;
+        }
+      },
+      Option::None => {
+        println("BAD accept at ${t}");
+      },
+    }
+    t += 1;
+  }
+  println("trunc=${refused} of ${frame.len()} refused, ${positioned} positioned");
+  // Corruption sweep: every single byte flipped (xor FF) through the
+  // same decode. The law for THIS frame: every flip is refused — a
+  // stuffed byte flips to zero (structure refused), a payload byte
+  // flips the checksummed content, a trailer byte breaks the match, the
+  // delimiter flips to a body byte with none left.
+  let mut flips = 0;
+  let mut flipRefused = 0;
+  let mut c = 0;
+  while c < frame.len() {
+    let mut bad = Bytes.new();
+    let mut k = 0;
+    while k < frame.len() {
+      if k == c {
+        bad.push(frame[k] ^ 0xFF);
+      } else {
+        bad.push(frame[k]);
+      }
+      k += 1;
+    }
+    match decode(bad) {
+      Option::Some(_) => {
+        flipRefused += 1;
+      },
+      Option::None => {
+        println("BAD accept flip ${c}");
+      },
+    }
+    flips += 1;
+    c += 1;
+  }
+  println("flip=${flipRefused} of ${flips} refused");
+  // The varint truncation ladder: a ten-byte varint cut at every
+  // position — a prefix shorter than the whole encoding is either
+  // Truncated (the read outran the end) or Overlong (the 10-byte budget
+  // closed early is impossible here, so every prefix is Truncated at the
+  // varint's start), and the full encoding answers the value.
+  let mut ve = codec::encoder();
+  ve.rawUvarint(0 - 1i64);
+  let vbytes = ve.intoBytes();
+  let mut vrefused = 0;
+  let mut vpositioned = 0;
+  let mut v = 0;
+  while v < vbytes.len() {
+    let mut prefix = Bytes.new();
+    let mut k = 0;
+    while k < v {
+      prefix.push(vbytes[k]);
+      k += 1;
+    }
+    let mut r = io::overBytes(prefix);
+    let mut d = codec::decoder(r);
+    match d.uvarint() {
+      Result::Err(err) => {
+        vrefused += 1;
+        let p = codec::errPos(err);
+        if p >= 0 && p <= v {
+          vpositioned += 1;
+        }
+      },
+      Result::Ok(_) => {
+        println("BAD varint accept at ${v}");
+      },
+    }
+    v += 1;
+  }
+  let mut full = io::overBytes(vbytes);
+  let mut dfull = codec::decoder(full);
+  let whole = dfull.uvarint();
+  println("vtrunc=${vrefused} of ${vbytes.len()} refused, ${vpositioned} positioned, whole=${showWhole(whole)}");
+  // The end-of-message law: the frame's own trailing delimiter is
+  // consumed by the first readUntil, and the next one answers a
+  // positioned Truncated at the exhausted cursor — never an empty
+  // success.
+  let mut r = io::overBytes(frame);
+  match r.readUntil(0) {
+    Result::Ok(_) => {},
+    Result::Err(_) => println("first=BAD"),
+  }
+  match r.readUntil(0) {
+    Result::Ok(_) => println("second=BAD"),
+    Result::Err(e) => println("second=${io::errMsg(e)}@${io::errPos(e)}"),
+  }
+  println("ok");
+  0
+}
+
+// The full decode path for one wire buffer: the frame through
+// readUntil(0), unframeCrc32, then the typed field walk. Answers None
+// when the message decoded whole (field 1 read), Some(errPos) when
+// something refused with a position (or -1 where no position applies).
+fn decode(wire: Bytes) -> Option[i32] {
+  let mut r = io::overBytes(wire);
+  match r.readUntil(0) {
+    Result::Err(e) => Option::Some(io::errPos(e)),
+    Result::Ok(frame) => {
+      match codec::unframeCrc32(frame) {
+        Result::Err(e) => Option::Some(codec::errPos(e)),
+        Result::Ok(payload) => {
+          let mut pr = io::overBytes(payload);
+          let mut d = codec::decoder(pr);
+          match d.uvarintField(1) {
+            Result::Ok(_) => Option::None,
+            Result::Err(e) => Option::Some(codec::errPos(e)),
+          }
+        },
+      }
+    },
+  }
+}
+
+fn showWhole(v: Result[i64, codec::CdcErr]) -> string {
+  match v {
+    Result::Ok(x) => "bits-${x == 0 - 1i64}",
+    Result::Err(err) => "ERR(${codec::errMsg(err)})",
+  }
+}

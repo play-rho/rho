@@ -1,0 +1,244 @@
+// The acceptance driver: a recorded serial frame — a fixed byte sequence
+// exactly as a UART link would carry it — decodes through std/io and
+// std/codec with NO manual index arithmetic: the reader's readUntil hands
+// the delimited frame over, the codec verifies the checksum and walks
+// the tagged fields with typed reads. The recording carries every wire
+// type, a zero-bearing payload (the stuffing's exercise), and the
+// four-byte CRC-32 trailer. The driver also replays the acceptance law's
+// hostile half: the recording truncated at EVERY byte position answers a
+// positioned refusal, never a trap and never a half-frame. JS asserts
+// the exact lines and rebuilds the recording independently (its own
+// varint, COBS and CRC-32 oracles) to prove the recorded bytes honest.
+import "../codec.rho";
+import "../hex.rho";
+import "../io.rho";
+
+// The recording: one frame as it came off the wire — the COBS codeword
+// of (payload ++ CRC-32(payload) little-endian), then the 0x00
+// delimiter. Payload fields: 1 varint (sequence 1337), 2 varint (flags
+// 7), 3 text ("temp"), 4 fixed32 (millivolts 3300), 5 fixed64 (uptime
+// 1234567890123 microseconds), 6 bytes (00 C8 00 — zeros inside, the
+// stuffing's exercise).
+fn recording() -> Array[i32] {
+  [
+    15,
+    8,
+    185,
+    10,
+    16,
+    7,
+    26,
+    4,
+    116,
+    101,
+    109,
+    112,
+    37,
+    228,
+    12,
+    1,
+    8,
+    41,
+    203,
+    4,
+    251,
+    113,
+    31,
+    1,
+    1,
+    3,
+    50,
+    3,
+    2,
+    200,
+    5,
+    119,
+    144,
+    70,
+    213,
+    0,
+  ]
+}
+
+fn main() -> i32 {
+  // The recorded bytes as the reader's source.
+  let rec = recording();
+  let wire = Bytes.new(rec.len());
+  for b in rec {
+    wire.push(b);
+  }
+  // THE DECODE. Three steps, no index arithmetic: read the delimited
+  // frame, verify and de-frame it, then walk the payload's tagged
+  // fields with typed reads.
+  let mut r = io::overBytes(wire);
+  match r.readUntil(0) {
+    Result::Err(e) => {
+      println("frame refused: ${io::errMsg(e)}");
+      return 1;
+    },
+    Result::Ok(frame) => {
+      match codec::unframeCrc32(frame) {
+        Result::Err(e) => {
+          println("checksum refused: ${codec::errMsg(e)} at ${codec::errPos(e)}");
+          return 1;
+        },
+        Result::Ok(payload) => {
+          let mut pr = io::overBytes(payload);
+          let mut d = codec::decoder(pr);
+          match d.uvarintField(1) {
+            Result::Err(e) => {
+              println("field 1 refused: ${codec::errMsg(e)}");
+              return 1;
+            },
+            Result::Ok(seq) => {
+              match d.uvarintField(2) {
+                Result::Err(e) => {
+                  println("field 2 refused: ${codec::errMsg(e)}");
+                  return 1;
+                },
+                Result::Ok(flags) => {
+                  match d.bytesField(3) {
+                    Result::Err(e) => {
+                      println("field 3 refused: ${codec::errMsg(e)}");
+                      return 1;
+                    },
+                    Result::Ok(label) => {
+                      match d.fixed32Field(4) {
+                        Result::Err(e) => {
+                          println("field 4 refused: ${codec::errMsg(e)}");
+                          return 1;
+                        },
+                        Result::Ok(mv) => {
+                          match d.fixed64Field(5) {
+                            Result::Err(e) => {
+                              println("field 5 refused: ${codec::errMsg(e)}");
+                              return 1;
+                            },
+                            Result::Ok(us) => {
+                              match d.bytesField(6) {
+                                Result::Err(e) => {
+                                  println("field 6 refused: ${codec::errMsg(e)}");
+                                  return 1;
+                                },
+                                Result::Ok(pad) => {
+                                  println("seq=${seq} flags=${flags} label=${string::from_bytes(label).unwrapOr("?")} mv=${mv} us=${us} pad=${pad.len()}");
+                                  println(
+                                    "payload=${payload.len()} wire=${wire.len()} at=${r.position()}",
+                                  );
+                                },
+                              }
+                            },
+                          }
+                        },
+                      }
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+    },
+  }
+  // The end law: after one frame the reader is at the delimiter's far
+  // side; the next scan refuses at the exhausted cursor.
+  match r.readUntil(0) {
+    Result::Ok(_) => {
+      println("second frame BAD");
+      return 1;
+    },
+    Result::Err(e) => {
+      println("next=${io::errMsg(e)}@${io::errPos(e)}");
+    },
+  }
+  // THE HOSTILE HALF. The recording truncated at every byte position:
+  // the full decode path (readUntil, unframeCrc32, field walk) refuses
+  // every prefix, positioned, never trapping, never accepting a
+  // half-frame.
+  let mut refused = 0;
+  let mut positioned = 0;
+  let mut t = 0;
+  while t < wire.len() {
+    let mut prefix = Bytes.new();
+    let mut k = 0;
+    while k < t {
+      prefix.push(wire[k]);
+      k += 1;
+    }
+    match decodeAll(prefix) {
+      Option::Some(p) => {
+        refused += 1;
+        if p >= 0 && p <= t {
+          positioned += 1;
+        }
+      },
+      Option::None => {
+        println("BAD prefix ${t}");
+        return 1;
+      },
+    }
+    t += 1;
+  }
+  println("truncated=${refused} of ${wire.len()} all positioned=${positioned == refused}");
+  // Corruption: one flipped byte in the checksummed span refuses with
+  // the mismatch named at the trailer.
+  let mut bad = Bytes.new();
+  let mut k = 0;
+  while k < wire.len() {
+    if k == 4 {
+      bad.push(wire[k] ^ 0x01);
+    } else {
+      bad.push(wire[k]);
+    }
+    k += 1;
+  }
+  match decodeAll(bad) {
+    Option::None => {
+      println("corrupt BAD");
+      return 1;
+    },
+    Option::Some(p) => {
+      println("corrupt refused at ${p}");
+    },
+  }
+  println("ok");
+  0
+}
+
+// The whole decode path over one wire buffer: None when the message
+// decoded whole through every typed field, Some(errPos) at the refusal.
+fn decodeAll(wire: Bytes) -> Option[i32] {
+  let mut r = io::overBytes(wire);
+  match r.readUntil(0) {
+    Result::Err(e) => Option::Some(io::errPos(e)),
+    Result::Ok(frame) => {
+      match codec::unframeCrc32(frame) {
+        Result::Err(e) => Option::Some(codec::errPos(e)),
+        Result::Ok(payload) => {
+          let mut pr = io::overBytes(payload);
+          let mut d = codec::decoder(pr);
+          if let Result::Err(e) = d.uvarintField(1) {
+            return Option::Some(codec::errPos(e));
+          }
+          if let Result::Err(e) = d.uvarintField(2) {
+            return Option::Some(codec::errPos(e));
+          }
+          if let Result::Err(e) = d.bytesField(3) {
+            return Option::Some(codec::errPos(e));
+          }
+          if let Result::Err(e) = d.fixed32Field(4) {
+            return Option::Some(codec::errPos(e));
+          }
+          if let Result::Err(e) = d.fixed64Field(5) {
+            return Option::Some(codec::errPos(e));
+          }
+          if let Result::Err(e) = d.bytesField(6) {
+            return Option::Some(codec::errPos(e));
+          }
+          Option::None
+        },
+      }
+    },
+  }
+}
