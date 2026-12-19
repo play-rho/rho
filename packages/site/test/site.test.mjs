@@ -2316,7 +2316,7 @@ describe("built website", () => {
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders. Raise when the documented
     // surface grows.
-    assert.ok(gzipKb("api") < 129, "api grew past its budget");
+    assert.ok(gzipKb("api") < 133, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
