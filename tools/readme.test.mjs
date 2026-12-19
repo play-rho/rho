@@ -214,7 +214,10 @@ describe("README", () => {
   });
 
   it("opens 'Get started' with the install-and-scaffold session the project tests cover", () => {
-    assert.match(markdown, /npm install -g @play-rho\/cli\n```\n\n.*?\n\n```sh\nrho init hello\ncd hello\nrho run\n# hello, world\n```/s);
+    // The install block tells the truth: the packages are not on a registry
+    // yet, so the command builds the CLI from this repository.
+    assert.match(markdown, /pnpm install && pnpm build\nalias rho='node \/path\/to\/this\/repo\/packages\/cli\/dist\/cli\.js'\n```\n\n.*?\n\n```sh\nrho init hello\ncd hello\nrho run\n# hello, world\n```/s);
+    assert.ok(!markdown.includes("npm install -g @play-rho/cli"), "the registry's rho is somebody else's package — Get started must not recommend installing it");
   });
 
   it("shows a checkout session whose two commands are covered by the CLI tests", () => {

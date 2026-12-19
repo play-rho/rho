@@ -421,7 +421,8 @@ The law:
 - The resolution order, top to bottom: an explicit `[dependencies] std = ...`
   entry (a vendored directory you declared) wins over everything; then the
   npm-installed `@play-rho/std` — `npm install @play-rho/std@<version>` pins the
-  project's std, the nearest `node_modules/@play-rho/std/std` walking up from the
+  project's std (the leg a published std package serves; nothing is on the
+  registry yet), the nearest `node_modules/@play-rho/std/std` walking up from the
   project answers; and last, the std the installed toolchain bundles, the default
   leg. The CLI, the language server and the vite plugin all follow it.
 - Relative imports stay yours: they resolve against the importing file's directory,
@@ -638,7 +639,7 @@ A rho library is publishable the way any TypeScript library is: one command writ
 the artifact set, `npm pack` turns it into a tarball, `npm install` consumes it.
 
 ```sh
-npm install @play-rho/cli            # puts rho on your PATH (or: npm i -g)
+node <repo>/packages/cli/dist/cli.js   # the toolchain (the packages are not on a registry yet)
 cd my-geomlib                        # the project whose pub fns are the API
 rho build --lib --out dist
 npm pack ./dist                      # geomlib-0.1.0.tgz
@@ -670,7 +671,7 @@ own name as a prefix — `GeomlibVec2` never meets `StrlibPad`, and the two load
 `loadGeomlib` and `loadStrlib`:
 
 ```sh
-npm install @play-rho/cli            # the toolchain, once
+node <repo>/packages/cli/dist/cli.js   # the toolchain, built from this repo (not on a registry yet)
 cd my-geomlib && rho build --lib --out dist && npm pack ./dist && cd ..
 cd my-strlib  && rho build --lib --out dist && npm pack ./dist && cd ..
 npm install ./my-geomlib/dist ./my-strlib/dist   # or the published names
@@ -969,10 +970,12 @@ What is not guaranteed — the honest edges:
 
 ## Get started
 
-Install the `rho` command from npm — Node.js 24 or later is the only requirement:
+The packages are not on a registry yet — build the `rho` command from this
+repository (Node.js 24 or later is the only requirement):
 
 ```sh
-npm install -g @play-rho/cli
+pnpm install && pnpm build
+alias rho='node /path/to/this/repo/packages/cli/dist/cli.js'
 ```
 
 `rho init` scaffolds a project — `rho.toml`, `src/main.rho`, a
