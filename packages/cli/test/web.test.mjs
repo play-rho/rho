@@ -1210,6 +1210,44 @@ describe("web glue: the WASI shims' iovec span law against hostile modules", () 
     });
   });
 
+  it("the glue's fd_write finishes a multi-byte char cut in two by an iovec boundary", async () => {
+    // The glue's shims mirror the compiler host's streaming decode: the two
+    // bytes of 'é' (C3 A9) arrive as two one-byte spans and the sink sees
+    // the one character — never two replacement marks. One write call
+    // reaches the sink (the spans are joined before the decode hands off).
+    await inScratch(async (dir) => {
+      const seen = [];
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 16, 2, 52),
+        [[16, [...hostileIovec(40, 1), ...hostileIovec(41, 1)]], [40, [0xc3, 0xa9]], [52, SENTINEL]],
+        { write: (text, fd) => seen.push(text, fd) });
+      assert.equal(m.probe(), 0, "an honest split call answers SUCCESS (0)");
+      assert.deepEqual(seen, ["\u00e9", 1], "the two half-spans decode to the one character");
+      assert.equal(m.peek(52), 2, "the count cell carries both spans' bytes");
+    });
+  });
+
+  it("the glue's fd_write serves aliased honest iovecs and counts every byte", async () => {
+    // The compiler host's pinned residual, mirrored: 64 iovecs pointing at
+    // the same 3 bytes do 64 spans of honest work in ONE sink call, and the
+    // count cell is exact — the table the module itself built bounds it.
+    await inScratch(async (dir) => {
+      const seen = [];
+      const entries = [];
+      for (let i = 0; i < 64; i += 1) entries.push(hostileIovec(528, 3));
+      // The count cell sits at 520 — past the 512-byte table, disjoint like
+      // the compiler host's aliased pin requires (a cell inside the table
+      // would clobber an entry and the law would rightly refuse the lie).
+      const m = await loadHostileProbe(dir, "fd_write",
+        hostileCall(1, 0, 64, 520),
+        [[0, entries.flat()], [528, [..."rho"].map((c) => c.charCodeAt(0))], [520, SENTINEL]],
+        { write: (text) => seen.push(text) });
+      assert.equal(m.probe(), 0);
+      assert.deepEqual(seen, ["rho".repeat(64)], "one write call carrying all 64 spans");
+      assert.equal(m.peek(520), 64 * 3, "the count is exact");
+    });
+  });
+
   it("the glue's fd_write refuses the 8000-iovec amplification shape in bounded time", async () => {
     // The security review's F4 probe through the glue: 8000 iovecs (a
     // 64,000-byte table, still inside the 64 KiB memory) each claiming an

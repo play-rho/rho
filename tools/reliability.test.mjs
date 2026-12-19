@@ -1521,6 +1521,34 @@ describe("reliability: the boundary shim's iovec law", () => {
     for (const chunk of chunks) assert.deepEqual([...chunk], [..."rho"].map((c) => c.charCodeAt(0)));
   });
 
+  it("fd_write finishes a multi-byte char cut in two by an iovec boundary", async () => {
+    // The streaming-decode law: the two bytes of 'é' (C3 A9) arrive as two
+    // one-byte spans, so no single span is valid UTF-8 — the decoder must
+    // hold the incomplete sequence and finish it with the next span, and
+    // the sink sees one character, never two replacement marks.
+    const wasm = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 2, 32), [
+      [16, [...hostileIovec(40, 1), ...hostileIovec(41, 1)]],
+      [40, [0xc3, 0xa9]],
+    ]);
+    const seen = [];
+    const instance = await instantiateRho(wasm, (text) => seen.push(text));
+    assert.equal(instance.exports.main(), 0, "an honest split call answers SUCCESS (0)");
+    assert.deepEqual(seen, ["\u00e9"], "the two half-spans decode to the one character");
+    // The astral case: '😀' is four UTF-8 bytes, each its own span. The
+    // four-entry table spans 16..48, so the payload (52..56) and the count
+    // cell (56..60) sit past it — disjoint, or the table's own bytes would
+    // lie. Every offset stays under 64: the builder spells segment offsets
+    // with an unsigned LEB the i32.const reads as signed, and 64+ flips sign.
+    const four = buildHostileWasiModule("fd_write", hostileCall(0, 1, 16, 4, 56), [
+      [16, [...hostileIovec(52, 1), ...hostileIovec(53, 1), ...hostileIovec(54, 1), ...hostileIovec(55, 1)]],
+      [52, [0xf0, 0x9f, 0x98, 0x80]],
+    ]);
+    const seen4 = [];
+    const instance4 = await instantiateRho(four, (text) => seen4.push(text));
+    assert.equal(instance4.exports.main(), 0);
+    assert.deepEqual(seen4, ["\u{1f600}"], "a four-way split astral char reassembles");
+  });
+
   it("fd_read refuses a table whose second span lies without consuming anything from the source", async () => {
     // The span law is a PRE-PASS: every span is validated before the first
     // pull, so a lie in a later entry must not cost the honest earlier spans

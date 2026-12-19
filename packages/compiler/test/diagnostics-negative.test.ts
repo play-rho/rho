@@ -713,3 +713,208 @@ describe("never-pinned diagnostic edges (2026-12 audit)", () => {
     });
   });
 });
+
+describe("never-fired call/method/surface diagnostics (round three)", () => {
+  // The generic-instantiation mismatch arm inside inferFromArg: a generic
+  // function's parameter annotation names one user generic, the argument
+  // carries a DIFFERENT user generic's instantiation, and the arity/shape
+  // checks both pass on the way in. The E0207 wall (not a plain E0200
+  // expected/found) names the instantiation mismatch.
+  it("E0207: a generic fn's argument instantiates a different user generic", () => {
+    expectDiag(
+      "struct Box[T] { v: T }\nstruct Pair[T] { a: T }\nfn take[T](b: Box[T]) -> T { return b.v; }\nfn main() -> i32 { let p: Pair[i32] = Pair { a: 1 }; return take(p); }",
+      {
+        message: "argument 1 of 'take': expected an instantiation of 'Box', found 'Pair[i32]'",
+        code: "E0207",
+        start: 155,
+        end: 156,
+      },
+    );
+  });
+
+  // The generic-impl walk's operator-trait arm: `impl Add for G[T]` where a
+  // method spells `mut self`. Concrete operator impls refuse mut self at
+  // their own covered site; this arm evaluates the law on the generic
+  // template.
+  it("E0218: an operator impl over a generic struct refuses 'mut self'", () => {
+    expectDiag(
+      "struct P[T] { x: T }\nimpl Add for P[T] {\n  fn add(mut self, other: P[T]) -> P[T] { return other; }\n}\nfn main() -> i32 { 0 }",
+      {
+        message:
+          "method 'add' cannot declare 'mut self': an operator impl keeps the operator laws' by-value 'self' — implement 'add' with the plain 'self' the operator dispatcher forwards",
+        code: "E0218",
+        start: 46,
+        end: 49,
+      },
+    );
+  });
+
+  // The fixed-array type scan is shaped (a ';' sits at bracket depth 1), but
+  // the element type stops before the semicolon — the eat('Semi') arm of the
+  // shaped path, distinct from the not-shaped 'array literal is not a type'
+  // refusal the malformed `[T N]` spelling takes.
+  it("E0100: a fixed-array type whose element type stops before the semicolon", () => {
+    expectDiag("fn main() -> i32 { let a: [i32 x; 4] = [1,2,3,4]; let _ = a; 0 }", {
+      message: "a fixed-array type needs the length after a semicolon: write '[T; N]', e.g. '[i32; 4]' — a bare '[T]' is not a type",
+      code: "E0100",
+      start: 31,
+      end: 32,
+    });
+  });
+
+  // A label spelled after the loop keyword, or NAMED 'loop': one honest
+  // message on the colon (a following while/for takes over unlabeled).
+  it("E0100: a label spelled 'loop:' after the keyword is refused on the colon", () => {
+    expectDiag("fn main() -> i32 { loop: loop { break; } 0 }", {
+      message:
+        "a label goes before the loop keyword ('name: loop { ... }'), and a label cannot be named 'loop' — labels are identifiers and 'loop' is a keyword",
+      code: "E0100",
+      start: 23,
+      end: 24,
+    });
+  });
+
+  // The open-slice refusal's two arms: DotDot and DotDotEq each get their
+  // own wording naming the one legal shape.
+  it("E0100: open slice bounds are refused — both the '..' and '..=' arms", () => {
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..1]; let _ = s; 0 }", {
+      message:
+        "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
+      code: "E0100",
+      start: 58,
+      end: 60,
+    });
+    expectDiag("fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[..=1]; let _ = s; 0 }", {
+      message:
+        "a slice takes exactly two bounds — write 'xs[start..end]' (exclusive end); open bounds are not part of the slice surface",
+      code: "E0100",
+      start: 58,
+      end: 61,
+    });
+  });
+
+  // The bare builtin variant constructors resolve by the expected type;
+  // explicit type arguments on the bare spelling are refused toward the
+  // qualified spelling.
+  it("E0220: explicit type arguments on a bare builtin variant ctor go to the qualified spelling", () => {
+    expectDiag("fn main() -> i32 { let o = Some[i32](1); if let Some(v) = o { if v == 1 { return 1; } } 0 }", {
+      message:
+        "'Some' resolves by the expected type here; explicit type arguments go on the qualified spelling — write 'Option::Some[...](...)'",
+      code: "E0220",
+      start: 32,
+      end: 35,
+    });
+  });
+
+  // Variant/struct patterns against a non-enum/non-struct scrutinee: the
+  // match checker's expected-kind arms (the variant-pattern arm names the
+  // qualified spelling the user wrote).
+  it("E0204: a variant pattern requires an enum scrutinee", () => {
+    expectDiag("enum E { A(i32), B }\nfn main() -> i32 { match 1 { E::A(x) => 1, _ => 0 } }", {
+      message: "variant pattern 'E::A' requires an enum scrutinee, found 'i32'",
+      code: "E0204",
+      start: 50,
+      end: 57,
+    });
+  });
+
+  it("E0204: a struct pattern requires a struct scrutinee", () => {
+    expectDiag("value struct P { x: i32 }\nfn main() -> i32 { match 1 { P { x } => 1, _ => 0 } }", {
+      message: "struct pattern 'P' requires a struct scrutinee, found 'i32'",
+      code: "E0204",
+      start: 55,
+      end: 62,
+    });
+  });
+
+  // The method-value receiver law: `p.method` as a first-class value is a
+  // closure over the receiver, and a value struct cannot live in a closure
+  // environment (E0214) — distinct from the closure-body capture refusal
+  // because no closure body references p here.
+  it("E0214: a method value on a value-struct receiver is refused", () => {
+    expectDiag(
+      "value struct P { x: i32 }\nimpl P {\n  fn get(self) -> i32 { return self.x; }\n}\nfn main() -> i32 { let p = P { x: 5 }; let m = p.get; return m(); }",
+      {
+        message:
+          "cannot capture a 'P' value in a closure: a value struct is an inline group of wasm locals that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead",
+        code: "E0214",
+        start: 125,
+        end: 126,
+      },
+    );
+  });
+
+  // Slice.getUnchecked's index unify: the span lands on the index argument.
+  it("E0200: Slice.getUnchecked refuses a non-i32 index, at the index argument", () => {
+    expectDiag(
+      "fn main() -> i32 { let a: Array[i32] = [1,2,3]; let s = a[0..2]; let x = s.getUnchecked(true); return x; }",
+      {
+        message: "Slice.getUnchecked index: expected 'i32', found 'bool'",
+        code: "E0200",
+        start: 88,
+        end: 92,
+      },
+    );
+  });
+
+  // The explicit-type-args constructor sugar's capacity unify: `Array.new[T](cap)`
+  // pins the instantiation at the site, so the capacity law evaluates there
+  // (the type-inferred spelling's own unify arm is covered elsewhere).
+  it("E0200: Array.new[T](cap) refuses a non-i32 capacity, at the capacity argument", () => {
+    expectDiag("fn main() -> i32 { let a = Array.new[i32](true); let _ = a; 0 }", {
+      message: "Array.new capacity: expected 'i32', found 'bool'",
+      code: "E0200",
+      start: 42,
+      end: 46,
+    });
+  });
+
+  // The Option/Result method vocabulary's arity and shape arms.
+  it("E0206: Option.map arity — zero arguments", () => {
+    expectDiag("fn main() -> i32 { let o = Option::Some(1); let p = o.map(); if p.isSome() { return p.unwrap(); } return 0; }", {
+      message: "method 'map' expects 1 argument(s), found 0",
+      code: "E0206",
+      start: 52,
+      end: 59,
+    });
+  });
+
+  it("E0206: Option.map arity — Result.mapErr with zero arguments", () => {
+    expectDiag("fn main() -> i32 { let r = Result::Ok(1); let p = r.mapErr(); if p.isOk() { return 1; } return 0; }", {
+      message: "method 'mapErr' expects 1 argument(s), found 0",
+      code: "E0206",
+      start: 50,
+      end: 60,
+    });
+  });
+
+  it("E0206: Option.map refuses a non-function argument", () => {
+    expectDiag("fn main() -> i32 { let o = Option::Some(1); let p = o.map(3); if p.isSome() { return p.unwrap(); } return 0; }", {
+      message: "method 'map' takes a function 'i32 -> R' (a closure or a first-class fn), found 'i32'",
+      code: "E0206",
+      start: 58,
+      end: 59,
+    });
+  });
+
+  it("E0206: Result.andThen arity — zero arguments", () => {
+    expectDiag("fn main() -> i32 { let r = Result::Ok(1); let p = r.andThen(); if p.isOk() { return 1; } return 0; }", {
+      message: "method 'andThen' expects 1 argument(s), found 0",
+      code: "E0206",
+      start: 50,
+      end: 61,
+    });
+  });
+
+  it("E0206: Result.andThen refuses a function whose return is not the same enum", () => {
+    expectDiag(
+      "fn main() -> i32 { let r = Result::Ok(1); let p = r.andThen(fn(x: i32) -> i32 { return x + 1; }); if p.isOk() { return 1; } return 0; }",
+      {
+        message: "method 'andThen' takes a function returning Result[U, E], found a function returning 'i32'",
+        code: "E0206",
+        start: 60,
+        end: 95,
+      },
+    );
+  });
+});
