@@ -156,7 +156,7 @@ fn main() -> i32 {
     Result::Ok(_) => println("seek=BAD"),
   }
   // overArray copies: writes to the source never show.
-  let xs: Array[byte] = [1, 2, 3];
+  let mut xs: Array[byte] = [1, 2, 3];
   let mut r7 = io::overArray(xs);
   xs[0] = 200;
   let _ = r7.readByte();
@@ -165,7 +165,7 @@ fn main() -> i32 {
     Result::Err(e) => println("array=BAD ${io::errMsg(e)}"),
   }
   // overBytes aliases: writes through the source show.
-  let shared = Bytes.new();
+  let mut shared = Bytes.new();
   shared.push(5);
   let mut r8 = io::overBytes(shared);
   shared.push(6);

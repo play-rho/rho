@@ -38,7 +38,7 @@ fn bigOnly(state: random::Xo, size: i32) -> (random::Xo, i32) {
 }
 
 fn halve(v: i32) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   out.push(v / 2);
   if v > 100 {
     out.push(100); // a shrink never proposes its own argument

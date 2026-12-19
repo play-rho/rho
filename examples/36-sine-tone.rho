@@ -34,7 +34,7 @@ fn main() -> i32 {
   let norm = halfScale as f64 * 65536.0;
   let twoPi = 2.0 * math::pi();
 
-  let samples: Array[i32] = Array.new();
+  let mut samples: Array[i32] = Array.new();
   let mut i = 0;
   while i < frames {
     let t = i as f64 / rate as f64;

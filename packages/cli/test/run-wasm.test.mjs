@@ -67,7 +67,7 @@ const EXTERN_PROG =
  * single 64 KiB page's heap. Never run it without a maximum.
  */
 const OOM_PROGRAM =
-  "fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
+  "fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
 
 /**
  * The byte offset of the `rho_abi` section's version field in a compiled

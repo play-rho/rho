@@ -77,7 +77,7 @@ describe("emit: demand-driven runtime", () => {
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
     const wasm = compileOk(
       `fn main() -> i32 {` +
-        ` let m: Map[i32, i32] = map_new(); m.set(1, 2);` +
+        ` let mut m: Map[i32, i32] = map_new(); m.set(1, 2);` +
         ` let v = match m.get(1) { Some(x) => x, None => 0 };` +
         ` return v; }`,
     );

@@ -786,7 +786,7 @@ fn mean(v: Slice[f64]) -> f64 {
 
 fn main() -> i32 {
   // Twelve hours of demand: a base load with a deterministic wobble.
-  let data: Array[f64] = Array.new();
+  let mut data: Array[f64] = Array.new();
   for h in 0..12 {
     let wobble = h * 7 % 5 - 2;
     data.push(40.0 + wobble as f64);

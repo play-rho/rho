@@ -32,7 +32,7 @@ fn hex4(v: i32) -> string {
 
 // Minimal hex, for code points past 16 bits (U+1F600 is five digits).
 fn hexCp(v: i32) -> string {
-  let digits: Array[i32] = Array.new();
+  let mut digits: Array[i32] = Array.new();
   let mut rest = v;
   while rest > 0 {
     digits.push(rest & 0xF);
@@ -56,7 +56,7 @@ fn hexCp(v: i32) -> string {
 // A chunk of `b`: the bytes the feed gets to see this push. The slice
 // carries the window; the copy is what the feed stores.
 fn take(b: Bytes, from: i32, n: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for byte in b[from..from + n] {
     out.push(byte);
   }
@@ -93,7 +93,7 @@ fn main() -> i32 {
   // cannot lead any sequence (it would spell an overlong form), so the
   // push stops with a reason tag and the offending byte's offset — and
   // nothing bogus ever enters `cps`.
-  let lone = Bytes.new();
+  let mut lone = Bytes.new();
   lone.push(0xC0);
   let refused = text::utf8FeedPush(text::utf8FeedNew(), lone);
   let mut badLine = "none";

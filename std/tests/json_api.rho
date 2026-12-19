@@ -372,7 +372,7 @@ fn main() -> i32 {
   // explicit stacks; this pins the law at a depth a call-stack walker could
   // not survive. Built as Bytes, parsed, depth-read, serialized back to the
   // exact input bytes, re-parsed and structurally equated.
-  let deep = Bytes.new(20001);
+  let mut deep = Bytes.new(20001);
   let mut i = 0;
   while i < 10000 {
     deep.push(0x5b);

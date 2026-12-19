@@ -23,7 +23,7 @@ impl Cmp for Word {
 }
 
 // One more sighting of `word`: the count it already has, or 1.
-fn bump(counts: Map[string, i32], word: string) {
+fn bump(mut counts: Map[string, i32], word: string) {
   let seen = match counts.get(word) {
     Some(n) => n,
     None => 0,
@@ -52,12 +52,12 @@ fn main() -> i32 {
     bump(counts, cur);
   }
 
-  let words: Array[Word] = Array.new();
+  let mut words: Array[Word] = Array.new();
   for (word, count) in counts {
     words.push(Word { text: word, count: count });
   }
 
-  let a: Array[Word] = Array.new();
+  let mut a: Array[Word] = Array.new();
   for w in words {
     let mut slot = a.len();
     a.push(w);

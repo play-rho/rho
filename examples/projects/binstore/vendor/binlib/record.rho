@@ -14,7 +14,7 @@
 // Append one record: every field big-endian, most significant byte
 // first. The u16 fields wrap above 65535; a ledger's quantities and
 // weights stay far below.
-pub fn append(out: Bytes, id: i32, qty: i32, weight: i32) {
+pub fn append(mut out: Bytes, id: i32, qty: i32, weight: i32) {
   out.push((id >> 24) as byte);
   out.push((id >> 16 & 0xFF) as byte);
   out.push((id >> 8 & 0xFF) as byte);

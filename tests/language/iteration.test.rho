@@ -61,7 +61,7 @@ fn main() -> i32 {
   let s = test::eqStr(s, "the loop variable is the decoded char in walk order", "éa", first);
 
   // Set and Map loops walk the live table, seeing each live element once.
-  let st: Set[i32] = Set.new();
+  let mut st: Set[i32] = Set.new();
   st.add(3);
   st.add(1);
   st.add(4);
@@ -69,7 +69,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "a Set loop visits each element once", 8, setSum(st));
   let s = test::eqI32(s, "an empty Set loop visits nothing", 0, setSum(Set.new()));
 
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   m.set("bb", 2);
   m.set("c", 3);
@@ -103,7 +103,7 @@ fn main() -> i32 {
 
   // The modification rule trips on nothing but a real change: a no-op add,
   // an absent remove and another table's writes all complete the walk.
-  let noop: Set[i32] = Set.new();
+  let mut noop: Set[i32] = Set.new();
   noop.add(1);
   noop.add(2);
   let mut noopVisits = 0;
@@ -117,7 +117,7 @@ fn main() -> i32 {
     2,
     noopVisits,
   );
-  let noopM: Map[i32, i32] = Map.new();
+  let mut noopM: Map[i32, i32] = Map.new();
   noopM.set(1, 10);
   noopM.set(2, 20);
   let mut noopMVisits = 0;
@@ -131,7 +131,7 @@ fn main() -> i32 {
     2,
     noopMVisits,
   );
-  let otherM: Map[i32, i32] = Map.new();
+  let mut otherM: Map[i32, i32] = Map.new();
   let mut otherVisits = 0;
   for (k, v) in noopM {
     otherM.set(k * 100, v);
@@ -141,7 +141,7 @@ fn main() -> i32 {
 
   // A change after the last read (mutation before break) leaves no check to
   // fail — the fail-fast rule, not prevention.
-  let postBreak: Set[i32] = Set.new();
+  let mut postBreak: Set[i32] = Set.new();
   postBreak.add(5);
   let mut postVisits = 0;
   for x in postBreak {
@@ -153,7 +153,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "the mutation itself still landed in the table", 2, postBreak.len());
 
   // Draining through keys() stays legal: that loop iterates an array.
-  let drainM: Map[i32, i32] = Map.new();
+  let mut drainM: Map[i32, i32] = Map.new();
   let mut i = 0;
   while i < 20 {
     drainM.set(i, i);
@@ -191,7 +191,7 @@ fn main() -> i32 {
     keepCount += 1;
   }
   let s = test::eqI32(s, "a continue in a string loop keeps the byte cursor exact", 4, keepCount);
-  let lbl: Set[i32] = Set.new();
+  let mut lbl: Set[i32] = Set.new();
   lbl.add(1);
   lbl.add(2);
   lbl.add(3);

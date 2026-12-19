@@ -887,7 +887,7 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, family E0218 (allocated to the mutating-methods family — the
+Refusals, family E0218 (allocated to the one-mutability-law family — the
 next code after the constants landed: E0214 is the value-struct
 refusal set, E0215 the fixed-array indexing family, E0216 the slice
 laws family and E0217 the top-level-constant family; and since
@@ -896,7 +896,10 @@ value structs as a receiver is likewise outside, the same wording: the
 borrowed-receiver convention rides the pointer ABI and an inline group
 of scalars has no pointer):
 a mut call whose receiver is not a mutable
-place (the message names the law and the `let mut` fix); a receiver path
+place (the message names the law and the `let mut` fix); under the one
+mutability law (the next section) the same refusal covers every write
+through a binding — the builtin mutators and index writes take this voice
+with the method named; a receiver path
 through a non-field step (the message names the aliasing workaround,
 `let mut it = arr.get(0); it.bump();` — the write lands in the object the
 array still references); `mut self` in a trait impl (trait requirements
@@ -936,6 +939,55 @@ carry the modifier (`rho doc` lists `mut self`, the LSP's resolved branch
 prints `mut self: <Type>`, the written-declaration mirror prints `mut self`);
 and the formatter's wrap behavior reuses `paramText`, so a wrapped parameter
 list prints `mut self,` as the first line, modifier included.
+
+### The one mutability law
+
+*Landed 2026-12-20; breaking — the migration flipped every declaration the
+mutators reach, and the `mut self` receiver law above is one case of this
+one law.*
+
+Mutability is a property of the BINDING, and every write through a binding
+requires a mutable root. The write surface: a field write (`p.x = v`),
+a builtin mutator call (`push`, `pop`, `set`, `setUnchecked`, `insert`,
+`removeAt`, `clear`, `truncate` on an `Array`; `push`, `set`,
+`setUnchecked` on `Bytes`; `set`, `remove` on a `Map`; `add`, `remove` on
+a `Set`; `setUnchecked` on a `Slice`; the SIMD window stores
+`storeF32x4`/`storeI32x4` and their `*Unchecked` twins), an index write
+(`a[i] = v` and its compound forms, over an `Array`, `Bytes`, a fixed
+array or a slice), and a `mut self` call (`c.bump()`). Each refuses with
+E0218 when the receiver's root binding is a `let`, in the mut-self voice
+with the method named: `receiver of a mut call must be a mutable place:
+'xs' is immutable, and 'push' writes through the caller's object — change
+its declaration to 'let mut xs'`. A write through a fresh temporary the
+value would die in (`Array.new().push(v)`) refuses the same way with the
+bind-first fix. Field writes through a `let` root were already the
+assignment law's refusal; the builtin mutators and index writes joined
+them so "immutable by default" is true for collections the way it has
+always been true for structs. Before this landed, `let xs = Array.new();
+xs.push(1)` compiled — the one place the law did not reach.
+
+Readers stay free on `let`: `get`, `getUnchecked`, `len`, `has`, `keys()`,
+`values()`, `getOr`, `contains`, `indexOf`, `first`/`last`, `chars()`, the
+snapshot and slice reads — iteration included, because `for (k, v) in m`
+snapshots the table at loop entry, so iterating a `let` map is a read, not
+a write.
+
+A parameter is a binding like any other, and so is a `for` element
+binding: a body that writes through one declares it mutable — `fn fill(mut
+xs: Array[T])` on a declaration, `fn(mut m: Map[K, V]) -> unit` as a
+closure parameter, `for mut r in rows` in a loop header (the optional
+index binding of the `for i, v in items` form stays an immutable counter
+either way). The caller owes nothing: a `let` binding may be handed to a
+`mut` parameter, because arrays are references — the callee's write is
+visible to the caller, which is exactly what the parameter's own `mut`
+spells. A receiver through an index step (`grid[i].push(v)`) takes its
+root binding's mutability — a builtin mutator takes the receiver by value
+and writes through the shared object, so the write is real wherever the
+object lives (the borrowed `mut self` receiver cannot ride an index step;
+that refusal above is unchanged). Each refusal names its binding and its
+fix — `let mut x` for a declaration, `mut xs: T` on the header, `for mut
+x` in the loop header — and `rho lint --fix` (planned, item 43) rewrites
+the declaration line.
 
 ## 3. Statements, expressions and patterns
 
@@ -1014,7 +1066,12 @@ list prints `mut self,` as the first line, modifier included.
     an error, because the range's counter already is the loop variable. The index and
     the element may be `_`, and the index composes with pair destructuring:
     `for i, (k, v) in m`, or `for _, (k, v) in m` when only the pair is wanted.
-  - The loop variable is a fresh immutable binding per iteration.
+  - The loop variable is a fresh immutable binding per iteration. The
+    header may relax it: `for mut x in xs` (and `for mut (k, v) in m`)
+    declares the element bindings mutable, so the body may write through
+    them under the one mutability law (§2) — `for mut r in rows {
+    r.set(0, v); }`. The optional index binding (`for i, v in items`)
+    stays an immutable counter either way.
 - Loop labels: a plain identifier and a colon before `while`, `loop` or `for`
   (`outer: while ...`, `outer: loop { ... }`, `outer: for x in ...`) names the loop,
   and `break outer;` / `continue outer;` then target it instead of the innermost one —
@@ -2328,7 +2385,8 @@ The allocation policy:
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
   allocated through `E0220` (E0217 the top-level-constant family, E0218 the
-  mutating-methods family, E0219 the From conversion impls family, E0220 the
+  one-mutability-law family (writes through a binding: `mut self`, the
+  builtin mutators, index writes), E0219 the From conversion impls family, E0220 the
   explicit-type-arguments family), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own

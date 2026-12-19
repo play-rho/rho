@@ -5,7 +5,7 @@ import "std/test";
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let xs = Array.new();
+  let mut xs = Array.new();
   xs.push(10);
   xs.push(20);
   xs.push(30);

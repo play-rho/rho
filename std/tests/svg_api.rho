@@ -47,7 +47,7 @@ fn fnv(b: Bytes) -> i64 {
 // The PNG's first IDAT chunk payload (the zlib stream the JS side
 // inflates against the twin raster).
 fn pngIdat(png: Bytes) -> Bytes {
-  let out: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new();
   let mut pos = 8;
   while pos + 8 <= png.len() {
     let len = bytesio::loadBE(png, pos, 4) as i32;

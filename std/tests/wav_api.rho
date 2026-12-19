@@ -13,7 +13,7 @@ fn showW(r: Result[wav::WavData, wav::WavErr]) -> string {
       out
     },
     Result::Err(e) => {
-      let out = "err ${e.msg}@${e.pos}";
+      let mut out = "err ${e.msg}@${e.pos}";
       out
     },
   }
@@ -30,7 +30,7 @@ fn dec64(s: string) -> Bytes {
 
 // Copy of `data` with byte `at` replaced (for the corrupt-header cases).
 fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < data.len() {
     if i == at {
@@ -45,7 +45,7 @@ fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
 
 // Copy of `data` without its first `n` bytes.
 fn skipN(data: Bytes, n: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = n;
   while i < data.len() {
     out.push(data[i]);
@@ -55,7 +55,7 @@ fn skipN(data: Bytes, n: i32) -> Bytes {
 }
 
 fn ascii(s: string) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -65,7 +65,7 @@ fn ascii(s: string) -> Bytes {
   out
 }
 
-fn pushLe32(out: Bytes, v: i32) {
+fn pushLe32(mut out: Bytes, v: i32) {
   out.push(v & 0xFF);
   out.push(v >> 8 & 0xFF);
   out.push(v >> 16 & 0xFF);
@@ -73,7 +73,7 @@ fn pushLe32(out: Bytes, v: i32) {
 }
 
 fn concat(a: Bytes, b: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -90,7 +90,7 @@ fn concat(a: Bytes, b: Bytes) -> Bytes {
 // A 16-byte PCM fmt chunk body: code 1, 2 channels, 8000 Hz, 32000 B/s,
 // block align 4, 16 bits.
 fn fmtBody() -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   pushLe32(out, 16);
   out.push(1);
   out.push(0);
@@ -108,7 +108,7 @@ fn fmtBody() -> Bytes {
 // A deterministic normalized-sample array: values exactly representable at
 // every width 8/16/24 (multiples of 2^24).
 fn lcgSamples(n: i32) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let mut seed = 987654321;
   let mut i = 0;
   while i < n {

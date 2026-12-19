@@ -72,8 +72,8 @@ describe("collection-prealloc: the lowering pins", () => {
   it("the one-arg forms lower to the cap helpers, the zero-arg forms stay put", () => {
     const word = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = Array.new(64);
-        let b: Array[i32] = Array.new();
+        let mut a: Array[i32] = Array.new(64);
+        let mut b: Array[i32] = Array.new();
         a.push(1);
         b.push(2);
         return a.len() + b.len();
@@ -89,10 +89,10 @@ describe("collection-prealloc: the lowering pins", () => {
   it("every slot width picks its own cap helper", () => {
     const widths = compile(
       `fn main() -> i32 {
-        let w: Array[i32] = Array.new(8);
-        let b: Array[byte] = Array.new(8);
-        let j: Array[i64] = Array.new(8);
-        let f: Array[f64] = Array.new(8);
+        let mut w: Array[i32] = Array.new(8);
+        let mut b: Array[byte] = Array.new(8);
+        let mut j: Array[i64] = Array.new(8);
+        let mut f: Array[f64] = Array.new(8);
         w.push(1);
         b.push(2);
         j.push(3);
@@ -111,9 +111,9 @@ describe("collection-prealloc: the lowering pins", () => {
   it("the hash tables pick their helpers by value width", () => {
     const tables = compile(
       `fn main() -> i32 {
-        let m: Map[i32, i32] = Map.new(8);
-        let mw: Map[i32, f64] = Map.new(8);
-        let s: Set[i32] = Set.new(8);
+        let mut m: Map[i32, i32] = Map.new(8);
+        let mut mw: Map[i32, f64] = Map.new(8);
+        let mut s: Set[i32] = Set.new(8);
         m.set(1, 2);
         mw.set(1, 2.5);
         s.add(3);
@@ -134,7 +134,7 @@ describe("collection-prealloc: the lowering pins", () => {
     // plain form fires (any constant is a uniform byte pattern there),
     // which proves the difference is the hint, not the loop shape.
     const hinted = `fn fill(n: i32) -> i64 {
-        let a: Array[byte] = Array.new(n);
+        let mut a: Array[byte] = Array.new(n);
         let mut i = 0;
         while i < n {
           a.push(7);
@@ -158,7 +158,7 @@ describe("collection-prealloc: the lowering pins", () => {
 describe("Array.new(n): the preallocating constructor", () => {
   /** Pushes `count` values after `Array.new(n)` and folds them into a checksum. */
   const pushProbe = (n: string, count: number, elem = "i32"): string => `fn main() -> i32 {
-      let a: Array[${elem}] = Array.new(${n});
+      let mut a: Array[${elem}] = Array.new(${n});
       let mut i = 0;
       while i < ${count} {
         a.push(i % 251);
@@ -172,7 +172,7 @@ describe("Array.new(n): the preallocating constructor", () => {
   it("grows into the reserved capacity without changing the len law", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = Array.new(1024);
+        let mut a: Array[i32] = Array.new(1024);
         let mut i = 0;
         while i < 1024 {
           a.push(65);
@@ -216,7 +216,7 @@ describe("Array.new(n): the preallocating constructor", () => {
   it("pushing exactly n then n + 1 grows from the reservation, bytes intact", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = Array.new(32);
+        let mut a: Array[i32] = Array.new(32);
         let mut i = 0;
         while i < 32 {
           a.push(65 + i);
@@ -237,9 +237,9 @@ describe("Array.new(n): the preallocating constructor", () => {
   it("the byte, i64 and f64 slot widths reserve the same way", async () => {
     await runMain(
       `fn main() -> i64 {
-        let b: Array[byte] = Array.new(300);
-        let j: Array[i64] = Array.new(300);
-        let f: Array[f64] = Array.new(300);
+        let mut b: Array[byte] = Array.new(300);
+        let mut j: Array[i64] = Array.new(300);
+        let mut f: Array[f64] = Array.new(300);
         let mut i = 0;
         while i < 300 {
           b.push((i % 251) as byte);
@@ -265,7 +265,7 @@ describe("Array.new(n): the preallocating constructor", () => {
     // a hinted head (fresh array + owned elements = zero live objects).
     await runMain(
       `fn build[T](n: i32, v0: T) -> Array[T] {
-        let a: Array[T] = Array.new(n);
+        let mut a: Array[T] = Array.new(n);
         a.push(v0);
         return a;
       }
@@ -289,7 +289,7 @@ describe("Array.new(n): the preallocating constructor", () => {
       `fn main() -> i32 {
         let mut n = 0;
         while n < 100 {
-          let a: Array[i32] = Array.new(2048);
+          let mut a: Array[i32] = Array.new(2048);
           a.push(7);
           n += a.len();
         }
@@ -321,7 +321,7 @@ describe("Array.new(n): the capacity argument", () => {
       `fn take(a: Array[string]) -> i32 { return a.len(); }
       fn main() -> i32 {
         let n = 12;
-        let a: Array[string] = Array.new(n * 2);
+        let mut a: Array[string] = Array.new(n * 2);
         let mut i = 0;
         while i < 24 {
           a.push("\${i}");
@@ -338,7 +338,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
   it("a hinted map holds exactly the plain form's entries (value identity)", async () => {
     await runMain(
       `fn fill(hint: bool) -> i32 {
-        let m: Map[string, i32] = if hint { Map.new(200) } else { Map.new() };
+        let mut m: Map[string, i32] = if hint { Map.new(200) } else { Map.new() };
         let mut i = 0;
         while i < 50 {
           m.set("k\${i}", i * 3);
@@ -365,7 +365,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
   it("a hinted set dedups exactly like the plain form", async () => {
     await runMain(
       `fn fill(hint: bool) -> i32 {
-        let s: Set[i32] = if hint { Set.new(64) } else { Set.new() };
+        let mut s: Set[i32] = if hint { Set.new(64) } else { Set.new() };
         let mut i = 0;
         while i < 40 {
           s.add(i % 13);
@@ -391,7 +391,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     // means the hint disturbed the table's own placement law.
     await runMain(
       `fn fold(hint: bool) -> i64 {
-        let m: Map[string, i32] = if hint { Map.new(16) } else { Map.new() };
+        let mut m: Map[string, i32] = if hint { Map.new(16) } else { Map.new() };
         let mut i = 0;
         while i < 10 { m.set("k\${i}", i * 3); i += 1; }
         let mut s: i64 = 0;
@@ -413,7 +413,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     );
     await runMain(
       `fn fold(hint: bool) -> i64 {
-        let s: Set[string] = if hint { Set.new(4) } else { Set.new() };
+        let mut s: Set[string] = if hint { Set.new(4) } else { Set.new() };
         let mut i = 0;
         while i < 10 { s.add("e\${i}"); i += 1; }
         let mut acc: i64 = 0;
@@ -438,7 +438,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
     // the values through the keys (order-independent) and pins len.
     await runMain(
       `fn build(hint: bool) -> (i32, i32) {
-        let m: Map[string, i32] = if hint { Map.new(64) } else { Map.new() };
+        let mut m: Map[string, i32] = if hint { Map.new(64) } else { Map.new() };
         let mut i = 0;
         while i < 10 { m.set("k\${i}", i * 3); i += 1; }
         let mut s = 0;
@@ -464,9 +464,9 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
   it("negative and zero hints clamp to the plain form's object", async () => {
     await runMain(
       `fn main() -> i32 {
-        let m: Map[i32, i32] = Map.new(0 - 7);
+        let mut m: Map[i32, i32] = Map.new(0 - 7);
         m.set(1, 2);
-        let s: Set[i32] = Set.new(0);
+        let mut s: Set[i32] = Set.new(0);
         s.add(3);
         return m.len() * 10 + s.len();
       }`,
@@ -480,7 +480,7 @@ describe("Map.new(n)/Set.new(n): the capacity hint", () => {
         let mut passes = 0;
         let mut n = 0;
         while passes < 50 {
-          let m: Map[i32, i32] = Map.new(256);
+          let mut m: Map[i32, i32] = Map.new(256);
           let mut i = 0;
           while i < 64 {
             m.set(i, i * 2);
@@ -524,8 +524,8 @@ describe("collection-prealloc: the Bytes-law agreement", () => {
         for x in a { s += x as i64; }
         return s as i32;
       }`;
-    const plain = compile(build("let a: Array[i32] = Array.new();"));
-    const hinted = compile(build("let a: Array[i32] = Array.new(0 - 1000);"));
+    const plain = compile(build("let mut a: Array[i32] = Array.new();"));
+    const hinted = compile(build("let mut a: Array[i32] = Array.new(0 - 1000);"));
     assert.equal(plain.ok && hinted.ok, true, JSON.stringify([plain.diagnostics, hinted.diagnostics]));
     const ip = await instantiateRho(plain.wasm!.slice());
     const ih = await instantiateRho(hinted.wasm!.slice());
@@ -540,8 +540,8 @@ describe("collection-prealloc: the Bytes-law agreement", () => {
 
   it("the hinted and plain hash tables answer identically below the starter", async () => {
     const build = (mapHead: string, setHead: string): string => `fn main() -> i32 {
-        let m: Map[string, i32] = ${mapHead};
-        let s: Set[string] = ${setHead};
+        let mut m: Map[string, i32] = ${mapHead};
+        let mut s: Set[string] = ${setHead};
         let mut i = 0;
         while i < 5 {
           m.set("k\${i}", i);

@@ -46,7 +46,7 @@ function reject(source: string, messagePart: string): void {
 describe("Bytes.new(n): the count boundaries", () => {
   /** Appends `count` bytes after `Bytes.new(n)` and folds them into a checksum. */
   const appendProbe = (n: string, count: number): string => `fn main() -> i32 {
-      let b: Bytes = Bytes.new(${n});
+      let mut b: Bytes = Bytes.new(${n});
       let mut i = 0;
       while i < ${count} {
         b.push(i % 251);
@@ -81,7 +81,7 @@ describe("Bytes.new(n): the count boundaries", () => {
     // the earlier bytes.
     await runMain(
       `fn main() -> i32 {
-        let b: Bytes = Bytes.new(32);
+        let mut b: Bytes = Bytes.new(32);
         let mut i = 0;
         while i < 32 {
           b.push(65);
@@ -137,7 +137,7 @@ describe("Bytes.new(n): the capacity argument", () => {
     await runMain(
       `fn main() -> i32 {
         let n = 12;
-        let b: Bytes = Bytes.new(n * 2);
+        let mut b: Bytes = Bytes.new(n * 2);
         let mut i = 0;
         while i < 24 {
           b.push(7);
@@ -154,7 +154,7 @@ describe("Bytes: the unchecked write hatch", () => {
   it("setUnchecked(i, v) matches set(i, v) wherever both are in range", async () => {
     await runMain(
       `fn fill(hatch: bool) -> i32 {
-        let b: Bytes = Bytes.new(16);
+        let mut b: Bytes = Bytes.new(16);
         b.push(1);
         b.push(2);
         if hatch {
@@ -178,7 +178,7 @@ describe("Bytes: the unchecked write hatch", () => {
   it("keeps the value law: an i32 stores its low eight bits, a byte rides masked", async () => {
     await runMain(
       `fn main() -> i32 {
-        let b: Bytes = Bytes.new(4);
+        let mut b: Bytes = Bytes.new(4);
         b.push(0);
         b.setUnchecked(0, 300);
         let low8 = b[0];
@@ -195,7 +195,7 @@ describe("Bytes: the unchecked write hatch", () => {
   it("writes inside a loop like the checked form, same final state", async () => {
     await runMain(
       `fn main() -> i32 {
-        let b: Bytes = Bytes.new(64);
+        let mut b: Bytes = Bytes.new(64);
         let mut i = 0;
         while i < 64 {
           b.push(0);
@@ -219,7 +219,7 @@ describe("Bytes: the unchecked write hatch", () => {
     // bounds check and the kind-1 trap.
     const result = compile(
       `fn main() -> i32 {
-        let b: Bytes = Bytes.new(64);
+        let mut b: Bytes = Bytes.new(64);
         b.push(1);
         b.setUnchecked(0, 9);
         b.set(1, 2);

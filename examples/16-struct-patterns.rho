@@ -19,7 +19,7 @@ fn classify(r: Reading) -> i32 {
 }
 
 fn main() -> i32 {
-  let feed: Array[Reading] = Array.new();
+  let mut feed: Array[Reading] = Array.new();
   feed.push(Reading { sensor: "core", celsius: 55, ok: true });
   feed.push(Reading { sensor: "wing", celsius: 21, ok: true });
   feed.push(Reading { sensor: "core", celsius: 19, ok: false });

@@ -83,7 +83,7 @@ describe("freelist: churn keeps peak memory at the live set", () => {
     // strings alone); with the free list, peak tracks one build.
     const { value, peakBytes } = await runMain(`
       fn cycle(n: i32) -> i64 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < n {
           m.set("key_\${i}", i);
@@ -125,7 +125,7 @@ describe("freelist: churn keeps peak memory at the live set", () => {
     // 100k-entry map repeatedly in fresh maps reuses the big tables.
     const { value, peakBytes } = await runMain(`
       fn build(n: i32) -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         let mut i = 0;
         while i < n {
           m.set(i, i * 3);
@@ -179,13 +179,13 @@ describe("freelist: correctness across reuse", () => {
           big += "0123456789";
           k += 1;
         }
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         k = 0;
         while k < 30 {
           a.push(i + k);
           k += 1;
         }
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set(small, 1);
         m.set(mid, 2);
         m.set(big, 3);
@@ -273,7 +273,7 @@ describe("freelist: determinism", () => {
         y: string,
       }
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < 3000 {
           let p = Pair { x: i, y: "p\${i}" };

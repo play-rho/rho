@@ -272,6 +272,11 @@ const INDEX = [
     sections: ["Mutating methods: `mut self`"],
   },
   {
+    file: "mutability.rho",
+    spec: ["one mutability law", "for mut", "mut xs"],
+    sections: ["The one mutability law"],
+  },
+  {
     file: "strings.rho",
     spec: ["strings", "charsCount()", "charAt(i)"],
     sections: ["Strings"],

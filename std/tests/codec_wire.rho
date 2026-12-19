@@ -277,7 +277,7 @@ fn showFrame(v: Result[Bytes, codec::CdcErr]) -> string {
 }
 
 fn zeros(n: i32) -> Bytes {
-  let b = Bytes.new(n);
+  let mut b = Bytes.new(n);
   let mut i = 0;
   while i < n {
     b.push(0);
@@ -287,14 +287,14 @@ fn zeros(n: i32) -> Bytes {
 }
 
 fn one(v: i32) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(v);
   b
 }
 
 // ramp(n, wrap): 0..255 ascending, wrapping when wrap, 0 otherwise.
 fn ramp(n: i32, wrap: bool) -> Bytes {
-  let b = Bytes.new(n);
+  let mut b = Bytes.new(n);
   let mut i = 0;
   while i < n {
     let v = i % 256;
@@ -313,7 +313,7 @@ fn ramp(n: i32, wrap: bool) -> Bytes {
 fn cobsRoundTrip() -> string {
   let mut n = 0;
   while n <= 600 {
-    let payload = Bytes.new(n);
+    let mut payload = Bytes.new(n);
     let mut i = 0;
     while i < n {
       payload.push(i * 251 % 256);

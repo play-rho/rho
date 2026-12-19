@@ -237,9 +237,9 @@ fn loadKern(
   b: Bytes,
   off: i32,
   len: i32,
-  kernL: Array[i32],
-  kernR: Array[i32],
-  kernV: Array[i32],
+  mut kernL: Array[i32],
+  mut kernR: Array[i32],
+  mut kernV: Array[i32],
 ) -> Result[i32, FontErr] {
   if len < 4 {
     return Result::Err(FontErr::Truncated("the 'kern' table holds ${len} bytes, need 4"));
@@ -820,8 +820,8 @@ pub fn pathSegCount(path: Path) -> i32 {
 /// or a non-positive or non-finite tolerance (the flattener's own law —
 /// a Path the parser built always carries finite integers).
 pub fn pathPolyT(path: Path, m: geom::Mat2d, tol: f64) -> Result[geom::Poly, geom::GeomErr] {
-  let xy: Array[f64] = Array.new();
-  let ends: Array[i32] = Array.new();
+  let mut xy: Array[f64] = Array.new();
+  let mut ends: Array[i32] = Array.new();
   let mut segAt = 0;
   let mut ring = 0;
   let rings = path.ringEnds.len();
@@ -899,7 +899,7 @@ pub fn glyphPathById(face: Face, gid: i32) -> Result[Path, FontErr] {
   // The cycle law's visited set: true while gid is on the component
   // chain being built, cleared on the way up — a diamond passes, a loop
   // refuses (THE HOSTILE-INPUT LAW).
-  let seen: Array[bool] = Array.new(face.numGlyphs);
+  let mut seen: Array[bool] = Array.new(face.numGlyphs);
   let mut i = 0;
   while i < face.numGlyphs {
     seen.push(false);
@@ -935,7 +935,7 @@ fn glyphSpan(face: Face, gid: i32) -> Result[(i32, i32), FontErr] {
 
 // The recursive outline builder: one glyph id to a Path, following
 // composite components with the visited set and the depth cap.
-fn buildGid(face: Face, gid: i32, seen: Array[bool], depth: i32) -> Result[Path, FontErr] {
+fn buildGid(face: Face, gid: i32, mut seen: Array[bool], depth: i32) -> Result[Path, FontErr] {
   if depth > 8 {
     return Result::Err(FontErr::Composite("glyph ${gid}'s composites nest past 8"));
   }
@@ -957,7 +957,7 @@ fn buildGid(face: Face, gid: i32, seen: Array[bool], depth: i32) -> Result[Path,
 }
 
 // One segment onto the path: the 6-f64 quad record.
-fn pushQuad(segs: Array[f64], x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64) {
+fn pushQuad(mut segs: Array[f64], x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64) {
   segs.push(x0);
   segs.push(y0);
   segs.push(cx);
@@ -1120,7 +1120,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
     return Result::Err(FontErr::Truncated("${g}'s contour ends run past its data"));
   }
   // The contour ends: cumulative point indices, non-decreasing.
-  let ends: Array[i32] = Array.new(nc);
+  let mut ends: Array[i32] = Array.new(nc);
   let mut prev = -1;
   let mut i = 0;
   while i < nc {
@@ -1137,7 +1137,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
   let flagsAt = endsAt + 2 * nc + 2 + instrLen;
   // The flags, with the REPEAT law: a flag byte whose REPEAT bit is set
   // is followed by a count byte and stands for count + 1 points.
-  let flags: Array[i32] = Array.new(nPts);
+  let mut flags: Array[i32] = Array.new(nPts);
   let mut at = flagsAt;
   let mut have = 0;
   while have < nPts {
@@ -1164,8 +1164,8 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
   // SHORT with the SAME-OR-POSITIVE bit reads one positive byte, SHORT
   // alone reads one byte NEGATED, neither short bit but the same bit
   // reads zero, and neither reads a signed 16-bit delta.
-  let xs: Array[i32] = Array.new(nPts);
-  let ys: Array[i32] = Array.new(nPts);
+  let mut xs: Array[i32] = Array.new(nPts);
+  let mut ys: Array[i32] = Array.new(nPts);
   let mut cur = 0;
   i = 0;
   while i < nPts {
@@ -1212,7 +1212,7 @@ fn parseSimple(face: Face, gid: i32, base: i32, len: i32, nc: i32) -> Result[Pat
   }
   // The contours: one quadratic ring each.
   let segs: Array[f64] = Array.new(6 * nPts);
-  let ringEnds: Array[i32] = Array.new(nc);
+  let mut ringEnds: Array[i32] = Array.new(nc);
   let mut start = 0;
   let mut c = 0;
   while c < nc {
@@ -1237,12 +1237,12 @@ fn parseComposite(
   gid: i32,
   base: i32,
   len: i32,
-  seen: Array[bool],
+  mut seen: Array[bool],
   depth: i32,
 ) -> Result[Path, FontErr] {
   let g = "glyph ${gid}";
   let segs: Array[f64] = Array.new();
-  let ringEnds: Array[i32] = Array.new();
+  let mut ringEnds: Array[i32] = Array.new();
   let mut at = base + 10;
   let mut more = true;
   while more {

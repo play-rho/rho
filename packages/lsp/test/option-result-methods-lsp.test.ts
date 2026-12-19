@@ -63,7 +63,7 @@ function positionOf(source: string, marker: string, into: "start" | "end" = "sta
 
 const SOURCE = `struct P { x: i32, y: i32 }
 fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("k", 1);
   let hit = m.get("k");
   let base = P { x: 1, y: 2 };

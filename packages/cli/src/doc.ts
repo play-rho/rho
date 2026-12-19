@@ -206,10 +206,13 @@ function paramsText(params: Param[]): string {
   return params
     .map((p) => {
       if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
-      // A trailing default rides its spelled value, the same text the
-      // compiler's formatter prints (formatConstDefault is the law; the
-      // twin-drift harness pins both printers to it).
-      const type = `${p.name}: ${typeText(p.type)}`;
+      // A `mut` parameter rides its spelled law, a trailing default its
+      // spelled value — the same text the compiler's formatter prints
+      // (formatConstDefault is the law; the twin-drift harness pins both
+      // printers to it).
+      const type = p.mutBinding === true
+        ? `mut ${p.name}: ${typeText(p.type)}`
+        : `${p.name}: ${typeText(p.type)}`;
       return p.defaultValue !== undefined ? `${type} = ${formatConstDefault(p.defaultValue)}` : type;
     })
     .join(", ");

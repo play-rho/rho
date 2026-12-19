@@ -954,7 +954,7 @@ pub fn uvarintLen(v: i64) -> i32 {
 /// Prints `026102`, then `01` — the runs with their lengths, then the
 /// empty payload's virtual zero.
 pub fn cobsEncode(payload: Bytes) -> Bytes {
-  let out = Bytes.new(payload.len() + payload.len() / 254 + 2);
+  let mut out = Bytes.new(payload.len() + payload.len() / 254 + 2);
   let mut block = Bytes.new();
   let mut i = 0;
   while i < payload.len() {
@@ -990,7 +990,7 @@ pub fn cobsEncode(payload: Bytes) -> Bytes {
 ///
 /// - the frame: the codeword, then the delimiter
 pub fn cobsFrame(payload: Bytes) -> Bytes {
-  let frame = cobsEncode(payload);
+  let mut frame = cobsEncode(payload);
   frame.push(0);
   frame
 }
@@ -1013,7 +1013,7 @@ pub fn cobsUnframe(frame: Bytes) -> Result[Bytes, CdcErr] {
     return Result::Err(CdcErr::BadFrame("missing delimiter", frame.len()));
   }
   let body = frame.len() - 1;
-  let out = Bytes.new(body);
+  let mut out = Bytes.new(body);
   let mut i = 0;
   while i < body {
     let code = frame[i];
@@ -1108,7 +1108,7 @@ pub fn unframeCrc32(frame: Bytes) -> Result[Bytes, CdcErr] {
     return Result::Err(CdcErr::BadFrame("short checksum", stuffed.len()));
   }
   let body = stuffed.len() - 4;
-  let head = Bytes.new(body);
+  let mut head = Bytes.new(body);
   let mut i = 0;
   while i < body {
     head.push(stuffed[i]);

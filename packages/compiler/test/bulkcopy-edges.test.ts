@@ -66,13 +66,13 @@ async function runMain(source: string): Promise<{ value: number; live: number }>
 /** The std/image-shaped row copy: build two buffers, then
  * `cur[x] = inflated[rowStart + 1 + x]` — the exact idiom the pass targets. */
 const rowCopy = (n: number): string => `fn main() -> i32 {
-  let inflated = Bytes.new();
+  let mut inflated = Bytes.new();
   let mut k = 0;
   while k < ${2 * n} {
     inflated.push(k as byte);
     k += 1;
   }
-  let cur = Bytes.new();
+  let mut cur = Bytes.new();
   let mut f = 0;
   while f < ${n} {
     cur.push(0);
@@ -112,13 +112,13 @@ describe("bulkcopy: the fires", () => {
     // inside the helper. The scalar twin (param-bound, rewrite refused)
     // must agree byte for byte.
     const fire = `fn main() -> i32 {
-  let inflated = Bytes.new();
+  let mut inflated = Bytes.new();
   let mut k = 0;
   while k < 128 {
     inflated.push((k * 7) as byte);
     k += 1;
   }
-  let cur = Bytes.new();
+  let mut cur = Bytes.new();
   let mut f = 0;
   while f < 40 {
     cur.push(0);
@@ -141,7 +141,7 @@ describe("bulkcopy: the fires", () => {
   acc as i32
 }
 `;
-    const twin = `fn copy(inflated: Bytes, cur: Bytes, rowStart: i32, rowBytes: i32) -> i32 {
+    const twin = `fn copy(inflated: Bytes, mut cur: Bytes, rowStart: i32, rowBytes: i32) -> i32 {
   let mut x = 0;
   while x < rowBytes {
     cur[x] = inflated[rowStart + 1 + x];
@@ -156,13 +156,13 @@ describe("bulkcopy: the fires", () => {
   acc as i32
 }
 fn main() -> i32 {
-  let inflated = Bytes.new();
+  let mut inflated = Bytes.new();
   let mut k = 0;
   while k < 128 {
     inflated.push((k * 7) as byte);
     k += 1;
   }
-  let cur = Bytes.new();
+  let mut cur = Bytes.new();
   let mut f = 0;
   while f < 40 {
     cur.push(0);
@@ -181,13 +181,13 @@ fn main() -> i32 {
 
   it("fires the for-range equal-offset copy spelling (one build loop per receiver)", async () => {
     const source = `fn main() -> i32 {
-  let a = Bytes.new();
+  let mut a = Bytes.new();
   let mut k = 0;
   while k < 40 {
     a.push(k as byte);
     k += 1;
   }
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let mut m = 0;
   while m < 40 {
     b.push(0);
@@ -215,7 +215,7 @@ fn main() -> i32 {
 
   it("fires the non-constant fill over Bytes and Array[byte]", async () => {
     const bytesFill = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 32 {
     b.push(0);
@@ -239,7 +239,7 @@ fn main() -> i32 {
 }
 `;
     const arrayFill = `fn main() -> i32 {
-  let a: Array[byte] = Array.new();
+  let mut a: Array[byte] = Array.new();
   let mut k = 0;
   while k < 32 {
     a.push(0);
@@ -272,7 +272,7 @@ fn main() -> i32 {
 
   it("keeps the value's low byte only (the store8 law is memory.fill's own)", async () => {
     const source = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 8 {
     b.push(0);
@@ -299,7 +299,7 @@ describe("bulkcopy: overlap equals the scalar twin", () => {
     // tail into 0,1,0,1,... — memmove would give 0,1,0,1,2,3,4,5,6,7. The
     // helper must reproduce the scalar exactly, so the check is j % 2.
     const source = `fn main() -> i32 {
-  let buf = Bytes.new();
+  let mut buf = Bytes.new();
   let mut k = 0;
   while k < 10 {
     buf.push(k as byte);
@@ -328,7 +328,7 @@ describe("bulkcopy: overlap equals the scalar twin", () => {
 
   it("the memmove direction (dst below src, overlapping) reads originals", async () => {
     const source = `fn main() -> i32 {
-  let buf = Bytes.new();
+  let mut buf = Bytes.new();
   let mut k = 0;
   while k < 10 {
     buf.push(k as byte);
@@ -359,7 +359,7 @@ describe("bulkcopy: overlap equals the scalar twin", () => {
 
 describe("bulkcopy: the refusals are silent and exact", () => {
   it("a parameter-bounded copy keeps its checks (nothing provable, nothing fires)", async () => {
-    const source = `fn copy(dst: Bytes, src: Bytes, n: i32) -> i64 {
+    const source = `fn copy(mut dst: Bytes, src: Bytes, n: i32) -> i64 {
   let mut i = 0;
   while i < n {
     dst[i] = src[i];
@@ -374,8 +374,8 @@ describe("bulkcopy: the refusals are silent and exact", () => {
   s
 }
 fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 16 {
     a.push(k as byte);
@@ -396,12 +396,12 @@ fn main() -> i32 {
   });
 
   it("a body with another call refuses (side effects are not a copy)", async () => {
-    const source = `fn touch(b: Bytes, i: i32) -> i32 {
+    const source = `fn touch(mut b: Bytes, i: i32) -> i32 {
   b[i] = b[i];
   return 0;
 }
 fn main() -> i32 {
-  let buf = Bytes.new();
+  let mut buf = Bytes.new();
   let mut k = 0;
   while k < 8 {
     buf.push(k as byte);
@@ -422,8 +422,8 @@ fn main() -> i32 {
 
   it("a counter read after the loop refuses (the step write is dropped)", async () => {
     const source = `fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 12 {
     a.push(k as byte);
@@ -444,7 +444,7 @@ fn main() -> i32 {
 
   it("a counter starting above zero refuses (the touched range is not [off, off + n))", async () => {
     const source = `fn main() -> i32 {
-  let buf = Bytes.new();
+  let mut buf = Bytes.new();
   let mut k = 0;
   while k < 16 {
     buf.push(k as byte);
@@ -475,8 +475,8 @@ fn main() -> i32 {
 describe("bulkcopy: zero iterations never trap", () => {
   it("a zero-bound copy and fill run nothing and move nothing", async () => {
     const source = `fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   a.push(7);
   b.push(9);
   let mut i = 0;
@@ -505,8 +505,8 @@ describe("bulkcopy: zero iterations never trap", () => {
     // backstop no source spelling can reach. The run must be the scalar's:
     // nothing moved, nothing trapped, nothing leaked.
     const negCopy = `fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   a.push(7);
   b.push(9);
   let mut i = 0;
@@ -523,7 +523,7 @@ describe("bulkcopy: zero iterations never trap", () => {
     assert.equal(copyLive, 0);
 
     const negFill = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(9);
   let mut i = 0;
   while i < -3 {
@@ -546,8 +546,8 @@ describe("bulkcopy: strides refuse, the scalar loop stands", () => {
     // coefficient 2, not the law's exact 1 — the pass refuses and the
     // checked scalar loop runs, so only the even slots are written.
     const source = `fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 12 {
     a.push((k + 1) as byte);
@@ -582,8 +582,8 @@ describe("bulkcopy: strides refuse, the scalar loop stands", () => {
     // rewrite's [off, off + n) touched range would mis-copy. The pass
     // refuses and the scalar loop's own byte order stands.
     const source = `fn main() -> i32 {
-  let a = Bytes.new();
-  let b = Bytes.new();
+  let mut a = Bytes.new();
+  let mut b = Bytes.new();
   let mut k = 0;
   while k < 12 {
     a.push((k + 1) as byte);

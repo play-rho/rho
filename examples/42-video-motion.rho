@@ -94,7 +94,7 @@ fn plane(
   barWidth: i32,
   barHeight: i32,
 ) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for y in 0..h {
     for x in 0..w {
       if x >= barCol && x < barCol + barWidth && y < barHeight {
@@ -109,7 +109,7 @@ fn plane(
 
 // n bytes all set to `value`.
 fn fill(n: i32, value: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for _ in 0..n {
     out.push(value);
   }

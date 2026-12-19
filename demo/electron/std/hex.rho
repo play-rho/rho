@@ -289,7 +289,7 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
     let err = HexErr { msg: "odd length", pos: n };
     return Result::Err(err);
   }
-  let out: Bytes = Bytes.new(n / 2);
+  let mut out: Bytes = Bytes.new(n / 2);
   let mut i = 0;
   while i < n {
     let hi = digitVal(cs[i] as i32);

@@ -130,7 +130,7 @@ fn main() -> Result[i32, string] {
   // The two source queries beside the cursor: where a leading BOM ends
   // (bomSkip, 3 for EF BB BF) and what byte sits at an offset (peek,
   // 239 = 0xEF; -1 out of range).
-  let bomd = Bytes.new();
+  let mut bomd = Bytes.new();
   bomd.push(0xEF);
   bomd.push(0xBB);
   bomd.push(0xBF);

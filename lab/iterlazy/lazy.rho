@@ -8,7 +8,7 @@
 // gates on before anything is recorded.
 import "../../std/iter.rho";
 
-fn fill(xs: Array[i32], n: i32) -> Array[i32] {
+fn fill(mut xs: Array[i32], n: i32) -> Array[i32] {
   let mut state = 12345;
   let mut i = 0;
   while i < n {

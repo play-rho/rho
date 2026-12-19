@@ -303,7 +303,7 @@ fn limbMask() -> i64 {
   0x3FFFFFFF
 }
 
-fn bigTrim(a: Array[i64]) {
+fn bigTrim(mut a: Array[i64]) {
   while a.len() > 0 && a[a.len() - 1] == 0 {
     a.pop();
   }
@@ -328,7 +328,7 @@ fn bigBitLen(a: Array[i64]) -> i32 {
 }
 
 // Three-way compare: -1 when a < b, 0 when equal, 1 when a > b.
-fn bigCmp(a: Array[i64], b: Array[i64]) -> i32 {
+fn bigCmp(mut a: Array[i64], b: Array[i64]) -> i32 {
   if a.len() != b.len() {
     if a.len() < b.len() {
       return -1;
@@ -351,7 +351,7 @@ fn bigCmp(a: Array[i64], b: Array[i64]) -> i32 {
 }
 
 // a = a * mul + add, in place. mul < 2^31, add < 2^62.
-fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) {
+fn bigMulSmallAdd(mut a: Array[i64], mul: i64, add: i64) {
   let mut carry = add;
   let mut i = 0;
   while i < a.len() {
@@ -368,7 +368,7 @@ fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) {
 
 // A fresh bignum holding `v` (v >= 0).
 fn bigFrom(v: i64) -> Array[i64] {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   if v > 0 {
     let mut rest = v;
     while rest > 0 {
@@ -383,7 +383,7 @@ fn bigFrom(v: i64) -> Array[i64] {
 // top limb 2^(left mod 30) — the top limb is always present, even when the
 // shift count is an exact multiple of 30.
 fn bigPow2(k: i32) -> Array[i64] {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   let mut left = k;
   while left >= 30 {
     a.push(0);
@@ -397,7 +397,7 @@ fn bigPow2(k: i32) -> Array[i64] {
 fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
   let limbShift = k / 30;
   let bitShift = k - limbShift * 30;
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift {
     out.push(0);
@@ -420,9 +420,9 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
 
 // a >> k as a NEW bignum, plus whether any shifted-out bit was nonzero
 // (the caller's sticky bit). k >= 0; shifting zero stays zero.
-fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
+fn bigShrSticky(mut a: Array[i64], k: i32) -> (Array[i64], bool) {
   if k == 0 {
-    let copy: Array[i64] = Array.new();
+    let mut copy: Array[i64] = Array.new();
     let mut i = 0;
     while i < a.len() {
       copy.push(a[i]);
@@ -447,7 +447,7 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
       sticky = true;
     }
   }
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   if limbShift >= a.len() {
     return (out, sticky);
   }
@@ -467,7 +467,7 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
 }
 
 // a = a - b in place; requires a >= b (callers guarantee it).
-fn bigSubInPlace(a: Array[i64], b: Array[i64]) {
+fn bigSubInPlace(mut a: Array[i64], b: Array[i64]) {
   let mut borrow: i64 = 0;
   let mut i = 0;
   while i < a.len() {
@@ -513,7 +513,7 @@ fn bigDivmod(dividend: Array[i64], divisor: Array[i64]) -> (Array[i64], Array[i6
 }
 
 // Bit `k` (0 = least significant) of `a`.
-fn bigBitAt(a: Array[i64], k: i32) -> i64 {
+fn bigBitAt(mut a: Array[i64], k: i32) -> i64 {
   let limb = k / 30;
   if limb >= a.len() {
     return 0;
@@ -523,7 +523,7 @@ fn bigBitAt(a: Array[i64], k: i32) -> i64 {
 }
 
 // rem = (rem << 1) | bit, in place-ish (returns the grown remainder).
-fn bigShl1With(a: Array[i64], bit: i64) -> Array[i64] {
+fn bigShl1With(mut a: Array[i64], bit: i64) -> Array[i64] {
   let mut carry = bit;
   let mut i = 0;
   while i < a.len() {
@@ -539,7 +539,7 @@ fn bigShl1With(a: Array[i64], bit: i64) -> Array[i64] {
 }
 
 // Set bit `k` of `a`, growing it as needed.
-fn bigSetBit(a: Array[i64], k: i32) {
+fn bigSetBit(mut a: Array[i64], k: i32) {
   let limb = k / 30;
   while a.len() <= limb {
     a.push(0);
@@ -643,7 +643,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   }
   // Concatenate integer and fraction digits; the fraction length moves the
   // exponent (value = digits * 10^(exp10 - fracLen)).
-  let digits: Array[i64] = Array.new();
+  let mut digits: Array[i64] = Array.new();
   let mut k = intStart;
   while k < intStart + intLen {
     digits.push(digitVal(cs[k], 10) as i64);
@@ -747,7 +747,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     }
     k += 1;
   }
-  let digs: Array[i64] = Array.new();
+  let mut digs: Array[i64] = Array.new();
   let mut k2 = start;
   while k2 < start + keep {
     digs.push(sc.digits[k2]);
@@ -938,7 +938,7 @@ fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
   }
   let limbShift = s / 30;
   let bitShift = s - limbShift * 30;
-  let out: Array[i64] = Array.new();
+  let mut out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift && i < v.len() {
     out.push(v[i]);
@@ -999,7 +999,7 @@ fn shrHalf(p: Array[i64]) -> Array[i64] {
 }
 
 // q += 1 in place (small carry).
-fn bigAddOne(q: Array[i64]) {
+fn bigAddOne(mut q: Array[i64]) {
   let mut i = 0;
   let mut carry: i64 = 1;
   while i < q.len() && carry > 0 {

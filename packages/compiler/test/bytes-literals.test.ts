@@ -85,7 +85,7 @@ describe("bytes literals b\"...\": a Bytes value spelled byte by byte", () => {
   it("a literal is a fresh object: pushes and sets mutate only the mention", async () => {
     const { ret } = await run(`
       fn main() -> i32 {
-        let a = b"\\xFF";
+        let mut a = b"\\xFF";
         let b = b"\\xFF";
         a.push(1);
         a.set(0, 0);
@@ -116,7 +116,7 @@ describe("bytes literals b\"...\": a Bytes value spelled byte by byte", () => {
   it("content-keys a Map like any Bytes", async () => {
     const { ret } = await run(`
       fn main() -> i32 {
-        let m: Map[Bytes, i32] = Map.new();
+        let mut m: Map[Bytes, i32] = Map.new();
         m.set(b"\\xde\\xad\\xbe\\xef", 42);
         let hit = m.getOr(b"\\xde\\xad\\xbe\\xef", -1);
         let miss = m.getOr(b"\\xde\\xad\\xbe\\xee", -2);

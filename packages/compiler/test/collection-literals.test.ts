@@ -298,7 +298,7 @@ describe("set literals", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[string] = {"a", "bb"};
+        let mut s: Set[string] = {"a", "bb"};
         s.remove("a");
         s.add("ccc");
         let mut n = 0;
@@ -396,7 +396,7 @@ describe("constructor sugar: Type.new()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let a: Array[i32] = Array.new();
+        let mut a: Array[i32] = Array.new();
         a.push(7);
         return a.len() * 10 + a[0];
       }
@@ -409,7 +409,7 @@ describe("constructor sugar: Type.new()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("k", 41);
         match m.get("k") {
           Some(v) => { return v; }
@@ -425,9 +425,9 @@ describe("constructor sugar: Type.new()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[string] = Set.new();
+        let mut s: Set[string] = Set.new();
         s.add("q");
-        let b: Bytes = Bytes.new();
+        let mut b: Bytes = Bytes.new();
         b.push(66);
         return s.len() * 10 + b.len();
       }
@@ -440,9 +440,9 @@ describe("constructor sugar: Type.new()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
-        let m: Map[string, i32] = map_new();
-        let s: Set[i32] = set_new();
+        let mut a: Array[i32] = array_new();
+        let mut m: Map[string, i32] = map_new();
+        let mut s: Set[i32] = set_new();
         a.push(1);
         m.set("x", 1);
         s.add(1);
@@ -490,7 +490,7 @@ describe("Bytes.new(n): the preallocating constructor", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let b: Bytes = Bytes.new(1024);
+        let mut b: Bytes = Bytes.new(1024);
         let mut i = 0;
         while i < 1024 {
           b.push(65);
@@ -507,7 +507,7 @@ describe("Bytes.new(n): the preallocating constructor", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let b: Bytes = Bytes.new(0);
+        let mut b: Bytes = Bytes.new(0);
         b.push(1);
         return b.len();
       }
@@ -522,7 +522,7 @@ describe("Bytes.new(n): the preallocating constructor", () => {
       fn main() -> i32 {
         let mut n = 0;
         while n < 100 {
-          let b: Bytes = Bytes.new(2048);
+          let mut b: Bytes = Bytes.new(2048);
           b.push(7);
           n += b.len();
         }

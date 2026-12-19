@@ -74,12 +74,12 @@ fn isPow2(n: i32) -> bool {
 // stages over the twiddle table. sign +1 is the forward transform
 // (twiddles exp(-i*2*pi*k/n)), sign -1 the conjugate (the inverse, before
 // the 1/n scale). The caller has already validated the sizes.
-fn runFft(re: Array[f64], im: Array[f64], sign: i32) {
+fn runFft(mut re: Array[f64], mut im: Array[f64], sign: i32) {
   let n = re.len();
   let half = n / 2;
   let step = sign as f64 * -2.0 * math::acos(-1.0) / n as f64;
-  let twRe: Array[f64] = Array.new();
-  let twIm: Array[f64] = Array.new();
+  let mut twRe: Array[f64] = Array.new();
+  let mut twIm: Array[f64] = Array.new();
   let mut k = 0;
   while k < half {
     let ang = step * k as f64;
@@ -181,7 +181,7 @@ pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// The inverse DFT, in place: the same kernel over conjugated twiddles
 /// with the 1/n scale applied, so ifft(fft(x)) is x again within
 /// rounding. Same size law and untouched-on-error guarantee as fft.
-pub fn ifft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
+pub fn ifft(mut re: Array[f64], mut im: Array[f64]) -> Result[unit, DspErr] {
   checkPair(re, im)?;
   runFft(re, im, -1);
   let n = re.len() as f64;
@@ -198,7 +198,7 @@ pub fn ifft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// the analysis window whose ends are zero. n <= 0 gives an empty array
 /// and n == 1 gives [1.0].
 pub fn hann(n: i32) -> Array[f64] {
-  let out: Array[f64] = Array.new();
+  let mut out: Array[f64] = Array.new();
   if n <= 0 {
     return out;
   }
@@ -222,7 +222,7 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
   if im.len() != re.len() {
     return failF("re and im lengths differ");
   }
-  let out: Array[f64] = Array.new();
+  let mut out: Array[f64] = Array.new();
   let mut i = 0;
   while i < re.len() {
     out.push(math::sqrt(re[i] * re[i] + im[i] * im[i]));
@@ -252,7 +252,7 @@ pub fn magnitude(re: Array[f64], im: Array[f64]) -> Result[Array[f64], DspErr] {
 ///
 /// Prints `4`, then `3 10 13 10`.
 pub fn convolve(a: Array[f64], b: Array[f64]) -> Array[f64] {
-  let out: Array[f64] = Array.new();
+  let mut out: Array[f64] = Array.new();
   let na = a.len();
   let nb = b.len();
   if na == 0 || nb == 0 {
@@ -334,7 +334,7 @@ pub fn highPass(sampleRate: f64, cutoffHz: f64, q: f64) -> Result[Biquad, DspErr
 /// Apply a biquad in direct form I with zero initial state, writing to a
 /// fresh output (the input is never touched).
 pub fn biquadApply(f: Biquad, x: Array[f64]) -> Array[f64] {
-  let out: Array[f64] = Array.new();
+  let mut out: Array[f64] = Array.new();
   let mut x1 = 0.0;
   let mut x2 = 0.0;
   let mut y1 = 0.0;

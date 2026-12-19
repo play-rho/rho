@@ -197,7 +197,7 @@ fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
 // A fresh zero-filled matrix over dimensions already validated by
 // checkDims.
 fn built(rows: i32, cols: i32) -> Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = rows * cols;
   let mut i = 0;
   while i < n {
@@ -228,7 +228,7 @@ pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
 
 /// The shape as a (rows, cols) pair.
 pub fn shape(m: Matrix) -> (i32, i32) {
-  let out = (m.rows, m.cols);
+  let mut out = (m.rows, m.cols);
   out
 }
 
@@ -250,7 +250,7 @@ pub fn row(m: Matrix, r: i32) -> Result[Array[f32], NnErr] {
   if r < 0 || r >= m.rows {
     return shapeA("row index outside the matrix");
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let base = r * m.cols;
   let mut c = 0;
   while c < m.cols {
@@ -266,7 +266,7 @@ pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
   if c < 0 || c >= m.cols {
     return shapeA("col index outside the matrix");
   }
-  let out: Array[f32] = Array.new();
+  let mut out: Array[f32] = Array.new();
   let mut r = 0;
   while r < m.rows {
     out.push(m.data[r * m.cols + c]);
@@ -323,7 +323,7 @@ pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let m = a.rows;
   let kk = a.cols;
   let n = b.cols;
-  let out = built(m, n);
+  let mut out = built(m, n);
   let mut i = 0;
   while i < m {
     let aBase = i * kk;
@@ -371,7 +371,7 @@ pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let m = a.rows;
   let kk = a.cols;
   let n = b.cols;
-  let out = built(m, n);
+  let mut out = built(m, n);
   let bs = 32;
   let mut ii = 0;
   while ii < m {
@@ -431,7 +431,7 @@ fn minI(a: i32, b: i32) -> i32 {
 /// The transpose: element (r, c) of `m` lands at (c, r) of a fresh
 /// matrix. Cannot fail.
 pub fn transpose(m: Matrix) -> Matrix {
-  let out = built(m.cols, m.rows);
+  let mut out = built(m.cols, m.rows);
   let mut r = 0;
   while r < m.rows {
     let base = r * m.cols;
@@ -465,7 +465,7 @@ pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let out = built(a.rows, a.cols);
+  let mut out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
@@ -492,7 +492,7 @@ pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let out = built(a.rows, a.cols);
+  let mut out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
@@ -520,7 +520,7 @@ pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
   }
-  let out = built(a.rows, a.cols);
+  let mut out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
   while i + 4 <= n {
@@ -545,7 +545,7 @@ pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 /// The last n % 4 cells stay scalar (the add doc carries the window law
 /// the walk shares).
 pub fn scale(m: Matrix, k: f32) -> Matrix {
-  let out = built(m.rows, m.cols);
+  let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
   let kv = simd::f32x4Splat(k);
   let mut i = 0;
@@ -582,7 +582,7 @@ pub fn scale(m: Matrix, k: f32) -> Matrix {
 ///
 /// Prints `-1` — the input cell untouched — then `0 2`.
 pub fn relu(m: Matrix) -> Matrix {
-  let out = built(m.rows, m.cols);
+  let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
@@ -601,7 +601,7 @@ pub fn relu(m: Matrix) -> Matrix {
 /// f32 on store, into a fresh matrix. Cannot fail; a +inf operand rounds
 /// to 1, a -inf operand to 0 (the formula's own limits).
 pub fn sigmoid(m: Matrix) -> Matrix {
-  let out = built(m.rows, m.cols);
+  let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
@@ -615,7 +615,7 @@ pub fn sigmoid(m: Matrix) -> Matrix {
 /// The hyperbolic tangent through std/math::tanh, rounded to f32 on store,
 /// into a fresh matrix. Cannot fail.
 pub fn tanh(m: Matrix) -> Matrix {
-  let out = built(m.rows, m.cols);
+  let mut out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
   let mut i = 0;
   while i < n {
@@ -633,9 +633,9 @@ pub fn tanh(m: Matrix) -> Matrix {
 /// row; the quotients round to f32 on store. Every row sums to ~1 in f64;
 /// the f32 quotients carry the rounding. Cannot fail.
 pub fn softmax(m: Matrix) -> Matrix {
-  let out = built(m.rows, m.cols);
+  let mut out = built(m.rows, m.cols);
   // The scratch row of max-shifted exponentials, allocated once per call.
-  let expRow: Array[f64] = Array.new();
+  let mut expRow: Array[f64] = Array.new();
   let mut c = 0;
   while c < m.cols {
     expRow.push(0.0);
@@ -770,7 +770,7 @@ pub fn mseGrad(pred: Matrix, target: Matrix) -> Result[(f32, Matrix), NnErr] {
   let loss = mse(pred.data, target.data)?;
   let n = pred.rows * pred.cols;
   let twoOverN: f32 = 2.0 / n as f32;
-  let grad = built(pred.rows, pred.cols);
+  let mut grad = built(pred.rows, pred.cols);
   let mut i = 0;
   while i < n {
     grad.data[i] = (pred.data[i] - target.data[i]) * twoOverN;
@@ -844,7 +844,7 @@ pub fn softmaxCrossEntropyGrad(logits: Matrix, target: Matrix) -> Result[Matrix,
   }
   let probs = softmax(logits);
   let rowsF = logits.rows as f32;
-  let out = built(logits.rows, logits.cols);
+  let mut out = built(logits.rows, logits.cols);
   let n = logits.rows * logits.cols;
   let mut i = 0;
   while i < n {
@@ -872,7 +872,7 @@ pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix,
   if bias.len() != weights.cols {
     return shapeM("bias length does not match the output width");
   }
-  let out = matmul(input, weights)?;
+  let mut out = matmul(input, weights)?;
   let mut i = 0;
   while i < out.rows {
     let base = i * out.cols;
@@ -920,7 +920,7 @@ pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let k = checkKernel(input, kernel)?;
   let h = input.rows - k + 1;
   let w = input.cols - k + 1;
-  let out = built(h, w);
+  let mut out = built(h, w);
   let mut y = 0;
   while y < h {
     let oBase = y * w;
@@ -986,7 +986,7 @@ pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
   let pad = (k - 1) / 2;
   let h = input.rows;
   let w = input.cols;
-  let out = built(h, w);
+  let mut out = built(h, w);
   // A window wholly inside: rows pad..h-k+pad, columns ..w-k (each lane of
   // every tap then reads in bounds and the tap set per lane is the full
   // kernel — no skipped tap, no per-lane zero decision).
@@ -1078,7 +1078,7 @@ pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
   if input.cols % 2 != 0 {
     return shapeM("width must be even");
   }
-  let out = built(input.rows / 2, input.cols / 2);
+  let mut out = built(input.rows / 2, input.cols / 2);
   let mut y = 0;
   while y < out.rows {
     let mut x = 0;
@@ -1142,7 +1142,7 @@ pub fn denseBackward(
     return shapeDW("upstream gradient does not match the output shape");
   }
   let dW = matmul(transpose(input), gradOut)?;
-  let db: Array[f32] = Array.new();
+  let mut db: Array[f32] = Array.new();
   // The db walk: FOUR columns at a time, each lane accumulating its OWN
   // column over the same ascending rows as the scalar loop — the sum law
   // per lane, bit-exact. The Unchecked window spelling carries it:
@@ -1218,7 +1218,7 @@ pub fn conv2dBackward(
   if gradOut.rows != oh || gradOut.cols != ow {
     return shapeDD("upstream gradient does not match the output shape");
   }
-  let dKernel = built(k, k);
+  let mut dKernel = built(k, k);
   let mut ky = 0;
   while ky < k {
     let mut kx = 0;
@@ -1240,7 +1240,7 @@ pub fn conv2dBackward(
     }
     ky += 1;
   }
-  let dInput = built(input.rows, input.cols);
+  let mut dInput = built(input.rows, input.cols);
   let mut y = 0;
   while y < oh {
     let gBase = y * ow;
@@ -1290,7 +1290,7 @@ pub fn maxpool2x2Backward(input: Matrix, gradOut: Matrix) -> Result[Matrix, NnEr
   if gradOut.rows != input.rows / 2 || gradOut.cols != input.cols / 2 {
     return shapeM("upstream gradient does not match the pooled shape");
   }
-  let out = built(input.rows, input.cols);
+  let mut out = built(input.rows, input.cols);
   let w = input.cols;
   let mut y = 0;
   while y < gradOut.rows {
@@ -1359,7 +1359,7 @@ pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   if !sameShape(param, grad) {
     return shapeM("shapes differ");
   }
-  let out = built(param.rows, param.cols);
+  let mut out = built(param.rows, param.cols);
   let n = param.rows * param.cols;
   let lrV = simd::f32x4Splat(lr);
   let mut i = 0;
@@ -1403,8 +1403,8 @@ pub fn sgdMomentumStep(
   if !sameShape(param, grad) || !sameShape(param, velocity) {
     return shapeDD("shapes differ");
   }
-  let nextV = built(param.rows, param.cols);
-  let nextP = built(param.rows, param.cols);
+  let mut nextV = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
   let n = param.rows * param.cols;
   let muV = simd::f32x4Splat(mu);
   let lrV = simd::f32x4Splat(lr);
@@ -1472,9 +1472,9 @@ pub fn adamStep(
   let oneMinusB2: f32 = 1.0 - beta2;
   let corrM = (1.0 - betaPow(beta1, t)) as f32;
   let corrV = (1.0 - betaPow(beta2, t)) as f32;
-  let nextM = built(param.rows, param.cols);
-  let nextV2 = built(param.rows, param.cols);
-  let nextP = built(param.rows, param.cols);
+  let mut nextM = built(param.rows, param.cols);
+  let mut nextV2 = built(param.rows, param.cols);
+  let mut nextP = built(param.rows, param.cols);
   let n = param.rows * param.cols;
   let mut i = 0;
   while i < n {
@@ -1526,7 +1526,7 @@ pub fn trainLoop(epochs: i32, step: () -> f32) -> (f32, f32) {
 pub fn xavierInit(rows: i32, cols: i32, state: random::Xo) -> Result[(Matrix, random::Xo), NnErr] {
   checkDims(rows, cols)?;
   let limit = math::sqrt(6.0 / (rows as f64 + cols as f64));
-  let out = built(rows, cols);
+  let mut out = built(rows, cols);
   let mut cur = state;
   let n = rows * cols;
   let mut i = 0;
@@ -1551,7 +1551,7 @@ pub fn heInit(rows: i32, cols: i32, state: random::Xo) -> Result[(Matrix, random
   checkDims(rows, cols)?;
   let sigma = math::sqrt(2.0 / rows as f64);
   let twoPi = 2.0 * math::acos(-1.0);
-  let out = built(rows, cols);
+  let mut out = built(rows, cols);
   let mut cur = state;
   let n = rows * cols;
   let mut i = 0;

@@ -15,7 +15,7 @@ import "../hex.rho";
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).
 fn bytesOf(s: string) -> Bytes {
-  let out: Bytes = Bytes.new();
+  let mut out: Bytes = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -46,7 +46,7 @@ fn bytesOf(s: string) -> Bytes {
 
 // `n` bytes of `v`.
 fn fillBytes(n: i32, v: i32) -> Bytes {
-  let b: Bytes = Bytes.new(n);
+  let mut b: Bytes = Bytes.new(n);
   let mut i = 0;
   while i < n {
     b.push(v);
@@ -57,7 +57,7 @@ fn fillBytes(n: i32, v: i32) -> Bytes {
 
 // The bytes 0x01..0x19, RFC 4231 test case 4's key.
 fn tc4Key() -> Bytes {
-  let b: Bytes = Bytes.new(25);
+  let mut b: Bytes = Bytes.new(25);
   let mut i = 1;
   while i <= 25 {
     b.push(i);
@@ -68,7 +68,7 @@ fn tc4Key() -> Bytes {
 
 // One million 'a' bytes: FIPS 180-4's long-input vector for both hashes.
 fn millionA() -> Bytes {
-  let b: Bytes = Bytes.new(1000000);
+  let mut b: Bytes = Bytes.new(1000000);
   let mut i = 0;
   while i < 1000000 {
     b.push(97);

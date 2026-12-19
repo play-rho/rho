@@ -232,7 +232,7 @@ pub fn overBytes(b: Bytes) -> Reader {
 ///
 /// Prints `9 2` — the first byte consumed, two bytes left.
 pub fn overArray(xs: Array[byte]) -> Reader {
-  let copy = Bytes.new(xs.len());
+  let mut copy = Bytes.new(xs.len());
   let mut i = 0;
   while i < xs.len() {
     copy.push(xs[i]);
@@ -472,7 +472,7 @@ impl Reader {
       }
       return Result::Err(IoErr::Truncated(self.pos));
     }
-    let out = Bytes.new(n);
+    let mut out = Bytes.new(n);
     let mut i = 0;
     while i < n {
       out.push(self.take());
@@ -506,7 +506,7 @@ impl Reader {
   /// Prints `rest 0` — the drain past the consumed byte is empty, still
   /// a value.
   pub fn readAll(mut self) -> Result[Bytes, IoErr] {
-    let out = Bytes.new(self.unread());
+    let mut out = Bytes.new(self.unread());
     match self.src {
       IoSrc::Content(b) => {
         let mut i = self.pos;
@@ -585,7 +585,7 @@ impl Reader {
     let want = delim & 0xFF;
     match self.scanPull(want) {
       Option::Some(end) => {
-        let out = Bytes.new(end + 1 - self.pos);
+        let mut out = Bytes.new(end + 1 - self.pos);
         let mut i = self.pos;
         while i <= end {
           out.push(self.byteAt(i));

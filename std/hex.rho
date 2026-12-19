@@ -100,7 +100,7 @@ pub fn digitChar(d: i32, upper: bool = false) -> i32 {
 ///   // Two digits per byte, most significant nibble first; only the
 ///   // ENCODER's case is selectable. encodeStr is the string flavor:
 ///   // the UTF-8 bytes of "rho".
-///   let b = Bytes.new();
+///   let mut b = Bytes.new();
 ///   b.push(0x00);
 ///   b.push(0xFF);
 ///   println(hex::encode(b, false));
@@ -289,7 +289,7 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
     let err = HexErr { msg: "odd length", pos: n };
     return Result::Err(err);
   }
-  let out: Bytes = Bytes.new(n / 2);
+  let mut out: Bytes = Bytes.new(n / 2);
   let mut i = 0;
   while i < n {
     let hi = digitVal(cs[i] as i32);

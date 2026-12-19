@@ -398,12 +398,12 @@ describe("coalesce: the reads ledger tracks renames", () => {
   // still naming it (the std/bitset clearRange corruption: the element store
   // wrote a dangling local). Every reader renames; the run answers exactly.
   it("a copy fed by another copy renames all of its readers", async () => {
-    const source = `fn bump(w: Array[i64], k: i32) -> i32 {
+    const source = `fn bump(mut w: Array[i64], k: i32) -> i32 {
   w.set(k / 64, w.get(k / 64) + 1i64);
   w.get(k / 64) as i32
 }
 fn main() -> i32 {
-  let words: Array[i64] = Array.new();
+  let mut words: Array[i64] = Array.new();
   words.push(5i64);
   words.push(0i64);
   bump(words, 3)

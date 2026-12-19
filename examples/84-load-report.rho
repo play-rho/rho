@@ -51,7 +51,7 @@ fn main() -> i32 {
   // Fifty hours of demand: a base load, a daytime peak on hours 10-15 of
   // each day, and a small wobble cycling every five hours — deterministic,
   // so the report reads the same on every host.
-  let data: Array[f64] = Array.new();
+  let mut data: Array[f64] = Array.new();
   for h in 0..50 {
     let hour = h % 24;
     let peak = if hour >= 10 && hour < 16 {

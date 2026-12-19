@@ -106,7 +106,7 @@ function allBodyLines(text) {
 /** A program whose helpers survive the inliner (past the 30-instr budget). */
 function fatFn(name, calls = "") {
   return `fn ${name}(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   let mut acc = 0;
   while i < n {
@@ -277,7 +277,7 @@ describe("rho run --report: a run with allocation counting", () => {
       writeFileSync(
         join(dir, "app.rho"),
         `fn buildItems(n: i32) -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i * 2);

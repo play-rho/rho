@@ -248,7 +248,7 @@ fn rowBody(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
   if depth > 64 {
     return failHere(st0, "nesting too deep");
   }
-  let items: Array[MNode] = Array.new(4);
+  let mut items: Array[MNode] = Array.new(4);
   let mut st = st0;
   while true {
     st = skipSpace(st);

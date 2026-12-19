@@ -33,7 +33,7 @@ fn render[T: Area](shape: T) -> i32 {
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let shapes: Array[dyn Area] = Array.new();
+  let mut shapes: Array[dyn Area] = Array.new();
   shapes.push(Circle { r: 2 } as dyn Area);
   shapes.push(Square { w: 5 });
   let mut total = 0;

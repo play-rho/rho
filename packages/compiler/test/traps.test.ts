@@ -1171,7 +1171,7 @@ describe("traps: integer overflow in debug builds (kind 9)", () => {
 describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () => {
   it("a set() inside the loop fills the record: kind 11, both generations, the loop's site, the fixed message", async () => {
     const source = `fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   m.set("b", 2);
   let mut n = 0;
@@ -1208,7 +1208,7 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
 
   it("an overwrite (same key, same value) is a counted mutation too", async () => {
     const source = `fn main() -> i32 {
-  let m: Map[i32, i32] = Map.new();
+  let mut m: Map[i32, i32] = Map.new();
   m.set(1, 10);
   m.set(2, 20);
   let mut n = 0;
@@ -1228,7 +1228,7 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
 
   it("a remove() inside the loop traps at the loop's check", async () => {
     const source = `fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   let mut n = 0;
   for (k, v) in m {
@@ -1247,7 +1247,7 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
 
   it("an add() inside a Set loop traps at the loop's check", async () => {
     const source = `fn main() -> i32 {
-  let s: Set[i32] = Set.new();
+  let mut s: Set[i32] = Set.new();
   s.add(1);
   s.add(2);
   let mut n = 0;
@@ -1266,11 +1266,11 @@ describe("traps: Map/Set iteration changed underneath the loop (kind 11)", () =>
   });
 
   it("a mutation inside a called function traps at the loop that discovered it", async () => {
-    const source = `fn bump(m: Map[string, i32]) {
+    const source = `fn bump(mut m: Map[string, i32]) {
   m.set("z", 9);
 }
 fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   for (k, v) in m {
     bump(m);
@@ -1285,10 +1285,10 @@ fn main() -> i32 {
 
   it("a different map's writes leave the record clean; absent removes bump nothing", async () => {
     const value = await runMain(`fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   m.set("b", 2);
-  let other: Map[string, i32] = Map.new();
+  let mut other: Map[string, i32] = Map.new();
   let mut n = 0;
   for (k, v) in m {
     other.set(k, v);
@@ -1302,7 +1302,7 @@ fn main() -> i32 {
 
   it("re-entry after the trap starts fresh: the same source traps with the same record", async () => {
     const source = `fn main() -> i32 {
-  let m: Map[i32, i32] = Map.new();
+  let mut m: Map[i32, i32] = Map.new();
   m.set(1, 1);
   for (k, v) in m {
     m.set(2, 2);
@@ -1333,7 +1333,7 @@ fn main() -> i32 {
 
   it("the whole-pair form and the Set walk check the same way", async () => {
     const source = `fn main() -> i32 {
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   for kv in m {
     m.set("b", 2);

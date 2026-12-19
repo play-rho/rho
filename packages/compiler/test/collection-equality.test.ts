@@ -235,13 +235,13 @@ describe("builtin equality: Bytes", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let a = Bytes.new();
+        let mut a = Bytes.new();
         a.push(65);
         a.push(66);
-        let b = Bytes.new();
+        let mut b = Bytes.new();
         b.push(65);
         b.push(66);
-        let c = Bytes.new();
+        let mut c = Bytes.new();
         c.push(65);
         if !(a == b) { return 1; }
         if a != b { return 2; }
@@ -260,7 +260,7 @@ describe("builtin equality: Bytes", () => {
       fn main() -> i32 {
         let a = Bytes.new();
         let b = Bytes.new();
-        let c = Bytes.new();
+        let mut c = Bytes.new();
         c.push(1);
         if !(a == b) { return 1; }
         if a == c { return 2; }
@@ -280,10 +280,10 @@ describe("builtin equality: Bytes", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let a = Bytes.new(64);
+        let mut a = Bytes.new(64);
         a.push(65);
         a.push(66);
-        let b = Bytes.new();
+        let mut b = Bytes.new();
         b.push(65);
         b.push(66);
         if !(a == b) { return 1; }
@@ -302,20 +302,20 @@ describe("builtin equality: Bytes", () => {
       `
       fn main() -> i32 {
         let mk = fn() -> Array[Bytes] {
-          let out: Array[Bytes] = Array.new();
-          let x = Bytes.new();
+          let mut out: Array[Bytes] = Array.new();
+          let mut x = Bytes.new();
           x.push(1);
           x.push(2);
           out.push(x);
-          let y = Bytes.new();
+          let mut y = Bytes.new();
           y.push(3);
           out.push(y);
           out
         };
         let a = mk();
         let b = mk();
-        let c = mk();
-        let z = Bytes.new();
+        let mut c = mk();
+        let mut z = Bytes.new();
         z.push(9);
         c.pop();
         c.push(z);
@@ -530,11 +530,11 @@ describe("Array.contains / Array.indexOf", () => {
         if a.contains("gamma") { return 2; }
         if a.indexOf("beta") != 1 { return 3; }
         let mk = fn() -> Bytes {
-          let b = Bytes.new();
+          let mut b = Bytes.new();
           b.push(7);
           b
         };
-        let bs: Array[Bytes] = Array.new();
+        let mut bs: Array[Bytes] = Array.new();
         bs.push(mk());
         if !bs.contains(mk()) { return 4; }
         return 0;
@@ -858,7 +858,7 @@ describe("Array.removeAt", () => {
     await TRAP(
       `
       fn main() -> i32 {
-        let a: Array[i32] = Array.new();
+        let mut a: Array[i32] = Array.new();
         let _x = a.removeAt(0);
         return 0;
       }
@@ -868,7 +868,7 @@ describe("Array.removeAt", () => {
     await TRAP(
       `
       fn main() -> i32 {
-        let a: Array[i32] = [1, 2];
+        let mut a: Array[i32] = [1, 2];
         let _x = a.removeAt(5);
         return 0;
       }
@@ -878,7 +878,7 @@ describe("Array.removeAt", () => {
     await TRAP(
       `
       fn main() -> i32 {
-        let a: Array[i32] = [1, 2];
+        let mut a: Array[i32] = [1, 2];
         let _x = a.removeAt(-1);
         return 0;
       }

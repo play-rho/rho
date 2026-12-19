@@ -118,9 +118,9 @@ async function run(
 
 /** Four-element array, a window over it, the view binding and its bound. */
 const SETUP = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let n = s.len();
   let mut i = 0;
 `;
@@ -190,7 +190,7 @@ describe("slice bounds: the counting law elides the view's own check", () => {
   t
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
   sum(a[0..4])
 }
@@ -214,7 +214,7 @@ fn main() -> i32 {
   acc
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
   doubled(a[1..4])
 }
@@ -255,7 +255,7 @@ ${SETUP}
 
   it("a byte view and an i64 view elide through their own slot helpers", async () => {
     const bytes = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(10); b.push(20); b.push(30);
   let w = b[0..3];
   let n = w.len();
@@ -274,7 +274,7 @@ ${SETUP}
     assert.equal(rb.live, 0);
 
     const wide = `fn main() -> i64 {
-  let a: Array[i64] = Array.new();
+  let mut a: Array[i64] = Array.new();
   a.push(1); a.push(2); a.push(3);
   let w = a[0..3];
   let n = w.len();
@@ -325,9 +325,9 @@ describe("slice bounds: the interval law elides the condition-spelled bound", ()
     // a post-step site's high endpoint reaches the word itself and the
     // slack folds to 0).
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   let mut acc = 0;
   while i < s.len() {
@@ -348,9 +348,9 @@ describe("slice bounds: the interval law elides the condition-spelled bound", ()
 
   it("a condition-spelled write site (read-modify-write, GVN-shared compares) deletes all groups", async () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   while i < s.len() {
     s[i] = s[i] * 2;
@@ -368,9 +368,9 @@ describe("slice bounds: the interval law elides the condition-spelled bound", ()
 
   it("a condition-spelled fill stores through the view without its checks", async () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(0); a.push(0); a.push(0); a.push(0);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   while i < s.len() {
     s[i] = i * 2 + 1;
@@ -401,7 +401,7 @@ describe("slice bounds: the interval law elides the condition-spelled bound", ()
   t
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
   headSum(a[0..4])
 }
@@ -428,9 +428,9 @@ fn main() -> i32 {
   t
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   let mut acc = 0;
   while i < s.len() {
@@ -449,7 +449,7 @@ fn main() -> i32 {
 
   it("a byte view elides through its own helper under the condition spelling", async () => {
     const src = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(10); b.push(20); b.push(30);
   let w = b[0..3];
   let mut i = 0;
@@ -470,9 +470,9 @@ fn main() -> i32 {
 
   it("a nested loop's site on the condition-spelled counter elides under the outer proof", async () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   let mut acc = 0;
   let mut j = 0;
@@ -498,12 +498,12 @@ fn main() -> i32 {
     // is a different value the proof does not read, so its check group
     // stays (and the copy still runs checked).
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let b: Array[i32] = Array.new();
+  let mut b: Array[i32] = Array.new();
   b.push(0); b.push(0); b.push(0); b.push(0);
   let w = a[0..4];
-  let t = b[0..4];
+  let mut t = b[0..4];
   let mut i = 0;
   while i < w.len() {
     t[i] = w[i];
@@ -552,7 +552,7 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
     // holds two elements and the check at s[2] MUST fire — the trap twin
     // proves the kept check is the live one.
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
   let mut s = a[0..4];
   let n = s.len();
@@ -593,9 +593,9 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
     // endpoint at the len word itself — slack 0, the check stays. The
     // pre-step first site still elides.
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   let mut acc = 0;
   while i < s.len() {
@@ -624,7 +624,7 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
     // the refusal here guards the proof's exactness, not a live read past
     // the window.) The kept checks still run and answer the rebind's value.
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
   let mut s = a[0..4];
   let mut i = 0;
@@ -647,9 +647,9 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
 
   it("a foreign index (the counter minus one) keeps its check under the condition spelling", async () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut i = 0;
   let mut acc = 0;
   while i < s.len() {
@@ -675,11 +675,11 @@ describe("slice bounds: the refusals keep the check (and the trap)", () => {
   t
 }
 fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let b: Array[i32] = Array.new();
+  let mut b: Array[i32] = Array.new();
   b.push(1); b.push(2); b.push(3); b.push(4);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let n = b.len();
   let mut i = 0;
   let mut acc = 0;
@@ -723,9 +723,9 @@ fn main() -> i32 {
     // interval law has no snapshot to seed from, so the walk keeps its
     // checks. The honest boundary of the condition-spelled extension.
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   let mut j = s.len() - 1;
   let mut acc = 0;
   while j >= 0 {
@@ -749,9 +749,9 @@ fn main() -> i32 {
     // call is emitted. Fill/copy over a slice window stays a named
     // follow-up, not a silent fire.
     const src = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(0); b.push(0); b.push(0); b.push(0);
-  let w = b[0..4];
+  let mut w = b[0..4];
   let mut i = 0;
   while i < w.len() {
     w[i] = 7;
@@ -772,9 +772,9 @@ fn main() -> i32 {
 
   it("a site outside any proven loop keeps its check", async () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(3); a.push(1); a.push(4); a.push(1);
-  let s = a[0..4];
+  let mut s = a[0..4];
   s[2]
 }
 `;

@@ -65,7 +65,7 @@ fn summarize(r: Result[i32, net::NetErr]) -> string {
 /// Insertion sort under a caller-provided comparator — the comparator's
 /// fn type carries every annotation, so the call site spells none.
 fn sortWith(xs: Array[string], cmp: (string, string) -> i32) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let mut i = 0;
   while i < xs.len() {
     out.push(xs.get(i));
@@ -98,7 +98,7 @@ fn main() -> i32 {
 
   // The light closures: hosts sorted by length through the comparator's
   // known fn type — names and body, no annotations.
-  let hosts: Array[string] = Array.new();
+  let mut hosts: Array[string] = Array.new();
   hosts.push("ccc");
   hosts.push("a");
   hosts.push("dd");

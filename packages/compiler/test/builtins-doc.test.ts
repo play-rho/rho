@@ -68,7 +68,7 @@ const RECEIVER_DECLS: Record<string, { decl: string; recv: string; subs: Record<
   array: { decl: "let mut a = Array.new[i32]();\n  a.push(7);", recv: "a", subs: { T: "i32" } },
   fixarray: { decl: "let f: [i32; 3] = [1, 2, 3];", recv: "f", subs: { T: "i32" } },
   slice: {
-    decl: "let mut src = Array.new[i32]();\n  src.push(7);\n  let sl = src[0..1];",
+    decl: "let mut src = Array.new[i32]();\n  src.push(7);\n  let mut sl = src[0..1];",
     recv: "sl",
     subs: { T: "i32" },
   },

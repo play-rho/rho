@@ -81,7 +81,7 @@ async function trapRecord(source: string): Promise<TrapView> {
 describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
-      let a: Array[i32] = array_new();
+      let mut a: Array[i32] = array_new();
       a.push(41);
       a.push(7);
       a[1]
@@ -90,7 +90,7 @@ describe("indexing: reads", () => {
 
   expectMain(`
     fn main() -> i64 {
-      let a: Array[i64] = array_new();
+      let mut a: Array[i64] = array_new();
       a.push(4294967297i64);
       a[0]
     }
@@ -99,7 +99,7 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Byte elements read unboxed: the sugar answers the byte's value.
-      let a: Array[byte] = array_new();
+      let mut a: Array[byte] = array_new();
       a.push(250);
       a[0] as i32
     }
@@ -108,7 +108,7 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Bytes index like an array of bytes (bounds-checked, i32 answer).
-      let b = bytes_new();
+      let mut b = bytes_new();
       b.push(77);
       b[0]
     }
@@ -117,8 +117,8 @@ describe("indexing: reads", () => {
   expectMain(`
     fn main() -> i32 {
       // Indexing chains and composes with calls and fields.
-      let grid: Array[Array[i32]] = array_new();
-      let row: Array[i32] = array_new();
+      let mut grid: Array[Array[i32]] = array_new();
+      let mut row: Array[i32] = array_new();
       row.push(5);
       grid.push(row);
       grid[0][0]
@@ -128,7 +128,7 @@ describe("indexing: reads", () => {
   expectMain(`
     struct P { x: i32, y: i32 }
     fn main() -> i32 {
-      let a: Array[P] = array_new();
+      let mut a: Array[P] = array_new();
       a.push(P { x: 3, y: 4 });
       a[0].y
     }
@@ -172,7 +172,7 @@ describe("indexing: writes", () => {
       // Writing through a temporary sub-object is the set method's own law:
       // b.get(i).set(j, v) mutates the inner array, and so does the sugar.
       let mut grid: Array[Array[i32]] = array_new();
-      let row: Array[i32] = array_new();
+      let mut row: Array[i32] = array_new();
       row.push(1);
       grid.push(row);
       grid[0][0] = 8;
@@ -186,7 +186,7 @@ describe("indexing: writes", () => {
       // aliasing law), so writes through one name are visible through both.
       let mut a: Array[i32] = array_new();
       a.push(1);
-      let b = a;
+      let mut b = a;
       b[0] = 42;
       a[0]
     }
@@ -272,7 +272,7 @@ describe("indexing: writes", () => {
     fn main() -> i32 {
       // The index write needs no mut on the binding either (the Bytes object
       // itself is what mutates), and an alias sees the write.
-      let b = bytes_new();
+      let mut b = bytes_new();
       b.push(9);
       let alias = b;
       b[0] = 40;
@@ -302,7 +302,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a[i] out of bounds traps with the .get record shape", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a[2]
       }
@@ -316,7 +316,7 @@ describe("indexing: bounds traps and locations", () => {
   it("a negative index wraps unsigned and traps", async () => {
     const rec = await trapRecord(`
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         let i = 0 - 1;
         a[i]
@@ -328,7 +328,7 @@ describe("indexing: bounds traps and locations", () => {
 
   it("the trap record's offset names the whole a[i] site", async () => {
     const source = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let mut a: Array[i32] = array_new();
   a.push(1);
   a[5]
 }`;
@@ -509,15 +509,25 @@ describe("indexing: rejected shapes", () => {
     );
   });
 
-  it("index assignment follows the set method's mutability law: no mut needed", () => {
-    const result = check(
+  it("index assignment follows the set method's mutability law: a let root refuses, let mut compiles", () => {
+    // The one mutability law: an index write goes through the binding, so
+    // the root must be mutable, exactly like `a.set(0, v)` does now.
+    const refused = check(
       "fn main() -> i32 { let a: Array[i32] = array_new(); a[0] = 1; return a[0]; }",
     );
-    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
-    const bytesResult = check(
-      "fn main() -> i32 { let b = bytes_new(); b.push(0); b[0] = 1; return b[0]; }",
+    assert.equal(refused.ok, false, "a let root must refuse");
+    assert.deepEqual(
+      refused.diagnostics.filter((d) => d.severity === "error").map((d) => d.code),
+      ["E0218"],
     );
-    assert.equal(bytesResult.ok, true, bytesResult.diagnostics.map((d) => d.message).join("; "));
+    const ok = check(
+      "fn main() -> i32 { let mut a: Array[i32] = array_new(); a[0] = 1; return a[0]; }",
+    );
+    assert.equal(ok.ok, true, ok.diagnostics.map((d) => d.message).join("; "));
+    const bytesOk = check(
+      "fn main() -> i32 { let mut b = bytes_new(); b.push(0); b[0] = 1; return b[0]; }",
+    );
+    assert.equal(bytesOk.ok, true, bytesOk.diagnostics.map((d) => d.message).join("; "));
   });
 
   it("a type-shaped index on a non-indexable still gets the type-argument hint", () => {
@@ -796,7 +806,7 @@ describe("indexing: field writes through indexed places", () => {
 describe("indexing: formatter", () => {
   it("a[i] and a[i] = v print as written and round-trip", () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let mut a: Array[i32] = array_new();
   a.push(1);
   a[0] += 2;
   a[a[0] - 3] = 7;
@@ -829,7 +839,7 @@ describe("indexing: formatter", () => {
 
   it("comments around indexing survive formatting", () => {
     const src = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let mut a: Array[i32] = array_new();
   a.push(1);
   // read the first slot
   let v = a[0];

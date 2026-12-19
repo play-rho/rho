@@ -38,7 +38,7 @@ fn main() -> i32 {
   println("two draws differ: ${!same}");
 
   // Eight 16-byte draws, pairwise distinct.
-  let draws: Array[Bytes] = Array.new();
+  let mut draws: Array[Bytes] = Array.new();
   let mut outer = 0;
   while outer < 8 {
     draws.push(securerandom::secureBytes(16));

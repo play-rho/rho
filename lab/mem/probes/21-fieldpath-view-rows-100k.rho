@@ -14,7 +14,7 @@
 // write-through byte reads back 1098 (99 + 999) through the field path —
 // exit 0 says the window was live memory and the views cost nothing.
 fn main() -> i32 {
-  let img = Img { w: 100, h: 1000, data: Array.new(100000) };
+  let mut img = Img { w: 100, h: 1000, data: Array.new(100000) };
   let mut i = 0;
   while i < 100000 {
     img.data.push(i % 100);
@@ -22,7 +22,7 @@ fn main() -> i32 {
   }
   let mut acc = 0;
   for row in 0..img.h {
-    let v = img.data[row * img.w..row * img.w + img.w];
+    let mut v = img.data[row * img.w..row * img.w + img.w];
     let mut j = 0;
     while j < v.len() {
       acc += v[j];

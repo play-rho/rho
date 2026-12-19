@@ -18,7 +18,7 @@ fn main() -> i32 {
   ys[1] += 5;
   let s = test::eqI32(s, "the compound form reads, computes and writes back", 7, ys[1]);
 
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(1);
   b.push(2);
   b[1] = 300;

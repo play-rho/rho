@@ -716,8 +716,8 @@ fn unterminatedMsg(kind: Kind) -> string {
 // what ends the loop — rho has no labeled break, and the clear IS the
 // stop signal.
 fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
-  let frames: Array[i32] = Array.new();
-  let depths: Array[i32] = Array.new();
+  let mut frames: Array[i32] = Array.new();
+  let mut depths: Array[i32] = Array.new();
   let mut msg = "";
   let mut pos = start + 1;
   frames.push(outerFrame(kind));
@@ -1412,13 +1412,13 @@ pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
 // and json::serialize applies the escape law, line breaks inside a lexeme
 // included (the two-character \n escape is what JSON requires of them).
 fn printToken(t: srcin::SrcText, tok: Tok) {
-  let lex = Bytes.new();
+  let mut lex = Bytes.new();
   let mut i = tok.start;
   while i < tok.end {
     lex.push(t.src[i]);
     i += 1;
   }
-  let members: Array[json::Member] = Array.new();
+  let mut members: Array[json::Member] = Array.new();
   members.push(json::Member { key: "col".intoBytes(), val: json::Json::Int(tok.col as i64) });
   members.push(
     json::Member { key: "kind".intoBytes(), val: json::Json::Str(kindName(tok.kind).intoBytes()) },

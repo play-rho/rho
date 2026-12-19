@@ -24,7 +24,7 @@ fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suit
 }
 
 // The design doc example's opaque green painter, over a whole canvas.
-fn paintGreen(canvas: image::Rgba) {
+fn paintGreen(mut canvas: image::Rgba) {
   let mut y = 0;
   while y < canvas.h {
     let mut x = 0;
@@ -87,7 +87,7 @@ fn exAudioRms() -> string {
 
 fn exDesignBlend() -> string {
   let mut out = "";
-  let src = color::withAlpha(color::Color { r: 200, g: 10, b: 10 }, 128);
+  let mut src = color::withAlpha(color::Color { r: 200, g: 10, b: 10 }, 128);
   let dst = color::withAlpha(color::Color { r: 10, g: 50, b: 60 }, 255);
   let normal = design::blendPx(design::BlendMode::Normal, src, dst);
   out += "${normal.r},${normal.g},${normal.b},${normal.a}\n";
@@ -116,7 +116,7 @@ fn exDesignComposite() -> string {
 
 fn exDesignDrawImage() -> string {
   let mut out = "";
-  let src = image::rgbaNew(3, 2);
+  let mut src = image::rgbaNew(3, 2);
   let mut i = 0;
   while i < 3 * 2 {
     src.pixels[i * 4] = (i * 29 + 11) % 256;
@@ -184,7 +184,7 @@ fn exImageAlpha() -> string {
 
 fn exImageRoundTrip() -> string {
   let mut out = "";
-  let img = image::newImage(2, 1);
+  let mut img = image::newImage(2, 1);
   img.pixels[0] = 255;
   img.pixels[1] = 128;
   img.pixels[2] = 0;
@@ -205,7 +205,7 @@ fn exImageRoundTrip() -> string {
 
 fn exImageGray() -> string {
   let mut out = "";
-  let img = image::newImage(1, 1);
+  let mut img = image::newImage(1, 1);
   img.pixels[0] = 100;
   img.pixels[1] = 20;
   img.pixels[2] = 10;
@@ -247,10 +247,10 @@ fn exVideoY4m() -> string {
     mono: true,
     progressive: true,
   };
-  let y0 = Bytes.new();
+  let mut y0 = Bytes.new();
   y0.push(0);
   y0.push(0);
-  let y1 = Bytes.new();
+  let mut y1 = Bytes.new();
   y1.push(255);
   y1.push(255);
   let zero = Bytes.new();

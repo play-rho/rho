@@ -738,21 +738,26 @@ class Parser {
         emptyArrowList = true;
         break;
       }
-      // `mut self` — the receiver-binding modifier. `mut` is the grammar's
+      // `mut` — the binding mutability modifier. `mut` is the grammar's
       // existing keyword (`let mut`, §3), spelled before the binding it
-      // relaxes; only the bare `self` binding takes it. A `mut` before a
-      // typed parameter is refused with the one legal use named, so the
-      // misplaced modifier never silently parses as an ordinary parameter.
+      // relaxes. On the bare `self` binding it marks the `mut self` receiver
+      // of a mutating method; on an ordinary parameter (`mut xs: Array[T]`)
+      // it declares a binding the body writes through — a parameter is a
+      // binding like any other. A `mut` before anything that is not a
+      // parameter name is refused with the two legal spellings named.
       let mutSelf = false;
+      let mutBinding = false;
       let mutSpan: Span | undefined;
       if (this.at("Mut")) {
         const mutTok = this.advance();
         mutSpan = mutTok.span;
         if (this.at("Ident") && this.peek().text === "self") {
           mutSelf = true;
+        } else if (this.at("Ident")) {
+          mutBinding = true;
         } else {
           this.error(
-            `'mut' on a parameter is only spelled 'mut self', the receiver of a mutating method — write 'mut self', or drop the 'mut' from '${this.peek().text ?? "?"}'`,
+            `'mut' on a parameter is spelled before the binding it relaxes — 'mut self' for a mutating method's receiver, or 'mut ${this.peek().text ?? "?"}: T' for a parameter the body writes through`,
             mutTok.span,
           );
         }
@@ -783,8 +788,9 @@ class Parser {
           span: mutSelf && mutSpan !== undefined ? mergeSpans(mutSpan, pName.span) : pName.span,
         });
       } else {
-        // A `mut` that did not land on `self` leaves the parameter ordinary;
-        // the misplaced-modifier error above already fired.
+        // A `mut` before the name declares a binding the body writes through;
+        // a misplaced `mut` (never before a name) already fired its error and
+        // leaves the parameter ordinary.
         this.expect("Colon", "':' after parameter name");
         const pType = this.parseTypeExpr();
         // A trailing parameter may carry a default: `= expr`. The expression
@@ -808,6 +814,7 @@ class Parser {
           nameSpan: pName.span,
           type: pType,
           ...(defaultValue !== undefined ? { defaultValue } : {}),
+          ...(mutBinding ? { mutBinding: true } : {}),
           span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
         });
         prevName = pName.text;
@@ -1574,6 +1581,22 @@ class Parser {
     this.expect("LParen", "'('");
     while (!this.at("RParen") && !this.atEof() && !this.at("LBrace")) {
       const before = this.pos;
+      // `mut xs` — a closure parameter the body writes through, the same
+      // binding modifier a declaration's parameter list takes.
+      let mutBinding = false;
+      let mutSpan: Span | undefined;
+      if (this.at("Mut")) {
+        const mutTok = this.advance();
+        mutSpan = mutTok.span;
+        if (this.at("Ident")) {
+          mutBinding = true;
+        } else {
+          this.error(
+            `'mut' on a closure parameter is spelled before the binding it relaxes — 'mut ${this.peek().text ?? "?"}' or 'mut ${this.peek().text ?? "?"}: T'`,
+            mutTok.span,
+          );
+        }
+      }
       const pName = this.expect("Ident", "parameter name");
       if (!pName) {
         while (!this.at("Comma") && !this.at("RParen") && !this.at("LBrace") && !this.atEof()) {
@@ -1596,7 +1619,8 @@ class Parser {
           name: pName.text,
           nameSpan: pName.span,
           type: pType,
-          span: mergeSpans(pName.span, pType.span),
+          ...(mutBinding ? { mutBinding: true } : {}),
+          span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
         };
         params.push(param);
         if (firstTyped === undefined) firstTyped = param;
@@ -1605,7 +1629,8 @@ class Parser {
           name: pName.text,
           nameSpan: pName.span,
           type: { kind: "ErrorType", span: pName.span },
-          span: pName.span,
+          ...(mutBinding ? { mutBinding: true } : {}),
+          span: mutSpan !== undefined ? mergeSpans(mutSpan, pName.span) : pName.span,
         });
         if (firstUntyped === undefined) firstUntyped = pName.span;
       }
@@ -1848,6 +1873,11 @@ class Parser {
    */
   private parseForStmt(label?: { name: string; nameSpan: Span }): ForStmt {
     const start = this.advance().span; // 'for'
+    // `for mut x in ...` — the loop bindings are mutable: the body may write
+    // through the element binding the way a `let mut` local may (the one
+    // mutability law's binding form for loops). The optional index binding
+    // stays an immutable counter either way.
+    const mutTok = this.at("Mut") ? this.advance() : undefined;
     // The element binds as a single name (`for v in ...`), a destructured
     // pair (`for (k, v) in m { ... }`), or — with the element's index bound
     // before it — `for i, v in items` and `for i, (k, v) in pairs`. In the
@@ -1919,6 +1949,7 @@ class Parser {
       stmt.indexName = indexName;
       stmt.indexNameSpan = indexNameSpan;
     }
+    if (mutTok !== undefined) stmt.mutVars = true;
     if (label !== undefined) {
       stmt.label = label.name;
       stmt.labelSpan = label.nameSpan;

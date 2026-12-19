@@ -11,7 +11,7 @@ import "../json.rho";
 // Build document bytes from a source string (scalars pushed as values;
 // fixtures are ASCII except where a case needs UTF-8).
 fn doc(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
@@ -21,7 +21,7 @@ fn doc(s: string) -> Bytes {
 // Build document bytes from a source string, UTF-8 encoding every
 // scalar, so multi-byte fixtures reach the parser the way bytes do.
 fn docUtf8(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   for c in s {
     let cp = c as i32;
     if cp < 0x80 {

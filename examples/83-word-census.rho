@@ -18,7 +18,7 @@ import "std/text";
 
 // Maximal ASCII-letter runs, in reading order — the census's corpus.
 fn words(doc: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let mut cur = "";
   for c in doc {
     if text::isAsciiAlpha(c) {

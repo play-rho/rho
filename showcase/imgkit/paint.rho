@@ -245,7 +245,7 @@ fn maskOf(
 // gradient frame carries the shape's own box; the pixel centers are in
 // CANVAS coordinates (the mask box's origin shifts them back).
 fn blend(
-  canvas: image::Image,
+  mut canvas: image::Image,
   mask: image::Image,
   box: PixelBox,
   paint: color::Paint,
@@ -284,7 +284,7 @@ fn blend(
 
 // The background: solid through the fill's own full-canvas ring,
 // gradient through the per-pixel walk (THE BACKGROUND in the header).
-fn paintBackground(canvas: image::Image, bg: color::Paint) -> Result[i32, geom::GeomErr] {
+fn paintBackground(mut canvas: image::Image, bg: color::Paint) -> Result[i32, geom::GeomErr] {
   match bg {
     color::Paint::Solid(c) => {
       let w = canvas.width as f64;

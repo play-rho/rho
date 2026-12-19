@@ -65,7 +65,7 @@ describe("deprecation lint W0202: the warning fires", () => {
     // The body is checked once per monomorphized instance; the span key
     // collapses the repeated checks into a single warning, like W0201 does.
     const result = check(
-      "fn twice[T](v: T) -> i32 {\n  let a = array_new();\n  a.push(1);\n  return a.len();\n}\nfn main() -> i32 {\n  let x = twice(5);\n  let y = twice(\"s\");\n  return x + y;\n}",
+      "fn twice[T](v: T) -> i32 {\n  let mut a = array_new();\n  a.push(1);\n  return a.len();\n}\nfn main() -> i32 {\n  let x = twice(5);\n  let y = twice(\"s\");\n  return x + y;\n}",
     );
     const hits = deprecationWarnings(result.diagnostics);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
@@ -98,7 +98,7 @@ describe("deprecation lint W0202: the warning fires", () => {
 
   it("the other bare builtins stay silent: only the constructor forms modernized", () => {
     const result = check(
-      'fn main() -> i32 {\n  let s = str_len("abcd");\n  let a: Array[i32] = [1];\n  a.push(2);\n  let n = a.len();\n  return s + n;\n}',
+      'fn main() -> i32 {\n  let s = str_len("abcd");\n  let mut a: Array[i32] = [1];\n  a.push(2);\n  let n = a.len();\n  return s + n;\n}',
     );
     assert.deepEqual(deprecationWarnings(result.diagnostics), [], JSON.stringify(result.diagnostics));
   });
@@ -116,7 +116,7 @@ describe("deprecation lint W0202: the warning fires", () => {
 describe("deprecation lint W0202: warning-only", () => {
   it("a program of nothing but legacy forms compiles, runs and answers", async () => {
     const result = compile(
-      "fn main() -> i32 {\n  let a = array_new();\n  let m: Map[string, i32] = map_new();\n  let s = set_new();\n  let b = bytes_new();\n  a.push(7);\n  m.set(\"k\", 1);\n  s.add(2);\n  b.push(3);\n  return a.len() + m.len() + s.len() + b.len();\n}",
+      "fn main() -> i32 {\n  let mut a = array_new();\n  let mut m: Map[string, i32] = map_new();\n  let mut s = set_new();\n  let mut b = bytes_new();\n  a.push(7);\n  m.set(\"k\", 1);\n  s.add(2);\n  b.push(3);\n  return a.len() + m.len() + s.len() + b.len();\n}",
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.equal(deprecationWarnings(result.diagnostics).length, 4);

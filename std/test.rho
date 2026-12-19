@@ -124,7 +124,7 @@ pub fn exitCode(s: Suite) -> i32 {
 
 // Record one failure line (the append is the one mutation; the shared array
 // is the documented aliasing law) and answer the advanced suite value.
-fn record(s: Suite, msg: string) -> Suite {
+fn record(mut s: Suite, msg: string) -> Suite {
   s.fails.push(msg);
   Suite { fails: s.fails, checks: s.checks + 1 }
 }

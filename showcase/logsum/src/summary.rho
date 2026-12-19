@@ -31,7 +31,7 @@ import "model.rho";
 
 // The whole summary as one JSON value.
 pub fn toJson(st: analyze::Stats) -> json::Json {
-  let members: Array[json::Member] = Array.new();
+  let mut members: Array[json::Member] = Array.new();
   members.push(json::member("tool", jStr("logsum")));
   members.push(json::member("events", json::Json::Int(st.total as i64)));
   if st.total > 0 {
@@ -67,7 +67,7 @@ fn jStr(s: string) -> json::Json {
 }
 
 fn levelsObj(st: analyze::Stats) -> json::Json {
-  let members: Array[json::Member] = Array.new();
+  let mut members: Array[json::Member] = Array.new();
   let mut l = 0;
   while l < st.perLevel.len() {
     members.push(
@@ -90,9 +90,9 @@ fn ladderAt(l: i32) -> model::Level {
 }
 
 fn servicesArr(st: analyze::Stats) -> json::Json {
-  let rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json::Json] = Array.new();
   for s in st.services {
-    let members: Array[json::Member] = Array.new();
+    let mut members: Array[json::Member] = Array.new();
     members.push(json::member("name", jStr(s.name)));
     members.push(json::member("total", json::Json::Int(s.total as i64)));
     members.push(json::member("errors", json::Json::Int(s.errors as i64)));
@@ -102,7 +102,7 @@ fn servicesArr(st: analyze::Stats) -> json::Json {
 }
 
 fn durationsObj(st: analyze::Stats) -> json::Json {
-  let members: Array[json::Member] = Array.new();
+  let mut members: Array[json::Member] = Array.new();
   members.push(json::member("n", json::Json::Int(st.durs.n as i64)));
   if st.durs.any {
     members.push(json::member("min_ms", json::Json::Int(st.durs.min)));
@@ -123,9 +123,9 @@ fn durationsObj(st: analyze::Stats) -> json::Json {
 }
 
 fn minutesArr(st: analyze::Stats) -> json::Json {
-  let rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json::Json] = Array.new();
   for m in st.minutes {
-    let members: Array[json::Member] = Array.new();
+    let mut members: Array[json::Member] = Array.new();
     members.push(json::member("minute", jStr(time::formatRfc3339(m.bucket, 0))));
     members.push(json::member("count", json::Json::Int(m.count as i64)));
     rows.push(json::Json::Obj(members));
@@ -134,9 +134,9 @@ fn minutesArr(st: analyze::Stats) -> json::Json {
 }
 
 fn patternsArr(st: analyze::Stats) -> json::Json {
-  let rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json::Json] = Array.new();
   for p in st.patterns {
-    let members: Array[json::Member] = Array.new();
+    let mut members: Array[json::Member] = Array.new();
     members.push(json::member("id", jStr(p.fp)));
     members.push(json::member("count", json::Json::Int(p.count as i64)));
     members.push(json::member("pattern", jStr(p.norm)));
@@ -147,9 +147,9 @@ fn patternsArr(st: analyze::Stats) -> json::Json {
 }
 
 fn codesArr(st: analyze::Stats) -> json::Json {
-  let rows: Array[json::Json] = Array.new();
+  let mut rows: Array[json::Json] = Array.new();
   for c in st.codes {
-    let members: Array[json::Member] = Array.new();
+    let mut members: Array[json::Member] = Array.new();
     members.push(json::member("code", jStr(c.code)));
     members.push(json::member("count", json::Json::Int(c.count as i64)));
     rows.push(json::Json::Obj(members));
@@ -158,7 +158,7 @@ fn codesArr(st: analyze::Stats) -> json::Json {
 }
 
 fn healthObj(st: analyze::Stats) -> json::Json {
-  let members: Array[json::Member] = Array.new();
+  let mut members: Array[json::Member] = Array.new();
   members.push(json::member("error_rate", json::Json::Float(one(st.errRate))));
   members.push(json::member("budget_pct", json::Json::Float(one(analyze::budgetPct()))));
   members.push(json::member("fatals", json::Json::Int(st.fatalCount as i64)));

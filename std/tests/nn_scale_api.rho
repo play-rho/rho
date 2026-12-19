@@ -26,7 +26,7 @@ fn joinF32(v: Array[f32]) -> string {
 // times 0.25. f32 holds every value exactly, so the differential sums
 // against the naive references stay exact at this size too.
 fn gridM(rows: i32, cols: i32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let mut r = 0;
   while r < rows {
     let mut c = 0;
@@ -42,7 +42,7 @@ fn gridM(rows: i32, cols: i32) -> nn::Matrix {
 
 // A 1 x 1 matrix over one weight (the unwrapped-Err marker shape).
 fn oneM(v: f32) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   data.push(v);
   let out = nn::Matrix { rows: 1, cols: 1, data: data };
   out
@@ -52,14 +52,14 @@ fn oneM(v: f32) -> nn::Matrix {
 // ascending order — the order matmulBlocked keeps inside its tiles, so
 // the comparison here is exact even where the tiles split.
 fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
-  let data: Array[f32] = Array.new();
+  let mut data: Array[f32] = Array.new();
   let n = a.rows * b.cols;
   let mut i = 0;
   while i < n {
     data.push(0.0);
     i += 1;
   }
-  let out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
+  let mut out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
   let mut r = 0;
   while r < a.rows {
     let mut c = 0;
@@ -141,7 +141,7 @@ fn main() -> i32 {
   println(line);
   // The alias law: ofShape adopts the caller's array without a copy, so a
   // later mutation of the array reads back through the matrix.
-  let d: Array[f32] = [5.0, 6.0, 7.0, 8.0];
+  let mut d: Array[f32] = [5.0, 6.0, 7.0, 8.0];
   let aliasM = match nn::ofShape(2, 2, d) {
     Result::Ok(m) => m,
     Result::Err(_) => oneM(9.0),

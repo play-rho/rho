@@ -154,7 +154,7 @@ pub fn decodeAll(s: string) -> Result[Bytes, DecodeErr] {
   }
   let groups = n / 8;
   // Room for every group fully decoded; padding only shortens the output.
-  let out: Bytes = Bytes.new(groups * 5);
+  let mut out: Bytes = Bytes.new(groups * 5);
   let mut g = 0;
   while g < groups {
     let base = g * 8;

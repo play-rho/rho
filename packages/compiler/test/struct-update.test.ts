@@ -317,8 +317,8 @@ describe("struct update: generic and heap-field edges", () => {
     const src = `
       struct Bag { xs: Array[i32], tag: string }
       fn main() -> i32 {
-        let a = Bag { xs: [1, 2], tag: "t" };
-        let b = Bag { tag: "u", ..a };
+        let mut a = Bag { xs: [1, 2], tag: "t" };
+        let mut b = Bag { tag: "u", ..a };
         a.xs.push(3);
         if b.xs.len() != 3 { return -1; }
         b.xs.push(4);

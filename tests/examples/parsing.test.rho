@@ -25,7 +25,7 @@ impl Cmp for WordEx25 {
   }
 }
 
-fn bumpEx25(counts: Map[string, i32], word: string) {
+fn bumpEx25(mut counts: Map[string, i32], word: string) {
   let seen = match counts.get(word) {
     Some(n) => n,
     None => 0,
@@ -52,11 +52,11 @@ fn wordFrequencyEx25() -> (i32, string) {
   if cur.len() > 0 {
     bumpEx25(counts, cur);
   }
-  let words: Array[WordEx25] = Array.new();
+  let mut words: Array[WordEx25] = Array.new();
   for (word, count) in counts {
     words.push(WordEx25 { text: word, count: count });
   }
-  let a: Array[WordEx25] = Array.new();
+  let mut a: Array[WordEx25] = Array.new();
   for w in words {
     let mut slot = a.len();
     a.push(w);
@@ -106,7 +106,7 @@ fn checksumLinesEx33() -> (i32, string) {
       return (-1, out);
     },
   }
-  let cs = wire.chars();
+  let mut cs = wire.chars();
   cs[5] = 'X';
   let mut tampered = "";
   for c in cs {

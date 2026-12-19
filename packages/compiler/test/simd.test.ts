@@ -749,7 +749,13 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   // The pin: check() terminates, the earned E0100/E0200 soup stays, and the
   // window path refuses the wrong arity with the same E0206 voice the v128
   // methods use.
-  function expectWindowArityDiag(source: string, message: string, start: number, end: number) {
+  function expectWindowDiag(
+    source: string,
+    message: string,
+    start: number,
+    end: number,
+    code = "E0206",
+  ) {
     let result: ReturnType<typeof check> | undefined;
     assert.doesNotThrow(() => {
       result = check(source);
@@ -762,19 +768,22 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
         result!.diagnostics.map((d) => `[${d.code}] ${d.message}`),
       )}`,
     );
-    assert.equal(hit.code, "E0206", `wrong code for '${message}'`);
+    assert.equal(hit.code, code, `wrong code for '${message}'`);
     assert.equal(hit.start, start, `wrong span start for '${message}'`);
     assert.equal(hit.end, end, `wrong span end for '${message}'`);
     return result!;
   }
 
-  it("the seed: a recovered zero-arg window store refuses with the arity E0206, not a throw", () => {
+  it("the seed: a recovered zero-arg window store refuses with the mutability law, not a throw", () => {
+    // The recovered `let xs` is immutable, so the one mutability law fires
+    // before the window method's own arity guard.
     const seed = "fn{let xs:Array[f32 n xs.storeF32x4()";
-    const result = expectWindowArityDiag(
+    const result = expectWindowDiag(
       seed,
-      "SIMD method 'storeF32x4' expects 2 argument(s), found 0",
-      22,
-      37,
+      "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
+      25,
+      35,
+      "E0218",
     );
     // The malformed text still earns its parse soup (the recovery is the
     // point — the fix is about not crashing, not about new messages).
@@ -787,16 +796,17 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   });
 
   it("the Bytes twin: the same soup over a recovered Bytes parameter", () => {
-    expectWindowArityDiag(
+    expectWindowDiag(
       "fn(b Bytes{b.storeF32x4(",
-      "SIMD method 'storeF32x4' expects 2 argument(s), found 0",
-      11,
-      24,
+      "receiver of a mut call must be a mutable place: 'b' is immutable, and 'storeF32x4' writes through the caller's object — declare the parameter 'mut b: ...' keeping its type",
+      13,
+      23,
+      "E0218",
     );
   });
 
   it("the load spelling: a zero-arg window load refuses the same way", () => {
-    expectWindowArityDiag(
+    expectWindowDiag(
       "fn{let xs:Array[f32 n xs.loadF32x4()",
       "SIMD method 'loadF32x4' expects 1 argument(s), found 0",
       22,
@@ -807,19 +817,21 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
   it("near misses reject cleanly and keep doing so", () => {
     // Array[i32] under the same recovery: the lane-family refusal, not the
     // arity guard and never a throw.
-    expectWindowArityDiag(
+    expectWindowDiag(
       "fn{let xs:Array[i32 n xs.storeF32x4()",
-      "SIMD method 'storeF32x4' is only defined on Array[f32], found 'Array[i32]'",
-      22,
-      37,
+      "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'storeF32x4' writes through the caller's object — change its declaration to 'let mut xs'",
+      25,
+      35,
+      "E0218",
     );
-    // A plain method name under the same recovery: the generic no-method
-    // path, untouched by the window guard.
-    expectWindowArityDiag(
+    // A plain mutator name under the same recovery: the one mutability law
+    // fires first here too (the recovered binding is immutable).
+    expectWindowDiag(
       "fn{let xs:Array[f32 n xs.push()",
-      "type 'Array[f32]' has no method 'push'",
+      "receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'",
       25,
       29,
+      "E0218",
     );
   });
 
@@ -827,19 +839,19 @@ describe("window calls under parser recovery (fuzz bug 2)", () => {
     // The other half of the same hole: the window path used to check the two
     // shaped arguments and silently ignore the rest. Every sibling method
     // family (v128, float, int) rejects wrong arity in place.
-    expectWindowArityDiag(
+    expectWindowDiag(
       'fn main() { let mut xs = Array.new[f32](); xs.storeF32x4(0, (1.0f32).f32x4Splat(), (1.0f32).f32x4Splat()); }',
       "SIMD method 'storeF32x4' expects 2 argument(s), found 3",
       43,
       105,
     );
-    expectWindowArityDiag(
+    expectWindowDiag(
       "fn main() { let mut xs = Array.new[f32](); xs.loadF32x4(0, 9); }",
       "SIMD method 'loadF32x4' expects 1 argument(s), found 2",
       43,
       61,
     );
-    expectWindowArityDiag(
+    expectWindowDiag(
       "fn main() { let mut b = Bytes.new(); b.storeF32x4(0, (1.0f32).f32x4Splat(), 5); }",
       "SIMD method 'storeF32x4' expects 2 argument(s), found 3",
       37,

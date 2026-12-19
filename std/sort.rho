@@ -73,7 +73,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   // Both fills below push exactly n entries, so the reservation serves each
   // fill loop with no intermediate growth (the merge pass rebuilds `src`
   // every width, where the growth chain would compound).
-  let out: Array[T] = Array.new(n);
+  let mut out: Array[T] = Array.new(n);
   let mut i = 0;
   while i < n {
     out.push(a[i]);
@@ -87,7 +87,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
     // Snapshot the current picture into `src`, then merge each adjacent run
     // pair from `src` back into `out`. Every merge reads its input only, so
     // the pass is stable.
-    let src: Array[T] = Array.new(n);
+    let mut src: Array[T] = Array.new(n);
     let mut k = 0;
     while k < n {
       src.push(out[k]);
@@ -263,8 +263,8 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
 /// Remove CONSECUTIVE duplicates into a NEW array: an element is kept
 /// exactly when it is the first of its run, kept elements in input order.
 /// Equality is the caller's `eq`, defined per call site.
-pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
-  let out: Array[T] = Array.new();
+pub fn dedupAdjacent[T](mut a: Array[T], eq: (T, T) -> bool) -> Array[T] {
+  let mut out: Array[T] = Array.new();
   let n = a.len();
   let mut i = 0;
   while i < n {
@@ -282,8 +282,8 @@ pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
 }
 
 /// Elements of `a` in reverse order, as a NEW array. Exact.
-pub fn reverse[T](a: Array[T]) -> Array[T] {
-  let out: Array[T] = Array.new();
+pub fn reverse[T](mut a: Array[T]) -> Array[T] {
+  let mut out: Array[T] = Array.new();
   let mut i = a.len();
   while i > 0 {
     i -= 1;
@@ -321,7 +321,7 @@ pub fn reverse[T](a: Array[T]) -> Array[T] {
 /// ```
 ///
 /// Prints `2`, `0 9 9 4`, then `6 8 (kept 2)` — the two documented in-place exceptions.
-pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
+pub fn fill[T](mut a: Array[T], v: T, start: i32, end: i32) -> i32 {
   let n = a.len();
   let mut lo = if start < 0 {
     0
@@ -355,7 +355,7 @@ pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
 /// slide to the front in input order (stable, like sortBy) and the array
 /// is truncated to the new length, which the returned count reports.
 /// Pre-call copies share the storage and see the compaction.
-pub fn retain[T](a: Array[T], keep: (T) -> bool) -> i32 {
+pub fn retain[T](mut a: Array[T], keep: (T) -> bool) -> i32 {
   let n = a.len();
   let mut w = 0;
   let mut i = 0;

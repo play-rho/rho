@@ -270,7 +270,7 @@ fn main() -> i32 {
   line("fcontains-negzero", "${zs.contains(-0.0)}");
 
   // forEach: the side effect ran once per element, in order.
-  let seen: Array[i32] = Array.new();
+  let mut seen: Array[i32] = Array.new();
   iter::forEach(xs, fn(x: i32) -> unit {
     seen.push(x);
   });
@@ -368,7 +368,7 @@ fn main() -> i32 {
   line("lazyall-sum", "${lmissSum}");
   line("lazyall-count", "${lall.count()}");
   line("lazyall-join", "${lall.join(",")}");
-  let lfeSeen: Array[i32] = Array.new();
+  let mut lfeSeen: Array[i32] = Array.new();
   iter::lazy(lempty).filter(isEven).forEach(fn(v: i32) -> unit {
     lfeSeen.push(v);
   });
@@ -406,7 +406,7 @@ fn main() -> i32 {
   // never mutates it), and the two spellings agree element for element on
   // a longer walk — lazily answered, eagerly cross-checked.
   line("lazyinput", "${lxs.len()} ${show(lxs) == show(lxs)}");
-  let agree: Array[i32] = Array.new();
+  let mut agree: Array[i32] = Array.new();
   let mut seed = 42;
   let mut k = 0;
   while k < 64 {
@@ -485,7 +485,7 @@ fn main() -> i32 {
   // indices ride: take(2).enumerate() answers 0 and 1.
   line("lazyenum", showPairs(iter::lazy(lxs).filter(isEven).enumerate()));
   let evens = iter::filter(lxs, isEven);
-  let enumEager: Array[(i32, i32)] = Array.new();
+  let mut enumEager: Array[(i32, i32)] = Array.new();
   let mut ei = 0;
   while ei < evens.len() {
     enumEager.push((ei, evens[ei]));
@@ -508,10 +508,10 @@ fn main() -> i32 {
   // The eager twin: collect, then slice runs of two by hand — one
   // intermediate array the lazy walk never builds.
   let collected = iter::lazy(lxs).collect();
-  let chunkEager: Array[Array[i32]] = Array.new();
+  let mut chunkEager: Array[Array[i32]] = Array.new();
   let mut ci = 0;
   while ci < collected.len() {
-    let run: Array[i32] = Array.new();
+    let mut run: Array[i32] = Array.new();
     let mut k = ci;
     while k < collected.len() && k < ci + 2 {
       run.push(collected[k]);
@@ -531,10 +531,10 @@ fn main() -> i32 {
   line("win-zero", "${iter::lazy(lxs).windows(0).len()}");
   line("win-neg", "${iter::lazy(lxs).windows(0 - 1).len()}");
   line("win-filter", showRows(iter::lazy(lxs).filter(isEven).windows(2)));
-  let winEager: Array[Array[i32]] = Array.new();
+  let mut winEager: Array[Array[i32]] = Array.new();
   let mut wi = 0;
   while wi + 2 <= collected.len() {
-    let win: Array[i32] = Array.new();
+    let mut win: Array[i32] = Array.new();
     let mut k = wi;
     while k < wi + 2 {
       win.push(collected[k]);

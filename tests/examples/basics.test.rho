@@ -121,8 +121,8 @@ fn sumUpToEx19(n: i64, acc: i64) -> i64 {
 // --- 28-loop-labels.rho: break/continue targeting an outer loop ---
 
 fn loopLabelsEx28() -> i32 {
-  let a: Array[i32] = Array.new();
-  let b: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
+  let mut b: Array[i32] = Array.new();
   for n in 1..6 {
     a.push(n * 3);
     b.push(n * 5);

@@ -46,7 +46,7 @@ fn main() -> i32 {
     half.goodSide(),
   );
 
-  let xs = Array.new[i32]();
+  let mut xs = Array.new[i32]();
   xs.push(7);
   let s = test::eqI32(s, "the builtin sugar carries the list for a zero-sample call", 7, xs.get(0));
 

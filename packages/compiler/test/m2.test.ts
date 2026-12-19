@@ -173,13 +173,13 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("supports ? with an Array Ok payload with zero leaks", async () => {
     const src = `
       fn make() -> Result[Array[i32], string] {
-        let xs: Array[i32] = array_new();
+        let mut xs: Array[i32] = array_new();
         xs.push(3);
         Result::Ok(xs)
       }
 
       fn keep() -> Result[i32, string] {
-        let a = make()?;
+        let mut a = make()?;
         a.push(4);
         Result::Ok(a.len() as i32)
       }
@@ -329,7 +329,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
       }
 
       fn main() -> i32 {
-        let arr: Array[string] = array_new();
+        let mut arr: Array[string] = array_new();
         arr.push("x");
         match step(Result::Ok(Parsed { val: arr, pos: 7 })) {
           Result::Ok(p) => p.pos,
@@ -374,7 +374,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("supports Array[i32] and Array[string] with growth and zero leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         let mut i = 0;
         while i < 10 {
           a.push(i * 2);
@@ -384,7 +384,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
         let last = a.pop();
         let sum = a.get(0) + a.get(5) + last + a.len();
 
-        let s: Array[string] = array_new();
+        let mut s: Array[string] = array_new();
         s.push("hello");
         s.push("world");
         s.set(1, "rho");
@@ -427,7 +427,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
       }
 
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("alpha", 10);
         m.set("beta", 20);
         m.set("alpha", 15);
@@ -448,14 +448,14 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("supports Set[i32] and Set[string] with deduplication and zero leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         s.add(1);
         s.add(2);
         s.add(2);
         s.add(3);
         let c1 = s.len() + if s.has(2) { 10 } else { 0 } + if s.has(9) { 100 } else { 0 };
 
-        let ss: Set[string] = set_new();
+        let mut ss: Set[string] = set_new();
         ss.add("foo");
         ss.add("bar");
         ss.add("foo");
@@ -491,7 +491,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("grows a string-keyed map past several rehashes with zero leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < 300 {
           m.set("entry-\${i}", i + 1);
@@ -516,7 +516,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("supports i32, i64, byte, char and bool keys with zero leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let mi: Map[i32, i32] = map_new();
+        let mut mi: Map[i32, i32] = map_new();
         mi.set(5, 50);
         mi.set(-7, 70);
         mi.set(1000000, 10);
@@ -524,7 +524,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
           + match mi.get(-7) { Some(x) => x, None => 0 }
           + match mi.get(1000000) { Some(x) => x, None => 0 };
 
-        let ml: Map[i64, i32] = map_new();
+        let mut ml: Map[i64, i32] = map_new();
         ml.set(1i64, 1);
         ml.set(4294967296i64, 2);
         ml.set(-1i64, 3);
@@ -532,15 +532,15 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
           + match ml.get(4294967296i64) { Some(x) => x, None => 0 }
           + match ml.get(-1i64) { Some(x) => x, None => 0 };
 
-        let mb: Map[byte, i32] = map_new();
+        let mut mb: Map[byte, i32] = map_new();
         mb.set(200byte, 4);
         let b = match mb.get(200byte) { Some(x) => x, None => 0 };
 
-        let mc: Map[char, i32] = map_new();
+        let mut mc: Map[char, i32] = map_new();
         mc.set('x', 5);
         let c = match mc.get('x') { Some(x) => x, None => 0 };
 
-        let mbool: Map[bool, i32] = map_new();
+        let mut mbool: Map[bool, i32] = map_new();
         mbool.set(true, 6);
         mbool.set(false, 7);
         let bo = match mbool.get(true) { Some(x) => x, None => 0 }
@@ -582,7 +582,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
 
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("${collA}", 11);
         m.set("${collB}", 22);
         let a = match m.get("${collA}") { Some(x) => x, None => 0 };
@@ -598,7 +598,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("removes map entries and set members, reporting hits and misses", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("x", 10);
         m.set("y", 20);
         let hit = if m.remove("x") { 1 } else { 0 };
@@ -608,7 +608,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
         m.set("x", 30);
         let back = match m.get("x") { Some(v) => v, None => -1 };
 
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         s.add(1);
         s.add(2);
         s.add(2);
@@ -638,7 +638,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
       }
 
       fn main() -> i32 {
-        let r = Registry { names: map_new(), count: 0 };
+        let mut r = Registry { names: map_new(), count: 0 };
         r.names.set("a", "alpha");
         r.names.set("b", "beta");
         r.names.set("a", "alpha2");
@@ -655,7 +655,7 @@ fn main()->i32{let p=Point{x:3,y:4};p.norm2()}
   it("survives heavy insert/remove churn with zero leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < 2000 {
           m.set("k\${i}", i);
@@ -769,7 +769,7 @@ describe("map remove + reinsert cycles", () => {
   it("keeps reinserted values exact and leaves nothing live after 500 cycles", async () => {
     const { result, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < 500 {
           m.set("key", i);
@@ -797,7 +797,7 @@ describe("map remove + reinsert cycles", () => {
     // of four different lengths spread the churn over several buckets.
     const { result, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         let mut checksum = 0;
         while i < 10_000 {

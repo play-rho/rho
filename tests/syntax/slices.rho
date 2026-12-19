@@ -28,7 +28,7 @@ fn main() -> i32 {
   let reads = xs[0] + xs[1] + xs[3];
   let s = test::eqI32(s, "the owner's own reads observe in place", 70, reads);
 
-  let bytes = Bytes.new();
+  let mut bytes = Bytes.new();
   bytes.push(1);
   bytes.push(2);
   bytes.push(3);
@@ -36,7 +36,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "a Bytes slice is a Slice[byte]", 3, byteView[1] as i32);
 
   let mut target = [1, 2, 3];
-  let window = target[0..2];
+  let mut window = target[0..2];
   window[0] = 9;
   let s = test::eqI32(s, "a write through the view lands in the owner's memory", 9, target[0]);
   let s = test::eqI32(s, "the untouched elements keep their values", 5, target[1] + target[2]);

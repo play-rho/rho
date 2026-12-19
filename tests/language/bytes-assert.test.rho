@@ -50,7 +50,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "the pushed byte landed", 0x55, grown.get(1));
   let s = test::eqI32(s, "the original spelling keeps its bytes", 255, lit.get(0));
 
-  let table: Map[Bytes, i32] = Map.new();
+  let mut table: Map[Bytes, i32] = Map.new();
   table.set(b"\xde\xad\xbe\xef", 7);
   let s = test::eqI32(s, "a literal content-keys a Map", 7, table.getOr(b"\xde\xad\xbe\xef", -1));
 

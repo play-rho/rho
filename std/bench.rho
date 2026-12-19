@@ -107,7 +107,7 @@ pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) ->
   } else {
     iters
   };
-  let times: Array[f64] = Array.new();
+  let mut times: Array[f64] = Array.new();
   let mut b = 0;
   while b < batchCount {
     let t0 = clock::now();

@@ -63,7 +63,7 @@ fn recording() -> Array[i32] {
 fn main() -> i32 {
   // The recorded bytes as the reader's source.
   let rec = recording();
-  let wire = Bytes.new(rec.len());
+  let mut wire = Bytes.new(rec.len());
   for b in rec {
     wire.push(b);
   }

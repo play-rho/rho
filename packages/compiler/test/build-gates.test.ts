@@ -25,11 +25,11 @@ const SURFACES: { name: string; source: string }[] = [
   },
   {
     name: "an Array window load",
-    source: `fn main() -> i32 { let a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }`,
+    source: `fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }`,
   },
   {
     name: "a Bytes window store",
-    source: `fn main() -> i32 { let b = Bytes.new(); b.storeI32x4(0, 1i32.i32x4Splat()); 0 }`,
+    source: `fn main() -> i32 { let mut b = Bytes.new(); b.storeI32x4(0, 1i32.i32x4Splat()); 0 }`,
   },
 ];
 

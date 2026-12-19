@@ -56,7 +56,7 @@ fn clipOf(xs: Array[f32], rate: i32) -> audio::Clip {
 fn main() -> i32 {
   // One second of seeded signal at 8000 Hz: the binary drivers' LCG, one
   // draw per frame, mapped into [-1, 1] as the api driver's meter row does.
-  let xs: Array[f32] = Array.new();
+  let mut xs: Array[f32] = Array.new();
   let mut seed = 987654321;
   let mut i = 0;
   while i < 8000 {

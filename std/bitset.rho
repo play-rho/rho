@@ -241,7 +241,7 @@ pub fn has(s: Bitset, i: i32) -> bool {
 /// ```
 ///
 /// Prints `2`, `5`, `70` — one line each, ascending.
-pub fn set(s: Bitset, i: i32) -> Bitset {
+pub fn set(mut s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
   }
@@ -262,7 +262,7 @@ pub fn set(s: Bitset, i: i32) -> Bitset {
 /// # Returns
 ///
 /// - the set with bit `i` cleared, trailing all-zero words trimmed away
-pub fn clear(s: Bitset, i: i32) -> Bitset {
+pub fn clear(mut s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
   }
@@ -288,7 +288,7 @@ pub fn clear(s: Bitset, i: i32) -> Bitset {
 ///
 /// - the set with bit `i` inverted; a bit past the span flips up from the
 ///   zero it reads as
-pub fn flip(s: Bitset, i: i32) -> Bitset {
+pub fn flip(mut s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
   }
@@ -343,7 +343,7 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
 /// ```
 ///
 /// Prints `5`, then `10 11 12 13 14`.
-pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
+pub fn setRange(mut s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
   } else {
@@ -373,7 +373,7 @@ pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
 /// # Returns
 ///
 /// - the set with 0..len(lo..hi) cleared within the span, trimmed
-pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
+pub fn clearRange(mut s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
   } else {
@@ -633,7 +633,7 @@ pub fn complement(a: Bitset) -> Bitset {
 ///
 /// Prints `5`, then `1` allocated word.
 pub fn bits(s: Bitset) -> Array[i32] {
-  let out: Array[i32] = Array.new();
+  let mut out: Array[i32] = Array.new();
   let mut w = 0;
   while w < s.words.len() {
     let word = s.words[w];
@@ -654,14 +654,14 @@ pub fn bits(s: Bitset) -> Array[i32] {
 // ------------------------------------------------------------- helpers --
 
 // Make word `w` allocated, growing with zero words as needed.
-fn growTo(s: Bitset, w: i32) {
+fn growTo(mut s: Bitset, w: i32) {
   while s.words.len() <= w {
     s.words.push(0);
   }
 }
 
 // Drop trailing all-zero words (keeps the equality law true).
-fn trim(s: Bitset) {
+fn trim(mut s: Bitset) {
   while s.words.len() > 0 && s.words[s.words.len() - 1] == 0 {
     s.words.pop();
   }

@@ -47,7 +47,7 @@ fn hexDigit(v: i32) -> string {
 // Build document bytes from a source string (ASCII fixtures plus \xNN
 // spellings cover everything the driver needs).
 fn doc(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
@@ -68,7 +68,7 @@ fn hxv(c: i32) -> i32 {
 
 // Binary fixture from a hex string (used for the hand-built WAV files).
 fn hx(s: string) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i + 1 < s.len() {
@@ -79,7 +79,7 @@ fn hx(s: string) -> Bytes {
 }
 
 fn cat(a: Bytes, b: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -162,7 +162,7 @@ fn wrep(b: Bytes) -> string {
 
 // Copy of `b` with byte `i` replaced by `v` (one corruption at a time).
 fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut k = 0;
   while k < b.len() {
     if k == i {
@@ -191,7 +191,7 @@ fn patch2(b: Bytes, i: i32, v: i32) -> Bytes {
 
 // The bytes of `b` past index `n` (a truncated file).
 fn cutFrom(b: Bytes, n: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let mut k = 0;
   while k < n {
     out.push(b[k]);

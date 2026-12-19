@@ -161,7 +161,6 @@
 import "bytesio.rho";
 import "hash.rho";
 import "inflate.rho";
-import "math.rho";
 import "simd.rho";
 
 // ------------------------------------------------------------- errors --
@@ -199,17 +198,6 @@ pub fn errPos(e: ImageErr) -> i32 {
   }
 }
 
-/// The zlib boundary, spelled once: `?` carries a std/inflate refusal
-/// into this unit's own error type through the compiler's From
-/// conversion (spec/style.md's error convention) — the decompressor's
-/// message and its offset ride the `Corrupt` variant, so a truncated
-/// zlib stream reports like any other corrupt raster.
-impl From[inflate::InflateErr] for ImageErr {
-  fn from(e: inflate::InflateErr) -> ImageErr {
-    return ImageErr::Corrupt(e.msg, e.pos);
-  }
-}
-
 // ------------------------------------------------------------- image --
 
 /// An RGB8 image: `width * height * 3` interleaved bytes, row-major from the
@@ -224,7 +212,7 @@ pub struct Image {
 /// one allocation. Negative or zero sizes yield the empty buffer (no trap);
 /// the checked entry points validate before building.
 pub fn newImage(width: i32, height: i32) -> Image {
-  let pixels: Bytes = Bytes.new(width * height * 3);
+  let mut pixels: Bytes = Bytes.new(width * height * 3);
   let n = width * height * 3;
   let mut i = 0;
   while i < n {
@@ -311,7 +299,7 @@ pub fn combineAlpha(a: i32, b: i32) -> i32 {
 /// the identity on `dst` and `ea = 255` the identity on `src` EXACTLY (the
 /// correction term can never reach the divisor), so an opaque paint writes
 /// its color bit for bit.
-pub fn blendChannel(src: i32, dst: i32, ea: i32) -> i32 {
+pub fn blendChannel(src: i32, mut dst: i32, ea: i32) -> i32 {
   (src * ea + dst * (255 - ea) + 127) / 255
 }
 
@@ -332,7 +320,7 @@ pub struct Mask {
 /// A fresh all-zero mask: `w * h` zeroed bytes, reserved in one
 /// allocation. Negative or zero sizes yield the empty buffer (no trap).
 pub fn maskClear(w: i32, h: i32) -> Mask {
-  let cov: Bytes = Bytes.new(w * h);
+  let mut cov: Bytes = Bytes.new(w * h);
   let n = w * h;
   let mut i = 0;
   while i < n {
@@ -355,11 +343,11 @@ pub fn maskGet(m: Mask, x: i32, y: i32) -> i32 {
 /// Write one coverage byte at (x, y), clamped into 0..255 (no wrap
 /// surprise). A coordinate outside the mask is ignored. The mask mutates
 /// in place — the paint path's law, std/geom's fills' own.
-pub fn maskSet(m: Mask, x: i32, y: i32, v: i32) {
+pub fn maskSet(mut m: Mask, x: i32, y: i32, v: i32) {
   if x < 0 || y < 0 || x >= m.w || y >= m.h {
     return;
   }
-  m.cov[y * m.w + x] = math::clamp(v, 0, 255);
+  m.cov[y * m.w + x] = clampCh(v);
 }
 
 /// The union compose of two same-sized masks: pixel k's coverage is
@@ -370,7 +358,7 @@ pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
   if a.w != b.w || a.h != b.h {
     return Result::Err(ImageErr::BadArgs("maskOver needs two same-sized masks", 0));
   }
-  let out = maskClear(a.w, a.h);
+  let mut out = maskClear(a.w, a.h);
   let n = a.w * a.h;
   let mut i = 0;
   while i < n {
@@ -390,7 +378,7 @@ pub fn maskOver(a: Mask, b: Mask) -> Result[Mask, ImageErr] {
 /// alpha byte becomes the mask's coverage byte — the surface `decodeRgba`
 /// answers turns into the soft mask `maskOnto` runs.
 pub fn maskFromAlpha(img: Rgba) -> Mask {
-  let out = maskClear(img.w, img.h);
+  let mut out = maskClear(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
   while i < n {
@@ -419,7 +407,7 @@ pub struct Rgba {
 /// empty buffer (no trap); the checked entry points validate before
 /// building.
 pub fn rgbaNew(w: i32, h: i32) -> Rgba {
-  let pixels: Bytes = Bytes.new(w * h * 4);
+  let mut pixels: Bytes = Bytes.new(w * h * 4);
   let n = w * h * 4;
   let mut i = 0;
   while i < n {
@@ -434,6 +422,19 @@ pub fn rgbaNew(w: i32, h: i32) -> Rgba {
 // up front the pushes never reallocate (the known-size-builder law).
 fn blankRgba(w: i32, h: i32) -> Rgba {
   Rgba { w, h, pixels: Bytes.new(w * h * 4) }
+}
+
+// One channel clamped into 0..255 (no wrap surprise — the paint laws).
+fn clampCh(v: i32) -> i32 {
+  if v < 0 {
+    0
+  } else {
+    if v > 255 {
+      255
+    } else {
+      v
+    }
+  }
 }
 
 // One contribution capped at 255 (the additive op's saturation law).
@@ -470,7 +471,7 @@ pub fn rgbaPixelsEqual(a: Rgba, b: Rgba) -> bool {
 /// color bytes and answers alpha 255 — the surface an always-opaque paint
 /// starts from.
 pub fn rgbaFromImage(img: Image) -> Rgba {
-  let out = blankRgba(img.width, img.height);
+  let mut out = blankRgba(img.width, img.height);
   let n = img.width * img.height;
   let mut i = 0;
   while i < n {
@@ -492,7 +493,7 @@ pub fn rgbaFromImage(img: Image) -> Rgba {
 /// must keep its alpha never flattens (decodeRgba/encodePngRgba carry it
 /// whole).
 pub fn imageFromRgba(img: Rgba) -> Image {
-  let out = blankImage(img.w, img.h);
+  let mut out = blankImage(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
   while i < n {
@@ -513,11 +514,11 @@ pub fn imageFromRgba(img: Rgba) -> Image {
 /// leaves dst untouched. The surfaces must be same-sized (a mismatch is a
 /// BadArgs refusal); the answer is fresh and the arguments' pixels are
 /// untouched.
-pub fn over(src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
+pub fn over(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
     return Result::Err(ImageErr::BadArgs("over needs two same-sized surfaces", 0));
   }
-  let out = blankRgba(src.w, src.h);
+  let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
   let mut i = 0;
   while i < n {
@@ -538,11 +539,11 @@ pub fn over(src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
 /// sa)`. Light accumulates: two half-alpha whites meet near one full
 /// white. Same-sized surfaces or BadArgs; fresh answer, arguments
 /// untouched.
-pub fn plus(src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
+pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
   if src.w != dst.w || src.h != dst.h {
     return Result::Err(ImageErr::BadArgs("plus needs two same-sized surfaces", 0));
   }
-  let out = blankRgba(src.w, src.h);
+  let mut out = blankRgba(src.w, src.h);
   let n = src.w * src.h;
   let mut i = 0;
   while i < n {
@@ -563,8 +564,8 @@ pub fn plus(src: Rgba, dst: Rgba) -> Result[Rgba, ImageErr] {
 /// the identity, 255 clears every alpha to 0. Fresh surface; the
 /// argument's pixels are untouched.
 pub fn erase(img: Rgba, amount: i32) -> Rgba {
-  let amt = math::clamp(amount, 0, 255);
-  let out = blankRgba(img.w, img.h);
+  let amt = clampCh(amount);
+  let mut out = blankRgba(img.w, img.h);
   let n = img.w * img.h;
   let mut i = 0;
   while i < n {
@@ -588,11 +589,11 @@ pub fn erase(img: Rgba, amount: i32) -> Rgba {
 /// mask pixels past the surface clip off. The surface mutates IN PLACE —
 /// the paint path's law, std/geom's fills' own — and the answer counts
 /// the pixels written.
-pub fn maskOnto(dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
-  let rr = math::clamp(r, 0, 255);
-  let gg = math::clamp(g, 0, 255);
-  let bb = math::clamp(b, 0, 255);
-  let aa = math::clamp(a, 0, 255);
+pub fn maskOnto(mut dst: Rgba, m: Mask, x0: i32, y0: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
+  let rr = clampCh(r);
+  let gg = clampCh(g);
+  let bb = clampCh(b);
+  let aa = clampCh(a);
   // The mask's window on the surface, clipped once (no per-pixel bounds
   // work): rows first, then columns.
   let mut my = 0;
@@ -645,7 +646,7 @@ fn be32At(b: Bytes, i: i32) -> i32 {
   b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]
 }
 
-fn pushBe32(out: Bytes, v: i32) {
+fn pushBe32(mut out: Bytes, v: i32) {
   out.push(v.shr_u(24));
   out.push(v.shr_u(16));
   out.push(v.shr_u(8));
@@ -661,7 +662,7 @@ fn tagAt(b: Bytes, i: i32, s: string) -> bool {
 }
 
 // The decimal digits of `v` (v >= 0), most significant first.
-fn pushDec(out: Bytes, v: i32) {
+fn pushDec(mut out: Bytes, v: i32) {
   if v == 0 {
     out.push(0x30);
     return;
@@ -684,6 +685,18 @@ fn pushDec(out: Bytes, v: i32) {
 // every negative lands on 0). The one byte-rounding rule all the ops share.
 fn clampByte(v: f64) -> i32 {
   (v + 0.5) as byte as i32
+}
+
+fn clampi(v: i32, lo: i32, hi: i32) -> i32 {
+  if v < lo {
+    lo
+  } else {
+    if v > hi {
+      hi
+    } else {
+      v
+    }
+  }
 }
 
 // The Paeth predictor, RFC 2083 6.6: nearest of a/b/c to p = a + b - c,
@@ -728,6 +741,16 @@ fn channelsOf(colorType: i32) -> i32 {
     3 => 1,
     4 => 2,
     _ => 4,
+  }
+}
+
+// Inflate the concatenated IDAT payload, mapping an InflateErr onto the
+// decoder's own error type so `?` can carry it (a plain `?` cannot cross
+// the two error types).
+fn inflateIdat(z: Bytes) -> Result[Bytes, ImageErr] {
+  match inflate::inflateZlib(z) {
+    Result::Ok(b) => Result::Ok(b),
+    Result::Err(e) => Result::Err(ImageErr::Corrupt(e.msg, e.pos)),
   }
 }
 
@@ -957,10 +980,9 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
     return Result::Err(ImageErr::BadChunk("missing plte", pos));
   }
   // The zlib stream: one, whole, Adler-32-verified (std/inflate's law).
-  // The error rides the decoder's own type: the From[InflateErr] bridge
-  // turns an InflateErr's message and IDAT-relative offset into Corrupt's
-  // payload (module header's law).
-  let inflated = inflate::inflateZlib(idat)?;
+  // The error rides the decoder's own type: an InflateErr's message and
+  // IDAT-relative offset become Corrupt's payload (module header's law).
+  let inflated = inflateIdat(idat)?;
   // The inflated size is pinned before any pixel is produced. i64 math, so
   // an IHDR claiming a row wider than i32 cannot wrap its way past the check.
   let channels = channelsOf(colorType);
@@ -991,7 +1013,7 @@ fn pngWalk(data: Bytes, wantTrns: bool) -> Result[PngParts, ImageErr] {
 // against `prev`. Answers the filter type, or -1 for an illegal one (the
 // caller reports it at the row's own stream offset).
 fn defilterRow(
-  cur: Bytes,
+  mut cur: Bytes,
   prev: Bytes,
   inflated: Bytes,
   rowStart: i32,
@@ -1074,7 +1096,7 @@ fn decodeRgbRows(p: PngParts) -> Result[Image, ImageErr] {
     cur.push(0);
     f += 1;
   }
-  let out = blankImage(p.width, p.height);
+  let mut out = blankImage(p.width, p.height);
   let mut y = 0;
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
@@ -1151,7 +1173,7 @@ fn decodeRgbaRows(p: PngParts) -> Result[Rgba, ImageErr] {
     cur.push(0);
     f += 1;
   }
-  let out = blankRgba(p.width, p.height);
+  let mut out = blankRgba(p.width, p.height);
   let mut y = 0;
   while y < p.height {
     let rowStart = y * (rowBytesI + 1);
@@ -1277,7 +1299,7 @@ pub fn encodePng(img: Image) -> Bytes {
   let rowBytes = img.width * 3;
   // The filtered raster: one zero byte (filter None) per scanline, then the
   // RGB bytes. Sizes are known up front — the reserved-buffer law.
-  let raw: Bytes = Bytes.new((rowBytes + 1) * img.height);
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.height);
   let mut y = 0;
   while y < img.height {
     raw.push(0);
@@ -1289,7 +1311,7 @@ pub fn encodePng(img: Image) -> Bytes {
     }
     y += 1;
   }
-  let ihdr: Bytes = Bytes.new(13);
+  let mut ihdr: Bytes = Bytes.new(13);
   pushBe32(ihdr, img.width);
   pushBe32(ihdr, img.height);
   ihdr.push(8); // bit depth
@@ -1301,7 +1323,7 @@ pub fn encodePng(img: Image) -> Bytes {
   // block encoding (the stored path survives as inflate's fallback).
   let idat = inflate::zlibCompress(raw);
   let empty: Bytes = Bytes.new();
-  let out: Bytes = Bytes.new(57 + idat.len());
+  let mut out: Bytes = Bytes.new(57 + idat.len());
   // 137 "PNG" \r \n \x1a \n
   out.push(137);
   out.push(80);
@@ -1326,7 +1348,7 @@ pub fn encodePngRgba(img: Rgba) -> Bytes {
   let rowBytes = img.w * 4;
   // The filtered raster: one zero byte (filter None) per scanline, then
   // the RGBA bytes (the reserved-buffer law).
-  let raw: Bytes = Bytes.new((rowBytes + 1) * img.h);
+  let mut raw: Bytes = Bytes.new((rowBytes + 1) * img.h);
   let mut y = 0;
   while y < img.h {
     raw.push(0);
@@ -1338,7 +1360,7 @@ pub fn encodePngRgba(img: Rgba) -> Bytes {
     }
     y += 1;
   }
-  let ihdr: Bytes = Bytes.new(13);
+  let mut ihdr: Bytes = Bytes.new(13);
   pushBe32(ihdr, img.w);
   pushBe32(ihdr, img.h);
   ihdr.push(8); // bit depth
@@ -1348,7 +1370,7 @@ pub fn encodePngRgba(img: Rgba) -> Bytes {
   ihdr.push(0); // no interlace
   let idat = inflate::zlibCompress(raw);
   let empty: Bytes = Bytes.new();
-  let out: Bytes = Bytes.new(57 + idat.len());
+  let mut out: Bytes = Bytes.new(57 + idat.len());
   // 137 "PNG" \r \n \x1a \n
   out.push(137);
   out.push(80);
@@ -1468,7 +1490,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   if data.len() - start != need {
     return Result::Err(ImageErr::Corrupt("trailing data after ppm raster", start + need));
   }
-  let out = blankImage(w.0, h.0);
+  let mut out = blankImage(w.0, h.0);
   let mut i = 0;
   while i < need {
     out.pixels.push(data[start + i]);
@@ -1481,7 +1503,7 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
 /// the raster — nothing else, byte for byte what `readPpm` parses back.
 pub fn writePpm(img: Image) -> Bytes {
   let n = img.width * img.height * 3;
-  let out: Bytes = Bytes.new(n + 32);
+  let mut out: Bytes = Bytes.new(n + 32);
   out.push(0x50); // P
   out.push(0x36); // 6
   out.push(0x0A);
@@ -1520,7 +1542,7 @@ pub fn writePpm(img: Image) -> Bytes {
 ///
 /// Prints `42 42 42` — the gray stored in a fresh image.
 pub fn toGray(img: Image) -> Image {
-  let out = blankImage(img.width, img.height);
+  let mut out = blankImage(img.width, img.height);
   let n = img.width * img.height;
   let mut i = 0;
   while i < n {
@@ -1545,7 +1567,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   if w2 < 1 || h2 < 1 {
     return Result::Err(ImageErr::BadArgs("resize needs a positive size", 0));
   }
-  let out = blankImage(w2, h2);
+  let mut out = blankImage(w2, h2);
   // Per destination column: the two source columns and the fractional step.
   // All three arrays fill to exactly w2 entries, so the reservation serves
   // the fill loops with no intermediate growth.
@@ -1568,7 +1590,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
     };
     let x0 = sc as i32;
     xs0.push(x0);
-    xs1.push(math::clamp(x0 + 1, 0, img.width - 1));
+    xs1.push(clampi(x0 + 1, 0, img.width - 1));
     fx.push(sc - x0 as f64);
     x += 1;
   }
@@ -1585,7 +1607,7 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
       }
     };
     let y0 = sc as i32;
-    let y1 = math::clamp(y0 + 1, 0, img.height - 1);
+    let y1 = clampi(y0 + 1, 0, img.height - 1);
     let fy = sc - y0 as f64;
     let row0 = y0 * img.width * 3;
     let row1 = y1 * img.width * 3;
@@ -1623,7 +1645,7 @@ pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageEr
   if x < 0 || y < 0 || x + w > img.width || y + h > img.height {
     return Result::Err(ImageErr::BadArgs("crop rectangle outside the image", 0));
   }
-  let out = blankImage(w, h);
+  let mut out = blankImage(w, h);
   let mut row = 0;
   while row < h {
     let src = (y + row) * img.width * 3 + x * 3;
@@ -1639,7 +1661,7 @@ pub fn crop(img: Image, x: i32, y: i32, w: i32, h: i32) -> Result[Image, ImageEr
 
 /// Mirrored left-right. Fresh image; the argument's pixels are untouched.
 pub fn flipH(img: Image) -> Image {
-  let out = blankImage(img.width, img.height);
+  let mut out = blankImage(img.width, img.height);
   let mut y = 0;
   while y < img.height {
     let base = y * img.width * 3;
@@ -1658,7 +1680,7 @@ pub fn flipH(img: Image) -> Image {
 
 /// Mirrored top-bottom. Fresh image; the argument's pixels are untouched.
 pub fn flipV(img: Image) -> Image {
-  let out = blankImage(img.width, img.height);
+  let mut out = blankImage(img.width, img.height);
   let mut y = 0;
   while y < img.height {
     let src = (img.height - 1 - y) * img.width * 3;
@@ -1679,7 +1701,7 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
   if kernel.len() != 9 {
     return Result::Err(ImageErr::BadArgs("kernel must hold 9 weights", 0));
   }
-  let out = blankImage(img.width, img.height);
+  let mut out = blankImage(img.width, img.height);
   let mut y = 0;
   while y < img.height {
     let mut x = 0;
@@ -1689,10 +1711,10 @@ pub fn convolve3x3(img: Image, kernel: Array[f32]) -> Result[Image, ImageErr] {
         let mut acc: f32 = 0.0;
         let mut ky = 0;
         while ky < 3 {
-          let ny = math::clamp(y + ky - 1, 0, img.height - 1);
+          let ny = clampi(y + ky - 1, 0, img.height - 1);
           let mut kx = 0;
           while kx < 3 {
-            let nx = math::clamp(x + kx - 1, 0, img.width - 1);
+            let nx = clampi(x + kx - 1, 0, img.width - 1);
             acc += kernel[ky * 3 + kx] * img.pixels[(ny * img.width + nx) * 3 + c] as f32;
             kx += 1;
           }

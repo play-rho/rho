@@ -35,7 +35,7 @@ fn main() -> i32 {
   let full = img.data[0..img.data.len()];
 
   // Re-slices: pure word copies of the view, per row.
-  let row0 = full[0..img.w];
+  let mut row0 = full[0..img.w];
   let row1 = full[img.w..2 * img.w];
 
   // The region compare: structural equality over the two windows.
@@ -59,7 +59,7 @@ fn main() -> i32 {
 
   // A Bytes field views as Slice[byte]; the same structural == over its
   // windows, element type byte.
-  let tag = Tag { name: Bytes.new() };
+  let mut tag = Tag { name: Bytes.new() };
   tag.name.push(0x72);
   tag.name.push(0x68);
   tag.name.push(0x6F);

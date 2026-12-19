@@ -536,7 +536,7 @@ fn fld(nodes: Array[i64], i: i32, k: i32) -> i64 {
   nodes[i * slot() + k]
 }
 
-fn pushNode(nodes: Array[i64], kind: i64, x1: i64, x2: i64, x3: i64, x4: i64, x5: i64, x6: i64) {
+fn pushNode(mut nodes: Array[i64], kind: i64, x1: i64, x2: i64, x3: i64, x4: i64, x5: i64, x6: i64) {
   nodes.push(kind);
   nodes.push(x1);
   nodes.push(x2);
@@ -1311,7 +1311,7 @@ fn layoutLine(
   over: i32,
   page: i32,
   penY: f64,
-  out: Laid,
+  mut out: Laid,
 ) -> (i64, i64) {
   let nat = measureLine(t, nodes, start, step);
   let natW = nat.0;
@@ -1546,7 +1546,7 @@ pub fn layoutDoc(t: Typeset, text: string) -> Result[Laid, TexErr] {
 // blank lines between non-blank lines each count once; leading and
 // trailing blanks vanish.
 fn splitParas(text: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let lines = splitLines(text);
   let mut cur = "";
   let mut have = false;
@@ -1585,7 +1585,7 @@ fn isBlank(l: string) -> bool {
 }
 
 fn splitLines(text: string) -> Array[string] {
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let cs = text.chars();
   let mut cur = "";
   let mut i = 0;

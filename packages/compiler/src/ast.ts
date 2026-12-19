@@ -64,7 +64,7 @@ export interface Param {
    * instead of an owned copy. Only the bare `self` spelling carries it
    * (`mut` before the binding, the same reading of `mut` a `let mut` has);
    * the checker refuses it on the carriers the mut-self design reserves
-   * (trait requirements and impls, operator traits, enums, value structs).
+   * (trait requirements and operator traits, enums, value structs).
    */
   mutSelf?: boolean;
   /**
@@ -80,6 +80,14 @@ export interface Param {
    * externs refuse them, and they never take part in overload resolution.
    */
   defaultValue?: Expr;
+  /**
+   * True for an ordinary (`non-self`) parameter declared `mut name: T`: the
+   * body may write through the binding — field writes, builtin mutators,
+   * index writes — exactly like a `let mut` local. The mut-self spelling
+   * keeps its own flag; this one is the one-mutability-law's parameter form
+   * (a parameter is a binding like any other).
+   */
+  mutBinding?: boolean;
   span: Span;
 }
 
@@ -497,6 +505,14 @@ export interface ForStmt {
    */
   indexName?: string;
   indexNameSpan?: Span;
+  /**
+   * True when the header spelled `for mut x in ...`: the element bindings
+   * (the loop variable, every destructured name) are mutable bindings — the
+   * body may write through them (field writes, builtin mutators, index
+   * writes) under the one mutability law. The optional index binding (`for
+   * i, v in ...`) stays an immutable counter either way.
+   */
+  mutVars?: boolean;
   iterable: ForIterable;
   body: BlockExpr;
   span: Span;

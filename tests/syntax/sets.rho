@@ -5,7 +5,7 @@ import "std/test";
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let tags: Set[string] = { "wasm", "rho", "wasm" };
+  let mut tags: Set[string] = { "wasm", "rho", "wasm" };
   let s = test::eqI32(s, "duplicates dedup the way repeated adds would", 2, tags.len());
   let s = test::eqBool(s, "has answers membership", true, tags.has("rho"));
   let s = test::eqBool(s, "an absent element is not had", false, tags.has("js"));

@@ -107,7 +107,7 @@ fn main() -> i32 {
   // D. A leading mark's mangled spelling — three U+FFFD characters
   // (EF BF BD x3), what the pre-fix decoder made of a raw BOM — skipped
   // by the parser; the raw EF BB BF prefix is accepted too.
-  let d = Bytes.new();
+  let mut d = Bytes.new();
   for v in [0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD] {
     d.push(v);
   }
@@ -115,7 +115,7 @@ fn main() -> i32 {
     d.push(b);
   }
   let s = runCase(s, "mangled bom", "mangled bom: ok", d);
-  let e = Bytes.new();
+  let mut e = Bytes.new();
   for v in [0xEF, 0xBB, 0xBF] {
     e.push(v);
   }

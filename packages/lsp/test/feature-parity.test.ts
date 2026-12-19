@@ -145,7 +145,7 @@ describe("slice views: the LSP surfaces", () => {
       const mainPath = join(dir, "main.rho");
       const source = [
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
         "  xs.push(1);",
         "  let s = xs[0..2];",
@@ -192,7 +192,7 @@ describe("slice views: the LSP surfaces", () => {
       const mainPath = join(dir, "main.rho");
       const source = [
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
         "  let s = xs[0..2];",
         "  let again = xs[0..1];",
@@ -301,7 +301,7 @@ describe("sort::byCmp and the generic std fns: hover through the merge", () => {
         'import "std/sort";',
         "",
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
         "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
         "  let desc = sort::byCmp(xs, fn(a, b) => b - a);",
@@ -339,7 +339,7 @@ describe("closures with expected-type inference: the LSP surfaces", () => {
         'import "std/sort";',
         "",
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
         "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",
@@ -511,7 +511,7 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
         "}",
         "",
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
         "  match firstPos(xs) {",
         "    Option::Some(v) => v,",
@@ -538,7 +538,7 @@ describe("? on Option and the forgotten std import: the LSP surfaces", () => {
       const mainPath = join(dir, "main.rho");
       const source = [
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(3);",
         "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",
@@ -600,7 +600,7 @@ describe("inlay hints over a resolved analysis", () => {
         'import "std/sort";',
         "",
         "fn main() -> i32 {",
-        "  let xs: Array[i32] = Array.new();",
+        "  let mut xs: Array[i32] = Array.new();",
         "  xs.push(5);",
         "  let asc = sort::byCmp(xs, fn(a, b) => a - b);",
         "  asc.get(0)",

@@ -87,7 +87,7 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
         return n;
       }
       fn main() -> i32 {
-        let s: Set[string] = Set.new();
+        let mut s: Set[string] = Set.new();
         s.add("alpha");
         s.add("beta");
         s.add("alpha");
@@ -111,7 +111,7 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
         return n;
       }
       fn main() -> i32 {
-        let m: Map[string, string] = Map.new();
+        let mut m: Map[string, string] = Map.new();
         m.set("alpha", "aa");
         m.set("beta", "bbb");
         count(m)
@@ -137,10 +137,10 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
         return n;
       }
       fn main() -> i32 {
-        let m: Map[i32, f64] = Map.new();
+        let mut m: Map[i32, f64] = Map.new();
         m.set(1, 2.5);
         m.set(2, 3.5);
-        let mi: Map[string, i64] = Map.new();
+        let mut mi: Map[string, i64] = Map.new();
         mi.set("a", 40);
         mi.set("bb", 60);
         wide(m, mi)
@@ -163,7 +163,7 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
         return n;
       }
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 3);
         m.set("bb", 7);
         count(m)
@@ -188,7 +188,7 @@ describe("iteration allocates nothing: the no-snapshot law", () => {
         return n;
       }
       fn main() -> i32 {
-        let m: Map[i32, (i32, i32)] = Map.new();
+        let mut m: Map[i32, (i32, i32)] = Map.new();
         m.set(1, (10, 2));
         m.set(2, (20, 3));
         count(m)

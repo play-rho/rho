@@ -13,7 +13,7 @@ fn main() -> i32 {
   }
 
   // Bytes is a growable byte buffer; `for` walks it byte by byte.
-  let header: Bytes = Bytes.new();
+  let mut header: Bytes = Bytes.new();
   header.push(0x72);
   header.push(0x68);
   header.push(0x6F);
@@ -24,7 +24,7 @@ fn main() -> i32 {
 
   // `remove` reports whether the key was present; `keys()` is a
   // snapshot array, taken when the call runs.
-  let stock: Map[string, i32] = { "bolt": 5, "nut": 9 };
+  let mut stock: Map[string, i32] = { "bolt": 5, "nut": 9 };
   let had = stock.remove("bolt");
   let missed = stock.remove("bolt");
   let keys = stock.keys();

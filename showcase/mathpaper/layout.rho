@@ -394,12 +394,12 @@ struct Part {
 // Translate a laid box by (dx, dy). Polylines are absolute points, so
 // they shift coordinate-wise; everything else shifts as a point.
 fn shiftBox(l: Laid, dx: f64, dy: f64) -> Laid {
-  let out: Array[LItem] = Array.new(l.items.len());
+  let mut out: Array[LItem] = Array.new(l.items.len());
   for it in l.items {
     match it {
       LItem::G(g) => out.push(LItem::G(GlyphInst { key: g.key, x: g.x + dx, y: g.y + dy, s: g.s })),
       LItem::P(pts) => {
-        let sh: Array[f64] = Array.new(pts.len());
+        let mut sh: Array[f64] = Array.new(pts.len());
         let mut i = 0;
         while i + 1 < pts.len() {
           sh.push(pts[i] + dx);
@@ -417,7 +417,7 @@ fn shiftBox(l: Laid, dx: f64, dy: f64) -> Laid {
 // Join two laid boxes with a horizontal gap (baselines align).
 fn join2(a: Laid, gap: f64, b: Laid) -> Laid {
   let right = shiftBox(b, a.wid + gap, 0.0);
-  let out: Array[LItem] = Array.new(a.items.len() + right.items.len());
+  let mut out: Array[LItem] = Array.new(a.items.len() + right.items.len());
   for it in a.items {
     out.push(it);
   }
@@ -455,7 +455,7 @@ pub fn lay(font: glyphs::Font, n: parse::MNode, scale: f64) -> Laid {
 // One glyph as a whole box (its metrics ARE the box).
 fn oneGlyph(font: glyphs::Font, key: string, scale: f64) -> Laid {
   let m = glyphs::metricsOf(font, key);
-  let items: Array[LItem] = [LItem::G(GlyphInst { key: key, x: 0.0, y: 0.0, s: scale })];
+  let mut items: Array[LItem] = [LItem::G(GlyphInst { key: key, x: 0.0, y: 0.0, s: scale })];
   Laid { items: items, asc: m.asc * scale, desc: m.desc * scale, wid: m.adv * scale }
 }
 
@@ -493,14 +493,14 @@ fn layFunc(font: glyphs::Font, name: string, scale: f64) -> Laid {
 }
 
 fn emptyLaid() -> Laid {
-  let items: Array[LItem] = [];
+  let mut items: Array[LItem] = [];
   Laid { items: items, asc: 0.0, desc: 0.0, wid: 0.0 }
 }
 
 // Append one glyph to a growing absolute-item list (the glyphs share the
 // baseline, so only the widths compose).
 fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs::Met, scale: f64) -> Laid {
-  let out: Array[LItem] = Array.new(acc.items.len() + 1);
+  let mut out: Array[LItem] = Array.new(acc.items.len() + 1);
   for it in acc.items {
     out.push(it);
   }
@@ -515,7 +515,7 @@ fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs::Met, scale: f64) -> Laid {
 
 // A row: lay the children, apply the class table between neighbors.
 fn layRow(font: glyphs::Font, items: Array[parse::MNode], scale: f64) -> Laid {
-  let parts: Array[Part] = Array.new(items.len());
+  let mut parts: Array[Part] = Array.new(items.len());
   for it in items {
     parts.push(Part { cls: nodeClass(it), box: lay(font, it, scale) });
   }
@@ -569,7 +569,7 @@ fn layFrac(font: glyphs::Font, num: parse::MNode, den: parse::MNode, scale: f64)
   let denY = axis() * scale - ruleT() / 2.0 * scale - fracPad() * scale - dl.asc;
   let num = shiftBox(nl, fracSide() * scale + (inner - nl.wid) / 2.0, numY);
   let den = shiftBox(dl, fracSide() * scale + (inner - dl.wid) / 2.0, denY);
-  let items: Array[LItem] = Array.new(num.items.len() + den.items.len() + 1);
+  let mut items: Array[LItem] = Array.new(num.items.len() + den.items.len() + 1);
   for it in num.items {
     items.push(it);
   }
@@ -591,7 +591,7 @@ fn laySqrt(font: glyphs::Font, body: parse::MNode, scale: f64) -> Laid {
   let qY = 0.0 - c.desc - 0.05 * scale;
   let hook: Array[f64] = [0.0, bh * 0.55, 0.05 * scale, bh * 0.55, 0.16 * scale, qY, hookX, bh];
   let body2 = shiftBox(c, hookX, 0.0);
-  let items: Array[LItem] = Array.new(body2.items.len() + 2);
+  let mut items: Array[LItem] = Array.new(body2.items.len() + 2);
   items.push(LItem::P(hook));
   for it in body2.items {
     items.push(it);
@@ -614,7 +614,7 @@ fn layScripts(
   let bl = lay(font, base, scale);
   let ss = scale * scriptScale();
   let supX = bl.wid + scriptSpace() * scale;
-  let items: Array[LItem] = Array.new(bl.items.len() + 4);
+  let mut items: Array[LItem] = Array.new(bl.items.len() + 4);
   for it in bl.items {
     items.push(it);
   }

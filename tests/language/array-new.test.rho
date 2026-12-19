@@ -113,10 +113,10 @@ fn zeroAndClamp() -> i32 {
   // A zero COUNT is empty; the one-argument CAPACITY form still clamps a
   // negative hint instead of trapping — a length is data, a hint is not.
   let empty: Array[i32] = Array.new(0, 5);
-  let hinted: Array[i32] = Array.new(0 - 5);
+  let mut hinted: Array[i32] = Array.new(0 - 5);
   hinted.push(3);
   let bempty = Bytes.new(0, 7);
-  let bhinted = Bytes.new(0 - 5);
+  let mut bhinted = Bytes.new(0 - 5);
   bhinted.push(3);
   (empty.len() + bempty.len()) * 10 + hinted.len() + bhinted.len()
 }

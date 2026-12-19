@@ -34,7 +34,7 @@ fn rowJson(
   src: Bytes,
   plan: csv::CsvPlan,
   r: i32,
-  stations: Set[string],
+  mut stations: Set[string],
 ) -> Result[json::Json, string] {
   let timeB = csv::fieldBytes(src, plan, r, 0);
   let stationB = csv::fieldBytes(src, plan, r, 1);

@@ -48,7 +48,7 @@ fn bad(no: i32, m: string) -> Result[model::Event, LineErr] {
 
 // Parse the whole array of lines; the first refusal answers `Err`.
 pub fn parseJsonl(lines: Array[string]) -> Result[Array[model::Event], LineErr] {
-  let events: Array[model::Event] = Array.new();
+  let mut events: Array[model::Event] = Array.new();
   let mut i = 0;
   while i < lines.len() {
     match eventOf(lines[i], i + 1) {

@@ -109,7 +109,7 @@ describe("Option/Result methods: the runtime laws", () => {
   it("unwrapOr answers the payload or the fallback, and the receiver keeps its value", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 1);
         let hit = m.get("a");
         let miss = m.get("z");
@@ -130,7 +130,7 @@ describe("Option/Result methods: the runtime laws", () => {
   it("unwrapOr moves a heap payload and a heap fallback with no leaks", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, string] = Map.new();
+        let mut m: Map[string, string] = Map.new();
         m.set("k", "hello");
         let s = m.get("k").unwrapOr("fallback");
         let n = m.get("missing").unwrapOr("fallback2");
@@ -146,7 +146,7 @@ describe("Option/Result methods: the runtime laws", () => {
   it("map over a scalar payload, including a heap result built into a fresh Some", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("a", 2);
         let doubled = m.get("a").map(fn(v: i32) -> i32 { v * 10 });
         let text = m.get("a").map(fn(v: i32) -> string { "x" });
@@ -235,7 +235,7 @@ describe("Option/Result methods: the runtime laws", () => {
   it("a method call on a fresh receiver (the moved-temp shape) stays leak-free in a loop", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         let mut i = 0;
         while i < 50 {
           m.set("k", i);
@@ -311,7 +311,7 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
         if v % 2 == 0 { Result::Ok(v / 2) } else { Result::Err("odd") }
       }
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("k", 21);
         let mapped = m.get("k").map(dub);
         let chained = Result::Ok(24).andThen(half);
@@ -340,7 +340,7 @@ describe("Option::unwrap: the trapping builtin", () => {
   it("a heap payload comes back whole and the receiver's RC stays balanced", async () => {
     const src = `
       fn main() -> i32 {
-        let m: Map[string, i32] = Map.new();
+        let mut m: Map[string, i32] = Map.new();
         m.set("k", 7);
         let v = m.get("k").unwrap();
         println("\${v}");

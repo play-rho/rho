@@ -76,13 +76,13 @@ describe("slices: the borrowing view surface", () => {
         return total;
       }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(3); xs.push(1); xs.push(4); xs.push(1);
-        let ys = xs;
+        let mut ys = xs;
         let s = xs[0..xs.len()];
         head_into(s);
         ys.push(50);
-        let head = s[0..2];
+        let mut head = s[0..2];
         let tail = s[2..4];
         head[1] = 10;
         let mut t = sum(tail) * 10 + s[1] + s.len();
@@ -111,11 +111,11 @@ describe("slices: the borrowing view surface", () => {
     const src = `
       fn main() -> i32 {
         let xs: Array[i32] = [10, 20, 30, 40];
-        let s = xs[0..4];
+        let mut s = xs[0..4];
         s[0] += 100;
         s[1] -= 3;
         s[2] *= 2;
-        let t = s[1..4];
+        let mut t = s[1..4];
         t[0] -= 1;
         t[2] /= 2;
         // The owner sees every write (the alias law), the re-slice's
@@ -125,11 +125,11 @@ describe("slices: the borrowing view surface", () => {
         // reference to the concat, the write releases the slot's old
         // string (the read must not double-count it).
         let ws: Array[string] = ["ab", "cd"];
-        let w = ws[0..2];
+        let mut w = ws[0..2];
         w[1] += "xy";
         // A byte view compounds through the bytes helpers, mask applied.
         let bs: Array[byte] = [200, 5];
-        let b = bs[0..2];
+        let mut b = bs[0..2];
         b[0] += 10;
         b[1] *= 3;
         acc + w[1].len() as i32 + b[0] as i32 + b[1] as i32
@@ -147,7 +147,7 @@ describe("slices: the borrowing view surface", () => {
 
   it("compound assign inside a loop over a slice stays RC-balanced", async () => {
     const src = `
-      fn bump(v: Slice[i32], by: i32) -> i32 {
+      fn bump(mut v: Slice[i32], by: i32) -> i32 {
         let mut i = 0;
         while i < v.len() {
           v[i] += by;
@@ -158,16 +158,16 @@ describe("slices: the borrowing view surface", () => {
         total
       }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         let mut k = 0;
         while k < 5 { xs.push(k); k += 1; }
-        let s = xs[0..5];
+        let mut s = xs[0..5];
         let mut acc = 0;
         for j in 0..s.len() {
           s[j] += j;
           acc += s[j];
         }
-        let t = s[1..4];
+        let mut t = s[1..4];
         let mut m = 0;
         while m < t.len() {
           t[m] *= 2;
@@ -187,7 +187,7 @@ describe("slices: the borrowing view surface", () => {
   it("an empty range is legal and yields the empty slice", async () => {
     const src = `
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1);
         let s = xs[1..1];
         let e = s[0..0];
@@ -207,14 +207,14 @@ describe("slices: the borrowing view surface", () => {
         return total;
       }
       fn main() -> i32 {
-        let buf = Bytes.new();
+        let mut buf = Bytes.new();
         buf.push(202); buf.push(101); buf.push(51);
         let alias = buf;
-        let view = buf[0..3];
+        let mut view = buf[0..3];
         let mut t = sumBytes(view) * 10 + view[1] as i32;
         view[2] = 255;
         t += view[2] as i32 - alias.get(2);
-        let arr: Array[byte] = Array.new();
+        let mut arr: Array[byte] = Array.new();
         arr.push(200); arr.push(201);
         let fromArray = arr[0..2];
         t += fromArray[0] as i32 + fromArray[1] as i32 + fromArray.len();
@@ -236,7 +236,7 @@ describe("slices: the borrowing view surface", () => {
         return t;
       }
       fn main() -> i32 {
-        let xs: Array[string] = Array.new();
+        let mut xs: Array[string] = Array.new();
         xs.push("alpha"); xs.push("beta"); xs.push("gamma");
         let s = xs[1..3];
         let first = s[0];
@@ -252,9 +252,9 @@ describe("slices: the borrowing view surface", () => {
   it("growth is transparent to the owner and fixed for the view window", async () => {
     const src = `
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1);
-        let ys = xs;
+        let mut ys = xs;
         let s = xs[0..1];
         ys.push(200);
         s.len() * 1000 + ys.get(0) * 100 + ys.get(1)
@@ -268,10 +268,10 @@ describe("slices: the borrowing view surface", () => {
   it("getUnchecked/setUnchecked skip the slice's own check and nothing else", async () => {
     const src = `
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(7); xs.push(8); xs.push(9);
         let alias = xs;
-        let s = xs[1..3];
+        let mut s = xs[1..3];
         s.setUnchecked(0, 80);
         let mut t = s.getUnchecked(0) * 10 + s.getUnchecked(1);
         t += alias.get(1) * 100;
@@ -289,7 +289,7 @@ describe("slices: the borrowing view surface", () => {
     const src = `
       fn middle3(v: Slice[i32]) -> i32 { v[1] }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(10); xs.push(20); xs.push(30);
         let s = xs[0..3];
         let a = middle3(s);
@@ -321,7 +321,7 @@ describe("slices: the borrowing view surface", () => {
     const src = `
       fn first[T](v: Slice[T]) -> T { v[0] }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(41); xs.push(42);
         let s = xs[0..2];
         first(s) * 10 + first(s[1..2])
@@ -337,7 +337,7 @@ describe("slices: the borrowing view surface", () => {
     const src = `
       fn main() -> i32 {
         let t: Slice[i32];
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(5); xs.push(6);
         t = xs[0..2];
         t[0] * 10 + t[1]
@@ -355,7 +355,7 @@ describe("slices: the borrowing view surface", () => {
     const src = `
       fn sum(v: Slice[i32]) -> i32 { v[0] + v[1] }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1); xs.push(2);
         let s = xs[0..2];
         let t = s[0..1];
@@ -383,7 +383,7 @@ describe("slices: the borrowing view surface", () => {
 
 describe("slices: the move law", () => {
   it("slicing a binding silences its mutating and moving uses; reads observe", async () => {
-    const base = "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n";
+    const base = "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n";
     const moved = "  let s = xs[0..1];\n";
     expectError(
       base + moved + "  xs.push(2);\n  return 0;\n}",
@@ -415,12 +415,12 @@ describe("slices: the move law", () => {
     // nothing. The leak check rides the run: the binding still drops exactly
     // once at scope end.
     const { ret, liveObjects } = await run(
-      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.len() * 10 + xs[1] + s.len();\n}",
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.len() * 10 + xs[1] + s.len();\n}",
     );
     assert.equal(ret, 23);
     assert.equal(liveObjects, 0);
     const { ret: retGet, liveObjects: liveGet } = await run(
-      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.get(0) + xs.getUnchecked(1) + s.len();\n}",
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..1];\n  return xs.get(0) + xs.getUnchecked(1) + s.len();\n}",
     );
     assert.equal(retGet, 4);
     assert.equal(liveGet, 0);
@@ -433,7 +433,7 @@ describe("slices: the move law", () => {
     );
     const src = `
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(9);
         let root = xs[0..1];
         let mut n = 0;
@@ -461,7 +461,7 @@ describe("slices: the outlives law", () => {
     // The chain t <- s <- xs: assigning a re-slice of s into an outer t
     // compares against xs's scope, not s's.
     expectE0216(
-      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let xs: Array[i32] = Array.new();\n    xs.push(1);\n    let s = xs[0..1];\n    t = s[0..1];\n  }\n  return 0;\n}",
+      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let mut xs: Array[i32] = Array.new();\n    xs.push(1);\n    let s = xs[0..1];\n    t = s[0..1];\n  }\n  return 0;\n}",
       "outlive the region it views",
     );
   });
@@ -470,7 +470,7 @@ describe("slices: the outlives law", () => {
     const src = `
       fn take(v: Slice[i32]) -> i32 { v.len() }
       fn main() -> i32 {
-        let xs: Array[i32] = Array.new();
+        let mut xs: Array[i32] = Array.new();
         xs.push(1); xs.push(2);
         let s = xs[0..2];
         let t = s;
@@ -530,7 +530,7 @@ describe("slices: the source law", () => {
 
 describe("slices: the placement refusals (E0216)", () => {
   const sliceSrc = (body: string): string =>
-    `fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n${body}}\n`;
+    `fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n${body}}\n`;
 
   it("a slice is never a function's return type", () => {
     expectE0216(
@@ -661,7 +661,7 @@ describe("slices: bounds trap, never clamp", () => {
   }
 
   const ownerSrc = (sliceLine: string): string =>
-    `fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(2);\n${sliceLine}  return 0;\n}\n`;
+    `fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.push(2);\n${sliceLine}  return 0;\n}\n`;
 
   it("creation past the end traps with (start, source length) and never clamps", async () => {
     const rec = await recordOf(ownerSrc("  let s = xs[0..5];\n"));
@@ -688,7 +688,7 @@ describe("slices: bounds trap, never clamp", () => {
 
   it("element access out of the view's window traps with the slice's own length", async () => {
     const src = `fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(1); xs.push(2); xs.push(3);
   let s = xs[1..3];
   return s[2];
@@ -703,9 +703,9 @@ describe("slices: bounds trap, never clamp", () => {
 
   it("a write past the window traps the same way", async () => {
     const src = `fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(1); xs.push(2);
-  let s = xs[0..2];
+  let mut s = xs[0..2];
   s[2] = 9;
   return 0;
 }
@@ -718,7 +718,7 @@ describe("slices: bounds trap, never clamp", () => {
 
   it("a Bytes view traps on its own window", async () => {
     const src = `fn main() -> i32 {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(7);
   let s = b[0..1];
   return s[3] as i32;
@@ -750,7 +750,7 @@ describe("slices: the grammar spells xs[start..end]", () => {
 describe("slices: the formatter prints views back", () => {
   it("slices round-trip and fmt-of-fmt is idempotent", () => {
     const src = `fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(1);
   xs.push(2);
   let s = xs[0..2];
@@ -770,7 +770,7 @@ describe("slices: the formatter prints views back", () => {
 
   it("a computed bound with operators round-trips without re-parenthesizing", () => {
     const src = `fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(1);
   let a = 0;
   let b = 1 + 1;
@@ -785,7 +785,7 @@ describe("slices: the formatter prints views back", () => {
 
   it("a comment inside the brackets leaves the source untouched", () => {
     const src = `fn main() -> i32 {
-  let xs: Array[i32] = Array.new();
+  let mut xs: Array[i32] = Array.new();
   xs.push(1);
   // a real comment the printer must keep
   let s = xs[0.. /* interior */ 1];
@@ -989,7 +989,7 @@ describe("slices: the field-path view law", () => {
 describe("slices: the root's observing reads", () => {
   it("a root read inside a closure body still refuses — the closure may outlive the view", () => {
     expectError(
-      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return xs.len();\n  };\n  return f();\n}",
+      "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  let f = fn() -> i32 {\n    return xs.len();\n  };\n  return f();\n}",
       "E0200",
       "moved into a slice view",
     );
@@ -1040,9 +1040,9 @@ describe("slices: the builtin equality", () => {
         a == b
       }
       fn main() -> i32 {
-        let x = Bytes.new();
+        let mut x = Bytes.new();
         x.push(65); x.push(66); x.push(67);
-        let y = Bytes.new();
+        let mut y = Bytes.new();
         y.push(88); y.push(66); y.push(67);
         let mut n = 0;
         if x[1..3] == y[1..3] { n += 1; }
@@ -1089,7 +1089,7 @@ describe("slices: the field-path law's edges", () => {
     const { ret, liveObjects } = await run(`
       struct Buf { name: string, bytes: Bytes }
       fn main() -> i32 {
-        let b = Buf { name: "n", bytes: Bytes.new() };
+        let mut b = Buf { name: "n", bytes: Bytes.new() };
         b.bytes.push(65);
         b.bytes.push(66);
         let v = b.bytes[0..2];
@@ -1316,7 +1316,7 @@ describe("slices: the security review's hostile probes", () => {
     assert.equal(max.index, 2147483647);
     assert.equal(max.length, 2);
     // The write path traps the same way.
-    const write = await fpRecordOf(fpSrc("  let v = img.data[1..3];\n  v[-1] = 9;\n"));
+    const write = await fpRecordOf(fpSrc("  let mut v = img.data[1..3];\n  v[-1] = 9;\n"));
     assert.equal(write.kind, 1);
     assert.equal(write.index, -1);
     assert.equal(write.length, 2);
@@ -1371,7 +1371,7 @@ describe("slices: the security review's hostile probes", () => {
       struct Image { w: i32, h: i32, data: Array[i32] }
       fn main() -> i32 {
         let mut img = Image { w: 2, h: 2, data: [10, 20, 30, 40] };
-        let alias = img.data;
+        let mut alias = img.data;
         let v = img.data[1..3];
         alias.push(99);
         alias.push(50);

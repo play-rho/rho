@@ -72,7 +72,7 @@ function compileReported(source: string, counters = false): { wasm: Uint8Array; 
  * main.
  */
 const FAT_BODY = (name: string): string => `fn ${name}(n: i32) -> i32 {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   let mut acc = 0;
   while i < n {
@@ -261,7 +261,7 @@ describe("build report: pool, imports and multi-file units", () => {
 
   it("a two-file project resolves every function's declaration offset into its own unit", () => {
     const mainSource = `import "vec.rho" as v;\nfn main() -> i32 {\n  let a = v::make(3);\n  let mut i = 0;\n  let mut acc = 0;\n  while i < a.len() {\n    acc += a.get(i);\n    i += 1;\n  }\n  acc\n}\n`;
-    const vecSource = `pub fn make(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    a.push(i * 2);\n    acc += i;\n    i += 1;\n  }\n  let mut j = 0;\n  while j < n {\n    a.set(j, a.get(j) + acc);\n    j += 1;\n  }\n  a\n}\n`;
+    const vecSource = `pub fn make(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    a.push(i * 2);\n    acc += i;\n    i += 1;\n  }\n  let mut j = 0;\n  while j < n {\n    a.set(j, a.get(j) + acc);\n    j += 1;\n  }\n  a\n}\n`;
     const sink: { report?: EmitReport } = {};
     const result = compileProject(mainSource, {
       path: "proj/main.rho",
@@ -283,7 +283,7 @@ describe("build report: pool, imports and multi-file units", () => {
 
 describe("run report counters: the instrumented build counts a run's allocations and RC traffic", () => {
   const ALLOC_SOURCE = `fn fill(n: i32) -> i32 {
-  let a: Array[string] = Array.new();
+  let mut a: Array[string] = Array.new();
   let mut i = 0;
   while i < n {
     a.push("cell");

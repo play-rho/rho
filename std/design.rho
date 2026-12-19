@@ -330,7 +330,7 @@ pub fn layerNew(w: i32, h: i32) -> Layer {
 /// import "std/design";
 /// import "std/image";
 ///
-/// fn paintGreen(canvas: image::Rgba) {
+/// fn paintGreen(mut canvas: image::Rgba) {
 ///   let mut y = 0;
 ///   while y < canvas.h {
 ///     let mut x = 0;
@@ -382,7 +382,7 @@ pub fn composite(layers: Array[Layer], w: i32, h: i32) -> Result[image::Rgba, De
     }
     k += 1;
   }
-  let out = image::rgbaNew(w, h);
+  let mut out = image::rgbaNew(w, h);
   k = 0;
   while k < n {
     let layer = layers[k];
@@ -504,7 +504,7 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 ///   // is the identity: the draw copies bit for bit and the count is
 ///   // the whole surface. (A transparent source pixel would composite
 ///   // at its own alpha — the law working, not a defect.)
-///   let src = image::rgbaNew(3, 2);
+///   let mut src = image::rgbaNew(3, 2);
 ///   let mut i = 0;
 ///   while i < 3 * 2 {
 ///     src.pixels[i * 4] = (i * 29 + 11) % 256;
@@ -527,7 +527,7 @@ fn bilinearCh(src: image::Rgba, sx: f64, sy: f64, ch: i32) -> i32 {
 /// ```
 ///
 /// Prints `true` — the draw copies the whole surface bit for bit.
-pub fn drawImage(dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Result[i32, DesignErr] {
+pub fn drawImage(mut dst: image::Rgba, src: image::Rgba, m: geom::Mat2d) -> Result[i32, DesignErr] {
   if src.w < 1 || src.h < 1 {
     return Result::Err(DesignErr::BadArgs("drawImage needs a non-empty source"));
   }
@@ -795,7 +795,7 @@ pub fn gradRadial(cx: f64, cy: f64, r: f64, stops: Array[GradStop]) -> Result[Sh
 // The shader paint onto a surface: every pixel of the clipped region
 // samples the shader and composites through THE PAINT LAW at the
 // sample's own alpha; the answer counts the pixels written.
-fn shadeOnto(dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -> i32 {
+fn shadeOnto(mut dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -> i32 {
   let mut painted = 0;
   let mut y = y0;
   while y < y1 {
@@ -825,7 +825,7 @@ fn shadeOnto(dst: image::Rgba, x0: i32, y0: i32, x1: i32, y1: i32, sh: Shader) -
 /// opaque shader replaces the bytes; a transparent one writes nothing).
 /// The answer counts the pixels written; the rectangle may hang off the
 /// surface (the clip is the law, not a refusal).
-pub fn fillRegion(dst: image::Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shader) -> i32 {
+pub fn fillRegion(mut dst: image::Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shader) -> i32 {
   let mut rx0 = x;
   let mut ry0 = y;
   let mut rx1 = x + w;
@@ -855,7 +855,7 @@ pub fn fillRegion(dst: image::Rgba, x: i32, y: i32, w: i32, h: i32, sh: Shader) 
 // coverage the canvas would have. The finite/even-length refusals run
 // here first — the box math cannot eat a NaN.
 fn paintPoly(
-  dst: image::Rgba,
+  mut dst: image::Rgba,
   poly: geom::Poly,
   rule: geom::FillRule,
   paint: (image::Mask, i32, i32) -> i32,
@@ -925,7 +925,7 @@ fn paintPoly(
 /// coordinate) is `DesignErr::GeomErr` with the geometry unit's voice;
 /// the answer counts the pixels written.
 pub fn fillPolyShader(
-  dst: image::Rgba,
+  mut dst: image::Rgba,
   poly: geom::Poly,
   rule: geom::FillRule,
   sh: Shader,
@@ -936,7 +936,7 @@ pub fn fillPolyShader(
 // The mask paint `fillPolyShader` runs: every covered pixel samples the
 // shader in CANVAS coordinates (the mask's origin shifts back) and
 // composites at the coverage-composed alpha.
-fn shadeMask(dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader) -> i32 {
+fn shadeMask(mut dst: image::Rgba, m: image::Mask, ox: i32, oy: i32, sh: Shader) -> i32 {
   let mut painted = 0;
   let mut my = 0;
   while my < m.h {
@@ -1016,8 +1016,8 @@ pub fn ellipsePoly(cx: f64, cy: f64, rx: f64, ry: f64, tol: f64) -> Result[geom:
   }
   let kx = kappa() * rx;
   let ky = kappa() * ry;
-  let xy: Array[f64] = Array.new(64);
-  let ends: Array[i32] = Array.new(1);
+  let mut xy: Array[f64] = Array.new(64);
+  let mut ends: Array[i32] = Array.new(1);
   // The four arcs, walked in ring order; every arc after the first
   // skips its duplicated joint point (the flattener answers p0 too).
   let quads: Array[f64] = [

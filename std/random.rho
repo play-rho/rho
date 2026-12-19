@@ -439,7 +439,7 @@ pub struct Shuffled[T] {
 ///
 /// Prints `b c d a`, then `a b c d` — the input array is untouched.
 pub fn shuffle[T](state: Xo, items: Array[T]) -> Shuffled[T] {
-  let a: Array[T] = Array.new();
+  let mut a: Array[T] = Array.new();
   let mut i = 0;
   while i < items.len() {
     a.push(items[i]);

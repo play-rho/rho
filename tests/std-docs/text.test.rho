@@ -25,7 +25,7 @@ fn check(s: test::Suite, label: string, want: string, got: string) -> test::Suit
 // The hyphen doc example's break display: word[0 .. p] + "-" + word[p ..].
 fn hyphenMarked(word: string) -> string {
   let cs = word.chars();
-  let parts: Array[char] = Array.new();
+  let mut parts: Array[char] = Array.new();
   let mut prev = 0;
   for p in hyphen::hyphenate(word) {
     let mut i = prev;
@@ -89,7 +89,7 @@ fn exFmtText() -> string {
 
 fn exHexEncode() -> string {
   let mut out = "";
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(0x00);
   b.push(0xFF);
   out += hex::encode(b, false) + "\n";
@@ -263,7 +263,7 @@ fn exRegexFindAll() -> string {
   match regex::compile("a*") {
     Result::Ok(re) => {
       let ms = regex::findAll(re, "aba");
-      let pieces: Array[string] = Array.new();
+      let mut pieces: Array[string] = Array.new();
       let mut i = 0;
       while i < ms.len() {
         if let Option::Some(t) = regex::group(ms[i], 0) {

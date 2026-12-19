@@ -115,12 +115,12 @@ fn mk(advHint: f64, strokes: Array[Array[f64]]) -> Glyph {
 /// the italic twin — the math-italic style is the obliqued upright, so
 /// both styles stay one skeleton edit apart.
 fn italicize(g: Glyph) -> Glyph {
-  let out: Array[Array[f64]] = Array.new(g.strokes.len());
+  let mut out: Array[Array[f64]] = Array.new(g.strokes.len());
   let mut maxX = -1.0e9;
   let mut maxY = -1.0e9;
   let mut minY = 1.0e9;
   for st in g.strokes {
-    let sh: Array[f64] = Array.new(st.len());
+    let mut sh: Array[f64] = Array.new(st.len());
     let mut i = 0;
     while i + 1 < st.len() {
       let x = st[i] + italicShear() * st[i + 1];
@@ -174,7 +174,7 @@ fn ell(cx: f64, cy: f64, rx: f64, ry: f64, n: i32) -> Array[f64] {
 /// interpolation — pass a0 > a1 for the clockwise sweep), `n` chords,
 /// endpoints included.
 fn arc(cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, n: i32) -> Array[f64] {
-  let out: Array[f64] = Array.new((n + 1) * 2);
+  let mut out: Array[f64] = Array.new((n + 1) * 2);
   let mut i = 0;
   while i <= n {
     let t = a0 + (a1 - a0) * i as f64 / n as f64;
@@ -189,7 +189,7 @@ fn arc(cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, n: i32) -> Array[f6
 /// One quadratic bezier (p0, c, p1) sampled at `n` chords, endpoints
 /// included; t = 0 and t = 1 land on the endpoints exactly.
 fn qd(x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64, n: i32) -> Array[f64] {
-  let out: Array[f64] = Array.new((n + 1) * 2);
+  let mut out: Array[f64] = Array.new((n + 1) * 2);
   let mut i = 0;
   while i <= n {
     let t = i as f64 / n as f64;
@@ -208,7 +208,7 @@ fn qd(x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64, n: i32) -> Array[f64
 /// visits.
 fn spl(xy: Array[f64], n: i32) -> Array[f64] {
   let m = xy.len() / 2;
-  let out: Array[f64] = Array.new((m - 1) * n * 2 + 2);
+  let mut out: Array[f64] = Array.new((m - 1) * n * 2 + 2);
   let mut seg = 0;
   while seg < m - 1 {
     let i0 = if seg == 0 {
@@ -294,7 +294,7 @@ pub fn styleSym() -> string {
 /// (tools/showcase.test.mjs walks every name the parser knows and asks
 /// the map for it).
 pub fn fontNew() -> Font {
-  let f = Font { g: Map.new(256) };
+  let mut f = Font { g: Map.new(256) };
   // Latin letters, both styles.
   let names: Array[string] = [
     "A",

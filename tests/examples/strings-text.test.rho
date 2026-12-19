@@ -157,7 +157,7 @@ fn hex4Ex70(v: i32) -> string {
 }
 
 fn hexCpEx70(v: i32) -> string {
-  let digits: Array[i32] = Array.new();
+  let mut digits: Array[i32] = Array.new();
   let mut rest = v;
   while rest > 0 {
     digits.push(rest & 0xF);
@@ -179,7 +179,7 @@ fn hexCpEx70(v: i32) -> string {
 }
 
 fn takeEx70(b: Bytes, from: i32, n: i32) -> Bytes {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   for byte in b[from..from + n] {
     out.push(byte);
   }
@@ -205,7 +205,7 @@ fn encodingsLinesEx70() -> string {
   let done = text::utf8FeedFinish(feed);
   let clean = done.err.isNone();
   out += "\nsplit feed: ${got1} + ${got2} code points, clean finish";
-  let lone = Bytes.new();
+  let mut lone = Bytes.new();
   lone.push(0xC0);
   let refused = text::utf8FeedPush(text::utf8FeedNew(), lone);
   let mut badLine = "none";

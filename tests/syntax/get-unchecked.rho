@@ -5,12 +5,12 @@ import "std/test";
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let xs = [10, 20, 30];
+  let mut xs = [10, 20, 30];
   let s = test::eqI32(s, "getUnchecked reads like get", 20, xs.getUnchecked(1));
   xs.setUnchecked(0, 9);
   let s = test::eqI32(s, "setUnchecked writes like set", 9, xs[0]);
 
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   b.push(7);
   b.push(8);
   let s = test::eqI32(s, "the Bytes twins carry the same shapes", 8, b.getUnchecked(1));

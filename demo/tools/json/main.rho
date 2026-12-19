@@ -60,7 +60,7 @@ fn runDemo() -> i32 {
     return 1;
   }
   // 600-deep nesting survives parsing, serialization and re-parsing.
-  let deep = Bytes.new(1200);
+  let mut deep = Bytes.new(1200);
   for _ in 0..600 {
     deep.push('[' as i32);
   }

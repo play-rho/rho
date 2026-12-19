@@ -14,7 +14,7 @@
 // mutated byte of the last kept row reads back 1098 (99 + 999) — exit 0 says
 // the owned copies carried the same work the view idiom does.
 fn main() -> i32 {
-  let img = Img { w: 100, h: 1000, data: Array.new(100000) };
+  let mut img = Img { w: 100, h: 1000, data: Array.new(100000) };
   let mut i = 0;
   while i < 100000 {
     img.data.push(i % 100);

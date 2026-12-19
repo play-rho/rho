@@ -88,7 +88,7 @@ pub fn parseCsvLog(lines: Array[string]) -> Result[Array[model::Event], CsvLogEr
     Result::Err(e) => return Result::Err(e),
   };
   let starts = lineStarts(lines);
-  let events: Array[model::Event] = Array.new();
+  let mut events: Array[model::Event] = Array.new();
   let mut r = 1;
   while r < csv::recordCount(plan) {
     match rowEvent(src, plan, cols, r, starts) {
@@ -243,7 +243,7 @@ fn cellErr(line: i32, row: i32, col: string, msg: string) -> Result[model::Event
 // The byte offset where each image line starts (line i of the array
 // begins at starts[i]); the identity rowLine rides on.
 fn lineStarts(lines: Array[string]) -> Array[i32] {
-  let starts: Array[i32] = Array.new();
+  let mut starts: Array[i32] = Array.new();
   let mut off = 0;
   for line in lines {
     starts.push(off);

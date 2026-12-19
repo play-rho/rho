@@ -18,7 +18,7 @@ fn unwrapEq(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
 
 // English-ish text, the deflate_api corpus at scale.
 fn textBytes(n: i32, seed0: i64) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut seed = seed0;
   let mut wordLen = 0;
   let mut i = 0;
@@ -53,7 +53,7 @@ fn textBytes(n: i32, seed0: i64) -> Bytes {
 
 // Pseudo-random bytes, the deflate_api corpus at scale.
 fn lcgBytes(n: i32, seed0: i64) -> Bytes {
-  let out: Bytes = Bytes.new(n);
+  let mut out: Bytes = Bytes.new(n);
   let mut seed = seed0;
   let mut i = 0;
   while i < n {

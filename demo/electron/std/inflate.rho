@@ -160,7 +160,7 @@ struct Huff {
 }
 
 fn emptyCount() -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 16 {
     a.push(0);
@@ -382,7 +382,7 @@ fn clcOrder() -> Array[i32] {
 // The bit reader and both Huffman decodes run inline on local state, so a
 // symbol costs no allocation; the per-call heap traffic is the two extra
 // value tables (built once per call) and the output pushes themselves.
-fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateErr] {
+fn doCodes(r0: BitR, mut out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateErr] {
   let lb = lenBase();
   let le = lenExtra();
   let db = distBase();
@@ -512,7 +512,7 @@ fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateE
 }
 
 // One stored block: byte-aligned LEN/NLEN pair, then LEN raw bytes.
-fn doStored(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
+fn doStored(r0: BitR, mut out: Bytes) -> Result[BitR, InflateErr] {
   let mut r = byteAlign(r0);
   if r.pos + 4 > r.b.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
@@ -784,7 +784,7 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
 
 /// Raw DEFLATE (RFC 1951), no wrapper, no check values.
 pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   inflateInto(atStart(data, 0), out)?;
   Result::Ok(out)
 }
@@ -810,7 +810,7 @@ pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if flg & 0x20 != 0 {
     return Result::Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
   }
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let end = inflateInto(atStart(data, 2), out)?;
   if end + 4 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
@@ -941,7 +941,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     }
     pos += 2;
   }
-  let out = Bytes.new();
+  let mut out = Bytes.new();
   let end = inflateInto(atStart(data, pos), out)?;
   if end + 8 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
@@ -965,7 +965,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
 /// Wrap the stored-block deflate body of `data` in the zlib format.
 pub fn zlibCompressStored(data: Bytes) -> Bytes {
   let body = deflateStoreRaw(data);
-  let out: Bytes = Bytes.new(body.len() + 6);
+  let mut out: Bytes = Bytes.new(body.len() + 6);
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
@@ -983,7 +983,7 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
 /// input, with no host clock involved.
 pub fn gzipCompressStored(data: Bytes) -> Bytes {
   let body = deflateStoreRaw(data);
-  let out: Bytes = Bytes.new(body.len() + 18);
+  let mut out: Bytes = Bytes.new(body.len() + 18);
   out.push(0x1F);
   out.push(0x8B);
   out.push(8);
@@ -1012,7 +1012,7 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
 /// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
 pub fn deflateStoreRaw(data: Bytes) -> Bytes {
   let n = data.len();
-  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));
+  let mut out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));
   if n == 0 {
     out.push(0x01);
     out.push(0x00);
@@ -1146,9 +1146,9 @@ struct Lz {
 // references included — the decoder copies byte by byte).
 fn lzScan(data: Bytes) -> Lz {
   let n = data.len();
-  let syms: Array[i32] = Array.new();
-  let dists: Array[i32] = Array.new();
-  let lens: Array[i32] = Array.new();
+  let mut syms: Array[i32] = Array.new();
+  let mut dists: Array[i32] = Array.new();
+  let mut lens: Array[i32] = Array.new();
   let mut head: Array[i32] = Array.new();
   let mut k = 0;
   while k < 32768 {
@@ -1591,9 +1591,9 @@ struct Rle {
 }
 
 fn rleEncode(lengths: Array[i32], n: i32) -> Rle {
-  let syms: Array[i32] = Array.new();
-  let extraVal: Array[i32] = Array.new();
-  let extraBits: Array[i32] = Array.new();
+  let mut syms: Array[i32] = Array.new();
+  let mut extraVal: Array[i32] = Array.new();
+  let mut extraBits: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     let v = lengths[i];
@@ -1690,7 +1690,7 @@ fn dynamicFrom(lz: Lz) -> Bytes {
     i += 1;
   }
   let litLens = huffLengths(litFreq, 286, 15);
-  let distLens = huffLengths(distFreq, 30, 15);
+  let mut distLens = huffLengths(distFreq, 30, 15);
   let mut anyDist = false;
   i = 0;
   while i < 30 {
@@ -1812,7 +1812,7 @@ pub fn deflateDynamicRaw(data: Bytes) -> Bytes {
 /// raw DEFLATE body (`deflateRaw`'s size law), big-endian Adler-32.
 pub fn zlibCompress(data: Bytes) -> Bytes {
   let body = deflateRaw(data);
-  let out: Bytes = Bytes.new(body.len() + 6);
+  let mut out: Bytes = Bytes.new(body.len() + 6);
   out.push(0x78);
   out.push(0x01);
   bytesio::extendFrom(out, body);
@@ -1829,7 +1829,7 @@ pub fn zlibCompress(data: Bytes) -> Bytes {
 /// little-endian CRC-32 and ISIZE.
 pub fn gzipCompress(data: Bytes) -> Bytes {
   let body = deflateRaw(data);
-  let out: Bytes = Bytes.new(body.len() + 18);
+  let mut out: Bytes = Bytes.new(body.len() + 18);
   out.push(0x1F);
   out.push(0x8B);
   out.push(8);

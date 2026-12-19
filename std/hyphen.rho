@@ -61,7 +61,7 @@
 /// // The words TeX's own manual hyphenates exactly like TeX does.
 /// fn marked(word: string) -> string {
 ///   let cs = word.chars();
-///   let parts: Array[char] = Array.new();
+///   let mut parts: Array[char] = Array.new();
 ///   let mut prev = 0;
 ///   for p in hyphen::hyphenate(word) {
 ///     let mut i = prev;
@@ -175,7 +175,7 @@ fn isAz(c: char) -> bool {
 
 fn lowerOf(word: string) -> Array[char] {
   let cs = word.chars();
-  let out: Array[char] = Array.new(cs.len());
+  let mut out: Array[char] = Array.new(cs.len());
   for c in cs {
     let v = c as i32;
     if v >= 97 && v <= 122 {
@@ -205,7 +205,7 @@ fn scanBucket(
   t: Array[char],
   j: i32,
   m: i32,
-  hyf: Array[i32],
+  mut hyf: Array[i32],
 ) {
   let mut p = from;
   while p < to {
@@ -277,7 +277,7 @@ fn exceptionBreaks(lower: Array[char], exc: Array[char]) -> Option[Array[i32]] {
       end += 1;
     }
     // Compare letters, collecting hyphen positions as they pass.
-    let pts: Array[i32] = Array.new();
+    let mut pts: Array[i32] = Array.new();
     let mut i = at;
     let mut w = 0;
     let mut same = true;
@@ -327,7 +327,7 @@ fn hyphenateRun(
   ends: Array[i32],
   exc: Array[char],
   at: i32,
-  breaks: Array[i32],
+  mut breaks: Array[i32],
 ) {
   let n = run.len();
   if n < leftMin() + rightMin() {
@@ -345,13 +345,13 @@ fn hyphenateRun(
   }
   // The padded run ".run." and the value table (gaps keep the maximum).
   let m = n + 2;
-  let t: Array[char] = Array.new(m);
+  let mut t: Array[char] = Array.new(m);
   t.push('.');
   for c in run {
     t.push(c);
   }
   t.push('.');
-  let hyf: Array[i32] = Array.new(m + 2);
+  let mut hyf: Array[i32] = Array.new(m + 2);
   let mut i = 0;
   while i < m + 2 {
     hyf.push(0);
@@ -404,7 +404,7 @@ fn hyphenateOne(word: string, tcs: Array[char], ends: Array[i32]) -> Array[i32] 
     while end < n && isAz(lower[end]) {
       end += 1;
     }
-    let run: Array[char] = Array.new(end - start);
+    let mut run: Array[char] = Array.new(end - start);
     let mut i = start;
     while i < end {
       run.push(lower[i]);

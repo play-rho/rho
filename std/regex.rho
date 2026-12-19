@@ -196,13 +196,13 @@ fn maxDepth() -> i32 {
 // ------------------------------------------------------------- classes --
 
 fn digitRanges() -> Array[CharRange] {
-  let r: Array[CharRange] = Array.new();
+  let mut r: Array[CharRange] = Array.new();
   r.push(CharRange { lo: 0x30, hi: 0x39 });
   r
 }
 
 fn wordRanges() -> Array[CharRange] {
-  let r: Array[CharRange] = Array.new();
+  let mut r: Array[CharRange] = Array.new();
   r.push(CharRange { lo: 0x30, hi: 0x39 });
   r.push(CharRange { lo: 0x41, hi: 0x5A });
   r.push(CharRange { lo: 0x5F, hi: 0x5F });
@@ -211,7 +211,7 @@ fn wordRanges() -> Array[CharRange] {
 }
 
 fn spaceRanges() -> Array[CharRange] {
-  let r: Array[CharRange] = Array.new();
+  let mut r: Array[CharRange] = Array.new();
   r.push(CharRange { lo: 0x09, hi: 0x0D });
   r.push(CharRange { lo: 0x20, hi: 0x20 });
   r
@@ -222,7 +222,7 @@ fn spaceRanges() -> Array[CharRange] {
 // hole needs no special casing here).
 fn complementRanges(ranges: Array[CharRange]) -> Array[CharRange] {
   let sorted = normalizeRanges(ranges);
-  let out: Array[CharRange] = Array.new();
+  let mut out: Array[CharRange] = Array.new();
   let mut cur = 0;
   let mut i = 0;
   while i < sorted.len() {
@@ -261,7 +261,7 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
     sorted[at] = r;
     i += 1;
   }
-  let out: Array[CharRange] = Array.new();
+  let mut out: Array[CharRange] = Array.new();
   let mut k = 0;
   while k < sorted.len() {
     let r = sorted[k];
@@ -403,7 +403,7 @@ fn topFrame(frames: Array[PFrame]) -> PFrame {
 // Fold the current alternative's items into one Ast and move it to the
 // alternatives list (a|b|c keeps written order = priority order).
 fn finishAlt(frames: Array[PFrame]) {
-  let f = topFrame(frames);
+  let mut f = topFrame(frames);
   let item = catFold(f.cat);
   while f.cat.len() > 0 {
     f.cat.pop();
@@ -414,7 +414,7 @@ fn finishAlt(frames: Array[PFrame]) {
 // An empty alternative folds to Empty (the empty-alternative law: it
 // matches the empty string); one item is itself; many are a
 // left-associated Cat.
-fn catFold(items: Array[Ast]) -> Ast {
+fn catFold(mut items: Array[Ast]) -> Ast {
   if items.len() == 0 {
     return Ast::Empty;
   }
@@ -480,8 +480,8 @@ fn altFold(alts: Array[Ast]) -> Ast {
 pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
   let pat = pattern.chars();
   let n = pat.len();
-  let classes: Array[ClassDef] = Array.new();
-  let frames: Array[PFrame] = Array.new();
+  let mut classes: Array[ClassDef] = Array.new();
+  let mut frames: Array[PFrame] = Array.new();
   frames.push(PFrame { alts: Array.new(), cat: Array.new(), slot: -1, openPos: 0 });
   let mut nGroups = 0;
   let mut pos = 0;
@@ -522,7 +522,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
         } else {
           inner
         };
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(outer);
         pos += 1;
         justQuant = false;
@@ -534,25 +534,25 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
       '[' => {
         let parsed = parseClass(pat, pos, classes)?;
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(parsed.0);
         pos = parsed.1;
         justQuant = false;
       },
       '.' => {
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(Ast::Any);
         pos += 1;
         justQuant = false;
       },
       '^' => {
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(Ast::Start);
         pos += 1;
         justQuant = false;
       },
       '$' => {
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(Ast::End);
         pos += 1;
         justQuant = false;
@@ -575,7 +575,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
       },
       '\\' => {
         let esc = readEscape(pat, pos)?;
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         match esc.0 {
           EscOut::Ch(ch) => {
             p.cat.push(Ast::Char(ch));
@@ -589,7 +589,7 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
         justQuant = false;
       },
       _ => {
-        let p = topFrame(frames);
+        let mut p = topFrame(frames);
         p.cat.push(Ast::Char(c));
         pos += 1;
         justQuant = false;
@@ -597,16 +597,16 @@ pub fn compile(pattern: string) -> Result[Regex, RegexErr] {
     }
   }
   if frames.len() != 1 {
-    let f = frames[1];
+    let mut f = frames[1];
     return Result::Err(failErr("unclosed group", f.openPos));
   }
   // Close the top frame, emit, and wire the final chain.
   finishAlt(frames);
   let top = frames.pop();
   let ast = altFold(top.alts);
-  let prog: Array[Inst] = Array.new();
+  let mut prog: Array[Inst] = Array.new();
   prog.push(Inst::Save(0));
-  let f = emitAst(prog, ast, n)?;
+  let mut f = emitAst(prog, ast, n)?;
   let mut outs = f.outs;
   if outs.len() == 0 {
     let j = emit1(prog, Inst::Jmp(0), n)?;
@@ -686,7 +686,7 @@ fn applyQuantChar(
     if c != '?' {
       return Result::Err(failErr("double quantifier", pos));
     }
-    let f = topFrame(frames);
+    let mut f = topFrame(frames);
     if f.cat.len() == 0 {
       return Result::Err(failErr("double quantifier", pos));
     }
@@ -721,7 +721,7 @@ fn applyQuantChar(
 // Apply min..max to the current alternative's last item. Anchors refuse
 // (zero-width things do not repeat); nothing there refuses by name.
 fn applyQuant(frames: Array[PFrame], min: i32, max: i32, pos: i32) -> Result[unit, RegexErr] {
-  let f = topFrame(frames);
+  let mut f = topFrame(frames);
   if f.cat.len() == 0 {
     return Result::Err(failErr("quantifier with nothing to repeat", pos));
   }
@@ -795,7 +795,7 @@ fn readCount(pat: Array[char], pos: i32, bracePos: i32) -> Result[(i32, i32), Re
 fn parseClass(
   pat: Array[char],
   start: i32,
-  classes: Array[ClassDef],
+  mut classes: Array[ClassDef],
 ) -> Result[(Ast, i32), RegexErr] {
   let n = pat.len();
   let mut pos = start + 1;
@@ -892,7 +892,7 @@ fn chCp(e: EscOut) -> i32 {
 
 // One pending jump target: the instruction index times two plus the arm
 // (0 = Split's first, 1 = Split's second or a Jmp's only target).
-fn patchAt(prog: Array[Inst], site: i32, target: i32) {
+fn patchAt(mut prog: Array[Inst], site: i32, target: i32) {
   let idx = site / 2;
   let slot = site % 2;
   match prog[idx] {
@@ -920,7 +920,7 @@ fn patchAll(prog: Array[Inst], sites: Array[i32], target: i32) {
 
 // Append one instruction behind the compilation-limit wall; `patLen` is
 // where the cap error points (the whole pattern's doing).
-fn emit1(prog: Array[Inst], inst: Inst, patLen: i32) -> Result[i32, RegexErr] {
+fn emit1(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[i32, RegexErr] {
   if prog.len() >= progCap() {
     return Result::Err(failErr("program too large (10000 instruction cap)", patLen));
   }
@@ -936,7 +936,7 @@ struct Frag {
   outs: Array[i32],
 }
 
-fn emitAst(prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
+fn emitAst(mut prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
   match a {
     Ast::Empty => {
       let f = Frag { entry: prog.len(), outs: Array.new() };
@@ -998,7 +998,7 @@ fn emitAst(prog: Array[Inst], a: Ast, patLen: i32) -> Result[Frag, RegexErr] {
   }
 }
 
-fn emitSimple(prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, RegexErr] {
+fn emitSimple(mut prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, RegexErr] {
   let at = emit1(prog, inst, patLen)?;
   Result::Ok(Frag { entry: at, outs: Array.new() })
 }
@@ -1008,7 +1008,7 @@ fn emitSimple(prog: Array[Inst], inst: Inst, patLen: i32) -> Result[Frag, RegexE
 // one through its split — written order is priority order. Each body
 // gets an explicit exit (a Jmp placeholder when it has no pending outs)
 // so no body ever falls through into the next one.
-fn emitAlt(prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
+fn emitAlt(mut prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag, RegexErr] {
   let k = list.len();
   let mut splits: Array[i32] = Array.new();
   let mut i = 0;
@@ -1059,7 +1059,7 @@ fn emitAlt(prog: Array[Inst], list: Array[Ast], patLen: i32) -> Result[Frag, Reg
 // continuation; greedy prefers the bodies (longest first), lazy the
 // exits (shortest first). {0}: one Jmp — the empty match.
 fn emitRepeat(
-  prog: Array[Inst],
+  mut prog: Array[Inst],
   child: Ast,
   n: i32,
   m: i32,
@@ -1192,14 +1192,14 @@ struct Scratch {
 fn newScratch(re: Regex) -> Scratch {
   let plen = re.prog.len();
   let nslots = re.nGroups * 2 + 2;
-  let gen: Array[i32] = Array.new(plen);
+  let mut gen: Array[i32] = Array.new(plen);
   let mut i = 0;
   while i < plen {
     gen.push(0);
     i += 1;
   }
   let total = plen * nslots;
-  let caps: Array[i32] = Array.new(total);
+  let mut caps: Array[i32] = Array.new(total);
   i = 0;
   while i < total {
     caps.push(0);
@@ -1208,7 +1208,7 @@ fn newScratch(re: Regex) -> Scratch {
   let stack: Array[i32] = Array.new(plen);
   let listA: Array[i32] = Array.new(plen);
   let listB: Array[i32] = Array.new(plen);
-  let mCaps: Array[i32] = Array.new(nslots);
+  let mut mCaps: Array[i32] = Array.new(nslots);
   i = 0;
   while i < nslots {
     mCaps.push(-1);
@@ -1230,9 +1230,9 @@ fn newScratch(re: Regex) -> Scratch {
 // matched flag, [2] the recorded match's start, [3] its end.
 
 fn pushThread(
-  gen: Array[i32],
-  caps: Array[i32],
-  stack: Array[i32],
+  mut gen: Array[i32],
+  mut caps: Array[i32],
+  mut stack: Array[i32],
   nslots: i32,
   pc: i32,
   srcBase: i32,
@@ -1269,7 +1269,7 @@ fn pushThread(
 
 // Append to a list that reuses its array across rebuilds: overwrite the
 // slot when the array is long enough, push otherwise.
-fn listPut(items: Array[i32], at: i32, v: i32) {
+fn listPut(mut items: Array[i32], at: i32, v: i32) {
   if items.len() > at {
     items[at] = v;
   } else {
@@ -1287,14 +1287,14 @@ fn route(
   nslots: i32,
   gen: Array[i32],
   caps: Array[i32],
-  stack: Array[i32],
+  mut stack: Array[i32],
   nlist: Array[i32],
   nN: i32,
   startPc: i32,
   srcBase: i32,
   pos: i32,
   n: i32,
-  sc: Scratch,
+  mut sc: Scratch,
 ) -> i32 {
   while stack.len() > 0 {
     stack.pop();
@@ -1365,7 +1365,14 @@ fn instMatches(prog: Array[Inst], classes: Array[ClassDef], pc: i32, c: char) ->
 // once one has — keep only the higher-priority threads alive so a
 // greedy loop can extend its match, and return when they drain. With
 // stopAtFirst the first surfacing match is final (isMatch's mode).
-fn scanOnce(re: Regex, cs: Array[char], n: i32, from: i32, stopAtFirst: bool, sc: Scratch) -> bool {
+fn scanOnce(
+  re: Regex,
+  cs: Array[char],
+  n: i32,
+  from: i32,
+  stopAtFirst: bool,
+  mut sc: Scratch,
+) -> bool {
   let prog = re.prog;
   let classes = re.classes;
   let nslots = re.nGroups * 2 + 2;
@@ -1511,7 +1518,7 @@ fn stepList(
 // scratch reuses its buffer for the next match) and `text` shares the
 // searched string.
 fn toMatch(sc: Scratch, s: string) -> Match {
-  let caps: Array[i32] = Array.new(sc.mCaps.len());
+  let mut caps: Array[i32] = Array.new(sc.mCaps.len());
   let mut i = 0;
   while i < sc.mCaps.len() {
     caps.push(sc.mCaps[i]);
@@ -1555,7 +1562,7 @@ pub fn findAll(re: Regex, s: string) -> Array[Match] {
   let cs = s.chars();
   let n = cs.len();
   let sc = newScratch(re);
-  let out: Array[Match] = Array.new();
+  let mut out: Array[Match] = Array.new();
   let mut from = 0;
   let mut running = true;
   while running {
@@ -1616,7 +1623,7 @@ pub fn group(m: Match, i: i32) -> Option[string] {
 ///   match regex::compile("a*") {
 ///     Result::Ok(re) => {
 ///       let ms = regex::findAll(re, "aba");
-///       let pieces: Array[string] = Array.new();
+///       let mut pieces: Array[string] = Array.new();
 ///       let mut i = 0;
 ///       while i < ms.len() {
 ///         if let Option::Some(t) = regex::group(ms[i], 0) {
@@ -1645,7 +1652,7 @@ pub fn group(m: Match, i: i32) -> Option[string] {
 pub fn split(re: Regex, s: string) -> Array[string] {
   let cs = s.chars();
   let matches = findAll(re, s);
-  let out: Array[string] = Array.new();
+  let mut out: Array[string] = Array.new();
   let mut last = 0;
   let mut i = 0;
   while i < matches.len() {

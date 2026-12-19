@@ -414,7 +414,8 @@ function formatTypeExpr(t: TypeExpr): string {
 function paramText(p: Param): string {
   if (p.isSelf) return p.mutSelf === true ? "mut self" : "self";
   const dflt = p.defaultValue !== undefined ? ` = ${formatConstDefault(p.defaultValue)}` : "";
-  return `${p.name}: ${formatTypeExpr(p.type)}${dflt}`;
+  const name = p.mutBinding === true ? `mut ${p.name}` : p.name;
+  return `${name}: ${formatTypeExpr(p.type)}${dflt}`;
 }
 
 function formatParams(params: Param[]): string {
@@ -654,10 +655,11 @@ function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
       const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
+      const mutText = stmt.mutVars === true ? "mut " : "";
       const header =
         iterable.kind === "range"
-          ? `for ${varText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
-          : `for ${indexText}${varText} in ${formatExpr(ctx, iterable.expr, 0)}`;
+          ? `for ${mutText}${varText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
+          : `for ${mutText}${indexText}${varText} in ${formatExpr(ctx, iterable.expr, 0)}`;
       const body = formatBlockFlat(ctx, stmt.body);
       if (body === undefined) return undefined;
       return flat(`${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${body}`);
@@ -1161,12 +1163,13 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
       const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
+      const mutText = stmt.mutVars === true ? "mut " : "";
       // A range header has no break point (`a..b` is unbreakable); only an
       // iterable expression gets the width treatment.
       const header =
         iterable.kind === "range"
-          ? `for ${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${indexText}${varText} in ${fmtW(ctx, iterable.expr, level, base + 8 + indexText.length + varText.length, 0, 2)}`;
+          ? `for ${mutText}${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
+          : `for ${mutText}${indexText}${varText} in ${fmtW(ctx, iterable.expr, level, base + 8 + mutText.length + indexText.length + varText.length, 0, 2)}`;
       return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":

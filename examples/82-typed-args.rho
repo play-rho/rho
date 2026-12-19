@@ -18,7 +18,7 @@ fn newStack[T]() -> Stack[T] {
   Stack { items: Array.new() }
 }
 
-fn push[T](s: Stack[T], v: T) -> Stack[T] {
+fn push[T](mut s: Stack[T], v: T) -> Stack[T] {
   s.items.push(v);
   s
 }
@@ -57,7 +57,7 @@ fn main() -> i32 {
 
   // The constructor sugar names the key/value types outright — no
   // annotation, no expected type, no i32 defaults.
-  let cache = Map.new[string, i32]();
+  let mut cache = Map.new[string, i32]();
   cache.set("depth", nums.items.len());
   cache.set("labelled", 1);
 

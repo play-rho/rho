@@ -515,7 +515,7 @@ describe("end-to-end wasm execution", () => {
   it("iterates an Array[i32] with a for loop", async () => {
     const { value, liveObjects, rcOk } = await runMain(`
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(7);
         a.push(8);
         a.push(9);
@@ -534,7 +534,7 @@ describe("end-to-end wasm execution", () => {
   it("iterates an Array[string] with a for loop and drops every element binding", async () => {
     const { value, liveObjects, rcOk } = await runMain(`
       fn main() -> i32 {
-        let words: Array[string] = array_new();
+        let mut words: Array[string] = array_new();
         words.push("alpha");
         words.push("beta");
         words.push("gamma");
@@ -556,7 +556,7 @@ describe("end-to-end wasm execution", () => {
       struct P { x: i32, y: i32 }
 
       fn main() -> i32 {
-        let ps: Array[P] = array_new();
+        let mut ps: Array[P] = array_new();
         ps.push(P { x: 1, y: 2 });
         ps.push(P { x: 10, y: 20 });
         let mut acc = 0;
@@ -610,7 +610,7 @@ describe("end-to-end wasm execution", () => {
   it("executes break and continue inside an array for loop", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let words: Array[string] = array_new();
+        let mut words: Array[string] = array_new();
         words.push("aa");
         words.push("skip");
         words.push("bb");
@@ -663,7 +663,7 @@ describe("end-to-end wasm execution", () => {
       }
 
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(3);
         a.push(10);
         a.push(40);
@@ -678,13 +678,13 @@ describe("end-to-end wasm execution", () => {
 
   it("evaluates range bounds and the array expression exactly once at loop entry", async () => {
     const { value, liveObjects } = await runMain(`
-      fn shrink(a: Array[i32]) -> i32 {
+      fn shrink(mut a: Array[i32]) -> i32 {
         let _ = a.pop();
         a.len()
       }
 
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.push(2);
         a.push(3);
@@ -1284,7 +1284,7 @@ describe("a user declaration shadows the builtin of the same name (runs)", () =>
     // call keeps reaching the builtin while lib's own qualified call runs
     // lib's body.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
@@ -1491,7 +1491,7 @@ describe("readLine (stdin)", () => {
       ["wasi_snapshot_preview1.proc_exit"],
     );
     const hookAlloc = compile(
-      "fn main() -> i32 { let a: Array[i32] = array_new(); a.push(1); a.len() }",
+      "fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(1); a.len() }",
       { build: { oom: "hook" } },
     );
     assert.deepEqual(
@@ -1875,7 +1875,7 @@ describe("reference counting at scale and shape", () => {
   it("grows an Array[i32] to one million elements and sums it with no leaks", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         let mut i = 0;
         while i < 1000000 {
           a.push(i);
@@ -1896,7 +1896,7 @@ describe("reference counting at scale and shape", () => {
   it("holds a Map of 100k string keys and answers lookups without leaking", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         let mut i = 0;
         while i < 100000 {
           m.set("key-\${i}", i);
@@ -1949,10 +1949,10 @@ describe("reference counting at scale and shape", () => {
   it("frees nested Array[Array[i32]] rows cleanly", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let outer: Array[Array[i32]] = array_new();
+        let mut outer: Array[Array[i32]] = array_new();
         let mut i = 0;
         while i < 10 {
-          let inner: Array[i32] = array_new();
+          let mut inner: Array[i32] = array_new();
           let mut j = 0;
           while j < 10 {
             inner.push(i * 10 + j);
@@ -2331,7 +2331,7 @@ describe("out-of-memory handling", () => {
     compile(
       `
       fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         let mut i = 0;
         while i < 100000 {
           a.push(i);
@@ -2922,16 +2922,16 @@ describe("runtime audit sweep: char output, literal windows, key laws, scaling",
     // else is rejected at the declaration site.
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {
-        let mb: Map[bool, i32] = map_new();
+        let mut mb: Map[bool, i32] = map_new();
         mb.set(true, 1);
         mb.set(false, 2);
-        let mbyte: Map[byte, i32] = map_new();
+        let mut mbyte: Map[byte, i32] = map_new();
         mbyte.set(200, 3);
-        let mc: Map[char, i32] = map_new();
+        let mut mc: Map[char, i32] = map_new();
         mc.set('é', 4);
-        let ms: Map[string, i32] = map_new();
+        let mut ms: Map[string, i32] = map_new();
         ms.set("k", 5);
-        let m64: Map[i64, i32] = map_new();
+        let mut m64: Map[i64, i32] = map_new();
         m64.set(4294967297i64, 6);
         return pick(mb.get(true)) + pick(mb.get(false)) + pick(mbyte.get(200))
           + pick(mc.get('é')) + pick(ms.get("k")) + pick(m64.get(4294967297i64));
@@ -3159,9 +3159,9 @@ describe("misc lowering paths", () => {
       fn main() -> i32 {
         let x: i64 = 1;
         let big = x << 2;
-        let nums: Array[i32] = array_new();
+        let mut nums: Array[i32] = array_new();
         nums.push(40);
-        let words: Array[string] = array_new();
+        let mut words: Array[string] = array_new();
         words.push("w");
         let b: byte = 200;
         return big as i32 + nums.get(0) + words.get(0).len() + (b << 1) as i32;

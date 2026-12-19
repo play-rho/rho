@@ -187,7 +187,7 @@ describe("Array.new(count, fill): the fill constructor", () => {
     await runMain(
       `fn main() -> i32 {
         let empty: Array[i32] = Array.new(0, 5);
-        let hinted: Array[i32] = Array.new(0 - 5);
+        let mut hinted: Array[i32] = Array.new(0 - 5);
         hinted.push(3);
         return empty.len() * 10 + hinted.len();
       }`,
@@ -500,9 +500,9 @@ describe("the negative-count trap: a length is data, not a hint", () => {
   it("the capacity forms keep their clamp: Array.new(-5) and Bytes.new(-5) run", async () => {
     await runMain(
       `fn main() -> i32 {
-        let a: Array[i32] = Array.new(0 - 5);
+        let mut a: Array[i32] = Array.new(0 - 5);
         a.push(3);
-        let b = Bytes.new(0 - 5);
+        let mut b = Bytes.new(0 - 5);
         b.push(3);
         return a.len() * 10 + b.len();
       }`,

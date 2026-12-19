@@ -151,7 +151,7 @@ const GENERIC_CALL_SUGAR = [
   'import "std/iter";',
   "",
   "fn main() -> i32 {",
-  "  let xs: Array[string] = Array.new();",
+  "  let mut xs: Array[string] = Array.new();",
   '  xs.push("a");',
   '  xs.push("bb");',
   "  let lens = iter::map(xs, fn(t) => t.len());",

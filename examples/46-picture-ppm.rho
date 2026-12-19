@@ -13,7 +13,7 @@
 import "std/image";
 
 fn main() -> i32 {
-  let img = image::newImage(8, 8);
+  let mut img = image::newImage(8, 8);
   let mut y = 0;
   while y < 8 {
     let mut x = 0;

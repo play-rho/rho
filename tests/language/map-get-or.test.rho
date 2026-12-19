@@ -9,7 +9,7 @@ import "std/test";
 
 fn counterMain() -> i32 {
   let lines = ["alpha", "beta", "alpha"];
-  let counts: Map[string, i32] = Map.new();
+  let mut counts: Map[string, i32] = Map.new();
   for w in lines {
     counts.set(w, counts.getOr(w, 0) + 1);
   }
@@ -19,7 +19,7 @@ fn counterMain() -> i32 {
 fn main() -> i32 {
   let s = test::suiteNew();
 
-  let m: Map[string, i32] = Map.new();
+  let mut m: Map[string, i32] = Map.new();
   m.set("a", 1);
   let hit = m.getOr("a", 99);
   let miss = m.getOr("z", 42);
@@ -46,7 +46,7 @@ fn main() -> i32 {
     count += 1;
     return count;
   };
-  let m2: Map[string, i32] = Map.new();
+  let mut m2: Map[string, i32] = Map.new();
   m2.set("k", 5);
   let eagerHit = m2.getOr("k", bump());
   let eagerMiss = m2.getOr("nope", bump());
@@ -54,7 +54,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "the hit keeps the stored value beside the eager fallback", 5, eagerHit);
   let s = test::eqI32(s, "the miss answers the eagerly computed fallback", 2, eagerMiss);
 
-  let wide: Map[i64, i64] = Map.new();
+  let mut wide: Map[i64, i64] = Map.new();
   wide.set(4294967297i64, 7i64);
   let s = test::eqI64(
     s,
@@ -68,17 +68,17 @@ fn main() -> i32 {
     5000000000i64,
     wide.getOr(1i64, 5000000000i64),
   );
-  let fr: Map[string, f64] = Map.new();
+  let mut fr: Map[string, f64] = Map.new();
   fr.set("x", 2.5);
   let s = test::approx(s, "an f64 value answers exact", 2.5, fr.getOr("x", 0.0));
   let s = test::approx(s, "an f64 miss answers the fallback", 0.25, fr.getOr("y", 0.25));
 
-  let bm: Map[Bytes, i32] = Map.new();
-  let k = Bytes.new();
+  let mut bm: Map[Bytes, i32] = Map.new();
+  let mut k = Bytes.new();
   k.push(1);
   k.push(2);
   bm.set(k, 9);
-  let probe = Bytes.new();
+  let mut probe = Bytes.new();
   probe.push(1);
   probe.push(2);
   let bytesHit = bm.getOr(probe, 0);

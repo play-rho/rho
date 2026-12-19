@@ -152,7 +152,7 @@ pub fn decodeAll(s: string) -> Result[Bytes, rfc4648::DecodeErr] {
   let n = cs.len();
   // Capacity is the input's own upper bound: every data character yields
   // at most 5 bits, and hyphens (counted in `n`) yield none.
-  let out: Bytes = Bytes.new(n * 5 / 8);
+  let mut out: Bytes = Bytes.new(n * 5 / 8);
   // The bit accumulator: its low `bits` bits are live, drained into `out`
   // as whole bytes arrive. After every drain the accumulator is masked
   // back to the live width, so arbitrarily long inputs cannot walk it out

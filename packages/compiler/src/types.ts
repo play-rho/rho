@@ -1293,6 +1293,13 @@ export interface FnParamSig {
   name: string;
   type: RhoType;
   nameSpan: Span;
+  /**
+   * True for an ordinary (`non-self`) parameter declared `mut name: T`: the
+   * body may write through the binding — the one-mutability-law's parameter
+   * form (a parameter is a binding like any other). The mut-self spelling
+   * keeps its own law.
+   */
+  mutBinding?: boolean;
   defaultText?: string;
   defaultValue?: ParamDefault;
 }

@@ -119,7 +119,7 @@
 ///
 /// Prints `4`, `16`, then `20`.
 pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
-  let out: Array[U] = Array.new();
+  let mut out: Array[U] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -134,7 +134,7 @@ pub fn map[T, U](xs: Array[T], f: (T) -> U) -> Array[U] {
 /// is empty. The stable-compaction twin that mutates in place is
 /// std/sort::retain.
 pub fn filter[T](xs: Array[T], keep: (T) -> bool) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -592,7 +592,7 @@ pub fn find[T](xs: Array[T], pred: (T) -> bool) -> Option[T] {
 ///
 /// Prints `0 1 0 1 2`, then `4`.
 pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
-  let out: Array[U] = Array.new();
+  let mut out: Array[U] = Array.new();
   let n = xs.len();
   let mut i = 0;
   while i < n {
@@ -612,7 +612,7 @@ pub fn flatMap[T, U](xs: Array[T], f: (T) -> Array[U]) -> Array[U] {
 /// with the same clamp law: a negative n answers empty, an n past the end
 /// answers a copy of everything. The input is never touched.
 pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
@@ -632,7 +632,7 @@ pub fn take[T](xs: Array[T], n: i32) -> Array[T] {
 /// everything, an n past the end answers the empty array. The input is
 /// never touched.
 pub fn drop[T](xs: Array[T], n: i32) -> Array[T] {
-  let out: Array[T] = Array.new();
+  let mut out: Array[T] = Array.new();
   let count = if n < 0 {
     0
   } else {
@@ -987,7 +987,7 @@ impl Lazy[T, U] {
     let f = self.f;
     let limit = self.limit;
     let n = data.len();
-    let out: Array[U] = Array.new();
+    let mut out: Array[U] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < n && (limit < 0 || seen < limit) {
@@ -1127,7 +1127,7 @@ impl Lazy[T, U] {
     let f = self.f;
     let limit = self.limit;
     let n = data.len();
-    let out: Array[(i32, U)] = Array.new();
+    let mut out: Array[(i32, U)] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < n && (limit < 0 || seen < limit) {
@@ -1191,7 +1191,7 @@ impl Lazy[T, U] {
     // the chunk SIZE. (The other terminals' `let n = data.len()` would
     // shadow the size here.)
     let total = data.len();
-    let out: Array[Array[U]] = Array.new();
+    let mut out: Array[Array[U]] = Array.new();
     if n < 1 {
       return out;
     }
@@ -1265,11 +1265,11 @@ impl Lazy[T, U] {
     // `total` is the root's length — the walk bound; the parameter `n` is
     // the window SIZE (the chunks body spells the same split).
     let total = data.len();
-    let out: Array[Array[U]] = Array.new();
+    let mut out: Array[Array[U]] = Array.new();
     if n < 1 {
       return out;
     }
-    let buf: Array[U] = Array.new();
+    let mut buf: Array[U] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < total && (limit < 0 || seen < limit) {
@@ -1281,7 +1281,7 @@ impl Lazy[T, U] {
           buf.removeAt(0);
         }
         if buf.len() == n {
-          let win: Array[U] = Array.new();
+          let mut win: Array[U] = Array.new();
           let mut k = 0;
           while k < n {
             win.push(buf[k]);
@@ -1334,7 +1334,7 @@ impl Lazy[T, U] {
     let f = self.f;
     let limit = self.limit;
     let n = data.len();
-    let out: Array[U] = Array.new();
+    let mut out: Array[U] = Array.new();
     let mut seen = 0;
     let mut i = 0;
     while i < n && (limit < 0 || seen < limit) {
@@ -1401,7 +1401,7 @@ pub fn lazyZip[T, U, V](v: Lazy[T, U], ys: Array[V]) -> Array[(U, V)] {
   let limit = v.limit;
   let n = data.len();
   let yn = ys.len();
-  let out: Array[(U, V)] = Array.new();
+  let mut out: Array[(U, V)] = Array.new();
   let mut seen = 0;
   let mut i = 0;
   while i < n && (limit < 0 || seen < limit) && seen < yn {
@@ -1464,7 +1464,7 @@ pub fn lazyFlatten[T, W](v: Lazy[T, Array[W]]) -> Array[W] {
   let f = v.f;
   let limit = v.limit;
   let n = data.len();
-  let out: Array[W] = Array.new();
+  let mut out: Array[W] = Array.new();
   let mut seen = 0;
   let mut i = 0;
   while i < n && (limit < 0 || seen < limit) {

@@ -122,7 +122,7 @@ describe("bounds: checked access", () => {
   it("index == length traps with the record naming both", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.push(2);
         a.get(2)
@@ -137,7 +137,7 @@ describe("bounds: checked access", () => {
   it("a negative index wraps to a huge unsigned value and traps", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         let i = 0 - 1;
         a.get(i)
@@ -163,7 +163,7 @@ describe("bounds: checked access", () => {
   it("an out-of-bounds set traps with the record filled", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.set(7, 2);
         0
@@ -177,7 +177,7 @@ describe("bounds: checked access", () => {
   it("bytes.get out of bounds traps", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(9);
         b.get(1)
       }`,
@@ -190,7 +190,7 @@ describe("bounds: checked access", () => {
   it("popping an empty array is out of bounds (len - 1 wraps)", async () => {
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.pop();
         0
       }`,
@@ -204,7 +204,7 @@ describe("bounds: checked access", () => {
     // Offset 0-based into the exact source string compile() received; the host
     // converts it with offsetToLineCol, the same way `rho run` reports it.
     const source = `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let mut a: Array[i32] = array_new();
   a.push(1);
   a.get(5)
 }`;
@@ -221,7 +221,7 @@ describe("bounds: checked access", () => {
     // call site staged in the g_trap_offset global.
     const rec = await trapRecord(
       `fn main() -> i32 {
-        let a: Array[string] = array_new();
+        let mut a: Array[string] = array_new();
         a.push("x");
         a.get(9);
         0
@@ -236,7 +236,7 @@ describe("bounds: checked access", () => {
   it("a fresh main entry clears a record a previous trapped call left pending", async () => {
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.get(5)
       }`,
@@ -283,7 +283,7 @@ describe("bounds: checked access", () => {
 describe("bounds: range-analysis elision", () => {
   it("the canonical for-range loop drops its checks", () => {
     const result = compile(
-      `fn sum(a: Array[i32]) -> i32 {
+      `fn sum(mut a: Array[i32]) -> i32 {
         let mut s = 0;
         for i in 0..a.len() {
           s += a.get(i);
@@ -312,7 +312,7 @@ describe("bounds: range-analysis elision", () => {
   it("a user while loop over a snapshotted length elides too", () => {
     const result = compile(
       `fn sum(n: i32) -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(5);
         a.push(6);
         let len = a.len();
@@ -342,7 +342,7 @@ describe("bounds: range-analysis elision", () => {
         return s;
       }
       fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(1);
         b.push(2);
         total(b)
@@ -519,7 +519,7 @@ describe("bounds: range-analysis elision", () => {
   it("reassigning the receiver inside the body keeps the checks", () => {
     const result = compile(
       `fn fresh() -> Array[i32] {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a
       }
@@ -542,7 +542,7 @@ describe("bounds: range-analysis elision", () => {
 
   it("handing the receiver to a call inside the body keeps the checks", () => {
     const result = compile(
-      `fn chew(a: Array[i32]) -> i32 {
+      `fn chew(mut a: Array[i32]) -> i32 {
         a.pop();
         0
       }
@@ -598,7 +598,7 @@ describe("bounds: range-analysis elision", () => {
   it("a bound that is not a length call keeps its checks", () => {
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.push(2);
         let n = 2;
@@ -1065,7 +1065,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     // could still reach the array, so the law dies at the copy itself, not
     // at the call: the read loop below keeps its checks.
     const result = compile(
-      `fn chew(a: Array[i32]) -> i32 {
+      `fn chew(mut a: Array[i32]) -> i32 {
         a.pop();
         0
       }
@@ -1130,7 +1130,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     // the gap and the read loop keeps its checks. (main never runs; the
     // pop would trap on the empty array.)
     const result = compile(
-      `fn touch(a: Array[i32]) -> i32 {
+      `fn touch(mut a: Array[i32]) -> i32 {
         a.pop();
         0
       }
@@ -1294,7 +1294,7 @@ describe("bounds: interval analysis (condition length reads)", () => {
         let mut a: Array[i32] = array_new();
         let mut i = 0;
         while i < 4 { a.push(i); i += 1; }
-        let b = a;
+        let mut b = a;
         let mut s = 0;
         let mut k = 0;
         while k < a.len() {
@@ -2067,7 +2067,7 @@ describe("bounds: unchecked builtins", () => {
         a.push(20);
         a.setUnchecked(1, 30);
         let s = a.getUnchecked(0) + a.getUnchecked(1);
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(7);
         s + b.getUnchecked(0)
       }`,
@@ -2078,10 +2078,10 @@ describe("bounds: unchecked builtins", () => {
   it("wide-slot unchecked access works for i64 and f64 arrays", async () => {
     const value = await runMain(
       `fn main() -> i64 {
-        let a: Array[i64] = array_new();
+        let mut a: Array[i64] = array_new();
         a.push(42i64);
         a.setUnchecked(0, 43i64);
-        let f: Array[f64] = array_new();
+        let mut f: Array[f64] = array_new();
         f.push(2.5);
         a.getUnchecked(0) + f.getUnchecked(0) as i64
       }`,
@@ -2119,7 +2119,7 @@ describe("bounds: unchecked builtins", () => {
     // This pins that the site produces no trap record of its own.
     const result = compile(
       `fn main() -> i32 {
-        let a: Array[i32] = array_new();
+        let mut a: Array[i32] = array_new();
         a.push(1);
         a.getUnchecked(3)
       }`,
@@ -2214,7 +2214,7 @@ describe("bounds: unchecked builtins", () => {
     // checked path ran.
     const result = compile(
       `fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(1);
         b.setUnchecked(3, 7);
         0

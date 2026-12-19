@@ -23,7 +23,13 @@ fn nearZero(v: f64) -> bool {
 
 // A seeded LCG signal of `n` samples in re, zeros in im; `orig` keeps the
 // source for the round-trip and untouched checks.
-fn fillSignal(re: Array[f64], im: Array[f64], orig: Array[f64], n: i32, seed0: i32) -> i32 {
+fn fillSignal(
+  mut re: Array[f64],
+  mut im: Array[f64],
+  mut orig: Array[f64],
+  n: i32,
+  seed0: i32,
+) -> i32 {
   let mut seed = seed0;
   let mut i = 0;
   while i < n {

@@ -376,7 +376,7 @@ fn readFlag(cs: Array[char], pos: i32) -> Result[(bool, i32), SvgErr] {
 }
 
 // Push (x, y) transformed into device space onto the ring run.
-fn pushPt(xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
+fn pushPt(mut xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
   let p = geom::matApply(m, x, y);
   xy.push(p.0);
   xy.push(p.1);
@@ -389,7 +389,7 @@ fn pushPt(xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
 // refusal — unreachable through a path this parser produced (every number
 // was checked finite, the tolerance checked at entry), kept total.
 fn appendCubic(
-  xy: Array[f64],
+  mut xy: Array[f64],
   m: geom::Mat2d,
   cx: f64,
   cy: f64,
@@ -416,7 +416,7 @@ fn appendCubic(
 
 // One quadratic segment, the same law as appendCubic.
 fn appendQuad(
-  xy: Array[f64],
+  mut xy: Array[f64],
   m: geom::Mat2d,
   cx: f64,
   cy: f64,
@@ -643,8 +643,8 @@ fn walkSubpaths(d: string, transform: geom::Mat2d, tol: f64) -> Result[Subpaths,
   // being built, and the last bezier control with its family (0 none,
   // 1 cubic, 2 quad) for the S/T reflection.
   let xy: Array[f64] = Array.new();
-  let ends: Array[i32] = Array.new();
-  let closedFlags: Array[bool] = Array.new();
+  let mut ends: Array[i32] = Array.new();
+  let mut closedFlags: Array[bool] = Array.new();
   let mut cx = 0.0;
   let mut cy = 0.0;
   let mut sx = 0.0;
@@ -1319,7 +1319,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
   // one pixel moves (THE RENDER's no-half-paint law — a miter tip
   // past f64's range lands here as an infinite point, and the fill's
   // own refusal would come too late for the earlier subpaths).
-  let outlines: Array[geom::Poly] = Array.new();
+  let mut outlines: Array[geom::Poly] = Array.new();
   let mut start = 0;
   let mut k = 0;
   while k < sp.ends.len() {
@@ -1334,7 +1334,7 @@ pub fn strokePath(img: image::Image, d: string, s: SvgStroke) -> Result[i32, Svg
       }
     };
     if end > start {
-      let sub: Array[f64] = Array.new((end - start) * 2);
+      let mut sub: Array[f64] = Array.new((end - start) * 2);
       let mut i = start * 2;
       while i < end * 2 {
         sub.push(sp.xy[i]);

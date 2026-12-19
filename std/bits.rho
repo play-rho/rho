@@ -122,7 +122,7 @@ pub fn spillBits(w: BitW) -> i32 {
 /// ```
 ///
 /// Prints `8` pending bits, then `251` — `3 | 31 << 3`, exactly one byte.
-pub fn flushBits(w: BitW) -> Bytes {
+pub fn flushBits(mut w: BitW) -> Bytes {
   if w.n > 0 {
     let mut byte = w.acc & 0xFFi64;
     if w.msb {
@@ -155,19 +155,19 @@ pub fn putBitsLSB(w: BitW, v: i32, n: i32) -> BitW {
 }
 
 /// Put `n` low bits of `v`, MSB-first, n in 0..=64.
-pub fn putBits64MSB(w: BitW, v: i64, n: i32) -> BitW {
+pub fn putBits64MSB(mut w: BitW, v: i64, n: i32) -> BitW {
   put64MSB(w, v, n)
 }
 
 /// Put `n` low bits of `v`, LSB-first, n in 0..=64.
-pub fn putBits64LSB(w: BitW, v: i64, n: i32) -> BitW {
+pub fn putBits64LSB(mut w: BitW, v: i64, n: i32) -> BitW {
   put64LSB(w, v, n)
 }
 
 // Shared MSB put: chunks the value through a register capped at 56 bits,
 // spilling whole bytes whenever at least 8 bits are pending. Spilling the
 // TOP 8 bits of the register first is what makes the order MSB-first.
-fn put64MSB(w: BitW, v: i64, n: i32) -> BitW {
+fn put64MSB(mut w: BitW, v: i64, n: i32) -> BitW {
   let mut acc = w.acc;
   let mut nb = w.n;
   let mut left = n;
@@ -208,7 +208,7 @@ fn put64MSB(w: BitW, v: i64, n: i32) -> BitW {
 
 // Shared LSB put: low bits first, spilling the BOTTOM 8 bits of the
 // register whenever at least 8 are pending.
-fn put64LSB(w: BitW, v: i64, n: i32) -> BitW {
+fn put64LSB(mut w: BitW, v: i64, n: i32) -> BitW {
   let mut acc = w.acc;
   let mut nb = w.n;
   let mut left = n;
@@ -292,7 +292,7 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 ///   // 0xB4 is 1011 0100: the first three bits read 5 and leave the
 ///   // cursor on bit 3, the next five read the remaining 10100 = 20. A
 ///   // read past the end fails with "exhausted" at the asked position.
-///   let b = Bytes.new();
+///   let mut b = Bytes.new();
 ///   b.push(0xB4);
 ///   if let Result::Ok((v, next)) = bits::readBitsMSB(b, 0, 3) {
 ///     println("${v} at ${next}");

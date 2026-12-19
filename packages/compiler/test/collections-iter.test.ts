@@ -57,7 +57,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         s.add(3);
         s.add(1);
         s.add(4);
@@ -77,7 +77,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[string] = set_new();
+        let mut s: Set[string] = set_new();
         s.add("alpha");
         s.add("beta");
         s.add("alpha");
@@ -96,7 +96,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[string] = set_new();
+        let mut s: Set[string] = set_new();
         s.add("ab");
         s.add("cde");
         s.add("f");
@@ -135,7 +135,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         s.add(1);
         s.add(2);
         let mut count = 0;
@@ -157,7 +157,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         s.add(1);
         let mut count = 0;
         for x in s {
@@ -176,7 +176,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         for i in 0..30 {
           s.add(i);
         }
@@ -198,7 +198,7 @@ describe("collections: for over Set[T]", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let s: Set[i32] = set_new();
+        let mut s: Set[i32] = set_new();
         for i in 0..10000 {
           s.add(i);
         }
@@ -224,7 +224,7 @@ describe("collections: for over Set[T]", () => {
         }
       }
       fn main() -> i32 {
-        let s: Set[string] = set_new();
+        let mut s: Set[string] = set_new();
         s.add("xy");
         s.add("z");
         walk(s);
@@ -243,7 +243,7 @@ describe("collections: for over Bytes", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(10);
         b.push(20);
         b.push(30);
@@ -283,7 +283,7 @@ describe("collections: for over Bytes", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let b = bytes_new();
+        let mut b = bytes_new();
         b.push(1);
         b.push(2);
         let mut sum: i64 = 0;
@@ -304,7 +304,7 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(4, 40);
         m.set(2, 20);
         m.set(9, 90);
@@ -328,7 +328,7 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("a", 5);
         m.set("bb", 7);
         m.set("ccc", 9);
@@ -352,11 +352,11 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         for i in 0..10 {
           m.set(i, i * i);
         }
-        let expected: Array[i32] = array_new();
+        let mut expected: Array[i32] = array_new();
         for i in 0..10 {
           expected.push(i);
         }
@@ -395,7 +395,7 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(1, 10);
         m.set(2, 20);
         let mut count = 0;
@@ -435,7 +435,7 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         for i in 0..10000 {
           m.set(i, 1);
         }
@@ -454,7 +454,7 @@ describe("collections: Map.keys() and Map.values()", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(4, 40);
         m.set(2, 20);
         let ks = map_keys(m);
@@ -476,7 +476,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(4, 40);
         m.set(2, 20);
         m.set(9, 90);
@@ -496,7 +496,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("a", 3);
         m.set("bb", 7);
         let mut total = 0;
@@ -514,7 +514,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, string] = map_new();
+        let mut m: Map[string, string] = map_new();
         m.set("alpha", "aa");
         m.set("beta", "bbb");
         m.set("alpha", "cc");
@@ -534,14 +534,14 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let mv: Map[string, i64] = map_new();
+        let mut mv: Map[string, i64] = map_new();
         mv.set("x", 100);
         mv.set("yy", 20);
         let mut acc: i64 = 0;
         for (k, v) in mv {
           acc += k.len() as i64 * v;
         }
-        let mk: Map[i64, i32] = map_new();
+        let mut mk: Map[i64, i32] = map_new();
         mk.set(10, 4);
         mk.set(20, 5);
         for (k, v) in mk {
@@ -559,7 +559,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, f64] = map_new();
+        let mut m: Map[i32, f64] = map_new();
         m.set(1, 2.5);
         m.set(2, 3.5);
         let mut acc = 0;
@@ -580,10 +580,10 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(1, 10);
         m.set(2, 20);
-        let other: Map[i32, i32] = map_new();
+        let mut other: Map[i32, i32] = map_new();
         let mut count = 0;
         for (k, v) in m {
           count += k + v;
@@ -602,7 +602,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(1, 10);
         m.set(2, 20);
         let mut count = 0;
@@ -623,7 +623,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         for i in 0..20 {
           m.set(i, i * 2);
         }
@@ -663,7 +663,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, (i32, i32)] = map_new();
+        let mut m: Map[i32, (i32, i32)] = map_new();
         m.set(1, (10, 2));
         m.set(2, (20, 3));
         let mut acc = 0;
@@ -681,7 +681,7 @@ describe("collections: for over Map[K, V]", () => {
     await runMain(
       `
       fn main() -> i64 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         for i in 0..10000 {
           m.set(i, 1);
         }
@@ -707,7 +707,7 @@ describe("collections: for over Map[K, V]", () => {
         }
       }
       fn main() -> i32 {
-        let m: Map[string, i32] = map_new();
+        let mut m: Map[string, i32] = map_new();
         m.set("xy", 3);
         walk(m);
         return 0;
@@ -732,7 +732,7 @@ describe("collections: map entry updates in place", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         m.set(7, 1);
         m.set(3, 2);
         m.set(11, 3);
@@ -773,10 +773,10 @@ describe("collections: map entry updates in place", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, string] = map_new();
+        let mut m: Map[string, string] = map_new();
         m.set("k", "before");
         // The snapshot's pairs own their own references to key and value.
-        let snap: Array[(string, string)] = array_new();
+        let mut snap: Array[(string, string)] = array_new();
         for kv in m {
           snap.push(kv);
         }
@@ -817,7 +817,7 @@ describe("collections: map entry updates in place", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[i32, i32] = map_new();
+        let mut m: Map[i32, i32] = map_new();
         let mut i = 0;
         while i < 27 {
           m.set(i, i * 2);
@@ -868,14 +868,14 @@ describe("collections: map entry updates in place", () => {
     await runMain(
       `
       fn main() -> i32 {
-        let m: Map[string, string] = map_new();
+        let mut m: Map[string, string] = map_new();
         m.set("k", "first");
         let mut i = 0;
         while i < 1000 {
           m.set("k", "v" + "x");
           i += 1;
         }
-        let w: Map[i32, i64] = map_new();
+        let mut w: Map[i32, i64] = map_new();
         w.set(1, 5i64);
         let mut j = 0;
         while j < 1000 {
@@ -974,7 +974,7 @@ describe("collections: iteration compiles to balanced RC", () => {
         n
       }
       fn main() -> i32 {
-        let s: Set[string] = set_new();
+        let mut s: Set[string] = set_new();
         s.add("xy");
         s.add("z");
         count(s)
@@ -995,7 +995,7 @@ describe("collections: iteration compiles to balanced RC", () => {
         }
       }
       fn main() -> i32 {
-        let s: Set[string] = set_new();
+        let mut s: Set[string] = set_new();
         s.add("xy");
         walk(s);
         return 0;

@@ -77,7 +77,7 @@ fn stringBytes(s: string) -> Bytes {
 // module-level constants; because the table is COMPUTED, never a literal
 // blob, a program that hashes nothing carries no table data at all.
 fn k256() -> Array[i32] {
-  let ks: Array[i32] = Array.new();
+  let mut ks: Array[i32] = Array.new();
   let vals: Array[i32] = [
     1116352408,
     1899447441,
@@ -156,7 +156,7 @@ fn k256() -> Array[i32] {
 // fractional parts of the square roots of the first 8 primes (FIPS 180-4
 // 4.2.3, 5.3.3), the same signed spelling k256 uses.
 fn h256Init() -> Array[i32] {
-  let h: Array[i32] = Array.new();
+  let mut h: Array[i32] = Array.new();
   let vals: Array[i32] = [
     1779033703,
     -1150833019,
@@ -186,7 +186,7 @@ fn sha256Pad(b: Bytes) -> Bytes {
   if rem != 0 {
     total += 64 - rem;
   }
-  let m: Bytes = Bytes.new(total);
+  let mut m: Bytes = Bytes.new(total);
   let mut i = 0;
   while i < len {
     m.push(b[i]);
@@ -210,9 +210,9 @@ fn sha256Pad(b: Bytes) -> Bytes {
 // variables, and the eight additions back into H. Answers the 32-byte
 // big-endian digest.
 fn sha256Digest(m: Bytes) -> Bytes {
-  let h = h256Init();
+  let mut h = h256Init();
   let ks = k256();
-  let w: Array[i32] = Array.new();
+  let mut w: Array[i32] = Array.new();
   let mut i = 0;
   while i < 64 {
     w.push(0);
@@ -270,7 +270,7 @@ fn sha256Digest(m: Bytes) -> Bytes {
     h[7] += hh;
     base += 64;
   }
-  let out: Bytes = Bytes.new(32);
+  let mut out: Bytes = Bytes.new(32);
   i = 0;
   while i < 8 {
     let v = h[i];
@@ -321,7 +321,7 @@ pub fn sha256Str(s: string) -> Bytes {
 // suite pins them against the published digests. Built on every call, the
 // same law k256 keeps.
 fn k512() -> Array[i64] {
-  let ks: Array[i64] = Array.new();
+  let mut ks: Array[i64] = Array.new();
   let vals: Array[i64] = [
     4794697086780616226i64,
     8158064640168781261i64,
@@ -416,7 +416,7 @@ fn k512() -> Array[i64] {
 // fractional parts of the square roots of the first 8 primes (FIPS 180-4
 // 5.3.5), the same signed spelling k512 uses.
 fn h512Init() -> Array[i64] {
-  let h: Array[i64] = Array.new();
+  let mut h: Array[i64] = Array.new();
   let vals: Array[i64] = [
     7640891576956012808i64,
     -4942790177534073029i64,
@@ -449,7 +449,7 @@ fn sha512Pad(b: Bytes) -> Bytes {
   if rem != 0 {
     total += 128 - rem;
   }
-  let m: Bytes = Bytes.new(total);
+  let mut m: Bytes = Bytes.new(total);
   let mut i = 0;
   while i < len {
     m.push(b[i]);
@@ -478,9 +478,9 @@ fn sha512Pad(b: Bytes) -> Bytes {
 // per 128-byte block the 80-word schedule, then 80 rounds, the eight
 // additions back into H, and the 64-byte big-endian digest.
 fn sha512Digest(m: Bytes) -> Bytes {
-  let h = h512Init();
+  let mut h = h512Init();
   let ks = k512();
-  let w: Array[i64] = Array.new();
+  let mut w: Array[i64] = Array.new();
   let mut i = 0;
   while i < 80 {
     w.push(0i64);
@@ -543,7 +543,7 @@ fn sha512Digest(m: Bytes) -> Bytes {
     h[7] += hh;
     base += 128;
   }
-  let out: Bytes = Bytes.new(64);
+  let mut out: Bytes = Bytes.new(64);
   i = 0;
   while i < 8 {
     let v = h[i];
@@ -580,7 +580,7 @@ fn hmacKeyPad(key: Bytes, block: i32, hashOf: (Bytes) -> Bytes) -> Bytes {
   if k.len() > block {
     k = hashOf(k);
   }
-  let kb: Bytes = Bytes.new(block);
+  let mut kb: Bytes = Bytes.new(block);
   let mut i = 0;
   while i < block {
     if i < k.len() {
@@ -619,7 +619,7 @@ fn hmacKeyPad(key: Bytes, block: i32, hashOf: (Bytes) -> Bytes) -> Bytes {
 pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
   let block = 64;
   let kb = hmacKeyPad(key, block, sha256);
-  let inner: Bytes = Bytes.new(block + msg.len());
+  let mut inner: Bytes = Bytes.new(block + msg.len());
   let mut i = 0;
   while i < block {
     inner.push(kb[i] ^ 0x36);
@@ -631,7 +631,7 @@ pub fn hmacSha256(key: Bytes, msg: Bytes) -> Bytes {
     i += 1;
   }
   let innerHash = sha256(inner);
-  let outer: Bytes = Bytes.new(block + 32);
+  let mut outer: Bytes = Bytes.new(block + 32);
   i = 0;
   while i < block {
     outer.push(kb[i] ^ 0x5C);
@@ -656,7 +656,7 @@ pub fn hmacSha256Str(key: string, msg: string) -> Bytes {
 pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
   let block = 128;
   let kb = hmacKeyPad(key, block, sha512);
-  let inner: Bytes = Bytes.new(block + msg.len());
+  let mut inner: Bytes = Bytes.new(block + msg.len());
   let mut i = 0;
   while i < block {
     inner.push(kb[i] ^ 0x36);
@@ -668,7 +668,7 @@ pub fn hmacSha512(key: Bytes, msg: Bytes) -> Bytes {
     i += 1;
   }
   let innerHash = sha512(inner);
-  let outer: Bytes = Bytes.new(block + 64);
+  let mut outer: Bytes = Bytes.new(block + 64);
   i = 0;
   while i < block {
     outer.push(kb[i] ^ 0x5C);

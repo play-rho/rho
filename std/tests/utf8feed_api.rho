@@ -91,7 +91,7 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
 // `bytes` split into chunks of the given sizes (a 0-terminating pattern is
 // unnecessary: the pattern covers the whole buffer).
 fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
-  let out: Array[Bytes] = Array.new();
+  let mut out: Array[Bytes] = Array.new();
   let mut at = 0;
   let mut p = 0;
   while p < pattern.len() && at < b.len() {
@@ -117,7 +117,7 @@ fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
 }
 
 fn of(args: Array[i32]) -> Bytes {
-  let b = Bytes.new();
+  let mut b = Bytes.new();
   let mut i = 0;
   while i < args.len() {
     b.push(args[i]);
@@ -127,13 +127,13 @@ fn of(args: Array[i32]) -> Bytes {
 }
 
 fn one(args: Array[i32]) -> Array[Bytes] {
-  let a: Array[Bytes] = Array.new();
+  let mut a: Array[Bytes] = Array.new();
   a.push(of(args));
   a
 }
 
 fn oneB(b: Bytes) -> Array[Bytes] {
-  let a: Array[Bytes] = Array.new();
+  let mut a: Array[Bytes] = Array.new();
   a.push(b);
   a
 }
@@ -283,7 +283,7 @@ fn mkMix() -> Array[i32] {
 }
 
 fn mkOnes(n: i32) -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(1);
@@ -293,7 +293,7 @@ fn mkOnes(n: i32) -> Array[i32] {
 }
 
 fn mkBare() -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(0x80);
   a
 }
@@ -319,7 +319,7 @@ fn mkAbove() -> Array[i32] {
 }
 
 fn mkBadLead() -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(0xFF);
   a
 }
@@ -330,7 +330,7 @@ fn mkStop() -> Array[i32] {
 }
 
 fn mkA() -> Array[i32] {
-  let a: Array[i32] = Array.new();
+  let mut a: Array[i32] = Array.new();
   a.push(0x41);
   a
 }

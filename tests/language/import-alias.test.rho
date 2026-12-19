@@ -44,7 +44,7 @@ fn main() -> i32 {
   let s = test::eqI32(s, "the plain stem binding answers like the alias", 25, vec::dot(p, p));
 
   // An aliased std unit: the dependency route under a file-local name.
-  let bytes = Bytes.new();
+  let mut bytes = Bytes.new();
   bytes.push(250);
   let s = test::eqStr(
     s,
