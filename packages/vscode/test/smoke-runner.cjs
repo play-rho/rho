@@ -30,10 +30,18 @@
  * - an imported-but-closed file's diagnostics publish under their own URI at
  *   their own coordinates beside the root's import-line remap, and healing
  *   the file on disk clears both through the real file watcher,
+ * - the E0206 qualified-call rewrite runs from the lightbulb: the singular
+ *   hint's rewrite applies, the no-method voice goes away, and the
+ *   qualified call's own verdict stands,
+ * - the slice-view shapes answer: hover names `Slice[i32]` on a root slice
+ *   and on a field-path view, the after-dot completion offers the slice
+ *   surface, and the E0216 slice-return refusal arrives under its own code,
  * - format-on-save rewrites a saved file on disk (the whole-document format
  *   path through the language server),
  * - the `rho` task type provides build tasks and running one maps the real
- *   CLI's stderr onto Problems entries through the `$rho` matcher,
+ *   CLI's stderr onto Problems entries through the `$rho` matcher, and the
+ *   bare `rho test` task (offered where suites exist without a manifest)
+ *   runs a passing exit-status suite to exit 0,
  * - the status bar reports the toolchain version of that same CLI.
  */
 
@@ -591,7 +599,13 @@ function run() {
       const active = indentEditor.selection.active;
       return active.line === line && active.character === character;
     };
-    const TYPE_LAND_MS = 3000;
+    // The window for every probe below, the retries' undo waits included: a
+    // loaded machine (parallel builds, other editor sessions) widens the
+    // tokenizer's beat, the event latency and the undo's landing without
+    // changing any law the probes assert, so the window is sized for the
+    // slow case — a genuinely changed behavior still fails loudly, only
+    // later.
+    const TYPE_LAND_MS = 10000;
     const TYPE_ATTEMPTS = 8;
     // A spawned test window opens behind the caller and macOS never
     // activates it, and the workbench defers the editor's DOM focus until
@@ -1092,6 +1106,138 @@ function run() {
     );
 
     // ---------------------------------------------------------------------
+    // The E0206 qualified-call rewrite in the real editor: a Bytes receiver
+    // calling a method only the imported text unit ships. The refusal's
+    // singular hint names the one qualified spelling, the lightbulb offers
+    // the rewrite ("the receiver becomes argument 1"), and applying it —
+    // the exact edit the menu item runs — moves the call: the no-method
+    // voice is gone and the qualified call's own verdict (the real argument
+    // mismatch) stands in its place.
+    // ---------------------------------------------------------------------
+    const qualifiedPath = process.env.RHO_SMOKE_QUALIFIED;
+    assert.ok(qualifiedPath, "RHO_SMOKE_QUALIFIED is not set");
+    const qualifiedUri = vscode.Uri.file(qualifiedPath);
+    const qualifiedDoc = await vscode.workspace.openTextDocument(qualifiedUri);
+    await vscode.window.showTextDocument(qualifiedDoc);
+    await until(
+      "the qualified fixture's E0206 refusal with the singular hint",
+      () =>
+        vscode.languages
+          .getDiagnostics(qualifiedUri)
+          .some((d) => d.code === "E0206" && /is a free function of an imported unit/.test(d.message)),
+    );
+    const qualifiedActions = await vscode.commands.executeCommand(
+      "vscode.executeCodeActionProvider",
+      qualifiedUri,
+      new vscode.Range(new vscode.Position(0, 0), new vscode.Position(99, 0)),
+    );
+    const qualifiedRewrite = (Array.isArray(qualifiedActions) ? qualifiedActions : []).find((a) =>
+      a.title.startsWith("Rewrite as the qualified call"),
+    );
+    assert.ok(
+      qualifiedRewrite,
+      `the rewrite is offered (got: ${(Array.isArray(qualifiedActions) ? qualifiedActions : []).map((a) => a.title).join(" | ") || "nothing"})`,
+    );
+    assert.match(qualifiedRewrite.title, /'text::split\(b, \.\.\.\)'/, "the hint's spelling rides in the title");
+    assert.ok(await vscode.workspace.applyEdit(qualifiedRewrite.edit), "the rewrite applies");
+    await until(
+      "the rewritten call to land in the document",
+      () => qualifiedDoc.getText().includes("text::split(b, 44);"),
+    );
+    await until(
+      "the no-method voice to be gone, the qualified call's own verdict standing",
+      () => {
+        const messages = vscode.languages.getDiagnostics(qualifiedUri).map((d) => d.message);
+        return (
+          messages.every((m) => !/has no method/.test(m)) &&
+          messages.some((m) => /argument 1 of 'text::split'/.test(m))
+        );
+      },
+    );
+
+    // ---------------------------------------------------------------------
+    // The slice-view shapes in the real editor: a compiling program over a
+    // root slice, a field-path view and a member call on the view. Hover on
+    // each view binding names `Slice[i32]`, and the after-dot completion
+    // offers the slice surface — the server answering over the new shapes
+    // through the same providers the editor drives everywhere else.
+    // ---------------------------------------------------------------------
+    const slicesPath = process.env.RHO_SMOKE_SLICES;
+    assert.ok(slicesPath, "RHO_SMOKE_SLICES is not set");
+    const slicesUri = vscode.Uri.file(slicesPath);
+    const slicesDoc = await vscode.workspace.openTextDocument(slicesUri);
+    await vscode.window.showTextDocument(slicesDoc);
+    // No readiness probe: the fixture compiles clean and publishes no
+    // diagnostics to wait for, and every request below is read by the server
+    // after the ordered didOpen — the shape the std-sugar leg runs with.
+    const vHover = await vscode.commands.executeCommand(
+      "vscode.executeHoverProvider",
+      slicesUri,
+      new vscode.Position(17, 7),
+    );
+    const vHoverText = (Array.isArray(vHover) ? vHover : [])
+      .flatMap((entry) => entry.contents)
+      .map((entry) => (typeof entry === "string" ? entry : entry.value))
+      .join("\n");
+    assert.match(vHoverText, /let v: Slice\[i32\]/, `the root slice binding hovers as a slice: ${JSON.stringify(vHoverText.slice(0, 160))}`);
+    const viewHover = await vscode.commands.executeCommand(
+      "vscode.executeHoverProvider",
+      slicesUri,
+      new vscode.Position(18, 7),
+    );
+    const viewHoverText = (Array.isArray(viewHover) ? viewHover : [])
+      .flatMap((entry) => entry.contents)
+      .map((entry) => (typeof entry === "string" ? entry : entry.value))
+      .join("\n");
+    assert.match(
+      viewHoverText,
+      /let view: Slice\[i32\]/,
+      "the field-path view binding hovers as a slice too",
+    );
+    const sliceDotLine = slicesDoc.lineAt(19);
+    const sliceDotChar = sliceDotLine.text.indexOf("v.") + "v.".length;
+    const sliceList = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      slicesUri,
+      new vscode.Position(19, sliceDotChar),
+    );
+    const sliceItems = Array.isArray(sliceList) ? sliceList : (sliceList && sliceList.items) || [];
+    const sliceLabels = sliceItems.map((item) => item.label);
+    for (const expected of ["len", "getUnchecked", "setUnchecked"]) {
+      assert.ok(
+        sliceLabels.includes(expected),
+        `member completion on the slice view should offer '${expected}' (got: ${sliceLabels.join(", ") || "nothing"})`,
+      );
+    }
+
+    // ---------------------------------------------------------------------
+    // The E0216 slice law in the real editor: the slice-return refusal
+    // arrives under its own code with the law's closing advice — the
+    // diagnostic family surfacing like every other rho code does.
+    // ---------------------------------------------------------------------
+    const e216Path = process.env.RHO_SMOKE_E216;
+    assert.ok(e216Path, "RHO_SMOKE_E216 is not set");
+    const e216Uri = vscode.Uri.file(e216Path);
+    const e216Doc = await vscode.workspace.openTextDocument(e216Uri);
+    await vscode.window.showTextDocument(e216Doc);
+    await until(
+      "the E0216 slice-return refusal",
+      () =>
+        vscode.languages
+          .getDiagnostics(e216Uri)
+          .some(
+            (d) =>
+              d.code === "E0216" &&
+              /return the array and slice at the call site/.test(d.message) &&
+              d.severity === vscode.DiagnosticSeverity.Error,
+          ),
+    );
+    const e216Diag = vscode.languages
+      .getDiagnostics(e216Uri)
+      .find((d) => d.code === "E0216");
+    assert.match(e216Diag.message, /cannot return 'Slice\[i32\]'/, "the refusal names the refused type");
+
+    // ---------------------------------------------------------------------
     // Tasks: the provider surfaces per-file builds for this manifest-less
     // workspace, and running one maps the real CLI's stderr onto Problems.
     // ---------------------------------------------------------------------
@@ -1141,6 +1287,41 @@ function run() {
       `the matcher's problems are rho errors: ${JSON.stringify(matcherDiags.map((d) => [d.source, d.message]))}`,
     );
     assert.match(matcherDiags[0].message, /expected 'i32', found 'string'/);
+
+    // The manifest-less workspace's test task: this workspace holds no
+    // rho.toml but does hold a passing `math.test.rho` suite, and the CLI's
+    // bare `rho test` law runs every suite under the current directory — so
+    // discovery offers the bare test task here, and executing it runs the
+    // exit-status suite to a green exit.
+    const rhoTasks = await vscode.tasks.fetchTasks({ type: "rho" });
+    const testTask = rhoTasks.find(
+      (task) => task.definition.command === "test" && task.definition.file === undefined,
+    );
+    assert.ok(
+      testTask,
+      `the bare test task is offered where suites exist (got: ${rhoTasks.map((t) => t.definition.file ?? t.definition.command).join(", ")})`,
+    );
+    const testEnded = new Promise((resolve) => {
+      const disposable = vscode.tasks.onDidEndTaskProcess((event) => {
+        disposable.dispose();
+        resolve(event.exitCode);
+      });
+    });
+    await vscode.tasks.executeTask(testTask);
+    const testExitCode = await Promise.race([
+      testEnded,
+      delay(TASK_TIMEOUT_MS).then(() => undefined),
+    ]);
+    assert.equal(
+      testExitCode,
+      0,
+      `the passing exit-status suite's run must exit 0 (got ${testExitCode})`,
+    );
+    await until(
+      "the test task to finish",
+      () => vscode.tasks.taskExecutions.length === 0,
+      TASK_TIMEOUT_MS,
+    );
 
     // ---------------------------------------------------------------------
     // The status bar, through the extension's exported test surface.

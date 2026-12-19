@@ -93,7 +93,11 @@ export function manifestExistsAbove(folderPath: string): boolean {
 /**
  * The tasks provided for one workspace folder: project tasks when a
  * `rho.toml` manifest is present (the CLI walks up for it), otherwise a
- * single-file build task per top-level `.rho` file.
+ * single-file build task per top-level `.rho` file — plus, without a
+ * manifest, the bare `rho test` task when `*.test.rho` suites exist under
+ * the folder (the CLI's own search: `rho test` with no paths runs every
+ * suite under the current directory, manifest or not, and refuses when
+ * none exists — so the task is offered only when the run would find one).
  */
 export function discoverTasksIn(folderPath: string): RhoTaskDefinition[] {
   if (existsSync(join(folderPath, "rho.toml"))) {
@@ -108,5 +112,41 @@ export function discoverTasksIn(folderPath: string): RhoTaskDefinition[] {
         .map((entry) => entry.name)
         .sort()
     : [];
-  return rhoFiles.map((file) => ({ type: TASK_TYPE, command: "build" as const, file }));
+  const tasks: RhoTaskDefinition[] = rhoFiles.map((file) => ({
+    type: TASK_TYPE,
+    command: "build" as const,
+    file,
+  }));
+  if (hasTestSuiteIn(folderPath)) {
+    tasks.push({ type: TASK_TYPE, command: "test" });
+  }
+  return tasks;
+}
+
+/**
+ * Whether any `*.test.rho` file exists under `folderPath`, searched
+ * recursively like the CLI's bare `rho test` search. Tool directories that
+ * can never hold tests are skipped, so a node_modules tree cannot slow the
+ * task list down.
+ */
+export function hasTestSuiteIn(folderPath: string): boolean {
+  const skip = new Set(["node_modules", ".git", "target", ".vscode"]);
+  const walk = (dir: string): boolean => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false; // a directory that vanished or cannot be read has no suites
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith(".test.rho")) return true;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory() && !skip.has(entry.name)) {
+        if (walk(join(dir, entry.name))) return true;
+      }
+    }
+    return false;
+  };
+  return existsSync(folderPath) && walk(folderPath);
 }
