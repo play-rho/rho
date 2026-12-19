@@ -108,7 +108,13 @@ extension starts and talks to over stdio)
 
   Both are optional but strongly recommended; without `rho-lsp` the editor
   works as a highlighting-only experience and the extension tells you how to
-  fix it (once, in an actionable message — not on every keystroke).
+  fix it (once, in an actionable message — not on every keystroke). Before
+  the packages are on a registry, a checkout installs them as tarballs —
+  each `npm install -g` command names the tarball and the tarball of
+  everything it depends on (the cli with the compiler, the lsp with the cli
+  and the compiler), so npm resolves the inter-package `^0.1.0` ranges
+  against the siblings; the recipe lives in the root README's
+  [Packages section](../../README.md).
 
 - VS Code 1.85 or newer.
 

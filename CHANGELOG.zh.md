@@ -1254,6 +1254,59 @@
 
 ### 变更
 
+- **包的"进注册表之前"消费故事写进了安装者真正会看的地方，模块类型的事
+  实就摆在旁边** —— 每一条主张都对着真实打包出的 tarball 驱动过。根
+  README 的 Packages 一节、编译器 README 的 Install 一节和 CLI README 的
+  安装区域现在写明的是验证过的做法：用 `pnpm pack` 打包各公开包（pnpm
+  会把包间 `workspace:^` 区间改写成普通的 `^0.1.0`，而 `npm pack` 把协议
+  原样留下，消费方的 npm 会以 `EUNSUPPORTEDPROTOCOL` 拒收该 tarball），
+  然后在**一条 npm 命令里装上全部 tarball**——npm 把包间的 `^0.1.0` 区
+  间对着同一条命令里点名的兄弟 tarball 解析，只装一个 tarball 则会把
+  npm 送去做注册表查询，得到的只有未发布名字的 404；CLI 的全局形式——
+  cli tarball 和它依赖的 compiler tarball 放进同一条 `npm install -g`
+  命令——也写在旁边，lsp、vite-plugin、playground 和 vscode 的 README 也
+  各自写明自己包的 tarball 安装必须带上什么。模块类型的事实就放在讲安装的地方：
+  `@play-rho/compiler` 是 ESM-only（`exports` 表只带 `import` 条件，
+  `require()` 回答 `ERR_PACKAGE_PATH_NOT_EXPORTED`）；`rho build --web`
+  的胶水是 ES 模块，构建它的包要在自己的树里写 `"type": "module"` 或把
+  胶水改名 `.mjs`（CommonJS 包里 require 这个 `.js` 胶水会死在
+  `import.meta` 上）；`rho build --lib` 骨架的 package.json 已经声明了
+  `"type": "module"`，装好的胶水在任何消费方（CommonJS 应用也算）那里
+  都按 ES 模块导入——根 README 的 `--lib` 产物清单现在写明这个字段，
+  互通页"两个库"的说明也以英文和中文带上了同一事实。README 测试架也长
+  出了让它保持诚实的牙：`tools/package-readmes.test.mjs` 打包四个不依
+  赖注册表的 tarball，按文档的一条命令形式装好，再驱动装好的目录树
+  （`require()` 的拒收、import 跑通 quick-start 程序、装好的 cli 携带
+  改写后的 `^0.1.0` 区间）；`tools/readme.test.mjs` 钉住根 README 配方
+  的拼写。
+- **CLI 的拒收点名最接近的正确拼法，每一条清单错误都按 CLI 的显示法则
+  显示路径** —— 对 `rho` 二进制能打印的每一条错误路径做的一次面向生产
+  质量的清理，逐条命令对着真实二进制驱动。拼错的旗标或命令现在会点名最
+  接近的真实拼法（`rho build x.rho --max-page 4` —— 你是想输入
+  '--max-pages' 吗？；`rho buld` —— 你是想输入 'build' 吗？），在小编辑
+  距离内大小写不敏感；短旗标（`-Q`）只建议它自己的大小写变体，且仅当该
+  旗标确实存在于该命令，附近没有任何候选就什么都不建议。每一条
+  `ManifestError` 消息现在都按 CLI 打印器共同的显示法则插值清单路径——
+  相对工作目录更短就用相对路径，否则用绝对路径——于是在原地工作的项目
+  看到 `error: rho.toml: unknown '[build]' key 'bogus' —— …`，而以前每
+  条消息都打印整个绝对路径。`rho run --extern env=missing.mjs` 会说出解
+  析器找过哪里，并按工作目录路径法则陈述，而不是装载器的原文（原文把
+  CLI 自己的文件当成导入者点名）；因其他原因装载失败的 shim 保留装载器
+  自己的消息。`rho help <command>` 拒收第二个主题（"它只接受一个命令名；
+  不带参数的 'rho help' 打印完整手册"）——结尾的 `--help`/`-h` 仍打印
+  手册——解析器里沉睡的缺输入守卫也补上了同类拒收一直携带的已接受旗标
+  提示与手册指针。
+- **完整的 `rho help` 手册现在带上每条命令手册的主题段落，正如它自己的
+  阅读指南一直承诺的** —— `rho run <module.wasm>` 段、`rho init/new`
+  脚手架段，以及 `rho help` 段（陈述 `rho <command> --help` 约定与 `--`
+  法则）以前都只能通过 `rho help <某条命令>` 到达，在完整手册的输出里
+  缺失。CLI 测试套件里新增的交叉检查对每条命令断言这个子集关系：一段加
+  进了某条命令手册却没进完整手册的段落会让构建失败。
+- **`RHO_WATCH_DEBOUNCE_MS` 拒收不是非负整数的值** —— watch 段落记载了
+  这个约束，但设错的值过去被静默忽略，会话以 50 ms 默认值运行——这是
+  法则为"绝不静默忽略"的 CLI 里仅剩的一处静默忽略。现在开跑之前先读该
+  覆盖值（设错的以值和约束本身拒收：exit 1、无横幅、什么也不 watch），
+  与启动时解析不到的目标同类。
 - **编译器把内联器重新打开的闭包调用去虚化** —— fn 值作为实参传递会杀死
   降级器的同帧去虚化事实（`lower.ts` 的 `devirtFacts`），但当接收该实参的
   函数被内联后，它的形参就成了调用者帧里持有调用者闭包对象的普通本地

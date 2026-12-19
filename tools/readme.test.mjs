@@ -119,6 +119,21 @@ describe("README", () => {
     );
   });
 
+  it("spells the pre-registry tarball recipe in Packages: six packs, six tarballs, one npm install", () => {
+    const block = blocks.find((b) => b.code.includes("pack-destination") && b.code.includes("npm install"));
+    assert.ok(block, "no tarball recipe block in the Packages section");
+    for (const stem of ["compiler", "cli", "vite-plugin", "lsp", "playground", "std"]) {
+      assert.ok(
+        block.code.includes(`play-rho-${stem}-<version>.tgz`),
+        `the recipe's npm install names the ${stem} tarball`,
+      );
+    }
+    assert.ok(
+      markdown.includes("workspace:^"),
+      "the recipe's prose says why pnpm packs (the workspace:^ rewrite npm pack leaves in place)",
+    );
+  });
+
   it("links only to files that exist in the repository", () => {
     const prose = proseOnly();
     let checked = 0;

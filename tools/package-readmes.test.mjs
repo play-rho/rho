@@ -213,6 +213,93 @@ describe("@play-rho/compiler README", () => {
   });
 });
 
+describe("@play-rho/compiler README, the pre-registry tarball recipe", () => {
+  const markdown = readme("compiler");
+  const s = scratch("tarballs");
+  after(() => s.clean());
+
+  /** The six public packages the recipe documents, as their tarball stems. */
+  const DOCUMENTED = ["compiler", "cli", "vite-plugin", "lsp", "playground", "std"];
+  /**
+   * The registry-free core the hermetic run consumes: vite-plugin and
+   * playground pull their third-party dependencies (vite, the CodeMirror
+   * packages) from the registry, which this file never touches — the
+   * reduced install still carries the load-bearing law, that one npm
+   * command resolves the inter-package `^0.1.0` ranges against the sibling
+   * tarballs.
+   */
+  const HERMETIC = ["compiler", "cli", "lsp", "std"];
+
+  it("spells the whole recipe: six pnpm packs, six tarballs, one npm install", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("pack-destination"));
+    assert.ok(block, "no tarball recipe block");
+    assert.ok(block.code.includes("pnpm --filter"), "the pack command is a pnpm --filter pack");
+    for (const stem of DOCUMENTED) {
+      assert.ok(
+        block.code.includes(`play-rho-${stem}-<version>.tgz`),
+        `the recipe's npm install names the ${stem} tarball`,
+      );
+    }
+    assert.ok(
+      markdown.includes("workspace:^"),
+      "the recipe's prose says why pnpm packs (the workspace:^ rewrite npm pack leaves in place)",
+    );
+  });
+
+  it("the reduced recipe runs: one npm command installs the four registry-free tarballs, the inter-package ^0.1.0 ranges resolve against them, and the installed compiler answers", () => {
+    const version = sourceVersion();
+    const packDir = join(s.dir, "packs");
+    const consumer = join(s.dir, "consumer");
+    const pack = ["pnpm", ...HERMETIC.map((p) => `--filter @play-rho/${p}`), "pack", "--pack-destination", packDir].join(" ");
+    const install = ["npm install", ...HERMETIC.map((p) => `${packDir}/play-rho-${p}-${version}.tgz`)].join(" ");
+    const run = spawnSync("sh", ["-c", `${pack} && mkdir -p ${consumer} && cd ${consumer} && npm init -y >/dev/null && ${install}`], {
+      cwd: ROOT,
+      encoding: "utf8",
+      // Hermetic like the std recipe's run: npm keeps its cache under the
+      // test's scratch dir, and nothing here needs the registry — every
+      // dependency the four tarballs name is one of the tarballs.
+      env: { ...process.env, npm_config_cache: join(s.dir, "npm-cache") },
+    });
+    assert.equal(run.status, 0, `the tarball recipe failed:\n${run.stderr || run.stdout}`);
+    for (const stem of HERMETIC) {
+      assert.ok(
+        existsSync(join(consumer, "node_modules/@play-rho", stem)),
+        `@play-rho/${stem} landed in the consumer's node_modules`,
+      );
+    }
+    assert.ok(
+      existsSync(join(consumer, "node_modules/@play-rho/std/std/hex.rho")),
+      "the std tarball's units are where imports resolve",
+    );
+    // pnpm pack rewrote the workspace:^ ranges: the installed cli's
+    // dependency on the compiler is the plain ^0.1.0 the sibling tarball
+    // satisfies (a workspace:^ range is EUNSUPPORTEDPROTOCOL to npm).
+    const cli = JSON.parse(
+      readFileSync(join(consumer, "node_modules/@play-rho/cli/package.json"), "utf8"),
+    );
+    assert.deepEqual(cli.dependencies, { "@play-rho/compiler": "^0.1.0" });
+    // ESM-only, driven against the installed tree: require() is refused by
+    // the exports map (import conditions only), the import answers.
+    const requireRun = spawnSync(
+      process.execPath,
+      ["-e", 'try { require("@play-rho/compiler"); } catch (e) { console.log(e.code); process.exit(0); } process.exit(1);'],
+      { cwd: consumer, encoding: "utf8" },
+    );
+    assert.equal(requireRun.status, 0, requireRun.stderr);
+    assert.equal(requireRun.stdout.trim(), "ERR_PACKAGE_PATH_NOT_EXPORTED");
+    const importRun = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        'import("@play-rho/compiler").then(async (c) => { const r = await c.run(\'fn main() -> i32 { println("hi"); 2 + 3 }\'); console.log(r.exit, JSON.stringify(r.stdout)); });',
+      ],
+      { cwd: consumer, encoding: "utf8" },
+    );
+    assert.equal(importRun.status, 0, importRun.stderr);
+    assert.equal(importRun.stdout, '5 "hi\\n"\n', "the installed compiler ran the quick-start program");
+  });
+});
+
 describe("@play-rho/cli README", () => {
   const markdown = readme("cli");
   const s = scratch("cli");
@@ -220,6 +307,15 @@ describe("@play-rho/cli README", () => {
 
   it("carries an install block naming this package (the registry call itself stays manual)", () => {
     assert.equal(installLine(markdown), "npm install -g @play-rho/cli");
+  });
+
+  it("the tarball block names the cli and its compiler dependency in ONE global command (spelling only — global installs are never run here)", () => {
+    const block = fencedBlocks(markdown).find((b) => b.code.includes("npm install -g /tmp"));
+    assert.ok(block, "no tarball install block beside the registry install");
+    assert.ok(block.code.includes("pack-destination"), "the pnpm pack command is documented beside it");
+    assert.ok(block.code.includes("play-rho-cli-<version>.tgz"), "the cli tarball is named");
+    assert.ok(block.code.includes("play-rho-compiler-<version>.tgz"), "the compiler tarball rides the same command — a lone cli tarball sends npm to the registry");
+    assert.ok(block.code.includes("rho version"), "the block ends in the documented version check");
   });
 
   describe("the Single files command table, run for real", () => {
