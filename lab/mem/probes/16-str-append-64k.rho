@@ -1,11 +1,13 @@
 // expect: 0
 
 // ONE string grown by `+=` one byte at a time past 64 KiB (65537 iterations
-// of a 1-byte append). Isolates: the pow2-class x cap-doubling interaction
-// ABOVE the fine band — a cap that lands on a power-of-two boundary rounds
-// `align8(20 + cap)` into a class twice the size (lab/notes/mem-survey.md
-// measured x12 overshoot vs ideal at 32769 B on master; the fine band does
-// not reach past 224 B, so the shape should persist).
+// of a 1-byte append). Isolates: string growth ABOVE the fine band. Round
+// one measured 13 peak pages here — the cap straddled a pow2 class boundary
+// and paid a 2x block (the x12 overshoot shape lab/notes/mem-survey.md
+// measured). The grow-to-class cap law landed since (round two): the
+// owned-grow branch rounds the requested capacity to FILL the class the
+// request lands in, so the 64 KiB payload now occupies its 128 KiB block
+// exactly — 7 peak pages (-46%), and this probe pins that boundary.
 fn main() -> i32 {
   let mut s = "a";
   let mut i = 0;

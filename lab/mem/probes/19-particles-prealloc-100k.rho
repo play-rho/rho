@@ -1,0 +1,39 @@
+// expect: 0
+
+// The champion's controlled twin (round two): the SAME 100k-particle
+// population in a PREALLOCATED array (Array.new(100000)), so no keep-array
+// doubling chain and no retired buffers share the peak — the measured
+// per-element cost reads close to the layout law (4 B slot + 48 B object)
+// instead of the chain+reserve staircase that swallowed probe 13/15's
+// page wins (round two proved a -33% object-byte win can land +0 pages
+// there). This is the page number the unboxed-elements lever champions
+// against: the inline law replaces slot+object with one 32 B-stride
+// buffer — 3.2 MiB rounds into the 4 MiB pow2 class, predicting ~-33%
+// pages here (~-48% if the string lever's grow-to-class cap fill
+// generalizes to array buffers). Measured gate for the landing.
+fn main() -> i32 {
+  let mut ps: Array[P] = Array.new(100000);
+  let mut i = 0;
+  while i < 100000 {
+    ps.push(P { x: i as f64, y: 0.0, vx: 1.0, vy: 2.0 });
+    i += 1;
+  }
+  let mut k = 0;
+  while k < 100000 {
+    let mut p = ps.get(k);
+    p.x = p.x + p.vx;
+    p.y = p.y + p.vy;
+    ps.set(k, p);
+    k += 1;
+  }
+  let head = ps.get(0);
+  let tail = ps.get(99999);
+  (head.x + tail.x - 100001.0 + (head.y + tail.y) - 4.0) as i32
+}
+
+struct P {
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+}

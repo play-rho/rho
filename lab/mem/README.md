@@ -303,8 +303,10 @@ repo's refusal law; candidate 4 gets a design note before any code.
 
 - `lab/mem/run.mjs` — the runner (compile + instantiate + readout + expect
   checks + per-object accounting; `--save`, `--only`).
-- `lab/mem/probes/*.rho` — 18 probes, one cost each, `// expect:` headers.
-- `lab/mem/results/audit-run-1.json`, `audit-run-2.json` — the two runs.
+- `lab/mem/probes/*.rho` — the probes, one cost each, `// expect:` headers
+  (18 in round one; 21 since round two).
+- `lab/mem/results/audit-run-1.json`, `audit-run-2.json` — round one's runs.
+- `lab/mem/results/round2-run-1.json`, `round2-run-2.json` — round two's runs.
 - Reproduce: `pnpm build`, then `node lab/mem/run.mjs --save /tmp/r.json`.
 
 ## Outcome (2026-12-19, post-audit)
@@ -327,3 +329,319 @@ repo's refusal law; candidate 4 gets a design note before any code.
 - Candidate 2 (unboxed struct-array elements) still waits for a workload
   champion; candidate 4 (nullable-pointer Option) still wants its design
   note first.
+
+# Round two — re-measurement after the landings (2026-12-19, master `13efe59f`)
+
+Same harness, same probes, same conventions, run against today's master —
+since round one (built at `bdf3d1bb`) the enum tag packing (candidate 1),
+the string grow-to-class cap rounding (candidate 3), const-at-use inlining,
+the slice-receiver interval analysis and the unsigned-comparison family all
+landed. Three probes join (18/19/20, the champions below); probe 16's
+header comment was corrected to state the landed cap law (its pages moved
+13 -> 7 in the capround landing; the comment still described the straddle).
+
+- **Date / machine**: 2026-12-19, darwin 25.2.0 arm64, Apple M4 Pro, Node
+  v26.15.0, compiler built at master `13efe59f`. Walls taken under parallel
+  build load (load averages 10-22 on 12 cores) — caveated as always; every
+  byte/page/live column is exact and load-independent.
+- **Reproducibility**: two full runs, byte/page/live/ret columns identical
+  (`results/round2-run-1.json`, `results/round2-run-2.json`).
+- **Correctness drift vs round one**: none. Every probe's `ret`, `expect`
+  and `live == 0` matches the committed round-one record exactly; the four
+  workloads' returns are unchanged (1/384/460/1).
+
+## Delta table — what the landed work bought
+
+| Probe | R1 pages | R2 pages | R1 law B/obj | R2 law B/obj | Attribution |
+|---|---:|---:|---:|---:|---|
+| 13-option1-100k | 74 | 74 | 24 | 16 | tag packing: -33% per object, **+0 pages** (staircase, below) |
+| 14-option3-100k | 159 | 113 | 76 | 52 | tag packing: **-29% pages**, -32% law (matches the landing's claim) |
+| 15-result1-100k | 74 | 74 | 24 | 16 | tag packing: -33% per object, **+0 pages** (staircase) |
+| 16-str-append-64k | 13 | 7 | — | — | cap rounding: **-46% pages** |
+| 00-12, 17 | — | — | — | — | byte-identical pages; modules moved <= +-61 B (ABI/builtin drift) |
+| 25-word-frequency | 1 | 1 | — | — | module 10741 -> 10404 B (-3.1%) |
+| 40-image-pipeline | 7 | 7 | — | — | module 84607 -> 82623 B (-2.3%) |
+| 48-compress | 7 | 7 | — | — | module 62285 -> 60366 B (-3.1%) |
+| 68-bigint | 1 | 1 | — | — | module 17527 -> 17021 B (-2.9%) |
+
+Read as a whole: the two round-one recommendations paid exactly what the
+audit predicted where the population is big enough to cross a page step
+(14: -29% vs the -23% estimate; 16: -46%), and the workload modules shrunk
+2.3-3.1% from const-at-use inlining plus the std usability rounds. The
+headline of round one still stands: real programs peak at 1-7 pages, so
+module bytes (10.4-82.6 KB) remain the dominant per-program memory cost,
+and every heap lever below is prospective.
+
+## The page staircase — new measured law (round two's reason to exist)
+
+Round one's Outcome said 13/15's populations "sit on a grow-policy
+staircase; the law column is the trustworthy signal". Round two now has
+direct proof, because the -33% object-byte cut LANDED and the pages did
+not move: probes 13 and 15 hold 1.6 MB of live objects where they held
+2.4 MB, and both still peak at exactly 74 pages. From today's table, live
+populations map to discrete page steps regardless of shape:
+
+| live population (objects + slots) | step | shapes on it |
+|---|---:|---|
+| ~1.2 MB | 51p | 04, 09 |
+| ~1.6-2.4 MB | 72-74p | 13/15 (R2, 1.6 MB) = 13/15 (R1, 2.4 MB) = 05 (2.4 MB) |
+| ~4.8-5.0 MB | 99-113p | 19 (4.96 MB prealloc, 99p), 20 (4.4 MB, 105p), 01/14/18 (4.8 MB, 113p) |
+
+Three different shapes (48 B strings, 16 B wrappers, 48 B structs) share
+the 113p step at the same population bytes; a 33% object-byte band shares
+one 74p step. Consequence for every future lever: quote law bytes for the
+per-object win, but size the champion population so the predicted win
+crosses a step — otherwise the landing will measure +0 pages and look
+like a regression. (The page-grow law that makes the steps stays REFUSED;
+its slack is the documented wall/pages trade.)
+
+## New probes (round two)
+
+- **18-particles-struct-100k** (113p, live 0) — the workload champion for
+  candidate 2: 100k live 4 x f64 structs in `Array[P]`, push-built, then
+  integrated one step through get/mutate/set. The shape is deliberately
+  representation-neutral (get/mutate/set is legal under boxing and inline
+  alike). Today's cost: 4 B slot + 48 B object = 52 B/element effective;
+  law column 48 B/obj, measured 73.40 B/obj (chain + reserve on top).
+- **19-particles-prealloc-100k** (99p, live 0) — the champion's controlled
+  twin: the same population in `Array.new(100000)` (the arena idiom), so
+  no keep-array doubling chain shares the peak; measured 64.23 B/obj. This
+  is the page number the lever champions against: 99p today.
+- **20-option-struct-100k** (105p, live 0) — the measured basis round one
+  lacked for candidate 4: 100k live `Option[S3]` = Some. Effective cost
+  44 B/element (16 B wrapper + 24 B pointee + 4 B slot; law column 40 B
+  for the two objects); measured 68.16 B/obj. The wrapper is 36% of the
+  element's bytes.
+
+## Ranked levers for the next implementation round
+
+Checked against the refused list first (`lab/notes/mem-levers.md`):
+fine classes LANDED, empty-collection trims REFUSED, page-grow policy
+REFUSED, header shrink REFUSED by arithmetic, interning REFUSED as
+speculative — all re-affirmed by this round's numbers, none re-litigated.
+
+### 1. Unboxed struct-array elements (round-one candidate 2 — the champion now exists)
+
+**The shape it targets.** `Array[heapStructT]`: one 4 B pointer slot plus
+one class-rounded object per element. Round one's probes quantify the
+waste per element: 1 x i32 field 20 B vs 4 inline (5.0x), 3 x i32 28 vs 12
+(2.3x), 8 x i32 52 vs 32 (1.6x); the champion's 4 x f64: 52 vs 32 (1.6x).
+
+**Measured cost and estimated win (the gate numbers).** Probe 19 measures
+99p for 100k boxed particles; the inline law replaces slot+object with one
+32 B-stride buffer — 3,200,000 B, which the pow2 class band rounds into a
+4 MiB block: predicted peak ~65-66p, **-33% pages** (the in-block waste is
+1 MiB; a class fix cannot shrink it, size classes are landed law). Law
+bytes: -38%/element. On the push-built twin (18, 113p) the win is NOT
+predicted: the inline doubling chain moves full elements (at 100k the
+chain walks ~8 MB of buffer copies vs 0.5 MB of pointer slots today) and
+can erase or reverse the page win — see the risk below.
+
+**Risk / gate.**
+- *Push-built regression*: unboxed elements make every array grow copy
+  stride bytes instead of pointer bytes. The lever's claim must be scoped
+  to arena/exact-size populations (19's idiom — `Type.new(n)` is a real,
+  documented constructor) unless the landing also adds the array
+  grow-to-class cap fill (below); even then the chain's byte volume is
+  stride-proportional — a wall-time cost the perf lanes must sign off.
+- *Straddle arithmetic*: for pow2 strides, cap doubling and class filling
+  coincide (stride x pow2-cap is always pow2-aligned — no straddle, the
+  string lever's law is a no-op there). Non-pow2 strides (the 3 x i32
+  struct = stride 12) DO straddle: cap 65537 x 12 B = 786,444 B lands in
+  the 1 MiB class under fill, but doubling asks 1,572,864 B -> the 2 MiB
+  class — 2x the block. Bundle the array cap-fill law for non-pow2
+  strides, or scope the claim to pow2 strides.
+- *Soundness*: stride-aware push/pop/grow/copy/bulkfill; the drop walk
+  recycles the buffer at `cap * stride`; NO RC changes (scalar-member
+  value structs are heap-free by law — the eligibility refusal list in
+  `examples/65-value-structs.rho` stays).
+- *Gate (satisfied this round)*: round one refused this lever "without a
+  workload champion"; probes 18/19 are that champion, with the measured
+  99p / predicted ~65p as the numbers the landing re-measures. Do not
+  land if the re-measured 19 shows less than -25% pages.
+
+### 2. Nullable-pointer `Option[heapT]` (round-one candidate 4 — the measured basis now exists)
+
+**The shape it targets.** `Option[String]`, `Option[SomeStruct]`: today a
+16 B wrapper object (packed tag, pointer payload) rides on top of the
+pointee. Probe 20 measures the wrapper at 16 of the element's 44 B
+(36%). The niche repr (None = 0, Some = the bare pointer) deletes the
+wrapper: 44 -> 28 B/element, **-36% law bytes**; predicted pages on 20
+~-25-30% (2.8 MB population vs 4.4 MB), to be re-measured at landing.
+
+**Risk / gate.** Unchanged from round one: the ABI splits by payload
+heapness (locals, params, returns, struct fields, map values all need two
+shapes); `None` needs no drop (simpler), `Some` IS the pointer; cannot
+help `Option[i32]` (0 is a valid payload) or `Result` (Err needs a
+carrier). The gate stands: design note first, then land behind probe 20's
+re-measurement. Candidate 1's packed tags and this lever compose (the
+niche only fires when the payload is heap — the tag word's variant half
+stays for scalar-payload enums).
+
+### 3. Array-buffer grow-to-class cap fill (new this round — the string lever's law, generalized)
+
+**The shape it targets.** Array/Bytes buffers grow by cap doubling in the
+pow2 band. For pow2 strides doubling never straddles a class boundary
+(stride x pow2 = pow2), but for any non-pow2 stride — including the 12 B
+stride of candidate 2's 3-field shape and any struct-of-mixed-widths —
+each doubling can land just past a class boundary and pay the next class
+(2x the block). The string law landed in the capround lane (probe 16:
+13 -> 7p) covers only the string realloc sites.
+
+**Cost/lever.** One realloc law beside the landed one: `newCap =
+classBytes(align8(stride * needed)) / stride`. No page win for pow2
+strides (arithmetic no-op — probe 06/07's cliffs are the cap doubling
+itself, not straddling); up to -50% of block bytes per growth for
+non-pow2 strides. Its primary value is as candidate 1's enabler (the
+push-built regression note above).
+
+**Risk / gate.** Low and guarded by pattern: the exact guards
+(`mem/str-grow-to-class-64k` with its PAGECAP mode, `mem/reentry-reuse`)
+are the templates; the capacity-unobservability law (`emit.ts:5045`)
+covers arrays the way it covered strings. Land only in the same round as
+candidate 1 (or behind a measured non-pow2-stride workload if landed
+alone).
+
+### Record-only findings (no lever)
+
+- **The staircase law** (above): a landed -33% per-object cut moved pages
+  by exactly zero at a 100k population; page peaks quantize into steps
+  that hold 1.5x-wide population bands. Every future mem lane: law bytes
+  are the per-object signal, page steps are the landing gate.
+- **Module bytes** (10.4-82.6 KB) remain the real-workload dominant; the
+  2.3-3.1% shrink this round came from const-at-use inlining and std
+  rounds, not from any memory lever. No module-bytes lever is proposed:
+  no measured waste shape exists in this round's data.
+- **Scalar-enum unboxing** (the 14-probe's 52 B for one carried i32, 13x
+  the payload) would need NaN-boxing or tag-word-over-payload reprs — a
+  whole-ABI redesign no repo workload asks for. Not proposed; recorded so
+  the next audit does not re-derive the refusal.
+
+## Recommendation
+
+Land **candidate 2 (unboxed struct-array elements)** next — it is the
+biggest measured per-object waste remaining (up to 5x on scalar-field
+structs), its workload champion now exists and is measured (19: 99p
+today, ~65p predicted), and its two hard edges (push-built chain volume,
+non-pow2-stride straddle) have concrete, small answers: scope the claim
+to arena-built populations and bundle the array cap-fill law. Carry
+**candidate 4's design note** in the same round (probe 20 is its measured
+basis; the note must settle the ABI split before any code). The staircase
+law is round two's standing gift to every lane after: page steps, not
+page deltas, are what a heap landing must clear.
+
+## Round-two files
+
+- `lab/mem/probes/18-particles-struct-100k.rho`, `19-particles-prealloc-100k.rho`,
+  `20-option-struct-100k.rho` — the champion pair and candidate 4's basis.
+- `lab/mem/probes/16-str-append-64k.rho` — header comment corrected to
+  the landed cap law (measurement untouched: 7p both runs, matching the
+  capround landing's claim).
+- `lab/mem/results/round2-run-1.json`, `round2-run-2.json` — the two runs
+  at master `13efe59f` (byte/page/live/ret identical between them).
+- `lab/mem/run.mjs` — `POPULATIONS` rows for the three new probes.
+- Reproduce: `pnpm build && node lab/mem/run.mjs --save /tmp/r2.json`.
+
+# Round 2.5 — salvage check, the per-object overhead truth, and the header-packing verdict (2026-12-19, master `32da250b`)
+
+The memopt lane picked up round two's uncommitted tree, re-ran the harness,
+and took the one remaining candidate lever (header packing) to a numbers
+verdict. No compiler change landed: `packages/compiler` is exactly master
+`32da250b` (one commit past round two's base — the iterunlock merge, which
+touches only `examples/` and `spec/`).
+
+## The round-two record re-verified
+
+A fresh full run (`node lab/mem/run.mjs`) at `32da250b` matches both saved
+round-two records — `results/round2-run-1.json` and `round2-run-2.json` — on
+every `initialPages`, `peakPages`, `live`, `ret` and `expect` column of all
+25 programs. Only module bytes moved: all probes ±3 B of ABI drift, and
+25-word-frequency 10,404 -> 10,693 B because iterunlock rewrote it onto
+`std/iter` (a real program change, not drift). The round-two JSONs stand as
+saved; the round-two analysis above needs no correction.
+
+## The per-object overhead truth (computed from the layout law, probed)
+
+Every heap object pays three overhead terms on top of its payload: the
+12 B header (strong + weak + tag; `emit.ts:1337`, `types.ts:508`), 8-byte
+size alignment (`alignTo(cursor, 8)` in every `layout*` function), and the
+allocator's class rounding (16 B minimum class; fine band 8-byte steps to 56,
+16-byte steps to 128, 160/192/224; powers of two above — `emit.ts:1032`).
+Running the built layout law over every probe shape:
+
+| Shape | request | class | rounding waste | header share |
+|---|---:|---:|---:|---:|
+| struct 1 x i32 | 16 | 16 | 0 B | 75% |
+| struct / S3 3 x i32 | 24 | 24 | 0 B | 50% |
+| struct 8 x i32 | 48 (incl. 4 B align pad) | 48 | 0 B | 25% |
+| P particle 4 x f64 | 48 | 48 | 0 B | 25% |
+| `Option[heapT]` wrapper | 16 | 16 | 0 B | 75% |
+| closure 2 x i32 caps | 24 | 24 | 0 B | 50% |
+| string, 21 chars (`align8(20+21)`) | 48 | 48 | 0 B | 25% |
+| string, 109 chars (`align8(20+109)`) | 136 | 160 | 24 B (15%) | — |
+| Array / Bytes object | 24 | 24 | 0 B | 50% |
+| Map / Set object (+128 B starter table) | 32 | 32 | 0 B | 37.5% |
+
+Read: the fine band plus the probes' exact-class sizing leave the probe set
+essentially waste-free — the cost that remains is the header itself and the
+align8 padding. The only class-rounding waste in the probe set is str109's
+24 B (15%) and probe 07's buffer cliff, which is cap doubling into the next
+pow2 class plus the retired buffer at peak (the documented grow law, not
+rounding). Above 256 B the single-shot waste bound returns: worst case 49.8%
+(a 257..264 B request — a 237..244-char string — rides a 512 B block). No
+probe, workload or bench holds a population there, and the pow2 steps are
+landed law because doubling growth always rides class tops for free; adding
+320/384/448 classes would re-run the mem2 fine-band lever with zero measured
+beneficiaries — refused by the speculative-lever law.
+
+## Header packing — re-checked post-tag-packing, refused again (this round's verdict)
+
+The candidate: strong + weak in one word (16+16 bits) at +0, tag at +4,
+payload from +8 — a 12 -> 8 B header. Recomputed with today's built layout
+law (the round-one check predated the enum tag packing):
+
+| Shape | today -> packed | class move |
+|---|---|---|
+| struct1 / struct3 / `Option` wrapper / closure 2-cap | ±0 B | unchanged (align8 + 16 B minimum swallow it) |
+| struct8 / P particle / Array / Bytes / Map / Set / 0-21 char string | -8 B | 48->40, 24->16, 32->24, 48->40 |
+| string ~109 chars | -32 B | 160 -> 128 |
+| string ~244 chars | -8 B | 512 -> 256 |
+
+So the win is real but narrow: -8 B on most small objects, -32 B only on
+~100-char strings — and round two's staircase law says even a -33% per-object
+cut measured +0 pages on the push-built probes (13/15), because page steps
+hold ~1.5x-wide population bands. A -17% band cannot promise a step crossing
+anywhere but the largest single-shape populations. (This recheck also widens
+round one's arithmetic, which covered struct shapes only: strings, arrays and
+maps gain 8 B too. The refusal stands on stronger grounds than "the win is
+zero".)
+
+The unsoundness that decides it: **a 16-bit strong count cannot represent a
+real program.** One dynamic string pushed into 100k array slots gives every
+slot a strong reference — strong_rc = 100001 — compiled and run through
+today's pipeline (ret 6, live 0, peak 24p). Any fixed split (16+16, or 24
+strong + 8 weak) caps both counts; saturating either breaks the exit leak law
+(`__rho_live_objects() > 0`); an overflow escape hatch adds a branch to every
+`dup` and a second block shape to the disposal walk. Weak counts have the
+same unbounded reach in principle (`weak[T]` collections). The coupling cost
+sits on top: `emitRcHeaderTail`, `rho_dup` / `rho_drop` / `rho_weak_dup` /
+`rho_weak_drop`, the disposal walk's weak-reachability snapshot (bit 0 of the
++4 word), the abiwrappers' header writes, the static pool's immortal headers
+in the data segment (`lower.ts:695`, which mirrors the 12 B layout), and
+every byte-offset law downstream (the drop walk's `align8(20 + cap)` size
+recovery, the free-list push sites, the claimcheck white-box walk).
+
+**Verdict, plainly: header packing is not worth the risk this round.** The
+measured win is -8 B on shapes whose page peaks will not move (staircase),
+the encoding is unsound without machinery that dwarfs the win, and two prior
+rounds' refusals were correct. The levers worth a lane remain the ones round
+two already ranked: unboxed struct-array elements (candidate 2, champion
+19 at 99p) and the nullable-pointer `Option` design note (candidate 4,
+basis 20).
+
+## What this round landed
+
+This section — the measurement documentation. Before/after bytes per object
+is identity (no compiler change): the table above is the record. Gates run
+green on the untouched tree: compiler fast suite, `tools/claimcheck.mjs`
+(581/0), full `pnpm test` — counts recorded in the round's report.
