@@ -2517,12 +2517,59 @@ class Checker {
    */
   readonly moduleHints: ReadonlyMap<string, string> | undefined;
 
+  /**
+   * The open-expectation carrier: the frame of the call currently checking
+   * its arguments, recording the diagnostics list position and the error
+   * count at the call's entry. A light closure argument reads the frame to
+   * learn whether the call carrying it is in an error state (an error was
+   * emitted inside the frame before the closure's site): its parameter sites
+   * then register as open expectations keyed to that primary error instead
+   * of firing the E0207 wall — the user fixes the real problem and the
+   * closure infers on the retry, so the wall there would be noise on top of
+   * the real diagnostic. One diagnostic per root cause, the established law.
+   * A call with no error in its frame keeps the pointed wall exactly as
+   * before: that is the honest no-witness law, untouched.
+   */
+  private callFrame: { diagBase: number; errBase: number; wallBase: number } | undefined = undefined;
+
+  /**
+   * The open expectations themselves: the light-closure sites whose parameter
+   * types could not be derived because the call carrying them was already
+   * refused, each keyed to the index of the primary diagnostic that covers
+   * the root cause. The sites answer to that diagnostic — the E0207 wall
+   * stays suppressed for the whole life of the report, because fixing the
+   * primary is what re-opens the closure's derivation on the retry. The
+   * register-anyway-then-let-sites-answer shape (the `collectConsts`
+   * precedent): the closure still checks (its error type poisons the refused
+   * call exactly as before), only the redundant wall is withheld.
+   */
+  private openExpectations: { closureSpan: Span; rootCause: number }[] = [];
+
+  /** Errors emitted so far — the frame's delta is the "already refused" test. */
+  private errorCount = 0;
+
+  /**
+   * How many of those errors are the honest closure wall itself. A wall is a
+   * closure's own answer on a healthy call, never a refusal of the call
+   * carrying it — without this split, the first closure's wall in
+   * `both(fn(x) => x, fn(y) => y)` would cover its sibling and the pinned
+   * "each closure's wall fires once" law would lose a wall. Only a non-wall
+   * error (the callee resolution's refusal) covers.
+   */
+  private closureWallCount = 0;
+
+  /** Which emitted diagnostics are closure walls, for the root-cause keying. */
+  private closureWallDiagnostics = new Set<number>();
+
   constructor(opts?: { simdDisabled?: boolean; moduleHints?: ReadonlyMap<string, string> }) {
     this.simdDisabled = opts?.simdDisabled === true;
     this.moduleHints = opts?.moduleHints;
   }
 
   error(message: string, span: Span, code = "E0200"): void {
+    // Counted before the limit guard: a refusal the list had to drop still
+    // refused the call, and the open-expectation frames read this counter.
+    this.errorCount++;
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
       this.truncated = true;
       return;
@@ -7692,6 +7739,26 @@ class Checker {
   }
 
   private checkCallExpr(expr: CallExpr, expected: RhoType | undefined): RhoType {
+    // Every call form (plain, method, overload, generic, builtin, enum ctor)
+    // resolves inside this frame, so a light closure argument can read
+    // whether the call carrying it has already refused. Nested calls nest
+    // frames: a healthy inner call answers its own arguments from its own
+    // frame and never inherits the outer refusal.
+    const frame = {
+      diagBase: this.diagnostics.length,
+      errBase: this.errorCount,
+      wallBase: this.closureWallCount,
+    };
+    const outer = this.callFrame;
+    this.callFrame = frame;
+    try {
+      return this.checkCallExprResolved(expr, expected);
+    } finally {
+      this.callFrame = outer;
+    }
+  }
+
+  private checkCallExprResolved(expr: CallExpr, expected: RhoType | undefined): RhoType {
     // Method call: receiver.method(args...)
     if (expr.callee.kind === "FieldExpr") {
       return this.checkMethodCallExpr(expr, expr.callee, expected);
@@ -11659,13 +11726,40 @@ class Checker {
    * `iter::map`'s U. A written parameter annotation (parse diagnostics
    * already fired for the spelling) overrides the expected type so the rest
    * of the closure still checks.
+   *
+   * The one exception is the open-expectation carrier: when the call carrying
+   * this closure has already refused (its frame holds an error — an unknown
+   * callee, a refused method, a wrong arity, a failed resolution), no
+   * parameter type exists to derive from BECAUSE the callee resolution
+   * failed, not because the program failed to witness one. The closure's
+   * parameter sites register as open expectations keyed to that primary
+   * diagnostic (`refusingCallCovers`) and the wall stays silent — one
+   * diagnostic per root cause. On a call whose frame holds no error the wall
+   * fires exactly as always.
    */
   private checkLightClosure(expr: ClosureExpr, expected: RhoType | undefined): RhoType {
+    if (expected === undefined && this.refusingCallCovers(expr.span)) {
+      return { kind: "error" };
+    }
     if (expected === undefined || expected.kind !== "fn") {
+      if (expected === undefined) {
+        // The honest wall: counted separately (never a refusal of the call
+        // carrying it) and indexed (skipped by the root-cause keying), so a
+        // sibling closure's wall fires exactly as the pinned law requires.
+        this.closureWallCount++;
+        const wallIndex = this.diagnostics.length;
+        this.error(
+          `a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)`,
+          expr.span,
+          "E0207",
+        );
+        // Only a diagnostic that entered the list indexes (the limit may drop
+        // the push; the counter still rose).
+        if (this.diagnostics.length > wallIndex) this.closureWallDiagnostics.add(wallIndex);
+        return { kind: "error" };
+      }
       this.error(
-        expected === undefined
-          ? `a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)`
-          : `expected '${typeName(expected)}', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)`,
+        `expected '${typeName(expected)}', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)`,
         expr.span,
         "E0207",
       );
@@ -11701,6 +11795,39 @@ class Checker {
     // type from it), and the call site binds the open type parameter from the
     // closure's answer.
     return this.checkClosureBody(expr, params, expected.ret.kind === "error" ? undefined : expected.ret);
+  }
+
+  /**
+   * Whether the call carrying this closure argument has already refused —
+   * an error was emitted inside the call's frame before the closure's site.
+   * Every refusal arm (unknown callee, refused method, arity, overload and
+   * generic resolution failures, enum-ctor and builtin rejections) emits its
+   * primary before checking its arguments context-free, so the delta is
+   * exactly "the callee resolution is in an error state". When it holds, the
+   * closure's parameter sites register as an open expectation keyed to the
+   * primary (the first error inside the frame — the diagnostic that owns the
+   * root cause) and the caller checks on without the E0207 wall: the site
+   * answers to that diagnostic, which fixing the primary re-opens on the
+   * retry. Warnings never count (a deprecation lint is not a refusal), and a
+   * call with no error in its frame returns false — the honest wall path.
+   */
+  private refusingCallCovers(closureSpan: Span): boolean {
+    const frame = this.callFrame;
+    if (frame === undefined) return false;
+    // Non-wall errors in the frame: walls are a closure's own honest answer,
+    // never the carrying call's refusal (see `closureWallCount`).
+    const realErrors = this.errorCount - this.closureWallCount;
+    const realBase = frame.errBase - frame.wallBase;
+    if (realErrors <= realBase) return false;
+    let rootCause = frame.diagBase;
+    while (
+      rootCause < this.diagnostics.length &&
+      (this.diagnostics[rootCause]!.severity !== "error" || this.closureWallDiagnostics.has(rootCause))
+    ) {
+      rootCause++;
+    }
+    this.openExpectations.push({ closureSpan, rootCause });
+    return true;
   }
 
   /**
