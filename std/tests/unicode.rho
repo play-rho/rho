@@ -1,0 +1,262 @@
+// std/unicode driver: the forms (NFC/NFD), the grapheme clusters and the
+// East Asian width column, one line per case, against the JS oracle in
+// tools/std.test.mjs. The form rows print each answer as its code-point
+// list (length first) — the oracle regenerates every row from the host's
+// String.normalize. The grapheme rows print the cluster-start offsets —
+// the oracle regenerates them from Intl.Segmenter. The width rows print
+// column widths and the wide flags of the spot code points — the oracle
+// re-derives both from the committed UCD extract (tools/unicode-data.mjs),
+// the independent source the generator built the unit's tables from. Then
+// the laws by name (idempotence, the round trip, canonical equivalence,
+// concatenation) and a seeded mixed-script scale corpus whose checksums
+// the oracle recomputes draw for draw.
+import "../text.rho";
+import "../unicode.rho";
+
+// The code-point list of `s`: the count, then every code point as decimal,
+// comma separated — the exact text the JS oracle's cpsOf mirrors.
+fn cpsOf(s: string) -> string {
+  let cs = s.chars();
+  let mut out = "${cs.len()}:";
+  let mut i = 0;
+  while i < cs.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${cs[i] as i32}";
+    i += 1;
+  }
+  out
+}
+
+// The grapheme-start offsets of `s`, comma separated (`gs0` first).
+fn startsOf(s: string) -> string {
+  let starts = unicode::graphemeStarts(s);
+  let mut out = "";
+  let mut i = 0;
+  while i < starts.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${starts[i]}";
+    i += 1;
+  }
+  out
+}
+
+// 1 when `b` holds, 0 when not — the flag the oracle's bool mirrors read.
+fn flag(b: bool) -> i32 {
+  if b {
+    1
+  } else {
+    0
+  }
+}
+
+// The i64 checksum of `s`: length * 2^32 + the code-point sum, both exact —
+// the oracle recomputes it from the same corpus through String.normalize
+// and its own segmenter/width walks.
+fn checksum(s: string) -> i64 {
+  let cs = s.chars();
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < cs.len() {
+    sum += cs[i] as i32 as i64;
+    i += 1;
+  }
+  sum + cs.len() as i64 * 4294967296
+}
+
+// The scale corpus: the drivers' Lehmer generator (i64, exact on both
+// sides of the mirror — the multiply never leaves the double-exact range)
+// cycling nine fixed pieces (ASCII with decomposed accents, Greek with
+// precomposed forms, Cyrillic, Devanagari with the virama conjuncts,
+// Tibetan marks, CJK, Hangul jamo and syllables, emoji ZWJ families and
+// flags) — the pieces are byte-identical on the JS side, so the oracle
+// rebuilds the corpus draw for draw.
+fn scalePiece(k: i32) -> string {
+  if k == 0 {
+    return "Héllo Wörld — plain ascii 42; éà ";
+  }
+  if k == 1 {
+    return "Ω ω ή έ ά ΐ ώ ;";
+  }
+  if k == 2 {
+    return "ДоБРыЙ деНЬ Ёё Йй ;";
+  }
+  if k == 3 {
+    return "क्ष न्ह द्वे ;\n";
+  }
+  if k == 4 {
+    return "བསྒྲོད་ ;\n";
+  }
+  if k == 5 {
+    return "漢字テスト、日本語。\n";
+  }
+  if k == 6 {
+    return "각 하 각남 ;\n";
+  }
+  if k == 7 {
+    return "👨‍👩‍👧‍👦 👍🏽 🇫🇷 🇩🇪 😀 ;\n";
+  }
+  "élève à côté — naïve façade ;\n"
+}
+
+fn scaleCorpus(n: i32) -> string {
+  let mut out = "";
+  let mut rng: i64 = 99001;
+  let mut i = 0;
+  while i < n {
+    rng = rng * 48271 % 2147483647;
+    out += scalePiece((rng % 9) as i32);
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  // --- the forms: nfd and nfc as code-point lists -------------------------
+  // 1-2: the precomposed é decomposes to the pair and composes back.
+  println("1=${cpsOf(unicode::nfd("é"))}");
+  println("2=${cpsOf(unicode::nfc("é"))}");
+  // 3: the decomposed spelling composes to the precomposed one.
+  println("3=${cpsOf(unicode::nfc("e\u{0301}"))}");
+  // 4-5: the angstrom sign's canonical answer is A + ring above, and the
+  // ohm sign's is the Greek capital omega (the singleton decompositions).
+  println("4=${cpsOf(unicode::nfd("Å"))}");
+  println("5=${cpsOf(unicode::nfc("Ω"))}");
+  // 6-7: the Hangul syllable is algorithmic — three jamo out, one back.
+  println("6=${cpsOf(unicode::nfd("가"))}");
+  println("7=${cpsOf(unicode::nfc("가"))}");
+  // 8-9: the syllable with a final jamo (LVT) rides the same law.
+  println("8=${cpsOf(unicode::nfd("각"))}");
+  println("9=${cpsOf(unicode::nfc("각"))}");
+  // 10-11: canonical ordering sorts 0316 (ccc 220) before 0301 (ccc 230),
+  // and the pair then composes onto the starter — a with dot below and
+  // acute answers a-acute + dot below, never a + acute + dot below.
+  println("10=${cpsOf(unicode::nfd("a\u{0316}\u{0301}"))}");
+  println("11=${cpsOf(unicode::nfc("a\u{0316}\u{0301}"))}");
+  // 12-13: the multi-character composition — E-macron-acute's NFD has
+  // three characters and its NFC is the single precomposed 1E14, whose
+  // pair table row was built from the maximal composition of the prefix.
+  println("12=${cpsOf(unicode::nfd("Ḗ"))}");
+  println("13=${cpsOf(unicode::nfc("Ḗ"))}");
+  // 14-15: the dialytika-tonos mark decomposes to 0308 0301 and recomposes.
+  println("14=${cpsOf(unicode::nfd("\u{0344}"))}");
+  println("15=${cpsOf(unicode::nfc("\u{0344}"))}");
+  // 16-17: a COMPOSITION EXCLUSION — Devanagari QA decomposes to KA + nukta
+  // and NFC refuses to recompose it (the exclusion table's whole point).
+  println("16=${cpsOf(unicode::nfd("क़"))}");
+  println("17=${cpsOf(unicode::nfc("क़"))}");
+  // 18: a compatibility-only character (no canonical decomposition) passes
+  // through both forms untouched.
+  println("18=${cpsOf(unicode::nfc("①"))}");
+  // 19-20: ASCII and the astral plane ride through unchanged.
+  println("19=${cpsOf(unicode::nfc("Ab42"))}");
+  println("20=${cpsOf(unicode::nfd("😀"))}");
+
+  // --- the laws by name ---------------------------------------------------
+  let deva = "क़";
+  let devaNfd = unicode::nfd(deva);
+  // 21: NFC is idempotent.
+  println("21=${flag(unicode::nfc(unicode::nfc(deva)) == unicode::nfc(deva))}");
+  // 22: NFD is idempotent.
+  println("22=${flag(unicode::nfd(devaNfd) == devaNfd)}");
+  // 23: the round trip — NFC's answer decomposes back to NFD's exactly.
+  println("23=${flag(unicode::nfd(unicode::nfc(deva)) == devaNfd)}");
+  // 24: canonical equivalence — the two spellings of é share NFC.
+  println("24=${flag(unicode::nfc("é") == unicode::nfc("e\u{0301}"))}");
+  // 25: NFD of the exclusion's decomposition never recomposes under NFC.
+  println("25=${flag(unicode::nfc(devaNfd) == devaNfd)}");
+
+  // --- the grapheme clusters ----------------------------------------------
+  // 26-31: the bases — the empty string, one character, ASCII runs, a mark
+  // riding its base, two marks on one base, the precomposed é alone.
+  println("26=${startsOf("")}");
+  println("27=${startsOf("a")}");
+  println("28=${startsOf("abc")}");
+  println("29=${startsOf("e\u{0301}")}");
+  println("30=${startsOf("a\u{0300}\u{0301}")}");
+  println("31=${startsOf("é")}");
+  // 32-33: CR x LF is ONE cluster (GB3); any other control breaks both
+  // sides (GB4/GB5).
+  println("32=${startsOf("a\r\nb")}");
+  println("33=${startsOf("a\u{0}b")}");
+  // 34-36: the Hangul syllable laws — L x V, LVT x T, and the syllables as
+  // single clusters.
+  println("34=${startsOf("가")}");
+  println("35=${startsOf("각각")}");
+  println("36=${startsOf("ᅡᆨ")}");
+  // 37: a lone ZWJ breaks (no pictographic base to join).
+  println("37=${startsOf("a\u{200D}b")}");
+  // 38-39: the emoji ZWJ sequence — the family is ONE cluster through two
+  // joins (GB11), the thumbs-up plus skin tone stays one (the modifier).
+  println("38=${startsOf("👨‍👩‍👧")}");
+  println("39=${startsOf("👍🏽")}");
+  // 40-42: the regional-indicator pair law — one flag is one cluster, two
+  // flags are two, and an odd tail RI joins the last flag (GB12/13).
+  println("40=${startsOf("🇫🇷")}");
+  println("41=${startsOf("🇫🇷🇩🇪")}");
+  println("42=${startsOf("🇫🇷🇩🇪🇫")}");
+  // 43-45: the Indic laws — the virama conjunct joins (GB9c), the spacing
+  // vowel sign rides its base (GB9a), the double virama still joins.
+  println("43=${startsOf("क्ष")}");
+  println("44=${startsOf("का")}");
+  println("45=${startsOf("क््ष")}");
+  // 46: the Prepend tail — the Arabic number sign joins forward (GB9b).
+  println("46=${startsOf("a\u{0600}b")}");
+  // 47: the Tibetan stacked marks ride one cluster.
+  println("47=${startsOf("བླ")}");
+  // 48: the concatenation law — the clusters rebuild the string exactly.
+  let fam = unicode::graphemes("👨‍👩‍👧🇫🇷éक्ष");
+  let mut rebuilt = "";
+  let mut k = 0;
+  while k < fam.len() {
+    rebuilt += fam[k];
+    k += 1;
+  }
+  println("48=${flag(rebuilt == "👨‍👩‍👧🇫🇷e\u{0301}क्ष")}");
+  // 49: the count law — graphemeCount answers the starts' length.
+  println("49=${flag(unicode::graphemeCount("👨‍👩‍👧🇫🇷e\u{0301}क्ष") == fam.len())}");
+
+  // --- the East Asian width column ----------------------------------------
+  // 50-55: the column widths — CJK two, Latin one, mixed runs, fullwidth
+  // Latin, the halfwidth-kana neighbor, the emoji, the empty string.
+  println("50=${unicode::columnWidth("漢字テスト")}");
+  println("51=${unicode::columnWidth("rho")}");
+  println("52=${unicode::columnWidth("漢A字b")}");
+  println("53=${unicode::columnWidth("ＡＢ")}");
+  println("54=${unicode::columnWidth("😀😀")}");
+  println("55=${unicode::columnWidth("")}");
+  // 56-61: the wide flags of the spot code points, as char literals where a
+  // literal can spell them — the ideograph, the fullwidth A, the ASCII A,
+  // é, the Katakana extensifier, the CJK punctuation, the Hangul syllable.
+  println("56=${flag(unicode::isWideChar('漢'))}");
+  println("57=${flag(unicode::isWideChar('Ａ'))}");
+  println("58=${flag(unicode::isWideChar('A'))}");
+  println("59=${flag(unicode::isWideChar('é'))}");
+  println("60=${flag(unicode::isWideChar('ー'))}");
+  println("61=${flag(unicode::isWideChar('、'))}");
+  // 62: combining marks are one cell under the minimal measure.
+  println("62=${unicode::columnWidth("e\u{0301}")}");
+
+  // --- the scale corpus ----------------------------------------------------
+  let corpus = scaleCorpus(4000);
+  let nfdOut = unicode::nfd(corpus);
+  let nfcOut = unicode::nfc(corpus);
+  // 63-66: the corpus checksums — the raw corpus, its NFD, its NFC, and
+  // the NFC's own NFD (the round trip at scale); the oracle recomputes all
+  // four through String.normalize over the same pieces.
+  println("63=${checksum(corpus)}");
+  println("64=${checksum(nfdOut)}");
+  println("65=${checksum(nfcOut)}");
+  println("66=${checksum(unicode::nfd(nfcOut))}");
+  // 67-68: the corpus' cluster starts count and its column width, both
+  // recomputed by the oracle (Intl.Segmenter, the extract's wide ranges).
+  println("67=${unicode::graphemeCount(corpus)}");
+  println("68=${unicode::columnWidth(corpus)}");
+  // 69: the composed corpus' cluster starts count, recomputed by the
+  // oracle over String.normalize("NFC")'s answer.
+  println("69=${unicode::graphemeCount(nfcOut)}");
+  0
+}

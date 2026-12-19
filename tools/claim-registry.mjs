@@ -3090,6 +3090,76 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+  // std/unicode's laws over the generated UCD tables: the canonical forms
+  // (the composition round trip, the Hangul algorithmic pair, the composition
+  // EXCLUSION staying decomposed, idempotence), the extended grapheme
+  // clusters (the CR x LF pair, the ZWJ family, the regional-indicator pair
+  // and its odd-run tail, the GB9c virama conjunct, a lone ZWJ breaking, the
+  // starts law) and the East Asian width column — then the allocation-heavy
+  // churn (every call parses the table blobs into fresh arrays) leak-checked
+  // by the zero-live-objects law. The vectors' exact answers are pinned by
+  // the std suite's host oracle; this probe pins the laws in the language.
+  ["unicode/forms-graphemes-width-leakfree", "STDDEP " + `import "std/unicode";
+
+fn main() -> i32 {
+  // The forms: the decomposed spelling composes, the composed answer
+  // decomposes back, and the Hangul syllable rides its algorithmic law.
+  if unicode::nfc("e\\u{0301}") != "\\u{00E9}" { return 1; }
+  if unicode::nfd("\\u{00E9}") != "e\\u{0301}" { return 2; }
+  if unicode::nfd("\\u{AC01}") != "\\u{1100}\\u{1161}\\u{11A8}" { return 3; }
+  if unicode::nfc(unicode::nfd("\\u{AC01}")) != "\\u{AC01}" { return 4; }
+  // The composition exclusion stays decomposed under NFC, and NFC is
+  // idempotent.
+  let deva = unicode::nfd("\\u{0958}");
+  if unicode::nfc(deva) != deva { return 5; }
+  let mixed = "\\u{1F468}\\u{200D}\\u{1F469} \\u{AC01} e\\u{0301} \\u{1F1EB}\\u{1F1F7}";
+  if unicode::nfc(unicode::nfc(mixed)) != unicode::nfc(mixed) { return 6; }
+  // The grapheme clusters: the family through two ZWJs, the CR x LF pair,
+  // the flag pair, the odd-run tail, the virama conjunct; a lone ZWJ breaks,
+  // and the starts answer 0 first, ascending, bounded.
+  if unicode::graphemeCount("\\u{1F468}\\u{200D}\\u{1F469}\\u{200D}\\u{1F467}") != 1 { return 7; }
+  if unicode::graphemeCount("\\r\\n") != 1 { return 8; }
+  if unicode::graphemeCount("\\u{1F1EB}\\u{1F1F7}") != 1 { return 9; }
+  if unicode::graphemeCount("\\u{1F1EB}\\u{1F1F7}\\u{1F1EB}") != 2 { return 10; }
+  if unicode::graphemeCount("\\u{0915}\\u{094D}\\u{0915}") != 1 { return 11; }
+  if unicode::graphemeCount("a\\u{200D}b") != 2 { return 12; }
+  let starts = unicode::graphemeStarts("a\\u{0301}b");
+  if starts.len() != 2 || starts[0] != 0 || starts[1] != 2 { return 13; }
+  // The concatenation law: the clusters rebuild the string exactly.
+  let pieces = unicode::graphemes(mixed);
+  let mut rebuilt = "";
+  let mut k = 0;
+  while k < pieces.len() {
+    rebuilt += pieces[k];
+    k += 1;
+  }
+  if rebuilt != mixed { return 14; }
+  // NFC keeps the cluster count.
+  if unicode::graphemeCount(unicode::nfc(mixed)) != unicode::graphemeCount(mixed) { return 15; }
+  // The width column: the ideograph is two cells, Latin one, the emoji two,
+  // the empty string zero; the wide flag answers the spot code points.
+  if unicode::columnWidth("\\u{6F22}A") != 3 { return 16; }
+  if unicode::columnWidth("\\u{1F600}x") != 3 { return 17; }
+  if unicode::columnWidth("") != 0 { return 18; }
+  if unicode::isWideChar('A') { return 19; }
+  if !unicode::isWideChar('\\u{6F22}') { return 20; }
+  if unicode::isWideChar('\\u{1F600}') != true { return 21; }
+  // The churn: forms, clusters and widths over growing strings, every
+  // intermediate dropped — the probe ends at zero live objects.
+  let mut i = 0;
+  let mut churn = "";
+  while i < 60 {
+    churn += "\\u{1F468}\\u{200D}\\u{1F469}\\u{1F1EB}\\u{1F1F7}e\\u{0301}\\u{AC00}\\u{6F22}";
+    let f = unicode::nfc(churn);
+    let d = unicode::nfd(churn);
+    let g = unicode::graphemeCount(f);
+    let w = unicode::columnWidth(d);
+    if g <= 0 || w <= 0 { return 22; }
+    i += 1;
+  }
+  0
+}
+`, "", 0],
   // std/random's distributions: the polar gauss pair, the exponential
   // inverse CDF, the bernoulli edges and a Fisher-Yates shuffle over a
   // hundred thousand elements — the allocation-heavy churn (a new array

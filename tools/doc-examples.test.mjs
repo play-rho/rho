@@ -198,7 +198,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
         "✔ std docs: harnesses — props, test",
         "✔ std docs: media — audio, design, dsp, image, svg, video, wav",
         "✔ std docs: numeric — bigint, bits, checked, math, nn, random, simd",
-        "✔ std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text",
+        "✔ std docs: text and parsing — case, fmt, hex, hyphen, parse, regex, text, unicode",
         "✔ std docs: time — clock, time",
         "9 passed, 0 failed",
         "",
