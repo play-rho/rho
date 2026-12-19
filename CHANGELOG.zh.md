@@ -1266,6 +1266,22 @@
   组合器：map/filter/fold、三个具体求和、带首同法则的 maxBy/minBy、
   收敛的 take/drop、reverse、forEach；没有惰性迭代器——单元头自己写明
   每组合器一分配的法则）。
+- **`rho: Check Project` 与 `rho: Format Project` —— 任务类型里一直收
+  却没有命令入口的两个子命令** —— `rho` 任务类型从来就收 `check` 和
+  `fmt`，与 `build`/`test`/`run` 并列，但命令面板只提供了五个中的三个：
+  入口现在与 CLI 一一对应，每个都在焦点文档所属的文件夹里运行最匹配的
+  任务（能回溯到 manifest 就项目级，否则落到焦点文件——`check` 和
+  `build` 接受文件实参，`fmt` 在无焦点文件时按 `rho test` 的搜索方式扫
+  整个文件夹）。状态栏的工具链菜单在原有三项旁边带上这两个新项，另有
+  一条 `rho: Troubleshoot Toolchain` 命令直接报告 CLI 探针——健康时给
+  出版本，失败时给出安装命令与 `rho.cli.path` 设置两条修复路（与状态栏
+  警告态的对话框相同，现在从面板也能到达）。五个任务命令背后是一条共
+  享的缓存探针（按 `rho.cli.path` 键控，健康答案按状态栏的 10 分钟周期
+  复用，失败答案复用 5 秒），命令点击从状态栏已有的图景作答，连点的爆
+  发也掀不起探针风暴。钉住：扩展套件双向核对注册命令集与 manifest，
+  manifest 测试钉住 category/title 拼写，`test/tasks.test.mjs` 在真实
+  文件夹与真实缺失的二进制上驱动两条新命令与这道闸，`test/
+  toolchain.test.mjs` 用带追踪的包装脚本钉住缓存。
 
 ### 变更
 
@@ -1654,6 +1670,25 @@
 
 ### 修复
 
+- **rho 扩展的命令面板、它的死终端，以及假装重启就能生效的设置** ——
+  一次面向生产可用的 VS Code 扩展清理，每条修复都在真实套件里驱动过。
+  面板把每条命令拼了两遍（`rho: rho: Build Project`）：标题内嵌了
+  `rho:` 前缀，而 `rho` 分类本身就会渲染它——标题去掉前缀，每条命令都
+  带 category，`rho.restartServer` 也补上它缺失的那个。`rho: Show
+  Toolchain Menu` 与 `rho.showInstallHelp` 过去只由状态栏注册，关掉
+  `rho.statusBar.enabled` 后面板里就躺着一条点了答 "command not found"
+  的菜单命令——两者现在都在激活时无条件注册（菜单必须在不显示状态栏
+  时也能应答；测试把注册集合与 manifest 双向钉死）。把任务命令指向一
+  个缺失的 CLI，会启动一个死在终端里的任务，只留一句光秃秃的
+  "command not found"，毫无可操作性——命令现在先经共享缓存探针，改弹
+  故障排查对话框，且每命令的拒收文案覆盖全部五个子命令（在旧三条旁边
+  补上 `nothing to check`、`nothing to format`）。另有两条设置谎报了生
+  效时机：`rho.lsp.changeDebounceMs` 每个客户端只读一次，README 里
+  「改完 rho.lsp.* 重启即可」的承诺对它是空话（现在每次服务器启动都重
+  建防抖器，测试以 5 ms 窗口重启并观察冲刷来钉住它），`rho.statusBar.enabled`
+  的描述则明说「窗口重载后生效」，不再沉默。`rho: Restart Language
+  Server` 在进度通知下运行（握手是最慢的一步，点击该有反馈），快捷修
+  复提供器也声明自己的 `quickfix` 种类，让编辑器无需调用即可过滤。
 - **`rho check <file>` 按其项目使用文件的方式检查它** —— 在多文件项目里点
   名一个模块曾套用单文件法则而误报：库文件的 `pub struct`/`pub enum` 以
   E0201（「'pub' …… 尚不支持」）拒绝，其富类型的 `pub fn` 以导出形状拒

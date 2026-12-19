@@ -101,3 +101,38 @@ function messageOf(err: unknown): string {
   // Node's ENOENT wording is long; the actionable part is the command name.
   return raw.includes("ENOENT") ? `ENOENT: '${raw.match(/spawn (\S+) ENOENT/)?.[1] ?? "command"}' was not found` : raw;
 }
+
+/** How long a healthy probe answer is reused (the status bar's re-probe interval). */
+export const PROBE_TTL_HEALTHY_MS = 10 * 60 * 1000;
+
+/** How long a failed probe answer is reused, so an install (or an uninstall) is noticed quickly. */
+export const PROBE_TTL_FAILED_MS = 5 * 1000;
+
+interface CachedProbe {
+  result: RhoToolchain;
+  at: number;
+}
+
+const probeCache = new Map<string, CachedProbe>();
+
+/**
+ * The session cache over `probeVersion`, keyed by the configured path: the
+ * status bar refresh and the build/check/test/fmt/run command handlers share
+ * one answer, so a command click answers from the probe the status bar
+ * already ran instead of re-spawning `--version`, and a burst of commands
+ * cannot start a probe storm. A healthy answer lives `PROBE_TTL_HEALTHY_MS`;
+ * a failed one `PROBE_TTL_FAILED_MS`, so installing (or losing) the CLI
+ * between clicks is noticed on the next one.
+ */
+export async function probeVersionCached(cliPath: string): Promise<RhoToolchain> {
+  const cached = probeCache.get(cliPath);
+  if (cached !== undefined) {
+    const ttl = cached.result.version !== null ? PROBE_TTL_HEALTHY_MS : PROBE_TTL_FAILED_MS;
+    if (Date.now() - cached.at < ttl) {
+      return cached.result;
+    }
+  }
+  const result = await probeVersion(cliPath);
+  probeCache.set(cliPath, { result, at: Date.now() });
+  return result;
+}

@@ -10,7 +10,9 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Module, { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -203,6 +205,7 @@ function fakeVscode() {
   const taskProviders = [];
   const statusBarItems = [];
   const statusChoices = [];
+  const progressCalls = [];
   const watchers = [];
   const events = {
     open: emitter(),
@@ -306,8 +309,15 @@ function fakeVscode() {
         output.lines.push(`[info] ${message}`);
         return undefined;
       },
+      // The restart command wraps the stop/start in a progress notification;
+      // the stand-in runs the task body and records that it did.
+      withProgress: async (options, task) => {
+        progressCalls.push(options);
+        return task({ report: () => undefined });
+      },
       activeTextEditor: undefined,
     },
+    ProgressLocation: { Notification: 15 },
     env: {
       clipboard: {
         written: [],
@@ -403,8 +413,9 @@ function fakeVscode() {
         semanticLegends.push(legend);
         return disposable();
       },
-      registerCodeActionsProvider: (_selector, provider) => {
+      registerCodeActionsProvider: (_selector, provider, metadata) => {
         providers.codeActions.push(provider);
+        providers.codeActionMetadata = metadata;
         return disposable();
       },
       registerInlayHintsProvider: (_selector, provider) => {
@@ -439,7 +450,7 @@ function fakeVscode() {
       },
     },
   };
-  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, watchers };
+  return { vscode, diagnostics, output, providers, semanticLegends, commands, events, config, statusBarItems, taskProviders, statusChoices, progressCalls, watchers };
 }
 
 /** A text document the way the editor hands them to the extension. */
@@ -504,6 +515,11 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.rangeFormatting.length, 1);
     assert.equal(fake.providers.semanticTokens.length, 1);
     assert.equal(fake.providers.codeActions.length, 1);
+    assert.deepEqual(
+      fake.providers.codeActionMetadata,
+      { providedCodeActionKinds: ["quickfix"] },
+      "the code action provider advertises its quick-fix kind",
+    );
     assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
@@ -511,8 +527,23 @@ describe("VS Code extension against the real language server", () => {
     assert.deepEqual(fake.providers.completionTriggers, [".", ":"]);
     assert.ok(fake.commands.has("rho.restartServer"));
     assert.ok(fake.commands.has("rho.build"));
+    assert.ok(fake.commands.has("rho.check"), "the check command is registered");
     assert.ok(fake.commands.has("rho.test"));
     assert.ok(fake.commands.has("rho.run"), "the run command is registered");
+    assert.ok(fake.commands.has("rho.fmt"), "the fmt command is registered");
+    assert.ok(fake.commands.has("rho.showToolchainMenu"), "the status bar's menu command is registered");
+    assert.ok(fake.commands.has("rho.showInstallHelp"), "the status bar's help command is registered");
+    // Every command the manifest contributes is registered here, and every
+    // registered command is contributed: a palette entry that errors
+    // "command not found", or a command the palette cannot see, is a bug.
+    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const contributed = manifest.contributes.commands.map((entry) => entry.command);
+    for (const id of contributed) {
+      assert.ok(fake.commands.has(id), `contributed command '${id}' must be registered on activation`);
+    }
+    for (const id of fake.commands.keys()) {
+      assert.ok(contributed.includes(id), `registered command '${id}' must be contributed in package.json`);
+    }
     assert.equal(fake.taskProviders.length, 1, "the rho task provider is registered");
     assert.equal(fake.statusBarItems.length, 1, "the status bar item is created");
     // The probe runs against a command that cannot exist in this fake: the
@@ -1170,10 +1201,76 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.diagnostics.has("file:///workspace/readme.md"), false);
   });
 
-  it("restarts the server on command", async () => {
+  it("restarts the server on command, under a progress notification", async () => {
     const before = initialized();
     await fake.commands.get("rho.restartServer")();
     await waitFor(() => initialized() === before + 1, "the server to start again");
+    assert.equal(fake.progressCalls.length, 1, "the restart runs under withProgress");
+    assert.match(fake.progressCalls[0].title, /rho language server/);
+  });
+
+  it("applies a changed rho.lsp.changeDebounceMs on restart, without a reload", async () => {
+    const debounceUri = "file:///workspace/examples/debounce-restart.rho";
+    const healthy = "fn main() -> i32 { 0 }\n";
+    fake.events.open.emit(document(debounceUri, source));
+    await waitFor(
+      () => fake.diagnostics.has(debounceUri),
+      "the first analysis (the baseline the debounce test needs)",
+    );
+    fake.diagnostics.delete(debounceUri);
+
+    // A restart is the documented way to apply rho.lsp.* changes; the
+    // debounce window must be re-read with the rest, or the promise breaks.
+    // The restarted server re-opens the editor's open documents (the real
+    // host's textDocuments), so the later edit lands on a live document.
+    fake.config["changeDebounceMs"] = 5;
+    fake.vscode.workspace.textDocuments = [document(debounceUri, source)];
+    await fake.commands.get("rho.restartServer")();
+    await waitFor(() => initialized() === 3, "the restarted handshake");
+    await waitFor(() => fake.diagnostics.has(debounceUri), "the re-opened document's diagnostics");
+    fake.diagnostics.delete(debounceUri);
+    fake.events.change.emit({ document: document(debounceUri, healthy, "rho", 2) });
+    const started = Date.now();
+    await waitFor(() => fake.diagnostics.has(debounceUri), "the quick didChange flush");
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 150, `the 5 ms window coalesced fast (took ${elapsed} ms)`);
+
+    // Put the shared configuration back the way the other tests expect it.
+    fake.config["changeDebounceMs"] = 150;
+    fake.vscode.workspace.textDocuments = [];
+    await fake.commands.get("rho.restartServer")();
+    await waitFor(() => initialized() === 4, "the final handshake");
+    fake.diagnostics.delete(debounceUri);
+  });
+
+  it("troubleshoots the toolchain from the command: the missing-CLI dialog with the fixes", async () => {
+    fake.statusChoices.push("Copy install command");
+    await fake.commands.get("rho.showInstallHelp")();
+    assert.ok(
+      fake.output.lines.some((line) => line.includes("The rho CLI was not found")),
+      "the dialog explains the failure",
+    );
+    assert.deepEqual(fake.vscode.env.clipboard.written, ["npm install -g @play-rho/cli"]);
+  });
+
+  it("troubleshoots the toolchain from the command: a healthy CLI answers instead of the dialog", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "rho-vscode-healthy-cli-"));
+    try {
+      const cli = join(scratch, "rho-stub");
+      writeFileSync(cli, '#!/bin/sh\necho "rho 9.8.7 — stub build"\n', { mode: 0o755 });
+      fake.config["cli.path"] = cli;
+      const dialogLinesBefore = fake.output.lines.filter((line) => line.includes("The rho CLI was not found")).length;
+      await fake.commands.get("rho.showInstallHelp")();
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("[info] The rho CLI is healthy") && line.includes("9.8.7")),
+        "a healthy CLI is reported, no install dialog",
+      );
+      const dialogLinesAfter = fake.output.lines.filter((line) => line.includes("The rho CLI was not found")).length;
+      assert.equal(dialogLinesAfter, dialogLinesBefore, "the healthy run shows no install dialog");
+    } finally {
+      fake.config["cli.path"] = "rho-missing-on-purpose";
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   // -------------------------------------------------------------------------

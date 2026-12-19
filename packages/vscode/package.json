@@ -163,26 +163,42 @@
     "commands": [
       {
         "command": "rho.restartServer",
-        "title": "rho: Restart Language Server"
+        "title": "Restart Language Server",
+        "category": "rho"
       },
       {
         "command": "rho.build",
-        "title": "rho: Build Project",
+        "title": "Build Project",
+        "category": "rho"
+      },
+      {
+        "command": "rho.check",
+        "title": "Check Project",
         "category": "rho"
       },
       {
         "command": "rho.test",
-        "title": "rho: Run Tests",
+        "title": "Run Tests",
         "category": "rho"
       },
       {
         "command": "rho.run",
-        "title": "rho: Run Project",
+        "title": "Run Project",
+        "category": "rho"
+      },
+      {
+        "command": "rho.fmt",
+        "title": "Format Project",
         "category": "rho"
       },
       {
         "command": "rho.showToolchainMenu",
-        "title": "rho: Show Toolchain Menu",
+        "title": "Show Toolchain Menu",
+        "category": "rho"
+      },
+      {
+        "command": "rho.showInstallHelp",
+        "title": "Troubleshoot Toolchain",
         "category": "rho"
       }
     ],
@@ -192,7 +208,7 @@
         "rho.lsp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Enable the rho Language Server (rho-lsp)."
+          "description": "Enable the rho Language Server (rho-lsp). Read when the server starts — run rho: Restart Language Server after changing this, rho.lsp.path or rho.lsp.args."
         },
         "rho.lsp.path": {
           "type": "string",
@@ -211,12 +227,12 @@
           "type": "number",
           "default": 200,
           "minimum": 0,
-          "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text."
+          "description": "How long (in milliseconds) a burst of edits waits before the changed document is sent to the language server; a request flushes what is pending, so an answer is never computed from stale text. Read when the server starts — run rho: Restart Language Server after changing it."
         },
         "rho.cli.path": {
           "type": "string",
           "default": "rho",
-          "description": "Path or command name for the rho CLI executable, used by the build/test tasks and the status bar."
+          "description": "Path or command name for the rho CLI executable, used by the build/check/test/fmt/run tasks and the status bar."
         },
         "rho.format.onSave": {
           "type": "boolean",
@@ -226,7 +242,7 @@
         "rho.statusBar.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Show the rho toolchain version in the status bar."
+          "description": "Show the rho toolchain version in the status bar. Changing this takes effect after a window reload."
         }
       }
     },

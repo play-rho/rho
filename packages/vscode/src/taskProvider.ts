@@ -1,11 +1,13 @@
 /**
  * The `vscode`-speaking half of the rho task type: the TaskProvider that
  * surfaces project builds and tests in the task list (and resolves
- * `tasks.json` entries), plus the command handlers behind
- * `rho: Build Project` / `rho: Run Tests`.
+ * `tasks.json` entries), plus the command handlers behind the five rho
+ * commands (build, check, test, fmt, run — one per CLI subcommand).
  */
 import { dirname } from "node:path";
 import * as vscode from "vscode";
+import { probeVersionCached } from "./toolchain.js";
+import { showInstallHelp } from "./cliHelp.js";
 import {
   PROBLEM_MATCHER,
   PROBLEM_MATCHER_TEST,
@@ -17,12 +19,29 @@ import {
   taskArgs,
   taskGroup,
   taskName,
+  type RhoCommand,
   type RhoTaskDefinition,
 } from "./tasks.js";
 
 /** The `rho.cli.path` value, read fresh on every use so settings changes apply at once. */
 export function cliPathOf(): string {
   return vscode.workspace.getConfiguration("rho").get<string>("cli.path", "rho");
+}
+
+/** The per-command refusal when no target exists at all (no folder, no rho file). */
+function nothingMessage(command: RhoCommand): string {
+  switch (command) {
+    case "build":
+      return "rho: nothing to build — open a .rho file or a workspace folder.";
+    case "check":
+      return "rho: nothing to check — open a .rho file or a workspace folder.";
+    case "test":
+      return "rho: no tests to run — open a .rho file or a workspace folder.";
+    case "fmt":
+      return "rho: nothing to format — open a .rho file or a workspace folder.";
+    case "run":
+      return "rho: nothing to run — open a .rho file or a workspace folder.";
+  }
 }
 
 /** A `vscode.Task` for a definition, with the `$rho` problem matcher attached. */
@@ -48,8 +67,8 @@ export function makeTask(
     PROBLEM_MATCHER_TEST,
   ]);
   // `isDefault` cannot be set through the API (it stays a user-config
-  // concern), so the group alone marks the tasks; README documents how to
-  // bind Cmd+Shift+B.
+  // concern), so the group alone marks the tasks; the README's tasks section
+  // documents how the Run Build Task keybinding picks a default up.
   if (group === "build") {
     task.group = vscode.TaskGroup.Build;
   } else if (group === "test") {
@@ -99,19 +118,21 @@ export class RhoTaskProvider implements vscode.TaskProvider {
 }
 
 /**
- * The subcommands the run commands drive. `run` runs the program (a `rho
- * run` task, the project's entry or the focused file); build and test keep
- * their own commands.
+ * The subcommands the run commands drive — one command per CLI subcommand:
+ * build, check, test, fmt and run.
  */
-export type RunCommand = "build" | "test" | "run";
+export type RunCommand = RhoCommand;
 
 /**
- * Run the best task for a command (`rho: Build Project`, `rho: Run Tests`,
- * `rho: Run Project`). The folder is the one the user is looking at: the
- * active document's workspace folder in a multi-root workspace, the first
- * folder otherwise. A project task runs there when a manifest is reachable;
- * without one a bare subcommand is refused by the CLI, so the focused `.rho`
- * file becomes the target. Returns whether a task was started.
+ * Run the best task for a command (`rho: Build Project`, `rho: Check
+ * Project`, `rho: Run Tests`, `rho: Run Project`, `rho: Format Project`).
+ * The folder is the one the user is looking at: the active document's
+ * workspace folder in a multi-root workspace, the first folder otherwise. A
+ * project task runs there when a manifest is reachable; without one a bare
+ * subcommand is refused by the CLI, so the focused `.rho` file becomes the
+ * target. When the CLI itself cannot be probed, nothing runs: the install
+ * dialog explains instead of a terminal printing "command not found".
+ * Returns whether a task was started.
  */
 export async function runRhoTask(command: RunCommand): Promise<boolean> {
   const activeDoc = vscode.window.activeTextEditor?.document;
@@ -128,13 +149,17 @@ export async function runRhoTask(command: RunCommand): Promise<boolean> {
       : vscode.workspace.workspaceFolders?.[0];
 
   if (folder === undefined && singleFile === undefined) {
-    void vscode.window.showErrorMessage(
-      command === "build"
-        ? "rho: nothing to build — open a .rho file or a workspace folder."
-        : command === "test"
-          ? "rho: no tests to run — open a .rho file or a workspace folder."
-          : "rho: nothing to run — open a .rho file or a workspace folder.",
-    );
+    void vscode.window.showErrorMessage(nothingMessage(command));
+    return false;
+  }
+
+  // A missing or broken CLI makes every subcommand a dead terminal; the
+  // dialog names the fixes instead (the answer is shared with the status
+  // bar's probe, so this spawns nothing the status bar has not).
+  const cliPath = cliPathOf();
+  const probe = await probeVersionCached(cliPath);
+  if (probe.version === null) {
+    void showInstallHelp(vscode, probe.error ?? "the rho CLI could not be probed");
     return false;
   }
 
