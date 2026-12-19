@@ -8,6 +8,13 @@ lies about each of those things, and which refusals are pinned. Written
 hand-built hostile wasm bytes, and every fix and every accepted risk is
 pinned or reasoned in a test that runs in the default suite.
 
+Re-verified 2026-12-19 against the slice-view surface (field-path views,
+the scoped freeze, builtin `Slice ==`, the `Bytes` ordering helper, the
+lazy iterator's closure pipelines, the method-sugar replay gate): see
+"Re-verification against the slice-view surface" below — one new fixed
+hole (F7), one new accepted risk (the depth record's shape dependence),
+and fresh probe evidence for every claim the new surface touches.
+
 ## Scope
 
 The boundary is where rho meets its host. On one side: module bytes from a
@@ -214,6 +221,7 @@ refused loudly when the versions disagree.
 | F3/F4 | `packages/cli/src/wasi.ts:124` | The byte-mode shim applies the same iovec law, mirrored comment for comment. |
 | F5 | `packages/cli/src/glue.ts:1499` | Every generated `load()` walks the source's section headers (bounded, the F1 discipline) and refuses a module whose `rho_abi` version is not the glue's own — or that carries no section — with a named `RhoAbiMismatch`. |
 | F6 | `packages/cli/src/cli.ts:1251` | `readTrapRecord` reports "no record" when the memory is too small to hold one, matching `resultErrWhat`'s existing bounds discipline. |
+| F7 | `packages/compiler/src/checker.ts` (`checkBuiltinOptionSome` / `checkBuiltinResultCtor`) | The bare `Some(x)` / `Ok(x)` / `Err(x)` constructors run the value-struct/slice placement law on the payload they infer — the same refusal the spelled `Option[...]` / `Result[...]` type sites run — closing the inferred-ctor bypass the slice-view re-verification found (see F7 below). |
 
 Pins: `tools/reliability.test.mjs` ("the boundary shim's iovec law" — both
 shims, honest control calls included; "the ABI version walk on hostile
@@ -222,6 +230,143 @@ The pre-existing mechanical contracts — the boundary fuzz, the ABI-mismatch
 refusal, the trap-record and OOM pins, `web.test.mjs`'s argument laws — all
 stay green with the fixes in place, as does `tools/claimcheck.mjs`
 (GREEN=578, RED=0 at the time of the review).
+
+## Re-verification against the slice-view surface (2026-12-19)
+
+Today's surface changed materially: field-path slice views (`img.data[a..b]`,
+a borrowed owner read through any depth of heap-struct hops), the scoped
+freeze that guards the path while a view lives, builtin `Slice[T] ==`,
+the `Bytes` ordering helper (`rho_bytes_cmp_borrow`), the lazy iterator's
+closure-heavy pipelines, and the method-sugar receiver replay gate. The
+review's standing claims that touch the new surface — bounds checking on
+views and field paths, RC/borrow soundness under views, the shim
+span-validation story, the leak law, the depth limits, the extern/ABI
+gate — were re-verified by running hostile programs through the real
+compiler and the real runtime (the house law: no claim without
+execution). Every probe below ran; the outcomes are the record.
+
+**Bounds on views and field paths — holds, with fresh records.** Creation
+and element access on field-path views trap with the kind-1 record at
+every extreme: a reversed range names the start (`img.data[3..1]` →
+index 3, length 4); `i32::MIN` as start, `i32::MAX` as end, and both at
+once report the true signed value with no wrap (index -2147483648);
+element access past a field-path view's window names the WINDOW's length,
+not the owner's (`v[2]` over `img.data[1..3]` → length 2), and the write
+path traps identically; `Slice[byte]` views over `Bytes` obey the same
+law. All compares are signed; nothing clamps. The bounds-elision law
+interacts correctly with field-path views: the counting-loop proof and
+the condition-spelled interval analysis both accept a field-path view's
+len word and delete the in-loop check group when provable (IR shape:
+exactly one `__rho_trap` remains — the creation check — with the
+unchecked read surviving), and the kept-check twin (the post-step second
+read) still traps with record (index 4, length 4). Pinned:
+`slices.test.ts` "the security review's hostile probes" (the record
+twins), `tools/claimcheck.mjs` `bounds/slice-fieldpath-poststep-traps`
+and `opt/slicebounds-fieldpath-irshape` (the elision's firing shape and
+its live trap, field-path legs).
+
+**RC/borrow soundness under views — the freeze holds; one bypass found
+and fixed (F7).** The freeze-defeat probes all refuse: a view escaping
+via a closure capture (capturing the view variable itself —
+"cannot capture a 'Slice[i32]' value in a closure" — as well as reading
+the root in a closure body, which was already pinned); via a return
+(a slice is never a function or closure return type — the signature law
+refuses before any body runs); via a struct field, tuple, enum payload
+(spelled types), `Array`/`Map`/`Set` element, `weak[T]` inner, `dyn` box,
+or a call result's field path (each names E0216's own voice); a second
+root view over the same path while one is live, sibling fields
+simultaneously legal. The conservative refusals hold too: an element
+write through the path outside the viewed window refuses (the freeze is
+path-based, not window-based). The defined behaviors hold with zero live
+objects: mutation between per-iteration views is legal and each
+iteration's view sees a consistent window (`push` between one iteration's
+dead view and the next's fresh view; the scoped freeze ends at the
+iteration's scope); a pre-view alias keeps the region live, its `push`
+reallocates nothing the view sees (accesses re-read the data pointer;
+the window's start/len stay fixed) — the documented mutable-collection
+aliasing law, now pinned for field paths. The method-sugar replay gate
+keeps its anchor: mut-call receivers over a frozen path refuse through
+the replay (`img.resize(3, 3)` under a live view — the existing pin),
+and the slices suite stays green with the replay gate's current gating.
+
+- **F7 — the inferred enum-construction path bypassed the payload law.**
+  The spelled-type sites refuse a slice in an `Option`/`Result` payload
+  (E0216), but the bare constructors inferred the payload without running
+  the placement check: `let o = Some(img.data[0..2]);` compiled. The
+  boxed payload then kept only the view's OWNER word — the payload slot
+  is one reference-sized word, the view is three — so the extracted view
+  carried start 0, len 0: `v.len()` answered 0 and every checked element
+  read trapped kind-1 (contained: the bounds check held, no memory
+  outside the region was touched, and the freeze still engaged at view
+  creation so the path could not be rewritten under the box). A
+  compile-time law bypass with a silent miscompile behind it, not a
+  memory-safety hole — but the same inference path is exactly how a
+  future payload-slot change would bite. **Fixed** by running
+  `refuseValueStructPlacement` on the payload both constructors settle
+  on; `Some(view)` / `Ok(view)` / `Err(view)` now refuse with the
+  spelled form's exact voice, legal payloads (tuples, strings, structs,
+  arrays) still compile. Pinned in `slices.test.ts` ("the security
+  review's hostile probes" describe, the inferred-ctor refusals).
+  The generic-user-enum shape needs no fix: inferring a generic enum's
+  type arguments from a slice argument refuses outright (E0207).
+
+**Depth limits — containment holds; the record contract is
+shape-dependent (new accepted risk 7).** The kind-4 call-depth record
+still fires exactly at the limit for the benchmark shape (i32-only
+frames: depth 5000 → record index 5000, length 5001). But frames heavier
+than that shape exhaust the engine's native call stack FIRST: a
+non-tail recursion taking a `Slice[i32]` parameter dies at V8's
+"Maximum call stack size exceeded" around depth ~4000 (rho's 5000 never
+reached); a function with ~300 locals dies the same way (the class
+predates slices); and a lazy-iterator fluent chain of ~5000 `.map` wraps
+— each wrap one nested closure frame per element — dies the same way,
+stranding the whole chain's heap objects (measured: 10002 live objects
+at death, growing by the chain size per repeated host call, bounded only
+by the engine's memory ceiling). In every measured case the wasm trap
+record reads kind 0: no record, no depth reached, no per-class
+stranded-object accounting — the error is the engine's RangeError, not
+the module's record. What still holds: the exception is contained in the
+engine (no memory unsafety, no host crash), and every `pub fn` export
+and `main` resets `g_frame_depth` at entry, so instance reuse after such
+a death is safe (a re-run of a deterministic crasher crashes again,
+bit-identically). Accepted because the rho limit cannot fire before the
+engine's own stack floor for arbitrary frame weights — the floor is the
+engine's, the same trust level as accepted risk 4 — and choosing a lower
+limit trades a universal contract for a measured-on-one-engine guess.
+What would reopen it: a documented per-function frame-weight budget, an
+engine-agnostic stack guard, or a rho-level diagnostic for the
+chain-depth shape.
+
+**The shim story is unchanged, confirmed by execution.** The new runtime
+helpers add no host-reachable surface: `rho_bytes_cmp_borrow` is a
+module-internal function (runtime index 56, "pure buffer reads, calls
+nothing" — it reads two Bytes headers' lengths and data pointers inside
+linear memory), and the slice-eq walk is inline IR — a length gate
+(unequal lengths answer false without touching an element; measured 0 ms
+on a 3-vs-1 compare) then a cursor walk whose every element read goes
+through the view's own bounds-checked read, not the unchecked hatch. The
+module import section still names exactly the review's list
+(`rho.oom` hook-mode only, `wasi_snapshot_preview1.fd_write`/`fd_read`/
+`proc_exit`, plus declared externs). Re-run green after today's changes:
+`tools/reliability.test.mjs` (55/55 — the iovec law on both shims, the
+hostile-header ABI walk, the four record classes on their benchmark
+shapes), `tools/boundary-fuzz.test.mjs` (7/7), `packages/cli/test/web.test.mjs`
+(53/53 — the glue pair law, the bounded hostile-header walk, the
+generated shims' span law).
+
+**The leak law holds across the new surface.** Zero live objects after:
+field-path views and per-iteration views; mutation between iterations;
+the alias-while-viewed shape; slice `==` (gate and full walk; overlapping
+windows of one root via the re-slice idiom); `Bytes` ordering (prefix
+tie, first-byte difference, empty operands — the ordering suite borrows
+both operands and pins zero live); eager and lazy iterator pipelines
+including string-element chains; the fixed compiler suite's
+compound-assign-through-view legs. The extern/ABI gate holds: a slice is
+refused at `pub fn` parameters/returns and `extern` signatures (the
+existing pin), and generic functions instantiated with a slice element
+refuse at the return-type law.
+
+
 
 ## Accepted risks
 
@@ -276,13 +421,34 @@ Each with the reason accepting it is the right call.
    were not re-run for this review — they are the pre-existing slow legs
    and their surface (the same APIs, a different event loop) gained nothing
    this review changed without pinning in-process first.
+7. **The call-depth record is shape-dependent; heavy frames die at the
+   engine's stack first.** The kind-4 record fires at the limit for the
+   benchmark frame (i32-only); frames heavier than it — a `Slice`
+   parameter's slot expansion (native death from ~4000 non-tail frames),
+   a few hundred locals (the pre-existing member of this class), a ~5000
+   -wrap lazy-iterator chain (one nested closure frame per element per
+   link) — exhaust the engine's native call stack before the rho counter
+   reaches the limit, so the module answers with the engine's
+   RangeError, a kind-0 record, and the in-flight heap objects stranded
+   without the per-class accounting (measured 10002 live objects for one
+   5000-chain death, accumulating per repeated host call up to the
+   engine's memory ceiling). Containment and reuse hold (see the
+   re-verification section). Accepted because the floor is the engine's —
+   the same trust level as risk 4 — and no rho-side limit can be both
+   universal and honest about frame weights it does not model.
 
 ## Where this leaves the record
 
 The release-gates readiness row for this review points here. The review is
 done for the host/CLI/glue boundary as scoped above: every probed hole is
 either fixed with a pin or listed as accepted with its reason, and the
-mechanical contracts the row already named green stay green. What would
-reopen it: a new boundary surface (a new shim, a new glue flavor, a new
-value kind), an ABI version bump, or an engine-level change to how imports,
-traps or memory growth behave.
+mechanical contracts the row already named green stay green. The
+2026-12-19 re-verification extended the same standard over the slice-view
+surface: F7 is fixed and pinned, the depth-record shape dependence is
+accepted as risk 7 with its measurements, and the bounds/freeze/leak/shim
+claims carry fresh probe evidence. What would reopen it: a new boundary
+surface (a new shim, a new glue flavor, a new value kind), an ABI version
+bump, an engine-level change to how imports, traps or memory growth
+behave, a change to the payload-slot sizing for value structs, or a
+depth-limit redesign (per-function frame budgets, an engine-agnostic
+stack guard).
