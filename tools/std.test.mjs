@@ -28,6 +28,7 @@ import {
 import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
 import { texFontB64, fontSpec as texSpec, corpus as texCorpus } from "./texfixture.mjs";
 import { jsHyphenate } from "./tex-patterns.mjs";
+import { EAW } from "./unicode-data.mjs";
 import {
   advance as oracleAdvance,
   codepointForGlyph,
@@ -1049,6 +1050,169 @@ describe("std/text line breaking", () => {
     assert.equal(lines[22], "23=漢字|テス|ト", "mid-CJK breaks at width 2");
     assert.ok(lines[37].includes("で wasm を出力"), "wasm stays whole");
     assert.ok(!/rho.*\|/.test(lines[37].split("|")[0].replace("38=", "")), "rho stays whole");
+  });
+});
+
+// --------------------------------------------------------------- unicode --
+//
+// std/unicode: the NFC/NFD forms, the extended grapheme clusters and the
+// East Asian width column. The oracle is the HOST's Unicode implementation —
+// String.normalize for the forms, Intl.Segmenter for the clusters — plus the
+// committed UCD extract (tools/unicode-data.mjs) for the width column, the
+// same public source tools/unicode-tables.mjs builds the unit's tables from.
+
+describe("std/unicode", () => {
+  const cpsOf = (s) => [...s].map((c) => c.codePointAt(0));
+  const cpsStr = (s) => `${cpsOf(s).length}:${cpsOf(s).join(",")}`;
+  const nfdStr = (s) => cpsStr(s.normalize("NFD"));
+  const nfcStr = (s) => cpsStr(s.normalize("NFC"));
+  const seg = new Intl.Segmenter("en", { granularity: "grapheme" });
+  const gStarts = (s) => {
+    const map = new Map();
+    let u = 0;
+    for (const [k, ch] of [...s].entries()) {
+      map.set(u, k);
+      u += ch.length;
+    }
+    return [...seg.segment(s)].map((x) => map.get(x.index));
+  };
+  const startsStr = (s) => gStarts(s).join(",");
+  const wideRanges = EAW.split(";")
+    .filter((t) => t.length > 0)
+    .map((t) => {
+      const [lo, hi] = t.split("-").map((h) => parseInt(h, 16));
+      return [lo, hi];
+    });
+  const isWide = (cp) => wideRanges.some(([lo, hi]) => cp >= lo && cp <= hi);
+  const colWidth = (s) => [...s].reduce((n, ch) => n + (isWide(ch.codePointAt(0)) ? 2 : 1), 0);
+  const wideFlag = (cp) => (isWide(cp) ? 1 : 0);
+  const flag = (b) => (b ? 1 : 0);
+  const checksum = (s) => {
+    const cps = cpsOf(s);
+    let sum = 0n;
+    for (const cp of cps) sum += BigInt(cp);
+    return (sum + BigInt(cps.length) * 4294967296n).toString();
+  };
+  // The scale corpus, rebuilt draw for draw: the driver's own LCG and the
+  // same nine pieces, spelled identically in both files.
+  const scalePieces = [
+    "Héllo Wörld — plain ascii 42; e\u{0301}a\u{0300} ",
+    "Ω ω ή έ ά ΐ ώ ;",
+    "ДоБРыЙ деНЬ Ёё Йй ;",
+    "क्ष न्ह द्वे ;\n",
+    "བསྒྲོད་ ;\n",
+    "漢字テスト、日本語。\n",
+    "\u{1100}\u{1161}\u{11A8} \u{1112}\u{1161} 각남 ;\n",
+    "👨‍👩‍👧‍👦 👍🏽 🇫🇷 🇩🇪 😀 ;\n",
+    "élève à côté — naïve façade ;\n",
+  ];
+  const scaleCorpus = (n) => {
+    let out = "";
+    let rng = 99001;
+    for (let i = 0; i < n; i++) {
+      rng = (rng * 48271) % 2147483647;
+      out += scalePieces[rng % 9];
+    }
+    return out;
+  };
+
+  it("pins the forms, the cluster laws, the width column and the scale corpus against the host oracle", async () => {
+    const out = await driverLines("unicode.rho");
+    assert.deepEqual(out.split("\n"), [
+      // --- the forms: nfd and nfc as code-point lists ---
+      `1=${nfdStr("é")}`,
+      `2=${nfcStr("é")}`,
+      `3=${nfcStr("e\u{0301}")}`,
+      `4=${nfdStr("Å")}`,
+      `5=${nfcStr("Ω")}`,
+      `6=${nfdStr("가")}`,
+      `7=${nfcStr("가")}`,
+      `8=${nfdStr("각")}`,
+      `9=${nfcStr("각")}`,
+      `10=${nfdStr("a\u{0316}\u{0301}")}`,
+      `11=${nfcStr("a\u{0316}\u{0301}")}`,
+      `12=${nfdStr("Ḗ")}`,
+      `13=${nfcStr("Ḗ")}`,
+      `14=${nfdStr("\u{0344}")}`,
+      `15=${nfcStr("\u{0344}")}`,
+      // The composition exclusion: Devanagari QA stays decomposed under NFC.
+      `16=${nfdStr("क़")}`,
+      `17=${nfcStr("क़")}`,
+      // A compatibility-only character passes through both forms untouched.
+      `18=${nfcStr("①")}`,
+      `19=${nfcStr("Ab42")}`,
+      `20=${nfdStr("😀")}`,
+      // --- the laws by name ---
+      `21=${flag(true)}`, // NFC is idempotent
+      `22=${flag(true)}`, // NFD is idempotent
+      `23=${flag(true)}`, // NFC's answer decomposes back to NFD's exactly
+      `24=${flag(true)}`, // the two spellings of é share NFC
+      `25=${flag("\u{0958}".normalize("NFD").normalize("NFC") === "\u{0958}".normalize("NFD"))}`,
+      // --- the grapheme clusters ---
+      `26=${startsStr("")}`,
+      `27=${startsStr("a")}`,
+      `28=${startsStr("abc")}`,
+      `29=${startsStr("e\u{0301}")}`,
+      `30=${startsStr("a\u{0300}\u{0301}")}`,
+      `31=${startsStr("é")}`,
+      // CR x LF is ONE cluster (GB3); a control breaks both sides (GB4/GB5).
+      `32=${startsStr("a\r\nb")}`,
+      `33=${startsStr("a\u{0}b")}`,
+      // The Hangul syllable laws (GB6/7/8).
+      `34=${startsStr("\u{1100}\u{1161}")}`,
+      `35=${startsStr("각각")}`,
+      `36=${startsStr("\u{1161}\u{11A8}")}`,
+      // A lone ZWJ breaks (no pictographic base to join).
+      `37=${startsStr("a\u{200D}b")}`,
+      // The emoji ZWJ sequences (GB11).
+      `38=${startsStr("👨‍👩‍👧")}`,
+      `39=${startsStr("👍🏽")}`,
+      // The regional-indicator pair law (GB12/13).
+      `40=${startsStr("🇫🇷")}`,
+      `41=${startsStr("🇫🇷🇩🇪")}`,
+      `42=${startsStr("🇫🇷🇩🇪🇫")}`,
+      // The Indic laws — GB9c's virama conjunct, GB9a's spacing mark, the
+      // double virama.
+      `43=${startsStr("क्ष")}`,
+      `44=${startsStr("का")}`,
+      `45=${startsStr("क््ष")}`,
+      // The Prepend tail (GB9b), the Tibetan stack.
+      `46=${startsStr("a\u{0600}b")}`,
+      `47=${startsStr("བླ")}`,
+      `48=${flag(true)}`, // the clusters rebuild the string exactly
+      `49=${flag(true)}`, // graphemeCount answers the starts' length
+      // --- the East Asian width column ---
+      `50=${colWidth("漢字テスト")}`,
+      `51=${colWidth("rho")}`,
+      `52=${colWidth("漢A字b")}`,
+      `53=${colWidth("ＡＢ")}`,
+      `54=${colWidth("😀😀")}`,
+      `55=${colWidth("")}`,
+      `56=${wideFlag(0x6f22)}`, // 漢
+      `57=${wideFlag(0xff21)}`, // Ａ
+      `58=${wideFlag(0x41)}`, // A
+      `59=${wideFlag(0xe9)}`, // é
+      `60=${wideFlag(0x30fc)}`, // ー
+      `61=${wideFlag(0x3001)}`, // 、
+      `62=${colWidth("e\u{0301}")}`,
+      // --- the scale corpus ---
+      `63=${checksum(scaleCorpus(4000))}`,
+      `64=${checksum(scaleCorpus(4000).normalize("NFD"))}`,
+      `65=${checksum(scaleCorpus(4000).normalize("NFC"))}`,
+      `66=${checksum(scaleCorpus(4000).normalize("NFC").normalize("NFD"))}`,
+      `67=${gStarts(scaleCorpus(4000)).length}`,
+      `68=${colWidth(scaleCorpus(4000))}`,
+      `69=${gStarts(scaleCorpus(4000).normalize("NFC")).length}`,
+      "",
+    ]);
+    // The headline laws, readable without the mirror: the exclusion stays
+    // decomposed, the round trip holds at scale, NFC keeps the cluster
+    // count, and the forms change nothing they must not.
+    const lines = out.split("\n");
+    assert.equal(lines[24], "25=1", "the exclusion never recomposes");
+    assert.equal(lines[63].split("=")[1], lines[65].split("=")[1], "nfd(nfc(corpus)) == nfd(corpus)");
+    assert.equal(lines[66].split("=")[1], lines[68].split("=")[1], "NFC preserves the grapheme count");
+    assert.equal(lines[51], "52=6", "the mixed run counts CJK double, Latin single");
   });
 });
 

@@ -87,6 +87,26 @@
 
 ### 新增
 
+- **`std/unicode`** —— 新单元，承载 Unicode 文本形式与度量，用 rho 架在
+  真实的 UCD 数据之上（快照 18.0.0，由 tools/unicode-tables.mjs 生成；
+  生成器先让派生表对着宿主自己的 Unicode 实现自检——对 `String.normalize`
+  做穷举单码点扫描与一千二百万对的起始符加重音符号网格，对
+  `Intl.Segmenter` 跑六万个随机串——表才落进单元）。`nfc`/`nfd` 是规范
+  组合与分解形式（UAX #15）：完整分解表配稳定的规范排序，组合对表按
+  排除集与非起始符分解的规则剔除后构建，Hangul 音节走算法法则（11172
+  个音节没有一行表）；兼容形式（NFKC/NFKD）0.1.x 不做。
+  `graphemes`/`graphemeStarts`/`graphemeCount` 切出 UAX #29 的扩展字素簇，
+  规则全家桶齐全（GB3 的 CR x LF、GB4/5 的控制符断点、Hangul 音节规则、
+  GB9/9a/9b 的标记尾巴、GB9c 的 InCB 连接规则、GB11 的 emoji ZWJ 序列、
+  GB12/13 的区域指示符成对法则）。`isWideChar` 与 `columnWidth` 回答
+  东亚宽度列——每个 W/F 字符两格——这是刻意最小化的度量，调用方的
+  断行度量器与等宽列数学都架在它上面。单元只 import std/text（UTF-8
+  编码器的家），再无其它；方向是算过价的——单元的字符串字面量模块级
+  全量驻留，std/text 绝不能骑在本单元约 100 KB 的导入边上，CJK 文字
+  判定继续以 std/text 为家。驱动 std/tests/unicode.rho 对着宿主神谕
+  （String.normalize、Intl.Segmenter、入库的 EAW 抽取）钉住 69 行，
+  一条 claimcheck 探针无泄漏地钉住法则，文档示例在 tests/std-docs 有
+  逐字符的钉子。
 - **值结构体与固定数组可以返回——多值 wasm ABI** ——
   `fn add(a: Vec2, b: Vec2) -> Vec2` 可以编译了。旧的单结果 ABI 是值
   路径留下的唯一一堵墙：E0214 拒绝一切以 `value struct` 或 `[T; N]`

@@ -636,6 +636,10 @@ registry disagree, so the page cannot drift from the probes.
 
 - `case/simple-pairs-leakfree`
 
+## unicode
+
+- `unicode/forms-graphemes-width-leakfree`
+
 ## random
 
 - `random/dist-laws-leakfree`
