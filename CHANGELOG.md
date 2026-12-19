@@ -2064,6 +2064,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   strictly more than butt). The fix sweeps through the segment's forward
   direction; no test had ever exercised Round caps on an OPEN path, which is
   why the bug survived the stroking landing.
+- **method sugar over a call result no longer refuses when the call's closure
+  argument carries only a style warning** — the replay gate read the
+  closure's check by its whole-diagnostic delta, so a W0201 naming lint on
+  the closure's parameter (or a W0202 deprecation lint inside the body)
+  counted as dirt: `iter::map(xs, fn(snake_x) => snake_x * 2).sum()` failed
+  with the E0206 "call it qualified" hint while the spelled-qualified twin
+  `iter::sum(iter::map(xs, fn(snake_x) => snake_x * 2))` compiled — and the
+  same refusal hit non-generic call receivers identically, which is what
+  made it read as a genericity bug. The gate counts errors only now
+  (warnings never refuse — a style lint is not a refusal, the law the
+  one-diagnostic-per-root-cause frame already states), and the last two
+  unkeyed warnings (a discarded `if` value, an unreachable match arm) become
+  one-per-site the way W0201/W0202 always were, so a warning-carrying
+  closure's replay stays silent; a closure whose check added an error is
+  still refused, its error firing exactly once. Six method-sugar tests and
+  the `sugar/generic-result-warning-closure` claimcheck probe (+1, GREEN
+  582) pin it.
 
 ## [0.1.0] - 2026-12-11
 

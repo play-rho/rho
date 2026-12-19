@@ -3828,6 +3828,22 @@ fn main() -> i32 {
   return line.len() - 5;
 }
 `, "", 0],
+  // Method sugar on a generic call's result whose closure argument carries
+  // only a style warning (W0201 on the closure's parameter): the replay
+  // gate reads the closure's check by its ERROR delta, so a body whose only
+  // mark is a style lint still sugars — this exact shape was refused with
+  // the E0206 "call it qualified" hint before the gate stopped counting
+  // warnings, while the spelled-qualified twin compiled. A red here means a
+  // warning started refusing the sugar again.
+  ["sugar/generic-result-warning-closure", "STDDEP " + `import "std/iter";
+
+fn main() -> i32 {
+  let xs: Array[i32] = [1, 2, 3];
+  let total = iter::map(xs, fn(snake_x) => snake_x * 2).sum();
+  if total != 12 { return 1; }
+  return total - 12;
+}
+`, "", 0],
   // The capacity claim made observable: preallocating 200k appends costs
   // materially fewer memory pages than growing from the 8-byte starter
   // (doubling reallocates ~15 times and briefly holds old + new buffers;
