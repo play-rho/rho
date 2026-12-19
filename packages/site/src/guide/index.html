@@ -995,8 +995,9 @@ pub fn scaled(area: i32, k: i32) -> i32 {
           <p data-i18n-html="guide.projects.body">
             A directory with a <code>rho.toml</code> manifest is a project, and the
             manifest-aware commands — <code>rho run</code>, <code>rho build</code>,
-            <code>rho check</code>, <code>rho doc</code>, <code>rho test</code>,
-            <code>rho package</code> — take the directory in place of the working directory:
+            <code>rho check</code>, <code>rho watch</code>, <code>rho doc</code>,
+            <code>rho test</code>, <code>rho package</code> — take the directory in place of
+            the working directory:
             <code>rho run examples/projects/geometry</code> finds the manifest at or above the
             named directory and acts on that project, no <code>cd</code> needed. The search
             walks upward, so any subdirectory of the project works, and a directory with no
@@ -1004,7 +1005,8 @@ pub fn scaled(area: i32, k: i32) -> i32 {
             <code>rho init</code>, which scaffolds one. Inside a project <code>rho run</code>
             builds the entry — <code>src/main.rho</code> by default — and runs the built
             module, <code>rho build</code> writes it under <code>target/</code> —
-            <code>target/hello/hello.wasm</code> for a project named hello — and
+            <code>target/hello/hello.wasm</code> for a project named hello —
+            <code>rho watch</code> recompiles the entry's closure on every save, and
             <code>rho check</code> type-checks the entry without emitting one.
           </p>
           <p data-i18n-html="guide.projects.body2">
@@ -1016,7 +1018,8 @@ pub fn scaled(area: i32, k: i32) -> i32 {
             <code>rho package</code> zips the built module with exactly the sources that
             produced it. The boundary points both ways: a compiled module named to a
             source-only command (<code>rho build</code>, <code>rho check</code>,
-            <code>rho doc</code>, <code>rho fmt</code>) is refused with the pointed cure —
+            <code>rho doc</code>, <code>rho fmt</code>, <code>rho watch</code>) is refused
+            with the pointed cure —
             <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.
           </p>
         </div>
@@ -1190,8 +1193,9 @@ simd = false</code></pre>
             <h3 data-i18n="tooling.cli.title">Command line</h3>
             <p data-i18n-html="tooling.cli.body">
               <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
-              <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>,
-              <code>rho init</code> and <code>rho package</code> — and every command answers
+              <code>rho watch</code>, <code>rho test</code>, <code>rho fmt</code>,
+              <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> —
+              and every command answers
               <code>--help</code> (or <code>rho help</code>) with its own manual. Each source
               command also takes a project directory in place of a file, its manifest found at
               or above the named directory (see <a href="#projects">Projects</a>, above).

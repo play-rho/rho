@@ -24,12 +24,12 @@
 #         git push origin master v0.1.0
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the five npm packages
-#     (@play-rho/compiler, @play-rho/cli, @play-rho/lsp,
-#     @play-rho/playground, @play-rho/vite-plugin — the same five
+#     verifies the versions against the tag, publishes the six npm packages
+#     (@play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp,
+#     @play-rho/playground, @play-rho/vite-plugin — the same six
 #     tools/publish.test.mjs packs and audits), packages the VS Code
 #     extension as a .vsix, packs the npm tarballs, and creates the GitHub
-#     Release with the .vsix and the five tarballs attached.
+#     Release with the .vsix and the six tarballs attached.
 #
 # Secrets required (Settings > Secrets and variables > Actions > Secrets):
 #   NPM_TOKEN  npm automation token with publish rights to the @play-rho
@@ -150,4 +150,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/lsp, @play-rho/playground and @play-rho/vite-plugin. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/std, @play-rho/lsp, @play-rho/playground and @play-rho/vite-plugin. The editor extension is the .vsix; see the README for installing it."

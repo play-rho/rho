@@ -6,7 +6,7 @@
  *
  *   node packages/site/test/browser.mjs [--out <dir>]
  *
- * takes pictures of both pages (light, dark, phone) for a visual check.
+ * takes pictures of the site's pages (light, dark, phone) for a visual check.
  */
 
 import { spawn, spawnSync } from "node:child_process";
