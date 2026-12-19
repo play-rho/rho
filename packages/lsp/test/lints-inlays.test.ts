@@ -551,12 +551,21 @@ describe("the lint codes' allocation law", () => {
   it("the server's lint voice starts where the compiler's warning block ends, no gaps", () => {
     // spec/style.md: the checker's warnings own W0200-W0202; the language
     // server's lint voice continues the block append-only, no gap, no re-use.
+    // The registry carries both voices' rows: the compiler's warning rows end
+    // at W0202, the server's rows (phase `language server`) continue through
+    // W0206, and this table is the append-only tail the registry documents.
     const topCompilerWarning = Math.max(
-      ...DIAGNOSTIC_CODES.filter((row) => row.code.startsWith("W")).map((row) =>
+      ...DIAGNOSTIC_CODES.filter(
+        (row) => row.code.startsWith("W") && row.phase !== "language server",
+      ).map((row) => Number(row.code.slice(1))),
+    );
+    assert.equal(topCompilerWarning, 202, "the compiler's warning rows end at W0202");
+    const topServerLint = Math.max(
+      ...DIAGNOSTIC_CODES.filter((row) => row.phase === "language server").map((row) =>
         Number(row.code.slice(1)),
       ),
     );
-    assert.equal(topCompilerWarning, 202, "the compiler's warning block ends at W0202");
+    assert.equal(topServerLint, 206, "the server's registered lint rows end at W0206");
     const expected = ["W0203", "W0204", "W0205", "W0206"].map((code) => Number(code.slice(1)));
     const actual = [
       CAMELCASE_LINT_CODE,

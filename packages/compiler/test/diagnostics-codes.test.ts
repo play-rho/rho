@@ -3,15 +3,29 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DIAGNOSTIC_CODES } from "../src/diagnostics.js";
+import { check, checkProject } from "../src/index.js";
+import {
+  DIAGNOSTIC_CODES,
+  DIAGNOSTIC_BLOCKS,
+  ERRORS_PAGE,
+  errorsAnchor,
+  registryEntry,
+} from "../src/diagnostics.js";
+import type { DiagnosticRepro } from "../src/diagnostics.js";
+import type { Diagnostic as CoreDiagnostic } from "../src/span.js";
+import type { ProjectScope } from "../src/project.js";
 
 /**
  * The diagnostics drift census: the compiler's allocated codes, the exported
- * `DIAGNOSTIC_CODES` table (the same rows `rho doc`, the website and the
- * playground read), and the two spec pages must agree exactly. Any new raise
- * site must take the next unallocated number in its block and add a row here;
- * any spec edit must keep the same set. Breaking either direction fails this
- * suite, so the documented table can never drift from the compiler.
+ * `DIAGNOSTIC_CODES` registry (the same rows `rho --explain`, `rho check`,
+ * the LSP and the generated errors page read), and the spec pages must agree
+ * exactly. The registry is machine-readable all the way down: every row
+ * carries a name, phase, family, summary, cause, fix, an example message and
+ * a minimal reproducer, and the reproducer census below compiles each one
+ * and pins that it raises exactly its code. Any new raise site must take the
+ * next unallocated number in its block and land its registry row in the same
+ * commit; any spec edit must keep the same set. Breaking either direction
+ * fails this suite, so the documented table can never drift from the compiler.
  */
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -20,9 +34,35 @@ const REPO_ROOT = join(HERE, "..", "..", "..", "..");
 const DIST_SRC = join(HERE, "..", "src");
 
 const CODE_RE = /^[EW]\d{4}$/;
+const NAME_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 function tableCodes(): string[] {
   return DIAGNOSTIC_CODES.map((row) => row.code);
+}
+
+/**
+ * Compile a row's reproducer the way the census compiles any program:
+ * single-file when the repro carries no import candidates, project-shaped
+ * when it does — `files` becomes the in-memory resolver, `scopes` the
+ * dependency roots, `simd` the `[build]` gate.
+ */
+function compileRepro(repro: DiagnosticRepro): { ok: boolean; diagnostics: CoreDiagnostic[] } {
+  const build = repro.simd !== undefined ? { simd: repro.simd } : undefined;
+  if (repro.files === undefined) {
+    return check(
+      repro.source,
+      build !== undefined
+        ? { build }
+        : undefined,
+    );
+  }
+  const files = repro.files;
+  return checkProject(repro.source, {
+    ...(repro.path !== undefined ? { path: repro.path } : {}),
+    ...(repro.scopes !== undefined ? { scopes: repro.scopes as ProjectScope[] } : {}),
+    ...(build !== undefined ? { build } : {}),
+    resolve: (candidate: string) => files[candidate] ?? null,
+  });
 }
 
 describe("diagnostics code census", () => {
@@ -32,9 +72,16 @@ describe("diagnostics code census", () => {
     assert.equal(new Set(codes).size, codes.length, "codes must be unique");
     for (const row of DIAGNOSTIC_CODES) {
       assert.match(row.code, CODE_RE, `${row.code} must be an E####/W#### code`);
+      assert.match(
+        row.name,
+        NAME_RE,
+        `${row.code} needs a kebab-case short name, got '${row.name}'`,
+      );
       assert.ok(row.phase.length > 0, `${row.code} needs a phase`);
       assert.ok(row.family.length > 0, `${row.code} needs a family`);
       assert.ok(row.summary.length > 0, `${row.code} needs a summary`);
+      assert.ok(row.cause.length > 0, `${row.code} needs a cause`);
+      assert.ok(row.fix.length > 0, `${row.code} needs a fix`);
       assert.ok(row.example.length > 0, `${row.code} needs an example message`);
     }
     // Ascending order within each prefix block (errors, then warnings — the
@@ -52,6 +99,122 @@ describe("diagnostics code census", () => {
       codes.length - warnings.length,
       "the warning rows must come after every error row",
     );
+  });
+
+  it("every row's short name is unique — prose and pages reach a code by its name", () => {
+    const seen = new Map<string, string>();
+    for (const row of DIAGNOSTIC_CODES) {
+      const prev = seen.get(row.name);
+      assert.ok(
+        prev === undefined,
+        `short name '${row.name}' is taken by both ${prev} and ${row.code}`,
+      );
+      seen.set(row.name, row.code);
+    }
+  });
+
+  it("every row has a reproducer, except the internal row and the server's lint rows", () => {
+    for (const row of DIAGNOSTIC_CODES) {
+      if (row.internal === true) {
+        assert.equal(
+          row.code,
+          "E0900",
+          `only E0900 (the RC balance tripwire) is internal; ${row.code} claimed it`,
+        );
+        assert.equal(
+          row.repro,
+          undefined,
+          `${row.code} is internal: no rho program raises it, so it carries no reproducer`,
+        );
+        continue;
+      }
+      if (row.phase === "language server") {
+        // The server's lint voice rides the open buffer's analysis, not a
+        // compile — there is nothing a compile reproducer could pin here,
+        // and the server's own suites pin each lint's firing.
+        assert.equal(
+          row.repro,
+          undefined,
+          `${row.code} is a server lint: it carries no compile reproducer`,
+        );
+        continue;
+      }
+      assert.ok(row.repro !== undefined, `${row.code} needs a reproducer`);
+      assert.ok(
+        row.repro.source.length > 0,
+        `${row.code}'s reproducer must carry source`,
+      );
+    }
+    // The two no-repro shapes hold exactly: internal is E0900 alone; the
+    // server rows are the warning block's append-only lint tail.
+    const noRepro = DIAGNOSTIC_CODES.filter((row) => row.repro === undefined);
+    for (const row of noRepro) {
+      assert.ok(
+        row.internal === true || row.phase === "language server",
+        `${row.code} has no reproducer but is neither internal nor a server lint`,
+      );
+    }
+  });
+
+  it("every reproducer compiles and raises exactly its code", async () => {
+    const failures: string[] = [];
+    for (const row of DIAGNOSTIC_CODES) {
+      if (row.repro === undefined) continue;
+      const result = compileRepro(row.repro);
+      const hits: CoreDiagnostic[] = result.diagnostics.filter(
+        (d: CoreDiagnostic) => d.code === row.code,
+      );
+      if (hits.length === 0) {
+        failures.push(
+          `${row.code}: the reproducer raised ${JSON.stringify(
+            result.diagnostics.map((d: CoreDiagnostic) => [d.code, d.message]),
+          )}`,
+        );
+        continue;
+      }
+      // The severity law: an E code refuses the compile, a W code only warns.
+      const isError = row.code.startsWith("E") && row.code !== "E0008";
+      if (isError) {
+        assert.equal(result.ok, false, `${row.code}: the reproducer must fail the compile`);
+      } else {
+        assert.ok(
+          hits.every((d) => d.severity === "warning"),
+          `${row.code}: every raised diagnostic must be a warning`,
+        );
+      }
+    }
+    assert.equal(failures.length, 0, `reproducers that raised nothing:\n${failures.join("\n")}`);
+  });
+
+  it("the server's lint rows continue the warning block: W0200-W0202 compiler, W0203-W0206 server", () => {
+    const compilerWarnings = DIAGNOSTIC_CODES.filter(
+      (row) => row.code.startsWith("W") && row.phase !== "language server",
+    );
+    const serverLints = DIAGNOSTIC_CODES.filter(
+      (row) => row.phase === "language server",
+    );
+    for (const row of compilerWarnings) assert.ok(row.code.startsWith("W020"), row.code);
+    assert.deepEqual(
+      serverLints.map((row) => row.code),
+      ["W0203", "W0204", "W0205", "W0206"],
+      "the server's lint rows must continue the warning block append-only",
+    );
+  });
+
+  it("the registry answers every code: registryEntry maps code → row", () => {
+    for (const row of DIAGNOSTIC_CODES) {
+      assert.equal(registryEntry(row.code), row, `${row.code} must resolve through registryEntry`);
+    }
+    assert.equal(registryEntry("E9999"), undefined, "an unallocated code resolves to nothing");
+  });
+
+  it("the errors page anchors resolve: one path, one anchor per code", () => {
+    assert.match(ERRORS_PAGE, /^docs\/.*\.md$/, "the errors page lives under docs/");
+    const anchors = DIAGNOSTIC_CODES.map((row) => errorsAnchor(row.code));
+    assert.equal(new Set(anchors).size, anchors.length, "anchors must be unique");
+    for (const anchor of anchors) {
+      assert.ok(anchor.includes("#"), `anchor '${anchor}' must carry the code's fragment`);
+    }
   });
 
   it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0220, E0900, W0200-W0202", () => {
@@ -73,10 +236,74 @@ describe("diagnostics code census", () => {
     // E0221.
     for (let n = 200; n <= 220; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
-    // The warning block is contiguous W0200..W0202: W0200 is the fallback
+    // The warning block is contiguous W0200..W0206: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the
-    // legacy bare constructor builtins — the next warning family takes W0203.
-    for (let n = 200; n <= 202; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+    // legacy bare constructor builtins, and the language server's lint voice
+    // continues the block append-only — W0203 the camelCase law, W0204 the
+    // discarded statement values, W0205 the float equality, W0206 the
+    // reference cycles. The next lint family takes W0207.
+    for (let n = 200; n <= 206; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
+  });
+
+  it("every allocated code sits in a documented block, and reserved blocks stay empty", () => {
+    const blockByPrefix = new Map(DIAGNOSTIC_BLOCKS.map((b) => [b.prefix, b]));
+    for (const row of DIAGNOSTIC_CODES) {
+      const block = blockByPrefix.get(row.code.slice(0, 3));
+      assert.ok(
+        block !== undefined,
+        `${row.code}'s block ${row.code.slice(0, 3)}xx is not in DIAGNOSTIC_BLOCKS`,
+      );
+      assert.ok(
+        block.reserved !== true,
+        `${row.code} sits in reserved block ${block.prefix}xx — allocate it in an open block`,
+      );
+    }
+    for (const block of DIAGNOSTIC_BLOCKS) {
+      const allocated = DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block.prefix));
+      if (block.reserved === true) {
+        assert.equal(
+          allocated.length,
+          0,
+          `reserved block ${block.prefix}xx holds codes: ${allocated.map((r) => r.code).join(", ")}`,
+        );
+        assert.equal(
+          block.next,
+          undefined,
+          `reserved block ${block.prefix}xx takes no allocations, so it names no next code`,
+        );
+      } else {
+        assert.ok(
+          allocated.length > 0,
+          `open block ${block.prefix}xx holds no codes — mark it reserved until one lands`,
+        );
+        assert.ok(block.next !== undefined, `open block ${block.prefix}xx must name its next code`);
+      }
+    }
+  });
+
+  it("each block's documented next code is its first free slot", () => {
+    for (const block of DIAGNOSTIC_BLOCKS) {
+      if (block.next === undefined) continue;
+      assert.match(block.next, CODE_RE, `${block.prefix}'s next code must be an E####/W#### code`);
+      assert.equal(
+        registryEntry(block.next),
+        undefined,
+        `${block.prefix}'s documented next code ${block.next} is already allocated`,
+      );
+      const base = Math.max(100 * Number(block.prefix[2]), 1);
+      let n = base;
+      const used = new Set(
+        DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block.prefix)).map(
+          (row) => Number(row.code.slice(1)),
+        ),
+      );
+      while (used.has(n)) n++;
+      assert.equal(
+        block.next,
+        `${block.prefix[0]}${String(n).padStart(4, "0")}`,
+        `${block.prefix}'s documented next code must be its first free slot`,
+      );
+    }
   });
 
   it("the compiled diagnostic surface emits exactly the documented set", () => {
@@ -86,12 +313,21 @@ describe("diagnostics code census", () => {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) walk(path);
         else if (entry.name.endsWith(".js")) {
+          // The registry module itself is data, not raise sites — its table
+          // and blocks carry every code as a literal by design, so it never
+          // counts as surface. Every other module's code literals are raise
+          // sites, and each must hold a registry row.
+          if (path.endsWith(join("src", "diagnostics.js"))) continue;
           const text = readFileSync(path, "utf8");
           for (const match of text.matchAll(/["']([EW]\d{4})["']/g)) compiled.add(match[1]!);
         }
       }
     };
     walk(DIST_SRC);
+    // The language server's lint voice raises codes too (the W02xx block's
+    // append-only tail); its compiled analysis walks as surface like any
+    // other raise site, so a server lint without a registry row fails here.
+    walk(join(REPO_ROOT, "packages", "lsp", "dist", "src"));
     const documented = new Set(tableCodes());
     assert.deepEqual(
       [...compiled].sort(),

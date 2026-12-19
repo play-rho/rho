@@ -795,6 +795,20 @@ export {
   formatDiagnostic,
 } from "./span.js";
 export type { Span, LineCol, Severity, Diagnostic } from "./span.js";
+export {
+  DIAGNOSTIC_CODES,
+  DIAGNOSTIC_BLOCKS,
+  ERRORS_PAGE,
+  ERRORS_PAGE_URL,
+  errorsAnchor,
+  errorsUrl,
+  registryEntry,
+} from "./diagnostics.js";
+export type {
+  DiagnosticCodeInfo,
+  DiagnosticBlockInfo,
+  DiagnosticRepro,
+} from "./diagnostics.js";
 export type * from "./ast.js";
 export type {
   RhoType,

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DIAGNOSTIC_CODES } from "../src/diagnostics.js";
+import { DIAGNOSTIC_CODES, DIAGNOSTIC_BLOCKS } from "../src/diagnostics.js";
 
 /**
  * The numbering law, pinned against the registry itself (not a hand copy of
@@ -8,9 +8,10 @@ import { DIAGNOSTIC_CODES } from "../src/diagnostics.js";
  * numbers are contiguous — the next new family takes the next unallocated
  * number, numbers are never reused and never skipped. A block therefore
  * never grows a hole, and the first free slot in each block is always the
- * documented next code. This is the production standard "error codes never
- * gap" encoded as a test: any allocation that skips a number, splits a
- * block, or leaves a catalog row half-filled fails here.
+ * documented next code (`DIAGNOSTIC_BLOCKS[].next`). This is the production
+ * standard "error codes never gap" encoded as a test: any allocation that
+ * skips a number, splits a block, or leaves a registry row half-filled fails
+ * here.
  *
  * The drift census (diagnostics-codes.test.ts) pins the SAME law from the
  * compiler side — that the compiled surface and the spec pages match the
@@ -34,23 +35,26 @@ function codeOf(letter: string, n: number): string {
 }
 
 describe("diagnostics numbering law", () => {
-  it("every catalog entry carries phase, family, summary and example", () => {
+  it("every registry entry carries name, phase, family, summary, cause, fix and example", () => {
     for (const row of DIAGNOSTIC_CODES) {
+      assert.ok(row.name.length > 0, `${row.code} needs a short name`);
       assert.ok(row.phase.length > 0, `${row.code} needs a phase`);
       assert.ok(row.family.length > 0, `${row.code} needs a family`);
       assert.ok(row.summary.length > 0, `${row.code} needs a summary`);
+      assert.ok(row.cause.length > 0, `${row.code} needs a cause`);
+      assert.ok(row.fix.length > 0, `${row.code} needs a fix`);
       assert.ok(row.example.length > 0, `${row.code} needs an example message`);
     }
   });
 
   it("used numbers are contiguous inside each block: a block never grows a hole", () => {
-    // A design may RESERVE the next code for a lane it names before it
-    // lands — a reservation is a documented skip, not a hole, and the
-    // contiguity walk steps over exactly the reserved numbers and nothing
-    // else. No number is reserved right now: the data-layout trio landed
-    // whole (E0215 fixed-array indexing, E0216 slice laws) and the
-    // mut-self lane took E0217, so the block is contiguous through E0217.
-    const reserved = new Set<string>([]);
+    // A design may RESERVE a block before it lands — a reserved block is a
+    // documented skip the registry carries as data (DIAGNOSTIC_BLOCKS'
+    // `reserved` rows, which the census holds empty). Inside an open block
+    // the walk admits no gap at all: the data-layout trio (E0215 fixed-array
+    // indexing, E0216 slice laws), the mut-self lane and every family since
+    // landed on the next number, so each block is contiguous through its
+    // highest allocation.
     const blocks = new Map<string, number[]>();
     for (const row of DIAGNOSTIC_CODES) {
       const list = blocks.get(blockOf(row.code)) ?? [];
@@ -65,52 +69,49 @@ describe("diagnostics numbering law", () => {
         `${block}: number ${codeOf(block[0]!, numbers[0]!)} range holds a duplicate`,
       );
       for (let i = 1; i < numbers.length; i++) {
-        let expected = numbers[i - 1]! + 1;
-        while (reserved.has(codeOf(block[0]!, expected))) expected++;
+        const expected = numbers[i - 1]! + 1;
         assert.equal(
           numbers[i]!,
           expected,
-          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped (a skip needs a design-documented reservation, see \`reserved\`)`,
+          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped (a future block is reserved whole, see DIAGNOSTIC_BLOCKS' reserved rows)`,
         );
       }
     }
   });
 
-  it("the next new family takes the documented next code: W0203 for warnings, E0221 for the checker", () => {
+  it("each open block's documented next code is its first free slot: W0207 for warnings, E0221 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
-    // holds that order against accidental renumbering. W0202 went to the
-    // deprecation lint (the legacy bare constructor builtins), so the
-    // warning block's next family takes W0203; E0213 went to the
-    // build-feature-gates family (the simd-off surface rejection), E0214
-    // to the value-type placements family (the value-struct lane's refusal
-    // set), E0215 to the fixed-array indexing family (the compile-time
-    // index law), E0216 to the slice laws family (the view's placement
-    // and outlives refusals), E0217 to the top-level-constant family
-    // (the scalar-literal initializer law), E0218 to the mutating-methods
-    // family (the mut-self refusal set), E0219 to the From conversion
-    // impls family (the '?' operator's cross-error-type conversion
-    // surface) and E0220 to the explicit-type-arguments family (the
-    // call-site `f[T](...)` valve's refusals), so the checker block's
-    // next family takes E0221.
-
-    const firstFree = (letter: string, block: string): string => {
+    // holds that order against accidental renumbering, and holds the
+    // registry's `next` markers honest against the allocations themselves.
+    // The compiler's warning rows ran through W0202 (the deprecation lint)
+    // and the language server's lint voice continued the block append-only
+    // through W0206 (camelCase, discarded result, float equality, reference
+    // cycles), so the warning block's next family takes W0207; the checker
+    // block ran through E0220 (explicit type arguments), so its next family
+    // takes E0221 — and the reserved E03xx/E04xx blocks take none until a
+    // design opens them.
+    const documented = new Map(
+      DIAGNOSTIC_BLOCKS.filter((b) => b.next !== undefined).map((b) => [b.prefix, b.next!]),
+    );
+    assert.ok(documented.has("E02"), "the checker block must name its next code");
+    assert.ok(documented.has("W02"), "the warning block must name its next code");
+    for (const [block, next] of documented) {
+      const letter = block[0]!;
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>
           numberOf(row.code),
         ),
       );
-      const reserved =
-        block === "E02" ? new Set([216]) : new Set<number>();
-      let n = 100 * Number(block[2]);
-      while (used.has(n) || reserved.has(n)) n++;
-      return codeOf(letter, n);
-    };
-    const next = [firstFree("W", "W02"), firstFree("E", "E02")];
-    assert.deepEqual(
-      next,
-      ["W0203", "E0221"],
-      "the documented next-code order must match the first free slot of each block",
-    );
+      let n = Math.max(100 * Number(block[2]), 1);
+      while (used.has(n)) n++;
+      assert.equal(
+        next,
+        codeOf(letter, n),
+        `${block}: the documented next code must be the block's first free slot`,
+      );
+    }
+    assert.equal(documented.get("W02"), "W0207");
+    assert.equal(documented.get("E02"), "E0221");
   });
 
   it("a family owns exactly one code, and stays inside one block", () => {

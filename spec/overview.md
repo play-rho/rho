@@ -2023,11 +2023,27 @@ Every diagnostic carries a stable code, a source span, a severity (`error` or
 inside a block each family of errors holds exactly one code — the compiler's own
 table (`@play-rho/compiler/diagnostics`) is the single source of truth for the set,
 and a census test fails the build the moment the compiled diagnostic surface, this
-table and the two spec pages disagree. The allocation policy:
+table and the two spec pages disagree.
+
+The table is the code registry: each row carries the code, a stable short name
+(kebab-case), the phase, the family, a summary of what the family covers, the rule
+behind the code (its cause), the repair (its fix), a representative message, and a
+minimal reproducer — a rho snippet the census compiles and holds to raising exactly
+its code. The generated errors page (`docs/errors.md`, rendered from the registry
+by `tools/gen-errors-page.mjs`) carries one anchor per code with the same text and
+the reproducer's compiled output; the census fails the build when the page drifts
+from the registry. Every code is reachable from every surface: `rho --explain E0200`
+prints the row in the terminal, `rho check` names the page's anchor under each code
+it reports (`docs/errors.md#E0200`), and the language server attaches the same
+anchor to every published diagnostic as the code's "more information" link.
+
+The allocation policy:
 
 - Codes are grouped by phase into blocks: `E0001`–`E0009` lexing, `E0100` parsing,
-  `E02xx` type checking and the project driver, `E0900` emission, `W02xx` checker
-  warnings.
+  `E02xx` type checking and the project driver, `E03xx` capabilities and features
+  (a use under a build without the capability — reserved, nothing allocated yet),
+  `E04xx` reserved for future families, `E0900` emission, `W02xx` checker warnings
+  and style lints.
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
@@ -2037,6 +2053,12 @@ table and the two spec pages disagree. The allocation policy:
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
+- Rule for extension: a new rule takes a new family code (the next free number of
+  its phase's block); a code is never reused; a message joins an existing code
+  only when the fix is identical; and the registry entry lands in the commit
+  that adds the raise site — the census fails the build on a raise site without
+  a row, on a row missing any field, and on a reproducer that no longer raises
+  its code.
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
   its code outright, and every raise site carries exactly one family code (or the
@@ -2044,7 +2066,9 @@ table and the two spec pages disagree. The allocation policy:
 - `E0008` is phase-wide, not a family: it is the truncation note any phase appends
   when it stops reporting. `W0200` is the warnings' fallback voice, `W0201` names
   the naming-style lint and `W0202` the deprecation lint for the legacy bare
-  constructor builtins, and a message is pinned by at least one test.
+  constructor builtins, and a message is pinned by at least one test. Lints keep
+  landing in `W02xx` under the same rules — the next lint family takes the next
+  free warning number.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -2083,6 +2107,10 @@ table and the two spec pages disagree. The allocation policy:
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
 | `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces |
+| `W0203` | language server | camelCase law | a value or function name that starts uppercase — the camelCase law of the style guide, served by the language server's lint voice over the open buffer |
+| `W0204` | language server | discarded statement values | an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes |
+| `W0205` | language server | float equality | exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold |
+| `W0206` | language server | reference cycles | a store that ties a reference-counted object to itself — the one self-reference the write site can check; reference counting cannot free a cycle |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded
@@ -2096,7 +2124,10 @@ JSON array (file, line, col, severity, code, message); a diagnostic the compiler
 derivative of an earlier error also carries `"downstream": true` — additive, the list
 never filtered — and a failed `rho check` closes with a per-file tally on stderr whose
 header splits the count when followers exist (`2 errors in 2 files (1 root, 1
-downstream)`).
+downstream)`). The pretty `rho check` report also closes with one note per distinct
+code — `note: E0200 type-error — docs/errors.md#E0200 (rho --explain E0200)` — the
+anchor of the generated errors page, and `rho --explain <CODE>` prints the registry
+row itself (summary, cause, fix, example, reproducer and the same link).
 
 ## 6. Roadmap
 

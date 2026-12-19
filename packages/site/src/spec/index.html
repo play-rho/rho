@@ -2128,7 +2128,9 @@ fn main() -&gt; i32 {
               appends when it stops reporting. <code>W0200</code> is the warnings' fallback voice,
               <code>W0201</code> names the naming-style lint and <code>W0202</code> the deprecation
               lint for the legacy bare constructor builtins, and a message is pinned by at
-              least one test.
+              least one test. The language server's lint voice continues the warning block
+              append-only (<code>W0203</code>–<code>W0206</code>), and the next lint family takes
+              the next free warning number.
             </li>
           </ul>
           <div class="table-scroll">
@@ -2344,6 +2346,30 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>deprecation</td>
                   <td>a deprecated builtin alias: the legacy bare constructor spellings <code>array_new</code>/<code>map_new</code>/<code>set_new</code>/<code>bytes_new</code>, which the <code>Type.new()</code> sugar (<code>Array.new()</code>, <code>Map.new()</code>, <code>Set.new()</code>, <code>Bytes.new()</code>) replaces</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0203</code></th>
+                  <td>language server</td>
+                  <td>camelCase law</td>
+                  <td>a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0204</code></th>
+                  <td>language server</td>
+                  <td>discarded statement values</td>
+                  <td>an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's <code>if</code>-without-else warning over the other statement shapes</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0205</code></th>
+                  <td>language server</td>
+                  <td>float equality</td>
+                  <td>exact <code>==</code>/<code>!=</code> between two computed float operands, where rounding makes equality almost never hold</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0206</code></th>
+                  <td>language server</td>
+                  <td>reference cycles</td>
+                  <td>a store that ties a reference-counted object to itself — <code>a.next = Option.Some(a)</code>, <code>a.kids.push(a)</code> — the one self-reference the write site can check</td>
                 </tr>
               </tbody>
             </table>
