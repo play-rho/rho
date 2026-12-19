@@ -31,10 +31,12 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_EXTERN,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
+import { typedExternImports } from "./typedexterns.js";
 import {
   buildProject,
   locateDiagnostic,
@@ -319,10 +321,13 @@ export function checkProject(
  * was built with `build: { oom: "hook" }`, and `readLine()` input served
  * from `stdin` — a string (UTF-8) or bytes, handed out as one chunk followed
  * by end of input; with no `stdin` the program reads from an empty input.
- * Extern declarations resolve through `imports`, keyed as the import section
- * names them (`env.now_ms` for `extern "env" fn now_ms()`); the built-in
- * namespaces merge UNDER it, so naming `rho_clock` replaces the default
- * clock wholesale, exactly like `rho run --extern`. Everything `compile`
+ * Extern declarations resolve through `typedImports` — the host functions
+ * receive natural JS values (a decoded string, a copied buffer, a JS
+ * boolean), never a linear-memory address — or through the raw `imports`
+ * object, keyed as the import section names them (`env.now_ms` for `extern
+ * "env" fn now_ms()`); the built-in namespaces merge UNDER it, so naming
+ * `rho_clock` replaces the default clock wholesale, exactly like `rho run
+ * --extern`. Everything `compile`
  * accepts rides too: `resolve` makes it a multi-file run, `build` carries
  * the emit gates.
  *
@@ -338,9 +343,11 @@ export function checkProject(
  *   exports (a fresh `run` per scenario, the instance contract says).
  * - `ok: false` — the run never happened or the program failed:
  *   compilation errors surface as `diagnostics` alone; a module without
- *   `main`, a missing extern the `imports` object does not cover, an out of
- *   memory, or a checked runtime failure (an out-of-bounds access, a
- *   division fault, a depth overflow, an assertion, a Result main's Err)
+ *   `main`, a missing extern neither `typedImports` nor `imports` covers, an
+ *   out of memory, or a checked runtime failure (an out-of-bounds access, a
+ *   division fault, a depth overflow, an assertion, a Result main's Err, an
+ *   extern host function that answered the boundary's null allocation-failure
+ *   report)
  *   surface as `error`, a one-line reason carrying the same text and
  *   `line:col` location `rho run` prints. `exit` is 1 there — the status
  *   `rho run` exits with — and undefined only when compilation failed,
@@ -371,6 +378,21 @@ export interface RhoRunOptions extends ProjectOptions {
    * exactly like `rho run --extern rho_clock=<module>`.
    */
   imports?: WebAssembly.Imports;
+  /**
+   * The extern host functions in their TYPED form: the same keying as
+   * `imports`, but each function the module's `rho_abi` section declares and
+   * this table covers is wrapped so the callback sees natural JS values — a
+   * rich `string`/`Bytes`/`Array[byte]` parameter arrives decoded or copied,
+   * never as a linear-memory address, `bool` crosses as a JS boolean both
+   * ways, and a rich result may be a plain `string` or `Uint8Array` (the
+   * wrapper allocates through the module's own `rho_abi_alloc`) or null, the
+   * allocation-failure report the call traps on. See `typedExternImports`
+   * for the full law, and `imports` for the raw form — which wins a
+   * (module, field) pair both options name. A declared extern this table
+   * covers nowhere stays unbound, surfacing as the usual named
+   * missing-import error.
+   */
+  typedImports?: WebAssembly.Imports;
   /**
    * Extra observer of the program's decoded writes, called for every chunk
    * with its fd (1 stdout, 2 stderr) as the module writes it — a streaming
@@ -434,14 +456,15 @@ function runProvidedNamespaces(oomHook: boolean, clock: boolean): ReadonlySet<st
 /**
  * The friendly missing-import message when instantiation failed on an
  * uncovered extern: the module's declared function imports outside the
- * namespaces `run` binds itself, the same list `rho run` prints. Undefined
- * when the error is not a missing-import link error (the engine's own
- * message is the honest report then).
+ * namespaces `run` binds itself and not covered by a caller group, the same
+ * list `rho run` prints. Undefined when the error is not a missing-import
+ * link error (the engine's own message is the honest report then).
  */
 function runMissingImports(
   err: unknown,
   wasm: Uint8Array,
   provided: ReadonlySet<string>,
+  covered: ReadonlySet<string>,
 ): string | undefined {
   const text = err instanceof Error ? err.message : String(err);
   if (!/Import #\d+/.test(text)) return undefined;
@@ -452,7 +475,12 @@ function runMissingImports(
     return undefined;
   }
   const needs = WebAssembly.Module.imports(mod)
-    .filter((imp) => imp.kind === "function" && !provided.has(imp.module))
+    .filter(
+      (imp) =>
+        imp.kind === "function" &&
+        !provided.has(imp.module) &&
+        !covered.has(`${imp.module}.${imp.name}`),
+    )
     .map((imp) => `${imp.module}.${imp.name}`);
   if (needs.length === 0) return undefined;
   return `the module imports host functions (${needs.join(", ")}) the supplied imports object does not cover — pass them through the imports option`;
@@ -575,6 +603,13 @@ function runFailureReason(
           what = payload !== undefined ? `main returned Err('${payload}')` : "main returned Err";
           break;
         }
+        case TRAP_KIND_EXTERN:
+          // The module's zero-check on a rich extern result fired: the host
+          // function answered the boundary's allocation-failure report (see
+          // wasm/abiwrappers.ts). `offset` names the call site; `index` and
+          // `length` stay 0 on this record.
+          what = "the extern host function returned no result (null)";
+          break;
         default:
           return err.message;
       }
@@ -636,6 +671,7 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
     instance = await instantiateRho(compiled.wasm, write, read, {
       ...(oomHook ? { oomHook: true } : {}),
       ...(imports !== undefined ? { imports } : {}),
+      ...(opts?.typedImports !== undefined ? { typedImports: opts.typedImports } : {}),
     });
   } catch (err) {
     return {
@@ -646,8 +682,16 @@ export async function run(source: string, opts?: RhoRunOptions): Promise<RhoRunR
       diagnostics: compiled.diagnostics,
       wasm: compiled.wasm,
       error:
-        runMissingImports(err, compiled.wasm, provided) ??
-        (err instanceof Error ? err.message : String(err)),
+        runMissingImports(
+          err,
+          compiled.wasm,
+          provided,
+          new Set(
+            opts?.typedImports !== undefined
+              ? typedExternImports(compiled.wasm, opts.typedImports).covered
+              : [],
+          ),
+        ) ?? (err instanceof Error ? err.message : String(err)),
     };
   }
   const main = instance.exports["main"];
@@ -729,6 +773,7 @@ export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";

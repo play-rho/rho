@@ -386,15 +386,15 @@ const status = main(); // prints "rho ready", returns 24</code></pre>
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name" data-i18n="interop.card.vite.appjs">app.mjs — no bundler</span>
           </figcaption>
-          <pre class="code"><code>// Read the module, instantiate it, run it — the same
-// runtime the plugin's glue is built on. The externs
-// cross the same boundary, raw.
+          <pre class="code"><code>// No bundler, no .wasm step: run the SOURCE through the
+// same runtime the plugin's glue is built on. The externs
+// cross typed — strings arrive decoded and go back as values.
 import { readFile } from "node:fs/promises";
-import { instantiateRho } from "@play-rho/compiler";
+import { run } from "@play-rho/compiler";
 
-const wasm = await readFile("./app.wasm");
-const instance = await instantiateRho(wasm, (text) =&gt; process.stdout.write(text), undefined, {
-  imports: {
+const source = await readFile("./app.rho", "utf8");
+const ran = await run(source, {
+  typedImports: {
     env: {
       scale: (n) =&gt; n * 2,
       tag: (name) =&gt; `&lt;&lt;${name}&gt;&gt;`,
@@ -402,11 +402,11 @@ const instance = await instantiateRho(wasm, (text) =&gt; process.stdout.write(te
   },
 });
 
-const status = instance.exports.main();
-console.log(`main() → ${status}`);
+process.stdout.write(ran.stdout);
+console.log(`main() → ${ran.exit}`);
 // rho ready
 // main() → 24</code></pre>
-          <figcaption class="usage-caption" data-i18n-html="vite.node.caption">No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="vite.node.caption">No bundler: run the source — <code>run</code> compiles and executes in one call, the externs marshaling through <code>typedImports</code> (a <code>string</code> parameter arrives decoded; the raw <code>imports</code> form stays as the labeled escape hatch). Underneath it is the same <code>instantiateRho</code> runtime the glue is built on.</figcaption>
         </figure>
       </div>
     </section>

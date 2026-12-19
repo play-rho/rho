@@ -400,12 +400,11 @@ describe("site docs: the pages only show code that is real", () => {
     const nodeCard = cards.find((card) => card.body.includes("app.mjs — no bundler"));
     assert.ok(nodeCard, "the no-bundler card");
 
-    // The module the card reads: compiled from the section's own source.
-    const compiled = compile(appCard.code);
-    assert.equal(compiled.ok, true, "the section's module compiles");
+    // The source the card runs: the section's own module, verbatim. No
+    // .wasm step — the card's whole point is source in, report out.
     const dir = mkdtempSync(join(tmpdir(), "rho-site-nobundler-"));
     try {
-      writeFileSync(join(dir, "app.wasm"), compiled.wasm);
+      writeFileSync(join(dir, "app.rho"), appCard.code);
       // The shown specifier is what an installed app uses; the test points
       // it at the workspace's compiler, same API, same runtime.
       const code = nodeCard.code.replaceAll(

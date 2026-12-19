@@ -470,7 +470,14 @@ The law:
   compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
   `env.random_get` for the block above), and the one-call `run(source, { imports })` runs the
   whole program with them bound — compile to exit status in a single call, no wasm bytes
-  handled anywhere. `rho run --extern env=./shim.mjs` provides them
+  handled anywhere. Both calls also take `typedImports`, the marshaled form an application
+  wants: a rich `string`/`Bytes`/`Array[byte]` parameter arrives decoded or copied (never a
+  linear-memory address), `bool` crosses as a JS boolean both ways, and a rich result may be
+  a plain `string` or `Uint8Array` — the wrapper allocates through the module's own
+  `rho_abi_alloc` — or `null`, the allocation-failure report the call traps on, named in the
+  run's `error` with its line:col. The signatures come from the module's `rho_abi` section,
+  so the raw form below stays an escape hatch rather than the price of admission; where both
+  options name a function, the raw form wins. `rho run --extern env=./shim.mjs` provides them
   from an ES module: its default export, when an object, is the namespace's function
   table, otherwise its named exports are, and the functions are RAW wasm imports (i32/
   f32/f64 as JS numbers, i64 as `BigInt`; a rich `string`/`Bytes` extern crosses as the

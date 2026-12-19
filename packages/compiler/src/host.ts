@@ -19,6 +19,8 @@
  * a callback and the input bytes come from one.
  */
 
+import { typedExternImports } from "./typedexterns.js";
+
 /**
  * The `rho_abi` custom section's format version — the constant an ABI
  * consumer checks first, so a mismatched glue and module fail loudly instead
@@ -113,9 +115,20 @@ const EBADF = 8;
  * collide with a namespace the compiler provides (`wasi_snapshot_preview1`,
  * `rho`) keep the built-in shims: the module binds each (module, field) pair
  * once, and a rho-level `extern` re-declaring a WASI name shares the shim.
+ *
+ * `typedImports` is the same surface with the marshaling done for the host:
+ * each function the module's `rho_abi` section declares and the table covers
+ * is wrapped so a rich `string`/`Bytes`/`Array[byte]` parameter arrives as a
+ * decoded string or a copied Uint8Array (never a linear-memory address), a
+ * `bool` crosses as a JS boolean both ways, and a rich result may be a plain
+ * JS value — the wrapper allocates through the module's own `rho_abi_alloc`
+ * — or null, the boundary's allocation-failure report. See
+ * `typedExternImports` for the full law. A (module, field) both options name
+ * takes the RAW `imports` form — the raw object is the escape hatch and wins.
  */
 export interface HostImports {
   imports?: WebAssembly.Imports;
+  typedImports?: WebAssembly.Imports;
 }
 
 /**
@@ -512,7 +525,10 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
  * a module built with `oom: "hook"`, whose allocation failure throws
  * `RhoOOM` instead. `imports` supplies the extern imports (see HostImports):
  * a module whose externs the object does not cover fails to instantiate with
- * the engine's own missing-import error naming the pair. A module whose
+ * the engine's own missing-import error naming the pair. `typedImports` is
+ * the marshaled form of the same surface — see HostImports and
+ * `typedExternImports`; a (module, field) pair both options name takes the
+ * raw form. A module whose
  * `rho_abi` section names a format version this host does not understand is
  * refused up front with `RhoAbiMismatch` — a module and a host that disagree
  * about the ABI must fail loudly, never corrupt memory.
@@ -555,8 +571,26 @@ export async function instantiateRho(
   if (!WebAssembly.validate(bytes) && !simdSupported()) {
     throw new RhoSimdUnsupported();
   }
-  const host = wasiImports(write, read, opts);
+  // The typed extern wrappers ride the same import object: each declared
+  // extern the table covers binds through typedExternImports (which reads the
+  // module's own rho_abi section for the signatures), merged UNDER a raw
+  // `imports` object — the raw form is the escape hatch and wins a pair.
+  let externs = opts?.imports;
+  let typedAttach: ((instance: WebAssembly.Instance) => void) | undefined;
+  if (opts?.typedImports !== undefined) {
+    const typed = typedExternImports(bytes, opts.typedImports);
+    if (Object.keys(typed.imports).length > 0) {
+      externs = externs === undefined ? typed.imports : { ...typed.imports, ...externs };
+      typedAttach = typed.attach;
+    }
+  }
+  const host = wasiImports(
+    write,
+    read,
+    externs === undefined ? opts : { ...opts, imports: externs },
+  );
   const { instance } = await WebAssembly.instantiate(bytes, host.imports);
   host.attach(instance);
+  typedAttach?.(instance);
   return instance;
 }

@@ -93,7 +93,7 @@ export const INTEROP_COPY: Copy = {
     "vite.dts.caption":
       "Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.",
     "vite.node.caption":
-      "No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.",
+      "No bundler: run the source — <code>run</code> compiles and executes in one call, the externs marshaling through <code>typedImports</code> (a <code>string</code> parameter arrives decoded; the raw <code>imports</code> form stays as the labeled escape hatch). Underneath it is the same <code>instantiateRho</code> runtime the glue is built on.",
 
     "viteproj.eyebrow": "The plugin, for real",
     "viteproj.title": "A multi-file project, built by the plugin",
@@ -214,7 +214,7 @@ export const INTEROP_COPY: Copy = {
     "vite.dts.caption":
       "每次构建都会写到 <code>app.rho</code> 旁边——编辑器里这个 import 无需插件即可通过类型检查。",
     "vite.node.caption":
-      "没有打包器：读入模块、直接实例化——<code>instantiateRho</code> 正是胶水代码所依托的同一运行时。",
+      "没有打包器：直接运行源码——<code>run</code> 一次调用完成编译与执行，extern 经 <code>typedImports</code> 自动编组（<code>string</code> 参数到手就是解码好的字符串；原始的 <code>imports</code> 形式保留为明确标注的逃生口）。底下正是胶水代码所依托的同一 <code>instantiateRho</code> 运行时。",
 
     "viteproj.eyebrow": "插件实测",
     "viteproj.title": "一个多文件项目，由插件构建",

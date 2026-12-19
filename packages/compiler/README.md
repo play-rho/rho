@@ -74,10 +74,36 @@ process status (`main()`'s return truncated to the low byte), `stdout` and
 exports. A failure is a result, never a throw: compile errors come back as
 `diagnostics`, and a failed run as a one-line `error` with its `line:col` —
 a missing `main`, an out-of-bounds access, a division fault, a `Result`
-main's Err. `stdin` serves `readLine()` input (a string or bytes), `imports`
-binds extern declarations (`{ env: { now_ms } }`), and everything `compile`
-accepts — a multi-file project through `resolve`, the build gates through
-`build` — rides the same call.
+main's Err, an extern host function that answered `null`. `stdin` serves
+`readLine()` input (a string or bytes), and everything `compile` accepts — a
+multi-file project through `resolve`, the build gates through `build` — rides
+the same call.
+
+Extern declarations have two forms. `typedImports` is the one an application
+wants: the functions receive natural JavaScript values and never see a
+linear-memory address.
+
+```js
+const ran = await run(source, {
+  typedImports: {
+    env: {
+      now_ms: () => Date.now(), // scalars pass through — i64 as bigint
+      greet: (name) => `hi, ${name}!`, // a `string` parameter arrives decoded
+      // a rich result may be a plain string or Uint8Array; null reports
+      // allocation failure and the call traps, named in `ran.error`
+    },
+  },
+});
+```
+
+`bool` crosses as a JS boolean both ways, a `Bytes`/`Array[byte]` parameter
+arrives as a copy the host may retain, and every signature is read from the
+module's own `rho_abi` section — a function the module does not declare is
+ignored, and one it declares but the table does not cover surfaces as the
+named missing-import error. The `imports` option is the raw escape hatch
+(same keying, but a rich parameter arrives as the heap pointer and a rich
+result must be allocated and filled by hand — see the boundary contract in
+the repository README); where both name the same function, the raw form wins.
 
 ### Compile a library and call its exports
 
@@ -97,7 +123,8 @@ The two-step path is the embedder's escape hatch: `compile` (or
 `compileProject` for multi-file programs) returns the wasm bytes, and
 `instantiateRho` binds the WASI shims and hands back the raw instance — for a
 host that wants to manage the module itself (the default clock `run` binds
-rides `rhoClockGroupFor`). No `@play-rho/cli` needed and no wasm file named
+rides `rhoClockGroupFor`). It takes the same `imports` and `typedImports`
+options `run` does. No `@play-rho/cli` needed and no wasm file named
 anywhere: source in, callable exports out.
 
 Multi-file programs: `compileProject` follows `import "file.rho";` through the
@@ -110,9 +137,10 @@ npm-installed alternative); with no `std` dependency registered, a std import
 resolves — or fails — like any other relative import.
 
 The full public surface — `run`, `compile`, `check`, `compileProject`,
-`checkProject`, `formatResult`, `emitWasm`, `instantiateRho`, diagnostics with
-spans, and the individual pipeline stages — is exported from the package root;
-`VERSION` is the single source of truth for the release version.
+`checkProject`, `formatResult`, `emitWasm`, `instantiateRho`,
+`typedExternImports`, diagnostics with spans, and the individual pipeline
+stages — is exported from the package root; `VERSION` is the single source of
+truth for the release version.
 
 ## License
 
