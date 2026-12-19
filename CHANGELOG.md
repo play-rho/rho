@@ -1922,6 +1922,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `opt/condinvert-nan-refused` join claimcheck (+5). The fir note
   (`lab/notes/fir-tap-loop-gap.md`) restates the pair as landed with the
   measurement table and the forensic correction.
+- **the interop demos teach the extern boundary in the docs' new order**
+  — natural JavaScript values first, the raw pointer encoding as the
+  escape hatch underneath. The npm → rho demo's `words` unit and the
+  npm-interop README spelled the extern surface raw-first ("a string
+  RESULT is an object the host allocates through the module's own
+  exported rho_abi_alloc before the pointer comes back"), the glue's
+  marshaling a parenthetical; they now lead with what a host actually
+  handles — decoded strings in, plain strings and numbers out, `null`
+  the allocation-failure report — and name the borrow/alloc encoding as
+  the law only a `rho run --extern` shim implements itself. The
+  README's host-path notes also name the compiler's `typedImports`
+  (`instantiateRho`/`run`) beside the glue as the marshaled path, with
+  the one honest difference stated: buffer parameters arrive there as
+  fresh copies a host may retain past the call, where the glue borrows
+  a view for the call only. No demonstrated contract moved — the demo
+  hosts always spoke natural values through the glue; the same three
+  externs, the same pinned lines and refusals, `tools/jscaller.test.mjs`
+  and `demo/interop/npm-interop/third-party/test.mjs` pass untouched.
 - **the playground page is a real IDE shell** — the icon rail's
   one-view-at-a-time sidebar is gone. The left column now stacks three
   collapsible sections — EXPLORER (the project's file tree, the examples

@@ -16,14 +16,20 @@
 // imported unit (not the program root), each field carries the unit's
 // prefix: `words::pluralizeRaw` and friends — two units could declare
 // same-named externs without colliding, and the generated glue's imports
-// interface spells the exact keys the consumer must supply. Every
-// signature keeps to the boundary value set: strings and i32s cross as
-// heap pointers and scalars, the same encoding the exports use, in the
-// opposite direction — a string PARAMETER is a borrow the module reads
-// for the call's duration only, and a string RESULT is an object the
-// host allocates through the module's own exported rho_abi_alloc before
-// the pointer comes back (the glue does both conversions around the
-// host's plain JS function, so the implementations below stay plain).
+// interface spells the exact keys and value types the consumer must
+// supply. Every signature keeps to the boundary value set, and the HOST
+// handles those values in natural JavaScript — a string parameter
+// arrives DECODED, a string result may be a plain JS string, an i32 is
+// a number — because the glue marshals both directions around the plain
+// JS function, so the implementations below stay plain (the compiler's
+// `typedImports` applies the same law for a host that instantiates
+// without generated glue). Underneath the marshaling a rich value still
+// crosses as ONE wasm i32 — the heap object's pointer, a string
+// parameter borrowed for the call's duration only, a string result the
+// host allocates first through the module's own exported rho_abi_alloc —
+// but that raw encoding is the escape hatch only a `rho run --extern`
+// shim implements itself, never the price of admission this demo's
+// consumer pays.
 //
 // THE WRAPPERS. The pub fns below are the vocabulary main.rho reads:
 // the raw externs return, and `nearest` composes the distance extern
