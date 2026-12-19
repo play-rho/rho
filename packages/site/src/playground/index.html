@@ -233,6 +233,36 @@
                   <input id="wrap-toggle" type="checkbox" />
                   <span data-i18n="pg.wrap">Wrap long lines</span>
                 </label>
+                <!-- The keyboard block: the chords the page answers to,
+                     listed where the settings live. The editor's tooltips
+                     and context menu name their chords at the point of
+                     use; these are the ones no control of their own names
+                     (the run walk, the save chord from outside the
+                     editor, F8's problems walk, Escape's ways out). Rows
+                     are text and kbd chips — nothing here is a button. -->
+                <div class="pg-keys">
+                  <p class="pg-keys-title" data-i18n="pg.keys.title">Keyboard</p>
+                  <div class="pg-key-row">
+                    <span data-i18n="pg.keys.run">Run the program</span>
+                    <kbd>Ctrl/⌘ + Enter</kbd>
+                  </div>
+                  <div class="pg-key-row">
+                    <span data-i18n="pg.keys.format">Format</span>
+                    <kbd>Ctrl/⌘ + S</kbd>
+                  </div>
+                  <div class="pg-key-row">
+                    <span data-i18n="pg.keys.rename">Rename at the caret</span>
+                    <kbd>F2</kbd>
+                  </div>
+                  <div class="pg-key-row">
+                    <span data-i18n="pg.keys.problem">Next problem (Shift walks back)</span>
+                    <kbd>F8</kbd>
+                  </div>
+                  <div class="pg-key-row">
+                    <span data-i18n="pg.keys.escape">Close the panel, leave the editor</span>
+                    <kbd>Esc</kbd>
+                  </div>
+                </div>
               </div>
             </div>
           </section>

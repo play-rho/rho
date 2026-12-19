@@ -507,8 +507,21 @@ export function attachIdeShell(options: IdeShellOptions): IdeShell {
   });
 
   backdrop.addEventListener("click", () => setDrawer(false));
+  // Escape's two honest ways out, decided by where the focus sits: the
+  // phone drawer closes from anywhere; the bottom panel closes when the
+  // focus sits inside it (a desktop editor's panel law). An event a popup
+  // already claimed (a completion list, a tooltip) stands down through its
+  // defaultPrevented guard — only unclaimed Escapes reach these.
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && drawerOpen) setDrawer(false);
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (drawerOpen) {
+      setDrawer(false);
+      return;
+    }
+    if (!state.panelCollapsed && panel.contains(document.activeElement)) {
+      event.preventDefault();
+      shell.closePanel();
+    }
   });
 
   // ---- Crossing the stacked breakpoint: inline sizes stand down ----

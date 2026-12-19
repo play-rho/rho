@@ -536,11 +536,12 @@ describe("built website", () => {
     // above checked payloads; here the base and the count). The pin tracks
     // the generated api page's doc-fence count — one figure per documented
     // example fence in the std reference (each fenced by
-    // tools/doc-examples.test.mjs); 125 measured on the current reference.
+    // tools/doc-examples.test.mjs); 131 measured after the api reference's
+    // growth (the merge brought the unit surfaces' new documented members).
     // Raise the pin when std doc examples grow.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 125, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 131, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -714,7 +715,7 @@ describe("built website", () => {
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
     assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 415, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 427, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2479,9 +2480,9 @@ describe("built website", () => {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
     // The 45-unit reference total with every unit's documented members
-    // (measures 675.60).
+    // (measures 682.09 after the reference's growth at the merge).
     assert.ok(
-      unitChunkTotal < 680,
+      unitChunkTotal < 690,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2498,8 +2499,8 @@ describe("built website", () => {
       // inflate: the decompressor's source and docs.
       ["inflate", 22],
       // json: the parser/writer surface with its law docs, serializeText
-      // and obj included (measures 29.98).
-      ["json", 31],
+      // and obj included (measures 31.98 after the reference's growth).
+      ["json", 33],
       // regex: the pattern engine's source and docs.
       ["regex", 23],
       // math: the integer-scalar family with its clamp/abs/round law docs
@@ -2515,8 +2516,9 @@ describe("built website", () => {
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders, every documented member
-    // included (measures 134.41). Raise when the documented surface grows.
-    assert.ok(gzipKb("api") < 136, "api grew past its budget");
+    // included (measures 138.1 after the reference's growth). Raise when
+    // the documented surface grows.
+    assert.ok(gzipKb("api") < 141, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -4800,6 +4802,72 @@ describe("website in a real browser", () => {
       assert.ok(
         formatted.startsWith("fn main() -> i32"),
         `Ctrl/Cmd+S must run Format, got ${JSON.stringify(formatted.slice(0, 40))}`,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the problem walk — F8 lands the caret with a pulse, a row's click pulses, Escape closes the panel", { skip }, async () => {
+    // The problems walk's law: F8 steps the Problems tab's list (Shift
+    // walks it back), every stop puts the caret on the diagnostic's span
+    // and pulses the range (a one-beat wash that fades and goes), the
+    // status line names the step; a row's click is the same jump. Escape
+    // with the focus inside the bottom panel closes it — the desktop
+    // editor's law — while the focus outside leaves it alone. The Tools
+    // section names the chords (the keyboard block), so none hides.
+    const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
+    try {
+      await page.waitFor("document.querySelector('#output .detail') !== null");
+      const program = 'fn main() -> i32 {\n  let x: i32 = "a";\n  let y: i32 = "b";\n  x + y\n}\n';
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.click("#run");
+      await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 2");
+      await page.evaluate("window.rhoPlayground.ui.openPanel('problems')");
+      await page.waitFor("document.querySelectorAll('#diagnostics li button').length >= 2");
+      const caretLine = () =>
+        page.evaluate(
+          "window.rhoPlayground.editor.getText().slice(0, window.rhoPlayground.editor.selection().start).split('\\n').length",
+        );
+      // F8 from the body: the walk starts at the first problem, pulses it.
+      await page.pressKey("F8", { code: "F8", windowsVirtualKeyCode: 119 });
+      await page.waitFor("document.querySelector('.rho-pulse') !== null");
+      assert.equal(await caretLine(), 2, "F8's first stop lands the caret on the first problem's line");
+      assert.match(
+        await page.evaluate("document.getElementById('status').textContent"),
+        /Problem 1 of 2/,
+        "the status line names the walk's step",
+      );
+      // The pulse is a beat, not a state: it fades and goes.
+      await page.waitFor("document.querySelector('.rho-pulse') === null", 5000);
+      // Next stop, and Shift walks back.
+      await page.pressKey("F8", { code: "F8", windowsVirtualKeyCode: 119 });
+      await page.waitFor("document.querySelector('.rho-pulse') !== null");
+      assert.equal(await caretLine(), 3, "F8's second stop lands on the second problem's line");
+      await page.pressKey("F8", { code: "F8", windowsVirtualKeyCode: 119, modifiers: 8 });
+      await page.waitFor("document.querySelector('.rho-pulse') !== null");
+      assert.equal(await caretLine(), 2, "Shift+F8 walks back to the first problem");
+      await page.waitFor("document.querySelector('.rho-pulse') === null", 5000);
+      // A row's click is the same jump, pulse included.
+      await page.click("#diagnostics li button");
+      await page.waitFor("document.querySelector('.rho-pulse') !== null");
+      await page.waitFor("document.querySelector('.rho-pulse') === null", 5000);
+      // Escape closes the panel only when the focus sits inside it.
+      await page.evaluate("document.querySelector('#panel-tabs [data-tab=\\'problems\\']').focus()");
+      await page.pressKey("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+      await page.waitFor("window.rhoPlayground.ui.panelOpen() === false");
+      await page.evaluate("window.rhoPlayground.ui.openPanel('output')");
+      await page.evaluate("document.querySelector('#tb-panel').focus()");
+      await page.pressKey("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
+      assert.equal(await page.evaluate("window.rhoPlayground.ui.panelOpen()"), true, "Escape outside the panel leaves it open");
+      // The keyboard block names the walk's chord where the settings live.
+      const keys = await page.evaluate(
+        `[...document.querySelectorAll('.pg-key-row')].map((row) => row.textContent.trim())`,
+      );
+      assert.ok(
+        keys.some((row) => /F8/.test(row) && /problem/i.test(row)),
+        "the Tools keyboard block must name the F8 walk",
       );
       assert.deepEqual(page.problems, []);
     } finally {

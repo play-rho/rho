@@ -67,6 +67,13 @@ export interface Editor {
    * makes.
    */
   revealRange(start: number, end: number): void;
+  /**
+   * Wear a one-beat highlight over the half-open `[start, end)` range: the
+   * "here" wash that follows a jump from the Problems list (a row's click,
+   * or the F8 walk). The mark fades through a CSS animation and the editor
+   * removes it; a second call replaces the first pulse.
+   */
+  pulseRange(start: number, end: number): void;
   focus(): void;
   /**
    * Insert `text` at the caret as a real user-typing transaction, so the
@@ -116,6 +123,35 @@ export interface CodeMirrorEditorOptions {
 
 /** Force the highlight field to re-derive its decorations from the getter. */
 const RefreshHighlight = StateEffect.define<null>();
+
+/** Show the pulse mark over a range (null clears it). */
+const PulseRange = StateEffect.define<{ from: number; to: number } | null>();
+
+/**
+ * The pulse's decoration set: at most one marked range, carrying the
+ * `rho-pulse` class a stylesheet animates. Kept in a field so the mark
+ * survives the ordinary transactions (a caret move) until its effect
+ * clears it.
+ */
+const pulseField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    let next = value.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(PulseRange)) {
+        const range = effect.value;
+        next =
+          range === null || range.to <= range.from
+            ? Decoration.none
+            : Decoration.set([
+                Decoration.mark({ class: "rho-pulse" }).range(range.from, range.to),
+              ]);
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 /** A cursor between two brackets that close each other, as after typing the opening one. */
 const BRACKET_PAIR = /\(\)|\[\]|\{\}/;
@@ -259,6 +295,7 @@ export function attachCodeMirrorEditor(
       rectangularSelection(),
       highlightActiveLine(),
       highlightExtension,
+      pulseField,
       languageCompartment.of([]),
       wrapCompartment.of([]),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
@@ -281,6 +318,10 @@ export function attachCodeMirrorEditor(
   });
 
   const clamp = (value: number): number => Math.max(0, Math.min(value, view.state.doc.length));
+
+  /** The pending pulse-clear timer, so a second pulse replaces the first. */
+  let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
 
   const editor: Editor = {
     view,
@@ -320,6 +361,19 @@ export function attachCodeMirrorEditor(
         selection: EditorSelection.range(from, to),
         effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: "center" }),
       });
+    },
+
+    pulseRange(start, end) {
+      const from = clamp(Math.min(start, end));
+      const to = clamp(Math.max(start, end));
+      if (pulseTimer !== undefined) clearTimeout(pulseTimer);
+      view.dispatch({ effects: PulseRange.of({ from, to }) });
+      // The stylesheet fades the wash over ~0.9s; the mark then goes (a
+      // decoration is never removed mid-animation, so nothing flickers).
+      pulseTimer = setTimeout(() => {
+        pulseTimer = undefined;
+        if (!destroyed) view.dispatch({ effects: PulseRange.of(null) });
+      }, 1000);
     },
 
     focus() {
@@ -372,6 +426,8 @@ export function attachCodeMirrorEditor(
     },
 
     destroy() {
+      destroyed = true;
+      if (pulseTimer !== undefined) clearTimeout(pulseTimer);
       view.destroy();
     },
   };
