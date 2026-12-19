@@ -1,0 +1,74 @@
+{
+  "lane": "lane-perfrecv",
+  "date": "2026-12-19",
+  "base": "master b0a74fea (post lane-perf11; tree carries sliceux + bytesord + the perf11 chain-ride emitter walk)",
+  "mission": "the banked receiver-length tracking candidate: cache a hot loop's receiver length/pointer in a local across method calls that provably cannot alias/mutate it",
+  "verdict": "DOC-ONLY. On the reference workloads the lever is already fully banked: the four lab kernels contain ZERO per-iteration header loads (i32.load offset=12/20) in any per-element hot loop — every access site is hoisted (hoist.ts), presized (presize.ts), elided (bounds.ts), collapsed (perf10's len-read collapse), strength-reduced/unrolled or chain-ridden (perf11). Nothing changed in the compiler, so before == after for every table; there is no wall A/B to run (no kernel changed). The corpus-wide residue is inventoried below with the analysis that would unlock each class; the only provable-but-unlanded shape (dup-temp-of-invariant, 32 site/loop pairs) sits in one-shot setup code whose measured effect would be below noise, per the lane bar.",
+  "counting_method": {
+    "ops": "wasm2wat --enable-all over the compiled kernel modules; innermost loop bodies counted by instruction lines including the loop's own br/br_if (the perf11 convention — reproduces lane-perf11-ops.json's numbers exactly: luma 62/25/116, fir 96/96/286, fnv 70/27); script lab/scratch/perfrecv/count-ops.mjs (lane scratch, untracked — the archive caveat of perf10's provenance note applies)",
+    "header_traffic": "i32.load offset=12 (length word) and offset=20 (data pointer), i32.store offset=12 (length write-back), per loop body, any nesting depth; f32 loads at those offsets are element loads, not header loads",
+    "ir_survey": "compile 113 corpus units (all examples, projects, lab kernels/bench/iterlazy, the std units that compile standalone) through the real pipeline and walk the FINAL IR (post rc-insert, post hoist); a call site on a heap receiver inside some while with hoistedLen/hoistedPtr/addrLocal undefined re-loads its header word(s) every call; script lab/scratch/perfrecv/survey-ir.mjs"
+  },
+  "kernels_hot_loops": {
+    "note": "ops = per innermost-loop-iteration instruction count (perf11 convention); lenL/ptrL = header word loads per iteration; every number equals the committed perf11 after-state",
+    "luma": {
+      "fill_group_4_bytes": { "ops": 62, "header_loads": 0, "shape": "presize (rho_array_new_cap, length in a local, written back after the loop) + 4-way LCG unroll + perf11 chain ride; stores via hoisted pointer" },
+      "fill_tail_1_byte": { "ops": 25, "header_loads": 0, "shape": "same presize, scalar tail" },
+      "reduce_2_pixels": { "ops": 116, "header_loads": 0, "shape": "6 element loads via hoisted pointer, bounds-elided by the condition snapshot; unrolled 2x" },
+      "reduce_tail": { "ops": 62, "header_loads": 0, "shape": "scalar tail, same hoist" }
+    },
+    "fir": {
+      "xs_fill_group_4_f32": { "ops": 96, "header_loads": 0, "shape": "presize + 4-way LCG unroll; stores via hoisted pointer" },
+      "xs_fill_tail": { "ops": 34, "header_loads": 0 },
+      "cs_fill_group_4_f32": { "ops": 96, "header_loads": 0 },
+      "cs_fill_tail": { "ops": 34, "header_loads": 0 },
+      "tap_loop_32_taps": { "ops": 286, "header_loads": 0, "shape": "fully unrolled; 64 element loads via the two hoisted data pointers (locals 772/779 in the wat); the f32 loads at offsets 12/20 in this loop are ELEMENT loads, not header loads" }
+    },
+    "fnv": {
+      "push_store_group_4_bytes": { "ops": 70, "header_loads": 0, "shape": "presize + 4-way unroll (store8 group)" },
+      "push_store_tail": { "ops": 27, "header_loads": 0 },
+      "hash_group_2_bytes": { "ops": 34, "header_loads": 0, "shape": "for-in over Bytes unrolled 2x with walked pointer (ptr += stride per iteration)" },
+      "hash_tail_1_byte": { "ops": 22, "header_loads": 0, "shape": "scalar tail; data pointer hoisted once before the loop" }
+    },
+    "mandel": {
+      "escape_loop": { "ops": 43, "header_loads": 0, "shape": "pure f64 arithmetic; no receiver in the loop at all" }
+    }
+  },
+  "kernel_header_traffic_outside_hot_loops": {
+    "note": "the only i32.load offset=12/20 inside ANY loop of the four kernel modules — none is per-element",
+    "rho_alloc_bucket_scan": "3 len + 15 ptr loads per allocation (the allocator's own size-class search; once per allocation, not per element)",
+    "rho_drop_rc_paths": "1-2 header loads per drop slow path",
+    "rho_str_concat_n": "ptr load in the print/i64 formatting path (once per main)",
+    "hoist_prologues": "the once-per-loop-entry loadField loads themselves appear inside the outer frames loop body (e.g. luma's frames loop: 3 len + 4 ptr loads per FRAME for the inner loops' hoisted pairs) — by design, not residue",
+    "bench_and_iterlazy": "sum-loop: 1 loop, no header traffic. struct-churn: i32.store offset=12/16 are FIELD stores into a fresh allocStruct per iteration (the benchmark measures allocation churn; no collection header involved). eager/lazy iterators: closure-indirect call + rc traffic per iteration; the receiver rebinds per iteration (documented lever, lab/notes/std-iter-lazy.md). fib30: no loops."
+  },
+  "corpus_survey": {
+    "units": "113 attempted (100 compiled standalone; 13 std units refuse standalone compilation by design — pub structs, per-site-monomorphized generics, the v128-returning simd unit — their hot code still appears monomorphized inside the compiled examples)",
+    "hoisted_sites_in_loops": 1643,
+    "unhoisted_site_loop_pairs": 7670,
+    "refusal_taxonomy": {
+      "push/pop mutators in the loop — 4607 (60.1%: rho_array_push* 2492, rho_bytes_push* 1529, rho_array_pop* 586)": "the mutator legitimately re-reads and rewrites its own length every call; caching across it is semantically wrong (the length changes; the data pointer may move on capacity growth). This is presize.ts's lever — landed: every counting push loop in the corpus the pass recognizes already compiles to a new_cap constructor plus stores",
+      "string concat in the loop — 369 (4.8%: rho_str_concat_char 296, rho_str_concat 73)": "`s += c` accumulation: the receiver rebinds to a fresh string every iteration. Caching the length is wrong; the lever is string-builder/rope analysis (see lab/notes/std-string-append-sites.md)",
+      "other runtime calls in the loop — 79 (1.0%: bytes/str eq 48, print 21, str_chars 8, map_get 2)": "non-neutral runtime ops; eq/print are genuinely arbitrary, rho_str_chars allocates fresh",
+      "user call in the loop (capture unknown) — 826": "10.8% — a user function may push through an alias of the receiver; sound only with interprocedural receiver-capture analysis (or the conservative arg-capture scan of stage C)",
+      "strict-allow-list poisons — allocEnum 483, allocStruct 267, storeField 48, callIndirect 48, concatN 32, simdSplat 22 (total 900, 11.7%)": "allocations and struct field stores are provably header-neutral (a fresh object has no aliases; a typed storeField writes its own struct's words, never another object's header) — hoist.ts's own comment records this proof sketch and refuses them anyway because 'the win does not need them'; 108 site/loop pairs in 47 functions have ONLY these poisons and would qualify under a widened allow-list",
+      "owned site: the call drops its receiver — 396 (5.2%)": "an owned site drops the receiver inside the loop; a hoisted pointer read past that drop is use-after-free. Semantic refusal.",
+      "receiver dropped inside the loop — 380 (5.0%)": "the local's object is released in the loop (last-use moves). Semantic refusal.",
+      "receiver rebound inside the loop — 81 (1.1%)": "e.g. json::parseValue's `b = b.sub(...)` per-iteration reslicing: a different object every iteration. Semantic refusal.",
+      "dup-temp of a loop-invariant outer — 32 (0.4%, 20 fns)": "the ONE provable residue: the site's receiver local is written in the loop only by `dup`s from locals the loop never writes or drops, so it names one invariant object all iteration long (inflate::buildHuff/canonCodes/dynamicFrom's `lengths[i]`, geom::fillRingsCov). The hoist could read the dup SOURCE's words. All sites are one-shot setup code (Huffman table construction, SVG path setup); measured effect would be below noise — refused by the lane bar, recorded for a future lane that touches hoist.ts anyway."
+    },
+    "read_shaped_unhoisted_sites": "4766 of the 7632 distinct un-hoisted call sites are get/len-shaped (the rest are the mutators themselves); they sit in loops whose poison is another receiver's mutator or a user call — i.e. per-receiver (not per-loop) qualification is the unlock",
+    "unlock_stages_simulated": {
+      "stage_B_allow_list_widening": "1256 site/loop pairs would qualify if the allow-list admitted the provably header-neutral instructions (allocStruct/allocEnum/allocDyn/allocClosure/concatN/storeField/dropField) plus fresh-or-own-header-only calls (rho_*_new*, rho_str_chars, rho_str_concat*); top locations: json::parseValue (12), examples/55-bitset main (11), nn::sgdMomentumStep (10), image::maskOnto (9)",
+      "stage_C_per_receiver_scan": "1629 pairs would qualify under a per-receiver scan (refuse only calls whose args mention the receiver after dup-resolution, mutators on it, writes/drops of it, callIndirect, wild unchecked sets) — sound today with no alias analysis, because rho locals escape only through call args and allocClosure captures; top locations: geom::strokeOutline (32), regex::emitRepeat (14), ini::pushValueIni (12), inflate::dynamicFrom (10)",
+      "stage_D_interprocedural": "the remaining user-call pairs need a purity/receiver-set analysis over call-graph summaries; not simulated"
+    },
+    "none_on_the_benchmarks": "every unlockable pair above is in examples/std code with no committed wall measurement; the four lab kernels, the three bench programs and the iterlazy set contain zero unlockable pairs — the measured workloads cannot move under any of the stages"
+  },
+  "gates": {
+    "claimcheck": "GREEN=597 RED=0 (matches the expected post-sliceux count; no probes added — no compiler change)",
+    "compiler_change": "none (doc-only lane)",
+    "kernel_checksums": "n/a — no code change; the committed goldens stand (tools/lab.test.mjs green in the final pnpm test)",
+    "fuzz_and_suites": "run recorded in lab/notes/perfrecv-receiver-length-tracking.md"
+  }
+}
