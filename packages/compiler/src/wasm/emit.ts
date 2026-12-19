@@ -71,19 +71,41 @@
  */
 export interface EmitOptions {
   /**
-   * Whether the SIMD builtin surface is available to the compiled program
-   * (default true). `false` is a CHECK-time gate, not an emit-time rewrite:
-   * the type checker rejects every SIMD method — the V128 arithmetic
-   * methods, the f32x4/i32x4 splats and the four-lane window loads/stores
-   * over Array/Bytes — with a pointed E0213 diagnostic, so a profile that
-   * turns the surface off cannot be defeated by program code. The gate
-   * exists for deployment targets whose engines predate wasm SIMD (the
-   * fixed-width SIMD proposal reached Chrome/Edge 91, Opera 77, Firefox 89,
-   * Safari and iOS 16.4, Samsung Internet 16, and the V8 9.1 runtimes Node
-   * 16.4 and Deno 1.9): a module carrying v128 instructions does not even
-   * compile in an older engine, so code that must run there builds with
-   * `simd: false` and fails early, at the call sites, instead of late, at
-   * instantiation.
+   * The wasm feature tiers the build declares, spelled exactly (default
+   * undefined: today's default surface applies — the SIMD tier available,
+   * everything else baseline). A spelled list is the law for this build:
+   * a tier it omits is refused at its use sites (`"simd"` omitted rejects
+   * every SIMD method, splat and window load/store with a pointed E0213
+   * diagnostic — the gate cannot be defeated by program code), and every
+   * RESERVED tier it spells is recorded into the module's `rho_abi` section,
+   * declaring the run target: hosts probe each recorded feature with
+   * `WebAssembly.validate` before instantiating and refuse naming the
+   * missing ones (see features.ts — the reserved tiers have no codegen yet,
+   * so spelling one is a declaration, not a code change). Unknown names are
+   * a compile error naming the known set.
+   *
+   * The baseline tier (core + bulk memory, multi-value, sign extension,
+   * non-trapping float-to-int, reference types) needs no entry: everything
+   * rho lowers to it by default, and a module whose code carries no v128
+   * records no feature at all — it instantiates on any baseline engine.
+   */
+  features?: string[];
+  /**
+   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
+   * `features` instead (`simd: false` is `features: []`, `simd: true` is
+   * `features: ["simd"]`). It feeds the same CHECK-time gate the features
+   * list drives: the type checker rejects every SIMD method — the V128
+   * arithmetic methods, the f32x4/i32x4 splats and the four-lane window
+   * loads/stores over Array/Bytes — with a pointed E0213 diagnostic, so a
+   * build that turns the surface off cannot be defeated by program code.
+   * The gate exists for deployment targets whose engines predate wasm SIMD
+   * (the fixed-width SIMD proposal reached Chrome/Edge 91, Opera 77,
+   * Firefox 89, Safari and iOS 16.4, Samsung Internet 16, and the V8 9.1
+   * runtimes Node 16.4 and Deno 1.9): a module carrying v128 instructions
+   * does not even compile in an older engine, so code that must run there
+   * builds with the SIMD tier off and fails early, at the call sites,
+   * instead of late, at instantiation. When both spellings appear, the
+   * `features` list decides (`simd` is ignored, as any deprecated alias is).
    */
   simd?: boolean;
   /**
@@ -302,6 +324,7 @@ export interface EmitReport {
 // the host shims.
 import { RHO_ABI_VERSION } from "../host.js";
 import { ABI_VALUE_KIND_CODES, boundaryAbiValue, RhoAbiValueType } from "../abi.js";
+import { isWasmFeatureName, recordedWasmFeatures, WASM_FEATURES } from "../features.js";
 import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "./abiwrappers.js";
 
 import {
@@ -9148,6 +9171,13 @@ class FuncEmitter {
   private readonly wasmLocalOf = new Map<number, number>();
   /** The declared local slots' valtype bytes (the scan reads them). */
   readonly localTypes: number[] = [];
+  /**
+   * True once the body wrote a v128 local slot or any `0xFD`-prefixed
+   * (SIMD) opcode — the emitter's record that the module needs the `simd`
+   * wasm feature, read after the code section is built to decide whether
+   * the `rho_abi` section records it (see `recordedWasmFeatures`).
+   */
+  usesV128 = false;
   private readonly w = new ByteWriter();
   /** Current control-block depth relative to the function body. */
   private depth = 0;
@@ -9236,6 +9266,7 @@ class FuncEmitter {
         this.wasmLocalOf.set(l.index, nextIdx);
         for (const m of valueStructMembers(l.type.def)) {
           this.localTypes.push(valTypeByte(m.wasm));
+          if (m.wasm === "v128") this.usesV128 = true;
           frameUnits += m.wasm === "v128" ? 2 : 1;
           nextIdx++;
         }
@@ -9243,6 +9274,7 @@ class FuncEmitter {
       }
       this.wasmLocalOf.set(l.index, nextIdx++);
       this.localTypes.push(valTypeByte(l.wasm));
+      if (l.wasm === "v128") this.usesV128 = true;
       frameUnits += l.wasm === "v128" ? 2 : 1;
     }
     this.frameSlotUnits = frameUnits;
@@ -9872,6 +9904,7 @@ class FuncEmitter {
           // SIMD: prefix byte + u32 sub-opcode, one instruction per operator.
           const enc = simdBinOpEnc(instr.op);
           if (enc === undefined) throw new Error(`internal: no SIMD opcode for binop '${instr.op}'`);
+          this.usesV128 = true;
           w.byte(enc.prefix).u32(enc.sub);
         } else {
           // A while-condition comparison planned inverted (invertCmp): the
@@ -9945,6 +9978,7 @@ class FuncEmitter {
             case "v128":
               // f32x4.neg: per-lane sign flip, one SIMD instruction.
               pushSrc();
+              this.usesV128 = true;
               w.byte(OP_PREFIX_0FD).u32(SUB_F32X4_NEG);
               break;
           }
@@ -9960,6 +9994,7 @@ class FuncEmitter {
           // lane twins, each exactly one SIMD instruction.
           const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
           pushSrc();
+          this.usesV128 = true;
           w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
           this.endDst(instr, dst);
         } else if (instr.wasm === "i32" || instr.wasm === "i64") {
@@ -10011,6 +10046,7 @@ class FuncEmitter {
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
         this.pushOperand(instr, instr.src, false);
+        this.usesV128 = true;
         w.byte(OP_PREFIX_0FD).u32(instr.lanes === "f32x4" ? SUB_F32X4_SPLAT : SUB_I32X4_SPLAT);
         this.endDst(instr, dst);
         return;
@@ -10023,6 +10059,7 @@ class FuncEmitter {
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
         this.pushOperand(instr, instr.src, false);
+        this.usesV128 = true;
         w
           .byte(OP_PREFIX_0FD)
           .u32(instr.lanes === "f32x4" ? SUB_F32X4_EXTRACT_LANE : SUB_I32X4_EXTRACT_LANE)
@@ -10039,6 +10076,7 @@ class FuncEmitter {
         if (dst === undefined || src === undefined || value === undefined) return;
         this.pushOperand(instr, instr.src, false);
         this.pushOperand(instr, instr.value, true);
+        this.usesV128 = true;
         w
           .byte(OP_PREFIX_0FD)
           .u32(instr.lanes === "f32x4" ? SUB_F32X4_REPLACE_LANE : SUB_I32X4_REPLACE_LANE)
@@ -10704,12 +10742,14 @@ class FuncEmitter {
         simdAddr();
         // memarg: arrays hint 4-byte alignment (the element stride), bytes
         // hint 1 (the byte index is arbitrary); the offset field stays 0.
+        this.usesV128 = true;
         w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
         if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
       } else {
         const value = this.wIdx(instr.args[2]!) ?? fail("value");
         simdAddr();
         this.g(value);
+        this.usesV128 = true;
         w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
         // The v128 value is a pure local write: no slot zeroing, no element
         // drop (scalar window), only the receiver's owned-tail law below.
@@ -11200,6 +11240,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const oom = opts?.oom ?? "trap";
   if (oom !== "trap" && oom !== "hook") {
     throw new Error(`emitWasm: oom must be "trap" or "hook", found ${String(opts?.oom)}`);
+  }
+  // The build's feature declaration: unknown names fail here, before any
+  // bytes are built, with the known set named — a build never records a
+  // tier the feature law does not define (features.ts).
+  if (opts?.features !== undefined) {
+    for (const feature of opts.features) {
+      if (!isWasmFeatureName(feature)) {
+        throw new Error(`emitWasm: unknown build feature '${feature}' — known features: ${WASM_FEATURES.join(", ")}`);
+      }
+    }
   }
   // A library build has no program surface: `main` is neither a root nor an
   // export, so no `_start` wrapper or `proc_exit` import may exist either.
@@ -12798,6 +12848,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const stackEmitGlobalTypes = stackEmit.on
     ? [ValType.I32, ValType.I32, ValType.I32, ValType.I32]
     : [ValType.I32, ValType.I32, ValType.I32];
+  // The module's v128 usage, from the two places it can appear: a type
+  // signature (a v128 parameter or result) and the kept function bodies
+  // (v128 local slots and 0xFD-prefixed opcodes — FuncEmitter records both).
+  // The runtime helpers are scalar, so the kept user functions and the
+  // signatures are the whole truth; a dead SIMD function the tree-shaking
+  // dropped records nothing.
+  let usedV128 = types.sigs.some((s) => s.params.includes(ValType.V128) || s.results.includes(ValType.V128));
   // scanBodyMaxStack walks the bytes for the peak operand-stack depth, the
   // frame size folds that with the frame slots and the fixed overhead, and the
   // prologue/epilogue placeholders are patched in place. The runtime helpers
@@ -12817,6 +12874,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitter.concatNArities = concatNArities;
     emitter.slotRemap = slotRemap;
     const body = emitter.emit();
+    if (emitter.usesV128) usedV128 = true;
     if (stackEmit.on) {
       const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
       const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
@@ -13004,7 +13062,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
   // read after instantiation: format version (RHO_ABI_VERSION), compiler
-  // version, then every export with its boundary signature, then every
+  // version, the module's wasm feature set (v5 — the tiers the code needs,
+  // probed by every host before instantiating), then every export with its
+  // boundary signature, then every
   // reachable `extern` declaration with its boundary signature keyed
   // by the (module, field) pair the import section carries — a binding
   // generator types the host functions from the module alone. A mismatched
@@ -13050,6 +13110,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   };
   abiPayload.u32(RHO_ABI_VERSION);
   abiPayload.name(opts?.compilerVersion ?? "");
+  // ABI v5's feature set, before the export table: the wasm feature tiers
+  // the module NEEDS — `simd` when the emitted code carries v128 (any
+  // spelling of the build's surface gate: the declared-but-unused tier
+  // records nothing), plus every reserved tier the build declared. A
+  // baseline module records none, and every host probes the recorded names
+  // (tiny per-feature modules under WebAssembly.validate) before
+  // instantiating, refusing by name.
+  const recordedFeatures = recordedWasmFeatures(usedV128, opts?.features);
+  abiPayload.u32(recordedFeatures.length);
+  for (const feature of recordedFeatures) {
+    abiPayload.name(feature);
+  }
   abiPayload.u32(exports.length);
   const abiDefaultValue = (dflt: ParamDefault): void => {
     if (dflt.kind === "string") {

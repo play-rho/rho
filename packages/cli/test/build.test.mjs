@@ -362,19 +362,36 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, simd, debug`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, stack-budget, module-name, dts, features, simd, debug`,
         ],
+        [
+          '[build]\nfeatures = "simd"\n',
+          `'features' must be an array of quoted feature names, found string`,
+        ],
+        // The two TOML-level refusals carry the parser's own line:column.
+        ["[build]\nfeatures = [1]\n", `4:13: only arrays of quoted strings are supported in rho.toml`],
+        ['[build]\nfeatures = ["warp-drive"]\n', `unknown feature 'warp-drive' — known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration`],
+        ['[build]\nfeatures = ["simd", "simd"]\n', `'features' names 'simd' twice`],
+        ['[build]\nfeatures = ["simd"]\nsimd = true\n', `'simd' is the deprecated spelling of 'features' — spell one, not both: drop the 'simd' key from '[build]' and keep features = ["simd"]`],
+        ["[build]\nfeatures = [\"simd\",\n]\n", `4:20: an array stays on one line`],
         [
           "[builds]\n",
           `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
+      // Manifest-level refusals render after "error: rho.toml: "; the
+      // parser's own positioned refusals carry their line:column straight
+      // after the path ("error: rho.toml:4:13: …").
+      const renderError = (message) =>
+        /^\d+:\d+: /.test(message)
+          ? `error: rho.toml:${message}\n`
+          : `error: rho.toml: ${message}\n`;
       for (const [extra, message] of cases) {
         writeFileSync(manifestPath, `[package]\nname = "sick"\n${extra}`);
         for (const command of ["build", "run", "package"]) {
           const result = rhoIn(project, command);
           assert.equal(result.status, 1, `${command} should fail on: ${extra}`);
-          assert.equal(result.stderr, `error: rho.toml: ${message}\n`, `${command} on: ${extra}`);
+          assert.equal(result.stderr, renderError(message), `${command} on: ${extra}`);
         }
       }
 

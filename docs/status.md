@@ -922,6 +922,11 @@ registry disagree, so the page cannot drift from the probes.
 - `simd/unchecked-tail-parity`
 - `simd/pub-export-v128-reject`
 
+## build
+
+- `build/features-simd-tier`
+- `build/features-baseline-fallback`
+
 ## mathpaper
 
 - `mathpaper/pipeline-law`

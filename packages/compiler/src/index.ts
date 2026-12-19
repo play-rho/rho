@@ -21,6 +21,7 @@ import { reduceInductionAddresses } from "./strength.js";
 import { coalesceTempLocals } from "./coalesce.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
+import { simdSurfaceEnabled } from "./features.js";
 import { Diagnostic, makeError, makeSpan, offsetToLineCol } from "./span.js";
 import {
   IrModule,
@@ -103,12 +104,14 @@ export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     const parsed = parse(source);
     // The build's feature gates ride the single-file check stage too:
-    // `build.simd = false` rejects every SIMD builtin call at its site.
-    // The unit hints ride as well, so an in-memory host that enumerates the
-    // std units gets the forgotten-import diagnostic without a resolver.
+    // a build whose `features` list omits "simd" (the deprecated
+    // `simd = false` spelling maps onto that law) rejects every SIMD
+    // builtin call at its site. The unit hints ride as well, so an
+    // in-memory host that enumerates the std units gets the
+    // forgotten-import diagnostic without a resolver.
     const moduleHints = unitImportHints(opts?.dependencyUnits);
     return checkModule(parsed.module, parsed.diagnostics, {
-      simdDisabled: opts?.build?.simd === false,
+      simdDisabled: !simdSurfaceEnabled(opts?.build),
       ...(moduleHints !== undefined ? { moduleHints } : {}),
     });
   }
@@ -787,8 +790,10 @@ export { insertRc, verifyRcBalance } from "./rc.js";
 export type { RcVerifyResult, RcVerifyDiagnostic } from "./rc.js";
 export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions, EmitReport, ReportFunction } from "./wasm/emit.js";
-export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
+export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, RhoFeatureUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
+export { WASM_FEATURES, isWasmFeatureName, wasmFeatureTier, wasmFeatureProbe, missingWasmFeatures, readRhoAbiFeatures, simdSurfaceEnabled, recordedWasmFeatures } from "./features.js";
+export type { WasmFeatureName, WasmFeatureTier } from "./features.js";
 export { typedExternImports } from "./typedexterns.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";

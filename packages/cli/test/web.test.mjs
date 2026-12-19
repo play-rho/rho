@@ -786,7 +786,11 @@ describe("web glue: zero-copy view mode", () => {
       // ES-module cache, and the point is two different glues.
       buildWebProject(
         dir,
-        ['[package]\nname = "partial"\nversion = "0.1.0"\n\n[web.views]\ntake = true\n[web.views.take]\narg0 = true\n\n'].join("\n"),
+        // `take = true` alone: a per-value sub-table under the same path
+        // would conflict with the boolean (the TOML parser refuses that
+        // redefinition), and the parameter-only view mode has nothing
+        // further to spell.
+        ['[package]\nname = "partial"\nversion = "0.1.0"\n\n[web.views]\ntake = true\n\n'].join("\n"),
         VIEW_SOURCE,
       );
       const m = await loadProjectGlue(dir);

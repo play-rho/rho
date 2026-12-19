@@ -199,7 +199,7 @@ describe("rho build --web: the [web] section end to end", () => {
       );
       writeFileSync(
         join(dir, "rho.toml"),
-        `${HEAD}\n[web.views]\nscalar = true\n\n[web.views.scalar]\nresult = true\n`,
+        `${HEAD}\n[web.views]\n[web.views.scalar]\nresult = true\n`,
       );
       const result = rhoIn(dir, "build", "--web");
       assert.equal(result.status, 1);
@@ -218,7 +218,7 @@ describe("rho build --web: the [web] section end to end", () => {
       );
       writeFileSync(
         join(dir, "rho.toml"),
-        `${HEAD}\n[web.views]\nscalar = true\n\n[web.views.scalar]\narg0 = true\n`,
+        `${HEAD}\n[web.views]\n[web.views.scalar]\narg0 = true\n`,
       );
       const result = rhoIn(dir, "build", "--web");
       assert.equal(result.status, 1);
@@ -233,7 +233,7 @@ describe("rho build --web: the [web] section end to end", () => {
       webProject(dir);
       writeFileSync(
         join(dir, "rho.toml"),
-        `${HEAD}\n[web.views]\nkernel = true\n\n[web.views.kernel]\narg7 = true\n`,
+        `${HEAD}\n[web.views]\n[web.views.kernel]\narg7 = true\n`,
       );
       const result = rhoIn(dir, "build", "--web");
       assert.equal(result.status, 1);
@@ -245,7 +245,7 @@ describe("rho build --web: the [web] section end to end", () => {
       webProject(dir);
       writeFileSync(
         join(dir, "rho.toml"),
-        `${HEAD}\n[build]\nmodule-name = "mymod"\n\n[web.views]\nkernel = true\n\n[web.views.kernel]\nresult = true\n\n[web.chars]\necho = "string"\n`,
+        `${HEAD}\n[build]\nmodule-name = "mymod"\n\n[web.views]\n[web.views.kernel]\nresult = true\n\n[web.chars]\necho = "string"\n`,
       );
       const result = rhoIn(dir, "build", "--web");
       assert.equal(result.status, 0, result.stderr);

@@ -829,26 +829,26 @@ main.rho:1:1: error[E0212]: import 'geom/vec.rho' is ambiguous: it resolves to b
 
 `E0213` · type checker · build feature gates
 
-a call into a compiler surface this build disabled: the SIMD builtin surface under `simd = false` (profiles, the [build] section, or the host's EmitOptions) rejects every V128 method, splat and window load/store at its call site
+a call into a compiler surface this build disabled: the SIMD builtin surface under a `[build].features` list that omits "simd" (the old bare `simd = false` key is a deprecated alias for that list) rejects every V128 method, splat and window load/store at its call site
 
-**Cause.** the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` feature — a profile, the manifest's `[build]` section or the host's options set `simd = false`
+**Cause.** the program calls a SIMD builtin (a V128 method, a splat, a window load/store) but the build disabled the `simd` tier — the manifest's `[build].features` list (or a profile's, or the host's EmitOptions) omits "simd"
 
-**Fix.** drop the SIMD call (write the scalar path) or build with `simd` enabled — flip the manifest's `[build] simd`, the profile's, or the host's EmitOptions
+**Fix.** drop the SIMD call (write the scalar path) or add "simd" to the build's `features` list — in the manifest, the profile, or the host's EmitOptions
 
 **Example message.**
 
 ```text
-SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled
+SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
 
 ```rho
-fn main() -> i32 { let a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }
+fn main() -> i32 { let mut a: Array[f32] = Array.new(); a.push(1.0); let v = a.loadF32x4(0); 0 }
 ```
 
 ```text
-main.rho:1:74: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled
+main.rho:1:78: error[E0213]: SIMD method 'loadF32x4' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features
 ```
 
 <a id="E0214"></a>

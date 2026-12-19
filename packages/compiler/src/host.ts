@@ -20,6 +20,7 @@
  */
 
 import { typedExternImports } from "./typedexterns.js";
+import { missingWasmFeatures, readRhoAbiFeatures, wasmFeatureProbe } from "./features.js";
 
 /**
  * The `rho_abi` custom section's format version — the constant an ABI
@@ -32,8 +33,8 @@ import { typedExternImports } from "./typedexterns.js";
  * publish, and no migration shims exist or are needed). Version 1 recorded
  * boundary value KINDS only (one kind byte per parameter/result: scalar,
  * string, bytes, array-byte, plus the composite kinds
- * struct/enum/option/result, each spelling its own shape). Version 2 — the
- * current layout — extends every fn signature (exports and the import
+ * struct/enum/option/result, each spelling its own shape). Version 2
+ * extends every fn signature (exports and the import
  * table alike) with each parameter's SOURCE NAME, one string per parameter
  * after its VALUE: the rho source's parameter identifier (empty when the
  * producer has none, say a hand-built section), so generated declarations
@@ -61,10 +62,17 @@ import { typedExternImports } from "./typedexterns.js";
  * records an EXPORT parameter's trailing default — a has-default byte per
  * parameter and, when set, the folded constant VALUE (a scalar or a string),
  * so the generated glue fills an omitted JS argument with the same constant
- * the rho source's call sites evaluate. The import table stays unchanged: an
+ * the rho source's call sites evaluate; 5 records the module's WASM FEATURE
+ * set — a u32 count and that many names, right after the compiler version
+ * string and before the export table — the optional wasm tiers the module's
+ * code needs (baseline is the default and records nothing; std/simd code
+ * records `simd`; a build declaring a reserved tier records it), so every
+ * host probes the features with `WebAssembly.validate` over tiny probe
+ * modules BEFORE instantiating and refuses naming the missing ones (see
+ * features.ts). The import table stays unchanged: an
  * extern refuses defaults, so an imported signature never carries one.
  */
-export const RHO_ABI_VERSION = 4;
+export const RHO_ABI_VERSION = 5;
 
 
 /**
@@ -415,41 +423,33 @@ export class RhoAbiMismatch extends Error {
 }
 
 /**
- * Whether THIS engine can run the SIMD surface: `WebAssembly.validate` over a
- * tiny probe module whose body contains one v128 operation (`f32x4.add`), a
- * v128 parameter and a v128 result — the exact shape compiled SIMD code
- * needs, so a host that validates the probe can instantiate rejects an
- * unsupported engine BEFORE any module bytes are compiled or instantiated.
- * Pure and side-effect-free; the probe is a fixed 30-ish byte constant, so
- * the answer is a single validate call (browsers may cache it: the feature
- * cannot appear or disappear at runtime).
+ * Whether THIS engine can run the SIMD tier: `WebAssembly.validate` over the
+ * feature-probe module the tier table carries (features.ts) — a tiny module
+ * whose body contains one v128 operation (`f32x4.add`), a v128 parameter and
+ * a v128 result, the exact shape compiled SIMD code needs, so a host that
+ * validates the probe rejects an unsupported engine BEFORE any module bytes
+ * are compiled or instantiated. Pure and side-effect-free; the probe is a
+ * fixed byte constant, so the answer is a single validate call (browsers may
+ * cache it: the feature cannot appear or disappear at runtime). This is the
+ * `"simd"` row of `missingWasmFeatures`' probe table, kept as its own named
+ * function because the bench page and the docs speak of it directly.
  *
  * The JS API itself cannot pass v128 across exports/imports (the checker
  * refuses every host-boundary use), so the only thing a SIMD module needs
  * from its engine is INTERNAL v128 support — exactly what this probe tests.
  */
 export function simdSupported(): boolean {
-  // (func (param v128 v128) (result v128) local.get 0; local.get 1;
-  //  0xFD 228 (f32x4.add))
-  const probe = new Uint8Array([
-    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
-    0x01, 0x07, 0x01, 0x60, 0x02, 0x7b, 0x7b, 0x01, 0x7b, // type: (v128, v128) -> v128
-    0x03, 0x02, 0x01, 0x00, // func section: one function, type 0
-    0x07, 0x05, 0x01, 0x01, 0x61, 0x00, 0x00, // export "a" -> func 0
-    0x0a, 0x0b, 0x01, 0x09, 0x00, // code section: body size 9, 0 locals
-    0x20, 0x00, // local.get 0
-    0x20, 0x01, // local.get 1
-    0xfd, 0xe4, 0x01, // f32x4.add
-    0x0b, // end
-  ]);
-  return WebAssembly.validate(probe);
+  const probe = wasmFeatureProbe("simd");
+  return probe !== undefined && WebAssembly.validate(probe);
 }
 
 /**
  * Thrown by `instantiateRho` when the engine cannot run the compiled
- * module's SIMD code (no 128-bit vector support). Named so a host can
- * distinguish "this engine is too old for the program" from any other
- * instantiation failure.
+ * module's SIMD code (no 128-bit vector support) — the section-less
+ * fallback's refusal, named so a host can distinguish "this engine is too
+ * old for the program" from any other instantiation failure. A module whose
+ * section records its features gets the finer `RhoFeatureUnsupported`
+ * instead, naming every missing tier.
  */
 export class RhoSimdUnsupported extends Error {
   constructor() {
@@ -457,6 +457,29 @@ export class RhoSimdUnsupported extends Error {
       "this WebAssembly engine does not support 128-bit SIMD (v128), which the compiled module's std/simd code requires",
     );
     this.name = "RhoSimdUnsupported";
+  }
+}
+
+/**
+ * Thrown by `instantiateRho` when a module's `rho_abi` section records wasm
+ * features the engine cannot prove — a feature whose probe module fails
+ * `WebAssembly.validate`, or a name this host does not know at all (a newer
+ * producer's tier). `missing` carries the names in the section's order and
+ * the message lists them, so the refusal says exactly which tier the engine
+ * lacks instead of surfacing the engine's bare compile error.
+ */
+export class RhoFeatureUnsupported extends Error {
+  /** The recorded feature names this engine cannot prove, in the section's order. */
+  readonly missing: string[];
+
+  constructor(missing: string[]) {
+    super(
+      `this WebAssembly engine cannot run the compiled module — it needs the wasm feature${missing.length === 1 ? "" : "s"} ` +
+        missing.map((f) => `'${f}'`).join(", ") +
+        ", which this engine does not provide (rebuild without the feature, or run on an engine that has it)",
+    );
+    this.name = "RhoFeatureUnsupported";
+    this.missing = missing;
   }
 }
 
@@ -536,7 +559,10 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
  * raw form. A module whose
  * `rho_abi` section names a format version this host does not understand is
  * refused up front with `RhoAbiMismatch` — a module and a host that disagree
- * about the ABI must fail loudly, never corrupt memory.
+ * about the ABI must fail loudly, never corrupt memory. The same section
+ * records the wasm features the module's code needs; `instantiateRho` probes
+ * each with `WebAssembly.validate` over a tiny per-feature module and refuses
+ * with `RhoFeatureUnsupported` naming the missing ones before instantiating.
  *
  * `wasm` accepts `Uint8Array<ArrayBufferLike>` beside `BufferSource` — the
  * HOST side carries the widening, not `CompileResult`. Under TS 5.7+ the
@@ -567,13 +593,21 @@ export async function instantiateRho(
   if (abi !== undefined && abi !== RHO_ABI_VERSION) {
     throw new RhoAbiMismatch(abi, RHO_ABI_VERSION);
   }
-  // Feature detection before any compile work: a module the engine cannot
-  // VALIDATE on a v128-less engine (its std/simd code carries v128 locals and
-  // 0xFD opcodes) fails loudly with the named error instead of the engine's
-  // bare CompileError. A valid module (no SIMD, or a SIMD-capable engine)
-  // proceeds; any genuine validation failure then surfaces from instantiate
-  // itself with its own precise message.
-  if (!WebAssembly.validate(bytes) && !simdSupported()) {
+  // Feature probing before any instantiate work: a module whose `rho_abi`
+  // section records the wasm features its code needs is checked tier by
+  // tier — `WebAssembly.validate` over one tiny probe module per recorded
+  // feature — and a feature the engine cannot prove refuses the
+  // instantiation BY NAME (RhoFeatureUnsupported) instead of the engine's
+  // bare CompileError. A section-less module (another producer, or a
+  // hand-trimmed one) keeps the coarse fallback: a module the engine cannot
+  // validate on a v128-less engine is a SIMD module, refused as such; a
+  // valid module proceeds and any genuine validation failure then surfaces
+  // from instantiate itself with its own precise message.
+  const features = readRhoAbiFeatures(bytes);
+  if (features !== undefined) {
+    const missing = missingWasmFeatures(features);
+    if (missing.length > 0) throw new RhoFeatureUnsupported(missing);
+  } else if (!WebAssembly.validate(bytes) && !simdSupported()) {
     throw new RhoSimdUnsupported();
   }
   // The typed extern wrappers ride the same import object: each declared

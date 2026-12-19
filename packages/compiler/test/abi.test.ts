@@ -125,10 +125,11 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** An ABI v4 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v5 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
+  features?: string[];
   exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
   imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
 }): number[] {
@@ -161,6 +162,11 @@ function abiPayload(parts: {
   };
   u32(parts.version ?? RHO_ABI_VERSION);
   name(parts.compilerVersion ?? "");
+  // ABI v5: the feature set (a count, then the names) before the export
+  // table; the hand-built sections default to none.
+  const feats = parts.features ?? [];
+  u32(feats.length);
+  for (const f of feats) name(f);
   u32(parts.exports.length);
   for (const exp of parts.exports) {
     name(exp.name);
@@ -367,6 +373,7 @@ describe("abi: absent and synthetic sections", () => {
     assert.deepEqual(readRhoAbi(wasm), {
       version: RHO_ABI_VERSION,
       compilerVersion: "7.7.7",
+      features: [],
       exports: [
         { name: "memory", kind: "memory", params: [], paramNames: [] },
         { name: "one", kind: "fn", params: [S("i32")], paramNames: ["n"], result: S("i64") },

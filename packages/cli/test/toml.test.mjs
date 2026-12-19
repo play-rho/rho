@@ -81,7 +81,6 @@ describe("toml subset parser", () => {
     assert.deepEqual(ok('a = { b = "x", c = true }\n'), { a: { b: "x", c: true } });
     assert.deepEqual(ok("a = {  }\n"), { a: {} });
     assert.deepEqual(ok('a = { b = { c = "d" } }\n'), { a: { b: { c: "d" } } });
-    rejected("a = [1, 2]\n", /arrays are not supported/);
     rejected("a = { b = 1, }\n", /expected a key, found '\}'/);
     rejected("a = { b = 1\n", /an inline table stays on one line/);
     rejected("a = { b }\n", /expected '=' after key 'b'/);
@@ -90,8 +89,21 @@ describe("toml subset parser", () => {
     rejected('a = { b = "x", b = "y" }\n', /key 'b' is set twice/, 1, 16);
   });
 
-  it("rejects arrays, floats and dates — never silently misreads", () => {
-    rejected("a = [1, 2]\n", /arrays are not supported/);
+  it("accepts single-line arrays of quoted strings and rejects their malformed shapes", () => {
+    // The shape `[build].features` uses: one line, quoted-string elements.
+    assert.deepEqual(ok('a = ["simd", "threads"]\n'), { a: ["simd", "threads"] });
+    assert.deepEqual(ok("a = []\n"), { a: [] });
+    assert.deepEqual(ok("a = [ 'x' ]\n"), { a: ["x"] });
+    // Any other element kind names the supported shape, positioned.
+    rejected("a = [1, 2]\n", /only arrays of quoted strings are supported in rho.toml/, 1, 6);
+    rejected('a = ["x",]\n', /a trailing comma in an array names the next element or nothing — drop it/);
+    rejected('a = ["x" "y"]\n', /expected ',' or '\]' in an array, found '"'/);
+    rejected('a = ["x"\n', /expected ',' or '\]' in an array, found 'end of line'/);
+    rejected('a = ["x",\n]\n', /an array stays on one line/);
+  });
+
+  it("rejects non-string arrays, floats and dates — never silently misreads", () => {
+    rejected("a = [[\"x\"]]\n", /only arrays of quoted strings are supported in rho.toml/);
     rejected("a = 1.5\n", /expected a string, integer or boolean/);
     // A date reads as an integer, then the rest of the line is rejected.
     rejected("a = 1979-05-27\n", /expected end of line, found '-'/);

@@ -65,6 +65,7 @@ import {
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
+import { wasmFeatureProbe } from "../packages/compiler/dist/src/index.js";
 import { launchSafari } from "./safari-driver.mjs";
 import { generateGlue } from "../packages/cli/dist/glue.js";
 
@@ -1422,6 +1423,56 @@ describe("browser contract: module surface in Safari (opt-in)", () => {
     assert.equal(decodeResult(at("shimMain").result), 7, "main() computes under the minimal host");
     assert.equal(at("shimMain").live, 0, "and balances to zero live objects");
     assert.deepEqual(await safariProblems(), []);
+  });
+});
+
+/**
+ * The engine matrix's Chrome row (docs/engine-matrix.md): the same probe
+ * modules the glue uses, validated in a headless page, agreeing with this
+ * Node's in-process answers — both engines are V8, so the rows must match
+ * cell for cell, and a drift means the probe bytes or an engine answered
+ * differently than the matrix's law records.
+ */
+describe("engine matrix: the Chrome row of the feature grid", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+
+  it("the feature probes validate exactly where this Node's answers say they do", { skip }, async () => {
+    const browser = await launchBrowser(executable);
+    try {
+      const page = await browser.open({ url: "about:blank" });
+      try {
+        const features = ["simd", "relaxed-simd", "threads", "tail-call", "memory64"];
+        const script = `JSON.stringify([${features.map((f) => {
+          const bytes = [...wasmFeatureProbe(f)].map((b) => "0x" + b.toString(16)).join(",");
+          return `WebAssembly.validate(new Uint8Array([${bytes}]))`;
+        })}])`;
+        const answers = JSON.parse(await page.evaluate(script));
+        const chromeRow = {};
+        features.forEach((f, i) => {
+          chromeRow[f] = answers[i];
+        });
+        // Both rows answer the same grid (V8 above and V8 in the page).
+        const nodeRow = {
+          simd: WebAssembly.validate(wasmFeatureProbe("simd")),
+          "relaxed-simd": WebAssembly.validate(wasmFeatureProbe("relaxed-simd")),
+          threads: WebAssembly.validate(wasmFeatureProbe("threads")),
+          "tail-call": WebAssembly.validate(wasmFeatureProbe("tail-call")),
+          memory64: WebAssembly.validate(wasmFeatureProbe("memory64")),
+        };
+        assert.deepEqual(chromeRow, nodeRow);
+        // And this generation of the engines carries every probeable tier
+        // the matrix's published row records.
+        for (const feature of features) {
+          assert.equal(chromeRow[feature], true, `chrome answers '${feature}' yes`);
+        }
+      } finally {
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
   });
 });
 

@@ -11,9 +11,11 @@
  *   integers (with _ separators) and the booleans true/false
  *   single-line inline tables `{ key = value }` (what `[dependencies]`
  *   uses for its npm spelling, `{ npm = "…" }`)
+ *   single-line arrays of basic/literal strings (`["simd", "threads"]` —
+ *   what `[build] features` uses); an array of anything else is refused
  *   # comments to end of line
  *
- * Everything else — arrays, multi-line strings, dates, floats —
+ * Everything else — multi-line strings, multi-line arrays, dates, floats —
  * is a positioned error, not a silent misread: a manifest is hand-written and
  * a typo should be named where it sits (`rho.toml:3:10: …`).
  */
@@ -22,7 +24,7 @@ export interface TomlTable {
   [key: string]: TomlValue;
 }
 
-export type TomlValue = string | number | boolean | TomlTable;
+export type TomlValue = string | number | boolean | string[] | TomlTable;
 
 export interface TomlError {
   /** 1-based line of the offending character. */
@@ -83,16 +85,25 @@ export function parseToml(text: string): TomlResult {
     return null;
   };
 
-  const tableAt = (path: string[]): TomlTable => {
+  /**
+   * The table a dotted path lands in, creating the intermediate tables.
+   * Null when a NON-table value (a scalar, or the new string array) already
+   * occupies a path segment — a `[a.b]` header over `a = ["x"]` is a
+   * conflicting definition, and the caller turns the null into the
+   * positioned error.
+   */
+  const tableAt = (path: string[]): TomlTable | null => {
     let table = root;
     for (const key of path) {
       const existing = table[key];
-      if (typeof existing !== "object" || existing === null) {
+      if (existing !== undefined && typeof existing === "object" && existing !== null && !Array.isArray(existing)) {
+        table = existing;
+      } else if (existing === undefined) {
         const fresh: TomlTable = {};
         table[key] = fresh;
         table = fresh;
       } else {
-        table = existing;
+        return null;
       }
     }
     return table;
@@ -185,12 +196,55 @@ export function parseToml(text: string): TomlResult {
       for (let k = 0; k < digits.length; k++) advance();
       return { ok: true, value: parseInt(digits.replace(/_/g, ""), 10) };
     }
-    if (ch === "[") {
-      return fail("arrays are not supported in rho.toml");
-    }
+    if (ch === "[") return parseStringArray();
     if (ch === "{") return parseInlineTable();
     const shown = ch === "" ? "end of file" : ch === "\n" ? "end of line" : ch;
     return fail(`expected a value, found '${shown}'`);
+  };
+
+  /**
+   * One single-line array of strings `["a", "b"]` — the shape `[build]
+   * features` uses. TOML allows multi-line arrays and mixed element types;
+   * this parser keeps the same one-line law its inline tables live by (a
+   * newline inside is a positioned error) and accepts string elements only
+   * (any other element names the supported shape), with no trailing comma
+   * and a comma required between elements.
+   */
+  const parseStringArray = (): { ok: false; error: TomlError } | { ok: true; value: string[] } => {
+    advance(); // the '['
+    const items: string[] = [];
+    skipInlineSpace();
+    if (here() === "]") {
+      advance();
+      return { ok: true, value: items };
+    }
+    for (;;) {
+      skipInlineSpace();
+      if (here() === "" || here() === "\n") {
+        return fail("an array stays on one line");
+      }
+      if (here() !== '"' && here() !== "'") {
+        return fail("only arrays of quoted strings are supported in rho.toml");
+      }
+      const item = parseString();
+      if (!item.ok) return item;
+      items.push(item.value);
+      skipInlineSpace();
+      if (here() === ",") {
+        advance();
+        skipInlineSpace();
+        if (here() === "]") {
+          return fail("a trailing comma in an array names the next element or nothing — drop it");
+        }
+        continue;
+      }
+      if (here() === "]") {
+        advance();
+        return { ok: true, value: items };
+      }
+      const shown = here() === "" ? "end of file" : here() === "\n" ? "end of line" : here();
+      return fail(`expected ',' or ']' in an array, found '${shown}'`);
+    }
   };
 
   /**
@@ -291,7 +345,18 @@ export function parseToml(text: string): TomlResult {
       }
       definedTables.add(joined);
       current = path;
-      tableAt(path); // the header exists even when no key follows it
+      if (tableAt(path) === null) {
+        // A non-table value already sits on the header's path: the
+        // conflicting definition is refused where the header sits.
+        return {
+          ok: false,
+          error: {
+            line: headerLine,
+            column: headerColumn,
+            message: `table '[${joined}]' conflicts with a non-table value already at that path`,
+          },
+        };
+      }
       continue;
     }
 
@@ -309,6 +374,16 @@ export function parseToml(text: string): TomlResult {
     if (end) return end;
 
     const table = tableAt(current);
+    if (table === null) {
+      return {
+        ok: false,
+        error: {
+          line: keyLine,
+          column: keyColumn,
+          message: `key '${key.key}' sits under a non-table value`,
+        },
+      };
+    }
     if (key.key in table) {
       // Reported at the key's own position, not where the scan stands now.
       return {

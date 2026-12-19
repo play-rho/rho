@@ -19,7 +19,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rhoPlugin, browserslistSimdDecision, browserslistForRoot } from "../dist/index.js";
+import { rhoPlugin, browserslistSimdDecision, browserslistFeatureDecision, browserslistForRoot } from "../dist/index.js";
 
 const SIMD_FIXTURE = fileURLToPath(new URL("./fixture-simd", import.meta.url));
 
@@ -142,6 +142,28 @@ describe("browserslist decision table", () => {
     assert.match(decision.reason, /usage/);
   });
 
+  it("the per-feature mapping answers simd through the table and never auto-enables a reserved tier", () => {
+    // The simd row rides the same votes the SIMD question always asked.
+    const capable = browserslistFeatureDecision(["defaults"], ["simd"]);
+    assert.equal(capable.length, 1);
+    assert.equal(capable[0].feature, "simd");
+    assert.equal(capable[0].enabled, true);
+    const disabling = browserslistFeatureDecision(["safari < 16.4"], ["simd"]);
+    assert.equal(disabling[0].enabled, false);
+    assert.match(disabling[0].reason, /before Safari 16\.4/);
+    // A reserved tier has no pinned availability data: no config can prove
+    // it, so auto mode never declares one — the explicit `features` option
+    // is the only spelling that does.
+    const reserved = browserslistFeatureDecision(["defaults", "not dead"], ["threads"]);
+    assert.equal(reserved[0].enabled, false);
+    assert.match(reserved[0].reason, /tier is reserved and this plugin carries no availability data/);
+    // Two features, one answer each, in the requested order.
+    const mixed = browserslistFeatureDecision(["chrome 120"], ["simd", "threads"]);
+    assert.deepEqual(mixed.map((d) => d.feature), ["simd", "threads"]);
+    assert.equal(mixed[0].enabled, true);
+    assert.equal(mixed[1].enabled, false);
+  });
+
   it("a query the plugin cannot parse is an honest error, not a guess", () => {
     assert.throws(
       () => browserslistSimdDecision(["chrome 91 and last 2 versions"]),
@@ -211,8 +233,9 @@ describe("browserslist auto-config in a vite build", () => {
         /E0213.*SIMD method 'f32x4Splat' is disabled by this build/,
         "the build must fail at the SIMD call site",
       );
-      assert.match(captured(logger), /the project's browserslist .* selected engines without wasm SIMD/);
+      assert.match(captured(logger), /selected engines without the wasm 'simd' tier/);
       assert.match(captured(logger), /'safari < 16\.4' includes versions before Safari 16\.4/);
+      assert.match(captured(logger), /rhoPlugin\(\{ features: \[\.\.\.\] \}\) overrides/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -225,18 +248,34 @@ describe("browserslist auto-config in a vite build", () => {
     );
     try {
       const logger = await buildFixture(dir);
-      assert.match(captured(logger), /SIMD builtin surface off/);
+      assert.match(captured(logger), /selected engines without the wasm 'simd' tier/);
       assert.match(captured(logger), /'chrome 88' includes versions before Chrome 91/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("explicit configuration wins over a disabling browserslist, with the override logged", async () => {
+  it("explicit features win over a disabling browserslist, with the override logged", async () => {
+    const dir = makeApp({ ".browserslistrc": "safari < 16.4\n" });
+    try {
+      const logger = await buildFixture(dir, { features: ["simd"] });
+      assert.match(captured(logger), /the explicit feature list overrides the project's browserslist/);
+      const out = await import(new URL(`file://${join(dir, "out", "index.js")}`).href);
+      assert.equal(out.status, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the deprecated simd option still decides the gate, with the pointed deprecation log", async () => {
     const dir = makeApp({ ".browserslistrc": "safari < 16.4\n" });
     try {
       const logger = await buildFixture(dir, { simd: true });
-      assert.match(captured(logger), /rhoPlugin\(\{ simd: true \}\) overrides the project's browserslist/);
+      assert.match(
+        captured(logger),
+        /rhoPlugin\(\{ simd \}\) is deprecated — spell rhoPlugin\(\{ features \}\)/,
+      );
+      assert.match(captured(logger), /the explicit feature list overrides the project's browserslist/);
       const out = await import(new URL(`file://${join(dir, "out", "index.js")}`).href);
       assert.equal(out.status, 0);
     } finally {
@@ -264,7 +303,7 @@ describe("browserslist auto-config in a vite build", () => {
     try {
       const logger = captureLogger();
       await assert.rejects(() => buildFixture(dir, {}, logger), /E0213/);
-      assert.match(captured(logger), /package\.json.*selected engines without wasm SIMD/);
+      assert.match(captured(logger), /package\.json.*selected engines without the wasm 'simd' tier/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -280,7 +319,7 @@ describe("browserslist auto-config in a vite build", () => {
         () => buildFixture(dir, {}, logger),
         (err) => {
           assert.match(err.message, /unsupported browserslist query 'chrome 91 and last 2 versions'/);
-          assert.match(err.message, /rhoPlugin\(\{ simd: \.\.\. \}\)/, "the error names the escape hatch");
+          assert.match(err.message, /rhoPlugin\(\{ features: \.\.\. \}\)/, "the error names the escape hatch");
           return true;
         },
       );

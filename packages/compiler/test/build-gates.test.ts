@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { compile, compileProject } from "../src/index.js";
 
 /**
- * The build feature gates: EmitOptions.simd = false rejects every SIMD
- * builtin call at its site with a pointed E0213 diagnostic — the gate the
- * compile PROFILE system sets (a `[profiles.<name>] simd = false` row, the
- * `[build] simd = false` key, or a host's `build: { simd: false }`). Four
- * surfaces to gate, one law: the V128 arithmetic methods, the splats, and
- * the window loads/stores over Array and Bytes. The default (simd on)
- * compiles every one of them, and the gate must not disturb any other
- * build option's behavior.
+ * The build feature gates: a build whose `features` list omits "simd"
+ * rejects every SIMD builtin call at its site with a pointed E0213
+ * diagnostic — the gate the compile PROFILE system sets (a
+ * `[profiles.<name>] features = []` row, the `[build] features = []` key, or
+ * a host's `build: { features: [] }`). The deprecated `simd = false`
+ * spelling feeds the same gate. Four surfaces to gate, one law: the V128
+ * arithmetic methods, the splats, and the window loads/stores over Array
+ * and Bytes. The default (the SIMD tier available) compiles every one of
+ * them, and the gate must not disturb any other build option's behavior.
  */
 
 /** The four SIMD surfaces, each a one-call main. */
@@ -33,21 +34,33 @@ const SURFACES: { name: string; source: string }[] = [
   },
 ];
 
-describe("build gates: simd = false", () => {
+describe("build gates: the SIMD tier off", () => {
   for (const surface of SURFACES) {
-    it(`rejects ${surface.name} with the pointed E0213 diagnostic`, () => {
-      const off = compile(surface.source, { build: { simd: false } });
+    it(`rejects ${surface.name} with the pointed E0213 diagnostic (features without simd)`, () => {
+      const off = compile(surface.source, { build: { features: [] } });
       assert.equal(off.ok, false, "the gated build must fail");
       const diag = off.diagnostics.find((d) => d.code === "E0213");
       assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
       assert.match(diag.message, /SIMD method '.*' is disabled by this build/);
-      assert.match(diag.message, /simd = false rejects every SIMD builtin call/);
+      assert.match(diag.message, /'features' list omits 'simd' rejects every SIMD builtin call/);
       assert.ok(diag.start > 0, "the diagnostic points into the source");
     });
 
-    it(`compiles ${surface.name} with the default (simd on)`, () => {
+    it(`rejects ${surface.name} through the deprecated simd alias too`, () => {
+      const off = compile(surface.source, { build: { simd: false } });
+      assert.equal(off.ok, false, "the aliased gate must fail");
+      const diag = off.diagnostics.find((d) => d.code === "E0213");
+      assert.ok(diag, `expected an E0213, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+    });
+
+    it(`compiles ${surface.name} with the default (the SIMD tier available)`, () => {
       const on = compile(surface.source);
       assert.equal(on.ok, true, `default compile failed: ${on.diagnostics.map((d) => d.message).join("; ")}`);
+    });
+
+    it(`compiles ${surface.name} with simd spelled explicitly`, () => {
+      const on = compile(surface.source, { build: { features: ["simd"] } });
+      assert.equal(on.ok, true, `explicit compile failed: ${on.diagnostics.map((d) => d.message).join("; ")}`);
     });
   }
 
@@ -58,7 +71,7 @@ describe("build gates: simd = false", () => {
       resolve(path) {
         return path === "lib.rho" ? lib : null;
       },
-      build: { simd: false },
+      build: { features: [] },
     });
     assert.equal(off.result.ok, false, "the gated project must fail");
     const diag = off.result.diagnostics.find((d) => d.code === "E0213");
@@ -68,8 +81,18 @@ describe("build gates: simd = false", () => {
   });
 
   it("the gate composes with the other build options (memory shape rides along)", () => {
-    const result = compile(`fn main() -> i32 { 0 }`, { build: { simd: false, initialPages: 3 } });
+    const result = compile(`fn main() -> i32 { 0 }`, { build: { features: [], initialPages: 3 } });
     assert.equal(result.ok, true);
     assert.ok(result.wasm, "wasm emitted");
+  });
+
+  it("an unknown feature name is refused with the known set named", () => {
+    // The compiler API's own law: a build never records a name the tier
+    // table does not define. The refusal is a thrown compile error (the
+    // emitter's option validation), not a diagnostic in source coordinates.
+    assert.throws(
+      () => compile(`fn main() -> i32 { 0 }`, { build: { features: ["warp-drive"] } }),
+      /unknown build feature 'warp-drive'.*known features: simd, relaxed-simd, threads, tail-call, memory64, js-promise-integration/,
+    );
   });
 });

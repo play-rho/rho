@@ -4,8 +4,8 @@
  *
  * A profile is a named row of rho.toml's `[profiles.<name>]` tables: the
  * same keys the `[build]` section accepts (oom, initial-pages, max-pages,
- * fixed-memory, stack-budget, module-name, dts, simd, debug), layered over
- * `[build]` when a command selects it with `--profile <name>`. The
+ * fixed-memory, stack-budget, module-name, dts, features, simd, debug),
+ * layered over `[build]` when a command selects it with `--profile <name>`. The
  * precedence law is one chain, each layer overriding the previous:
  *
  *   compiler defaults < rho.toml [build] < rho.toml [profiles.<selected>] < CLI flags
@@ -54,20 +54,22 @@ export interface FeatureRow {
  * - `oom = "hook"` builds a module that imports `rho.oom`, which an external
  *   engine cannot link — rejected at run selection (`rho run`/`rho test
  *   --wasmtime` refuses up front, profile or not).
- * - `simd = false` rejects every SIMD builtin call at its site with E0213 —
- *   rejected at compile time, wherever the call is written (the program's
- *   own files or the std units it imports).
+ * - a `features` list that omits `simd` rejects every SIMD builtin call at
+ *   its site with E0213 — rejected at compile time, wherever the call is
+ *   written (the program's own files or the std units it imports). The old
+ *   bare `simd = false` key is a deprecated alias for that same list.
  *
- * The last row is deployment data for the hosts: `simd = true` (the
- * default) requires engines that support wasm SIMD. The fixed-width SIMD
- * proposal shipped in Chrome/Edge 91 (May 2021), Opera 77, Firefox 89
- * (June 2021), Safari and iOS 16.4 (March 2023), Samsung Internet 16, and
- * the V8 9.1 runtimes Node 16.4 and Deno 1.9 — a module carrying v128
- * instructions does not even compile in an older engine, so code destined
- * there builds with `simd = false` and fails early, at its call sites,
- * instead of late, at instantiation. @play-rho/vite-plugin maps the
- * project's browserslist onto this row automatically; the CLI cannot know
- * the run target and leaves the default on.
+ * The last row is deployment data for the hosts: a build whose `features`
+ * list names `simd` (the default) requires engines that support wasm SIMD.
+ * The fixed-width SIMD proposal shipped in Chrome/Edge 91 (May 2021),
+ * Opera 77, Firefox 89 (June 2021), Safari and iOS 16.4 (March 2023),
+ * Samsung Internet 16, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 — a
+ * module carrying v128 instructions does not even compile in an older
+ * engine, so code destined there builds with `features = []` and fails
+ * early, at its call sites, instead of late, at instantiation.
+ * @play-rho/vite-plugin maps the project's browserslist onto this row
+ * automatically; the CLI cannot know the run target and leaves the
+ * default on.
  */
 export const FEATURE_MATRIX: readonly FeatureRow[] = [
   {
@@ -94,8 +96,8 @@ export const FEATURE_MATRIX: readonly FeatureRow[] = [
     checkedAt: "run selection",
   },
   {
-    feature: "simd",
-    value: false,
+    feature: "features",
+    value: "without simd",
     conflicts: [
       {
         feature: "simd-builtin-calls",
@@ -106,8 +108,8 @@ export const FEATURE_MATRIX: readonly FeatureRow[] = [
     checkedAt: "compile",
   },
   {
-    feature: "simd",
-    value: true,
+    feature: "features",
+    value: "with simd",
     conflicts: [
       {
         feature: "wasm-simd-engine",
@@ -139,6 +141,11 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
   const spelled = new Set(profile.spelled);
   const pick = <T>(key: string, profileValue: T | undefined, baseValue: T | undefined): T | undefined =>
     spelled.has(key) ? profileValue : baseValue;
+  // The deprecated `simd` key resolves to the features list at parse time,
+  // so a profile that spells the alias layers as one that spelled
+  // `features` (the same-table conflict law already refused a table that
+  // spelled both).
+  const featuresSpelled = spelled.has("features") || spelled.has("simd");
   const config = profile.config;
   return {
     oom: pick("oom", config.oom, base.oom) ?? "trap",
@@ -158,9 +165,11 @@ export function layerProfileOver(base: BuildConfig, profile: ProfileTable): Buil
     ...(pick("dts", config.dts, base.dts) !== undefined
       ? { dts: pick("dts", config.dts, base.dts)! }
       : {}),
-    ...(pick("simd", config.simd, base.simd) !== undefined
-      ? { simd: pick("simd", config.simd, base.simd)! }
-      : {}),
+    ...(featuresSpelled && config.features !== undefined
+      ? { features: config.features }
+      : !featuresSpelled && base.features !== undefined
+        ? { features: base.features }
+        : {}),
     ...(pick("debug", config.debug, base.debug) !== undefined
       ? { debug: pick("debug", config.debug, base.debug)! }
       : {}),

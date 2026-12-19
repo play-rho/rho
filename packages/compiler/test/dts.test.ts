@@ -281,6 +281,7 @@ describe("dts: generateDeclarations", () => {
     const payload: number[] = [];
     u32(payload, RHO_ABI_VERSION); // format version
     name(payload, ""); // empty compiler version
+    u32(payload, 0); // ABI v5: no recorded features
     u32(payload, 5); // export count
     const exp = (expName: string, kind: number, params: [number, string?][], result?: [number, string?]): void => {
       name(payload, expName);

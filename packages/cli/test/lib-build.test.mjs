@@ -110,7 +110,7 @@ describe("rho build --lib", () => {
       // The tooling marker: the module the package ships, and the ABI it
       // was built against.
       assert.deepEqual(manifest.rho, { abi: RHO_ABI_VERSION, module: "./geomlib.wasm" });
-      assert.equal(RHO_ABI_VERSION, 4, "ABI v4 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults)");
+      assert.equal(RHO_ABI_VERSION, 5, "ABI v5 is the current ABI (v2 added the parameter names, v3 the Option/Result slot offsets, v4 the export parameters' trailing defaults, v5 the module's wasm feature set)");
     });
   });
 

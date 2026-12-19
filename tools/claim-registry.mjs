@@ -5584,6 +5584,15 @@ fn main() -> i32 {
   // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
   // distinct from the extern wording E0202 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
+  // The feature tiers (item 19): the SIMD tier's kernel runs clean and
+  // leak-free under the default build (the section records the v128 need),
+  // and the scalar twin answers the SAME value through the baseline surface
+  // — the portable fallback path every optional tier must have. The
+  // recording and refusal laws themselves are pinned in
+  // packages/compiler/test/features.test.ts and the web glue's probe tests;
+  // these two pins own the run-through.
+  ["build/features-simd-tier", 'fn main() -> i32 {\n  let v = 2i32.i32x4Splat();\n  let w = v.i32x4Add(v);\n  return w.i32x4ExtractLane(0) + w.i32x4ExtractLane(1);\n}\n', "", 8],
+  ["build/features-baseline-fallback", 'fn main() -> i32 {\n  return 2 * 2 + 2 * 2;\n}\n', "", 8],
   // ---- std/nn's four-lane walks: the differential
   // bit-exactness of the elementwise family, the two SGD steps and
   // denseBackward's db column walk, pinned through the REAL std unit. The
