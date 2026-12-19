@@ -6,17 +6,22 @@ import {
   instantiateRho,
   rhoClockGroupFor,
   rhoClockImports,
+  run,
 } from "../src/index.js";
 
 /**
- * Coverage gap (positive-path): the host side of the `rho_clock` extern
- * namespace — `rhoClockImports` and `rhoClockGroupFor` — was never exercised
- * in this suite; only the CLI's own tests drove it. These tests pin the
- * binding law the API documents: the default table binds each declared clock
- * import by exact field name, an import declared in an imported unit arrives
- * qualified (`unit::name`) and still binds through the `::` fallback, a
- * module that reads no clock merges nothing, and unreadable bytes answer
- * undefined instead of throwing.
+ * The host side of the `rho_clock` extern namespace — `rhoClockImports` and
+ * `rhoClockGroupFor`. These tests pin the binding law the API documents:
+ * the default table binds each declared clock import by exact field name,
+ * an import declared in an imported unit arrives qualified (`unit::name`)
+ * and still binds through the `::` fallback, a module that reads no clock
+ * merges nothing, and unreadable bytes answer undefined instead of throwing.
+ * The negative laws sit beside them: a clock extern the table does not
+ * cover binds nothing (instantiate fails with the engine's named
+ * shortfall), a declared-but-uncalled clock extern contributes no import
+ * and no group (the tree-shaking law every extern keeps), a declared
+ * signature the default fn's shape does not match still binds by NAME (the
+ * engine coerces the call), and both externs together bind both.
  */
 
 const PLAIN_CLOCK = `extern "rho_clock" fn monotonicMs() -> f64;
@@ -85,5 +90,84 @@ describe("host clock: rhoClockGroupFor binding law", () => {
     assert.equal(typeof group["wallEpochMs"], "function");
     // The wall clock reads whole milliseconds since the Unix epoch.
     assert.ok(group["wallEpochMs"]!() > 1_000_000_000_000, "wall epoch reading is past 2001");
+  });
+});
+
+describe("host clock: the negative and edge laws", () => {
+  it("a rho_clock extern the default table does not cover binds nothing, and the shortfall is named", async () => {
+    // The law host.ts spells: an import NEITHER name covers is left
+    // unbound — the group carries no partial binding for it, and a host
+    // that merges nothing fails at instantiate with the engine's own
+    // missing-import error naming the pair. `run` resolves that into the
+    // one-line missing-import text naming `rho_clock.hiccups`.
+    const UNKNOWN_CLOCK = `extern "rho_clock" fn hiccups() -> f64;
+fn main() -> i32 { let t = hiccups(); return 0; }
+`;
+    const result = compile(UNKNOWN_CLOCK);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.equal(
+      rhoClockGroupFor(result.wasm!),
+      undefined,
+      "an uncovered clock name binds no group at all — never a partial one",
+    );
+    const run1 = await run(UNKNOWN_CLOCK);
+    assert.equal(run1.ok, false, "the uncovered import fails the run");
+    assert.match(run1.error ?? "", /rho_clock\.hiccups/);
+  });
+
+  it("a declared but never-called clock extern contributes no import and no group", async () => {
+    // The tree-shaking law every extern keeps, crossing the clock
+    // namespace: the declaration alone is not the import — the reachable
+    // call is. The module instantiates with no clock group whatsoever.
+    const UNCALLED_CLOCK = `extern "rho_clock" fn monotonicMs() -> f64;
+fn main() -> i32 { return 5; }
+`;
+    const result = compile(UNCALLED_CLOCK);
+    assert.equal(result.ok, true);
+    const mod = new WebAssembly.Module(result.wasm!.slice());
+    const clockImports = WebAssembly.Module.imports(mod).filter((i) => i.module === "rho_clock");
+    assert.deepEqual(clockImports, [], "an uncalled clock extern is no import");
+    assert.equal(rhoClockGroupFor(result.wasm!), undefined);
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 5);
+  });
+
+  it("a declared signature the default fn's shape does not match still binds, by name", async () => {
+    // Binding is by NAME only: the table's fn is bound under the section's
+    // field whatever parameter list the declaration spells, and the engine
+    // adapts the call (the extra f64 argument is passed, the default fn
+    // answers its own reading). The compile never shapes the host fn.
+    const WRONG_SIG = `extern "rho_clock" fn monotonicMs(scale: f64) -> f64;
+fn main() -> i32 { let t = monotonicMs(2.0); return 0; }
+`;
+    const result = compile(WRONG_SIG);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const group = rhoClockGroupFor(result.wasm!)!["rho_clock"] as Record<string, () => number>;
+    assert.equal(typeof group["monotonicMs"], "function", "the exact field name binds regardless of shape");
+    const run1 = await run(WRONG_SIG);
+    assert.equal(run1.ok, true, `the name-bound module runs: ${run1.error}`);
+    assert.equal(run1.exit, 0);
+  });
+
+  it("a module declaring both clock externs binds both, and both answer", async () => {
+    const BOTH_CLOCKS = `extern "rho_clock" fn monotonicMs() -> f64;
+extern "rho_clock" fn wallEpochMs() -> f64;
+fn main() -> i32 {
+  let m = monotonicMs();
+  let w = wallEpochMs();
+  if m < 0.0 { return 1; }
+  if w < 1000000000000.0 { return 2; }
+  if m > w { return 3; }
+  return 0;
+}
+`;
+    const result = compile(BOTH_CLOCKS);
+    assert.equal(result.ok, true);
+    const group = rhoClockGroupFor(result.wasm!)!["rho_clock"] as Record<string, () => number>;
+    assert.equal(typeof group["monotonicMs"], "function");
+    assert.equal(typeof group["wallEpochMs"], "function");
+    const run1 = await run(BOTH_CLOCKS);
+    assert.equal(run1.ok, true, `both clocks answer through one run: ${run1.error}`);
+    assert.equal(run1.exit, 0, "monotonic is a non-negative reading, wall an epoch past 2001");
   });
 });

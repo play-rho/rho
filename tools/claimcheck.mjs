@@ -1279,6 +1279,17 @@ fn main() -> i32 {
   // Heap values and heap fallbacks move through the branch with the RC
   // discipline: the temp Option dies on both arms, the map keeps its entry.
   ["map/get-or-str-no-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("k", "hello");\n  let hit = m.getOr("k", "fallback");\n  let miss = m.getOr("missing", "fallback2");\n  if hit.charsCount() != 5 || miss != "fallback2" {\n    return 0 - 1;\n  }\n  return hit.charsCount();\n}\n', "", 5],
+  // The miss is a READ, never a write: the fallback is not inserted (no
+  // setdefault), the zero-length map stays at zero entries, and the same
+  // absent key misses again to the new fallback. 41*100 + 0*10 + 7.
+  ["map/get-or-miss-no-insert", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let f1 = m.getOr("gone", 41);\n  let size = m.len();\n  let f2 = m.getOr("gone", 7);\n  return f1 * 100 + size * 10 + f2;\n}\n', "", 4107],
+  // Map[Bytes, V] keys read by content, and getOr rides the same lookup
+  // get does: a fresh Bytes carrying equal bytes HITS the entry, a
+  // different content (the empty buffer) misses. 9*10 + 3.
+  ["map/get-or-bytes-key-law", 'fn main() -> i32 {\n  let m: Map[Bytes, i32] = Map.new();\n  let k = Bytes.new();\n  k.push(1);\n  k.push(2);\n  m.set(k, 9);\n  let probe = Bytes.new();\n  probe.push(1);\n  probe.push(2);\n  let hit = m.getOr(probe, 0);\n  let miss = m.getOr(Bytes.new(), 3);\n  return hit * 10 + miss;\n}\n', "", 93],
+  // The surface boundary: Set gains no getOr — `has` is its presence test
+  // and a set holds no values to default — so the dot call refuses.
+  ["map/set-getor-reject", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  let x = s.getOr(1, 0);\n  return x;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- free-list reuse (size-class recycling under the RC heap) ----
   // 200k struct alloc/drop cycles: every drop recycles the block, so the
@@ -1687,6 +1698,13 @@ fn main() -> i32 {
 
   // ---- adversarial audit: checker laws ----
   ["option/bare-none-with-option-field", 'struct P {\n  s: Option[i32]\n}\nfn main() -> i32 {\n  let p = P { s: None };\n  let o: Option[i32] = None;\n  return match p.s { Some(v) => v, None => 9 } + match o { Some(v) => v, None => 3 };\n}\n', "", 12],
+  // The sibling-arm law holds inside a generic body: the None arm resolves
+  // once against the body's type parameter, and every instantiation
+  // (i32 and string) answers with ITS payload — no Option[i32] default
+  // leaks between instantiations, and the string instantiation's None path
+  // moves no payload it never had (the churn stays leak-free). Per
+  // iteration i: i + 1 + 2 + (3 on even i, 2 on odd) — i + 6 or i + 5.
+  ["bare-none/generic-body-per-instantiation", 'fn pick[T](o: Option[T], fb: T) -> T {\n  match o {\n    Option::Some(v) => v,\n    Option::None => fb,\n  }\n}\nfn main() -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < 100 {\n    acc += pick(Option::Some(i), -1);\n    acc += pick(Option::None, 1);\n    let s: Option[string] = Option::None;\n    acc += pick(s, "ab").len();\n    acc += pick(if i % 2 == 0 { Option::Some("abc") } else { Option::None }, "zz").len();\n    i += 1;\n  }\n  return acc;\n}\n', "", 5500],
 
   // ---- type laws: there is no usize ----
   // The integer types are i32, i64 and byte only; spec/overview.md once
@@ -3379,6 +3397,12 @@ fn main() -> i32 {
   // but a map has no row in the boundary table on either surface).
   ["extern/map-param-reject", 'extern "env" fn shout(m: Map[string, i32]);\nfn main() {\n  0;\n}\n',
     "COMPILE-REJECT", 0],
+  // The tree-shaking law crossing the clock namespace: a `rho_clock`
+  // extern declared but never CALLED contributes no import at all, so a
+  // host merges no clock group and the module instantiates bare. (A called
+  // clock extern is the std-law/clock-instant-wall probe's other half.)
+  ["clock/uncalled-extern-no-import", 'extern "rho_clock" fn monotonicMs() -> f64;\nfn main() {\n  7;\n}\n',
+    "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
   // The rich extern boundary (see wasm/abiwrappers.ts): a rich parameter is
   // a BORROW — the host reads the pointer the module passes (one i32, length
   // in the header at +12), the module keeps ownership and releases the

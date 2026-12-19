@@ -250,6 +250,59 @@ describe("Map.getOr: the runtime laws", () => {
     assert.equal(ret, 209);
     assert.equal(liveObjects, 0);
   });
+
+  it("a miss is a read, not a write: the fallback is never inserted (the empty map included)", async () => {
+    // The presence-tested READ: a miss answers the fallback and touches the
+    // map — no setdefault. The zero-length edge rides the same law: the
+    // empty map stays empty, and the second ask on the same absent key
+    // misses again to the NEW fallback.
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        let f1 = m.getOr("gone", 41);
+        let n1 = m.len();
+        let f2 = m.getOr("gone", 7);
+        f1 * 100 + n1 * 10 + f2
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 4107);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a Bytes key reads by content: a content-equal key hits, distinct bytes miss", async () => {
+    // Map[Bytes, V] keys hash by content, and getOr rides the same lookup
+    // get does: the fresh Bytes carrying equal bytes hits the entry, a
+    // different content (the empty buffer) misses.
+    const src = `
+      fn main() -> i32 {
+        let m: Map[Bytes, i32] = Map.new();
+        let k = Bytes.new();
+        k.push(1);
+        k.push(2);
+        m.set(k, 9);
+        let probe = Bytes.new();
+        probe.push(1);
+        probe.push(2);
+        let hit = m.getOr(probe, 0);
+        let miss = m.getOr(Bytes.new(), 3);
+        hit * 10 + miss
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 93);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a Set receiver has no getOr — Set gains nothing", async () => {
+    // The changelog's stated boundary: set's presence test is `has`, and a
+    // set holds no values to default — the name never resolves on a Set
+    // receiver, with the plain no-method error (which points at the law).
+    assert.match(
+      errorsOf("fn main() { let s: Set[i32] = Set.new(); let _ = s.getOr(1, 0); }")[0]!,
+      /type 'Set\[i32\]' has no method 'getOr'/,
+    );
+  });
 });
 
 describe("Map.getOr: the method-sugar law", () => {
