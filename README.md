@@ -1332,6 +1332,17 @@ tools and run commands.
 | [initool](demo/tools/initool/README.md) | INI↔JSON over std/ini + std/json | 120 generated documents against an independent parser, byte-exact round-trip fixed point, every error shape (`tools/initool.test.mjs`) |
 | [json](demo/tools/json/README.md) | the JSON showcase over std/json | Fixture suite plus a 235-case number fuzz bit-exact against Node's JSON (`tools/demo.test.mjs`) |
 
+### Showcase programs
+
+`showcase/` holds the sized programs — real tools written in rho as
+`rho.toml` projects, the kind of code base the language is meant for:
+
+| Program | What it is | How it is tested |
+| --- | --- | --- |
+| [logsum](showcase/logsum/README.md) | a service-log summarizer: JSONL or CSV in (detected at the first line), a human report plus one compact JSON line out; exit 0 healthy / 1 input refused / 2 unhealthy, so a pipeline can gate on it — eight modules over ten std units (json, csv, regex, fmt, time, hash, text, parse, sort, test) | its own `rho test` suites pin the readers' refusals byte-for-byte, the percentile ranks, the verdict boundary and the rendered goldens; `tests/examples/logsum.test.rho` runs in the fast suite on every `pnpm test` |
+| [mathpaper](showcase/mathpaper/README.md) | a math paper typesetter exercised by the site's showcase page | its project suites plus the site leg |
+| [imgkit](showcase/imgkit/README.md) | image toolkit over std/image and std/geom | its project suites plus the site leg |
+
 ## Packages
 
 The npm story splits the project in two, on purpose: **`@play-rho/compiler`
