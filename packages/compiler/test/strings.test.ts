@@ -517,6 +517,61 @@ describe("strings: \\u unicode escapes end to end", () => {
   });
 });
 
+describe("strings: \\$ dollar escape end to end", () => {
+  // The law: `\$` spells a literal `$`, so `\${` keeps the following braces
+  // as text — the value holds the literal `${...}` characters and no
+  // interpolation runs.
+  it("\\${ keeps a literal dollar-brace as the runtime value", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "a\\${"$"}{b}";
+        if s != "a\\u{24}{b}" {
+          return 1;
+        }
+        if s != "a" + "$" + "{b}" {
+          return 2;
+        }
+        if s.len() != 5 || s.charsCount() != 5 {
+          return 3;
+        }
+        println(s);
+        return 0;
+      }`,
+      0,
+      "a${b}\n",
+    );
+  });
+
+  it("a bare unescaped $ with no brace after it stays literal text", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "x$y and $ alone";
+        if s != "x\\u{24}y and \\u{24} alone" {
+          return 1;
+        }
+        return s.len();
+      }`,
+      15,
+    );
+  });
+
+  it("the escape composes: \\${ text rides beside a real interpolation", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "x\\${"$"}{y}${"${1 + 1}"}z";
+        if s != "x\\u{24}{y}2z" {
+          return 1;
+        }
+        return s.len();
+      }`,
+      7,
+    );
+  });
+});
+
 describe("strings: string <-> bytes conversions", () => {
   // The strict law: None unless the buffer is well-formed RFC 3629 UTF-8 —
   // no overlong forms, no surrogate halves, nothing above U+10FFFF, no
