@@ -58,6 +58,11 @@ const POPULATIONS = {
   "15-result1-100k": { count: 100000, lawBytes: 16 },
   "16-str-append-64k": { count: 0, lawBytes: 0 },
   "17-churn-mixed-200k": { count: 0, lawBytes: 0 },
+  // Round two: 18/19 carry the 48 B P object (the 4 B slot is prose, like
+  // 03-05); 20 carries wrapper 16 + pointee 24 (two objects per element).
+  "18-particles-struct-100k": { count: 100000, lawBytes: 48 },
+  "19-particles-prealloc-100k": { count: 100000, lawBytes: 48 },
+  "20-option-struct-100k": { count: 100000, lawBytes: 40 },
 };
 
 // The real-workload examples the audit re-baselines (mission list).
