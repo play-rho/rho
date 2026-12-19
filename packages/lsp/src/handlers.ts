@@ -22,9 +22,12 @@ import {
   tokenize,
   type CheckResult,
   type Diagnostic,
+  type FnDecl,
   type ProjectCheck,
   type ProjectModuleInfo,
   type Span,
+  type TraitDecl,
+  type TraitMethodSig,
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
@@ -2115,6 +2118,10 @@ export class LspServer {
     if (target === null) return null;
     const declaringPath = this.declaringFilePath(doc, target);
     if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) return null;
+    // A trait method's rename box is offered only where the reverse walk can
+    // ground itself (the declaring file on disk — see `onRename`'s coverage
+    // law); an in-memory declaring file keeps the old no-box refusal.
+    if (target.kind === "traitMethod" && declaringPath === null) return null;
     // A symbol of this document shows its declaration span (the client
     // pre-fills the same range from any occurrence); a symbol declared in an
     // imported module can only show the occurrence under the cursor, since
@@ -2135,11 +2142,16 @@ export class LspServer {
    * declaring unit: renaming a pub symbol of the open file edits its
    * declaration, the uses inside the open file, every qualified use in the
    * files it imports, and every `stem::name` use in the files that import
-   * its declaring unit — from a declaration site or from any use site.
-   * Returns null when the position is not renamable, and the reason as a
-   * plain message when the new name itself is unusable or the symbol belongs
-   * to the toolchain's builtin std (the request case turns that into
-   * INVALID_PARAMS).
+   * its declaring unit — from a declaration site or from any use site. A
+   * trait method renames the same way through its own walk: the declaration,
+   * every `dyn` dispatch site, every impl of the trait's matching method and
+   * those methods' direct call sites, across the project's known file set
+   * (see `traitSiteCandidates` for the coverage law) — renamable exactly
+   * when the declaring file sits on disk for the walk to ground on. Returns
+   * null when the position is not renamable, and the reason as a plain
+   * message when the new name itself is unusable, the symbol belongs to the
+   * toolchain's builtin std, or the trait-method walk cannot ground (the
+   * request case turns those into INVALID_PARAMS).
    */
   private onRename(params: RenameParams | undefined): WorkspaceEdit | string | null {
     if (
@@ -2162,6 +2174,18 @@ export class LspServer {
     const declaringPath = this.declaringFilePath(doc, target);
     if (declaringPath !== null && this.inBuiltinDependencyRoot(declaringPath)) {
       return "the toolchain's std cannot be renamed — declare the unit in the project (vendored std) to rename it";
+    }
+    // A trait method renames only when the reverse walk can ground itself:
+    // the coverage law reaches every dispatch site in the project's known
+    // file set (the declaring unit's project tree, the open documents and
+    // their trees — `traitSiteCandidates`), and a dispatch site needs the
+    // declaring unit in the site file's import closure, so the enumeration
+    // over that set is exact. When the declaring unit is not a real file on
+    // disk, no tree enumerates it and no candidate's check can load it —
+    // dispatch sites outside this buffer would be exactly the ones the walk
+    // cannot reach — so the honest answer stays a refusal, naming the limit.
+    if (target.kind === "traitMethod" && declaringPath === null) {
+      return "a trait method renames only across the files the session knows on disk — this trait's declaring file is not on disk, so dispatch sites outside this buffer cannot be enumerated";
     }
 
     // Per-URI edit groups; the open document carries its version so a stale
@@ -2267,6 +2291,13 @@ export class LspServer {
    * Every candidate still faces the definitive test — its project check must
    * actually load the declaring file — so a file that merely mentions the
    * stem costs one filtered read, never a compile.
+   *
+   * A trait method enumerates wider (`traitSiteCandidates`): a dispatch site
+   * needs the trait's declaring unit anywhere in the file's import closure,
+   * not a direct import of it, so the stem filter would be unsound — a `dyn`
+   * value can flow through an intermediate unit (`makeArea()` from a helper
+   * file) and dispatch in a file that never spells the trait's stem. The
+   * walk's own coverage law is stated at `traitSiteCandidates`.
    */
   private reverseProjectReferences(
     doc: DocumentState,
@@ -2277,7 +2308,8 @@ export class LspServer {
     const filePath = uriToFilePath(doc.uri);
     if (filePath === null) return [];
     const declaringModule =
-      target.qualifiedName !== undefined && target.moduleIndex !== undefined
+      target.moduleIndex !== undefined &&
+      (target.kind === "traitMethod" || target.qualifiedName !== undefined)
         ? doc.project?.modules[target.moduleIndex]
         : undefined;
     const selfPath = resolvePath(filePath);
@@ -2285,7 +2317,10 @@ export class LspServer {
       declaringModule !== undefined ? resolvePath(declaringModule.path) : selfPath;
     const stem = importStem(declaringPath);
     const out: Array<{ uri: string; range: LspRange }> = [];
-    const candidates = this.importerCandidates(declaringPath, stem);
+    const candidates =
+      target.kind === "traitMethod"
+        ? this.traitSiteCandidates(declaringPath, target.name)
+        : this.importerCandidates(declaringPath, stem);
     for (const candidatePath of candidates) {
       // The candidate read reports only real disk reads to the counter —
       // the raw serve hook would also fire on mtime-cache hits.
@@ -2358,6 +2393,131 @@ export class LspServer {
         (module) => resolvePath(module.path) === declaringPath,
       );
       if (moduleIndex === -1) continue;
+      // A trait method's reverse walk runs over the candidate's own check
+      // records, anchored by spans exactly like the impl-method walk below:
+      // the declaring unit is one of the candidate's modules, and the trait
+      // declaration is the candidate's TraitDecl whose name span lands at
+      // the same local offset the target's anchor carries. Every `dyn`
+      // dispatch site the candidate's merged program records resolves to
+      // (trait declaration, method index) — the entries whose resolution
+      // names exactly this declaration are the trait method's dispatch sites
+      // in the candidate's whole import closure, the transitive importers
+      // included. The trait's impls join too (a rename of a trait method
+      // must rename every impl's matching method — requirement matching is
+      // by name — and every direct call site of those impl methods, or the
+      // renamed project stops compiling): an impl header names the trait the
+      // same way a `dyn` type does, so the resolved trait declaration
+      // decides membership, and the impl methods' call sites ride the
+      // candidate's methodCalls table under their mangled names.
+      if (target.kind === "traitMethod") {
+        const declaringUnit = checked.modules[moduleIndex]!;
+        const traitBase = declaringUnit.base;
+        let traitNode: TraitDecl | undefined;
+        for (const item of checked.check.module.items) {
+          if (item.kind !== "TraitDecl") continue;
+          if (item.nameSpan.start - traitBase === target.traitDeclSpan?.start) {
+            traitNode = item;
+            break;
+          }
+        }
+        let methodNode: TraitMethodSig | undefined;
+        for (const method of traitNode?.methods ?? []) {
+          if (method.nameSpan.start - traitBase === target.nameSpan.start) {
+            methodNode = method;
+            break;
+          }
+        }
+        if (traitNode === undefined || methodNode === undefined) continue;
+        // The query document owns its own occurrences: the forward walk
+        // (collectProjectReferences over the open buffer's merged analysis)
+        // already lists every dispatch site, impl method and call site in
+        // the query document's import closure — buffer-exactly — so the
+        // reverse walk records only the OTHER files' occurrences, in their
+        // own file's coordinates. (The callers' deduplication would drop the
+        // self duplicates anyway; skipping them keeps a stale-disk candidate
+        // check from ever placing a buffer-coordinate edit.)
+        const push = (modulePath: string, sourceText: string, local: Span): void => {
+          if (resolvePath(modulePath) === selfPath) return;
+          out.push({
+            uri: filePathToUri(modulePath),
+            range: spanToRange(sourceText, local),
+          });
+        };
+        if (includeDeclaration && resolvePath(declaringUnit.path) !== selfPath) {
+          push(declaringUnit.path, declaringUnit.source, {
+            start: methodNode.nameSpan.start - traitBase,
+            end: methodNode.nameSpan.end - traitBase,
+          });
+        }
+        for (const [call, info] of checked.check.dynMethodCalls) {
+          const trait = findTraitDecl(checked.check.module, info.traitName);
+          if (trait !== traitNode) continue;
+          if (trait.methods[info.methodIndex] !== methodNode) continue;
+          const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+          if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+          const site = locateDiagnostic(
+            {
+              severity: "error",
+              message: "",
+              start: callee.fieldSpan.start,
+              end: callee.fieldSpan.end,
+            },
+            checked.modules,
+          );
+          push(site.module.path, site.module.source, {
+            start: site.local.start,
+            end: site.local.end,
+          });
+        }
+        const implMethods: FnDecl[] = [];
+        for (const item of checked.check.module.items) {
+          if (item.kind !== "ImplDecl" || item.traitName === undefined) continue;
+          if (findTraitDecl(checked.check.module, item.traitName) !== traitNode) continue;
+          for (const method of item.methods) {
+            if (method.name === target.name) implMethods.push(method);
+          }
+        }
+        for (const method of implMethods) {
+          const declSite = locateDiagnostic(
+            { severity: "error", message: "", start: method.nameSpan.start, end: method.nameSpan.end },
+            checked.modules,
+          );
+          push(declSite.module.path, declSite.module.source, {
+            start: declSite.local.start,
+            end: declSite.local.end,
+          });
+        }
+        // A generic impl's materialized instance clones keep the original's
+        // nameSpan, so the call-site match runs on node identity OR that
+        // span; the method-value sites join through the same fnDecls entries.
+        if (implMethods.length > 0) {
+          const renames = new Set<FnDecl>(implMethods);
+          const renameSpans = new Set(implMethods.map((method) => method.nameSpan.start));
+          const renamesDecl = (declNode: FnDecl | undefined): boolean =>
+            declNode !== undefined && (renames.has(declNode) || renameSpans.has(declNode.nameSpan.start));
+          const pushCallee = (fieldSpan: Span): void => {
+            const site = locateDiagnostic(
+              { severity: "error", message: "", start: fieldSpan.start, end: fieldSpan.end },
+              checked.modules,
+            );
+            push(site.module.path, site.module.source, {
+              start: site.local.start,
+              end: site.local.end,
+            });
+          };
+          for (const [call, mangled] of checked.check.methodCalls) {
+            if (!renamesDecl(checked.check.fnDecls.get(mangled))) continue;
+            const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+            if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+            pushCallee(callee.fieldSpan);
+          }
+          for (const [expr, info] of checked.check.methodValues) {
+            if (!renamesDecl(checked.check.fnDecls.get(info.fnName))) continue;
+            pushCallee(expr.fieldSpan);
+          }
+        }
+        continue;
+      }
       // A method's reverse walk runs over the importer's own check records:
       // the declaration is the importer's fn-table entry whose span lands at
       // the same local offset the anchor target carries, and the call sites
@@ -2500,6 +2660,78 @@ export class LspServer {
       const path = uriToFilePath(uri);
       if (path === null || resolvePath(path) === declaringPath) continue;
       for (const candidate of reverseImporterCandidates(path, stem)) consider(candidate);
+    }
+    return candidates;
+  }
+
+  /**
+   * The files a trait-method walk can still owe answers for: every .rho file
+   * of the declaring unit's project (its directory and, when a manifest
+   * scopes it, the whole project tree), every open document, and every open
+   * document's project tree — the declaring unit itself excluded, its
+   * dispatch sites already being inside the query document's merged answer.
+   *
+   * This is the coverage law's known file set: a `dyn` dispatch site of the
+   * trait method requires the trait's declaring unit somewhere in the site
+   * file's import closure (the `dyn Trait` spelling, or the dyn value a
+   * transitive import supplies, resolves through it), and each enumerated
+   * file faces the definitive test — its project check must actually load
+   * the declaring unit — so within this set the walk misses nothing that
+   * type-checks. Files outside the set — a sibling tree no manifest scopes
+   * and no open document anchors — are outside every guarantee: references
+   * never claim them, and the rename's message names the limit when the
+   * declaring unit itself is not on disk for the walk to ground on.
+   *
+   * The one pre-check is textual and one-directional (it never accepts a
+   * file the definitive test would reject, it only cheaply skips): a file
+   * that nowhere spells the method name cannot hold a dispatch site (the
+   * callee spells it), an impl method of that name (the declaration spells
+   * it), or a direct call (the callee spells it). The reads are raw and
+   * uncached — the memoized project check below stays the expensive part —
+   * and this is an explicit references/rename request, never a keystroke
+   * path.
+   */
+  private traitSiteCandidates(declaringPath: string, methodName: string): string[] {
+    const word = new RegExp(
+      `(^|[^A-Za-z0-9_])${methodName.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_]|$)`,
+    );
+    const seen = new Set<string>([resolvePath(declaringPath)]);
+    const candidates: string[] = [];
+    const admit = (resolved: string): void => {
+      seen.add(resolved);
+      candidates.push(resolved);
+    };
+    const consider = (absolute: string): void => {
+      const resolved = resolvePath(absolute);
+      if (seen.has(resolved)) return;
+      let source: string;
+      try {
+        source = readFileSync(resolved, "utf8");
+      } catch {
+        seen.add(resolved);
+        return;
+      }
+      if (word.test(source)) admit(resolved);
+      else seen.add(resolved);
+    };
+    // The session's open documents first, unfiltered: their editor buffers
+    // are fresher than disk, so a disk text that no longer spells the name
+    // says nothing about what the buffer holds.
+    for (const uri of this.documents.keys()) {
+      const path = uriToFilePath(uri);
+      if (path === null) continue;
+      const resolved = resolvePath(path);
+      if (seen.has(resolved)) continue;
+      admit(resolved);
+    }
+    // The declaring unit's own project: directory first, then the manifest's
+    // project tree when one scopes it (the same file set workspace symbols
+    // index), and the open documents' projects' trees.
+    for (const path of projectIndexFiles(declaringPath)) consider(path);
+    for (const uri of this.documents.keys()) {
+      const path = uriToFilePath(uri);
+      if (path === null) continue;
+      for (const candidate of projectIndexFiles(path)) consider(candidate);
     }
     return candidates;
   }

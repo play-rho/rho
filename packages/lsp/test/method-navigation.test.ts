@@ -1,10 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkProject } from "@play-rho/compiler";
+import { checkProject, run } from "@play-rho/compiler";
 import {
   LspServer,
   type LspPosition,
@@ -19,9 +19,15 @@ import {
  * mangled impl fn, a `dyn Trait` receiver to the trait's method declaration,
  * and the declaration itself carries the same identity back — so go to
  * definition, find references and rename agree from either side, across
- * files, and a same-named method on another type never joins. Every claim
- * runs through the real server over real files; the rename proof re-checks
- * the renamed project with the real compiler.
+ * files, and a same-named method on another type never joins. A trait
+ * method's answer is project-wide: the reverse walk aggregates every `dyn`
+ * dispatch site and every impl of the trait across the project's known file
+ * set, a rename of a trait method edits them all (the impls and their direct
+ * callers included — requirement matching is by name), and the honest limits
+ * (files the session cannot enumerate, an in-memory declaring file) keep
+ * their refusals. Every claim runs through the real server over real files;
+ * the rename proofs re-compile (and run) the renamed project with the real
+ * compiler.
  */
 
 interface Harness {
@@ -437,5 +443,489 @@ describe("method navigation under dyn dispatch", () => {
       [1, 15],
       "the trait's declaration and the dispatch site",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The trait method's project-wide reverse walk
+// ---------------------------------------------------------------------------
+
+/** The rename edit groups of a WorkspaceEdit, keyed by file name. */
+function editsByFile(edit: WorkspaceEdit | null): Map<string, LspTextEdit[]> {
+  const byUri = new Map<string, LspTextEdit[]>();
+  for (const group of edit?.documentChanges ?? []) {
+    byUri.set(group.textDocument.uri, group.edits);
+  }
+  return byUri;
+}
+
+describe("trait-method navigation across the project", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rho-lsp-traitdyn-"));
+  const SHAPES = [
+    "trait Area {",
+    "  fn area(self) -> f64;",
+    "}",
+    "",
+  ].join("\n");
+  const CIRCLE = [
+    'import "shapes.rho";',
+    "",
+    "struct Circle {",
+    "  r: f64,",
+    "}",
+    "",
+    "impl shapes::Area for Circle {",
+    "  fn area(self) -> f64 {",
+    "    return self.r * 3.0;",
+    "  }",
+    "}",
+    "",
+    "fn makeArea(r: f64) -> dyn shapes::Area {",
+    "  return Circle { r: r } as dyn shapes::Area;",
+    "}",
+    "",
+    "fn directArea(c: Circle) -> f64 {",
+    "  return c.area();",
+    "}",
+    "",
+  ].join("\n");
+  // The transitive importer: it never spells the trait's stem — the dyn
+  // value arrives through circle.rho's own return type — so only the walk's
+  // closure test (not a text filter on imports) can find its dispatch site.
+  const MORE = [
+    'import "circle.rho";',
+    "",
+    "fn indirectArea(r: f64) -> f64 {",
+    "  let a = circle::makeArea(r);",
+    "  return a.area();",
+    "}",
+    "",
+  ].join("\n");
+  // A second trait carrying a same-named method in the same project tree:
+  // the identity is the declaration, so its impl, call sites and dispatch
+  // sites must stay out of Area's answer (and vice versa).
+  const ROPE = [
+    "trait Span {",
+    "  fn area(self) -> i32;",
+    "}",
+    "",
+    "struct Rope {",
+    "  n: i32,",
+    "}",
+    "",
+    "impl Span for Rope {",
+    "  fn area(self) -> i32 {",
+    "    return self.n;",
+    "  }",
+    "}",
+    "",
+    "fn spanArea(r: dyn Span) -> i32 {",
+    "  return r.area();",
+    "}",
+    "",
+  ].join("\n");
+  const MAIN = [
+    'import "circle.rho";',
+    'import "shapes.rho";',
+    "",
+    "fn pick(shape: dyn shapes::Area) -> f64 {",
+    "  return shape.area();",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let c = circle::Circle { r: 1.0 };",
+    "  let a = pick(c as dyn shapes::Area);",
+    "  let b = circle::directArea(c);",
+    "  return a as i32 + b as i32;",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(join(dir, "rho.toml"), `[dependencies]\n`);
+  writeFileSync(join(dir, "shapes.rho"), SHAPES);
+  writeFileSync(join(dir, "circle.rho"), CIRCLE);
+  writeFileSync(join(dir, "more.rho"), MORE);
+  writeFileSync(join(dir, "rope.rho"), ROPE);
+  writeFileSync(join(dir, "main.rho"), MAIN);
+  const uriOf = (file: string): string => pathToFileURL(join(dir, file)).href;
+  const shapesUri = uriOf("shapes.rho");
+  const circleUri = uriOf("circle.rho");
+  const moreUri = uriOf("more.rho");
+  const ropeUri = uriOf("rope.rho");
+  const mainUri = uriOf("main.rho");
+
+  const h = createHarness();
+  h.open(mainUri, MAIN);
+  h.open(shapesUri, SHAPES);
+  h.open(circleUri, CIRCLE);
+  h.open(moreUri, MORE);
+  h.open(ropeUri, ROPE);
+
+  /** The full answer a trait-method anchor must produce, as sorted labels. */
+  const expectedLabels = (): string[] =>
+    [
+      `shapes.rho@1:5`,
+      `circle.rho@7:5`,
+      `circle.rho@17:11`,
+      `main.rho@4:15`,
+      `more.rho@4:11`,
+    ].sort();
+
+  it("references from the trait declaration reach the impls and every dispatch site across files", () => {
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: shapesUri },
+      position: positionOf(SHAPES, "fn area(", 3),
+      context: { includeDeclaration: true },
+    }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
+    assert.deepEqual(
+      refs.map(locationLabel).sort(),
+      expectedLabels(),
+      "the declaration, the impl method, its direct call, and both dispatch sites (the transitive importer included)",
+    );
+  });
+
+  it("the context flag alone governs the declaration, from the trait declaration too", () => {
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: shapesUri },
+      position: positionOf(SHAPES, "fn area(", 3),
+      context: { includeDeclaration: false },
+    }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
+    assert.deepEqual(
+      refs.map(locationLabel).sort(),
+      expectedLabels().filter((label) => !label.startsWith("shapes.rho")),
+      "every site answers, the declaration left out",
+    );
+  });
+
+  it("references from a dyn dispatch site answer the same project-wide set", () => {
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: mainUri },
+      position: positionOf(MAIN, "shape.area();", 6),
+      context: { includeDeclaration: true },
+    }) as Array<{ uri: string; range: { start: { line: number; character: number } } }>;
+    assert.deepEqual(refs.map(locationLabel).sort(), expectedLabels(), "one identity, any anchor");
+  });
+
+  it("go to definition from a dispatch site in an importing file lands in the declaring file", () => {
+    const def = h.request("textDocument/definition", {
+      textDocument: { uri: mainUri },
+      position: positionOf(MAIN, "shape.area();", 6),
+    }) as { uri: string; range: { start: { line: number; character: number } } } | null;
+    assert.ok(def !== null, "the cross-file dispatch site resolves");
+    assert.equal(def.uri, shapesUri, "the trait's declaring file");
+    assert.deepEqual(def.range.start, { line: 1, character: 5 }, "the trait method's name span");
+  });
+
+  it("the same-named trait method of another unit answers with its own identity alone", () => {
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: ropeUri },
+      position: positionOf(ROPE, "fn area(", 3),
+      context: { includeDeclaration: true },
+    }) as Array<{ uri: string }>;
+    assert.ok(refs.length > 0, "the other trait's method navigates");
+    for (const ref of refs) {
+      assert.equal(ref.uri, ropeUri, `only the rope unit answers: ${ref.uri}`);
+    }
+  });
+});
+
+describe("trait-method rename across the project", () => {
+  /**
+   * A fresh copy of the four-file project per rename proof: the proof writes
+   * the renamed files back to disk, so one shared tree would leak a renamed
+   * spelling into the next anchor's disk reads.
+   */
+  function traitProject(): {
+    dir: string;
+    uriOf: (file: string) => string;
+    sources: Map<string, string>;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-traitren-"));
+    const SHAPES = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
+    const CIRCLE = [
+      'import "shapes.rho";',
+      "",
+      "struct Circle {",
+      "  r: f64,",
+      "}",
+      "",
+      "impl shapes::Area for Circle {",
+      "  fn area(self) -> f64 {",
+      "    return self.r * 3.0;",
+      "  }",
+      "}",
+      "",
+      "fn makeArea(r: f64) -> dyn shapes::Area {",
+      "  return Circle { r: r } as dyn shapes::Area;",
+      "}",
+      "",
+      "fn directArea(c: Circle) -> f64 {",
+      "  return c.area();",
+      "}",
+      "",
+    ].join("\n");
+    const MORE = [
+      'import "circle.rho";',
+      "",
+      "fn indirectArea(r: f64) -> f64 {",
+      "  let a = circle::makeArea(r);",
+      "  return a.area();",
+      "}",
+      "",
+    ].join("\n");
+    const ROPE = [
+      "trait Span {",
+      "  fn area(self) -> i32;",
+      "}",
+      "",
+      "struct Rope {",
+      "  n: i32,",
+      "}",
+      "",
+      "impl Span for Rope {",
+      "  fn area(self) -> i32 {",
+      "    return self.n;",
+      "  }",
+      "}",
+      "",
+      "fn spanArea(r: dyn Span) -> i32 {",
+      "  return r.area();",
+      "}",
+      "",
+    ].join("\n");
+    const MAIN = [
+      'import "circle.rho";',
+      'import "shapes.rho";',
+      "",
+      "fn pick(shape: dyn shapes::Area) -> f64 {",
+      "  return shape.area();",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let c = circle::Circle { r: 1.0 };",
+      "  let a = pick(c as dyn shapes::Area);",
+      "  let b = circle::directArea(c);",
+      "  return a as i32 + b as i32;",
+      "}",
+      "",
+    ].join("\n");
+    const sources = new Map<string, string>([
+      ["shapes.rho", SHAPES],
+      ["circle.rho", CIRCLE],
+      ["more.rho", MORE],
+      ["rope.rho", ROPE],
+      ["main.rho", MAIN],
+    ]);
+    writeFileSync(join(dir, "rho.toml"), `[dependencies]\n`);
+    for (const [file, text] of sources) writeFileSync(join(dir, file), text);
+    return { dir, uriOf: (file) => pathToFileURL(join(dir, file)).href, sources };
+  }
+
+  it("rename from the trait declaration edits every site, and the renamed project runs", async () => {
+    const p = traitProject();
+    try {
+      const h = createHarness();
+      h.open(p.uriOf("shapes.rho"), p.sources.get("shapes.rho")!);
+      h.open(p.uriOf("main.rho"), p.sources.get("main.rho")!);
+      const rename = h.request("textDocument/rename", {
+        textDocument: { uri: p.uriOf("shapes.rho") },
+        position: positionOf(p.sources.get("shapes.rho")!, "fn area(", 3),
+        newName: "measure",
+      }) as WorkspaceEdit;
+      const groups = editsByFile(rename);
+      for (const file of ["shapes.rho", "circle.rho", "main.rho", "more.rho"]) {
+        assert.ok(groups.has(p.uriOf(file)), `${file} joins the rename: ${JSON.stringify([...groups.keys()])}`);
+      }
+      assert.ok(!groups.has(p.uriOf("rope.rho")), "the same-named trait of another unit stays out");
+
+      const renamed = new Map<string, string>();
+      for (const file of ["shapes.rho", "circle.rho", "main.rho", "more.rho"]) {
+        const text = p.sources.get(file)!;
+        const renamedText = applyEdits(text, groups.get(p.uriOf(file))!);
+        renamed.set(file, renamedText);
+        assert.ok(!renamedText.includes("area"), `${file} left no 'area' behind`);
+      }
+      assert.match(renamed.get("shapes.rho")!, /fn measure\(self\) -> f64;/, "the trait's signature renamed");
+      assert.match(renamed.get("circle.rho")!, /fn measure\(self\) -> f64 \{/, "the impl's requirement renamed");
+      assert.match(renamed.get("circle.rho")!, /c\.measure\(\);/, "the impl method's direct call renamed");
+      assert.match(renamed.get("main.rho")!, /shape\.measure\(\);/, "the dispatch site renamed");
+      assert.match(renamed.get("more.rho")!, /a\.measure\(\);/, "the transitive dispatch site renamed");
+
+      // The proof, through the real pipeline: write every renamed file back
+      // to disk, run the project's main (the dyn vtable dispatch executes
+      // through the renamed trait method and its impl), and re-check the
+      // sibling root the run does not load.
+      for (const [file, text] of renamed) writeFileSync(join(p.dir, file), text);
+      const ran = await run(renamed.get("main.rho")!, {
+        path: join(p.dir, "main.rho"),
+        resolve: diskResolver(),
+      });
+      assert.ok(
+        ran.ok,
+        `the renamed project runs: ${ran.error ?? ran.diagnostics.map((d) => d.message).join(" | ")}`,
+      );
+      assert.equal(ran.value, 6, "the dispatch sites answer through the renamed method");
+      const checked = checkProject(renamed.get("more.rho")!, {
+        path: join(p.dir, "more.rho"),
+        resolve: diskResolver(),
+      });
+      assert.ok(
+        checked.diagnostics.every((d) => d.severity !== "error"),
+        `the transitive importer compiles after the rename: ${JSON.stringify(checked.diagnostics)}`,
+      );
+    } finally {
+      rmSync(p.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rename from a dispatch site deep in the reverse closure answers the whole project", () => {
+    const p = traitProject();
+    try {
+      const h = createHarness();
+      // The anchor is the transitive importer's dispatch site — a file that
+      // never imports the trait's own unit directly.
+      h.open(p.uriOf("more.rho"), p.sources.get("more.rho")!);
+      const rename = h.request("textDocument/rename", {
+        textDocument: { uri: p.uriOf("more.rho") },
+        position: positionOf(p.sources.get("more.rho")!, "a.area();", 2),
+        newName: "sq",
+      }) as WorkspaceEdit;
+      const groups = editsByFile(rename);
+      for (const file of ["shapes.rho", "circle.rho", "main.rho", "more.rho"]) {
+        assert.ok(groups.has(p.uriOf(file)), `${file} joins the rename: ${JSON.stringify([...groups.keys()])}`);
+      }
+      assert.ok(!groups.has(p.uriOf("rope.rho")), "the other unit's trait method stays out");
+
+      const renamed = new Map<string, string>();
+      for (const file of ["shapes.rho", "circle.rho", "main.rho", "more.rho"]) {
+        const text = p.sources.get(file)!;
+        renamed.set(file, applyEdits(text, groups.get(p.uriOf(file))!));
+      }
+      for (const [file, text] of renamed) writeFileSync(join(p.dir, file), text);
+      for (const root of ["more.rho", "main.rho"]) {
+        const checked = checkProject(renamed.get(root)!, {
+          path: join(p.dir, root),
+          resolve: diskResolver(),
+        });
+        assert.ok(
+          checked.diagnostics.every((d) => d.severity !== "error"),
+          `${root} compiles after the rename: ${JSON.stringify(checked.diagnostics)}`,
+        );
+      }
+    } finally {
+      rmSync(p.dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("trait-method rename's honest limits", () => {
+  it("a dispatch site in a file outside the known set keeps its spelling: the walk edits only the known files", () => {
+    // A manifest-less project: the walk's known set is the declaring
+    // directory's own tree. The importer lives in a sibling tree nothing
+    // scopes and no session opened — outside every guarantee, so the rename
+    // covers the known files and the unknown file is left alone.
+    const outer = mkdtempSync(join(tmpdir(), "rho-lsp-traitlim-"));
+    try {
+      mkdirSync(join(outer, "proj"));
+      mkdirSync(join(outer, "other"));
+      const shapes = ["trait Area {", "  fn area(self) -> f64;", "}", ""].join("\n");
+      const user = [
+        'import "../proj/shapes.rho";',
+        "",
+        "fn useArea(a: dyn Area) -> f64 {",
+        "  return a.area();",
+        "}",
+        "",
+      ].join("\n");
+      writeFileSync(join(outer, "proj", "shapes.rho"), shapes);
+      writeFileSync(join(outer, "other", "user.rho"), user);
+      const shapesUri = pathToFileURL(join(outer, "proj", "shapes.rho")).href;
+      const userUri = pathToFileURL(join(outer, "other", "user.rho")).href;
+      const h = createHarness();
+      h.open(shapesUri, shapes);
+
+      const refs = h.request("textDocument/references", {
+        textDocument: { uri: shapesUri },
+        position: positionOf(shapes, "fn area(", 3),
+        context: { includeDeclaration: true },
+      }) as Array<{ uri: string }>;
+      for (const ref of refs) {
+        assert.notEqual(ref.uri, userUri, "the unknown file's site is never claimed");
+      }
+
+      const rename = h.request("textDocument/rename", {
+        textDocument: { uri: shapesUri },
+        position: positionOf(shapes, "fn area(", 3),
+        newName: "measure",
+      }) as WorkspaceEdit;
+      const groups = editsByFile(rename);
+      assert.ok(groups.has(shapesUri), "the known declaring file renames");
+      assert.ok(!groups.has(userUri), "the unknown file is untouched");
+      assert.equal(readFileSync(join(outer, "other", "user.rho"), "utf8"), user, "the disk text kept its spelling");
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
+  });
+
+  it("an in-memory declaring file keeps the rename refusal, naming the limit", () => {
+    const source = [
+      "trait Area {",
+      "  fn area(self) -> f64;",
+      "}",
+      "",
+      "struct Circle {",
+      "  r: f64,",
+      "}",
+      "",
+      "impl Area for Circle {",
+      "  fn area(self) -> f64 {",
+      "    return self.r;",
+      "  }",
+      "}",
+      "",
+      "fn pick(s: dyn Area) -> f64 {",
+      "  return s.area();",
+      "}",
+      "",
+    ].join("\n");
+    const h = createHarness();
+    const untitledUri = "untitled:trait-scratch";
+    h.open(untitledUri, source);
+
+    // No rename box where the walk cannot ground itself...
+    const prep = h.request("textDocument/prepareRename", {
+      textDocument: { uri: untitledUri },
+      position: positionOf(source, "fn area(", 3),
+    }) as unknown;
+    assert.equal(prep, null, "no rename box for an in-memory declaring file");
+    // ...and the request names the limit.
+    let refusal: unknown;
+    try {
+      refusal = h.request("textDocument/rename", {
+        textDocument: { uri: untitledUri },
+        position: positionOf(source, "fn area(", 3),
+        newName: "measure",
+      });
+      assert.fail("the rename should have been refused");
+    } catch (err) {
+      refusal = (err as Error).message;
+    }
+    assert.match(String(refusal), /not on disk/, "the refusal names the coverage limit");
+
+    // The read-only answers still work inside the buffer.
+    const refs = h.request("textDocument/references", {
+      textDocument: { uri: untitledUri },
+      position: positionOf(source, "fn area(", 3),
+      context: { includeDeclaration: true },
+    }) as Array<{ range: { start: { line: number } } }>;
+    assert.deepEqual(
+      refs.map((r) => r.range.start.line).sort(),
+      [1, 15],
+      "the declaration and this buffer's dispatch site",
+    );
+    const def = h.request("textDocument/definition", {
+      textDocument: { uri: untitledUri },
+      position: positionOf(source, "s.area();", 2),
+    }) as { range: { start: { line: number } } } | null;
+    assert.ok(def !== null && def.range.start.line === 1, "the dispatch site lands on the declaration");
   });
 });
