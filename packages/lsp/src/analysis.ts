@@ -2195,6 +2195,27 @@ export function findAstContextWalk(module: Module, offset: number): AstContext |
           return findContextInBlock(method.body, offset);
         }
         return undefined;
+      case "TraitDecl":
+        // A trait method's signature positions read like a fn declaration's:
+        // the name gets the fnDecl context — the same identity a `dyn`
+        // dispatch site resolves to — and its parameter and return types get
+        // type contexts. There is no body; the signature is everything.
+        for (const method of item.methods) {
+          if (!spanContainsInclusive(method.span, offset)) continue;
+          if (spanContainsInclusive(method.nameSpan, offset)) {
+            return { kind: "fnDecl", decl: method as unknown as FnDecl };
+          }
+          for (const param of method.params) {
+            const inParamType = findContextInTypeExpr(param.type, offset);
+            if (inParamType !== undefined) return inParamType;
+          }
+          if (method.returnType !== undefined) {
+            const inRet = findContextInTypeExpr(method.returnType, offset);
+            if (inRet !== undefined) return inRet;
+          }
+          return undefined;
+        }
+        return undefined;
       default:
         break;
     }
@@ -2943,6 +2964,21 @@ function buildModuleIndex(module: Module): ModuleIndex {
         }
         break;
       }
+      case "TraitDecl": {
+        // A trait method's signature mirrors the impl case's fnDecl record,
+        // bodyless: the name is the declaration a `dyn` dispatch site
+        // resolves to, the parameter and return types are type positions,
+        // and the whole signature claims terminally (nothing inside it is a
+        // context of its own). The walk answers the same way.
+        for (const method of item.methods) {
+          record([method.nameSpan], { kind: "fnDecl", decl: method as unknown as FnDecl });
+          for (const param of method.params) walkTypeExpr(param.type);
+          if (method.returnType !== undefined) walkTypeExpr(method.returnType);
+          claimTerminal(method.span);
+        }
+        claimTerminal(item.span);
+        break;
+      }
       default:
         // An unhandled item kind (a `use`, say) answers nothing and does not
         // claim: the reference walk's item loop continues past it.
@@ -3117,15 +3153,15 @@ function innermostAstNode(
 }
 
 /**
- * The contiguous `//` comment block on the lines directly above a
- * declaration (the way `///` headers are written over std's items), as one
- * string. Undefined when no readable comment sits directly above: every
- * comment of the block stands on its own line (a trailing note on a code
- * line documents nothing that follows it), only whitespace may separate
- * the block's lines, and between the block and the declaration's own line
- * there may be nothing but whitespace and the declaration's keywords.
- * Block comments stay out — they annotate nothing by position the way a
- * line above a name does.
+ * The contiguous `//` comment run on the lines directly above a declaration
+ * (the way `///` headers are written over std's items), as one string.
+ * Undefined when no readable comment sits directly above: every comment of
+ * the run stands on its own line (a trailing note on a code line documents
+ * nothing that follows it), a blank line ends the run — `rho doc`'s law, so
+ * a unit's header comment never joins the first declaration's own run — and
+ * between the run and the declaration's own line there may be nothing but
+ * whitespace and the declaration's keywords. Block comments stay out — they
+ * annotate nothing by position the way a line above a name does.
  */
 function docCommentAbove(doc: AnalysisDoc, nameSpan: Span): string | undefined {
   const declLineStart = doc.text.lastIndexOf("\n", Math.max(0, nameSpan.start - 1)) + 1;
@@ -3138,6 +3174,10 @@ function docCommentAbove(doc: AnalysisDoc, nameSpan: Span): string | undefined {
     if (comment.end > boundary) continue;
     // Code between this comment and the boundary ends the block.
     if (doc.text.slice(comment.end, boundary).trim() !== "") break;
+    // A blank line ends the run, the way `rho doc` reads one: the unit
+    // header a declaration follows stays the module's description and never
+    // rides the declaration's hover too.
+    if (/\n[^\S\n]*\n/.test(doc.text.slice(comment.end, boundary))) break;
     const ownLineStart = doc.text.lastIndexOf("\n", Math.max(0, comment.start - 1)) + 1;
     if (doc.text.slice(ownLineStart, comment.start).trim() !== "") break;
     const text = comment.text.replace(/\s+$/, "");
@@ -3159,13 +3199,17 @@ function moduleDocCommentAbove(module: Compiler.ProjectModuleInfo, nameSpan: Spa
   const local = nameSpan.start - module.base;
   const source = module.source;
   const declLineStart = source.lastIndexOf("\n", Math.max(0, local - 1)) + 1;
-  const lines = source.slice(0, declLineStart).split("\n");
+  // Slice off the final newline first: its split artifact is the empty
+  // string, not a blank line above the declaration.
+  const head = source.slice(0, declLineStart);
+  const lines = head.endsWith("\n") ? head.slice(0, -1).split("\n") : head.split("\n");
   const parts: string[] = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const trimmed = lines[i]!.trim();
-    // Blank lines never break the walk (the scanned-comment law allows one
-    // between the block and the declaration); code ends it.
-    if (trimmed === "") continue;
+    // A blank line ends the run — `rho doc`'s law, and what keeps a unit's
+    // header (a /// block above a blank line) off its first declaration's
+    // hover. Code ends it too.
+    if (trimmed === "") break;
     if (!trimmed.startsWith("//")) break;
     parts.unshift(trimmed.replace(/^\/\/+/, "").trimStart());
   }
@@ -3740,7 +3784,16 @@ function hoverFromContext(
       return hoverForBuiltinType(word, range);
     }
     case "fnDecl": {
-      return { contents: rhoMarkdown(fnHoverLines(ctx.decl.name, ctx.decl, doc.analysis)), range };
+      // The declaration's own doc comment joins the signature, the same
+      // hover a use site's fallback answers with — a declaration is where
+      // the contract is written and where the panel should show it.
+      return {
+        contents: rhoMarkdown(
+          fnHoverLines(ctx.decl.name, ctx.decl, doc.analysis),
+          docMarkdown(docCommentAbove(doc, ctx.decl.nameSpan)),
+        ),
+        range,
+      };
     }
     case "structDecl": {
       const def = resolveStructDefByName(doc, ctx.decl.name);
@@ -4214,6 +4267,37 @@ export function externModulePrefixAt(
 }
 
 /**
+ * The import declaration's path-string position at `offset`, when the caret
+ * sits inside a StringLit whose preceding significant token is the `import`
+ * keyword: the typed path between the opening quote and the caret, with its
+ * start offset. Undefined everywhere else. Token-based — the same shape
+ * `externModulePrefixAt` answers with — so it holds mid-edit while the
+ * import itself does not parse, and an interpolation can never match (an
+ * import path is a plain literal). The prose guard consults this to let the
+ * position through, and the server completes the path's candidates there.
+ */
+export function importPathPrefixAt(
+  doc: AnalysisDoc,
+  offset: number,
+): { prefixStart: number; prefix: string } | undefined {
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind !== "StringLit") return undefined;
+  if (token.text.includes("${")) return undefined;
+  const openQuote = token.span.start;
+  const closeQuote = token.span.end - 1;
+  if (offset <= openQuote || offset > closeQuote) return undefined;
+  let prev: Token | undefined;
+  for (const tok of doc.tokens) {
+    if (tok.kind === "Eof") break;
+    if (tok.span.end <= openQuote) prev = tok;
+    else break;
+  }
+  if (prev === undefined || prev.kind !== "Import") return undefined;
+  const prefixStart = openQuote + 1;
+  return { prefixStart, prefix: doc.text.slice(prefixStart, offset) };
+}
+
+/**
  * The completions for an extern header's module string: the wasm import
  * module names the document's extern declarations already use, deduped,
  * each naming the externs that bind it. The module is the extern feature's
@@ -4464,6 +4548,14 @@ function generalCompletions(
         RANK_MISSING_METHOD,
       );
     }
+  }
+
+  // 0b. A match arm's pattern slot: the scrutinee's variants, spelled the
+  // way an arm reads them — bare. The same reason-the-cursor-is-here rank
+  // the impl gap rides: an arm's variants are what the position asks for,
+  // above every identifier in scope.
+  for (const variant of matchArmVariantsAt(doc, offset)) {
+    add(variant, RANK_MISSING_METHOD);
   }
 
   // 1. Local bindings and parameters in scope at cursor.
@@ -4740,6 +4832,60 @@ function findTraitDeclAnywhere(doc: AnalysisDoc, name: string): TraitDecl | unde
     }
   }
   return undefined;
+}
+
+/**
+ * The variant completions for a match arm's pattern slot: the innermost
+ * match containing the position, its scrutinee's enum resolved through the
+ * checker's own type table (a local enum, an imported one through the
+ * project tables, or the builtin Option/Result), and each variant offered
+ * the way an arm spells it — bare. Empty when the position is not a pattern
+ * slot (inside an arm body or the scrutinee it is a value position), when
+ * the scrutinee's type is unknown to the checker, or when it names no enum.
+ */
+function matchArmVariantsAt(doc: AnalysisDoc, offset: number): CompletionItem[] {
+  const match = innermostAstNode(doc.module, offset, new Set(["MatchExpr"])) as unknown as
+    | (Compiler.MatchExpr & { span: Span })
+    | undefined;
+  if (match === undefined) return [];
+  const scrutinee = match.scrutinee as unknown as Expr;
+  if (spanContainsInclusive((match.scrutinee as unknown as { span: Span }).span, offset)) return [];
+  for (const arm of match.arms) {
+    if (spanContainsInclusive(arm.body.span, offset)) return [];
+  }
+  const type = doc.analysis?.typeOf.get(scrutinee);
+  if (type === undefined || type.kind !== "enum") return [];
+  const items: CompletionItem[] = [];
+  const push = (name: string, payloads: readonly string[], enumLabel: string): void => {
+    items.push({
+      label: name,
+      kind: CompletionItemKind.EnumMember,
+      detail:
+        payloads.length > 0
+          ? `${enumLabel}::${name}(${payloads.join(", ")})`
+          : `${enumLabel}::${name}`,
+    });
+  };
+  // The builtin constructors: wherever an Option/Result sits in the
+  // scrutinee, its two arms' vocabulary rides with it — the generic letters
+  // stand for the instantiation's types, the way the arm writes them.
+  const def = resolveEnumDefByName(doc, baseTypeName(type.def.name)) ?? type.def;
+  const genericBase = def.genericBase;
+  const enumLabel = genericBase ?? type.def.name;
+  if (genericBase === "Option" || genericBase === "Result") {
+    const variants =
+      genericBase === "Option"
+        ? ([["Some", ["T"]], ["None", []]] as const)
+        : ([["Ok", ["T"]], ["Err", ["E"]]] as const);
+    for (const [name, payloads] of variants) {
+      push(name, payloads, enumLabel);
+    }
+    return items;
+  }
+  for (const variant of def.variants) {
+    push(variant.name, variant.payloads.map(formatRhoType), enumLabel);
+  }
+  return items;
 }
 
 /** The `fn name(params) -> ret` line of a trait's method signature. */
@@ -6026,6 +6172,25 @@ function colonColonCompletions(
     }));
   }
 
+  // The builtin Option/Result qualifiers: their constructors are the
+  // checker's, not any source enum's, and `Option::Some` is a spelling an
+  // arm or a value writes — the generic letters stand where the
+  // instantiation's types go.
+  if (qualifier === "Option" || qualifier === "Result") {
+    const variants =
+      qualifier === "Option"
+        ? ([["Some", ["T"]], ["None", []]] as const)
+        : ([["Ok", ["T"]], ["Err", ["E"]]] as const);
+    return variants.map(([name, payloads]) => ({
+      label: name,
+      kind: CompletionItemKind.EnumMember,
+      detail:
+        payloads.length > 0
+          ? `${qualifier}::${name}(${payloads.join(", ")})`
+          : `${qualifier}::${name}`,
+    }));
+  }
+
   // The qualifier names an imported module (or an imported std unit, which
   // the project check loads as one): its pub surface.
   const projectItems = projectModuleCompletions(doc, qualifier);
@@ -6495,15 +6660,21 @@ export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): Signat
     : signaturesOfName(doc, callee);
   if (signatures.length === 0) return null;
 
-  // The overload the caret's argument list fits, in order of preference: an
-  // exact arity match; failing that, the smallest overload that reaches the
-  // caret's argument slot (a caret right after a comma sits in the next
+  // The overload the caret's argument list fits, in order of preference:
+  // the checker's own answer — the call's resolved argument types against
+  // each member's parameter types, exact interned-type equality (the law
+  // `5` lands on the i32 member and `5i64` on the i64 one); failing that,
+  // an exact arity match; failing that, the smallest overload that reaches
+  // the caret's argument slot (a caret right after a comma sits in the next
   // slot, which only the longer overloads have); failing that, the largest
   // — the call may simply over-fill its overload set, and the widest
   // signature is the honest host for the capped parameter below.
   const arityOf = (info: SignatureInformation): number => info.parameters?.length ?? 0;
   const argCount = argIndex + 1;
-  let activeSignature = signatures.findIndex((info) => arityOf(info) === argCount);
+  let activeSignature = overloadByArgTypes(doc, callee, call.paren, signatures);
+  if (activeSignature === -1) {
+    activeSignature = signatures.findIndex((info) => arityOf(info) === argCount);
+  }
   if (activeSignature === -1) {
     let widest = -1;
     for (let i = 0; i < signatures.length; i++) {
@@ -6528,6 +6699,56 @@ export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): Signat
     help.activeParameter = Math.min(argIndex, parameterCount - 1);
   }
   return help;
+}
+
+/**
+ * The overload member the call's written arguments pick, by exact type
+ * identity against the checker's tables: the innermost CallExpr containing
+ * `paren`, each argument's resolved RhoType, and the callee's overload set
+ * (`overloads` — the same table the signature list was built from). The
+ * member whose parameter types all equal the argument types wins; types are
+ * interned, so identity is the checker's own equality. -1 when the call's
+ * arguments are not all typed yet (mid-edit), when the callee names no
+ * overload set, or when no member matches exactly — the arity heuristics
+ * answer then.
+ */
+function overloadByArgTypes(
+  doc: AnalysisDoc,
+  callee: string,
+  paren: number,
+  signatures: SignatureInformation[],
+): number {
+  const analysis = doc.analysis;
+  if (analysis === undefined || signatures.length < 2) return -1;
+  const plain = callee.includes("::") ? callee.split("::").pop()! : callee;
+  // The plain callee's set lives in the document's own tables; a qualified
+  // callee's in the merged project tables, under the qualified name.
+  const set = analysis.overloads.get(plain) ?? doc.project?.overloads.get(callee);
+  if (set === undefined || set.length !== signatures.length) return -1;
+  const callNode = innermostAstNode(doc.module, Math.max(0, paren - 1), new Set(["CallExpr"])) as unknown as
+    | (Compiler.CallExpr & { span: Span })
+    | undefined;
+  if (callNode === undefined) return -1;
+  const argTypes: RhoType[] = [];
+  for (const arg of callNode.args) {
+    const type = analysis.typeOf.get(arg as unknown as Expr);
+    if (type === undefined) return -1;
+    argTypes.push(type);
+  }
+  if (argTypes.length === 0) return -1;
+  for (let i = 0; i < set.length; i++) {
+    const member = set[i]!;
+    if (member.params.length !== argTypes.length) continue;
+    let all = true;
+    for (let p = 0; p < member.params.length; p++) {
+      if (member.params[p]!.type !== argTypes[p]) {
+        all = false;
+        break;
+      }
+    }
+    if (all) return i;
+  }
+  return -1;
 }
 
 // ---------------------------------------------------------------------------
@@ -6890,6 +7111,7 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
 export type RenameTargetKind =
   | "local" // parameters, lets, pattern bindings, loop variables, closure parameters
   | "fn"
+  | "method" // an impl method named through method-call sugar (`recv.name(...)`)
   | "const"
   | "struct"
   | "enum"
@@ -7033,9 +7255,169 @@ export function plainPathSegments(expr: PathExpr): string[] {
   return segments;
 }
 
+/**
+ * The module of `doc.project.modules` a composite span lands in: 0 (the
+ * analyzed document) for a span inside the root text, else the last module
+ * whose base is at or before the span's start — the same rule
+ * `declDocComment` and the compiler's `locateDiagnostic` apply. Only
+ * meaningful for spans past the root text; an in-document span answers 0.
+ */
+function moduleIndexForSpan(doc: AnalysisDoc, span: Span): number {
+  if (span.start < doc.text.length && span.end <= doc.text.length) return 0;
+  const modules = doc.project?.modules;
+  if (modules === undefined) return 0;
+  let owner = 0;
+  for (let i = 0; i < modules.length; i++) {
+    if (span.start >= modules[i]!.base) owner = i;
+    else break;
+  }
+  return owner;
+}
+
+/** The declaring module's base offset (0 for the analyzed document). */
+function moduleBaseOf(doc: AnalysisDoc, moduleIndex: number): number {
+  return moduleIndex === 0 ? 0 : (doc.project?.modules[moduleIndex]?.base ?? 0);
+}
+
+/**
+ * The checker's mangled fn-table key for an impl method's FnDecl node
+ * (`Point__len`), by node identity over the fn table. Undefined when the
+ * checker never ran or the declaration is not an impl method: a free
+ * function's node lives in the same table under its plain name, so the
+ * impl-decl scan is what separates the two.
+ */
+function implMethodMangledName(doc: AnalysisDoc, decl: FnDecl): string | undefined {
+  const fnDecls = doc.analysis?.fnDecls;
+  if (fnDecls === undefined) return undefined;
+  let mangled: string | undefined;
+  for (const [key, node] of fnDecls) {
+    if (node === decl) {
+      mangled = key;
+      break;
+    }
+  }
+  if (mangled === undefined) return undefined;
+  for (const item of doc.module.items) {
+    if (item.kind === "ImplDecl") {
+      for (const method of item.methods) {
+        if (method === decl) return mangled;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether `decl` is a trait's own method signature (not an impl's method of
+ * the same shape). A trait method navigates — hover, go to definition and
+ * references treat it as the declaration a `dyn` dispatch site resolves to —
+ * but does not rename: the interactive rename reaches only what the
+ * declaring unit's importers re-resolve structurally, and a trait method's
+ * dispatch sites answer through the checker's per-file tables, so a rename
+ * offered from the declaration could silently miss sites in other files.
+ */
+function isTraitMethodDecl(doc: AnalysisDoc, decl: FnDecl): boolean {
+  for (const item of doc.module.items) {
+    if (item.kind === "TraitDecl") {
+      for (const method of item.methods) {
+        if ((method as unknown as FnDecl) === decl) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The declaration an impl-method call names, as a rename target. The
+ * checker's `methodCalls` map resolves the call site to a mangled fn name
+ * (`Point__len`), whose `fnDecls` entry is the impl method's own FnDecl —
+ * so the target is the checker's exact answer, not a name-match guess, and
+ * a same-name method on another type never joins. A declared-in-module
+ * method's name span moves into that file's own coordinates (the
+ * imported-target law), with the module index and the mangled name riding
+ * along for the per-file reference walks. `null` when no recorded call's
+ * callee sits at `fieldSpan` (a plain field read among them) or the checker
+ * never ran.
+ */
+export function methodTargetOfFieldAccess(
+  doc: AnalysisDoc,
+  fieldSpan: Span,
+  field: string,
+): RenameTarget | null {
+  const analysis = doc.analysis;
+  if (analysis === undefined) return null;
+  for (const [call, mangled] of analysis.methodCalls) {
+    const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+    if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+    if (callee.fieldSpan.start !== fieldSpan.start || callee.fieldSpan.end !== fieldSpan.end) {
+      continue;
+    }
+    const decl = analysis.fnDecls.get(mangled);
+    if (decl === undefined) return null;
+    const moduleIndex = moduleIndexForSpan(doc, decl.nameSpan);
+    const base = moduleBaseOf(doc, moduleIndex);
+    return {
+      kind: "method",
+      name: field,
+      nameSpan: { start: decl.nameSpan.start - base, end: decl.nameSpan.end - base },
+      siteSpan: fieldSpan,
+      qualifiedName: mangled,
+      moduleIndex,
+    };
+  }
+  // A dyn dispatch (`s.area()` on a `dyn Area` receiver) has no static impl
+  // to land on: the trait's own method declaration is the declaration the
+  // name spells, and the one target every dispatch site of that trait
+  // method shares.
+  for (const [call, info] of analysis.dynMethodCalls) {
+    const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+    if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+    if (callee.fieldSpan.start !== fieldSpan.start || callee.fieldSpan.end !== fieldSpan.end) {
+      continue;
+    }
+    const trait = findTraitDecl(doc.module, info.traitName);
+    const method = trait?.methods[info.methodIndex];
+    if (trait === undefined || method === undefined) return null;
+    const moduleIndex = moduleIndexForSpan(doc, method.nameSpan);
+    const base = moduleBaseOf(doc, moduleIndex);
+    return {
+      kind: "method",
+      name: field,
+      nameSpan: { start: method.nameSpan.start - base, end: method.nameSpan.end - base },
+      siteSpan: fieldSpan,
+      moduleIndex,
+    };
+  }
+  return null;
+}
+
 function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): TargetLookup {
   switch (ctx.kind) {
     case "fnDecl": {
+      // An impl method's declaration resolves as a method target — the same
+      // identity its call sites carry through the checker's records — so
+      // references and rename start consistently from the declaration or
+      // from any `recv.name(...)` site. A free function keeps the
+      // overload-set law below.
+      const methodMangled = implMethodMangledName(doc, ctx.decl);
+      if (methodMangled !== undefined) {
+        const moduleIndex = moduleIndexForSpan(doc, ctx.decl.nameSpan);
+        const base = moduleBaseOf(doc, moduleIndex);
+        return {
+          kind: "method",
+          name: ctx.decl.name,
+          nameSpan: {
+            start: ctx.decl.nameSpan.start - base,
+            end: ctx.decl.nameSpan.end - base,
+          },
+          qualifiedName: methodMangled,
+          moduleIndex,
+        };
+      }
+      // A trait method's signature navigates but does not rename: the
+      // refusal is definitive (null, not undefined) so the position never
+      // falls through to the free-function lookups below.
+      if (isTraitMethodDecl(doc, ctx.decl)) return null;
       // A name with overloads declares several FnDecls; every member's
       // declaration — and every call site, which resolves through the same
       // first-declaration lookup — must resolve to ONE target, so rename
@@ -7050,6 +7432,13 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
     case "enumVariantDecl":
       return { kind: "variant", name: ctx.variant.name, nameSpan: ctx.variant.nameSpan };
     case "fieldAccess":
+      // A method call's callee (`recv.name(...)`) resolves through the
+      // checker's own call-site records — the impl method (or, under `dyn`,
+      // the trait method) the name dispatches to. A plain field read
+      // (`obj.field`, no recorded call) is not renamable: its occurrences
+      // resolve by type, not by scope, and this module's scope walk would
+      // misread them.
+      return methodTargetOfFieldAccess(doc, ctx.fieldSpan, ctx.field) ?? null;
     case "structLitField":
     case "structFieldDecl":
       // Fields are not renamable: their occurrences (`obj.field`, struct
@@ -7807,10 +8196,17 @@ export function collectReferences(
   const found: Span[] = [];
   const consider = (span: Span): void => {
     if (doc.text.slice(span.start, span.end) !== target.name) return;
+    // A token that IS the target's declaration span counts by position:
+    // the declaration is that span, whether or not the occurrence resolves
+    // to a renamable target (a trait method's signature is navigable but
+    // refuses rename, and its dyn dispatch sites still name it).
+    if (sameSpan(span, target.nameSpan)) {
+      if (!includeDeclaration) return;
+      found.push(span);
+      return;
+    }
     const resolved = resolveIdent(doc, span.start, target.name);
     if (resolved === null || !sameSpan(resolved.nameSpan, target.nameSpan)) return;
-    const isDeclaration = sameSpan(span, target.nameSpan);
-    if (isDeclaration && !includeDeclaration) return;
     found.push(span);
   };
   for (const token of doc.tokens) {
@@ -7910,6 +8306,37 @@ export function collectProjectReferences(
   const project = doc.project;
   if (target.qualifiedName === undefined || project === undefined) {
     return docRefs;
+  }
+
+  // A method target (`qualifiedName` is the checker's mangled fn name) is
+  // collected through the checker's own records over the merged program —
+  // the call-site map and the fn table name the exact declaration and every
+  // site that dispatches to it, in every file the merge carries, with no
+  // name-match guessing. The written name at each site is the callee's field
+  // span; per-file coordinates come from each span's owning module.
+  if (target.kind === "method" && doc.analysis !== undefined) {
+    const out: ProjectReference[] = [];
+    const push = (span: Span, isDeclaration: boolean): void => {
+      const moduleIndex = moduleIndexForSpan(doc, span);
+      const base = moduleBaseOf(doc, moduleIndex);
+      out.push({
+        moduleIndex,
+        span: { start: span.start - base, end: span.end - base },
+        isDeclaration,
+      });
+    };
+    const decl = doc.analysis.fnDecls.get(target.qualifiedName);
+    if (decl !== undefined && includeDeclaration) {
+      push(decl.nameSpan, true);
+    }
+    for (const [call, mangled] of doc.analysis.methodCalls) {
+      if (mangled !== target.qualifiedName) continue;
+      const callee = call.callee as { kind?: string; fieldSpan?: Span } | undefined;
+      if (callee?.kind !== "FieldExpr" || callee.fieldSpan === undefined) continue;
+      push(callee.fieldSpan, false);
+    }
+    out.sort((a, b) => a.moduleIndex - b.moduleIndex || a.span.start - b.span.start);
+    return out;
   }
 
   const qualified = target.qualifiedName;

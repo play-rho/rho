@@ -21,6 +21,7 @@ import { splitInterpolation } from "@play-rho/compiler";
 import {
   externModulePrefixAt,
   findTokenAtOffset,
+  importPathPrefixAt,
   positionToOffset,
   type AnalysisDoc,
   type LspPosition,
@@ -44,6 +45,11 @@ export function completionRequestInProse(
   }
   // An extern header's module string: a name position, not prose.
   if (externModulePrefixAt(doc, offset) !== undefined) {
+    return false;
+  }
+  // An import declaration's path string: the same kind of name position,
+  // completed with the std units and the sibling files the build resolves.
+  if (importPathPrefixAt(doc, offset) !== undefined) {
     return false;
   }
   for (const piece of splitInterpolation(token.text)) {

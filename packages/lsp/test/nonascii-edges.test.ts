@@ -389,10 +389,19 @@ describe("signature help on a type-differing overload set", () => {
     "",
   ].join("\n");
 
-  it("lists every overload and keeps the declaration-order first active at equal arity", () => {
+  it("lists every overload and activates the member the written argument picks", () => {
     const h = createHarness();
     h.open(URI, SRC);
-    for (const needle of ['show("hi"', "show(1"]) {
+    // The call's own argument types decide which member is live: the string
+    // literal resolves the string member, the i32 literal the i32 one — the
+    // same checker answer the ambiguity law reads. The list itself stays in
+    // declaration order, and every member's first parameter is the active
+    // one at the caret right behind the argument.
+    const picks: Array<[string, number]> = [
+      ['show("hi"', 1],
+      ["show(1", 0],
+    ];
+    for (const [needle, live] of picks) {
       const help = h.request("textDocument/signatureHelp", {
         textDocument: { uri: URI },
         position: afterOf(SRC, needle),
@@ -405,8 +414,8 @@ describe("signature help on a type-differing overload set", () => {
       );
       assert.equal(
         help.activeSignature,
-        0,
-        "the argument count fits both members: the first declared is active",
+        live,
+        `the member the ${needle} argument's type resolves to is active`,
       );
       assert.equal(help.activeParameter, 0);
     }
