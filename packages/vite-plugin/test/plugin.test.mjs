@@ -24,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, createServer } from "vite";
 import { rhoPlugin, generateModuleDeclarations } from "../dist/index.js";
 import { compileProject } from "@play-rho/compiler";
+import { builtinStdRoot } from "@play-rho/cli/std";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
@@ -346,6 +347,12 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
       libDts.includes("export declare const tagged: (s: string) => string;"),
       "lib.rho.d.ts declares tagged",
     );
+    // The std units the app imports get no declarations beside them: the
+    // builtin std root is a shared surface (the CLI publish pack ships it
+    // verbatim), not an app-owned source directory.
+    const stdRoot = builtinStdRoot();
+    const stray = readdirSync(stdRoot).filter((f) => f.endsWith(".rho.d.ts"));
+    assert.deepEqual(stray, [], "no .d.ts files beside the bundled std units");
   });
 
   it("the dev server serves the std-importing app the same way", async () => {

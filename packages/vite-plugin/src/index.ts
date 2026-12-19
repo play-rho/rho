@@ -483,6 +483,19 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
 
   /** Write (or refresh) the `.d.ts` beside one .rho source. */
   function writeDts(file: string, moduleName: string, wasm: Uint8Array): void {
+    // A std unit gets no declarations beside it. The app's TypeScript never
+    // imports a std unit directly — std imports live inside rho code and the
+    // compiler resolves them — while the std trees are shared surfaces: the
+    // CLI package's bundled copy here, the installed package's source in an
+    // app. A stray generated file would ride that tree everywhere (the CLI
+    // publish pack ships its bundled copy verbatim).
+    const dir = path.dirname(file);
+    const installed = installedStdRoot(dir);
+    for (const stdRoot of [bundledStdRoot, installed]) {
+      if (stdRoot === null || stdRoot === undefined) continue;
+      const rel = path.relative(stdRoot, file);
+      if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return;
+    }
     const dts = generateModuleDeclarations(wasm, { moduleName });
     if (dts === undefined) return;
     const dtsPath = `${file}.d.ts`;
