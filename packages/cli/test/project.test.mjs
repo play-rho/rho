@@ -120,17 +120,14 @@ describe("rho projects", () => {
       assert.equal(
         main,
         [
+          '// `println` is builtin, and "${expr}" interpolates any value with Show.',
           "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
-          '// a unit in (the ".rho" spelling works too), and its items are used',
-          "// qualified. A relative import stays yours: it resolves against this",
-          "// file's directory.",
-          'import "std/fmt";',
+          '// a unit in (the ".rho" spelling works too), and its items — fmt::str,',
+          "// fmt::f64, the width/precision Spec — are used qualified. A relative",
+          "// import stays yours: it resolves against this file's directory.",
           "",
           "fn main() -> i32 {",
-          '  // The default Spec pads numbers; prec 0 lets a string through whole.',
-          "  let mut spec = fmt::spec();",
-          "  spec.prec = 0;",
-          '  println(fmt::str("hello, world", spec));',
+          '  println("hello, world");',
           "  0",
           "}",
           "",
@@ -145,6 +142,38 @@ describe("rho projects", () => {
       // The scaffolded program is formatted and checks clean.
       assert.equal(rhoIn(projectDir, "fmt", "--check", "src").status, 0);
       assert.equal(rhoIn(projectDir, "check", join("src", "main.rho")).status, 0);
+    }));
+
+  it("the fresh scaffold compiles with zero warnings and runs its pinned output", () =>
+    inScratch((dir) => {
+      // The clean-first-run law: a brand-new project compiles with no
+      // diagnostic of any severity. Warnings surface on stderr even when a
+      // command succeeds, so every command's stderr must stay empty — and
+      // `rho run` prints exactly the line the template pins.
+      assert.equal(rhoIn(dir, "init", "clean").status, 0);
+      const project = join(dir, "clean");
+
+      const check = rhoIn(project, "check");
+      assert.equal(check.status, 0, check.stderr);
+      assert.equal(check.stdout, "src/main.rho: ok\n");
+      assert.equal(check.stderr, "");
+
+      const build = rhoIn(project, "build");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /^wrote target\/clean\/clean\.wasm \(\d+ bytes\)\n$/);
+      assert.equal(build.stderr, "");
+
+      const run = rhoIn(project, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "hello, world\n");
+      assert.equal(run.stderr, "");
+
+      const test = rhoIn(project, "test");
+      assert.equal(test.status, 0, test.stdout + test.stderr);
+      assert.equal(test.stdout, "✔ smoke — the scaffold compiles and runs\n1 passed, 0 failed\n");
+      assert.equal(test.stderr, "");
+
+      assert.equal(rhoIn(project, "fmt", "--check", "src").status, 0);
     }));
 
   it("init with no directory scaffolds the working directory", () =>
@@ -270,12 +299,18 @@ describe("rho projects", () => {
       assert.match(result.stdout, /hello, world\n/);
     }));
 
-  it("the std-importing scaffold runs under plain wasmtime — std flattens at compile time", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+  it("a std-importing project builds a plain WASI command — std flattens at compile time", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
     inScratch((dir) => {
-      // The scaffold's entry imports "std/fmt"; if std resolved anywhere but
-      // compile time, this artifact could not be a plain WASI command.
+      // The scaffold's hello world prints through the builtin println alone;
+      // the std law gets its own entry: a std-importing main written into a
+      // scaffolded project. If std resolved anywhere but compile time, this
+      // artifact could not be a plain WASI command.
       assert.equal(rhoIn(dir, "init", "stdwt").status, 0);
       const project = join(dir, "stdwt");
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        'import "std/fmt";\n\nfn main() -> i32 {\n  println(fmt::i32(7, fmt::spec()));\n  0\n}\n',
+      );
       const built = rhoIn(project, "build");
       assert.equal(built.status, 0, built.stderr);
       const wasmPath = join(project, "target", "stdwt", "stdwt.wasm");
@@ -290,7 +325,7 @@ describe("rho projects", () => {
       const plain = spawnSync("wasmtime", ["run", wasmPath], { encoding: "utf8" });
       assert.equal(plain.error, undefined);
       assert.equal(plain.status, 0, plain.stderr);
-      assert.match(plain.stdout, /hello, world\n/);
+      assert.equal(plain.stdout, "7\n");
     }));
 
   it("single-file run --wasmtime resolves std the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
