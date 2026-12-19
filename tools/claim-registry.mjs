@@ -3005,6 +3005,9 @@ fn countPaths(svg: string, from: i32) -> i32 {
       Result::Ok(_) => {},
     }
     count += 1;
+    at = indexOfFrom(svg, "<path d=\\\"", dEnd);
+  }
+  count
 }
 
 fn indexOfFrom(s: string, needle: string, from: i32) -> i32 {
