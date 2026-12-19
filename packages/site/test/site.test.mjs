@@ -55,6 +55,23 @@ const examples = new Map(
   ]),
 );
 
+/** Escape one literal for interpolation into a RegExp. */
+const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The embedded std sources (app/data/generated/std-sources.ts): the bytes
+// std-embed.ts serves and the Node-side sweeps (the deep-link compile sweep,
+// the reference runs the landing and playground tests compare the browser
+// against) resolve std imports through.
+const STD_LAYER = new Map();
+for (const [stem, source] of Object.entries(STD_SOURCES)) {
+  for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
+    if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
+  }
+}
+const DEPENDENCY_UNITS = new Map([
+  ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
+]);
+
 /** Every built page and the copy layers its route renders with. */
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
@@ -148,8 +165,7 @@ describe("built website", () => {
     // The docverb convention: a unit's top-of-file `///` run is the module's
     // description, `# Named` lines inside any run are sections, and a fenced
     // rho block is a code example. Every shipped unit follows the
-    // convention (the 2026-12 docs migration covered them all), so the law
-    // now runs over all of them: the intro section
+    // convention, so the law now runs over all of them: the intro section
     // ahead of Functions, sub-headings for the sections, and the
     // highlighted code figures with their copy buttons.
     const units = readdirSync(join(SITE, "..", "..", "std"))
@@ -507,13 +523,14 @@ describe("built website", () => {
     }
 
     // The api page's doc fences round-trip with the depth-1 base (the loop
-    // above checked payloads; here the base and the count). The api page
-    // renders 116 doc-fence figures — one per documented example fence in
-    // the std reference (each fenced by tools/doc-examples.test.mjs);
-    // raise the pin when std doc examples grow.
+    // above checked payloads; here the base and the count). The pin tracks
+    // the generated api page's doc-fence count — one figure per documented
+    // example fence in the std reference (each fenced by
+    // tools/doc-examples.test.mjs); 125 measured on the current reference.
+    // Raise the pin when std doc examples grow.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 117, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 125, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -627,15 +644,8 @@ describe("built website", () => {
 
     // The embedded std sources (app/data/generated/std-sources.ts): the
     // bytes std-embed.ts serves and the run resolves std imports through.
-    const stdLayer = new Map();
-    for (const [stem, source] of Object.entries(STD_SOURCES)) {
-      for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-        if (!stdLayer.has(key)) stdLayer.set(key, source);
-      }
-    }
-    const dependencyUnits = new Map([
-      ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
-    ]);
+    const stdLayer = STD_LAYER;
+    const dependencyUnits = DEPENDENCY_UNITS;
 
     // The files map one arrival builds. A `?std=` link lands on the
     // bootstrap's synthesized root — a main.rho that imports the unit —
@@ -690,11 +700,11 @@ describe("built website", () => {
           `  href: ${href.slice(0, 120)}…`,
       );
     }
-    // 354 card programs (the landing, the guide's and spec's cards, the
+    // 370 card programs (the landing, the guide's and spec's cards, the
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
     assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 399, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 415, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2424,10 +2434,8 @@ describe("built website", () => {
     assert.ok(gzipKb("docs") < 4, "docs hub grew past its budget");
     // The alias pages' overview body (the data-layout trio, the slices
     // field-path law, the format-specs knob table, the Show-trait and
-    // Result-main laws and the escapes list) on both faces. Re-measured
-    // 2026-12-19 when the field-path law, the observing reads and the
-    // builtin slice `==` joined both faces: spec-alias 46.49,
-    // spec-zh-alias 47.83.
+    // Result-main laws, the builtin slice `==` and the escapes list) on
+    // both faces (spec-alias measures 46.49, spec-zh-alias 47.83).
     assert.ok(gzipKb("spec-alias") < 48, "spec-alias grew past its budget");
     assert.ok(gzipKb("spec-zh-alias") < 50, "spec-zh-alias grew past its budget");
     // The /std index: the page's copy and the unit cards' frame — the unit
@@ -2460,9 +2468,10 @@ describe("built website", () => {
     for (const unit of STD_UNITS) {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
-    // The 45-unit reference total.
+    // The 45-unit reference total with every unit's documented members
+    // (measures 675.60).
     assert.ok(
-      unitChunkTotal < 670,
+      unitChunkTotal < 680,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2478,12 +2487,14 @@ describe("built website", () => {
       ["text", 40],
       // inflate: the decompressor's source and docs.
       ["inflate", 22],
-      // json: the parser/writer surface with its law docs.
-      ["json", 27],
+      // json: the parser/writer surface with its law docs, serializeText
+      // and obj included (measures 29.98).
+      ["json", 31],
       // regex: the pattern engine's source and docs.
       ["regex", 23],
-      // math: the integer-scalar family with its clamp/abs law docs.
-      ["math", 26],
+      // math: the integer-scalar family with its clamp/abs/round law docs
+      // (measures 27.38).
+      ["math", 29],
     ]) {
       assert.ok(
         unitChunks.get(unit) < ceiling,
@@ -2493,9 +2504,9 @@ describe("built website", () => {
     // The api page's route chunk: the generated reference body — every
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
-    // carries) — the payload the page renders. Raise when the documented
-    // surface grows.
-    assert.ok(gzipKb("api") < 133, "api grew past its budget");
+    // carries) — the payload the page renders, every documented member
+    // included (measures 134.41). Raise when the documented surface grows.
+    assert.ok(gzipKb("api") < 136, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2577,10 +2588,10 @@ describe("built website", () => {
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
-    // prerendered pages at build time. Raise when pages, sections or
-    // documented items grow.
+    // prerendered pages at build time, every documented std item included
+    // (measures 74.61). Raise when pages, sections or documented items grow.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 74, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 76, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page — the design system's token
     // layer (the type and spacing scales, the semantic aliases, the light
     // palette as --lw-* primitives), the chrome (grouped nav, search
@@ -2851,9 +2862,7 @@ describe("website in a real browser", () => {
     await server?.close();
   });
 
-  const expected = (file) => examples.get(file).expect;
-
-  /** The documented result a card badge shows: `→ N` from the `// expect:` header. */
+  /** The documented result a card badge shows: `→ N` from the card's `data-expect`. */
   const badgeExpect = (badge) => badge.replace(/^→ /, "");
 
   it("guide page: every card compiles and runs in the browser and returns its documented result", { skip }, async () => {
@@ -2911,7 +2920,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("examples page: every example runs and matches its // expect: result", { skip }, async () => {
+  it("examples page: every example runs and returns the value its badge documents", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/docs/examples/?selftest=1` });
     try {
       const report = await page.selftest(120000);
@@ -2922,11 +2931,22 @@ describe("website in a real browser", () => {
           examples.has(card.name),
           `the gallery shows '${card.name}', which is not in examples/`,
         );
-        const want = badgeExpect(card.expect);
-        assert.equal(want, expected(card.name), `${card.name}: badge disagrees with the example header`);
-        assert.ok(
-          card.output.includes(`main() → ${want}`),
-          `${card.name}: expected main() → ${want}, got ${card.output}`,
+        assert.notEqual(badgeExpect(card.expect), "", `${card.name}: the card documents no result`);
+      }
+      // The run's value node must equal the value the page documents: each
+      // card states its result in the `data-expect` attribute (the badge the
+      // build rendered from it), and the browser run of the example must
+      // return exactly that.
+      const runs = await page.evaluate(
+        "[...document.querySelectorAll('[data-example]')].map((card) => [card.dataset.example, card.dataset.expect ?? null, card.querySelector('.run-output .value')?.textContent ?? null])",
+      );
+      assert.equal(runs.length, report.cards.length, "every gallery card's strip rendered");
+      for (const [file, expect, value] of runs) {
+        assert.ok(expect !== null && expect !== "", `${file}: the card states no data-expect`);
+        assert.equal(
+          value,
+          `main() → ${expect}`,
+          `${file}: the run returned '${value}', the card documents '${expect}'`,
         );
       }
       // The gallery headings carry the example titles, localized by the switch.
@@ -3094,12 +3114,13 @@ describe("website in a real browser", () => {
       // real source — the exact text the reference was generated from.
       assert.equal(await page.evaluate("document.querySelector('.std-src').open"), false);
       await page.evaluate("document.querySelector('.std-src').setAttribute('open', '')");
-      // json's source opens with the docverb shape: the version line, then
-      // the module doc run (a classic unit still opens with its `//`
-      // header — the panel shows whichever the source carries).
-      assert.match(
-        await page.evaluate("document.querySelector('.std-src-code code').textContent.slice(0, 120)"),
-        /^\/\/ version: 1\.1\.0\n\/\/\/ json — a JSON parser/,
+      // The opened panel is the unit's own source, byte for byte: the
+      // version line and the module doc run the file actually carries (the
+      // version moves when the unit's API moves; the panel follows it).
+      const jsonSource = readFileSync(join(SITE, "..", "..", "std", "json.rho"), "utf8");
+      assert.equal(
+        await page.evaluate("document.querySelector('.std-src-code code').textContent.slice(0, 160)"),
+        jsonSource.slice(0, 160),
         "the opened source panel shows the unit's own source",
       );
       // The switch translates the page's frame and labels; the generated
@@ -4012,21 +4033,51 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("landing page: every code card and benchmark runs and returns the documented value", { skip }, async () => {
+  it("landing page: every code card and benchmark runs and returns its program's real value", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/?selftest=1` });
     try {
       const report = await page.selftest();
       assert.equal(report.cards.length, 5, "the hero card and the four tour stops");
-      for (const card of report.cards) {
-        assert.equal(card.state, "done", `${card.file}: ${card.output}`);
-        // Example cards document their result in the example header; the
-        // teaser module's main returns 0.
-        const want = examples.has(card.file) ? expected(card.file) : "0";
-        assert.ok(card.output.startsWith(`main() → ${want}`), `${card.file}: ${card.output}`);
+      // The run strips, read from the DOM the selftest left behind: the
+      // `.value` node carries main's return and the `.detail` node the run's
+      // cost line (module size · compile time · run time), side by side.
+      // The value must equal what the same program yields in Node through
+      // the real pipeline — the examples' suites pin the math; the page has
+      // to agree with it.
+      const strips = await page.evaluate(
+        "[...document.querySelectorAll('[data-example], [data-inline]')].map((card) => [card.dataset.example ?? card.dataset.name ?? '', card.querySelector('.run-output')?.dataset.state ?? '', card.querySelector('.run-output .value')?.textContent ?? null, card.querySelector('.run-output .detail')?.textContent ?? null])",
+      );
+      assert.equal(strips.length, report.cards.length, "every landing card's strip rendered");
+      for (const [index, [name, state, value, detail]] of strips.entries()) {
+        const card = report.cards[index];
+        assert.equal(name, card.file, "the strips line up with the selftest's cards");
+        assert.equal(state, "done", `${name}: ${card.output}`);
+        const reference = await compiler.run(examples.get(name).program, {
+          path: name,
+          resolve: (path) => STD_LAYER.get(path) ?? null,
+          dependencyUnits: DEPENDENCY_UNITS,
+        });
+        assert.equal(reference.ok, true, `${name}: the reference run failed: ${reference.error ?? ""}`);
+        assert.equal(value, `main() → ${reference.value ?? ""}`, `${name}: the strip shows '${value}'`);
+        assert.match(
+          detail,
+          /^\d+(?:\.\d+)? (?:KB|B) wasm · compiled in \d+\.\d{2} ms · ran in \d+\.\d{2} ms$/,
+          `${name}: the strip's cost line: ${detail}`,
+        );
       }
       assert.equal(report.benchmarks.length, 3);
       for (const row of report.benchmarks) {
-        assert.equal(row.value, expected(row.file), `${row.file} returned '${row.value}'`);
+        const reference = await compiler.run(examples.get(row.file).program, {
+          path: row.file,
+          resolve: (path) => STD_LAYER.get(path) ?? null,
+          dependencyUnits: DEPENDENCY_UNITS,
+        });
+        assert.equal(reference.ok, true, `${row.file}: the reference run failed: ${reference.error ?? ""}`);
+        assert.equal(
+          row.value,
+          String(reference.value ?? ""),
+          `${row.file} returned '${row.value}', the program yields '${reference.value}'`,
+        );
         assert.equal(row.alive, "0", `${row.file} left heap objects behind`);
         assert.match(row.compile, /^\d+\.\d\d ms$/);
         assert.match(row.bytes, /^\d+(\.\d+)? (KB|B)$/);
@@ -4171,14 +4222,11 @@ describe("website in a real browser", () => {
           assert.match(run.diagnostics, /No diagnostics/);
           continue;
         }
-        // An example with a `// expect-print:` header prints before it
-        // returns. The output panel carries stdout AND stderr in print order,
-        // so the stdout-only expectation must be an inclusion check; the
-        // stderr-writing example gets its own exact assertions below.
-        const printed = examples.get(run.file).expectPrint;
-        const wanted = printed
-          ? `${printed.join("\n")}\nmain() → ${expected(run.file)}`
-          : `main() → ${expected(run.file)}`;
+        // The stderr-writing example gets its own exact assertion below;
+        // every other example's panel must be exactly what the program
+        // yields in Node through the real pipeline — the printed bytes
+        // (stdout in print order), then the value line, then the run's own
+        // cost line (module size · compile time · run time · live objects).
         const stderrExample = run.file === "24-stderr.rho";
         if (stderrExample) {
           assert.match(
@@ -4187,7 +4235,21 @@ describe("website in a real browser", () => {
             `${run.file}: ${run.output}`,
           );
         } else {
-          assert.ok(run.output.startsWith(wanted), `${run.file}: ${run.output}`);
+          const reference = await compiler.run(examples.get(run.file).program, {
+            path: run.file,
+            resolve: (path) => STD_LAYER.get(path) ?? null,
+            dependencyUnits: DEPENDENCY_UNITS,
+          });
+          assert.equal(reference.ok, true, `${run.file}: the reference run failed: ${reference.error ?? ""}`);
+          assert.equal(reference.stderr, "", `${run.file}: the reference run wrote stderr: ${reference.stderr}`);
+          assert.match(
+            run.output,
+            new RegExp(
+              `^${escapedForRegex(reference.stdout)}main\\(\\) → ${escapedForRegex(String(reference.value))}\n` +
+                `\\d+(?:\\.\\d+)? (?:KB|B) wasm · compiled in \\d+\\.\\d{2} ms · ran in \\d+\\.\\d{2} ms · \\d+ objects alive$`,
+            ),
+            `${run.file}: ${run.output}`,
+          );
         }
         assert.match(run.diagnostics, /No diagnostics/);
       }
