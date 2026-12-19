@@ -85,7 +85,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and answers to a dot: with <code>import \"std/text\";</code> in scope, <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a dot-call the receiver's own surface cannot answer resolves over the imported units, whose functions take the receiver as their first parameter — and the qualified spelling stays the disambiguator when two units would both fit.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells. Search lives in <code>std/text</code> and answers to a dot: with <code>import \"std/text\";</code> in scope, <code>s.contains(needle)</code> calls <code>text::contains(s, needle)</code> — a dot-call the receiver's own surface cannot answer resolves over the imported units, whose functions take the receiver as their first parameter — and the qualified spelling stays the disambiguator when two units would both fit. The receiver itself may be another call's result: with <code>std/iter</code> in scope, <code>iter::map(parts, f).sum()</code> resolves <code>.sum</code> onto the mapped array — no temporary named.",
     "guide.strings.body2":
       "Printing goes through <code>Show</code>, the language's one printing contract: <code>println</code> and the other print builtins — and <code>${...}</code> interpolation — render any value carrying <code>Show</code>, through a user <code>impl Show for T</code> when the program writes one, otherwise the compiler-provided default printer (a struct as <code>P { x: 1 }</code>, an enum variant as <code>Fork(a, b)</code>, arrays as <code>[1, 2, 3]</code>). A string printed directly stays raw; nested inside a composite it prints quoted.",
     "guide.strings.body3":
@@ -93,7 +93,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
-      "<code>as</code> moves between numeric kinds, and the language's byte law is spelled out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in byte string, and <code>for b in bytes</code> walks it byte by byte.",
+      "<code>as</code> moves between numeric kinds, and the language's byte law is spelled out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in byte string, and <code>for b in bytes</code> walks it byte by byte. Comparison is the operator, not a hand-rolled walk: <code>==</code> on two <code>Bytes</code> gates on length and then compares bytewise — the same structural law walks two arrays element-wise — and <code>!=</code> is its negation.",
 
     "guide.memory.title": "Memory without a collector",
     "guide.memory.body":
@@ -113,9 +113,17 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body3":
       "The one deliberate exception is <code>std/clock</code>: it reads the host through two externs in the <code>rho_clock</code> namespace, which <code>rho run</code> and the site's run paths provide out of the box (and <code>--extern rho_clock=\u2026</code> replaces) — a host without them names the missing import, the same loud refusal every extern gives.",
 
+    "guide.projects.title": "One directory, one project",
+    "guide.projects.body":
+      "A directory with a <code>rho.toml</code> manifest is a project, and the manifest-aware commands — <code>rho run</code>, <code>rho build</code>, <code>rho check</code>, <code>rho doc</code>, <code>rho test</code>, <code>rho package</code> — take the directory in place of the working directory: <code>rho run examples/projects/geometry</code> finds the manifest at or above the named directory and acts on that project, no <code>cd</code> needed. The search walks upward, so any subdirectory of the project works, and a directory with no manifest at or above it is refused, naming the directory and <code>rho init</code>, which scaffolds one. Inside a project <code>rho run</code> builds the entry — <code>src/main.rho</code> by default — and runs the built module, <code>rho build</code> writes it under <code>target/</code> — <code>target/hello/hello.wasm</code> for a project named hello — and <code>rho check</code> type-checks the entry without emitting one.",
+    "guide.projects.body2":
+      "Named a directory, <code>rho test</code> searches the whole project for <code>*.test.rho</code> files — rooted at the manifest — and compiles them with the project's <code>[build]</code> options and <code>[dependencies]</code> graph, so a test sees what the program sees; a test file named directly stays single-file. <code>rho doc</code> prints the project's public API as markdown, and <code>rho package</code> zips the built module with exactly the sources that produced it. The boundary points both ways: a compiled module named to a source-only command (<code>rho build</code>, <code>rho check</code>, <code>rho doc</code>, <code>rho fmt</code>) is refused with the pointed cure — <code>rho run app.wasm</code> — instead of a wall of binary-noise parse errors.",
+    "guide.projects.readme":
+      "The full project reference — the manifest's tables, the dependencies law — lives in the repository README's <a href=\"https://github.com/play-rho/rho#projects\" rel=\"noopener noreferrer\">Projects</a> section.",
+
     "guide.testing.title": "Tests",
     "guide.testing.body":
-      "A file named <code>*.test.rho</code> is a test program, and its header lines are machine-checkable: an optional <code>// title:</code>, an optional <code>// expect:</code> stating what <code>main()</code> must return — the process exit status — and repeated <code>// expect-print:</code> lines for the whole stdout. <code>rho test</code> discovers those files under the current directory; a compile error or a trap is a failed test rather than a crashed runner, and the exit status is 0 only when every test passed.",
+      "A file named <code>*.test.rho</code> is a test program, and its header lines are machine-checkable: an optional <code>// title:</code>, an optional <code>// expect:</code> stating what <code>main()</code> must return — the process exit status — and repeated <code>// expect-print:</code> lines for the whole stdout. <code>rho test</code> discovers those files — under the current directory, or across the project a directory argument names, compiled with that project's <code>[build]</code> options and <code>[dependencies]</code> (a test file named directly stays single-file); a compile error or a trap is a failed test rather than a crashed runner, and the exit status is 0 only when every test passed.",
     "guide.testing.body2":
       "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, and the exit code answers whether anything failed.",
 
@@ -158,7 +166,7 @@ export const GUIDE_COPY: Copy = {
       "Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.",
     "tooling.cli.title": "Command line",
     "tooling.cli.body":
-      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> — and every command answers <code>--help</code> (or <code>rho help</code>) with its own manual. <code>rho run</code> also takes a module <code>rho build</code> wrote: <code>rho run app.wasm</code> runs a compiled module as it stands — the playground's Download button hands you the same file — with the same engine and host law, no recompile. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
+      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code>, <code>rho fmt</code>, <code>rho doc</code>, <code>rho init</code> and <code>rho package</code> — and every command answers <code>--help</code> (or <code>rho help</code>) with its own manual. Each source command also takes a project directory in place of a file, its manifest found at or above the named directory (see <a href=\"#projects\">Projects</a>, above). <code>rho run</code> also takes a module <code>rho build</code> wrote: <code>rho run app.wasm</code> runs a compiled module as it stands — the playground's Download button hands you the same file — with the same engine and host law, no recompile. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
     "tooling.lsp.title": "Language server",
     "tooling.lsp.body":
       "Diagnostics as you type, hover — a std fn's hover carries its unit's doc comment above the signature — go to definition, completion and document symbols: after a dot, completion offers the imported units' functions whose first parameter takes the receiver, the same surface the method-call sugar resolves. It speaks JSON-RPC over stdio and has no runtime dependencies.",
@@ -253,7 +261,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。搜索住在 <code>std/text</code> 里，而且以点号应答：作用域里有 <code>import \"std/text\";</code> 时，<code>s.contains(needle)</code> 调用的是 <code>text::contains(s, needle)</code>——接收者自身表面应答不了的点号调用会跨被导入单元解析，那些函数的首参数接受该接收者——而两个单元都合适时，限定拼法仍是消歧器。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。搜索住在 <code>std/text</code> 里，而且以点号应答：作用域里有 <code>import \"std/text\";</code> 时，<code>s.contains(needle)</code> 调用的是 <code>text::contains(s, needle)</code>——接收者自身表面应答不了的点号调用会跨被导入单元解析，那些函数的首参数接受该接收者——而两个单元都合适时，限定拼法仍是消歧器。接收者本身也可以是另一次调用的结果：作用域里有 <code>std/iter</code> 时，<code>iter::map(parts, f).sum()</code> 把 <code>.sum</code> 解析到映射出的数组上——连临时变量都不必命名。",
     "guide.strings.body2":
       "打印经由 <code>Show</code> 走出——这门语言唯一的打印契约：<code>println</code> 与其他打印内建、以及 <code>${...}</code> 插值，都渲染任何携带 <code>Show</code> 的值——程序写了 <code>impl Show for T</code> 就经用户的 impl 渲染，否则经编译器提供的默认打印机（struct 渲染为 <code>P { x: 1 }</code>，enum 变体渲染为 <code>Fork(a, b)</code>，数组渲染为 <code>[1, 2, 3]</code>）。直接打印的字符串保持原样；嵌在复合值里则带引号打印。",
     "guide.strings.body3":
@@ -261,7 +269,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":
-      "<code>as</code> 在数值类型之间搬运，语言的 byte 法则写得明明白白：<code>byte</code> 运算掩码到低 8 位，每次转换都说明位往哪边移——没有任何静默的重新解释。<code>Bytes</code> 是内建的字节串，<code>for b in bytes</code> 一个字节一个字节地走。",
+      "<code>as</code> 在数值类型之间搬运，语言的 byte 法则写得明明白白：<code>byte</code> 运算掩码到低 8 位，每次转换都说明位往哪边移——没有任何静默的重新解释。<code>Bytes</code> 是内建的字节串，<code>for b in bytes</code> 一个字节一个字节地走。比较就是运算符，而不是手写的循环：两个 <code>Bytes</code> 的 <code>==</code> 先过长度门，再逐字节比较——同一结构法则也逐元素走过两个数组——<code>!=</code> 是它的否定。",
 
     "guide.memory.title": "没有回收器的内存管理",
     "guide.memory.body":
@@ -281,9 +289,17 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body3":
       "唯一有意的例外是 <code>std/clock</code>：它通过 <code>rho_clock</code> 命名空间里的两个 extern 读取宿主，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可将其替换）——没有它们的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
 
+    "guide.projects.title": "一个目录，一个项目",
+    "guide.projects.body":
+      "带 <code>rho.toml</code> 清单的目录就是一个项目，感知清单的命令——<code>rho run</code>、<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho test</code>、<code>rho package</code>——都以目录代替工作目录：<code>rho run examples/projects/geometry</code> 在命名目录或其上层找到清单，并对那个项目行事，无需 <code>cd</code>。查找一路向上，所以项目的任意子目录都行；上下都找不到清单的目录会被拒绝，并点名该目录与 <code>rho init</code>——由它搭好脚手架。在项目之内，<code>rho run</code> 编译入口（默认 <code>src/main.rho</code>）并运行编出的模块，<code>rho build</code> 把模块写进 <code>target/</code> 之下——名为 hello 的项目就是 <code>target/hello/hello.wasm</code>——<code>rho check</code> 只对入口做类型检查、不产出模块。",
+    "guide.projects.body2":
+      "给 <code>rho test</code> 命名一个目录，它就以清单为根搜遍整个项目的 <code>*.test.rho</code> 文件，并用项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 图编译它们——测试看见的与程序看见的一样；直接点名测试文件仍是单文件命令。<code>rho doc</code> 把项目的公开 API 打印成 markdown，<code>rho package</code> 把编出的模块连同恰好产出它的那些源码打进 zip。边界双向把关：把编译好的模块交给只吃源码的命令（<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho fmt</code>）会得到对症的拒绝——<code>rho run app.wasm</code>——而不是满屏的二进制噪音解析错误。",
+    "guide.projects.readme":
+      "完整的项目参考——清单的各张表、依赖法则——见仓库 README 的<a href=\"https://github.com/play-rho/rho#projects\" rel=\"noopener noreferrer\">项目</a>一节。",
+
     "guide.testing.title": "测试",
     "guide.testing.body":
-      "名为 <code>*.test.rho</code> 的文件是测试程序，它的头部行是机器可查的：可选的 <code>// title:</code>，可选的 <code>// expect:</code> 写明 <code>main()</code> 必须返回的值——也就是进程退出状态——以及一条条 <code>// expect-print:</code> 写出完整的 stdout。<code>rho test</code> 会在当前目录下发现这些文件；编译错误或陷阱是“测试失败”，而不是测试器崩溃，退出状态只有全部通过才是 0。",
+      "名为 <code>*.test.rho</code> 的文件是测试程序，它的头部行是机器可查的：可选的 <code>// title:</code>，可选的 <code>// expect:</code> 写明 <code>main()</code> 必须返回的值——也就是进程退出状态——以及一条条 <code>// expect-print:</code> 写出完整的 stdout。<code>rho test</code> 会发现这些文件——当前目录之下，或目录参数点名的整个项目，并用该项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 编译（直接点名测试文件仍是单文件命令）；编译错误或陷阱是“测试失败”，而不是测试器崩溃，退出状态只有全部通过才是 0。",
     "guide.testing.body2":
       "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，退出码回答是否有任何失败。",
 
@@ -324,7 +340,7 @@ export const GUIDE_COPY: Copy = {
     "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
     "tooling.cli.title": "命令行",
     "tooling.cli.body":
-      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。<code>rho run</code> 也接受 <code>rho build</code> 写出的模块：<code>rho run app.wasm</code> 把编译好的模块原样运行——playground 的 Download 按钮给你的就是同一个文件——同一个引擎、同一套宿主法则，无需重新编译。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code>、<code>rho fmt</code>、<code>rho doc</code>、<code>rho init</code> 与 <code>rho package</code>——每条命令都会应答 <code>--help</code>（或 <code>rho help</code>），给出自己的手册。每条源码命令也接受项目目录顶替文件，清单在命名目录或其上层找到（见上方的<a href=\"#projects\">一个目录，一个项目</a>）。<code>rho run</code> 也接受 <code>rho build</code> 写出的模块：<code>rho run app.wasm</code> 把编译好的模块原样运行——playground 的 Download 按钮给你的就是同一个文件——同一个引擎、同一套宿主法则，无需重新编译。格式化器绝不丢弃注释：放不下某条注释时，它让文件保持原样，并如实说明。",
     "tooling.lsp.title": "语言服务器",
     "tooling.lsp.body": "输入时即时诊断、悬停提示——std 函数的悬停把所属单元的文档注释放在签名之上——跳转定义、补全和文档符号：点号之后的补全会列出首参数接受该接收者的被导入单元函数，与方法调用糖解析的是同一批表面。它经 stdio 走 JSON-RPC，没有任何运行时依赖。",
     "tooling.recover.title": "能从错误中恢复的解析器",
