@@ -355,8 +355,11 @@ export type IrInstr =
    * strength reduction did NOT reduce away) set it: the emitter writes the
    * span's start into the trap record's offset when the plain div/rem
    * instruction would fault (divisor zero, or MIN / -1 overflow), so a host
-   * can report the failing division as file:line:col. Every other binop
-   * emits without it.
+   * can report the failing division as file:line:col. In a build with the
+   * debug checks on, the source-level `+`, `-` and `*` sites on i32/i64
+   * carry it too — the marker the overflow checks (trap kind 9) key on, and
+   * the reason the constant-folding pass leaves those sites alone. Every
+   * other binop emits without it.
    */
   | {
       k: "binop";
@@ -817,8 +820,42 @@ export const TRAP_KIND_RESULT_ERR = 7;
  * value interpolation: the trap names the operation, never the payload.
  */
 export const TRAP_KIND_OPTION_NONE = 8;
+/**
+ * Integer overflow: a source-level `+`, `-` or `*` on `i32`/`i64` wrapped in
+ * a build with the debug checks on (`debug = true` — the flag that also keeps
+ * `debug_assert`). The check runs AFTER the raw instruction: the wasm add,
+ * sub and mul wrap silently by contract, so the operands and the wrapped
+ * result are compared in the width's two's-complement algebra and a wrapped
+ * site traps with this kind before the run can carry the bad value on. A
+ * release build (or any arithmetic the lowering introduced itself — loop
+ * cursor steps, strength-reduced addressing) carries no check and wraps, and
+ * byte arithmetic always wraps modulo 256 (the byte masking law). The record
+ * names the operands like the division fault does: `index` carries the right
+ * operand's low 32 bits, `length` the left operand's low 32 bits, and
+ * `offset` the operator's source site; `msgPtr`/`msgLen` stay 0.
+ */
+export const TRAP_KIND_INT_OVERFLOW = 9;
 /** The fixed message an `unwrap()` on None puts in the trap record's pool words. */
 export const OPTION_NONE_TRAP_MESSAGE = "unwrap on None";
+/**
+ * Whether the instruction is a source-level arithmetic binop the debug
+ * builds instrument: a `+`, `-` or `*` over i32/i64 scalars (never a masked
+ * byte op — the byte masking law keeps wrapping modulo 256) whose lowering
+ * stamped the operator's source site. In such a build (`EmitOptions.debug`)
+ * the emitter writes the overflow check after the instruction, and the
+ * constant-folding pass refuses to fold the site away — folding it would
+ * delete exactly the run-time check the stamp exists for. The lowering's own
+ * internal arithmetic never stamps, so it stays unchecked in every build.
+ */
+export function isOverflowCheckedBinop(instr: IrInstr): boolean {
+  return (
+    instr.k === "binop" &&
+    (instr.op === "add" || instr.op === "sub" || instr.op === "mul") &&
+    (instr.wasm === "i32" || instr.wasm === "i64") &&
+    instr.mask !== true &&
+    instr.span !== undefined
+  );
+}
 /**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry

@@ -8,6 +8,7 @@ import {
   TRAP_KIND_ASSERT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NONE,
   TRAP_KIND_OPTION_NONE,
   TRAP_RECORD_ADDR,
@@ -24,6 +25,10 @@ import {
  *   `depthLimit: false` removes it entirely, globals included).
  * - kind 5: assert/debug_assert/unreachable, whose message lives in the
  *   static string pool and rides the record's msgPtr/msgLen words.
+ * - kind 9 (debug builds only): a source-level `+`, `-` or `*` on i32/i64
+ *   whose wrapped result failed the per-op overflow test — the same record
+ *   shape as the division fault, with the operands' low words and the
+ *   operator's site.
  */
 
 interface TrapView {
@@ -685,5 +690,183 @@ describe("traps: unwrap on None (kind 8)", () => {
 }`);
     assert.equal(result.ok, false);
     assert.ok(result.diagnostics.some((d) => d.message.includes("method 'unwrap' expects 0 argument(s), found 1")));
+  });
+});
+
+describe("traps: integer overflow in debug builds (kind 9)", () => {
+  // The debug flag's second instrument: every source-level `+`, `-` and `*`
+  // on i32/i64 carries its operator's span in a `debug: true` build, and the
+  // emitter writes a per-op overflow test after the raw instruction — the
+  // wasm arithmetic wraps by contract, so the wrapped result is what the
+  // test reads. A release build stamps nothing: the same programs run to the
+  // exact wrapped values the language pins elsewhere.
+
+  it("i32 add at the boundary traps with the operands and the operator site", async () => {
+    const source = `fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`;
+    const rec = await trapRecord(source, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, 1, "the right operand");
+    assert.equal(rec.length, 2147483647, "the left operand");
+    assert.ok(rec.offset > 0, "the operator site's offset");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+    assert.equal(loc.col, 3);
+    assert.ok(source.slice(rec.offset, rec.offset + 8).startsWith("big + 1"), "offset names the expression site, like the division fault");
+  });
+
+  it("a constant-folded operand pair keeps the live check too", async () => {
+    // 2147483647 + 1 written as pure constants: the constant-folding pass
+    // refuses checked sites, so the binop stays in the IR and traps at run
+    // time instead of folding to the wrapped constant.
+    const rec = await trapRecord(`fn main() -> i32 {
+  2147483647 + 1
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.ok(rec.offset > 0);
+  });
+
+  it("i32 sub crosses the floor edge with its own site", async () => {
+    const rec = await trapRecord(`fn main() -> i32 {
+  let m = -2147483647 - 1;
+  m - 1
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, 1, "the right operand");
+    assert.equal(rec.length, 2147483648, "MIN's low word (unsigned read)");
+  });
+
+  it("i32 sub MAX - MIN crosses the ceiling edge", async () => {
+    const rec = await trapRecord(`fn main() -> i32 {
+  let a = 2147483647;
+  let b = -2147483647 - 1;
+  a - b
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+  });
+
+  it("i32 mul MIN * -1 traps through the widening test", async () => {
+    const rec = await trapRecord(`fn main() -> i32 {
+  let m = -2147483647 - 1;
+  let d = 0 - 1;
+  m * d
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, -1, "the right operand (-1)");
+    assert.equal(rec.length, 2147483648, "MIN's low word (unsigned read)");
+  });
+
+  it("i32 mul that stays exact does not trap", async () => {
+    const value = await runMain(`fn main() -> i32 {
+  let a = 2147483647;
+  let d = 0 - 1;
+  a * d
+}`, { build: { debug: true } });
+    assert.equal(value, -2147483647);
+  });
+
+  it("i32 mul by zero does not trap", async () => {
+    const value = await runMain(`fn main() -> i32 {
+  let a = -2147483647 - 1;
+  let z = 0;
+  a * z
+}`, { build: { debug: true } });
+    assert.equal(value, 0);
+  });
+
+  it("i64 add traps with the operands' low words", async () => {
+    const source = `fn main() -> i64 {
+  let a: i64 = 9223372036854775807i64;
+  a + 1i64
+}`;
+    const rec = await trapRecord(source, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    assert.equal(rec.index, 1, "the right operand's low word");
+    assert.equal(rec.length, 4294967295, "MAX's low word (unsigned read of -1)");
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+  });
+
+  it("i64 mul MIN * -1 takes the guarded ternary branch", async () => {
+    const rec = await trapRecord(`fn main() -> i64 {
+  let a: i64 = -9223372036854775807i64 - 1;
+  let b: i64 = 0i64 - 1i64;
+  a * b
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+  });
+
+  it("i64 mul by -1 that stays exact does not trap", async () => {
+    const value = await runMain(`fn main() -> i64 {
+  let a: i64 = 5i64;
+  let b: i64 = 0i64 - 1i64;
+  a * b
+}`, { build: { debug: true } });
+    assert.equal(value, -5n);
+  });
+
+  it("i64 mul MIN * MIN (the widest corner) traps", async () => {
+    const rec = await trapRecord(`fn main() -> i64 {
+  let a: i64 = -9223372036854775807i64 - 1;
+  a * a
+}`, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+  });
+
+  it("i64 mul by zero does not trap", async () => {
+    const value = await runMain(`fn main() -> i64 {
+  let a: i64 = -9223372036854775807i64 - 1;
+  let z: i64 = 0i64;
+  a * z
+}`, { build: { debug: true } });
+    assert.equal(value, 0n);
+  });
+
+  it("a compound assignment carries its own site", async () => {
+    const source = `fn main() -> i32 {
+  let mut x = 2147483647;
+  x += 1;
+  x
+}`;
+    const rec = await trapRecord(source, { build: { debug: true } });
+    assert.equal(rec.kind, TRAP_KIND_INT_OVERFLOW);
+    const loc = offsetToLineCol(source, rec.offset);
+    assert.equal(loc.line, 3);
+  });
+
+  it("in-range adds never trap, including MIN + MAX", async () => {
+    const value = await runMain(`fn main() -> i32 {
+  let max = 2147483647;
+  let min = -2147483647 - 1;
+  max + min
+}`, { build: { debug: true } });
+    assert.equal(value, -1);
+  });
+
+  it("byte arithmetic keeps wrapping modulo 256 in a debug build", async () => {
+    const value = await runMain(`fn main() -> i32 {
+  let a = 255 as byte;
+  let b = 1 as byte;
+  (a + b) as i32
+}`, { build: { debug: true } });
+    assert.equal(value, 0);
+  });
+
+  it("the same program wraps in release and grows only in debug", async () => {
+    const source = `fn main() -> i32 {
+  let big = 2147483647;
+  big + 1
+}`;
+    const release = compile(source);
+    assert.ok(release.ok);
+    assert.ok(release.wasm !== undefined);
+    const instance = await instantiateRho(release.wasm.slice(), () => {});
+    assert.equal((instance.exports["main"] as () => unknown)(), -2147483648, "release wraps silently");
+    const debug = compile(source, { build: { debug: true } });
+    assert.ok(debug.ok);
+    assert.ok(debug.wasm !== undefined);
+    assert.equal(debug.wasm!.length > release.wasm!.length, true, "the debug module is the one that grows");
   });
 });

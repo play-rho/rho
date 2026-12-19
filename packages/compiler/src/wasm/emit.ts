@@ -27,6 +27,14 @@
  *   against zero (and, for `/`, the dividend/divisor pair against MIN/-1)
  *   and traps through `__rho_trap` with kind 3 before the faulting
  *   instruction could execute.
+ * - Integer overflow checks (debug builds only, `EmitOptions.debug`): every
+ *   source-level `+`, `-` or `*` on i32/i64 — the lowering stamps those
+ *   sites with their operator's span, `isOverflowCheckedBinop` — runs a
+ *   per-op overflow test on the wrapped result and traps through
+ *   `__rho_trap` with kind 9 and the operator's site, so a silent wrap
+ *   becomes a located record. Release builds stamp nothing and wrap, and
+ *   the lowering's own arithmetic (cursor steps, address registers) never
+ *   carries the stamp, so it stays unchecked in every build.
  * - Call-depth check (on by default; `depthLimit: false` restores the
  *   check-free shape): one mutable global counts the frames every function
  *   prologue pushes and every return path pops; past the limit the prologue
@@ -151,11 +159,21 @@ export interface EmitOptions {
    */
   depthLimit?: number | false;
   /**
-   * Emit the `debug_assert` checks (default false). With debug off a
-   * `debug_assert` call compiles to nothing: its condition was type-checked
-   * but is not evaluated, so a debug_assert condition must be side-effect-
-   * free to stay meaningful in release builds. Plain `assert` and
-   * `unreachable` are unaffected by this option.
+   * Emit the debug-build instrumentation (default false): the `debug_assert`
+   * checks — the lowering drops the call entirely when this is off — and the
+   * integer overflow checks. With the checks on, every source-level `+`, `-`
+   * and `*` on i32/i64 (the lowering stamps those sites with the operator's
+   * span; `isOverflowCheckedBinop`) runs a per-op overflow test on the
+   * wrapped result and traps through `__rho_trap` with kind 9, the operands'
+   * low 32 bits and the operator's site — `integer overflow at
+   * file:line:col`, the division fault's shape. Release keeps the wasm
+   * wrapping contract: no test, no record, byte-identical to the unchecked
+   * shape. Arithmetic the lowering introduced itself (loop cursor steps,
+   * strength-reduced address registers) never carries the stamp and is never
+   * checked in either build. With debug off a `debug_assert` call compiles
+   * to nothing: its condition was type-checked but is not evaluated, so a
+   * debug_assert condition must be side-effect-free to stay meaningful in
+   * release builds. Plain `assert` and `unreachable` are unaffected.
    */
   debug?: boolean;
   /**
@@ -192,11 +210,13 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_INT_OVERFLOW,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
   TRAP_RECORD_ADDR,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
+  isOverflowCheckedBinop,
 } from "../ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
@@ -728,6 +748,18 @@ let fnProcExit = -1;
  */
 let oomEmit: "trap" | "hook" = "trap";
 let fixedMemoryEmit = false;
+
+/**
+ * Whether the module currently being emitted carries the debug build's
+ * integer overflow checks (`EmitOptions.debug`): a source-level `+`, `-` or
+ * `*` on i32/i64 — the lowering stamps those sites with the operator's span
+ * (`isOverflowCheckedBinop`) — runs its per-op overflow test on the wrapped
+ * result and traps with kind 9 and the site offset. Release builds stamp
+ * nothing, so the predicate can never fire and the emitted bytes are
+ * identical to the unchecked shape. `emitWasm` sets this before emitting
+ * anything; it runs to completion before another emit starts.
+ */
+let overflowChecksEmit = false;
 
 /**
  * The OOM abort the allocator's grow path takes when linear memory cannot
@@ -5629,6 +5661,150 @@ function emitDivChecks(
 }
 
 /**
+ * The debug build's integer overflow check (trap kind 9), emitted AFTER the
+ * raw add/sub/mul: wasm's `+`/`-`/`*` wrap by contract and never fault, so
+ * the wrapped result is what the test reads. `resL` holds the wrapped result
+ * (the binop case tees it into its destination slot first), `lhsL`/`rhsL`
+ * the operands. Every scheme below is exact at the extremes — MIN/MAX
+ * crossing every boundary — and the tests pin each one there.
+ *
+ * Per-op scheme and cost (all costs are the DEBUG build's; release never
+ * runs any of this):
+ * - add: `overflow = ((lhs ^ res) & (rhs ^ res)) < 0` — the result's sign
+ *   differs from BOTH operands' signs. Exact: opposite-sign operands can
+ *   never wrap (|sum| < 2^(w-1) in absolute value), so a wrap requires
+ *   same-sign operands, and then the only way the wrapped value's sign
+ *   differs from that shared sign is the true sum leaving the width.
+ *   Cost: 5 instructions (two XOR, one AND, one signed compare), no branch
+ *   until the trap.
+ * - sub: `overflow = ((lhs ^ rhs) & (lhs ^ res)) < 0` — the operands
+ *   disagree in sign AND the result flips lhs's sign. Exact by the mirror
+ *   argument: same-sign operands cannot wrap, and an opposite-sign pair
+ *   wraps exactly when the result leaves lhs's sign.
+ *   Cost: 5 instructions.
+ * - mul (i32): 64-bit widening — `t = sext64(lhs) * sext64(rhs)` is the
+ *   exact product, and it fits i32 exactly when bits 31..63 of `t` are all
+ *   the sign of bit 31. `u = (t >>s 31) + 1` reads 1 for a non-negative
+ *   exact product (high bits 0) and 0 for a negative one (high bits all
+ *   1); any other pattern means stray magnitude bits, and `(u64)u >u 1` is
+ *   the whole test. No division, no branches but the trap's.
+ *   Cost: one i64 multiply plus 7 cheap instructions.
+ * - mul (i64): no 128-bit lane exists, so the check probes with a division:
+ *   `overflow = (lhs != 0 && rhs != 0) && (rhs == -1 ? lhs == MIN : res /
+ *   rhs != lhs)`. Exact: a zero operand makes the product 0 (in range); the
+ *   `rhs == -1` corner answers on the MIN compare instead of dividing (that
+ *   is the one pair whose quotient MIN/-1 would fault, and its product MIN
+ *   IS a wrap); every other rhs makes `res / rhs` fault-free, an exact
+ *   product returns lhs exactly, and a wrapped product differs from the
+ *   true one by a nonzero multiple of 2^64 — with |lhs| < 2^64 no
+ *   truncating division can map it back onto lhs, so the disagreement is
+ *   total. Cost: ~12 wrapper instructions AND one i64 division on every
+ *   non-zero debug multiply — the widest check of the four, and the reason
+ *   debug builds are for debugging.
+ */
+function emitOverflowCheck(
+  w: ByteWriter,
+  resL: number,
+  lhsL: number,
+  rhsL: number,
+  is64: boolean,
+  op: "add" | "sub" | "mul",
+  offset: number,
+): void {
+  const trapCall = (): void => {
+    // The division fault's record shape: the right operand's low 32 bits in
+    // `index`, the left operand's low 32 bits in `length` (an i64 operand
+    // wraps its low word — still enough to recognize the pair), and the
+    // operator site the lowering stamped.
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_INT_OVERFLOW);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    if (is64) w.byte(OP_I32_WRAP_I64);
+    w.byte(OP_I32_CONST).s32(offset);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  if (op === "mul" && !is64) {
+    // i32 mul via 64-bit widening: exact product, then the high-bits check.
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_EXTEND_I32_S);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_EXTEND_I32_S);
+    w.byte(OP_I64_MUL);
+    w.byte(OP_I64_CONST).s64(31n);
+    w.byte(OP_I64_SHR_S);
+    w.byte(OP_I64_CONST).s64(1n);
+    w.byte(OP_I64_ADD);
+    w.byte(OP_I64_CONST).s64(1n);
+    w.byte(OP_I64_GT_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    trapCall();
+    w.byte(OP_END);
+    return;
+  }
+  if (op === "mul" && is64) {
+    // i64 mul: the guarded division probe. The zero-operand exit and the
+    // rhs == -1 ternary keep the probe's divisor out of both wasm div trap
+    // corners (zero, and MIN / -1).
+    w.byte(OP_BLOCK).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_EQZ);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_EQZ);
+    w.byte(OP_I32_OR);
+    w.byte(OP_BR_IF).u32(0);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_CONST).s64(-1n);
+    w.byte(OP_I64_EQ);
+    w.byte(OP_IF).byte(0x7f); // if (result i32)
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_CONST).s64(-(1n << 63n));
+    w.byte(OP_I64_EQ);
+    w.byte(OP_ELSE);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_I64_DIV_S);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_I64_NE);
+    w.byte(OP_END);
+    w.byte(OP_I32_EQZ);
+    w.byte(OP_BR_IF).u32(0);
+    trapCall();
+    w.byte(OP_END);
+    return;
+  }
+  // add / sub: the sign-change test, in the operation's own width.
+  const xor = is64 ? OP_I64_XOR : OP_I32_XOR;
+  const and = is64 ? OP_I64_AND : OP_I32_AND;
+  const ltS = is64 ? OP_I64_LT_S : OP_I32_LT_S;
+  if (op === "add") {
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+  } else {
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(rhsL);
+    w.byte(xor);
+    w.byte(OP_LOCAL_GET).u32(lhsL);
+    w.byte(OP_LOCAL_GET).u32(resL);
+    w.byte(xor);
+  }
+  w.byte(and);
+  w.byte(is64 ? OP_I64_CONST : OP_I32_CONST);
+  if (is64) w.s64(0n);
+  else w.s32(0);
+  w.byte(ltS);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trapCall();
+  w.byte(OP_END);
+}
+
+/**
  * Emit `rho_array_pop(a: i32) -> slot`: decrements len, returns data[len],
  * drops a. Popping an empty array is out of bounds too (len - 1 wraps), so
  * the checked body compares the new length against the old one before the
@@ -7666,10 +7842,12 @@ function planFunc(fn: IrFunc): FnPlan {
   // its list, and the same folded pairs the reader already consumes keep
   // their frame accounting untouched. Two shapes stay refused: readers whose
   // expansion reads the local's slot ahead of the operand site (plain integer
-  // divisions, whose fault checks read both operand slots — the same law the
-  // pair fold applies — and inlined element shapes whose index or value must
-  // stay addressable), and positions a conversion argument rides (the
-  // argument's own conversion would consume the inlined bytes wrongly). The
+  // divisions, whose fault checks read both operand slots, and a debug
+  // build's overflow-checked `+`/`-`/`*`, whose tests read both operands and
+  // the result slot — the same law the pair fold applies — plus inlined
+  // element shapes whose index or value must stay addressable), and
+  // positions a conversion argument rides (the argument's own conversion
+  // would consume the inlined bytes wrongly). The
   // claim also takes the producer out of the pair walk below via `skipInstr`:
   // an instruction that never emits can never defer its set.
   for (const instrs of lists) {
@@ -7754,7 +7932,7 @@ function planFunc(fn: IrFunc): FnPlan {
           ok = false;
       }
       if (!ok) continue;
-      if (reader.k === "binop" && isPlainIntegerDivision(reader)) continue;
+      if (reader.k === "binop" && (isPlainIntegerDivision(reader) || isOverflowCheckedBinop(reader))) continue;
       let entries = plan.constUse.get(reader);
       if (entries === undefined) {
         entries = [];
@@ -8134,7 +8312,12 @@ function planFunc(fn: IrFunc): FnPlan {
       // A plain division's fault checks read both operand locals the same
       // way, ahead of the pushes: a folded operand would leave its local
       // unset under the check. Div/rem binops never take folded operands.
+      // A debug build's overflow-checked `+`/`-`/`*` reads both operands AND
+      // the result slot after the op — the same law; it never takes folded
+      // operands either (in release the predicate is constant false, so this
+      // changes nothing there).
       if (isPlainIntegerDivision(consumer)) continue;
+      if (isOverflowCheckedBinop(consumer)) continue;
       // The consumer's case must run and touch only locals with wasm slots,
       // or the skipped push would leave the value unconsumed.
       const consumerEmits = (foldArg: number): boolean => {
@@ -9322,6 +9505,16 @@ class FuncEmitter {
           // Byte masking law: keep only the low 8 bits of a byte result.
           w.byte(OP_I32_CONST).s32(255);
           w.byte(OP_I32_AND);
+        }
+        if (overflowChecksEmit && isOverflowCheckedBinop(instr)) {
+          // The debug build's overflow check runs on the wrapped result: tee
+          // it into the destination slot (the raw shape's `endDst` store
+          // below stays, harmlessly restocking the same value — and when the
+          // planner deferred this set, the tee's copy keeps the value on the
+          // operand stack for the paired consumer exactly as it was), run
+          // the per-op test, and leave the stack as the raw shape had it.
+          w.byte(OP_LOCAL_TEE).u32(dst);
+          emitOverflowCheck(w, dst, lhs, rhs, instr.wasm === "i64", instr.op as "add" | "sub" | "mul", instr.span!.start);
         }
         this.endDst(instr, dst);
         return;
@@ -10582,6 +10775,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   oomEmit = oom;
   fixedMemoryEmit = opts?.fixedMemory === true;
+  // The debug build's overflow checks (`EmitOptions.debug`): the sites the
+  // lowering stamped carry their per-op test and the kind-9 record; a
+  // release build stamps nothing, so the predicate can never fire and the
+  // module stays byte-identical to the unchecked shape.
+  overflowChecksEmit = opts?.debug === true;
   // The depth check defaults on; `false` (or the CLI's `depth-limit = 0`)
   // removes it entirely — no g_frame_depth global, no prologue work.
   const depthLimit = opts?.depthLimit === undefined ? DEFAULT_DEPTH_LIMIT : opts.depthLimit;
@@ -11317,6 +11515,32 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // `__rho_trap` directly (the emitter writes those calls, not the IR).
   if (depthEmit.on) {
     called.add("__rho_trap");
+  } else {
+    // Without the depth check the module may still hand-report: every plain
+    // division's fault check, and — with the debug instrumentation on — every
+    // overflow-checked `+`/`-`/`*`, calls `__rho_trap` from hand-emitted code
+    // (no IR call exists for either), so their presence seeds the helper the
+    // same way. A debug module keeps this scan meaningful too: overflowChecks
+    // is on exactly when the stamp predicate can fire.
+    const stack: IrInstr[][] = [];
+    for (const fn of keptFuncs) {
+      stack.push(fn.body);
+    }
+    let reports = false;
+    while (stack.length > 0 && !reports) {
+      for (const instr of stack.pop()!) {
+        if (isPlainIntegerDivision(instr) || (overflowChecksEmit && isOverflowCheckedBinop(instr))) {
+          reports = true;
+          break;
+        }
+        if (instr.k === "if") stack.push(instr.else, instr.then);
+        else if (instr.k === "while") stack.push(instr.body, instr.condInstrs);
+        else if (instr.k === "blockScope") stack.push(instr.body);
+      }
+    }
+    if (reports) {
+      called.add("__rho_trap");
+    }
   }
   // The n-ary concat helpers allocate their result and consume their pieces,
   // both through fixed runtime calls.

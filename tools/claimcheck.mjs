@@ -3315,6 +3315,26 @@ fn main() -> i32 {
   ["div/min-minus-one-traps", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  return m / -1;\n}\n', "TRAP", 0],
   ["div/i64-zero-traps", 'fn main() -> i64 {\n  let a: i64 = 5;\n  return a / 0i64;\n}\n', "TRAP", 0],
 
+  // ---- debug builds trap on integer overflow (kind 9); release wraps ----
+  // The raw `+`/`-`/`*` is the wasm contract in a release build: the same
+  // arithmetic a debug build traps on runs to the wrapped value there (the
+  // `op/*-release-wraps` probes). With `debug = true` the source-level
+  // operator site fills the record with kind 9, the operands' low 32 bits
+  // (right in `index`, left in `length`) and the site offset — the
+  // division fault's shape — before the wrapped value can carry on.
+  ["trap/i32-add-overflow-debug", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n',
+    "TRAP-KIND", { kind: 9, index: 1, length: 2147483647, build: { debug: true } }],
+  ["trap/i32-sub-overflow-debug", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  m - 1\n}\n',
+    "TRAP-KIND", { kind: 9, index: 1, length: 2147483648, build: { debug: true } }],
+  ["trap/i32-min-mul-overflow-debug", 'fn main() -> i32 {\n  let m = -2147483647 - 1;\n  let d = 0 - 1;\n  m * d\n}\n',
+    "TRAP-KIND", { kind: 9, index: -1, length: 2147483648, build: { debug: true } }],
+  ["trap/i64-add-overflow-debug", 'fn main() -> i64 {\n  let a: i64 = 9223372036854775807i64;\n  a + 1i64\n}\n',
+    "TRAP-KIND", { kind: 9, index: 1, build: { debug: true } }],
+  ["trap/i64-mul-overflow-debug", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n',
+    "TRAP-KIND", { kind: 9, index: -1, build: { debug: true } }],
+  ["op/i32-add-release-wraps", 'fn main() -> i32 {\n  let big = 2147483647;\n  big + 1\n}\n', "", -2147483648],
+  ["op/i64-mul-release-wraps", 'fn main() -> i64 {\n  let a: i64 = -9223372036854775807i64 - 1;\n  let b: i64 = 0i64 - 1i64;\n  a * b\n}\n', "", -9223372036854775807n - 1n],
+
   // ---- trap records for the checked runtime failures (kinds 3, 4, 5) ----
   // The TRAP-KIND sentinel compiles the probe (with its optional build
   // options), runs main expecting a trap, and checks the fixed trap record:

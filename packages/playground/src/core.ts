@@ -12,6 +12,7 @@ import {
   TRAP_KIND_ASSERT,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_INT_OVERFLOW,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
 
@@ -142,6 +143,12 @@ function describeTrap(
       break;
     case TRAP_KIND_DIV_FAULT:
       what = `integer division fault (divisor ${index})`;
+      break;
+    case TRAP_KIND_INT_OVERFLOW:
+      // A debug build's overflow check on a source-level + - * fired; the
+      // operands' low 32 bits ride the record's index/length words and the
+      // site offset resolves below.
+      what = "integer overflow";
       break;
     case TRAP_KIND_DEPTH:
       what = `call depth overflow (limit ${index}, depth ${length})`;

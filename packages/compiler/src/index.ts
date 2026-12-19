@@ -34,6 +34,7 @@ import {
   TRAP_KIND_EXTERN,
   TRAP_KIND_OPTION_NONE,
   TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_INT_OVERFLOW,
 } from "./ir.js";
 import { instantiateRho, rhoClockGroupFor, RhoExit, RhoOOM, WasiWrite } from "./host.js";
 import { typedExternImports } from "./typedexterns.js";
@@ -583,6 +584,13 @@ function runFailureReason(
         case TRAP_KIND_DIV_FAULT:
           what = `integer division fault (divisor ${index})`;
           break;
+        case TRAP_KIND_INT_OVERFLOW:
+          // A debug build's overflow check on a source-level + - * fired
+          // before the wrapped value could carry on: the operands' low 32
+          // bits ride the record's index/length words (the division fault's
+          // shape), and the site offset resolves to file:line:col below.
+          what = "integer overflow";
+          break;
         case TRAP_KIND_DEPTH:
           what = `call depth overflow (limit ${index}, depth ${length})`;
           break;
@@ -831,6 +839,7 @@ export {
   TRAP_KIND_EXTERN,
   TRAP_KIND_RESULT_ERR,
   TRAP_KIND_OPTION_NONE,
+  TRAP_KIND_INT_OVERFLOW,
   OPTION_NONE_TRAP_MESSAGE,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,

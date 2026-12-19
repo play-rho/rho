@@ -63,7 +63,7 @@ export const STD_COPY: Copy = {
     "std.unit.bitset": "a set of non-negative i32 bit indices over i64 words, written in rho.",
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
-      "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+      "Option-returning and wrapping integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan.",
     "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
@@ -161,7 +161,7 @@ export const STD_COPY: Copy = {
     "std.unit.bitset": "以 i64 字词存放非负 i32 位索引的集合，用 rho 写成。",
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
-      "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
+      "为 i32 与 i64 提供 Option 返回与回绕的整数算术——语言计划中的“显式溢出形式”。",
     "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":

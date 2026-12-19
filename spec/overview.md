@@ -1765,6 +1765,33 @@ runner, and the exit status is 0 only when every test passed. A failed test's re
 is followed by the output the run itself printed — the suite's failure report — so a
 broken check names itself.
 
+### Debug builds
+
+`debug = true` in `rho.toml`'s `[build]` table (or the same compiler option in the
+API) turns a build into a debug build. A debug build keeps `debug_assert` checks —
+with debug off, the default, a `debug_assert` call compiles to nothing and its
+condition is not evaluated, which is why a `debug_assert` condition must be
+side-effect-free — and instruments every source-level `+`, `-` and `*` on `i32` and
+`i64` with an overflow check. The arithmetic still computes the wrapped two's
+complement (the raw operators are the wasm contract), but before the wrapped value
+can carry on, the run traps with a located record — `integer overflow at
+<file>:<line>:<col>`, the same shape a division fault reports. The record's operand
+words carry the right and left operands' low 32 bits and the operator's site, so a
+host reads which values wrapped where; `rho run` prints the line above.
+
+The checks are exact at every boundary: `-2147483648 + -1`, `2147483647 - (-1)`,
+`2147483647 * 2`, `-2147483648 * -1` and their i64 twins all trap; in-range
+arithmetic — `2147483647 + (-1)` included — never does. Release builds carry no
+checks at all: the operators wrap silently and the emitted module is byte-identical
+to the unchecked shape — the debug module is the only one that grows. Three edges
+stay unchecked in every build: arithmetic the language itself introduces (loop
+steps, addressing) is not a source operator; `byte` arithmetic keeps wrapping
+modulo 256 (the byte mask law); floats overflow to infinities per the wasm float
+law. The explicit forms — the `checked_*` methods and `std/checked`, wrapping and
+saturating included — are exact in both builds and stay the home of deliberate
+overflow handling: a suite that pins wrapped values is a release artifact, because
+in a debug build its own wrap-computing checks trap at their operators.
+
 ### Documentation
 
 A declaration's description is a contiguous run of `///` comment lines whose last line
