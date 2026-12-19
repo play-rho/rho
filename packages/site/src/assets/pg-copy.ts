@@ -22,7 +22,7 @@ export const PG_COPY: Copy = {
     // context menu): the labels and the tooltips that name the chords at
     // the point of use — the page carries no separate help block.
     "pg.format": "Format",
-    "pg.format.title": "Format the program (Alt+Shift+F)",
+    "pg.format.title": "Format the program (Alt+Shift+F or Ctrl+S)",
     "pg.rename": "Rename",
     "pg.rename.title": "Rename the symbol at the caret (F2)",
     "pg.hover.run.title": "Run the program (Ctrl+Enter)",
@@ -123,7 +123,7 @@ export const PG_COPY: Copy = {
     // 与英文侧一致：编辑器自己的操作（悬停工具栏、右键菜单），标签和
     // 悬停提示在使用处标明快捷键——页面不再另设帮助块。
     "pg.format": "格式化",
-    "pg.format.title": "格式化程序（Alt+Shift+F）",
+    "pg.format.title": "格式化程序（Alt+Shift+F 或 Ctrl+S）",
     "pg.rename": "重命名",
     "pg.rename.title": "重命名光标处的符号（F2）",
     "pg.hover.run.title": "运行程序（Ctrl+Enter）",
