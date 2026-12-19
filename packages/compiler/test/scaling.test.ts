@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
 import { compile } from "../src/index.js";
 import { performance } from "node:perf_hooks";
+import { churnReading, skipWallPin } from "./wall-pins.js";
 
 /**
  * A cheap compile-time scaling guard, wired from `tools/compile-scaling.mjs`.
@@ -18,6 +20,15 @@ import { performance } from "node:perf_hooks";
  * true cost, so the min of a few runs is the load-robust estimator (a median
  * still folds a spike that lands on the deciding round — this failed once
  * that way on a concurrently loaded machine).
+ *
+ * The wall-pin law (wall-pins.ts) applies: the min estimator holds against
+ * spikes, not against a machine that never has a free core, and the flat
+ * ceilings (600ms over ~77ms of quiet work, 5s over ~1.2s) are ratio-free
+ * and do drift under sustained parallel builds. So every wall-asserting
+ * test here churn-probes FIRST with a cheap reference compile and, on a
+ * churning machine, skips cleanly and returns before timing anything.
+ * `RHO_WALLPINS=1` (the explicit quiet leg) bypasses the probe and always
+ * asserts.
  */
 
 const ABSOLUTE_CEILING_MS = 5_000;
@@ -150,6 +161,28 @@ ${calls}
   return parts.join("\n\n");
 }
 
+/**
+ * The churn-probe workload: a moderate compile (~20ms quiet) — big enough
+ * that a scheduling gap shows in its spread, small enough that five runs
+ * cost about a tenth of a second per test.
+ */
+const PROBE_SOURCE = wideStruct(4000);
+
+/**
+ * The wall gate every wall-asserting test here opens with: one warm-up
+ * compile (so the probe reps compare warm costs), then the churn reading.
+ * Returns true when the machine is churning and the pin was skipped —
+ * ALWAYS pair with an immediate return: `if (scalingWallGate(t)) return;`
+ */
+function scalingWallGate(t: TestContext): boolean {
+  const probe = () => {
+    const r = compile(PROBE_SOURCE);
+    assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+  };
+  probe();
+  return skipWallPin(t, churnReading(probe));
+}
+
 /** Median full-compile wall time of `source` over `rounds` runs. */
 function medianCompileMs(source: string, rounds = ROUNDS): number {
   const times: number[] = [];
@@ -189,17 +222,20 @@ function assertScalingCadence(name: string, make: (n: number) => string, base: n
 }
 
 describe("compile scaling cadence", () => {
-  it("many-functions scales without a quadratic blowup", () => {
+  it("many-functions scales without a quadratic blowup", (t) => {
+    if (scalingWallGate(t)) return;
     assertScalingCadence("many-functions", manyFunctions, 400);
   });
 
-  it("big-match scales without a quadratic blowup", () => {
+  it("big-match scales without a quadratic blowup", (t) => {
+    if (scalingWallGate(t)) return;
     assertScalingCadence("big-match", bigMatch, 500);
   });
 
-  it("a duplicated-arm match stays far under the ceiling", () => {
+  it("a duplicated-arm match stays far under the ceiling", (t) => {
     // Every arm after the first fires the unreachable warning, so this fails
     // loudly if the warning pass degrades into per-arm prefix rescans.
+    if (scalingWallGate(t)) return;
     const start = performance.now();
     const result = compile(duplicateMatch(2000));
     const ms = performance.now() - start;
@@ -210,28 +246,32 @@ describe("compile scaling cadence", () => {
     );
   });
 
-  it("generic-heavy scales without a quadratic blowup", () => {
+  it("generic-heavy scales without a quadratic blowup", (t) => {
+    if (scalingWallGate(t)) return;
     assertScalingCadence("generic-heavy", genericHeavy, 400);
   });
 
-  it("string-heavy scales without a quadratic blowup", () => {
+  it("string-heavy scales without a quadratic blowup", (t) => {
+    if (scalingWallGate(t)) return;
     assertScalingCadence("string-heavy", stringHeavy, 400);
   });
 
-  it("wide-struct literals scale without a quadratic blowup", () => {
+  it("wide-struct literals scale without a quadratic blowup", (t) => {
     // The checker and the lowerer used to rescan the field list per written
     // field (O(F^2) per literal); both now use a name->index memo on the
     // struct def. Median at the 16000-field point for calibration: 77ms with
     // the memo, 938ms with the per-field scans (2026-12-13, best-of-5).
+    if (scalingWallGate(t)) return;
     assertScalingCadence("wide-struct", wideStruct, 1000);
   });
 
-  it("a 16000-field struct literal compiles well under a sixth of a second", () => {
+  it("a 16000-field struct literal compiles well under a sixth of a second", (t) => {
     // Flat pin for the memo fix, tighter than the ratio alarm above: the
     // pre-fix build measured 938ms at this size (2026-12-13, best-of-5,
     // per-field `fields.find` scans); the memo build measures 77ms, so the
     // bound keeps ~7x headroom over current behavior while failing loudly if
     // the scans ever come back.
+    if (scalingWallGate(t)) return;
     const start = performance.now();
     const result = compile(wideStruct(16000));
     const ms = performance.now() - start;
@@ -242,7 +282,7 @@ describe("compile scaling cadence", () => {
     );
   });
 
-  it("tens of thousands of monomorphized instances stay under the ceiling", () => {
+  it("tens of thousands of monomorphized instances stay under the ceiling", (t) => {
     // Safety pin for the instance queue: the checker drains pending
     // instances once per module, and `shift()` made that O(I^2). At ~96k
     // instances the drain cost ~2.9s; the head-cursor FIFO removed it
@@ -259,7 +299,8 @@ describe("compile scaling cadence", () => {
     );
   });
 
-  it("instance-heavy compiles scale without a quadratic blowup", () => {
+  it("instance-heavy compiles scale without a quadratic blowup", (t) => {
+    if (scalingWallGate(t)) return;
     assertScalingCadence("instance-heavy", manyInstances, 2000);
   });
 });
