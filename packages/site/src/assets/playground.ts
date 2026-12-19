@@ -344,15 +344,35 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   /** One arrow-key press moves the boundary by two rows of code. */
   const SPLIT_STEP = 32;
 
+  /**
+   * The column's fixed rows — everything around the two panes (the picker,
+   * the file list, the handle) plus the gaps between the children. It
+   * measures live, because the picker's label wraps under the select at
+   * narrow desktop widths and the overhead grows with it.
+   */
+  function fixedColumnOverhead(): number {
+    let fixed = 0;
+    for (const child of colBox.children) {
+      if (child === editorBox || child === lowerBox) continue;
+      fixed += child.getBoundingClientRect().height;
+    }
+    const gap = Number.parseFloat(getComputedStyle(colBox).rowGap) || 0;
+    return Math.round(fixed + gap * (colBox.children.length - 1));
+  }
+
   /** The run stack's height, clamped to its floor and the column's reach. */
   function clampLowerHeight(height: number): number {
     // The stylesheet caps the region at 40% of the column; the ceiling
     // here also keeps the editor at or above its own min-height, so both
-    // input paths and the aria values agree with what actually renders.
+    // input paths and the aria values agree with what actually renders —
+    // a grown stack never pushes the column into scrolling.
     const editorFloor = Number.parseFloat(getComputedStyle(editorBox).minHeight) || 240;
     const max = Math.max(
       SPLIT_MIN,
-      Math.min(colBox.clientHeight - editorFloor - 60, Math.round(colBox.clientHeight * 0.4)),
+      Math.min(
+        colBox.clientHeight - editorFloor - fixedColumnOverhead(),
+        Math.round(colBox.clientHeight * 0.4),
+      ),
     );
     return Math.round(Math.min(Math.max(height, SPLIT_MIN), max));
   }
@@ -363,6 +383,22 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     const now = Math.round(lowerBox.getBoundingClientRect().height);
     splitBar.setAttribute("aria-valuemax", String(clampLowerHeight(colBox.clientHeight)));
     splitBar.setAttribute("aria-valuenow", String(now));
+  }
+
+  /**
+   * Grow the run stack to its content, up to the handle's cap — never
+   * shrink it. A run whose output is taller than the band would otherwise
+   * hide its last diagnostics line behind an internal scroll even when the
+   * column has room under the 40% cap; this spends that room first and
+   * leaves the internal scroll only for content the cap cannot hold.
+   * A no-op at stacked widths (the stack is page flow there) and whenever
+   * the content already fits.
+   */
+  function growLowerToContent(): void {
+    if (splitBar.offsetParent === null) return;
+    const needed = lowerBox.scrollHeight;
+    const current = Math.round(lowerBox.getBoundingClientRect().height);
+    if (needed > current + 1) setLowerHeight(needed);
   }
 
   splitBar.addEventListener("pointerdown", (event) => {
@@ -425,9 +461,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
    * top-right corner while the pointer (or the focus) rests there, and a
    * right-click opens a context menu at the pointer. Run rides the hover
    * toolbar as a shortcut; the page's ONE Run button stays in the action
-   * bar. Keyboard visitors keep the chords — F2 renames, Alt+Shift+F
-   * formats, Ctrl/Cmd+Enter runs — which the menus' items name at the
-   * point of use, so the page needs no separate help block.
+   * bar. Keyboard visitors keep the chords — F2 renames, Alt+Shift+F (or
+   * the save chord Ctrl/Cmd+S) formats, Ctrl/Cmd+Enter runs — which the
+   * menus' items name at the point of use, so the page needs no separate
+   * help block.
    */
 
   /** True once the language service is up: Format and Rename need it. */
@@ -1185,6 +1222,9 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         diagnostics.length === 0 ? t("pg.result.noCompile") : t("pg.result.seeDiagnostics");
     }
     showDiagnostics(diagnostics);
+    // The run's own lines are on the page now: give the stack its height
+    // before the visitor reads, not after they drag.
+    growLowerToContent();
   }
 
   /** Compile the active project and run it in a worker. */
@@ -1248,6 +1288,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       if (id !== latestRun) return;
       output.classList.add("is-error");
       setDynamic(output, tf("pg.result.compilerError", { error: problem(error) }));
+      growLowerToContent();
     } finally {
       if (id === latestRun) setBusy(false);
     }
@@ -1373,12 +1414,19 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   // runs, bound inside the editor's keymap with higher precedence than
   // CodeMirror's own Mod-Enter, so a run never leaves a stray blank line
   // behind; this listener catches the chord when the focus sits outside the
-  // editor, e.g. in the completion input's neighbors).
+  // editor, e.g. in the completion input's neighbors). Escape is the way a
+  // keyboard visitor LEAVES the editor: Tab indents inside it, so the trap
+  // must release — but only when nothing inside the editor wanted the key
+  // first (the completion popup, a selection to collapse, a tooltip all
+  // handle Escape and leave this listener a defaultPrevented event).
   editorBox.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
     if (event.altKey && event.shiftKey && event.code === "KeyF") {
       event.preventDefault();
       formatProgram();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      editor.view.contentDOM.blur();
     }
   });
 
@@ -1468,6 +1516,27 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
             key: "Ctrl-Enter",
             run: () => {
               void run();
+              return true;
+            },
+          },
+          // Format on the save chord: the browser's own Ctrl/Cmd+S (save the
+          // page) has nothing to offer here, and the editor's Format action
+          // is what a programmer's fingers expect it to be. Always claimed
+          // (even before the language service is up), so the browser never
+          // opens its save dialog from inside the editor. `Mod-s` covers
+          // Cmd-S on a Mac and Ctrl-S elsewhere; the explicit `Ctrl-s` adds
+          // the Mac's Control-S, which `Mod` alone never names there.
+          {
+            key: "Mod-s",
+            run: () => {
+              if (formatReady) formatProgram();
+              return true;
+            },
+          },
+          {
+            key: "Ctrl-s",
+            run: () => {
+              if (formatReady) formatProgram();
               return true;
             },
           },

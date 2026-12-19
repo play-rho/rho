@@ -1798,6 +1798,12 @@ footer a:hover {
   gap: 10px 12px;
 }
 
+/* The stack's buttons sit a step slimmer than the site's cards' buttons:
+   the band is a working strip, not a hero. */
+.pg-actions .btn {
+  padding-block: 7px;
+}
+
 .pg-status {
   margin: 0;
   color: var(--faint);
@@ -1857,7 +1863,7 @@ footer a:hover {
 .pg-lower {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1887,16 +1893,17 @@ footer a:hover {
 }
 
 /* The run stack's output panels sit closer to the code than the side
-   panels do: slimmer labels and bodies, so an idle run stack is a short
+   panels do: slimmer labels and bodies, so a run's whole output fits the
    band and the editor keeps the height. */
 .pg-lower .panel > .label {
-  padding: 4px 14px;
+  padding: 3px 14px;
 }
 
 .pg-lower .panel-body {
-  padding: 8px 14px;
-  min-height: 36px;
+  padding: 6px 14px;
+  min-height: 32px;
   max-height: 220px;
+  line-height: 1.45;
 }
 
 /* ---------- 13a. The playground app frame ---------- */
@@ -1999,17 +2006,21 @@ body:has(.pg-main) .pg-split:focus-visible {
   outline-offset: -2px;
 }
 
-/* The bounded run stack: a fixed 260px band by default (the idle stack —
-   input, actions, notes, both output panels — fits inside it, so nothing
-   hides until a run fills the outputs), capped to two fifths of the
-   column, scrolling inside itself — never growing the page, never growing
-   for a run, and never crushing the editor above it. The rows are
-   content-sized and top-aligned: a shorter window scrolls the band, it
-   never squeezes the panels' own boxes. The handle writes a plain pixel
-   height onto it; this rule is the default it overrides. */
+/* The bounded run stack: a fixed band (250px, capped to two fifths of the
+   column and to the height that leaves the editor its floor) that the
+   idle stack — input, actions, notes, both output panels — and a small
+   run's output both fit inside, scrolling inside itself for a chattier
+   one. The rows are content-sized and top-aligned; the handle and the
+   post-run growth write plain pixel heights onto it, and this rule is the
+   default they override. The band no longer yields by shrinking: on a
+   window too short even for the editor's floor the column itself scrolls,
+   exactly as the design above documents. */
 body:has(.pg-main) .pg-lower {
-  flex: 0 1 auto;
-  height: 260px;
+  flex: none;
+  /* The calc reserves the column's fixed rows at their worst (a picker
+     label wrapped at narrow desktop widths) plus the editor's 240px floor,
+     so even the pre-render band never pushes the column into scrolling. */
+  height: min(250px, 40%, calc(100% - 412px));
   min-height: 96px;
   max-height: 40%;
   grid-template-rows: max-content max-content max-content max-content;
@@ -2044,6 +2055,29 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   overflow: auto;
 }
 
+/* The side column spends its height on the outline: its grid row takes the
+   column's slack, and the outline's own cap stands down — the slack IS its
+   cap. A 200-line program's outline grows and scrolls in place instead of
+   idling as a two-row sliver, and the other panels keep their natural
+   (capped) bodies. At stacked widths this block is absent: the outline
+   keeps its 200px cap and the column scrolls as a whole. (Standalone rules
+   rather than an override of the framed defaults above, so the stacked
+   media block has nothing to undo.) */
+@media (min-width: 981px) {
+  body:has(.pg-main) .pg-side {
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+  }
+
+  /* Scoped and weighted to out-rank the `.panel > :last-child` default
+     above (the `:has(> .outline)` and `:last-child` add the class weight the
+     plain `.outline` selector lacks), so the outline — and only the
+     outline — grows into its row. */
+  body:has(.pg-main) .pg-side .panel:has(> .outline) > :last-child {
+    flex: 1 1 auto;
+    max-height: none;
+  }
+}
+
 /* The program input (stdin): a panel below the editor it feeds — one of
    the page's panels, so the column reads as one rhythm of cards. Its
    header row holds the label and the load strip (the file half: Load
@@ -2059,7 +2093,7 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 14px;
-  padding: 6px 14px;
+  padding: 5px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-soft);
 }
@@ -2072,15 +2106,15 @@ body:has(.pg-main) .pg-side .panel > :last-child {
 
 .pg-stdin textarea {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   max-height: 120px;
-  padding: 8px 14px;
+  padding: 6px 14px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 0.93rem;
-  line-height: 1.4;
+  line-height: 1.35;
   resize: none;
   overflow: auto;
   /* No outline here: the stylesheet's textarea:focus-visible rule owns the
@@ -3126,10 +3160,14 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   font-weight: 600;
 }
 
-/* The module panel: the compiled wasm's size and its breakdown by section. */
-
+/* The module panel: the compiled wasm's size and its breakdown by section.
+   Like the outline and exports, the body caps and scrolls in place — the
+   section list is reference reading, not the column's whole height. */
 .module-info {
   padding: 10px 14px;
+  max-height: 200px;
+  overflow: auto;
+  overscroll-behavior: contain;
   font-family: var(--mono);
   font-size: 0.8rem;
   line-height: 1.7;

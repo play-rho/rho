@@ -13,7 +13,7 @@
   own actions live in the editor itself: a small toolbar fades in over
   the editor's corner while the pointer or the focus is there, and a
   right-click menu carries Format and Rename (keyboard visitors keep the
-  chords: F2, Alt+Shift+F, Ctrl/Cmd+Enter). Below the split sits the run
+  chords: F2, Alt+Shift+F, Ctrl/Cmd+S, Ctrl/Cmd+Enter). Below the split sits the run
   stack as one bounded region: the program input that feeds the code,
   the page's own actions (the one Run button, Download .wasm), the two
   status lines and the outputs they produce (result, diagnostics); the
@@ -94,7 +94,7 @@
             </div>
             <textarea
               id="stdin"
-              rows="2"
+              rows="1"
               placeholder="program input (stdin)"
               aria-label="program input (stdin)"
               data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"

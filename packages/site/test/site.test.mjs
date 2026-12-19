@@ -4048,8 +4048,14 @@ describe("website in a real browser", () => {
     // scrolls inside itself, a run may fill the outputs but must not
     // shrink the editor back, the handle really moves the boundary (drag
     // and arrow keys), and at stacked widths the editor keeps a dominant
-    // floor. The numbers here are regression pins: if the editor loses
-    // height to the chrome again, this test says so.
+    // floor. Two more laws ride the same numbers: the side column spends
+    // its height on the outline (no idle gap below the panels, the outline
+    // row holding the column's slack), and after a run the last
+    // diagnostics line is visible without a drag — the stack carries its
+    // content, growing to the 40% cap before it lets an internal scroll
+    // hide anything. The numbers here are regression pins: if the editor
+    // loses height to the chrome again, or the columns stop distributing
+    // it, this test says so.
     const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
@@ -4057,14 +4063,27 @@ describe("website in a real browser", () => {
         const col = document.querySelector('.pg-col');
         const c = col.getBoundingClientRect();
         const e = document.querySelector('#editor').getBoundingClientRect();
-        const l = document.querySelector('.pg-lower').getBoundingClientRect();
+        const lower = document.querySelector('.pg-lower');
+        const l = lower.getBoundingClientRect();
         const s = document.querySelector('.pg-split').getBoundingClientRect();
+        const side = document.querySelector('.pg-side');
+        const sideBox = side.getBoundingClientRect();
+        const sideHeights = [...side.children].map((p) => p.getBoundingClientRect().height);
+        const sideGap = Number.parseFloat(getComputedStyle(side).rowGap) || 0;
+        const outline = document.querySelector('#outline');
+        const diag = document.querySelector('#diagnostics');
+        const diagItems = diag.querySelectorAll('li');
+        const lastDiag = diagItems.length > 0 ? diagItems[diagItems.length - 1] : diag;
         return {
           col: c.height,
           editor: e.height,
           lower: l.height,
           split: s.height,
           colScroll: col.scrollHeight - col.clientHeight,
+          sideDead: sideBox.height - sideHeights.reduce((sum, h) => sum + h, 0) - sideGap * (sideHeights.length - 1),
+          outlinePanel: outline.parentElement.getBoundingClientRect().height,
+          lowerScroll: lower.scrollHeight - lower.clientHeight,
+          diagVisible: lastDiag.getBoundingClientRect().bottom <= l.bottom - 1,
         };
       })()`);
       assert.ok(geo.editor >= 400, `the editor must be tall at 1440x900, got ${geo.editor}px`);
@@ -4074,6 +4093,20 @@ describe("website in a real browser", () => {
       );
       assert.equal(geo.colScroll, 0, "the framed column must not scroll at 1440x900");
       assert.ok(geo.split > 0, "the split handle must be visible at desktop width");
+      assert.ok(
+        Math.abs(geo.sideDead) <= 2,
+        `the side column must distribute its height (no idle gap below the panels), got ${geo.sideDead}px dead`,
+      );
+      assert.ok(
+        geo.outlinePanel >= 200,
+        `the outline's panel must hold the column's slack, got ${geo.outlinePanel}px`,
+      );
+      assert.equal(
+        geo.lowerScroll,
+        0,
+        `a small run's output must fit the run stack with nothing hidden, got ${geo.lowerScroll}px internal scroll`,
+      );
+      assert.ok(geo.diagVisible, "the last diagnostics line must be visible without a drag");
       assert.ok(
         geo.lower <= geo.col * 0.4 + 2,
         `the run stack must stay within its 40% cap, got ${geo.lower}/${geo.col}`,
@@ -4154,6 +4187,139 @@ describe("website in a real browser", () => {
       } finally {
         await stacked.close();
       }
+    }
+
+    // Under load the two new laws bite: a program with many declarations
+    // must show a real outline (tall, scrolling in place — not the old
+    // two-row sliver with the column's slack idling below the panels), and
+    // a run whose output overflows must spend the run stack's 40% cap
+    // before anything hides behind the internal scroll.
+    const manyFns = Array.from(
+      { length: 12 },
+      (_, i) => `fn helper_${i + 1}(n: i32) -> i32 {\n  n + ${i + 1}\n}`,
+    ).join("\n\n");
+    const bigSource = `fn pad(n: i32) -> i32 {\n  n\n}\n\n${manyFns}\n\nfn main() -> i32 {\n  helper_1(1)\n}\n`;
+    const bigPage = await browser.open({
+      url: `${server.origin}/playground/?code=${encodeURIComponent(bigSource)}`,
+      width: 1440,
+      height: 900,
+    });
+    try {
+      await bigPage.waitFor("document.querySelector('#output .value') !== null");
+      const loaded = await bigPage.evaluate(`(() => {
+        const col = document.querySelector('.pg-col').getBoundingClientRect();
+        const editor = document.querySelector('#editor').getBoundingClientRect();
+        const lower = document.querySelector('.pg-lower');
+        const l = lower.getBoundingClientRect();
+        const side = document.querySelector('.pg-side');
+        const sideBox = side.getBoundingClientRect();
+        const sideHeights = [...side.children].map((p) => p.getBoundingClientRect().height);
+        const sideGap = Number.parseFloat(getComputedStyle(side).rowGap) || 0;
+        const outline = document.querySelector('#outline');
+        return {
+          col: col.height,
+          editor: editor.height,
+          lower: l.height,
+          lowerNeeded: lower.scrollHeight,
+          sideDead: sideBox.height - sideHeights.reduce((sum, h) => sum + h, 0) - sideGap * (sideHeights.length - 1),
+          outline: { h: outline.getBoundingClientRect().height, sh: outline.scrollHeight, ch: outline.clientHeight },
+        };
+      })()`);
+      assert.ok(
+        loaded.outline.h >= 140,
+        `the outline must hold real height beside a long program, got ${loaded.outline.h}px`,
+      );
+      assert.ok(
+        loaded.outline.sh > loaded.outline.ch,
+        `the outline must scroll in place when the declarations outrun it, ${loaded.outline.ch}/${loaded.outline.sh}`,
+      );
+      assert.ok(
+        Math.abs(loaded.sideDead) <= 2,
+        `the side column must distribute its height under load too, got ${loaded.sideDead}px dead`,
+      );
+      const cap = Math.round(loaded.col * 0.4);
+      assert.ok(
+        loaded.lower >= Math.min(loaded.lowerNeeded, cap) - 2,
+        `the run stack must spend its cap before hiding output behind a scroll, height ${loaded.lower} vs content ${loaded.lowerNeeded} (cap ${cap})`,
+      );
+      assert.ok(
+        loaded.lower <= cap + 2,
+        `the grown run stack must still respect the 40% cap, got ${loaded.lower}/${cap}`,
+      );
+      assert.ok(
+        loaded.editor >= 240,
+        `the editor must keep its floor when the run stack grows, got ${loaded.editor}px`,
+      );
+      assert.deepEqual(bigPage.problems, []);
+    } finally {
+      await bigPage.close();
+    }
+  });
+
+  it("playground: the editor's keyboard laws — Tab indents, Escape releases, the save chord formats", { skip }, async () => {
+    // The tab-trap law: inside the editor Tab indents (a code editor must
+    // not lose the keystroke), so Escape is the way a keyboard visitor
+    // leaves — it releases the focus rather than doing nothing. And the
+    // save chord belongs to the editor: Ctrl/Cmd+S claims the browser's
+    // save dialog (the key must at least never reach it) and runs the
+    // Format action, whose hover button and context-menu item name the
+    // chord at the point of use.
+    const page = await browser.open({ url: `${server.origin}/playground/`, width: 1440, height: 900 });
+    try {
+      await page.waitFor("document.querySelector('#output .detail') !== null");
+      const report = await page.evaluate(`(() => {
+        const content = document.querySelector('.cm-content');
+        const pg = window.rhoPlayground;
+        const press = (init) => {
+          const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+          content.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        };
+        const out = {};
+        // Tab indents: the caret sits on a line, the press moves the text.
+        const source = pg.editor.getText();
+        pg.editor.setCaret(source.indexOf('fn main'));
+        content.focus();
+        press({ key: 'Tab', code: 'Tab' });
+        out.tabIndents = pg.editor.getText() !== source;
+        pg.editor.setText(source);
+        // Escape releases: with the caret collapsed nothing inside the
+        // editor wants the key, so it must hand the focus back.
+        content.focus();
+        press({ key: 'Escape', keyCode: 27 });
+        out.escapeReleases = document.activeElement !== content;
+        // The save chord is claimed before the language service answers:
+        // a browser save dialog must be unreachable from the editor.
+        const messy = 'fn   main( )   ->   i32 {\\n\\n\\n  1+2\\n}\\n';
+        pg.editor.setText(messy);
+        content.focus();
+        out.saveClaimed = press({ key: 's', code: 'KeyS', ctrlKey: true });
+        // The run chord still runs from inside the editor.
+        out.runClaimed = press({ key: 'Enter', code: 'Enter', ctrlKey: true });
+        // The hover toolbar's buttons name their chords in the tooltips.
+        const runButton = document.querySelector('.pg-hover-run');
+        const formatButton = document.querySelector('.pg-hover-format');
+        out.titles = { run: runButton?.getAttribute('title'), format: formatButton?.getAttribute('title') };
+        out.messy = messy;
+        return out;
+      })()`);
+      assert.equal(report.tabIndents, true, "Tab must indent inside the editor, not leave it");
+      assert.equal(report.escapeReleases, true, "Escape must release the editor's tab trap");
+      assert.equal(report.saveClaimed, true, "Ctrl/Cmd+S must be claimed inside the editor");
+      assert.equal(report.runClaimed, true, "Ctrl/Cmd+Enter must run from inside the editor");
+      assert.match(report.titles.run ?? "", /Ctrl\+Enter/, "the Run hover button must name its chord");
+      assert.match(report.titles.format ?? "", /Ctrl\+S/, "the Format hover button must name the save chord");
+      // The claimed save chord actually formatted: the messy spacing is
+      // gone once the language service answers.
+      await page.waitFor("window.rhoPlayground.editor.getText() !== 'fn   main( )   ->   i32 {\\n\\n\\n  1+2\\n}\\n'");
+      const formatted = await page.evaluate("window.rhoPlayground.editor.getText()");
+      assert.ok(
+        formatted.startsWith("fn main() -> i32"),
+        `Ctrl/Cmd+S must run Format, got ${JSON.stringify(formatted.slice(0, 40))}`,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
     }
   });
 
@@ -5599,7 +5765,7 @@ describe("website in a real browser", () => {
       );
       assert.deepEqual(
         hoverButtons,
-        ["Format the program (Alt+Shift+F)", "Run the program (Ctrl+Enter)"],
+        ["Format the program (Alt+Shift+F or Ctrl+S)", "Run the program (Ctrl+Enter)"],
         "the hover toolbar must carry Format and Run",
       );
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(messy)})`);
