@@ -4,7 +4,10 @@
 // the example's computation and holds it to the exact value the example
 // answers (and, where it prints, the exact lines it writes).
 
+import "std/fmt";
+import "std/iter";
 import "std/test";
+import "std/text";
 
 // --- 09-closures.rho: function values, both closure spellings ---
 
@@ -349,6 +352,66 @@ fn showTraitEx80() -> i32 {
   tree.kids.len()
 }
 
+// --- 83-word-census.rho: lazy views, one fused pass per question ---
+
+// Maximal ASCII-letter runs — the census's corpus, as the example builds it.
+fn wordsEx83(doc: string) -> Array[string] {
+  let out: Array[string] = Array.new();
+  let mut cur = "";
+  for c in doc {
+    if text::isAsciiAlpha(c) {
+      cur += c;
+    } else {
+      if cur.len() > 0 {
+        out.push(cur);
+        cur = "";
+      }
+    }
+  }
+  if cur.len() > 0 {
+    out.push(cur);
+  }
+  return out;
+}
+
+// The example's exact printed lines and main's answer, built the same way:
+// one eager token array, then one lazy chain per question.
+fn censusEx83() -> (i32, string) {
+  let doc = "The census counts what a page carries: words by length, the letters they spend, and the share a reader walks before the first rare specimen. Deterministic counts keep the report honest. The same page answers the same census on every host, with no clock in sight and no intermediate array watching the walk. Through that window the readability of the vocabulary surfaces: punctuation drops, substrings stay whole, and the frequency of the everyday three-letter words grounds the average.";
+  let tokens = wordsEx83(doc);
+  let total = tokens.len();
+  let letters = iter::lazyMap(iter::lazy(tokens), fn(w: string) -> i32 {
+    w.len()
+  }).sum();
+  let rare = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }).count();
+  let rareLetters = iter::lazyMap(iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 9
+  }), fn(w: string) -> i32 {
+    w.len()
+  }).sum();
+  let avg = letters as f64 / total as f64;
+  let share = rareLetters as f64 * 100.0 / letters as f64;
+  let mut out = "words ${total}, letters ${letters}, avg ${fmt::fixed(avg, 1)}";
+  out += "\nrare (9+): ${rare} words, ${rareLetters} letters, ${fmt::fixed(share, 1)}% of the page";
+  match iter::lazy(tokens).filter(fn(w: string) -> bool {
+    w.len() >= 12
+  }).first() {
+    Option::Some(w) => {
+      out += "\nfirst 12+ letters: ${w}";
+    },
+    Option::None => {
+      out += "\nfirst 12+ letters: none";
+    },
+  }
+  let re = iter::lazy(tokens).filter(fn(w: string) -> bool {
+    text::startsWith(w, "re")
+  }).take(3).join(" ");
+  out += "\nre words: ${re}";
+  (rare, out)
+}
+
 fn main() -> i32 {
   let s = test::suiteNew();
 
@@ -374,6 +437,29 @@ fn main() -> i32 {
 
   let s = test::eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40F", showLinesEx80());
   let s = test::eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
+
+  let (censusValue, censusLines) = censusEx83();
+  let s = test::eqI32(s, "83-word-census: the rare-word count is main()'s answer", 7, censusValue);
+  let s = test::eqStr(s, "83-word-census: printed lines", "words 79, letters 397, avg 5.0\nrare (9+): 7 words, 76 letters, 19.1% of the page\nfirst 12+ letters: Deterministic\nre words: reader report readability", censusLines);
+  // The view's own law, on a small side corpus: take bounds the first two
+  // SURVIVORS of the filter, not the first two raw slots, and count
+  // answers over the fused loop without a collect.
+  let s = test::eqStr(
+    s,
+    "83-word-census: take bounds the filter's survivors",
+    "the theory",
+    iter::lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
+      text::startsWith(w, "th")
+    }).take(2).join(" "),
+  );
+  let s = test::eqI32(
+    s,
+    "83-word-census: count answers without a collect",
+    3,
+    iter::lazy(["and", "the", "theory", "thistle"]).filter(fn(w: string) -> bool {
+      text::startsWith(w, "th")
+    }).count(),
+  );
 
   println(test::report(s));
   test::exitCode(s)

@@ -322,6 +322,81 @@ fn sortOnceLinesEx72() -> (i32, string) {
   (unique.len(), out)
 }
 
+// --- 85-route-ledger.rho: counting reads through Map.getOr ---
+
+struct HitEx85 {
+  route: string,
+  status: i32,
+  ms: i32,
+}
+
+// The fallback is an ordinary argument: this helper counts its own calls,
+// so the pin can hold the eager-evaluation law from both sides.
+fn loudEx85(counter: Array[i32], v: i32) -> i32 {
+  counter.set(0, counter.get(0) + 1);
+  v
+}
+
+// The example's exact printed lines and main's answer, built the same way:
+// three tables grown by the counting idiom, the sparse error table read
+// through the fallback, the report over the sorted route set.
+fn ledgerEx85() -> (i32, string) {
+  let log: Array[HitEx85] = [
+    HitEx85 { route: "items", status: 200, ms: 12 },
+    HitEx85 { route: "health", status: 200, ms: 2 },
+    HitEx85 { route: "orders", status: 200, ms: 45 },
+    HitEx85 { route: "items", status: 200, ms: 9 },
+    HitEx85 { route: "orders", status: 500, ms: 38 },
+    HitEx85 { route: "health", status: 200, ms: 3 },
+    HitEx85 { route: "orders", status: 200, ms: 51 },
+    HitEx85 { route: "items", status: 200, ms: 11 },
+    HitEx85 { route: "orders", status: 500, ms: 40 },
+    HitEx85 { route: "cart", status: 200, ms: 22 },
+    HitEx85 { route: "health", status: 200, ms: 2 },
+    HitEx85 { route: "orders", status: 200, ms: 47 },
+  ];
+  let hits: Map[string, i32] = Map.new();
+  let ms: Map[string, i64] = Map.new();
+  let errors: Map[string, i32] = Map.new();
+  for h in log {
+    hits.set(h.route, hits.getOr(h.route, 0) + 1);
+    ms.set(h.route, ms.getOr(h.route, 0i64) + h.ms as i64);
+    if h.status >= 500 {
+      errors.set(h.route, errors.getOr(h.route, 0) + 1);
+    }
+  }
+  let mut requests = 0;
+  for (_, n) in hits {
+    requests += n;
+  }
+  let mut out = "${requests} requests over ${hits.len()} routes, ${errors.getOr("orders", 0)} server errors";
+  let routes = sort::sortBy(hits.keys(), fn(a, b) => text::compare(a, b) < 0);
+  let routeCol = fmt::Spec { width: 6, left: true, ..fmt::spec() };
+  let hitsCol = fmt::Spec { width: 4, ..fmt::spec() };
+  let errCol = fmt::Spec { width: 3, ..fmt::spec() };
+  let avgCol = fmt::Spec { width: 4, ..fmt::spec() };
+  out += "\nroute   hits err  avg";
+  for route in routes {
+    let n = hits.getOr(route, 0);
+    let errs = errors.getOr(route, 0);
+    let avg = ms.getOr(route, 0i64) / n as i64;
+    out += "\n${fmt::str(route, routeCol)} ${fmt::i32(n, hitsCol)} ${fmt::i32(errs, errCol)} ${fmt::i64(avg, avgCol)}";
+  }
+  let mut worst = "";
+  let mut worstAvg = 0i64;
+  for route in routes {
+    let n = hits.getOr(route, 0);
+    let avg = ms.getOr(route, 0i64) / n as i64;
+    if avg > worstAvg {
+      worstAvg = avg;
+      worst = route;
+    }
+  }
+  out += "\nworst avg: ${worst} at ${worstAvg} ms over ${hits.getOr(worst, 0)} hits";
+  out += "\necho reads: ${hits.getOr("echo", 0)} hits, ${ms.getOr("echo", 0i64)} ms, ${errors.getOr("echo", 0)} err";
+  (errors.getOr("orders", 0), out)
+}
+
 fn main() -> i32 {
   let s = test::suiteNew();
 
@@ -386,6 +461,44 @@ fn main() -> i32 {
   let (lbValue, lbLines) = leaderboardEx38();
   let s = test::eqI32(s, "38-leaderboard: the winner's total", 27, lbValue);
   let s = test::eqStr(s, "38-leaderboard: printed lines", "roster  : 2 Jules, 3 Petr, 5 Ansel, 7 Mara, 9 Lena, 11 Tess\npos name       pts\n1   Tess       27\n2   Mara       25\n3   Ansel      25\n4   Jules      24\ntie    : Mara stays ahead of Ansel (both 25)", lbLines);
+
+  let (ledgerValue, ledgerLines) = ledgerEx85();
+  let s = test::eqI32(
+    s,
+    "85-route-ledger: the server-error count is main()'s answer",
+    2,
+    ledgerValue,
+  );
+  let s = test::eqStr(s, "85-route-ledger: printed lines", "12 requests over 4 routes, 2 server errors\nroute   hits err  avg\ncart      1   0   22\nhealth    3   0    2\nitems     3   0   10\norders    5   2   44\nworst avg: orders at 44 ms over 5 hits\necho reads: 0 hits, 0 ms, 0 err", ledgerLines);
+  // The fallback laws, from both sides: a hit discards the fallback's
+  // value, a miss answers it, and the argument ran on both reads.
+  let calls: Array[i32] = [0];
+  let probe: Map[string, i32] = Map.new();
+  probe.set("hit", 5);
+  let s = test::eqI32(
+    s,
+    "85-route-ledger: the hit answers the table's value",
+    5,
+    probe.getOr("hit", loudEx85(calls, 99)),
+  );
+  let s = test::eqI32(
+    s,
+    "85-route-ledger: the miss answers the fallback",
+    99,
+    probe.getOr("miss", loudEx85(calls, 99)),
+  );
+  let s = test::eqI32(
+    s,
+    "85-route-ledger: the fallback was evaluated on both reads",
+    2,
+    calls.get(0),
+  );
+  let s = test::eqI32(
+    s,
+    "85-route-ledger: an empty table answers the fallback",
+    7,
+    probe.getOr("anything", 7) - probe.getOr("other", 0),
+  );
 
   println(test::report(s));
   test::exitCode(s)

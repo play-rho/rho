@@ -1,0 +1,15 @@
+[package]
+name = "binstore"
+version = "0.1.0"
+
+# The binstore showcase: a parts ledger written into one `Bytes` buffer
+# and read back through borrowing slice views. The `binlib` library lives
+# inside this project under vendor/binlib and carries its own rho.toml;
+# an import whose first path segment names the dependency
+# ("binlib/record.rho") resolves the rest of the path under the
+# dependency's root. `rho run` (or `rho test`) inside this directory
+# builds the two modules through this manifest, the way any multi-file
+# project lays out.
+
+[dependencies]
+binlib = "vendor/binlib"

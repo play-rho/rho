@@ -325,7 +325,7 @@ describe("built website", () => {
       // errgo project showcase (examples/projects/errgo) is a directory
       // showcase and carries no card. The count is cards, not the highest
       // example number. Raise when an example joins the gallery.
-      "docs/examples/index.html": 81,
+      "docs/examples/index.html": 84,
       "docs/interop/index.html": 3,
     };
 
@@ -536,8 +536,7 @@ describe("built website", () => {
     // above checked payloads; here the base and the count). The pin tracks
     // the generated api page's doc-fence count — one figure per documented
     // example fence in the std reference (each fenced by
-    // tools/doc-examples.test.mjs); 131 measured after the api reference's
-    // growth (the merge brought the unit surfaces' new documented members).
+    // tools/doc-examples.test.mjs); 131 measured on the current reference.
     // Raise the pin when std doc examples grow.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
@@ -715,7 +714,7 @@ describe("built website", () => {
     // gallery, the api fences, the bench kernels, the std fences) + one
     // arrival per shipped std unit. Raise with the populations they count.
     assert.equal(stdPayloads, 45, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 427, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 430, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 47, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2431,7 +2430,7 @@ describe("built website", () => {
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
-    assert.ok(gzipKb("examples") < 139, "examples grew past its budget");
+    assert.ok(gzipKb("examples") < 152, "examples grew past its budget");
     // The spec overview: its section copy (SIMD, collection literals,
     // function overloads, doc, formatter, Modules×WASI, the host clock,
     // the import-surface law) and the build-time links of its five cards.
@@ -2480,9 +2479,9 @@ describe("built website", () => {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
     // The 45-unit reference total with every unit's documented members
-    // (measures 682.09 after the reference's growth at the merge).
+    // (measures 682.84).
     assert.ok(
-      unitChunkTotal < 690,
+      unitChunkTotal < 696,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2499,8 +2498,8 @@ describe("built website", () => {
       // inflate: the decompressor's source and docs.
       ["inflate", 22],
       // json: the parser/writer surface with its law docs, serializeText
-      // and obj included (measures 31.98 after the reference's growth).
-      ["json", 33],
+      // and obj included (measures 32.22).
+      ["json", 34],
       // regex: the pattern engine's source and docs.
       ["regex", 23],
       // math: the integer-scalar family with its clamp/abs/round law docs
@@ -2516,9 +2515,8 @@ describe("built website", () => {
     // unit's signatures, `///` doc runs and the doc-fence playground links
     // (each with its percent-encoded `?code=` href in the body this chunk
     // carries) — the payload the page renders, every documented member
-    // included (measures 138.1 after the reference's growth). Raise when
-    // the documented surface grows.
-    assert.ok(gzipKb("api") < 141, "api grew past its budget");
+    // included (measures 138.25). Raise when the documented surface grows.
+    assert.ok(gzipKb("api") < 142, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2570,7 +2568,7 @@ describe("built website", () => {
     // the multi-file programs the tree opens and the Tests tab runs. Raise
     // when an example joins the gallery or a project ships; the margin
     // stays a few percent over the measurement, not byte golfing.
-    assert.ok(gzipKb("playground-examples") < 66, "playground-examples grew past its budget");
+    assert.ok(gzipKb("playground-examples") < 72, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -3403,6 +3401,7 @@ describe("website in a real browser", () => {
       assert.deepEqual(kinds, [
         "Added",
         "Changed",
+        "Deprecated",
         "Fixed",
         "Added",
         "Changed",
