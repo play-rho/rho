@@ -71,7 +71,7 @@ hostile imports into the missing-import `TypeError` naming the
   described and died of V8 heap exhaustion — a **fatal, uncatchable host
   crash at ~4 GiB** from a few bytes of module. This was reachable from
   every `instantiateRho` load, the site's interop worker included. **Fixed**
-  (`packages/compiler/src/host.ts:444`): the walk now applies the same
+  (in `packages/compiler/src/host.ts`, `readRhoAbiVersion`): the walk now applies the same
   bounds discipline as the full reader in `abi.ts` — a claimed length or
   size that leaves the module ends the walk with "no section", which hands
   the module to the engine's own validation. Probe after the fix: bounded
@@ -115,7 +115,7 @@ producer guarantee, and the shims took the numbers raw.
   past the buffer and the typed-array `RangeError` propagated out of the
   export — neither a trap record nor an errno, breaking the engine's
   trap-containment story for hand-built bytes. **Fixed**
-  (`packages/compiler/src/host.ts:309`, `packages/cli/src/wasi.ts:158`):
+  (in `packages/compiler/src/host.ts`'s text shim and `packages/cli/src/wasi.ts`'s byte-mode shim):
   before any byte moves, the table, the result pointer and every span are
   checked against linear memory; a lie is refused with the shim's own
   `EBADF` (8), the same answer a bad descriptor gets. The check is a full
@@ -167,7 +167,7 @@ refused loudly when the versions disagree.
   and failed mid-call with an engine `TypeError` far from the cause. The
   spec's "caught at instantiation, not in production" was true only for
   hosts that route through `instantiateRho`. **Fixed**
-  (`packages/cli/src/glue.ts:1499`): every generated `load()` now walks the
+  (in `packages/cli/src/glue.ts`'s generator): every generated `load()` now walks the
   source bytes' section headers — the same bounded walk F1 gave the
   compiler's host — and refuses with a generated `RhoAbiMismatch` class
   (named, with `moduleVersion`/`hostVersion`) unless the module carries a
@@ -204,7 +204,7 @@ refused loudly when the versions disagree.
   rather than a trust boundary, so the bounded read below is the
   load-bearing defense: the sibling `resultErrWhat` already bounds its
   reads, and the function now does too. **Fixed**
-  (`packages/cli/src/cli.ts:1251`): a memory smaller than the record
+  (in `packages/cli/src/cli.ts`, `readTrapRecord`): a memory smaller than the record
   reports no record, and the original trap propagates as itself.
 - **A `start` section executes at instantiation.** Probe: a hand-built
   module with a trapping start function. Outcome: `RuntimeError` out of
@@ -216,11 +216,11 @@ refused loudly when the versions disagree.
 
 | # | File | What |
 | --- | --- | --- |
-| F1/F2 | `packages/compiler/src/host.ts:444` | `readRhoAbiVersion` bounds-checks every header read: claimed name lengths and section sizes must fit the module and move forward; truncated or hostile headers report "no section" instead of building what the bytes describe. |
-| F3/F4 | `packages/compiler/src/host.ts:278` | The text shim's `fd_write`/`fd_read` check the iovec table, the result pointer and every span against linear memory before any byte moves; lies get `EBADF`. |
-| F3/F4 | `packages/cli/src/wasi.ts:124` | The byte-mode shim applies the same iovec law, mirrored comment for comment. |
-| F5 | `packages/cli/src/glue.ts:1499` | Every generated `load()` walks the source's section headers (bounded, the F1 discipline) and refuses a module whose `rho_abi` version is not the glue's own — or that carries no section — with a named `RhoAbiMismatch`. |
-| F6 | `packages/cli/src/cli.ts:1251` | `readTrapRecord` reports "no record" when the memory is too small to hold one, matching `resultErrWhat`'s existing bounds discipline. |
+| F1/F2 | `packages/compiler/src/host.ts` (`readRhoAbiVersion`) | `readRhoAbiVersion` bounds-checks every header read: claimed name lengths and section sizes must fit the module and move forward; truncated or hostile headers report "no section" instead of building what the bytes describe. |
+| F3/F4 | `packages/compiler/src/host.ts` (the text shim) | The text shim's `fd_write`/`fd_read` check the iovec table, the result pointer and every span against linear memory before any byte moves; lies get `EBADF`. |
+| F3/F4 | `packages/cli/src/wasi.ts` (the byte-mode shim) | The byte-mode shim applies the same iovec law, mirrored comment for comment. |
+| F5 | `packages/cli/src/glue.ts` (the glue generator) | Every generated `load()` walks the source's section headers (bounded, the F1 discipline) and refuses a module whose `rho_abi` version is not the glue's own — or that carries no section — with a named `RhoAbiMismatch`. |
+| F6 | `packages/cli/src/cli.ts` (`readTrapRecord`) | `readTrapRecord` reports "no record" when the memory is too small to hold one, matching `resultErrWhat`'s existing bounds discipline. |
 | F7 | `packages/compiler/src/checker.ts` (`checkBuiltinOptionSome` / `checkBuiltinResultCtor`) | The bare `Some(x)` / `Ok(x)` / `Err(x)` constructors run the value-struct/slice placement law on the payload they infer — the same refusal the spelled `Option[...]` / `Result[...]` type sites run — closing the inferred-ctor bypass the slice-view re-verification found (see F7 below). |
 
 Pins: `tools/reliability.test.mjs` ("the boundary shim's iovec law" — both
@@ -348,11 +348,12 @@ on a 3-vs-1 compare) then a cursor walk whose every element read goes
 through the view's own bounds-checked read, not the unchecked hatch. The
 module import section still names exactly the review's list
 (`rho.oom` hook-mode only, `wasi_snapshot_preview1.fd_write`/`fd_read`/
-`proc_exit`, plus declared externs). Re-run green with the new surface:
-`tools/reliability.test.mjs` (55/55 — the iovec law on both shims, the
+`proc_exit`, plus declared externs). Re-run green with the new surface —
+every test in each suite passes:
+`tools/reliability.test.mjs` (the iovec law on both shims, the
 hostile-header ABI walk, the four record classes on their benchmark
-shapes), `tools/boundary-fuzz.test.mjs` (7/7), `packages/cli/test/web.test.mjs`
-(53/53 — the glue pair law, the bounded hostile-header walk, the
+shapes), `tools/boundary-fuzz.test.mjs`, `packages/cli/test/web.test.mjs`
+(the glue pair law, the bounded hostile-header walk, the
 generated shims' span law).
 
 **The leak law holds across the new surface.** Zero live objects after:

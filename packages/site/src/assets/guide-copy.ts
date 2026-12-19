@@ -69,7 +69,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.collections.title": "Collections",
     "guide.collections.body":
-      "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
+      "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing — and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback named; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
     "guide.collections.body2":
       "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
 
@@ -245,7 +245,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.collections.title": "集合",
     "guide.collections.body":
-      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
+      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其他值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在——而 <code>m.getOr(k, fallback)</code> 把带回退的读取拼成一次调用；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 基于哈希：迭代顺序未指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
     "guide.collections.body2":
       "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——与 <code>.get(i) / .set(i, v)</code> 走同一次边界检查，带同一份陷阱记录。Bytes 写入存值的低 8 位，复合写法在字节边缘回绕。无需 <code>mut</code>。",
 
@@ -291,9 +291,9 @@ export const GUIDE_COPY: Copy = {
 
     "guide.projects.title": "一个目录，一个项目",
     "guide.projects.body":
-      "带 <code>rho.toml</code> 清单的目录就是一个项目，感知清单的命令——<code>rho run</code>、<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho test</code>、<code>rho package</code>——都以目录代替工作目录：<code>rho run examples/projects/geometry</code> 在命名目录或其上层找到清单，并对那个项目行事，无需 <code>cd</code>。查找一路向上，所以项目的任意子目录都行；上下都找不到清单的目录会被拒绝，并点名该目录与 <code>rho init</code>——由它搭好脚手架。在项目之内，<code>rho run</code> 编译入口（默认 <code>src/main.rho</code>）并运行编出的模块，<code>rho build</code> 把模块写进 <code>target/</code> 之下——名为 hello 的项目就是 <code>target/hello/hello.wasm</code>——<code>rho check</code> 只对入口做类型检查、不产出模块。",
+      "带 <code>rho.toml</code> 清单的目录就是一个项目，感知清单的命令——<code>rho run</code>、<code>rho build</code>、<code>rho check</code>、<code>rho watch</code>、<code>rho doc</code>、<code>rho test</code>、<code>rho package</code>——都以目录代替工作目录：<code>rho run examples/projects/geometry</code> 在命名目录或其上层找到清单，并对那个项目行事，无需 <code>cd</code>。查找一路向上，所以项目的任意子目录都行；上下都找不到清单的目录会被拒绝，并点名该目录与 <code>rho init</code>——由它搭好脚手架。在项目之内，<code>rho run</code> 编译入口（默认 <code>src/main.rho</code>）并运行编出的模块，<code>rho build</code> 把模块写进 <code>target/</code> 之下——名为 hello 的项目就是 <code>target/hello/hello.wasm</code>——<code>rho watch</code> 在每次保存时重新编译入口的导入闭包，<code>rho check</code> 只对入口做类型检查、不产出模块。",
     "guide.projects.body2":
-      "给 <code>rho test</code> 命名一个目录，它就以清单为根搜遍整个项目的 <code>*.test.rho</code> 文件，并用项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 图编译它们——测试看见的与程序看见的一样；直接点名测试文件仍是单文件命令。<code>rho doc</code> 把项目的公开 API 打印成 markdown，<code>rho package</code> 把编出的模块连同恰好产出它的那些源码打进 zip——压缩包解开就是一个能再运行的项目（<code>rho run</code>），随包的模块也能原样运行（<code>rho run hello.wasm</code>）。边界双向把关：把编译好的模块交给只吃源码的命令（<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho fmt</code>）会得到对症的拒绝——<code>rho run app.wasm</code>——而不是满屏的二进制噪音解析错误。",
+      "给 <code>rho test</code> 命名一个目录，它就以清单为根搜遍整个项目的 <code>*.test.rho</code> 文件，并用项目的 <code>[build]</code> 选项与 <code>[dependencies]</code> 图编译它们——测试看见的与程序看见的一样；直接点名测试文件仍是单文件命令。<code>rho doc</code> 把项目的公开 API 打印成 markdown，<code>rho package</code> 把编出的模块连同恰好产出它的那些源码打进 zip——压缩包解开就是一个能再运行的项目（<code>rho run</code>），随包的模块也能原样运行（<code>rho run hello.wasm</code>）。边界双向把关：把编译好的模块交给只吃源码的命令（<code>rho build</code>、<code>rho check</code>、<code>rho doc</code>、<code>rho fmt</code>、<code>rho watch</code>）会得到对症的拒绝——<code>rho run app.wasm</code>——而不是满屏的二进制噪音解析错误。",
     "guide.projects.readme":
       "完整的项目参考——清单的各张表、依赖法则——见仓库 README 的<a href=\"https://github.com/play-rho/rho#projects\" rel=\"noopener noreferrer\">项目</a>一节。",
 

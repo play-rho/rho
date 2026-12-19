@@ -79,6 +79,70 @@ async function run(code) {
   };
 }
 
+/**
+ * The results the README's prose states for its runnable blocks, pinned
+ * against the real runs ("fib(10) answers 55", "main answers 385", the
+ * printed multiplication table, …). Each entry keys a block by a
+ * distinctive line of its source and carries the documented main() value
+ * and, where the prose names printed lines, the exact stdout. A block the
+ * table matches by nothing fails the coverage check below, so a new
+ * runnable block must state — and here pin — its result.
+ */
+const BLOCK_RESULTS = [
+  {
+    name: "fib",
+    marker: "fib(n - 1) + fib(n - 2)",
+    value: "55",
+  },
+  {
+    name: "divide",
+    marker: 'return Result::Err("division by zero");',
+    value: "42",
+  },
+  {
+    name: "tree sum",
+    marker: "Tree::Fork(left, value, right) => sum(left) + value + sum(right)",
+    value: "30",
+  },
+  {
+    name: "twice via Op",
+    marker: 'Op { name: "inc", apply: fn(x: i32) -> i32 { x + 1 } }',
+    value: "21",
+  },
+  {
+    name: "static trait dispatch",
+    marker: "fn draw[T: Shape](s: T) -> i32",
+    value: "37",
+  },
+  {
+    name: "dyn trait dispatch",
+    marker: "array_push(shapes, Circle { r: 2 } as dyn Shape);",
+    value: "37",
+  },
+  {
+    name: "tuples, map pairs, operator overload",
+    marker: 'for (name, price) in prices {',
+    value: "385",
+  },
+  {
+    name: "println over fd_write",
+    marker: 'println("${n} x ${n} = ${n * n}");',
+    value: "25",
+    stdout: "1 x 1 = 1\n2 x 2 = 4\n3 x 3 = 9\n4 x 4 = 16\n",
+  },
+  {
+    name: "std/json parse walk",
+    marker: 'json::parse("[2, 40, 800]".intoBytes())',
+    value: "842",
+  },
+  {
+    name: "std/test suite",
+    marker: 'test::eqI32(s, "2 + 3", 5, 2 + 3);',
+    value: "0",
+    stdout: "2 + 3 = 5\n",
+  },
+];
+
 describe("README", () => {
   const blocks = fencedBlocks();
 
@@ -94,11 +158,52 @@ describe("README", () => {
 
   for (const [index, block] of blocks.entries()) {
     if (block.language !== "rho") continue;
-    it(`rho block ${index + 1}: compiles, runs cleanly and leaks nothing`, async () => {
-      const { liveObjects } = await run(block.code);
+    const pin = BLOCK_RESULTS.find((entry) => block.code.includes(entry.marker));
+    it(`rho block ${index + 1}${pin ? ` (${pin.name})` : ""}: compiles, runs cleanly and leaks nothing`, async () => {
+      const { value, liveObjects, stdout } = await run(block.code);
       assert.equal(liveObjects, 0, "the program left heap objects alive");
+      if (pin) {
+        assert.equal(
+          value,
+          pin.value,
+          `the prose states the program answers ${pin.value}; main() returned ${value}`,
+        );
+        if (pin.stdout !== undefined) {
+          assert.equal(
+            stdout,
+            pin.stdout,
+            "the prose states printed lines the run did not produce",
+          );
+        }
+      }
     });
   }
+
+  it("pins a documented result for every runnable block that states one", () => {
+    for (const pin of BLOCK_RESULTS) {
+      assert.ok(
+        blocks.some((block) => block.language === "rho" && block.code.includes(pin.marker)),
+        `the result pin '${pin.name}' matches no README block — the block moved or changed; re-key the pin`,
+      );
+    }
+    // The one rho block the table deliberately does not pin is the
+    // extern-declarations block: it has no main, so no result is stated.
+    // Every rho block WITH a main must carry a pin, so its prose result
+    // cannot drift silently.
+    const mainBlocks = blocks.filter(
+      (block) => block.language === "rho" && /\bfn main\(\)/.test(block.code),
+    );
+    for (const block of mainBlocks) {
+      assert.ok(
+        BLOCK_RESULTS.some((pin) => block.code.includes(pin.marker)),
+        `a runnable README block states no pinned result:\n${block.code}`,
+      );
+    }
+    assert.ok(
+      mainBlocks.length >= BLOCK_RESULTS.length,
+      "a result pin keyed a block without a main — re-key it to the program whose prose states the value",
+    );
+  });
 
   it("opens with the first playground example, word for word", () => {
     const first = blocks.find((block) => block.language === "rho");

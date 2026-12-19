@@ -524,8 +524,9 @@ fn main() -> i32 {
           <p data-i18n-html="guide.collections.body">
             <code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and
             <code>Bytes</code> are built in and reference-counted like every other value.
-            <code>Map.get</code> returns an <code>Option</code>, because a key can be missing;
-            interpolation <code>"${expr}"</code> builds text without a builder API. Sets and maps
+            <code>Map.get</code> returns an <code>Option</code>, because a key can be missing —
+            and <code>m.getOr(k, fallback)</code> spells the one-call read with the fallback
+            named; interpolation <code>"${expr}"</code> builds text without a builder API. Sets and maps
             are hash-based: iteration order is unspecified, and <code>for</code> (like
             <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.
           </p>

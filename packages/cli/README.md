@@ -161,10 +161,12 @@ because wasmtime cannot provide the hook.
 
 The optional `[profiles.<name>]` tables name whole build shapes and a
 command selects one with `--profile <name>` (`rho build`, `rho run`,
-`rho test`, `rho package`). A profile carries the same keys as `[build]`
-plus `simd` (the SIMD builtin surface — `false` rejects every SIMD call at
-its site with E0213, for engines without wasm SIMD support) and `debug`
-(compile the `debug_assert` checks). The precedence law is one chain, each
+`rho test`, `rho package`). A profile carries the same keys as `[build]` —
+`oom`, `initial-pages`, `max-pages`, `fixed-memory`, `depth-limit`,
+`module-name`, `dts`, `simd`, `debug` — where `simd = false` rejects every
+SIMD call at its site with E0213 (for engines without wasm SIMD support)
+and `debug = true` compiles the `debug_assert` checks. The precedence law
+is one chain, each
 layer overriding the previous: the compiler defaults, then `[build]`, then
 the selected profile (only the keys it spells), then the command's flags.
 Without `--profile` the `[build]` section applies as is.
