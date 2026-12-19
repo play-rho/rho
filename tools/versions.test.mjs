@@ -200,8 +200,9 @@ describe("release metadata", () => {
  * language 2026-12-17 with nothing in std using it) and the free spellings die in
  * the same minor — one home per operation again, pops answer Option[T]
  * (the survey W-9's tryPop note), break rides the minor pre-publication.
- * omap stays 1.0.0 on purpose: its insert/remove return new map values
- * (snapshot semantics), so there is no stateful surface to migrate.
+ * omap stayed 1.0.0 while its insert/remove kept returning new map values
+ * (snapshot semantics, no stateful surface to migrate); 1.1.0 added the
+ * presence and slot readers (omapHas/omapAt), a plain minor.
  */
 const STD_UNIT_VERSIONS = {
   arrays: ["1.1.0", "minor: zip (position-wise pairs to the shorter side) and flatten (one level of nesting removed) added after 1.0.0; every existing pin unchanged"],
@@ -210,7 +211,7 @@ const STD_UNIT_VERSIONS = {
   bench: ["1.0.0", "docs-only since 628eba0e"],
   bigint: ["1.0.0", "behavior-identical cleanups + docs only"],
   bits: ["1.2.0", "break->minor: the unsigned comparison emulation died — cmpU32/cmpU64 removed, the language builtins ult/ule/ugt/uge/ucmp are the ordering spelling now; the unsigned decimal spellings u32Decimal/u64Decimal and every reader/writer pin unchanged"],
-  bitset: ["1.0.0", "SWAR->popcount is behavior-identical (953587ae)"],
+  bitset: ["1.1.0", "minor: has added after 1.0.0 — the builtin Map/Set membership spelling, one function under two names with the historical test (which keeps its name and every pin); SWAR->popcount at 1.0.0 was behavior-identical (953587ae)"],
   bytesio: ["1.3.0", "break->minor: BIOErr renamed BioErr after 1.2.0"],
   case: ["1.0.0", "set at introduction (bfb40969); nothing after"],
   checked: ["1.2.0", "minor: 22 functions went pub (1201868f)"],
@@ -220,7 +221,7 @@ const STD_UNIT_VERSIONS = {
   csv: ["1.0.0", "docs/layout/showcase only"],
   deque: ["1.1.0", "break->minor: the stateful surface became impl methods (pushFront/pushBack/popFront/popBack + the readers), the free spellings and the Pop carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication)"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
-  fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
+  fmt: ["1.3.0", "minor: fixed() added at 1.2.0, the emitter's fixed-decimal form with the -0 snap; 1.3.0 added text(), the no-truncation string twin (width and alignment, prec ignored — the shared default spec's prec 6 is a cut under str's positive-prec law); str's own law and every existing pin unchanged"],
   font: ["1.0.0", "fresh unit; nothing after"],
   iter: ["1.4.0", "minor: the lazy view added after 1.3.0's find/flatMap — iter::lazy + the Lazy[T, U] struct (filter/map/take composing by wrap, the fused-loop terminals count/sum/sumI64/sumF64/collect/forEach/first/join) and the free lazyMap cross-type projection; the eager Array[T] combinators and every existing pin unchanged"],
   geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, added after 1.1.0's strokeOutline/strokePath + LineCap/LineJoin (the hard fill's bytes pinned unchanged)"],
@@ -229,10 +230,10 @@ const STD_UNIT_VERSIONS = {
   image: ["1.1.0", "minor: the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws added after 1.0.1 (the RGB8 API and its pins untouched)"],
   inflate: ["1.1.0", "set by the DEFLATE work (bfb40969); docs/exact spelling after"],
   ini: ["1.1.0", "break->minor: three pub functions removed (1201868f)"],
-  json: ["1.1.0", "minor: the string-key spellings get/member/asText added after 1.0.0 — the .intoBytes() tax carried at the boundary, asStr + from_bytes folded into one Option; parser, serializer, equality and every existing pin unchanged"],
-  math: ["1.3.0", "minor: the scalar-integer family added after 1.2.0 — abs/absI64, min/max/minI64/maxI64, clamp/clampI64/clampF64 (the integer shapes the tree kept re-spelling by hand: private copies in std/color, std/design, std/image, std/geom, std/audio); f64/f32 receivers keep the builtin abs/min/max methods, every float pin unchanged"],
+  json: ["1.2.0", "minor: 1.1.0 added the string-key spellings get/member/asText — the .intoBytes() tax carried at the boundary, asStr + from_bytes folded into one Option; 1.2.0 added obj (the sorted-construction spelling: a copy sorted by key bytes, so a hand-built object holds the parsed tree's laws) and serializeText (the canonical bytes as a string); parser, serializer, equality and every existing pin unchanged"],
+  math: ["1.4.0", "minor: 1.3.0 added the scalar-integer family — abs/absI64, min/max/minI64/maxI64, clamp/clampI64/clampF64 (the integer shapes the tree kept re-spelling by hand: private copies in std/color, std/design, std/image, std/geom, std/audio); 1.4.0 added round, the ties-AWAY-FROM-ZERO integer rounding the builtin nearest (ties to even) does not carry; f64/f32 receivers keep the builtin abs/min/max methods, every float pin unchanged"],
   nn: ["1.1.0", "minor: training half + NnErr::BadParams after 1.0.0 (2cd5f7b5)"],
-  omap: ["1.0.0", "behavior-identical cleanups + docs only"],
+  omap: ["1.1.0", "minor: omapHas (the presence test, the builtin tables' has in the omap* voice) and omapAt (the entry at a slot, making the lowerBound/upperBound answers usable as range scans without a whole-map pairs copy) added after 1.0.0's behavior-identical cleanups; the private slot test renamed slotHas, every existing pin unchanged"],
   parse: ["1.0.0", "idiom rewrites, output-identical"],
   pdf: ["1.0.0", "fresh unit; nothing after"],
   pqueue: ["1.1.0", "break->minor: the stateful surface became impl methods (push/pop, peek/len/isEmpty on the struct), the free spellings and the Popped carrier deleted after 1.0.0 (one home per operation, break rides the minor pre-publication; pop now answers Option[T], the survey's tryPop shape)"],
@@ -246,7 +247,7 @@ const STD_UNIT_VERSIONS = {
   tex: ["1.0.0", "fresh unit: the typesetting kernel; nothing after"],
   hyphen: ["1.0.0", "fresh unit: Liang's en-US patterns + matcher; nothing after"],
   text: ["1.8.0", "minor: the predicate split isAsciiUpper/isAsciiLower and the combined isAsciiAlnum added after 1.7.0's everyday parsing spellings (lastIndexOf, stripPrefix/stripSuffix, splitWhitespace, lines, eqIgnoreCase); the char signature law and every existing pin unchanged"],
-  time: ["1.1.0", "break->minor: wholeSeconds removed (1201868f)"],
+  time: ["1.2.0", "minor: 1.1.0 removed wholeSeconds (1201868f, break rides the minor pre-publication); 1.2.0 added the zero-padded civil spellings formatDate/formatTimeOfDay/formatCivil — the pieces stampBody already composed, now public with formatRfc3339 and parseRfc3339 unchanged"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
   wav: ["1.0.0", "output-identical dogfood + docs only"],
 };

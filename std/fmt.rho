@@ -1,4 +1,4 @@
-// version: 1.2.0
+// version: 1.3.0
 /// fmt — the formatting facility: width, precision, alignment, sign
 /// control, radix and zero padding, written in rho.
 ///
@@ -111,7 +111,10 @@
 /// STRINGS. fmt::str applies width and alignment; a positive `prec`
 /// TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
 /// a truncated string never splits a code point). `zero` and the number
-/// signs do not apply.
+/// signs do not apply. The shared default spec carries prec 6, so
+/// `str(s, spec())` is a six-character cut — since 1.3 `fmt::text` is
+/// the no-truncation twin (width and alignment, prec ignored) for
+/// whole-string padding.
 ///
 /// Deterministic behavior: every function is a pure function of (value,
 /// spec); no function traps; the same input always yields the same string.
@@ -650,13 +653,49 @@ fn ilogbAbs(ax: f64) -> i32 {
 // ----------------------------------------------------------- strings --
 
 /// `v` honoring width, alignment, and truncation to `prec` characters
-/// (positive `prec` only; see the module header).
+/// (positive `prec` only; see the module header). THE DEFAULT SPEC IS A
+/// TRUNCATION for strings: `spec()` carries prec 6 (the f64 default), so
+/// `str(s, fmt::spec())` keeps the FIRST SIX characters — the law the
+/// interpolation specs share. A caller padding or aligning whole text
+/// wants `text` below, whose law ignores prec.
 pub fn str(v: string, s: Spec) -> string {
   let mut body = v;
   if s.prec > 0 {
     body = body.substring(0, s.prec);
   }
   pad(body, s, false)
+}
+
+/// `v` with width and alignment and NO truncation: `prec` is ignored
+/// outright, so the whole string always comes through, padded to `width`
+/// by the same law `str` pads by (left/right, spaces only — the string
+/// family never zero-pads). THE WHY: the shared default spec carries
+/// prec 6 for the float family, and `str`'s positive-prec law turns
+/// that into a six-character cut — the trap every whole-string padding
+/// site hit; `text` is the spelling that cannot cut, so a column of
+/// names pads without anyone re-deriving `Spec { prec: 0, ..fmt::spec()
+/// }` per site. A caller who WANTS the cut spells `str` (positive prec
+/// truncates from the left edge, multibyte safe).
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // Same default spec, two laws: str keeps the first six characters
+///   // (prec 6 is the shared default), text cannot cut — seven
+///   // characters ride whole, left-aligned and padded to the width.
+///   println("[${fmt::str("glyphs!", fmt::spec())}]");
+///   println("[${fmt::text("glyphs!", fmt::Spec { width: 9, left: true, ..fmt::spec() })}]");
+///   0
+/// }
+/// ```
+///
+/// Prints `[glyphs]`, then `[glyphs!  ]` — the default-spec cut, then the
+/// no-truncation spelling.
+pub fn text(v: string, s: Spec) -> string {
+  pad(v, s, false)
 }
 
 // ----------------------------------------------------------- padding --

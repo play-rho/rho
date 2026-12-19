@@ -1,6 +1,14 @@
-// version: 1.0.0
+// version: 1.1.0
 /// omap — an ordered map: a key-to-value table kept in key order, written in
 /// rho on top of std/sort's binary searches.
+///
+/// SINCE 1.1 the surface carries the two members the builtin Map's
+/// vocabulary has and this unit lacked: `omapHas`, the presence test
+/// (the builtin tables' `has`, here in the omap* prefix voice —
+/// equivalence is the stored `less`, never `==`), and `omapAt`, the
+/// entry at a slot, which turns `omapLowerBound`/`omapUpperBound`'s
+/// slot answers into range scans without copying the whole map out
+/// through `omapPairs` first.
 ///
 /// ORDER. The ordering is the caller's predicate closure `less(a, b)` (true
 /// exactly when `a` orders strictly before `b`), the same ordering
@@ -121,10 +129,10 @@ pub fn omapLen[K, V](m: Omap[K, V]) -> i32 {
   m.ks.len()
 }
 
-// Is `k` present? The lower-bound slot holds an equivalent key exactly when
-// it is neither less than `k` nor greater — the only equality a closure
-// ordering can express.
-fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
+// Is the EQUIVALENT key sitting at slot `idx`? A slot holds `k` exactly
+// when its key is neither less than `k` nor greater — the only equality a
+// closure ordering can express.
+fn slotHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
   let n = m.ks.len();
   if idx >= n {
     return false;
@@ -179,7 +187,7 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
 /// Prints `2 pear`, `5 apple`, then `min 2` — key order, whatever the insert order was.
 pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
-  if omapHas(m, idx, k) {
+  if slotHas(m, idx, k) {
     m.vs[idx] = v;
     return Omap { ks: m.ks, vs: m.vs, less: m.less };
   }
@@ -243,11 +251,52 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
 pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   let none: Option[V] = Option::None;
   let idx = sort::lowerBound(m.ks, k, m.less);
-  if !omapHas(m, idx, k) {
+  if !slotHas(m, idx, k) {
     return none;
   }
   let some: Option[V] = Option::Some(m.vs[idx]);
   some
+}
+
+/// Is `k` present? The builtin hash tables' `has`, spelled here in the
+/// unit's omap* voice. Equivalence is the stored `less` — a key is
+/// present exactly when the lower-bound slot holds a key neither less
+/// than `k` nor greater (the module header's equality law; `==` is not
+/// consulted). O(log n) comparisons; a `None` from `omapGet` and a
+/// `false` from `omapHas` answer the same question, so this is the
+/// spelling for callers who only want the bit.
+///
+/// # Params
+///
+/// - m: the map to look in
+/// - k: the key to test (equivalence is `less`-based)
+///
+/// # Returns
+///
+/// - true exactly when an equivalent key is present, O(log n) comparisons
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The presence test without carrying the value out: present and
+///   // absent keys answer true and false, never a trap.
+///   let m = omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 7, "apple"), 2, "pear");
+///   println("${omap::omapHas(m, 7)} ${omap::omapHas(m, 9)}");
+///   0
+/// }
+/// ```
+///
+/// Prints `true false`.
+pub fn omapHas[K, V](m: Omap[K, V], k: K) -> bool {
+  let idx = sort::lowerBound(m.ks, k, m.less);
+  slotHas(m, idx, k)
 }
 
 /// Remove `k`: the map without its entry, or the map unchanged when `k` is
@@ -294,7 +343,7 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
 /// Prints `1`, then `none` — removing an absent key is the documented no-op.
 pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
-  if !omapHas(m, idx, k) {
+  if !slotHas(m, idx, k) {
     return m;
   }
   let n = m.ks.len();
@@ -398,6 +447,62 @@ pub fn omapLowerBound[K, V](m: Omap[K, V], k: K) -> i32 {
 /// - the upper-bound slot in 0..len inclusive of the end
 pub fn omapUpperBound[K, V](m: Omap[K, V], k: K) -> i32 {
   sort::upperBound(m.ks, k, m.less)
+}
+
+/// The (key, value) entry sitting at slot `i` of the key-sorted arrays —
+/// the slot reader that makes `omapLowerBound`/`omapUpperBound`'s
+/// answers usable as a RANGE SCAN: `omapAt(m, lo)` up to (not including)
+/// `omapAt(m, hi)` walks exactly the entries the two bounds bracket,
+/// O(log n) to find the edges and O(k) to walk k entries — no whole-map
+/// `omapPairs` copy in between. `omapMin` and `omapMax` are slots 0 and
+/// len-1 under the same law. `None` when `i` is outside 0..len (including
+/// on an empty map); never a trap.
+///
+/// # Params
+///
+/// - m: the map to read
+/// - i: the slot in key order, 0 the least key
+///
+/// # Returns
+///
+/// - `Some((key, value))` for a slot in range, `None` otherwise
+///
+/// # Example
+///
+/// ```rho
+/// import "std/omap";
+///
+/// fn lessInt(a: i32, b: i32) -> bool {
+///   a < b
+/// }
+///
+/// fn main() -> i32 {
+///   // The range scan the bounds bracket: keys 3..8 — lowerBound lands
+///   // on 5, upperBound just past 7 — read slot by slot, no whole-map
+///   // copy. Slot 9 is past the end and answers None.
+///   let m = omap::omapInsert(omap::omapInsert(omap::omapInsert(omap::omapInsert(omap::omapNew("", lessInt), 2, "b"), 5, "e"), 7, "g"), 9, "i");
+///   let lo = omap::omapLowerBound(m, 3);
+///   let hi = omap::omapUpperBound(m, 8);
+///   let mut i = lo;
+///   while i < hi {
+///     if let Option::Some((k, v)) = omap::omapAt(m, i) {
+///       println("${k} ${v}");
+///     }
+///     i += 1;
+///   }
+///   println(omap::omapAt(m, 9).isNone());
+///   0
+/// }
+/// ```
+///
+/// Prints `5 e`, `7 g`, then `true` — the bracketed range, slot by slot.
+pub fn omapAt[K, V](m: Omap[K, V], i: i32) -> Option[(K, V)] {
+  let none: Option[(K, V)] = Option::None;
+  if i < 0 || i >= m.ks.len() {
+    return none;
+  }
+  let some: Option[(K, V)] = Option::Some((m.ks[i], m.vs[i]));
+  some
 }
 
 /// The (key, value) entry with the least key, None on an empty map — slot 0,
