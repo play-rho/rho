@@ -141,7 +141,7 @@ const HELP_DECLARATIONS =
   "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn — scalars as number/bigint/boolean/void with the source parameter names, and every non-scalar value (string, Bytes, Array[byte], the typed scalar arrays, composites) as one number: the heap object's pointer, for the rho_abi_alloc/rho_abi_free protocol a direct WebAssembly.Instance host implements itself (the --web glue's declarations spell the JS rows instead). Every generated type name carries the module's name as a prefix, so two modules' files import into one TypeScript source without colliding; the module's name is the manifest's module-name when set, else the output file's basename without its extension (-o out.wasm names the types OutRhoImports). rho package ships the declarations when dts = true.";
 /** The web-glue paragraph. */
 const HELP_WEB_GLUE =
-  "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array and the typed scalar arrays (Array of i32, i64, f32, f64, char) as their exact classes — copied out by default, or handed back as zero-copy views over module memory under [web.views] (Array[bool] keeps boolean[] both ways: JS has no boolean typed array to view through), released with the glue's release(view); a view is valid until a call that may grow memory. A parameter takes the plain array or the exact typed-array class, every element validated before anything crosses; char values are code point numbers (or one-character strings under [web.chars]); wrong calls raise TypeError before anything crosses. Every generated TypeScript name (AppRhoModule, AppRhoError, AppRhoImports, AppLoadOptions, loadApp) carries the module's name as a prefix — the manifest's module-name, else the output file's stem — so two modules' glues import into one TypeScript source without colliding.";
+  "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source?, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array and the typed scalar arrays (Array of i32, i64, f32, f64, char) as their exact classes — copied out by default, or handed back as zero-copy views over module memory under [web.views] (Array[bool] keeps boolean[] both ways: JS has no boolean typed array to view through), released with the glue's release(view); a view is valid until a call that may grow memory. The wasm bytes are load()'s first argument; called without them the glue reads its sibling module file (out.wasm, Node fs or fetch) and says so when the read fails. A parameter takes the plain array or the exact typed-array class, every element validated before anything crosses; char values are code point numbers (or one-character strings under [web.chars]); wrong calls raise TypeError before anything crosses. Every generated TypeScript name (AppRhoModule, AppRhoError, AppRhoImports, AppLoadOptions, loadApp) carries the module's name as a prefix — the manifest's module-name, else the output file's stem — so two modules' glues import into one TypeScript source without colliding.";
 /** The module-instantiation tail of the web-glue story. */
 const HELP_WEB_IMPORTS =
   "A module with no imports instantiates from an empty import object; a program gets WASI shims. The [web] section is a project setting: single-file builds keep the defaults. --web supersedes --dts for the .d.ts path.";
@@ -898,6 +898,9 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
   try {
     generated = generateGlue(wasm, declaredImports, {
       moduleName: tsModuleName(moduleName, output),
+      // The glue reads its sibling module when load() is called without the
+      // bytes — the wasm the build writes beside the glue (see gluePath).
+      wasmName: basename(output),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
     });
@@ -3288,6 +3291,12 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(out)} (${entries.length} entries, ${zip.length} bytes)`);
+    // The archive's own run law, one line where the artifact is announced:
+    // the zip unpacks into a project the source commands take, and the
+    // shipped module runs as it stands — no wasm path to manage anywhere.
+    console.log(
+      `unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run ${manifest.name}.wasm'`,
+    );
     process.exit(0);
   }
 

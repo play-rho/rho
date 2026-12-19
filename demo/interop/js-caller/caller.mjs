@@ -2,9 +2,11 @@
 /**
  * The caller: imports the glue `rho build --web --dts` wrote beside the
  * module and calls the wasm exports with real values. Nothing here knows
- * wasm exists — the glue instantiates the module once at loadApp() and every
- * call is validated on the JS side of the boundary (a wrong call raises
- * TypeError naming the parameter, never a trap).
+ * wasm exists — loadApp() is called bare and the glue reads its sibling
+ * module itself (pass the bytes yourself when the module lives anywhere
+ * else), instantiates it once, and every call is validated on the JS side
+ * of the boundary (a wrong call raises TypeError naming the parameter,
+ * never a trap).
  *
  * The generated build/app.d.ts types this whole file: under `tsc -p .` the
  * import below resolves `./build/app.js` to those declarations, so `app`'s
@@ -16,13 +18,11 @@
  * name as its prefix, so a second module's glue would import alongside
  * without colliding.
  */
-import { readFile } from "node:fs/promises";
 import { loadApp, AppRhoError } from "./build/app.js";
 
 // Program output goes through the write option; without one it is dropped.
 let printed = "";
-const bytes = await readFile(new URL("./build/app.wasm", import.meta.url));
-const app = await loadApp(bytes, {
+const app = await loadApp({
   write: (text) => {
     printed += text;
   },

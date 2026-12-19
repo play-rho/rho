@@ -191,6 +191,7 @@ describe("@play-rho/compiler README", () => {
 
   it("every public-surface function the prose names is exported from the package root", () => {
     for (const name of [
+      "run",
       "compile",
       "check",
       "compileProject",

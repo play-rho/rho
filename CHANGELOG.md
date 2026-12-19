@@ -8,6 +8,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`run(source, { stdin })` — the compiler's one-call run helper** — the JS
+  API's batteries-included path: `@play-rho/compiler` now answers "compile
+  this source and tell me what the program did" in one call —
+  `await run(source)` returns `{ ok, exit, value, stdout, stderr,
+  diagnostics, wasm, instance, error }` with no wasm bytes handled anywhere.
+  The host law is `rho run`'s: the WASI preview1 shims, `readLine()` input
+  served from `stdin` (a string or bytes; without one the program reads an
+  empty input instead of failing to instantiate), the built-in `rho_clock`
+  clock bound exactly when the module declares it (`rhoClockGroupFor`), the
+  `rho.oom` hook derived from the build options (`build: { oom: "hook" }`),
+  and extern declarations through `imports` — with the built-in namespaces
+  merging UNDER the caller's groups, so naming `rho_clock` replaces the
+  default clock wholesale, exactly like `rho run --extern`. `exit` is the
+  process status (`main()`'s return truncated to the low byte, unit main → 0),
+  `value` the untruncated return, `instance` the live module for callers that
+  go on to call its exports. A failure is a result, never a throw: compile
+  errors come back as `diagnostics` alone, and a failed run as a one-line
+  `error` carrying the same text and `line:col` location `rho run` prints —
+  a missing `main`, an uncovered extern naming the wanted pairs (the
+  missing-import helper, ported from the CLI's law), an out of memory, and
+  every checked trap (an out-of-bounds access, a division fault, a depth
+  overflow, an assertion with its message, a `Result` main's Err with its
+  payload) — resolved against the composite source when `resolve` makes it a
+  multi-file run. Everything `compile` accepts rides the same call. The
+  taught paths were reordered to match: the compiler README runs the
+  one-call `run` snippet first and documents the compile-then-instantiate
+  pair as the embedder's escape hatch, and the root README's extern law
+  names `run` beside `instantiateRho`. Twenty-two pins in
+  `packages/compiler/test/run.test.ts` drive the helper through the real
+  pipeline: the exit-status truncation law, stdout/stderr capture by fd, the
+  stdin chunk service, the clock with and without an override group, the oom
+  hook, multi-file runs, and every failure shape.
+- **`rho build --web`'s glue reads its sibling module: `load()` needs no
+  wasm bytes** — the generated ES-module glue's entry, `load(source,
+  options?)`, now accepts a call without the bytes: the glue reads its
+  sibling `<out>.wasm` itself — Node fs or fetch, the same sibling law the
+  `--lib` build's default export has always applied — and names the cure
+  when the read fails ("pass the module bytes as loadApp()'s first
+  argument"). An options object in the first slot is recognized as the
+  options (`loadApp({ write })`, no positional null — a buffer source still
+  takes the slot when it rides it), and the declarations spell the same
+  law: `loadApp(source?: BufferSource | AppLoadOptions | null, ...)`. The
+  bytes-required signature is unchanged for an embedded glue whose host
+  supplies the bytes itself (`@play-rho/vite-plugin` re-emits the same text
+  with its own loader — its anchor law untouched). The consumer-facing
+  teaching now shows the byte-free call everywhere it showed the
+  readFile-and-pass flow: the interop page's `app.mjs` card is
+  `await loadLibrary()` with no module path in the file, the page's lede
+  names the no-bytes law first (the raw `WebAssembly.instantiate` card stays
+  as the labeled appendix), the `js-caller` demo's caller and README call
+  `loadApp()` bare, and the CLI's `--help` web-glue paragraph spells the
+  sibling read. Pinned by `packages/cli/test/web.test.mjs`: the bare call
+  answers through the sibling module, the options-in-first-slot call, the
+  missing-module refusal naming the cure, and the new declaration text.
 - **`rho init`'s scaffold reads like the language's own code** — the generated
   `src/main.rho` prints the way the language does now: the builtin `println`
   on a plain string (`println("hello, world")`), where it used to spell the

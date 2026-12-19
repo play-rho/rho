@@ -12,11 +12,15 @@
         <p class="eyebrow" data-i18n="interop.eyebrow">JavaScript interop</p>
         <h1 data-i18n-html="interop.head">Compile a library. <em>Call it from JavaScript.</em></h1>
         <p class="lede" data-i18n-html="interop.lede">
-          Every top-level <code>pub fn</code> becomes a wasm export whose signature travels in the
-          module's <code>rho_abi</code> section. A host reads the section and calls the function —
-          scalars cross directly, strings and buffers cross through the module's own allocation
-          helpers. <code>rho build --web</code> generates the glue and the TypeScript declarations
-          for you.
+          Every top-level <code>pub fn</code> becomes a typed JavaScript function, and the
+          highest-level paths never touch the module bytes: import a <code>.rho</code> file
+          through <code>@play-rho/vite-plugin</code>, or let <code>rho build --web</code> (and
+          <code>--lib</code>, for npm packages) generate glue and TypeScript declarations whose
+          <code>load()</code> reads its sibling module itself — the consumer names no
+          <code>.wasm</code> anywhere. Under it all sits the typed contract the pages below
+          document: signatures travel in the module's <code>rho_abi</code> section, scalars cross
+          directly, strings and buffers cross through the module's own allocation helpers, and a
+          hand-rolled host can read the section too.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="#demo" data-i18n="interop.guide.cta">How the mapping works ↓</a>
@@ -174,9 +178,11 @@ fn main() -> i32 {
           <p class="eyebrow" data-i18n="build.eyebrow">The CLI flow</p>
           <h2 data-i18n="build.title">rho build --web</h2>
           <p data-i18n="build.lede">
-            One command writes the module, the glue, and the declarations beside it. The two files
-            below are what the command generates for the demo module above — the build compiled that
-            module to produce them, and the test suite checks them against a fresh compile.
+            One command writes the module, the glue, and the declarations beside it — and the
+            glue's load() reads its sibling library.wasm itself when called without the bytes
+            (Node fs or fetch). The two files below are what the command generates for the demo
+            module above — the build compiled that module to produce them, and the test suite
+            checks them against a fresh compile.
           </p>
         </div>
         <pre class="terminal"><span class="prompt">$</span> rho build library.rho --web
@@ -202,10 +208,11 @@ fn main() -> i32 {
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="name">app.mjs</span>
           </figcaption>
-          <pre class="code"><code>import { readFile } from "node:fs/promises";
-import { loadLibrary } from "./library.js";
+          <pre class="code"><code>import { loadLibrary } from "./library.js";
 
-const lib = await loadLibrary(await readFile("./library.wasm"));
+// Called bare, the glue reads library.wasm from beside itself —
+// no module path to name, fetch or manage anywhere in this file.
+const lib = await loadLibrary();
 
 lib.add(6, 7);                        // 13
 lib.fib(30n);                         // 832040n — a bigint, exact
@@ -214,7 +221,7 @@ lib.checksum(new Uint8Array([1, 2, 3])); // 6
 
 lib.add(2 ** 31, 0);
 // TypeError: add: parameter 'a' must be an i32 (integer in [-2147483648, 2147483647])</code></pre>
-          <figcaption class="usage-caption" data-i18n="build.usage.caption">The visitor's side of the same module: three calls, one refused before it could trap.</figcaption>
+          <figcaption class="usage-caption" data-i18n="build.usage.caption">The visitor's side of the same module: three calls, one refused before it could trap — and no module path anywhere in the file.</figcaption>
         </figure>
       </div>
     </section>

@@ -2295,7 +2295,11 @@ fn main() -&gt; i32 {
 
           <h3 id="modules-browser">浏览器方案</h3>
           <p>
-            浏览器宿主不 polyfill WASI。它只提供被用到的表面——
+            浏览器宿主不 polyfill WASI。一次调用的形态根本不需要它：
+            <code>@play-rho/compiler</code> 里的 <code>run(source, { stdin })</code> 编译、
+            绑定 shim、调用 <code>main()</code> 并报告
+            <code>{ exit, stdout, stderr }</code>——全程不接触字节。想自己持有模块的宿主再
+            往下一层，只提供被用到的表面——
             <code>@play-rho/compiler</code> 里的 shim（<code>instantiateRho</code> /
             <code>wasiImports</code>），约一百行：<code>fd_write</code> 解码 iovec 字节并把
             文本交给回调，<code>fd_read</code> 从读取源供给字节，<code>proc_exit</code>

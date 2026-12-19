@@ -251,7 +251,7 @@ describe("glue names: two modules import side by side", () => {
       "export interface GeomRhoModule {",
       "export declare class GeomRhoError<E = unknown> extends Error {",
       "export interface GeomLoadOptions {",
-      "export declare function loadGeom(source: BufferSource, options?: GeomLoadOptions): Promise<GeomRhoModule>;",
+      "export declare function loadGeom(source?: BufferSource | GeomLoadOptions | null, options?: GeomLoadOptions): Promise<GeomRhoModule>;",
       "  origin(): GeomPoint;",
       "  shade(c: GeomColor): number;",
       "  safeInv(v: number): number;",
@@ -266,7 +266,7 @@ describe("glue names: two modules import side by side", () => {
       "export interface GfxRhoModule {",
       "export declare class GfxRhoError<E = unknown> extends Error {",
       "export interface GfxLoadOptions {",
-      "export declare function loadGfx(source: BufferSource, options?: GfxLoadOptions): Promise<GfxRhoModule>;",
+      "export declare function loadGfx(source?: BufferSource | GfxLoadOptions | null, options?: GfxLoadOptions): Promise<GfxRhoModule>;",
       "  label(p: GfxPoint): string;",
     ]) {
       assert.ok(gfxDts.includes(line), `gfx.d.ts must spell: ${line}`);

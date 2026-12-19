@@ -443,7 +443,13 @@ describe("the scaffold's smoke test and README", () => {
       // The smoke test rides in no archive: packaging ships reachable sources only.
       const packed = rhoIn(project, "package");
       assert.equal(packed.status, 0, packed.stderr);
-      assert.match(packed.stdout, /\(3 entries, \d+ bytes\)\n$/);
+      assert.match(packed.stdout, /\(3 entries, \d+ bytes\)\n/);
+      // The run law rides the artifact's own announcement: the unpacked
+      // archive is a project, and the shipped module runs as it stands.
+      assert.match(
+        packed.stdout,
+        /unpack it anywhere and 'rho run' the project it becomes — or the shipped module as it stands: 'rho run boxed\.wasm'\n$/,
+      );
     }));
 
   it("--force adds the missing scaffold files and keeps the visitor's", () =>

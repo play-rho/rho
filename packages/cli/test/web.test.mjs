@@ -250,6 +250,43 @@ describe("web glue: the boundary mappings through load()", () => {
     });
   });
 
+  it("load() called without the bytes reads the sibling module itself", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { 0 }\n");
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      // No wasm bytes handed over: the glue reads mod.wasm from beside mod.js.
+      const m = await glue.loadMod();
+      assert.equal(m.add(6, 7), 13);
+      assert.equal(m.liveObjects(), 0);
+      // The options may ride the first slot too — no positional null.
+      const seen = [];
+      const m2 = await glue.loadMod({ write: (text) => seen.push(text) });
+      assert.equal(m2.add(1, 2), 3);
+      assert.deepEqual(seen, []);
+      // The declarations spell the same optionality, with the cure's doc.
+      const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
+      assert.ok(
+        dts.includes(
+          "export declare function loadMod(source?: BufferSource | ModLoadOptions | null, options?: ModLoadOptions): Promise<ModRhoModule>;",
+        ),
+        "the optional-source load declaration",
+      );
+      assert.ok(dts.includes("or the load options themselves"));
+    });
+  });
+
+  it("a bare load() whose sibling module is missing names the cure", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, "pub fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { 0 }\n");
+      rmSync(join(dir, "mod.wasm"));
+      const glue = await import(pathToFileURL(join(dir, "mod.js")));
+      await assert.rejects(
+        () => glue.loadMod(),
+        /pass the module bytes as loadMod\(\)'s first argument/,
+      );
+    });
+  });
+
   it("every wrong call raises TypeError naming the parameter, and never traps", async () => {
     await inScratch(async (dir) => {
       buildWeb(
@@ -366,7 +403,7 @@ describe("web glue: the boundary mappings through load()", () => {
         "typed",
       );
       const text = readFileSync(join(dir, "typed.d.ts"), "utf8");
-      assert.ok(text.includes("export declare function loadTyped(source: BufferSource, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
+      assert.ok(text.includes("export declare function loadTyped(source?: BufferSource | TypedLoadOptions | null, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
       assert.ok(text.includes("export interface TypedRhoModule {"), "the module interface's name carries the module's prefix");
       assert.ok(text.includes("  echo(s: string): string;"), "string mapping");
       assert.ok(text.includes("  take(b: Uint8Array): number;"), "Bytes mapping");
@@ -402,8 +439,8 @@ describe("web glue: the boundary mappings through load()", () => {
       buildWeb(dir, source, "b");
       const aDts = readFileSync(join(dir, "a.d.ts"), "utf8");
       const bDts = readFileSync(join(dir, "b.d.ts"), "utf8");
-      assert.ok(aDts.includes("export declare function loadA(source: BufferSource, options?: ALoadOptions): Promise<ARhoModule>;"), "the a-prefixed load");
-      assert.ok(bDts.includes("export declare function loadB(source: BufferSource, options?: BLoadOptions): Promise<BRhoModule>;"), "the b-prefixed load");
+      assert.ok(aDts.includes("export declare function loadA(source?: BufferSource | ALoadOptions | null, options?: ALoadOptions): Promise<ARhoModule>;"), "the a-prefixed load");
+      assert.ok(bDts.includes("export declare function loadB(source?: BufferSource | BLoadOptions | null, options?: BLoadOptions): Promise<BRhoModule>;"), "the b-prefixed load");
       assert.notEqual(aDts, bDts, "the prefix law namespaces the declarations");
     });
   });

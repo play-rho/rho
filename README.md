@@ -468,7 +468,9 @@ The law:
   no per-instantiation function.
 - The host supplies each function at instantiation under the declared names — the
   compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
-  `env.random_get` for the block above). `rho run --extern env=./shim.mjs` provides them
+  `env.random_get` for the block above), and the one-call `run(source, { imports })` runs the
+  whole program with them bound — compile to exit status in a single call, no wasm bytes
+  handled anywhere. `rho run --extern env=./shim.mjs` provides them
   from an ES module: its default export, when an object, is the namespace's function
   table, otherwise its named exports are, and the functions are RAW wasm imports (i32/
   f32/f64 as JS numbers, i64 as `BigInt`; a rich `string`/`Bytes` extern crosses as the
@@ -590,7 +592,9 @@ carries the two helpers only when an export needs them.
 ES-module glue whose module-named entry (`loadApp` for module `app`; every
 generated name carries the module's own name — `AppRhoModule`, `AppRhoError`,
 `AppLoadOptions` — so two modules' glues import into one TypeScript source
-without colliding) returns one typed method per export, validating every
+without colliding) reads its sibling `.wasm` itself when called bare —
+`await loadApp()` is the whole load, and the bytes stay a first argument for a
+host that keeps the module elsewhere — and returns one typed method per export, validating every
 argument before anything crosses — a wrong call raises a `TypeError` naming the
 parameter, never a module trap, and that includes the boundary's stated rules for
 each kind (integer ranges, the `char` scalar-value law, buffer lengths, and a
@@ -1130,7 +1134,9 @@ npm's job). Inside a project:
   the manifest, and exactly the sources that produced it — the used dependency sources
   included, at their project-relative paths, each reached dependency's `rho.toml` beside
   them, so the archive unpacks into a project that rebuilds; unused dependency files are
-  left out. Plus the declarations when `dts = true`. The archive is deterministic: entries
+  left out. Plus the declarations when `dts = true`. Running the unpacked archive is a
+  source-level command again — `rho run` inside it — and the shipped module runs as it
+  stands: `rho run <name>.wasm`. The archive is deterministic: entries
   are sorted, stored uncompressed with a fixed timestamp, so two runs of the same sources
   produce byte-identical zips.
 

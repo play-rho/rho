@@ -3906,7 +3906,7 @@ describe("website in a real browser", () => {
       assert.match(await page.evaluate("document.querySelector('#demo-run').textContent"), /编译/);
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /都成为 wasm 导出/,
+        /都成为一个带类型的 JavaScript 函数/,
         "the interop lede does not read Chinese",
       );
       assert.match(
