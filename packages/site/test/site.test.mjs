@@ -197,7 +197,17 @@ describe("built website", () => {
       fmt.includes("Prints <code>-00007</code>, <code>FF</code>, then <code>-ff</code>."),
       "std/fmt's example block lost its prose output line",
     );
-    assert.ok(!fmt.includes("expect-print"), "std/fmt's page still renders an expect-print comment");
+    // No doc code block on the page opens with a machine-parsed header
+    // comment: what a fence computes is pinned in code (tests/std-docs),
+    // never as an expectation the page would echo.
+    const plainLine = (htmlLine) => htmlLine.replace(/<[^>]+>/g, "");
+    for (const [, fig] of fmt.matchAll(/<figure class="api-doc-code"[^>]*>([\s\S]*?)<\/figure>/g)) {
+      const first = fig.split("\n").map(plainLine).find((line) => line.trim() !== "");
+      assert.ok(
+        first === undefined || !/^\s*\/\/\s*[A-Za-z][\w-]*:\s/.test(first),
+        "std/fmt's page renders a doc code block that opens with a machine-parsed header comment",
+      );
+    }
     // The api reference page renders the doc sections inside its table
     // cells — as styled spans, never heading tags (the outline stays the
     // table's).
