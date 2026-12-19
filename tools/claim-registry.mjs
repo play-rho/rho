@@ -7424,4 +7424,27 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+  // The bytes literal b"\xFF": a Bytes value spelled byte by byte. get(0)
+  // answers 255 (the acceptance law), the byte-flavored escape set decodes
+  // to its content bytes with 0x00 and the 0x7f/0x80 boundary exact, and two
+  // content-equal spellings compare equal as fresh objects.
+  ["bytes/literal-get-255", 'fn main() -> i32 {\n  let lit = b"\\xFF";\n  if lit.get(0) != 255 { return 1; }\n  if lit.len() != 1 { return 2; }\n  let mixed = b"\\x00\\x7f\\x80\\xff";\n  if mixed.len() != 4 { return 3; }\n  if mixed.get(0) != 0 || mixed.get(1) != 127 || mixed.get(2) != 128 || mixed.get(3) != 255 { return 4; }\n  let twin = b"\\x00\\x7f\\x80\\xff";\n  if mixed != twin { return 5; }\n  let empty = b"";\n  if empty.len() != 0 { return 6; }\n  return 9;\n}\n', "", 9],
+  // "\xFF" is refused (E0005): a byte spelling never silently means a code
+  // point, and the pointed fix names both spellings — '\u00FF' for the
+  // scalar, the bytes literal b"\xFF" for the raw byte. The 0x7F boundary
+  // stays legal.
+  ["lex/x-high-byte-refusal", 'fn main() -> i32 {\n  let s = "\\xFF";\n  return s.len();\n}\n',
+    "DIAG", { message: "hex escape '\\xFF' is out of range: string escapes are ASCII (00-7F), and '\\x' never spells a code point — write '\\u00FF' for U+00FF, or a bytes literal b\"\\xFF\" for the raw byte" }],
+  ["lex/x-ascii-boundary-ok", 'fn main() -> i32 {\n  let s = "a\\x7fb";\n  return s.len();\n}\n', "", 3],
+  // The template message: the static parts ride the pool, the values format
+  // at trap time into the bytes the record points at — the host reads the
+  // FORMATTED text through the same msgPtr/msgLen pair a plain literal uses,
+  // and a passing template evaluates none of its pieces.
+  ["trap/assert-template-message", 'fn main() -> i32 {\n  let x = 10;\n  let n = 5;\n  assert(x < n, "${x} >= ${n}");\n  0\n}\n',
+    "TRAP-KIND", { kind: 5, msg: "10 >= 5" }],
+  ["trap/assert-template-passes", 'fn main() -> i32 {\n  let x = 1;\n  assert(x == 1, "${x} wrong");\n  7\n}\n', "", 7],
+  // A computed string has no compile-time parts to place: the refusal names
+  // the template law with the fix spelled out.
+  ["assert/msg-computed-refused", 'fn main() -> i32 {\n  let m = "computed";\n  assert(1 == 1, m);\n  return 0;\n}\n',
+    "DIAG", { message: "assert messages must be string templates" }],
 ];

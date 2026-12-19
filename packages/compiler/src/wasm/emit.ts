@@ -188,6 +188,7 @@ import {
   IrInstr,
   IrModule,
   STRING_POOL_BASE,
+  TRAP_KIND_ASSERT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_EXTERN,
@@ -5426,6 +5427,35 @@ function emitRhoTrapBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR + 20).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_I32_CONST).s32(TRAP_RECORD_ADDR).byte(OP_LOCAL_GET).u32(0).byte(OP_I32_STORE).u32(2).u32(0);
   w.byte(OP_UNREACHABLE);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_assert_template(s: i32, offset: i32)`: the interpolated-message
+ * half of the assertion trap. The caller has already lowered the message
+ * template into the heap string `s` — static parts from the pool, values
+ * formatted exactly as an ordinary `"${...}"` prints them — and this helper
+ * hands it to the same record the pool path writes: kind 5, zero operands,
+ * the call site's offset, and msgPtr/msgLen pointed at `s`'s inline bytes
+ * (data at +20, length at +12 — the string object layout). The bytes stay
+ * readable after the trap because the trap abandons the object the way it
+ * abandons every frame; the record contract ("absolute message address plus
+ * byte length") is unchanged, so every host prints the formatted text
+ * without knowing templates exist. `s` is intentionally not dropped: the
+ * `unreachable` that follows `__rho_trap` ends the run.
+ */
+function emitRhoAssertTemplateBody(indexOfTrap: number): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32])); // local 2 = len
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_ASSERT);
+  w.byte(OP_I32_CONST).s32(0); // index: the assertion family carries no operands
+  w.byte(OP_I32_CONST).s32(0); // length
+  w.byte(OP_LOCAL_GET).u32(1); // offset: the assert call site
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(20).byte(OP_I32_ADD); // msgPtr: the inline data
+  w.byte(OP_LOCAL_GET).u32(2); // msgLen
+  w.byte(OP_CALL).u32(indexOfTrap);
   w.byte(OP_END);
   return w.bytes;
 }
@@ -10814,6 +10844,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       results: [I],
       calls: ["rho_alloc", "rho_raw_alloc", "rho_drop"],
       body: () => emitRhoStrIntoBytesBody(),
+    },
+    // The interpolated-message assertion trap (see the lowering of the
+    // assert family's template messages and emitRhoAssertTemplateBody):
+    // included only when a template message actually formats.
+    {
+      name: "__rho_assert_template",
+      params: [I, I],
+      results: [],
+      calls: ["__rho_trap"],
+      body: (indexOf) => emitRhoAssertTemplateBody(indexOf("__rho_trap")),
     },
   ];
 

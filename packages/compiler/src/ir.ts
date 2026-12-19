@@ -776,8 +776,15 @@ export const TRAP_KIND_DEPTH = 4;
  * Assertion failure: `assert`/`debug_assert` saw a false condition (or
  * `unreachable` was reached). `index` and `length` stay 0, `offset` names the
  * builtin call site, and `msgPtr`/`msgLen` carry the absolute address and
- * byte length of the message inside the static string pool — the pool is
- * immortal, so a host may read the bytes any time after the trap.
+ * byte length of the message bytes. A plain-literal message points inside the
+ * static string pool — the pool is immortal, so a host may read the bytes any
+ * time after the trap. An interpolated (template) message points into the
+ * heap string the trap path just assembled (data at +20, length at +12 — the
+ * string object layout): the values are formatted exactly as an ordinary
+ * `"${...}"` prints them, and the trap abandons the object the way it
+ * abandons every frame, so the bytes stay readable after the trap. Either
+ * way the words mean "absolute message address plus byte length", and a host
+ * prints the formatted text without knowing templates exist.
  */
 export const TRAP_KIND_ASSERT = 5;
 /**

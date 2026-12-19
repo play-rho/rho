@@ -1391,11 +1391,29 @@ fn main() -> i32 {
               <code>\$</code> 与带两位十六进制数字的 <code>\xNN</code>；字符字面量理解同样的
               转义。<code>\u</code> 以两种形状拼一个 Unicode 标量值——<code>\uXXXX</code>
               （四位十六进制数字）或 <code>\u{...}</code>（一至六位，代理对的一半被拒绝）。
-              <code>\xNN</code> 是该码点的 Latin-1 标量，重新编码为 UTF-8：
-              <code>"\xFF"</code> 是一个等于 <code>"ÿ"</code> 的两字节字符串，不是原始字节。
-              格式化器把含 C0 控制字符的字面量印成转义拼写——<code>\t</code>、<code>\r</code>、
-              <code>\n</code> 与 <code>\0</code> 保留短形式，其余 C0 控制字符取
-              <code>\u{...}</code>——从而格式化后的文件始终是文本，绝不是原始控制字节。
+              <code>\xNN</code> 只接受 ASCII（00–7F，Rust 的规则）：字节拼写绝不能悄悄表示
+              一个码点，因此 <code>"\xFF"</code> 是编译错误（E0005），修复建议点名两种拼写
+              ——要 <code>ÿ</code> 标量写 <code>"\u00FF"</code>，要原始字节写下面的 Bytes
+              字面量 <code>b"\xFF"</code>。字符字面量的 <code>\xNN</code> 仍是该码点的标量
+              （单个 <code>char</code> 没有字节/文本的歧义可混）。格式化器把含 C0 控制字符的
+              字面量印成转义拼写——<code>\t</code>、<code>\r</code>、<code>\n</code> 与
+              <code>\0</code> 保留短形式，其余 C0 控制字符取 <code>\u{...}</code>——从而
+              格式化后的文件始终是文本，绝不是原始控制字节。
+            </li>
+            <li>
+              <strong>Bytes 字面量</strong> <code>b"\xFF\x00"</code> 拼的是原始内容，绝不是
+              文本：<code>b</code> 必须紧贴引号（<code>b"x"</code>——带空格的
+              <code>b "x"</code> 是标识符 <code>b</code> 旁边一个字符串），字面量构建一个
+              缓冲恰好是内容字节的全新 <code>Bytes</code>。转义集是字节风味的子集——
+              <code>\xNN</code> 可取任意字节值 00–FF（正是这个拼写证明该字面量存在的必要），
+              以及 <code>\\</code>、<code>\"</code>、<code>\n</code>、<code>\t</code>、
+              <code>\r</code> 与 <code>\0</code>——而 <code>\u</code> 与 <code>${...}</code>
+              插值在此毫无意义：字节不是文本，所以 Bytes 字面量既不携带插值也不携带
+              Unicode 转义，未知转义会被拒绝（E0005）。该字面量就是一个 <code>Bytes</code>：
+              <code>b"\xFF".get(0)</code> 是 <code>255</code>，<code>len()</code>、索引、
+              <code>==</code>、迭代与 <code>Bytes</code> 键都像对待任何其他 <code>Bytes</code>
+              值一样对待它——而且每次出现都是全新对象，因为 <code>Bytes</code> 可变且引用
+              计数，不同于不朽的字符串字面量。<code>b""</code> 是空 <code>Bytes</code>。
             </li>
             <li>
               前导的 UTF-8 BOM 会被跳过，因此带 BOM 的文件能编译（其他位置的 BOM 是通常的

@@ -64,6 +64,7 @@ import {
   splitInterpBody,
   splitInterpolation,
   tokenize,
+  unescapeBytesLiteral,
   unescapeCharLiteral,
   unescapeStringLiteral,
   unescapeStringText,
@@ -2455,6 +2456,14 @@ class Parser {
         }
         return { kind: "InterpStringExpr", parts, span: tok.span };
       }
+
+      case "BytesLit":
+        this.advance();
+        return {
+          kind: "BytesLitExpr",
+          bytes: unescapeBytesLiteral(tok.text),
+          span: tok.span,
+        };
 
       case "Ident": {
         this.advance();

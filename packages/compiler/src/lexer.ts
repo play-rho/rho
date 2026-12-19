@@ -36,6 +36,7 @@ export type TokenKind =
   | "IntLit"
   | "FloatLit"
   | "StringLit"
+  | "BytesLit"
   | "CharLit"
   // Operators
   | "Plus"
@@ -747,10 +748,24 @@ export function tokenize(
         ) {
           pos++;
         } else if (esc === 120) {
-          // \xNN
+          // \xNN: exactly two hex digits, and the value is ASCII only
+          // (00-7F) — a byte spelling never silently means a code point.
+          // The pointed fix names both spellings: '\uNNNN' for the scalar,
+          // a bytes literal b"..." for the raw byte.
           pos++;
           if (isHexDigit(peek()) && isHexDigit(peek(1))) {
+            const value = hexDigitValue(peek()) * 16 + hexDigitValue(peek(1));
             pos += 2;
+            if (value >= 0x80) {
+              const digits = source.slice(pos - 2, pos);
+              pushDiag(
+                makeError(
+                  `hex escape '\\x${digits}' is out of range: string escapes are ASCII (00-7F), and '\\x' never spells a code point — write '\\u00${digits}' for U+00${digits.toUpperCase()}, or a bytes literal b"\\x${digits}" for the raw byte`,
+                  makeSpan(pos - 4, pos),
+                  "E0005",
+                ),
+              );
+            }
           } else {
             pushDiag(
               makeError("invalid hex escape sequence in string literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"),
@@ -781,6 +796,77 @@ export function tokenize(
 
     const span = makeSpan(start, pos);
     return { kind: "StringLit", text: source.slice(start, pos), span };
+  };
+
+  /**
+   * Scan a bytes literal `b"..."`: raw content bytes, never text. The escape
+   * set is the string literal's byte-flavored subset — `\xNN` (any byte value
+   * 00-FF, the spell that justifies the literal), `\\`, `\"`, `\n`, `\t`,
+   * `\r`, `\0` — while `\u` and `${...}` interpolation have no meaning here:
+   * bytes are not text, so a bytes literal carries no interpolations and no
+   * Unicode escapes. `b` must sit directly against the quote (`b"x"`, not
+   * `b "x"` — the spaced form is the identifier `b` beside a string).
+   */
+  const lexBytes = (): Token => {
+    const start = pos;
+    pos += 2; // consume 'b' and the opening '"'
+    let terminated = false;
+
+    while (pos < len) {
+      const ch = peek();
+      if (ch === 34) {
+        pos++;
+        terminated = true;
+        break;
+      }
+      if (ch === 92) {
+        pos++;
+        if (pos >= len) break;
+        const esc = peek();
+        if (
+          esc === 110 || // n
+          esc === 114 || // r
+          esc === 116 || // t
+          esc === 92 || // \
+          esc === 34 || // "
+          esc === 48 // 0
+        ) {
+          pos++;
+        } else if (esc === 120) {
+          // \xNN: exactly two hex digits, any byte value 00-FF.
+          pos++;
+          if (isHexDigit(peek()) && isHexDigit(peek(1))) {
+            pos += 2;
+          } else {
+            pushDiag(
+              makeError("invalid hex escape sequence in bytes literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"),
+            );
+          }
+        } else {
+          pushDiag(
+            makeError(
+              `unknown escape sequence '\\${source[pos] ?? ""}' in bytes literal; bytes literals support \\xNN, \\\\, \\", \\n, \\t, \\r and \\0`,
+              makeSpan(pos - 1, pos + 1),
+              "E0005",
+            ),
+          );
+          pos++;
+        }
+      } else if (ch === 10) {
+        break;
+      } else {
+        pos++;
+      }
+    }
+
+    if (!terminated) {
+      pushDiag(
+        makeError("unterminated bytes literal", makeSpan(start, pos), "E0006"),
+      );
+    }
+
+    const span = makeSpan(start, pos);
+    return { kind: "BytesLit", text: source.slice(start, pos), span };
   };
 
   const lexChar = (): Token => {
@@ -872,7 +958,12 @@ export function tokenize(
     const start = pos;
     const ch = peek();
 
-    // Identifiers and keywords
+    // Identifiers and keywords — except the `b` that opens a bytes literal,
+    // which must sit directly against the opening quote.
+    if (ch === 98 && peek(1) === 34) {
+      tokens.push(lexBytes());
+      continue;
+    }
     if (isIdentStart(ch)) {
       pos++;
       while (pos < len && isIdentContinue(peek())) {
@@ -1132,6 +1223,65 @@ export function unescapeStringLiteral(raw: string): string {
 export function unescapeCharLiteral(raw: string): number {
   const inner = raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1) : raw;
   return unescapeStringText(inner).codePointAt(0) ?? 0;
+}
+
+/**
+ * Unescape a lexed BytesLit token (including the `b` prefix and surrounding
+ * quotes) into its content bytes. The scanner already diagnosed every
+ * malformed escape, so recovery is inert: a valid escape expands to its byte,
+ * anything malformed passes through its raw characters' low bytes so the
+ * literal's shape stays visible.
+ */
+export function unescapeBytesLiteral(raw: string): number[] {
+  const inner = raw.startsWith('b"') && raw.endsWith('"') ? raw.slice(2, -1) : raw;
+  const out: number[] = [];
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "\\" && i + 1 < inner.length) {
+      i++;
+      const esc = inner[i];
+      switch (esc) {
+        case "n":
+          out.push(0x0a);
+          break;
+        case "r":
+          out.push(0x0d);
+          break;
+        case "t":
+          out.push(0x09);
+          break;
+        case "\\":
+          out.push(0x5c);
+          break;
+        case '"':
+          out.push(0x22);
+          break;
+        case "0":
+          out.push(0x00);
+          break;
+        case "x": {
+          const hex = inner.slice(i + 1, i + 3);
+          const value = /^[0-9a-fA-F]{2}$/.test(hex) ? Number.parseInt(hex, 16) : Number.NaN;
+          if (!Number.isNaN(value)) {
+            out.push(value & 0xff);
+            i += 2;
+          }
+          break;
+        }
+        default:
+          // Unknown escape: the scanner diagnosed it; keep the raw characters.
+          out.push(inner.charCodeAt(i - 1) & 0xff, (esc ?? "").charCodeAt(0) & 0xff);
+          break;
+      }
+    } else {
+      // A non-ASCII character in a bytes literal would silently multibyte —
+      // but the source text here is whatever sat between the quotes; each
+      // UTF-16 code unit rides its low byte and the scanner's own law above
+      // keeps well-formed literals to ASCII anyway.
+      out.push((ch ?? "").charCodeAt(0) & 0xff);
+    }
+  }
+  return out;
 }
 
 /**

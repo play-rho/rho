@@ -280,12 +280,17 @@ export interface BuiltinCallInfo {
   cmpOp?: IntCmpOp;
   /**
    * For assert / debug_assert / unreachable: the message text. The message
-   * must be a compile-time string literal (checked here): the lowering puts
-   * it in the static string pool and the trap record carries the pool
-   * address and byte length, so the host reads the message after the trap
-   * without any allocation on the trap path.
+   * must be a string template expression (checked here): a plain literal's
+   * text lands in this field, the lowering puts it in the static string pool
+   * and the trap record carries the pool address and byte length, so the
+   * host reads the message after the trap without allocating on the trap
+   * path. A literal with `${...}` interpolations instead sets msgTemplate —
+   * its static parts ride the pool the same way and its values are formatted
+   * into the message bytes at trap time.
    */
   msg?: string;
+  /** For assert / debug_assert / unreachable: the message is a template whose pieces the lowering formats on the trap path. */
+  msgTemplate?: boolean;
 }
 
 /** One value captured by a closure expression, in capture order. */
@@ -6493,6 +6498,12 @@ class Checker {
       case "StringLitExpr":
         return this.ctx.string;
 
+      case "BytesLitExpr":
+        // A bytes literal IS a Bytes: its content bytes are the object's
+        // buffer, and every Bytes surface (len, get, ==, iteration) answers
+        // it like any other Bytes value.
+        return this.ctx.bytes;
+
       case "InterpStringExpr":
         return this.checkInterpStringExpr(expr);
 
@@ -11596,11 +11607,20 @@ class Checker {
       // check unconditionally; `debug_assert` lowers to nothing unless the
       // build sets EmitOptions.debug — but its arguments are type-checked
       // here regardless, so a debug-only condition stays honest about its
-      // types in every build. The message law: the message must be a
-      // compile-time string literal, because the lowering puts its bytes in
-      // the static string pool and the trap record carries the pool address
-      // and byte length — the host reads the message after the trap with no
-      // allocation on the trap path.
+      // types in every build. The message law: the message must be a string
+      // TEMPLATE expression — a literal, or a literal with `${...}`
+      // interpolations. A plain literal's bytes go to the static string pool
+      // and the trap record carries the pool address and byte length. A
+      // template's static parts go to the pool the same way and its values
+      // are formatted at trap time into the message bytes the record points
+      // at (see the lowering), so the host still reads one message after the
+      // trap. A computed (runtime) string is refused: a message that only
+      // exists as a value has no compile-time parts to place, and the trap
+      // path keeps to record-shaped data the host can read without a
+      // formatter on its side. Interpolations type-check like any template's
+      // (the check above ran the ordinary InterpStringExpr law: every piece's
+      // type, Show dispatch and format spec), so an unknown spec or an
+      // unprintable piece is refused at the message's own span.
       case "assert":
       case "debug_assert":
       case "unreachable": {
@@ -11621,19 +11641,33 @@ class Checker {
         const msgType = this.checkExpr(msgArg, this.ctx.string);
         this.unify(msgType, this.ctx.string, msgArg.span, `${name} message`);
         const literal = staticStringLiteral(msgArg);
-        if (literal === undefined) {
+        if (literal !== undefined) {
+          this.builtinCalls.set(expr, {
+            kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
+            isMethod: false,
+            msg: literal,
+          });
+        } else if (msgArg.kind === "InterpStringExpr") {
+          // A template message: its interpolations were type-checked above by
+          // the ordinary InterpStringExpr law; the lowering formats the pieces
+          // on the trap path.
+          this.builtinCalls.set(expr, {
+            kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
+            isMethod: false,
+            msgTemplate: true,
+          });
+        } else {
+          const fix =
+            isUnreachable
+              ? `write \`unreachable("n was \${n}")\``
+              : `write \`${name}(cond, "\${x} out of range")\``;
           this.error(
-            `${name} messages must be string literals — the host reads them from the module's string pool after the trap, so a computed message has nowhere to live on the trap path`,
+            `${name} messages must be string templates — a literal, or a literal with \${...} interpolations whose values the trap formats into the message (${fix}); a computed string has no compile-time parts to place in the pool, so it cannot ride the trap record`,
             msgArg.span,
-            "E0205",
+            "E0200",
           );
           return { kind: "error" };
         }
-        this.builtinCalls.set(expr, {
-          kind: isUnreachable ? "unreachable" : (name as "assert" | "debug_assert"),
-          isMethod: false,
-          msg: literal,
-        });
         // `unreachable` marks impossibility in any position: it takes the
         // expected type when one is known (a match arm of i32, an initialized
         // let), unit otherwise. The call never returns, so the lowering fills
@@ -15998,11 +16032,11 @@ function exprDiverges(expr: Expr): boolean {
 }
 
 /**
- * The string literal an assertion message must be, as its text: a plain
- * string literal. (An interpolation always carries at least one embedded
- * expression by construction, so it never counts — the message has to be a
- * compile-time constant the lowering can place in the static string pool;
- * see the assertion-builtin cases of tryCheckBuiltinFn.)
+ * The plain-literal text of an assertion message, when the message is one: a
+ * string literal with no interpolations. (An interpolation always carries at
+ * least one embedded expression by construction, so an InterpStringExpr never
+ * counts — it takes the template path the assertion-builtin cases of
+ * tryCheckBuiltinFn record; any other expression is the E0200 refusal.)
  */
 function staticStringLiteral(expr: Expr): string | undefined {
   return expr.kind === "StringLitExpr" ? expr.value : undefined;

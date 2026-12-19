@@ -1471,11 +1471,25 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 - String literals understand `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`, `\$` and `\xNN` with
   two hex digits; character literals understand the same escapes. `\u` spells a Unicode
   scalar value in two shapes — `\uXXXX` with four hex digits, or `\u{...}` with one to six
-  (a surrogate half is rejected). `\xNN` is the Latin-1 scalar with that code point,
-  re-encoded as UTF-8: `"\xFF"` is a two-byte string that equals `"ÿ"`, not a raw byte.
+  (a surrogate half is rejected). `\xNN` is ASCII only (00–7F, Rust's rule): a byte
+  spelling never silently means a code point, so `"\xFF"` is a compile error (E0005)
+  whose fix names both spellings — write `"\u00FF"` for the `ÿ` scalar, or the bytes
+  literal `b"\xFF"` below for the raw byte. Character literals keep `\xNN` as the scalar
+  with that code point (a single `char` has no bytes/text ambiguity to conflate).
   The formatter prints a literal holding a C0 control as an escape spelling — `\t`, `\r`,
   `\n` and `\0` keep their short forms, every other C0 control takes `\u{...}` — so a
   formatted file stays text, never a raw control byte.
+- **Bytes literals** `b"\xFF\x00"` spell raw content, never text: `b` must sit directly
+  against the quote (`b"x"` — a spaced `b "x"` is the identifier `b` beside a string), and
+  the literal builds a fresh `Bytes` whose buffer is exactly the content bytes. The escape
+  set is the byte-flavored subset — `\xNN` with any byte value 00–FF (the spell that
+  justifies the literal), `\\`, `\"`, `\n`, `\t`, `\r` and `\0` — while `\u` and `${...}`
+  interpolation have no meaning here: bytes are not text, so a bytes literal carries no
+  interpolations and no Unicode escapes, and an unknown escape is refused (E0005). The
+  literal IS a `Bytes`: `b"\xFF".get(0)` is `255`, `len()`, indexing, `==`, iteration and
+  `Bytes` keys all answer it like any other `Bytes` value — and every mention is a fresh
+  object, since a `Bytes` is mutable and reference-counted, unlike an immortal string
+  literal. `b""` is the empty `Bytes`.
 - A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the
   usual unexpected-character error, and `rho fmt` rewrites a BOM'd file without one).
   Lexer and parser messages echo control characters as `\u{XXXX}` escapes rather than

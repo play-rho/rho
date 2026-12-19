@@ -183,6 +183,7 @@ registry disagree, so the page cannot drift from the probes.
 - `bytes/new-cap-reserves`
 - `bytes/new-cap-page-claim`
 - `bytes/deflate-storeraw-page-claim`
+- `bytes/literal-get-255`
 
 ## mval
 
@@ -302,6 +303,8 @@ registry disagree, so the page cannot drift from the probes.
 - `lex/char-escape-set`
 - `lex/separator-law`
 - `lex/nul-string-len`
+- `lex/x-high-byte-refusal`
+- `lex/x-ascii-boundary-ok`
 
 ## lit
 
@@ -672,6 +675,8 @@ registry disagree, so the page cannot drift from the probes.
 - `trap/depth-overflow-record`
 - `trap/depth-reentry-fresh`
 - `trap/depth-off-engine-trap`
+- `trap/assert-template-message`
+- `trap/assert-template-passes`
 
 ## errmain
 
@@ -910,3 +915,7 @@ registry disagree, so the page cannot drift from the probes.
 ## err
 
 - `err/from-bridge-std`
+
+## assert
+
+- `assert/msg-computed-refused`
