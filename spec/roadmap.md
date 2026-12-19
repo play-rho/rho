@@ -13,7 +13,10 @@
 rho ships production libraries for compute-intensive browser work — Canvas,
 WebGL/WebGPU, Web Audio, WebCodecs video, Web Serial/USB, and the workers that run
 them — callable from TypeScript, tree-shakable end to end, and fast enough that
-moving a kernel from JavaScript to rho is a win.
+moving a kernel from JavaScript to rho is a win. The positioning charter
+(`spec/charter.md`) states what rho is and is not: every stage below maps to one
+of its pillars or is marked out (`spec/1.0-target.md`'s stage table), and a
+feature enters only when a §5 scenario needs it.
 
 ## 2. Working rules
 
@@ -529,7 +532,9 @@ something that is not general yet, the scenario waits.
   and samples.
 - Text shaping and layout; the host does that.
 - Replacing GPU compute shaders; rho works alongside them.
-- Native backends before the WebAssembly story meets the release gates.
+- Native backends. None is planned — WebAssembly is the target, not the first of
+  several (`spec/charter.md`); if one is ever weighed, that is a separate decision
+  for after the WebAssembly story meets the release gates.
 
 ## 7. Open product decisions
 
@@ -554,7 +559,7 @@ unchecked access out of range is undefined inside the sandbox.
 | SIMD surface | direct mapping to instructions; higher-level vector types | Direct mapping first (landed), library wrappers on top (`std/simd`) |
 | Debug format | source maps; DWARF; both | Source maps first, DWARF optional |
 | Supported engines | minimum versions of Chrome, Firefox, Safari, Node, Deno, wasmtime | Decide after the engine matrix legs are measured |
-| Self-hosting | before, after, or in parallel with the stages above | After the boundary and interop stages, which do not depend on it (the 0.2 goal: compile rho with rho) |
+| Self-hosting | before, after, or in parallel with the stages above | A long-term option, not the 0.2 goal: re-evaluated against the browser-compiler property (`spec/charter.md`) once the WebAssembly story meets the release gates; no stage depends on it |
 
 ## 8. The owner's release steps
 

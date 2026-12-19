@@ -12,7 +12,9 @@
 rho 为计算密集的浏览器工作交付生产库——Canvas、WebGL/WebGPU、Web Audio、
 WebCodecs 视频、Web Serial/USB，以及运行它们的 worker——可从 TypeScript
 调用，端到端可 tree-shaking，而且快到把一个内核从 JavaScript 搬到 rho 就是
-净赚。
+净赚。定位章程（`spec/charter.md`）陈述 rho 是什么、不是什么：下面的每个
+阶段都映射到章程的支柱之一，或被明确划出（`spec/1.0-target.md` 的阶段
+映射表），而一个特性只有在 §5 的场景需要它时才进入。
 
 ## 2. 工作法则
 
@@ -444,7 +446,9 @@ semver 规则、ABI 格式版本法则与弃用规则；以零存活对象收尾
 - 音频与视频编解码（宿主的 WebCodecs 负责那个）；rho 处理像素与采样。
 - 文本整形与排版；宿主负责那个。
 - 取代 GPU 计算 shader；rho 与它们并肩工作。
-- 在 WebAssembly 的故事抵达发布门之前的原生后端。
+- 原生后端。不做计划——WebAssembly 是目标，而不是多个目标中的第一个
+  （`spec/charter.md`）；若将来真的权衡此事，那是 WebAssembly 的故事抵达
+  发布门之后的另一个决定。
 
 ## 7. 未决的产品决策
 
@@ -467,7 +471,7 @@ semver 规则、ABI 格式版本法则与弃用规则；以零存活对象收尾
 | SIMD 表面 | 到指令的直接映射；更高层的向量类型 | 先直接映射（已落地），其上是库包装（`std/simd`） |
 | 调试格式 | source maps；DWARF；两者 | 先 source maps，DWARF 可选 |
 | 支持的引擎 | Chrome、Firefox、Safari、Node、Deno、wasmtime 的最低版本 | 引擎矩阵腿测完之后再决定 |
-| 自举 | 在上述阶段之前、之后或与之并行 | 在边界与互通阶段之后——它们不依赖自举（0.2 的目标：用 rho 编译 rho） |
+| 自举 | 在上述阶段之前、之后或与之并行 | 长期选项，不是 0.2 的目标：在 WebAssembly 的故事抵达发布门之后，对照浏览器可编译性质重新评估（`spec/charter.md`）；没有任何阶段依赖它 |
 
 ## 8. 所有者的发布步骤
 

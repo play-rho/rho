@@ -81,9 +81,11 @@
           <h2>1 · 设计原则</h2>
           <ol class="spec-list">
             <li>
-              <strong>WebAssembly 优先，原生在后。</strong> 编译器生成干净、标准的带线性内存的
-              WebAssembly 模块。输出经由 WASI preview1 的 <code>fd_write</code>；输入经由
-              <code>fd_read</code>。IR 与内存模型保持可移植，为将来的原生后端留好了路。
+              <strong>WebAssembly 是目标，而不是多个目标中的第一个。</strong> 编译器生成干净、
+              标准的带线性内存的 WebAssembly 模块。输出经由 WASI preview1 的
+              <code>fd_write</code>；输入经由 <code>fd_read</code>。IR 与内存模型保持可移植，
+              但不计划任何原生后端——那是 WebAssembly 的故事抵达发布门之后的另一个决定
+              （章程，<code>spec/charter.md</code>）。
             </li>
             <li>
               <strong>确定性的内存管理。</strong> 引用计数（Perceus/ARC 风格），由一个专门的 IR
@@ -2199,8 +2201,11 @@ fn main() -&gt; i32 {
               指令）。
             </li>
             <li>
-              <strong>0.2：用 rho 编译 rho。</strong> 语言一旦停止变动，编译器将以 rho 重写，
-              并把自己编译到 WebAssembly。
+              <strong>自举是长期选项，不是 0.2 的目标。</strong> 「用 rho 编译 rho」的旧计划
+              退役：自举编译器是一个自带启动、体积与迭代成本的 wasm 程序，拿来交换的是
+              工具链赖以成立的性质——整个工具链在任何能运行 JavaScript 的地方都能运行。
+              该选项在 WebAssembly 的故事抵达发布门之后，对照浏览器可编译性质重新评估
+              （<code>spec/charter.md</code>）。
             </li>
           </ul>
         </section>

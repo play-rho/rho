@@ -101,10 +101,12 @@
           <h2>1 · Design principles</h2>
           <ol class="spec-list">
             <li>
-              <strong>WebAssembly first, native later.</strong> The compiler emits clean, standard
-              WebAssembly modules with linear memory. Output goes through WASI preview1
-              <code>fd_write</code>; input through <code>fd_read</code>. The IR and the memory model
-              stay portable to future native backends.
+              <strong>WebAssembly is the target, not the first of several.</strong> The compiler
+              emits clean, standard WebAssembly modules with linear memory. Output goes through
+              WASI preview1 <code>fd_write</code>; input through <code>fd_read</code>. The IR and
+              the memory model stay portable, but no native backend is planned — that is a
+              separate decision for after the WebAssembly story meets the release gates (the
+              charter, <code>spec/charter.md</code>).
             </li>
             <li>
               <strong>Deterministic memory management.</strong> Reference counting (Perceus/ARC
@@ -2460,8 +2462,12 @@ fn main() -&gt; i32 {
               publishing awaits the owner's word).
             </li>
             <li>
-              <strong>0.2: compile rho with rho.</strong> Once the language stops moving, the
-              compiler is rewritten in rho and compiles itself to WebAssembly.
+              <strong>Self-hosting is a long-term option, not the 0.2 goal.</strong> The
+              "compile rho with rho" plan is retired: a self-hosted compiler is a wasm program
+              with its own start-up, size and iteration costs, traded against the property the
+              toolchain is built on — the whole toolchain runs anywhere JavaScript runs. The
+              option is re-evaluated against the browser-compiler property once the WebAssembly
+              story meets the release gates (<code>spec/charter.md</code>).
             </li>
           </ul>
         </section>
