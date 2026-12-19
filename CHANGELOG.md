@@ -2477,6 +2477,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A builtin method's hover showed the bare signature whenever its
+  documentation lived on the linked builtin — `charAt` and `getOr` (24
+  siblings with them) hovered mute, and a slice view's or fixed array's
+  methods hovered not at all** — the builtins-doc tables spell a method
+  two ways: with its own `documentation` text, or with a `builtin` link
+  to the `RHO_BUILTIN_FUNCTIONS` entry that carries the contract (the
+  one-table design that keeps `rho doc --builtins`, the website's API
+  reference and the editors in step by construction). The completion path
+  resolved the link; the hover path and signature help read the raw
+  spec's `documentation` field alone, so the 26 linked entries — every
+  string, Map and Set method, plus Array's and Bytes'
+  `push`/`pop`/`get`/`set`/`len` — rendered the signature with no
+  contract after it, `s.charAt` and `m.getOr` among them. And the hover's
+  receiver dispatch spelled two surfaces wrong: a slice's methods were
+  looked up under the display spelling the receiver kind never carries,
+  and the fixed array under no name at all, so `sl.len`,
+  `sl.getUnchecked`, `sl.setUnchecked` and `f.toArray` hovered null —
+  signature help had no slice or fixed-array branch either. The fix is
+  one exported law: builtins-doc.ts now exports
+  `resolveMethodDocumentation` (the resolution the aggregated render
+  tables already enforced at import), and the editor's four raw-table
+  consumers — method hover, numeric-method hover, after-dot completions,
+  signature help — resolve through it; the table lookup accepts the
+  receiver kinds beside the display names, and signature help gains the
+  slice and fixed-array branches (`sl.len` keeps its established field
+  hover — the view's length is a group-member read — with the contract
+  riding signature help). A builtin method's hover now teaches its
+  contract like a std fn's does, word for word what `rho doc --builtins`
+  renders; `getOr`'s hover carries the changelog-documented law (the
+  `m.get(k).unwrapOr(fb)` shape, the eager fallback, the receiver keeping
+  its value) in the spec's own voice. Pins: the compiler's new
+  `builtins-doc.test.ts` holds every function, type, method,
+  constructor-sugar and trait entry to a resolved, non-empty contract and
+  re-checks the both-ways surface law (every spelled call compiles at its
+  spelled arity, one argument past refuses, a name no table spells
+  refuses); the LSP's new `builtin-method-docs.test.ts` opens one
+  document per method — 121 of them — and fails unless hover and
+  signature help both carry the resolved text, `charAt` and `getOr`
+  pinned word for word.
+
 - **`rho fmt` mangled every string literal whose value carries `${` — the
   `\${` escape printed unescaped, so the formatted source re-lexed as an
   interpolated string, a different program** — the printer re-spells a

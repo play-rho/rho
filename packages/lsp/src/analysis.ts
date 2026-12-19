@@ -422,6 +422,7 @@ export {
   builtinMethodsOf,
   builtinConstructorsOf,
   hasConstructorSugar,
+  resolveMethodDocumentation,
 } from "@play-rho/compiler/builtins-doc";
 export type {
   BuiltinTypeInfo,
@@ -455,6 +456,7 @@ import {
   STRING_METHODS,
   builtinConstructorsOf,
   hasConstructorSugar,
+  resolveMethodDocumentation,
   type BuiltinTypeInfo,
   type BuiltinFunctionInfo,
   type BuiltinMethodSpec,
@@ -4058,24 +4060,15 @@ function methodHoverOf(
   }
   if (receiver.kind === "tupleShape") return null;
   // A builtin receiver: the method tables are the surface (`unwrapOr` on an
-  // Option, `push` on an Array, `abs` on an f64).
-  const tableName =
-    receiver.kind === "array"
-      ? "Array"
-      : receiver.kind === "map"
-        ? "Map"
-        : receiver.kind === "set"
-          ? "Set"
-          : receiver.kind === "option"
-            ? "Option"
-            : receiver.kind === "result"
-              ? "Result"
-              : receiver.kind === "bytes"
-                ? "Bytes"
-                : receiver.kind;
-  const spec = builtinMethodsOfTypeName(tableName)?.find((candidate) => candidate.name === methodName);
+  // Option, `push` on an Array, `abs` on an f64). The receiver kind itself
+  // names the table — `builtinMethodsOfTypeName` accepts the kind spellings
+  // (`slice`, `fixarray` included), so the view's three methods and the
+  // fixed array's `toArray` hover like every other builtin method. The doc
+  // text resolves through the compiler's one law: a linked entry (`charAt`,
+  // `getOr`) shows the linked builtin's contract.
+  const spec = builtinMethodsOfTypeName(receiver.kind)?.find((candidate) => candidate.name === methodName);
   if (spec === undefined) return showDefaultHover(doc, receiver, range);
-  return { contents: rhoMarkdown(spec.signature, spec.documentation), range };
+  return { contents: rhoMarkdown(spec.signature, resolveMethodDocumentation(spec)), range };
 }
 
 function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
@@ -5405,7 +5398,7 @@ function hoverForFloatMethod(
   if (methods === undefined) return null;
   const spec = methods.find((candidate) => candidate.name === methodName);
   if (spec === undefined) return null;
-  return { contents: rhoMarkdown(spec.signature, spec.documentation), range };
+  return { contents: rhoMarkdown(spec.signature, resolveMethodDocumentation(spec)), range };
 }
 
 /** The builtin methods of a string/Array/Bytes/Map/Set/f32/f64 receiver. */
@@ -5476,13 +5469,11 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       kind: CompletionItemKind.Method,
       detail: substituteTypeNames(spec.signature, typeParamNames, typeArgs),
       ...methodCallFields(spec.signature),
+      // The same resolution law hover and `rho doc --builtins` follow: a
+      // linked entry (`charAt`, `getOr`) completes with the linked builtin's
+      // contract, so the picker never ships a bare detail line.
+      documentation: resolveMethodDocumentation(spec),
     };
-    const documentation =
-      spec.documentation ??
-      (spec.builtin !== undefined ? builtinFunctionOf(spec.builtin)?.documentation : undefined);
-    if (documentation !== undefined) {
-      item.documentation = documentation;
-    }
     return item;
   });
 }
@@ -6534,24 +6525,40 @@ function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInfor
   return [];
 }
 
-/** The builtin method table of a primitive receiver type name, if any. */
+/**
+ * The builtin method table of a receiver type name, if any. Both spellings
+ * each receiver carries are accepted: the display name (`Array`, `Slice` —
+ * what completion's receiver text spells) and the checker's receiver kind
+ * (`array`, `slice`, `fixarray` — what the hover path's `receiverOfRhoType`
+ * yields), so a hover or a signature help cannot miss a table by passing the
+ * kind where the display name was expected.
+ */
 export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSpec[] | undefined {
   switch (name) {
     case "string":
       return STRING_METHODS;
     case "Array":
+    case "array":
       return ARRAY_METHODS;
     case "Slice":
+    case "slice":
       return SLICE_METHODS;
+    case "fixarray":
+      return FIXARRAY_METHODS;
     case "Bytes":
+    case "bytes":
       return BYTES_METHODS;
     case "Map":
+    case "map":
       return MAP_METHODS;
     case "Set":
+    case "set":
       return SET_METHODS;
     case "Option":
+    case "option":
       return OPTION_METHODS;
     case "Result":
+    case "result":
       return RESULT_METHODS;
     case "f64":
       return F64_METHODS;

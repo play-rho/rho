@@ -1075,13 +1075,17 @@ export interface BuiltinTypeDoc {
 }
 
 /**
- * The documentation of a method spec: the spec's own text when it carries
+ * One method spec's documentation text: the spec's own text when it carries
  * one, else the documentation of the `RHO_BUILTIN_FUNCTIONS` entry it links
  * to. Every method must resolve — a spec with neither its own text nor a
  * live `builtin` link is a table bug, and this loud failure keeps the
- * renderer from shipping a bare signature.
+ * renderer from shipping a bare signature. Exported so the editor-side
+ * consumers that read the raw tables (the LSP's hover, signature help and
+ * completion) resolve through this one law instead of re-deriving it — the
+ * linked entries (`charAt` -> `str_char_at`, `getOr` -> `map_get_or`) then
+ * hover with exactly the text `rho doc --builtins` renders.
  */
-function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
+export function resolveMethodDocumentation(spec: BuiltinMethodSpec): string {
   const documentation =
     spec.documentation ??
     (spec.builtin !== undefined
@@ -1092,7 +1096,11 @@ function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
       `builtin method '${spec.name}' (${spec.signature}) carries no documentation of its own and no live RHO_BUILTIN_FUNCTIONS link`,
     );
   }
-  return { name: spec.name, signature: spec.signature, documentation };
+  return documentation;
+}
+
+function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
+  return { name: spec.name, signature: spec.signature, documentation: resolveMethodDocumentation(spec) };
 }
 
 /**

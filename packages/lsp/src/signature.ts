@@ -22,6 +22,7 @@ import {
   enclosingCallArg,
   formatTypeExpr,
   positionToOffset,
+  resolveMethodDocumentation,
   signatureOf,
   signatureHelpAt,
   spanContainsInclusive,
@@ -82,25 +83,40 @@ function signaturesOfMethod(
   const type = doc.analysis?.typeOf.get(receiver);
   if (type === undefined) return [];
   const enumBase = type.kind === "enum" ? type.def.genericBase : undefined;
-  if (type.kind === "prim" || type.kind === "array" || type.kind === "map" || type.kind === "set" || type.kind === "bytes" || enumBase === "Option" || enumBase === "Result") {
-    const name =
-      type.kind === "prim"
-        ? type.name
-        : type.kind === "array"
-          ? "Array"
-          : type.kind === "map"
-            ? "Map"
-            : type.kind === "set"
-              ? "Set"
-              : enumBase === "Option"
-                ? "Option"
-                : enumBase === "Result"
-                  ? "Result"
-                  : "Bytes";
+  // A slice view or a fixed array is a struct-kind carrying a `slice` /
+  // `fixArray` def; its table answers under the receiver kind, like every
+  // other builtin receiver's.
+  const viewBase =
+    type.kind === "struct"
+      ? type.def.slice !== undefined
+        ? "slice"
+        : type.def.fixArray !== undefined
+          ? "fixarray"
+          : undefined
+      : undefined;
+  if (
+    type.kind === "prim" ||
+    type.kind === "array" ||
+    type.kind === "map" ||
+    type.kind === "set" ||
+    type.kind === "bytes" ||
+    viewBase !== undefined ||
+    // The strict spellings: a user generic enum's `genericBase` is its own
+    // name, so only these two mean the builtin enum surface.
+    enumBase === "Option" ||
+    enumBase === "Result"
+  ) {
+    // `builtinMethodsOfTypeName` accepts both spellings — the display names
+    // (`Array`, `Option`) and the receiver kinds (`array`, `option`) — so the
+    // kind itself names the table (the guarded `enumBase` is "Option"/"Result",
+    // aliased cases too).
+    const name = viewBase ?? enumBase ?? (type.kind === "prim" ? type.name : type.kind);
     const methods = builtinMethodsOfTypeName(name);
     const spec = methods?.find((candidate) => candidate.name === methodName);
     if (spec === undefined) return [];
-    return [signatureOf(spec.signature, paramsOfLabel(spec.signature), spec.documentation)];
+    // The doc text resolves through the compiler's one law: a linked entry
+    // (`charAt`, `getOr`) helps with the linked builtin's contract.
+    return [signatureOf(spec.signature, paramsOfLabel(spec.signature), resolveMethodDocumentation(spec))];
   }
   if (type.kind === "struct" || type.kind === "enum") {
     // The impl blocks' method, `self` left out so the shown parameters line
