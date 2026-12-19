@@ -2,7 +2,7 @@
 
 ## Architecture & Scope
 
-- **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is deferred to 0.2.x.
+- **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is a long-term option re-evaluated against the browser-compiler property, not a scheduled stage — see `spec/charter.md`.
 - **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `readLine`. No native backends in 0.1.x.
 - **Runtime**: Tests execute compiled modules in-process via `WebAssembly.instantiate` in Node.js; `lab/bench-run.mjs` and `rho run --wasmtime` also use an external `wasmtime` when it is on `PATH`.
 - **Memory Model**: Linear memory with deterministic RC inserted by a dedicated IR pass, verified by an IR balance checker. Heap object headers carry both the strong and the weak count.
