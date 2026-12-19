@@ -198,6 +198,7 @@ export interface BuiltinCallInfo {
     | "map_new_cap"
     | "map_set"
     | "map_get"
+    | "map_get_or"
     | "map_has"
     | "map_len"
     | "map_remove"
@@ -1470,6 +1471,7 @@ const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "map_new",
   "map_set",
   "map_get",
+  "map_get_or",
   "map_has",
   "map_len",
   "map_remove",
@@ -1703,6 +1705,7 @@ const BUILTIN_METHOD_NAMES = new Set([
   "push",
   "pop",
   "get",
+  "getOr",
   "set",
   "len",
   "has",
@@ -9487,6 +9490,27 @@ class Checker {
         });
         return optType;
       }
+      // getOr collapses the hand-rolled `m.get(k).unwrapOr(fb)` shape into
+      // one call: the value at `key` when present, `fallback` otherwise. The
+      // name rides Option/Result's `unwrapOr` voice — the `...Or` suffix is
+      // this language's "or the fallback" law. The fallback is an ordinary
+      // argument, so it is ALWAYS evaluated (rho has no lazy arguments; the
+      // doc says so). The lowering is map_get's call plus unwrapOr's branch,
+      // so the receiver keeps its value exactly like `get` does.
+      if (methodName === "getOr" && expr.args.length === 2) {
+        const kt = this.checkExpr(expr.args[0]!, recvType.key);
+        this.unify(kt, recvType.key, expr.args[0]!.span, "Map.getOr key");
+        const ft = this.checkExpr(expr.args[1]!, recvType.val);
+        this.unify(ft, recvType.val, expr.args[1]!.span, "getOr fallback");
+        const optType = this.ctx.getOrCreateOption(recvType.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get_or",
+          isMethod: true,
+          typeArgs: [recvType.key, recvType.val],
+          optionType: optType,
+        });
+        return recvType.val;
+      }
       if (methodName === "has" && expr.args.length === 1) {
         const kt = this.checkExpr(expr.args[0]!, recvType.key);
         this.unify(kt, recvType.key, expr.args[0]!.span, "Map.has key");
@@ -10954,6 +10978,29 @@ class Checker {
           optionType: optType,
         });
         return optType;
+      }
+      case "map_get_or": {
+        if (expr.args.length !== 3) {
+          this.error(`map_get_or expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          return { kind: "error" };
+        }
+        const mt = this.checkExpr(expr.args[0]!, undefined);
+        if (mt.kind !== "map") {
+          this.error(`map_get_or expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
+          return { kind: "error" };
+        }
+        const kt = this.checkExpr(expr.args[1]!, mt.key);
+        this.unify(kt, mt.key, expr.args[1]!.span, "map_get_or key");
+        const ft = this.checkExpr(expr.args[2]!, mt.val);
+        this.unify(ft, mt.val, expr.args[2]!.span, "map_get_or fallback");
+        const optType = this.ctx.getOrCreateOption(mt.val);
+        this.builtinCalls.set(expr, {
+          kind: "map_get_or",
+          isMethod: false,
+          typeArgs: [mt.key, mt.val],
+          optionType: optType,
+        });
+        return mt.val;
       }
       case "map_has": {
         if (expr.args.length !== 2) {

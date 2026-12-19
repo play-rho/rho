@@ -312,6 +312,12 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     documentation: "Return `Some(value)` when `key` is present, `None` otherwise.",
   },
   {
+    name: "map_get_or",
+    detail: "fn map_get_or(m: Map[K, V], key: K, fallback: V) -> V",
+    documentation:
+      "Return the value stored at `key` when present, `fallback` when it is not — the hand-rolled `map_get(..).unwrapOr(..)` shape in one call. The fallback is checked against V, so a mismatch is a type error at the argument, and it is an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments). The map keeps its value — the lookup is map_get's own.",
+  },
+  {
     name: "map_has",
     detail: "fn map_has(m: Map[K, V], key: K) -> bool",
     documentation: "Return whether `key` is present in a map.",
@@ -552,6 +558,7 @@ export const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
 export const MAP_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "set", signature: "fn set(key: K, value: V) -> unit", builtin: "map_set" },
   { name: "get", signature: "fn get(key: K) -> Option[V]", builtin: "map_get" },
+  { name: "getOr", signature: "fn getOr(key: K, fallback: V) -> V", builtin: "map_get_or" },
   { name: "has", signature: "fn has(key: K) -> bool", builtin: "map_has" },
   { name: "remove", signature: "fn remove(key: K) -> bool", builtin: "map_remove" },
   { name: "len", signature: "fn len() -> i32", builtin: "map_len" },

@@ -6915,6 +6915,77 @@ class Lowerer {
         );
         return;
       }
+      case "map_get_or": {
+        // getOr's lowering is get's lookup plus unwrapOr's branch, and it
+        // composes the two proven shapes rather than inventing a third:
+        // rho_map_get builds the Option temp (the same call, the same
+        // receiver law — rc-insert's borrowed rewrite applies unchanged),
+        // then the tag test answers the payload copy on Some and the
+        // fallback copy on None. The three arguments evaluate eagerly —
+        // evalArgs below, the language's one argument law, so the fallback
+        // is materialized before the branch even on a hit. Both arms only
+        // copy: the temp Option dies at scope end on both paths and the
+        // receiver keeps its value exactly like `get` does.
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const opt = info.optionType!;
+        const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);
+        const kStr = this.emitConstI32(keyMode(info.typeArgs?.[0]), "kStr");
+        const kHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[0]), "kHeap");
+        const vHeap = this.emitConstI32(isHeapFlag(info.typeArgs?.[1]), "vHeap");
+        const optTypeId = this.emitConstI32(opt.def.typeId, "optTypeId");
+        const optSize = this.emitConstI32(opt.def.size, "optSize");
+        const optTemp = this.newTemp(opt, "getOrOpt");
+        const argConv =
+          key.conv.some((c) => c !== undefined)
+            ? [undefined, ...key.conv, undefined, undefined, undefined, undefined, undefined]
+            : undefined;
+        this.emit({
+          k: "call",
+          dst: optTemp.index,
+          func: `rho_map_get${slotSuffix(info.typeArgs?.[1])}`,
+          args: [
+            args[0]!.index,
+            ...key.args,
+            kStr.index,
+            kHeap.index,
+            vHeap.index,
+            optTypeId.index,
+            optSize.index,
+          ],
+          ...(argConv !== undefined ? { argConv } : {}),
+        });
+        // unwrapOr's branch: variant 0 carries the payload on Option.
+        const tag = this.newTemp(I32_TYPE, "getOrTag");
+        this.emit({ k: "enumTag", dst: tag.index, local: optTemp.index });
+        const zero = this.emitConstI32(0, "getOrWant");
+        const carrying = this.newTemp(I32_TYPE, "getOrCarrying");
+        this.emit({ k: "binop", dst: carrying.index, op: "eq", wasm: "i32", lhs: tag.index, rhs: zero.index });
+        const carryingSlot = opt.def.variants[0]!.slots[0]!;
+        // The destination homes before the branch (the `?` law): a heap
+        // answer written on one arm only stays balanced.
+        this.emit({ k: "declareLocal", local: dst.index });
+        const carryingList: IrInstr[] = [];
+        this.intoList(carryingList, () => {
+          this.emit({
+            k: "loadPayload",
+            dst: dst.index,
+            local: optTemp.index,
+            slot: 0,
+            offset: carryingSlot.offset,
+            wasm: wasmOf(carryingSlot.type) as WasmVal,
+            heap: carryingSlot.heap,
+          });
+        });
+        const absentList: IrInstr[] = [];
+        this.intoList(absentList, () => {
+          // The fallback keeps its own reference (evalArgs moved it into a
+          // temp); the copy into dst leaves that temp to the RC pass.
+          this.emit({ k: "loadLocal", dst: dst.index, src: args[2]!.index, wasm: args[2]!.wasm as WasmVal });
+        });
+        this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
+        return;
+      }
       case "map_has": {
         const args = evalArgs();
         const key = emitKeyArgs(info.typeArgs?.[0], args[1]!);

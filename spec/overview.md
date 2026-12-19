@@ -241,6 +241,9 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   std clamp law — it never traps and never grows). Two arrays compare equal with
   `==` under the element law the operators section spells.
 - `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
+  `getOr(key, fallback)` answers the value when `key` is present and `fallback` when it
+  is not — the hand-rolled `m.get(k).unwrapOr(fb)` shape in one call, with the fallback
+  an ordinary argument: always evaluated, on a hit included (rho has no lazy arguments).
   `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
   snapshot of the live entries; `for (k, v) in map` iterates one snapshot of fresh
