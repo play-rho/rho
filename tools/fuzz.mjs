@@ -206,7 +206,7 @@ function genExpr(r, depth) {
 function genStmt(r, depth, indent) {
   const pad = "  ".repeat(indent);
   if (depth <= 0) return `${pad}let v${r.int(0, 5)} = ${genExpr(r, 1)};\n`;
-  switch (r.int(0, 7)) {
+  switch (r.int(0, 8)) {
     case 0: return `${pad}let x${r.int(0, 9)} = ${genExpr(r, 2)};\n`;
     case 1: return `${pad}let mut m${r.int(0, 5)} = ${genExpr(r, 2)};\n`;
     case 2: return `${pad}if ${genExpr(r, 2)} {\n${genStmt(r, depth - 1, indent + 1)}${pad}}\n`;
@@ -214,7 +214,12 @@ function genStmt(r, depth, indent) {
     case 4: return `${pad}while x0 < 3 {\n${pad}  x0 = x0 + 1;\n${pad}}\n`;
     case 5: return `${pad}m${r.int(0, 5)} += ${r.int(1, 9)};\n`;
     case 6: return `${pad}println(${genExpr(r, 1)});\n`;
-    default: return `${pad}let _ = ${genExpr(r, 2)};\n`;
+    // Statement-position paren/bracket lines: a leading `(` or `[` always
+    // begins a fresh statement, never a postfix glued onto a preceding
+    // block-like value (the parser's stmt-head law). The values are
+    // discarded; x0 is in scope everywhere genStmt runs.
+    case 7: return `${pad}(x0 + ${r.int(1, 9)});\n`;
+    default: return r.chance(0.5) ? `${pad}[${r.int(0, 9)}, ${r.int(0, 9)}];\n` : `${pad}let _ = ${genExpr(r, 2)};\n`;
   }
 }
 
@@ -494,7 +499,14 @@ function genBytesProgram(r) {
 function genCaptureProgram(r) {
   let s = "";
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
-  const shapes = r.shuffle(["string", "array", "struct", "mutcell", "nested"]).slice(0, r.int(1, 3));
+  // The devirt shapes (argtwice/factory/loopcall/pickcall) ride the same
+  // pool: closure values passed through a helper argument (the inliner opens
+  // the callee and the post-inline devirtualization pass re-proves the
+  // dispatch), returned from a factory, created per loop iteration, and
+  // selected by an if-else — the shapes whose dispatch the lowerer's own
+  // facts lose and the pass must recover. Value-level shapes; the mode's
+  // determinism/leak oracles own correctness.
+  const shapes = r.shuffle(["string", "array", "struct", "mutcell", "nested", "argtwice", "factory", "loopcall", "pickcall"]).slice(0, r.int(1, 3));
   let tag = 0;
   for (const shape of shapes) {
     const t = tag++;
@@ -533,11 +545,39 @@ function genCaptureProgram(r) {
         main += `  let bump${t} = fn() -> unit {\n    r${t}.x += 1;\n  };\n`;
         main += `  bump${t}();\n  bump${t}();\n  x0 += r${t}.x;\n`;
       }
-    } else {
+    } else if (shape === "nested") {
       // A closure factory: the inner capture sources from the outer env.
       main += `  let n${t} = "${r.pick(["abcd", "xy"])}";\n`;
       main += `  let mk${t} = fn() -> (i32) -> i32 {\n    fn(k: i32) -> i32 {\n      n${t}.len() + k\n    }\n  };\n`;
       main += `  let f${t} = mk${t}();\n  x0 += f${t}(${r.int(1, 5)}) + n${t}.len();\n`;
+    } else if (shape === "argtwice") {
+      // The closure crosses a call boundary as an ARGUMENT and is invoked
+      // twice inside the callee: the lowerer's devirt fact dies at the
+      // argument transfer; the inliner opens the helper and the pass
+      // re-proves both dispatches through the moved parameter.
+      s += `fn twice${t}(f: (i32) -> i32, v: i32) -> i32 {\n  f(f(v))\n}\n`;
+      const k = r.int(1, 9);
+      main += `  let add${t} = fn(a: i32) -> i32 {\n    a + ${k}\n  };\n`;
+      main += `  x0 += twice${t}(add${t}, ${r.int(0, 20)});\n`;
+    } else if (shape === "factory") {
+      // A fn that RETURNS a closure built over its parameter: the returned
+      // value escapes the callee's frame, the call's result dispatches.
+      s += `fn mk${t}(k: i32) -> (i32) -> i32 {\n  fn(x: i32) -> i32 {\n    x * k + 1\n  }\n}\n`;
+      const k = r.int(2, 6);
+      main += `  let g${t} = mk${t}(${k});\n  x0 += g${t}(${r.int(0, 9)});\n`;
+    } else if (shape === "loopcall") {
+      // A fresh closure object per iteration, called in the same pass — the
+      // loop-stability shape of the pass's fixpoint walk (each iteration's
+      // object is new, the site's callee is that iteration's local).
+      const ks = r.int(1, 3);
+      main += `  let mut acc${t} = 0;\n  for i${t} in 0..${ks} {\n    let h${t} = fn(y: i32) -> i32 {\n      y + i${t}\n    };\n    acc${t} += h${t}(10);\n  }\n  x0 += acc${t};\n`;
+    } else {
+      // An if-else over two closure values picks one; the pick dispatches.
+      const cond = r.chance(0.5);
+      main += `  let ca${t} = fn(a: i32) -> i32 {\n    a + 1\n  };\n`;
+      main += `  let cb${t} = fn(a: i32) -> i32 {\n    a * 2\n  };\n`;
+      main += `  let pick${t} = if ${cond} { ca${t} } else { cb${t} };\n`;
+      main += `  x0 += pick${t}(${r.int(1, 9)});\n`;
     }
   }
   main += `  return x0;\n}\n`;
@@ -800,6 +840,20 @@ function genCollectionLiteralProgram(r) {
     const scoped = r.int(0, 99);
     main += `  {\n    let scoped = ${scoped};\n    x0 += scoped;\n  }\n`;
     x0 += scoped;
+  }
+  // Statement-position paren/bracket lines right after the block: a leading
+  // `(` or `[` begins a fresh statement, never a postfix glued onto the
+  // block's value (the parser's stmt-head law — the mis-glue it refuses is
+  // `(blockexpr)(f())` and `[1]`-as-index). Values are discarded; the array
+  // literal statement drops before anything can observe it.
+  if (r.chance(0.5)) {
+    main += `  (${r.int(1, 9)} + ${r.int(1, 9)});\n`;
+  }
+  if (r.chance(0.5)) {
+    main += `  [${r.int(0, 9)}, ${r.int(0, 9)}];\n`;
+  }
+  if (r.chance(0.4)) {
+    main += `  (if ${r.chance(0.5) ? "true" : "false"} { ${r.int(1, 9)} } else { ${r.int(1, 9)} });\n`;
   }
   // A block with a tail in expression position: the tail is the value.
   if (r.chance(0.4)) {
@@ -1338,6 +1392,43 @@ function genOverloadProgram(r) {
   s += `fn k(a: byte) -> i32 {\n  ${k1}\n}\nfn k(a: i64) -> i32 {\n  ${k2}\n}\n`;
   main += `  x0 += k(${bv}byte) + k(${lv}i64);\n`;
   x0 += k1 + k2;
+  // Byte-literal overload rules (the 12-19 surface): the resolution is
+  // context-free argument type equality, so a SUFFIXED byte literal picks the
+  // byte member; an unsuffixed integer literal re-infers by range — over 255
+  // it cannot spell a byte, so byte+i64 resolves to i64 and byte+i32 to i32;
+  // a NEGATED literal never spells a byte (byte's domain holds no negative);
+  // a byte-typed local or an `as byte` cast steers exactly like a suffix.
+  // Three-member sets (byte/i32/i64) resolve only through suffixed or typed
+  // arguments — an unsuffixed in-range literal would be the ambiguity
+  // refusal, which stays unemitted here (the claimcheck DIAG probes own it).
+  const b1 = r.int(90, 99);
+  const b2 = r.int(70, 79);
+  const big = r.int(256, 9999);
+  s += `fn bo(a: byte) -> i32 {\n  ${b1}\n}\nfn bo(a: i64) -> i32 {\n  ${b2}\n}\n`;
+  main += `  x0 += bo(${big}) + bo(${r.int(0, 255)}byte) + bo(-${r.int(1, 99)});\n`;
+  x0 += b2 + b1 + b2;
+  const c1 = r.int(60, 69);
+  const c2 = r.int(50, 59);
+  const bigI = r.int(256, 9999);
+  s += `fn bi(a: byte) -> i32 {\n  ${c1}\n}\nfn bi(a: i32) -> i32 {\n  ${c2}\n}\n`;
+  main += `  x0 += bi(${bigI}) + bi(${r.int(0, 255)}byte);\n`;
+  x0 += c2 + c1;
+  const d1 = r.int(40, 49);
+  const d2 = r.int(30, 39);
+  const bbv = r.int(0, 255);
+  s += `fn bl(a: byte) -> i32 {\n  ${d1}\n}\nfn bl(a: i64) -> i32 {\n  ${d2}\n}\n`;
+  main += `  let bb: byte = ${bbv};\n  x0 += bl(bb) + bl(${r.int(0, 255)} as byte);\n`;
+  x0 += d1 + d1;
+  const e1 = r.int(20, 29);
+  const e2 = r.int(10, 19);
+  const e3 = r.int(1, 9);
+  const ev = r.int(0, 255);
+  s += `fn bt(a: byte) -> i32 {\n  ${e1}\n}\nfn bt(a: i32) -> i32 {\n  ${e2}\n}\nfn bt(a: i64) -> i32 {\n  ${e3}\n}\n`;
+  main += `  x0 += bt(${ev}byte) + bt(${r.int(256, 999)}i64) + bt(${r.int(0, 255)} as byte);\n`;
+  // The three-member set resolves only through suffixed/typed arguments — an
+  // unsuffixed literal over 255 would still fit i32 AND i64 (the ambiguity
+  // refusal), so no such call is emitted.
+  x0 += e1 + e3 + e1;
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, s + main), expect: x0 };
 }
@@ -1400,7 +1491,7 @@ function genIfLetProgram(r) {
   }
   main += `  x0 += vA;\n`;
   // Sites B..F: two to four of the smaller shapes, unique names per site.
-  const sites = r.shuffle(["stmt", "struct", "tuple", "nested", "charAt"]).slice(0, r.int(2, 4));
+  const sites = r.shuffle(["stmt", "struct", "tuple", "nested", "charAt", "noneNest", "nonePat"]).slice(0, r.int(2, 4));
   const structSite = sites.includes("struct");
   if (structSite) s += `struct SP {\n  x: i32,\n  y: i32,\n}\n`;
   for (const site of sites) {
@@ -1428,6 +1519,24 @@ function genIfLetProgram(r) {
       main += `  let ooE: Option[Option[i32]] = ${innerSome ? `Some(Some(${k}))` : "Some(None)"};\n`;
       main += `  if let Some(innerE) = ooE {\n    if let Some(xE) = innerE {\n      x0 += xE * 4;\n    } else {\n      x0 += 1;\n    }\n  } else {\n    x0 += 2;\n  }\n`;
       x0 += innerSome ? k * 4 : 1;
+    } else if (site === "noneNest") {
+      // Bare-None unification: the annotation's expected type drives the
+      // bare `None` and the bare `Some(None)` ctor spellings, and the bare
+      // `None` PATTERN answers the inner arm. The scrutinee is Some(None)
+      // or None; both arms fold distinct values.
+      const someNone = r.chance(0.5);
+      main += `  let ooN: Option[Option[i32]] = ${someNone ? "Some(None)" : "None"};\n`;
+      main += `  match ooN {\n    Some(innerN) => {\n      match innerN {\n        Some(vN) => { x0 += vN; }\n        None => { x0 += 1; }\n      }\n    }\n    None => { x0 += 5; }\n  }\n`;
+      x0 += someNone ? 1 : 5;
+    } else if (site === "nonePat") {
+      // A bare `None` refutable pattern in if-let, plus the same expected
+      // type unifying a bare `Some(None)` one level up.
+      const isNone = r.chance(0.5);
+      main += `  let oP: Option[i32] = ${isNone ? "None" : `Some(${r.int(1, 9)})`};\n`;
+      main += `  if let None = oP {\n    x0 += 10;\n  } else {\n    x0 += 3;\n  }\n`;
+      main += `  let ooP: Option[Option[i32]] = Some(None);\n`;
+      main += `  if let Some(None) = ooP {\n    x0 += 7;\n  } else {\n    x0 += 2;\n  }\n`;
+      x0 += (isNone ? 10 : 3) + 7;
     } else {
       const word = r.pick(["Zq", "ab9", "Q7", "moon"]);
       const idx = r.int(0, word.length - 1);
@@ -1555,7 +1664,7 @@ function genOptMethodsProgram(r) {
   const k = r.int(1, 9);
   const present = r.chance(0.6);
   main += `  let oInt: Option[i32] = ${present ? `Some(${k})` : "None"};\n`;
-  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "strOpt", "flags"]).slice(0, r.int(3, 5));
+  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "getOr", "strOpt", "flags"]).slice(0, r.int(3, 5));
   for (const site of sitePool) {
     if (site === "unwrap") {
       const fb = r.int(20, 30);
@@ -1597,6 +1706,21 @@ function genOptMethodsProgram(r) {
       if (has) main += `  mOpt.set("k", ${k});\n`;
       main += `  x0 += mOpt.get("k").map(fn(v: i32) -> i32 { v + 3 }).unwrapOr(${f7});\n`;
       x0 += has ? k + 3 : f7;
+    } else if (site === "getOr") {
+      // Map.getOr: the value at the key when present, the fallback otherwise
+      // — and the fallback is ALWAYS evaluated (rho has no lazy arguments),
+      // which this site pins observably: the fallback is a call that bumps a
+      // shared cell, and the cell's final count (exactly one per getOr call,
+      // present or missing) folds into x0. The two results land in locals
+      // first, so the fold never depends on operand evaluation order.
+      const has = r.chance(0.6);
+      const fb = r.int(40, 60);
+      main += `  let mGo: Map[string, i32] = Map.new();\n`;
+      if (has) main += `  mGo.set("hit", ${k});\n`;
+      main += `  let mut fbCell = 0;\n`;
+      main += `  let bump = fn() -> i32 {\n    fbCell += 1;\n    ${fb}\n  };\n`;
+      main += `  let got = mGo.getOr("hit", bump());\n  let miss = mGo.getOr("miss", bump());\n  x0 += got + miss + fbCell;\n`;
+      x0 += (has ? k : fb) + fb + 2;
     } else if (site === "strOpt") {
       const has = r.chance(0.5);
       main += `  let sOpt: Option[string] = ${has ? 'Some("ab")' : "None"};\n`;
