@@ -212,6 +212,8 @@ describe("release metadata", () => {
  * presence and slot readers (omapHas/omapAt), a plain minor.
  */
 const STD_UNIT_VERSIONS = {
+  crypto: ["1.0.0", "added today: SHA-256 and SHA-512 with their RFC 2104 HMACs and the constant-time ctEqual, pure rho — the FIPS 180-4 and RFC 4231 published vectors pinned bit-exactly against node:crypto in tools/std.test.mjs, the claimcheck crypto/ probes holding the same values through the pipeline"],
+  securerandom: ["1.0.0", "added today: secureBytes(n) through the rho_securerandom host extern (the browser's crypto.getRandomValues, Node's crypto.randomBytes, --extern rho_securerandom=<shim> elsewhere) — n <= 0 clamps to the empty Bytes without a host call, and a host without the group refuses the module at instantiate naming the import, the std.test.mjs securerandom leg's pins"],
   arrays: ["1.1.0", "minor: zip (position-wise pairs to the shorter side) and flatten (one level of nesting removed) added after 1.0.0; every existing pin unchanged"],
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],

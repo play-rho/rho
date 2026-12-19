@@ -3118,6 +3118,196 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+
+  // std/crypto: the canonical specification vectors held IN CODE — the
+  // FIPS 180-4 published digests for both hashes (the std suite pins the
+  // same values against node:crypto; these probes re-check the unit's
+  // surface through the pipeline on its own), RFC 4231's published HMAC
+  // test cases for both widths (test case 5's RFC value is its 128-bit
+  // truncation: the first 16 bytes of the full tag checked here), and
+  // ctEqual's laws over fixed digests — equal contents true, a first-byte
+  // and a last-byte mismatch false (the fold never short-circuits), a
+  // length mismatch false up front, the empty pair true.
+  ["crypto/sha2-fips-vectors", "STDDEP " + `import "std/crypto";
+import "std/hex";
+
+fn is(got: Bytes, want: string) -> bool {
+  hex::encode(got, false) == want
+}
+
+fn main() -> i32 {
+  // SHA-256: the published FIPS 180-4 vectors.
+  if !is(crypto::sha256(Bytes.new()), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") { return 1; }
+  if !is(crypto::sha256Str("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") { return 2; }
+  if !is(crypto::sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") { return 3; }
+  if !is(crypto::sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") { return 4; }
+  // SHA-512: the same published shapes.
+  if !is(crypto::sha512(Bytes.new()), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e") { return 5; }
+  if !is(crypto::sha512Str("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f") { return 6; }
+  if !is(crypto::sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445") { return 7; }
+  if !is(crypto::sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909") { return 8; }
+  // The block-boundary pair: 55 bytes of 0x61 pad to exactly one block,
+  // 56 to two — the lengths the padding law turns on.
+  let b55: Bytes = Bytes.new(55);
+  let mut i = 0;
+  while i < 55 {
+    b55.push(97);
+    i += 1;
+  }
+  let b56: Bytes = Bytes.new(56);
+  i = 0;
+  while i < 56 {
+    b56.push(97);
+    i += 1;
+  }
+  if !is(crypto::sha256(b55), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") { return 9; }
+  if !is(crypto::sha256(b56), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a") { return 10; }
+  0
+}
+`, "", 0],
+  ["crypto/hmac-rfc4231", "STDDEP " + `import "std/crypto";
+import "std/hex";
+
+fn is(got: Bytes, want: string) -> bool {
+  hex::encode(got, false) == want
+}
+
+fn fill(n: i32, v: i32) -> Bytes {
+  let b: Bytes = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    b.push(v);
+    i += 1;
+  }
+  b
+}
+
+fn rangeKey() -> Bytes {
+  let b: Bytes = Bytes.new(25);
+  let mut i = 1;
+  while i <= 25 {
+    b.push(i);
+    i += 1;
+  }
+  b
+}
+
+fn tc7Msg() -> Bytes {
+  match hex::decode("5468697320697320612074657374207573696e672061206c6172676572207468616e20626c6f636b2d73697a65206b657920616e642061206c6172676572207468616e20626c6f636b2d73697a6520646174612e20546865206b6579206e6565647320746f20626520686173686564206265666f7265206265696e6720757365642062792074686520484d414320616c676f726974686d2e") {
+    Result::Ok(b) => b,
+    Result::Err(_) => Bytes.new(),
+  }
+}
+
+fn main() -> i32 {
+  // RFC 4231 HMAC-SHA-256: test cases 1, 3, 4, 5, 6, 7 (case 2 rides the
+  // twin check below through the Str entry points; case 5's RFC value is
+  // its 128-bit truncation, the first 16 bytes of the full tag checked
+  // here).
+  match hex::decode("4869205468657265") {
+    Result::Ok(hiThere) => {
+      if !is(crypto::hmacSha256(fill(20, 0x0B), hiThere), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") { return 1; }
+    },
+    Result::Err(_) => { return 19; },
+  }
+  if !is(crypto::hmacSha256(fill(20, 0xAA), fill(50, 0xDD)), "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe") { return 2; }
+  if !is(crypto::hmacSha256(rangeKey(), fill(50, 0xCD)), "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b") { return 3; }
+  match hex::decode("546573742057697468205472756e636174696f6e") {
+    Result::Ok(truncation) => {
+      if !is(crypto::hmacSha256(fill(20, 0x0C), truncation), "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5") { return 4; }
+    },
+    Result::Err(_) => { return 20; },
+  }
+  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result::Ok(largerKey) => {
+      if !is(crypto::hmacSha256(fill(131, 0xAA), largerKey), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54") { return 5; }
+    },
+    Result::Err(_) => { return 21; },
+  }
+  if !is(crypto::hmacSha256(fill(131, 0xAA), tc7Msg()), "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") { return 6; }
+  // HMAC-SHA-512: the same cases.
+  match hex::decode("4869205468657265") {
+    Result::Ok(hiThere) => {
+      if !is(crypto::hmacSha512(fill(20, 0x0B), hiThere), "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854") { return 11; }
+    },
+    Result::Err(_) => { return 22; },
+  }
+  if !is(crypto::hmacSha512(fill(20, 0xAA), fill(50, 0xDD)), "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb") { return 12; }
+  if !is(crypto::hmacSha512(rangeKey(), fill(50, 0xCD)), "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd") { return 13; }
+  match hex::decode("546573742057697468205472756e636174696f6e") {
+    Result::Ok(truncation) => {
+      if !is(crypto::hmacSha512(fill(20, 0x0C), truncation), "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b") { return 14; }
+    },
+    Result::Err(_) => { return 23; },
+  }
+  match hex::decode("54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374") {
+    Result::Ok(largerKey) => {
+      if !is(crypto::hmacSha512(fill(131, 0xAA), largerKey), "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598") { return 15; }
+    },
+    Result::Err(_) => { return 24; },
+  }
+  if !is(crypto::hmacSha512(fill(131, 0xAA), tc7Msg()), "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58") { return 16; }
+  // Test case 2 through the Str entry points, both widths (the twin
+  // check: the string path digests the same UTF-8 bytes).
+  if !is(crypto::hmacSha256Str("Jefe", "what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843") { return 17; }
+  if !is(crypto::hmacSha512Str("Jefe", "what do ya want for nothing?"), "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737") { return 18; }
+  0
+}
+`, "", 0],
+  ["crypto/ct-compare-laws", "STDDEP " + `import "std/crypto";
+
+fn twisted(seed: Bytes, flipAt: i32) -> Bytes {
+  let b: Bytes = Bytes.new(seed.len());
+  let mut i = 0;
+  while i < seed.len() {
+    if i == flipAt {
+      b.push(seed[i] ^ 1);
+    } else {
+      b.push(seed[i]);
+    }
+    i += 1;
+  }
+  b
+}
+
+fn main() -> i32 {
+  // Equal contents true; a FIRST-byte and a LAST-byte mismatch false (the
+  // fold never short-circuits — both costs are the walk); a length
+  // mismatch false up front (the documented boundary law); the empty pair
+  // true.
+  let tag = crypto::sha256Str("abc");
+  if !crypto::ctEqual(tag, tag) { return 1; }
+  if crypto::ctEqual(tag, twisted(tag, 0)) { return 2; }
+  if crypto::ctEqual(tag, twisted(tag, tag.len() - 1)) { return 3; }
+  if crypto::ctEqual(tag, crypto::sha512Str("abc")) { return 4; }
+  if !crypto::ctEqual(Bytes.new(), Bytes.new()) { return 5; }
+  0
+}
+`, "", 0],
+  // std/securerandom through the real unit, the probe host's deterministic
+  // draw table (call k answers n bytes holding k+i mod 251): the clamp
+  // arm answers empty WITHOUT reaching the host (a host call for the zero
+  // and negative draws would show table bytes, not emptiness), the first
+  // real draw carries exactly the table's run, and the next draw continues
+  // it — the marshaled bytes are the host's, in order, at the length asked.
+  ["securerandom/host-bytes-through-abi", "STDDEP " + `import "std/securerandom";
+
+fn main() -> i32 {
+  if securerandom::secureBytes(0).len() != 0 { return 1; }
+  if securerandom::secureBytes(0 - 7).len() != 0 { return 2; }
+  let a = securerandom::secureBytes(5);
+  if a.len() != 5 { return 3; }
+  let mut i = 0;
+  while i < 5 {
+    if a[i] != i { return 4; }
+    i += 1;
+  }
+  let b = securerandom::secureBytes(3);
+  if b.len() != 3 { return 5; }
+  if b[0] != 1 || b[1] != 2 || b[2] != 3 { return 6; }
+  0
+}
+`, "", 0],
   ["dsp/fft-peak-bin", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/parseval-roundtrip", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/errors-no-leak", "PROJECT dsp", DSP_OUT, 0],
@@ -3411,6 +3601,18 @@ fn main() -> i32 {
   // clock extern is the std-law/clock-instant-wall probe's other half.)
   ["clock/uncalled-extern-no-import", 'extern "rho_clock" fn monotonicMs() -> f64;\nfn main() {\n  7;\n}\n',
     "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
+  // std/securerandom's tree-shaking law, the same shape one namespace over:
+  // a module whose extern names rho_securerandom but never calls it
+  // instantiates with an EMPTY import object — importing the unit without
+  // drawing names no import on any host.
+  ["securerandom/uncalled-extern-no-import", 'extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\nfn main() {\n  7;\n}\n',
+    "EXTERN-RUN", { ns: "rho_securerandom", env: {}, expectImports: [], want: undefined }],
+  // Calling the extern names the import: the section carries exactly the
+  // (namespace, field) pair, and the host's bytes cross the raw boundary —
+  // the JS side builds the Bytes the ABI way (rho_abi_alloc + payload at
+  // ptr+20), the module reads the length and folds the content.
+  ["securerandom/called-names-import", 'extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\nfn main() -> i64 {\n  let b = secureBytesHost(4);\n  let mut t: i64 = b.len() as i64;\n  let mut i = 0;\n  while i < b.len() {\n    t = t * 251 + b[i] as i64;\n    i += 1;\n  }\n  t\n}\n',
+    "EXTERN-RUN", { ns: "rho_securerandom", env: (box) => ({ secureBytesHost: (n) => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(n, 2); new Uint8Array(memory.buffer).set([11, 22, 33, 44].slice(0, n), new DataView(memory.buffer).getUint32(p + 20, true)); return p; } }), want: 16051844114n, expectImports: ["rho_securerandom.secureBytesHost", "wasi_snapshot_preview1.proc_exit"] }],
   // The rich extern boundary (see wasm/abiwrappers.ts): a rich parameter is
   // a BORROW — the host reads the pointer the module passes (one i32, length
   // in the header at +12), the module keeps ownership and releases the

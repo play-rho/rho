@@ -14,6 +14,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,7 @@ import {
   format,
   instantiateRho,
   rhoClockGroupFor,
+  run,
 } from "../packages/compiler/dist/src/index.js";
 import { buildFont, fontSpec, toBase64 } from "../std/font/tools/mkfont.mjs";
 import { texFontB64, fontSpec as texSpec, corpus as texCorpus } from "./texfixture.mjs";
@@ -57,8 +59,10 @@ const testsDir = join(stdDir, "tests");
  * `withClock` binds the built-in host clock (`rhoClockGroupFor` — the exact
  * `rho_clock` group the wasm declares) for the drivers whose units read it;
  * every other driver instantiates from the plain shim, exactly as before.
+ * `extraOpts` merges additional instantiateRho options (the securerandom
+ * driver's `rho_securerandom` group rides this).
  */
-async function runDriver(source, entryPath, withClock = false) {
+async function runDriver(source, entryPath, withClock = false, extraOpts = undefined) {
   const project = compileProject(source, {
     path: entryPath,
     resolve: (p, importingFile) => {
@@ -75,6 +79,7 @@ async function runDriver(source, entryPath, withClock = false) {
     `compile failed:\n${project.result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
+  const opts = { ...(withClock ? { imports: rhoClockGroupFor(project.result.wasm) } : {}), ...extraOpts };
   const stdout = { text: "" };
   const instance = await instantiateRho(
     project.result.wasm.slice(),
@@ -82,7 +87,7 @@ async function runDriver(source, entryPath, withClock = false) {
       if (fd === 1) stdout.text += chunk;
     },
     undefined,
-    withClock ? { imports: rhoClockGroupFor(project.result.wasm) } : undefined,
+    Object.keys(opts).length > 0 ? opts : undefined,
   );
   instance.exports.main();
   const live = instance.exports.__rho_live_objects();
@@ -90,8 +95,8 @@ async function runDriver(source, entryPath, withClock = false) {
   return stdout.text;
 }
 
-function driverLines(name, withClock = false) {
-  return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock);
+function driverLines(name, withClock = false, extraOpts = undefined) {
+  return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock, extraOpts);
 }
 
 /** rho's float printing is the shortest round-trip form; parse it back. */
@@ -1348,6 +1353,227 @@ describe("std/hash", () => {
       },
     );
     assert.ok(used.result.wasm.length - base > 3000, "calling crc32 must pull the table machinery in");
+  });
+});
+
+// --------------------------------------------------------------- crypto --
+//
+// std/crypto: the canonical specification vectors, bit-exact. The FIPS
+// 180-4 sets for both hashes are pinned line by line (the empty message,
+// "abc", the 448-bit "abcdbcdecdef..." message, the two-block chain, the
+// one-million-'a' long input); RFC 4231's HMAC test cases 1..7 for both
+// widths likewise; and every block-boundary grid line is RECOMPUTED by the
+// host's own crypto module — the independent JS oracle the hashes must
+// match bit for bit, like parse_f64's parseFloat oracle.
+
+describe("std/crypto", () => {
+  it("reproduces the FIPS 180-4 and RFC 4231 vectors bit-exactly, and every block-boundary grid line against node:crypto", async () => {
+    const out = await driverLines("crypto_vectors.rho");
+    const lines = out.split("\n");
+    // The published vectors, pinned exactly, in driver order. The RFC's
+    // test case 5 value is its 128-bit truncation; the pinned full tag
+    // starts with exactly those 16 bytes.
+    const published = [
+      // SHA-256: the five published FIPS 180-4 vectors.
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", // ""
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", // "abc"
+      "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", // "abcdbcdecdef..."
+      "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1", // the two-block chain
+      "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", // one million 'a'
+      // SHA-512: the same five.
+      "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+      "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+      "204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445",
+      "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909",
+      "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973ebde0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b",
+      // The string and Bytes entry points digest the same bytes: "héllo 😀".
+      "a53c56966616f0ec3ed9db7ea07a6034430149528bbaba8966c284f9373669c2",
+      "a53c56966616f0ec3ed9db7ea07a6034430149528bbaba8966c284f9373669c2",
+      "60f5ad0f4b9c505aff0d48c8b83c958908fb2852e16351a96bb428a273032c0ca0953b5ad0848830cd278f57b6950082fd91c125329d68a5e763bed57202117f",
+      "60f5ad0f4b9c505aff0d48c8b83c958908fb2852e16351a96bb428a273032c0ca0953b5ad0848830cd278f57b6950082fd91c125329d68a5e763bed57202117f",
+      // RFC 4231 HMAC-SHA-256, test cases 1..7.
+      "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+      "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+      "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe",
+      "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b",
+      "a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5",
+      "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54",
+      "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2",
+      // RFC 4231 HMAC-SHA-512, the same seven.
+      "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854",
+      "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
+      "fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb",
+      "b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd",
+      "415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b",
+      "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598",
+      "e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58",
+      // The HMAC string/Bytes twins on the same UTF-8 bytes.
+      "8d92a467b911fbfc56844ffbd48c6a89ce7db9ed23e7fb64de7fafeac84d2ac3",
+      "8d92a467b911fbfc56844ffbd48c6a89ce7db9ed23e7fb64de7fafeac84d2ac3",
+      "3fb6144066107b163cbad3c96cfaf4766c14508f6cecf7e55235121538e458db5a0d6a055c1d376dfe1b0dfa4e9fb760e0cc415e4b71eecdc3bed01b74865771",
+      "3fb6144066107b163cbad3c96cfaf4766c14508f6cecf7e55235121538e458db5a0d6a055c1d376dfe1b0dfa4e9fb760e0cc415e4b71eecdc3bed01b74865771",
+      // ctEqual's laws: equal contents, a first-byte mismatch, a last-byte
+      // mismatch (31 of 32 bytes shared), a length mismatch, the empty pair.
+      "ct equal: true",
+      "ct first byte: false",
+      "ct last byte: false",
+      "ct length: false",
+      "ct empty: true",
+    ];
+    assert.equal(lines.length, published.length + 74 + 1, `the driver printed ${lines.length - 1} lines, want ${published.length + 74}`);
+    for (let i = 0; i < published.length; i++) {
+      assert.equal(lines[i], published[i], `line ${i}`);
+    }
+    // The RFC test case 5 truncation law, spelled where it belongs: the
+    // published 128-bit HMAC-SHA-256 value is the full tag's first half.
+    assert.ok(published[18].startsWith("a3b6167473100ee06e0c796c2955552b"), "the RFC 4231 TC5 truncation is the full tag's first 16 bytes");
+    // Every grid line against the host's own crypto module: HMAC-SHA-256
+    // over a fixed 32-byte key and 0x5a-filled messages of the 20 lengths
+    // around the 64-byte block, HMAC-SHA-512 the same over 0xa5 around the
+    // 128-byte block, and the plain hashes over their own length grids.
+    const hmac = (alg, key, msg) => crypto.createHmac(alg, key).update(msg).digest("hex");
+    const hash = (alg, msg) => crypto.createHash(alg).update(msg).digest("hex");
+    const key = Buffer.from("rho key material 0123456789abcdef", "utf8");
+    const lens256 = [0, 1, 3, 31, 32, 33, 54, 55, 56, 57, 63, 64, 65, 111, 112, 127, 128, 129, 200, 1000];
+    const lens512 = [0, 1, 3, 63, 64, 65, 111, 112, 119, 120, 127, 128, 129, 255, 256, 257, 1000];
+    let at = published.length;
+    for (const n of lens256) {
+      assert.equal(lines[at++], hmac("sha256", key, Buffer.alloc(n, 0x5a)), `hmac256 grid ${n}`);
+    }
+    for (const n of lens512) {
+      assert.equal(lines[at++], hmac("sha512", key, Buffer.alloc(n, 0xa5)), `hmac512 grid ${n}`);
+    }
+    for (const n of lens256) {
+      assert.equal(lines[at++], hash("sha256", Buffer.alloc(n, 0x37)), `sha256 grid ${n}`);
+    }
+    for (const n of lens512) {
+      assert.equal(lines[at++], hash("sha512", Buffer.alloc(n, 0x73)), `sha512 grid ${n}`);
+    }
+    assert.equal(lines[at], "", "the trailing newline");
+  });
+});
+
+// -------------------------------------------------------- securerandom --
+//
+// std/securerandom: the host-bound laws (the clamp that never reaches the
+// host, the exact length pass-through, the uncorrelated-draw sanity, all
+// under a counting rho_securerandom group), and the refusal law — a host
+// that supplies no group fails the module at instantiate with the missing
+// import NAMED, never a silently weak stream; a module that imports the
+// unit without drawing carries no import at all.
+
+// The rho_securerandom group the Node-side drivers bind: the unit's
+// function under its wasm field spelling (an extern declared in an
+// imported file arrives qualified), backed by node:crypto's randomBytes.
+function secureRandomGroup() {
+  return { typedImports: { rho_securerandom: { secureBytesHost: (n) => crypto.randomBytes(n) } } };
+}
+
+describe("std/securerandom", () => {
+  it("runs the host-bound driver laws under a counting group, leak-free", async () => {
+    const calls = [];
+    const group = {
+      typedImports: {
+        rho_securerandom: {
+          secureBytesHost: (n) => {
+            calls.push(n);
+            return crypto.randomBytes(n);
+          },
+        },
+      },
+    };
+    const out = await driverLines("securerandom_api.rho", false, group);
+    assert.deepEqual(out.split("\n"), [
+      "clamp lens: 0 0",
+      "draw lens: 1 16 32",
+      "two draws differ: true",
+      "eight draws distinct: true",
+      "",
+    ]);
+    // The clamp law, proven from the host side: the driver's zero and
+    // negative requests never reached the group — the first call was the
+    // length-1 draw, and no call carries n <= 0.
+    assert.equal(calls.length, 13, `the host was called ${calls.length} times, want 13`);
+    assert.equal(calls[0], 1, "the first host call was the length-1 draw, not a clamp draw");
+    for (const n of calls) {
+      assert.ok(n >= 1, `the host saw n = ${n}; the clamp law keeps n <= 0 in rho`);
+    }
+  });
+
+  it("a host without the group refuses the module at instantiate, naming the import", async () => {
+    const src = readFileSync(join(testsDir, "securerandom_api.rho"), "utf8");
+    const project = compileProject(src, {
+      path: join(testsDir, "securerandom_api.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true);
+    // The import section names exactly the pair, under the qualified field
+    // spelling an extern declared in an imported file carries (plus the
+    // WASI shims every printing module carries).
+    const mod = await WebAssembly.compile(project.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.ok(pairs.includes("rho_securerandom.securerandom::secureBytesHost"), `got ${pairs.join(", ")}`);
+    // The plain-instantiate law: no group, no run. The engine refuses the
+    // instantiation (the exact error class is the engine's own; the
+    // namespace it names is the law).
+    let refused = false;
+    let message = "";
+    try {
+      await instantiateRho(project.result.wasm.slice(), () => {});
+    } catch (err) {
+      refused = true;
+      message = err instanceof Error ? err.message : String(err);
+    }
+    assert.equal(refused, true, "a module calling secureBytes must refuse to instantiate without the group");
+    assert.ok(message.includes("rho_securerandom"), `the refusal must name the namespace, got: ${message}`);
+    // The toolchain's own refusal law (the message `rho run` prints):
+    // the missing pairs named, not the engine's loader text.
+    const ran = await run(
+      `extern "rho_securerandom" fn secureBytesHost(n: i32) -> Bytes;\nfn main() -> i32 { secureBytesHost(4).len() }`,
+    );
+    assert.equal(ran.ok, false);
+    assert.match(ran.error, /rho_securerandom\.secureBytesHost/);
+    assert.match(ran.error, /imports option/);
+  });
+
+  it("importing the unit without drawing names no import; drawing names exactly one", async () => {
+    const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
+    const silent = compileProject(
+      'import "std/securerandom.rho";\n\nfn draw(n: i32) -> i32 {\n  securerandom::secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
+      { path: join(root, "main.rho"), resolve: readStd },
+    );
+    assert.equal(silent.result.ok, true);
+    const mod = await WebAssembly.compile(silent.result.wasm);
+    const pairs = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_securerandom")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.deepEqual(pairs, [], "a module that never draws carries no rho_securerandom import");
+    // And it instantiates bare — the tree-shaking law's other half.
+    const stdout = { text: "" };
+    const instance = await instantiateRho(silent.result.wasm.slice(), (t) => {
+      stdout.text += t;
+    });
+    assert.equal(instance.exports.main(), 0);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
+    // Drawing names exactly the one pair.
+    const drawing = compileProject(
+      'import "std/securerandom.rho";\n\nfn main() -> i32 {\n  securerandom::secureBytes(4).len()\n}\n',
+      { path: join(root, "main.rho"), resolve: readStd },
+    );
+    assert.equal(drawing.result.ok, true);
+    const mod2 = await WebAssembly.compile(drawing.result.wasm);
+    const pairs2 = WebAssembly.Module.imports(mod2)
+      .filter((imp) => imp.kind === "function" && imp.module === "rho_securerandom")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.deepEqual(pairs2, ["rho_securerandom.securerandom::secureBytesHost"]);
   });
 });
 
@@ -5625,6 +5851,15 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // would otherwise drag them for every importer — stays at its own
     // bound above.
     ["case", "case::upper(\"a\").charsCount()", 2200, 3000],
+    // crypto's tables are all COMPUTED (the crc-table trade), so an
+    // unused import pays only the import machinery (measured 344); the
+    // K tables, both compressors and the UTF-8 encoder ride the call.
+    ["crypto", "if crypto::ctEqual(Bytes.new(), Bytes.new()) {\n    1\n  } else {\n    0\n  }", 400, 1000],
+    // securerandom is the tree-shaking showcase: an unused import adds
+    // literally nothing (measured 0 — the extern, its wrapper and the
+    // clamp all drop), and even the calling row's draw is the clamp arm
+    // (n = 0), which never names the import in a live program path.
+    ["securerandom", "securerandom::secureBytes(0).len()", 100, 1000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

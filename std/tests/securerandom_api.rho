@@ -1,0 +1,71 @@
+// std/securerandom test driver: the laws any RUN can hold, the host-bound
+// kind — this driver instantiates only under a host that supplies the
+// `rho_securerandom` group (the Node side binds one; the laws print as
+// booleans and host-independent numbers so the run stays deterministic in
+// its assertions). Pinned here: the clamp law (a zero or negative request
+// answers the empty Bytes — the host is never reached for it, which the
+// JS side proves with a call count of zero for those draws), the exact
+// length pass-through (a draw of n answers exactly n bytes), and the
+// uncorrelated-draw sanity (two 32-byte draws differ, and eight 16-byte
+// draws are pairwise distinct — equality would take a broken CSPRNG, not
+// bad luck). The values themselves are never pinned: entropy is the point.
+import "../securerandom.rho";
+
+fn main() -> i32 {
+  // The clamp law: no host call for n <= 0 (the JS side counts calls),
+  // the empty Bytes both times.
+  let zero = securerandom::secureBytes(0);
+  let neg = securerandom::secureBytes(0 - 7);
+  println("clamp lens: ${zero.len()} ${neg.len()}");
+
+  // The length law: a draw of n answers exactly n bytes.
+  let a = securerandom::secureBytes(1);
+  let b = securerandom::secureBytes(16);
+  let c = securerandom::secureBytes(32);
+  println("draw lens: ${a.len()} ${b.len()} ${c.len()}");
+
+  // The uncorrelated-draw sanity: two 32-byte draws differ.
+  let d1 = securerandom::secureBytes(32);
+  let d2 = securerandom::secureBytes(32);
+  let mut same = true;
+  let mut i = 0;
+  while i < 32 {
+    if d1[i] != d2[i] {
+      same = false;
+    }
+    i += 1;
+  }
+  println("two draws differ: ${!same}");
+
+  // Eight 16-byte draws, pairwise distinct.
+  let draws: Array[Bytes] = Array.new();
+  let mut outer = 0;
+  while outer < 8 {
+    draws.push(securerandom::secureBytes(16));
+    outer += 1;
+  }
+  let mut dup = false;
+  outer = 0;
+  while outer < 8 {
+    let mut inner = outer + 1;
+    while inner < 8 {
+      let x = draws[outer];
+      let y = draws[inner];
+      let mut eq = true;
+      i = 0;
+      while i < 16 {
+        if x[i] != y[i] {
+          eq = false;
+        }
+        i += 1;
+      }
+      if eq {
+        dup = true;
+      }
+      inner += 1;
+    }
+    outer += 1;
+  }
+  println("eight draws distinct: ${!dup}");
+  0
+}

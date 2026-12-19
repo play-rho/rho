@@ -609,6 +609,18 @@ registry disagree, so the page cannot drift from the probes.
 - `random/dist-laws-leakfree`
 - `random/rng-object-equivalence`
 
+## crypto
+
+- `crypto/sha2-fips-vectors`
+- `crypto/hmac-rfc4231`
+- `crypto/ct-compare-laws`
+
+## securerandom
+
+- `securerandom/host-bytes-through-abi`
+- `securerandom/uncalled-extern-no-import`
+- `securerandom/called-names-import`
+
 ## dsp
 
 - `dsp/fft-peak-bin`

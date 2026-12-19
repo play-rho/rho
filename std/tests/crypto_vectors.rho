@@ -1,0 +1,264 @@
+// std/crypto test driver: the canonical specification vectors, bit-exact.
+// The FIPS 180-4 sets for both hashes (the empty message, "abc", the
+// 448-bit "abcdbcdecdef..." message, the two-block "abcdefghbcdefghi..."
+// chain, and the one-million-'a' long input) and RFC 4231's published HMAC
+// test cases 1..7 for both widths (test case 5's RFC value is its 128-bit
+// truncation: the first 16 bytes of the full tag printed here). The
+// string/Bytes entry points digest the same bytes identically, the HMAC
+// length grids cross every block boundary (the JS side recomputes each
+// against the host's own crypto module), and ctEqual's laws ride fixed
+// digests: equal contents true, a differing byte anywhere false, a length
+// mismatch false, and the empty pair true.
+import "../crypto.rho";
+import "../hex.rho";
+
+// The UTF-8 bytes of `s`, one code point at a time (the same encoding the
+// string entry points run internally).
+fn bytesOf(s: string) -> Bytes {
+  let out: Bytes = Bytes.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    let c = cs[i] as i32;
+    if c < 0x80 {
+      out.push(c);
+    } else {
+      if c < 0x800 {
+        out.push(0xC0 | c >> 6);
+        out.push(0x80 | c & 0x3F);
+      } else {
+        if c < 0x10000 {
+          out.push(0xE0 | c >> 12);
+          out.push(0x80 | c >> 6 & 0x3F);
+          out.push(0x80 | c & 0x3F);
+        } else {
+          out.push(0xF0 | c >> 18);
+          out.push(0x80 | c >> 12 & 0x3F);
+          out.push(0x80 | c >> 6 & 0x3F);
+          out.push(0x80 | c & 0x3F);
+        }
+      }
+    }
+    i += 1;
+  }
+  out
+}
+
+// `n` bytes of `v`.
+fn fillBytes(n: i32, v: i32) -> Bytes {
+  let b: Bytes = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    b.push(v);
+    i += 1;
+  }
+  b
+}
+
+// The bytes 0x01..0x19, RFC 4231 test case 4's key.
+fn tc4Key() -> Bytes {
+  let b: Bytes = Bytes.new(25);
+  let mut i = 1;
+  while i <= 25 {
+    b.push(i);
+    i += 1;
+  }
+  b
+}
+
+// One million 'a' bytes: FIPS 180-4's long-input vector for both hashes.
+fn millionA() -> Bytes {
+  let b: Bytes = Bytes.new(1000000);
+  let mut i = 0;
+  while i < 1000000 {
+    b.push(97);
+    i += 1;
+  }
+  b
+}
+
+// The RFC 4231 test case 7 message.
+fn tc7Msg() -> Bytes {
+  bytesOf("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.")
+}
+
+fn main() -> i32 {
+  // SHA-256: the published FIPS 180-4 vectors.
+  println(hex::encode(crypto::sha256(Bytes.new()), false));
+  println(hex::encode(crypto::sha256Str("abc"), false));
+  println(
+    hex::encode(
+      crypto::sha256Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+      false,
+    ),
+  );
+  println(hex::encode(crypto::sha256Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), false));
+  println(hex::encode(crypto::sha256(millionA()), false));
+
+  // SHA-512: the same five published vectors.
+  println(hex::encode(crypto::sha512(Bytes.new()), false));
+  println(hex::encode(crypto::sha512Str("abc"), false));
+  println(
+    hex::encode(
+      crypto::sha512Str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+      false,
+    ),
+  );
+  println(hex::encode(crypto::sha512Str("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"), false));
+  println(hex::encode(crypto::sha512(millionA()), false));
+
+  // The string and Bytes entry points digest identical bytes: "héllo 😀"
+  // is h, c3 a9, l, l, o, space, then f0 9f 98 80 for the emoji.
+  let mut raw: Bytes = Bytes.new();
+  raw.push(0x68);
+  raw.push(0xC3);
+  raw.push(0xA9);
+  raw.push(0x6C);
+  raw.push(0x6C);
+  raw.push(0x6F);
+  raw.push(0x20);
+  raw.push(0xF0);
+  raw.push(0x9F);
+  raw.push(0x98);
+  raw.push(0x80);
+  println(hex::encode(crypto::sha256Str("héllo 😀"), false));
+  println(hex::encode(crypto::sha256(raw), false));
+  println(hex::encode(crypto::sha512Str("héllo 😀"), false));
+  println(hex::encode(crypto::sha512(raw), false));
+
+  // RFC 4231 HMAC-SHA-256, test cases 1..7.
+  println(hex::encode(crypto::hmacSha256(fillBytes(20, 0x0B), bytesOf("Hi There")), false));
+  println(hex::encode(crypto::hmacSha256Str("Jefe", "what do ya want for nothing?"), false));
+  println(hex::encode(crypto::hmacSha256(fillBytes(20, 0xAA), fillBytes(50, 0xDD)), false));
+  println(hex::encode(crypto::hmacSha256(tc4Key(), fillBytes(50, 0xCD)), false));
+  println(
+    hex::encode(crypto::hmacSha256(fillBytes(20, 0x0C), bytesOf("Test With Truncation")), false),
+  );
+  println(
+    hex::encode(
+      crypto::hmacSha256(
+        fillBytes(131, 0xAA),
+        bytesOf("Test Using Larger Than Block-Size Key - Hash Key First"),
+      ),
+      false,
+    ),
+  );
+  println(hex::encode(crypto::hmacSha256(fillBytes(131, 0xAA), tc7Msg()), false));
+
+  // RFC 4231 HMAC-SHA-512, the same seven.
+  println(hex::encode(crypto::hmacSha512(fillBytes(20, 0x0B), bytesOf("Hi There")), false));
+  println(hex::encode(crypto::hmacSha512Str("Jefe", "what do ya want for nothing?"), false));
+  println(hex::encode(crypto::hmacSha512(fillBytes(20, 0xAA), fillBytes(50, 0xDD)), false));
+  println(hex::encode(crypto::hmacSha512(tc4Key(), fillBytes(50, 0xCD)), false));
+  println(
+    hex::encode(crypto::hmacSha512(fillBytes(20, 0x0C), bytesOf("Test With Truncation")), false),
+  );
+  println(
+    hex::encode(
+      crypto::hmacSha512(
+        fillBytes(131, 0xAA),
+        bytesOf("Test Using Larger Than Block-Size Key - Hash Key First"),
+      ),
+      false,
+    ),
+  );
+  println(hex::encode(crypto::hmacSha512(fillBytes(131, 0xAA), tc7Msg()), false));
+
+  // HMAC string/Bytes twins on the same bytes.
+  println(hex::encode(crypto::hmacSha256Str("héllo 😀", "héllo 😀"), false));
+  println(hex::encode(crypto::hmacSha256(bytesOf("héllo 😀"), bytesOf("héllo 😀")), false));
+  println(hex::encode(crypto::hmacSha512Str("héllo 😀", "héllo 😀"), false));
+  println(hex::encode(crypto::hmacSha512(bytesOf("héllo 😀"), bytesOf("héllo 😀")), false));
+
+  // ctEqual's laws over fixed digests.
+  let tag = crypto::sha256Str("abc");
+  let other = crypto::sha256Str("abd");
+  let wide = crypto::sha512Str("abc");
+  println("ct equal: ${crypto::ctEqual(tag, tag)}");
+  println("ct first byte: ${crypto::ctEqual(tag, other)}");
+  // A mismatch in the LAST byte of a 32-byte pair: a copy of the tag whose
+  // final byte is flipped, so 31 of 32 bytes agree and the compare must
+  // still answer false.
+  let mut lastDiff: Bytes = Bytes.new(32);
+  let mut i = 0;
+  while i < 32 {
+    if i == 31 {
+      lastDiff.push(tag[i] ^ 1);
+    } else {
+      lastDiff.push(tag[i]);
+    }
+    i += 1;
+  }
+  println("ct last byte: ${crypto::ctEqual(tag, lastDiff)}");
+  println("ct length: ${crypto::ctEqual(tag, wide)}");
+  println("ct empty: ${crypto::ctEqual(Bytes.new(), Bytes.new())}");
+
+  // The block-boundary grids: HMAC-SHA-256 under a 32-byte key over
+  // 0x5a-filled messages of every length around the 64-byte block (and
+  // past two blocks), HMAC-SHA-512 the same around its 128-byte block,
+  // plus the plain hashes over a length grid around each hash's block
+  // edge. The JS side recomputes every line against node:crypto.
+  let key = bytesOf("rho key material 0123456789abcdef");
+  let lens256: Array[i32] = [
+    0,
+    1,
+    3,
+    31,
+    32,
+    33,
+    54,
+    55,
+    56,
+    57,
+    63,
+    64,
+    65,
+    111,
+    112,
+    127,
+    128,
+    129,
+    200,
+    1000,
+  ];
+  let mut gi = 0;
+  while gi < lens256.len() {
+    println(hex::encode(crypto::hmacSha256(key, fillBytes(lens256[gi], 0x5A)), false));
+    gi += 1;
+  }
+  let lens512: Array[i32] = [
+    0,
+    1,
+    3,
+    63,
+    64,
+    65,
+    111,
+    112,
+    119,
+    120,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    1000,
+  ];
+  gi = 0;
+  while gi < lens512.len() {
+    println(hex::encode(crypto::hmacSha512(key, fillBytes(lens512[gi], 0xA5)), false));
+    gi += 1;
+  }
+  gi = 0;
+  while gi < lens256.len() {
+    println(hex::encode(crypto::sha256(fillBytes(lens256[gi], 0x37)), false));
+    gi += 1;
+  }
+  gi = 0;
+  while gi < lens512.len() {
+    println(hex::encode(crypto::sha512(fillBytes(lens512[gi], 0x73)), false));
+    gi += 1;
+  }
+  0
+}
