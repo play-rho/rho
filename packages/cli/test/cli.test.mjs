@@ -1595,6 +1595,50 @@ describe("rho CLI", () => {
         },
       ]);
     }));
+
+  it("check --diagnostics json: a failed destructuring let's cascade keeps the six-field roots and marks only the lost uses", () =>
+    inScratch((dir) => {
+      // The other shape in the family: the initializer's type never resolves,
+      // so the destructuring `let` declares nothing and every later use is
+      // attributed to that root. The root entry keeps the exact six-field
+      // shape; each lost use gains only `downstream: true`.
+      writeFileSync(
+        join(dir, "main.rho"),
+        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E::Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
+      );
+      const result = rho("check", join(dir, "main.rho"), "--diagnostics", "json");
+      assert.equal(result.status, 1);
+      assert.deepEqual(JSON.parse(result.stdout), [
+        {
+          file: join(dir, "main.rho"),
+          line: 2,
+          col: 14,
+          severity: "error",
+          code: "E0200",
+          message: "unknown type 'Bogus'",
+        },
+        {
+          file: join(dir, "main.rho"),
+          line: 7,
+          col: 3,
+          severity: "error",
+          code: "E0200",
+          message:
+            "undefined variable 'a'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'a' — fix that error first",
+          downstream: true,
+        },
+        {
+          file: join(dir, "main.rho"),
+          line: 7,
+          col: 7,
+          severity: "error",
+          code: "E0200",
+          message:
+            "undefined variable 'b'; the destructuring 'let' initializer failed to check, so the pattern did not bind 'b' — fix that error first",
+          downstream: true,
+        },
+      ]);
+    }));
 });
 
 describe("rho run: extern declarations", () => {

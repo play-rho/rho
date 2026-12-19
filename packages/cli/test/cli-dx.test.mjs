@@ -397,6 +397,24 @@ describe("rho check error tally", () => {
       );
     }));
 
+  it("a failed destructuring let's cascade splits the tally the same way", () =>
+    inScratch((dir) => {
+      // The other shape in the family: one root (the bad return type) starves
+      // a destructuring `let` of its tuple, and the two lost uses are marked
+      // downstream. The header counts them as followers; the per-file lines
+      // still count every error where it sits.
+      writeFileSync(
+        join(dir, "main.rho"),
+        'enum E { Loaded(i32), Empty }\nfn load() -> Bogus {\n  return E::Empty;\n}\nfn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n',
+      );
+      const result = rho("check", join(dir, "main.rho"));
+      assert.equal(result.status, 1);
+      assert.ok(
+        result.stderr.includes(`3 errors in 1 file (1 root, 2 downstream):\n  ${join(dir, "main.rho")}: 3\n`),
+        result.stderr,
+      );
+    }));
+
   it("--diagnostics json leaves the tally out", () =>
     inScratch((dir) => {
       const file = join(dir, "errs.rho");

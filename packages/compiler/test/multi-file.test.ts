@@ -980,6 +980,64 @@ describe("multi-file: cascade attribution", () => {
     assert.equal(follow.file, "main.rho", "the follower sits in the importing file");
     assert.equal(follow.downstream, true, "the follower is marked downstream");
   });
+
+  it("a module's signature failure names itself on the importing file's lost destructuring", () => {
+    // The same root, the other shape in the family: the destructuring `let`
+    // never sees a tuple, declares nothing, and its later uses are attributed
+    // to the module's own error — still nothing suppressed.
+    const checked = checkProject(
+      'import "events.rho";\n\nfn main() -> i32 {\n  let (a, b) = events::load();\n  a + b\n}\n',
+      {
+        path: "main.rho",
+        resolve: files({
+          "events.rho":
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+        }),
+      },
+    );
+    assert.equal(checked.ok, false);
+    const root = checked.diagnostics.find((d) => d.message.includes("unknown type 'Evnt'"));
+    assert.ok(root !== undefined, `root error missing: ${JSON.stringify(checked.diagnostics)}`);
+    assert.equal(root.file, "events.rho", "the root error sits in the module");
+    assert.equal(root.downstream, undefined, "the root is not marked downstream");
+    for (const name of ["a", "b"]) {
+      const follow = checked.diagnostics.find(
+        (d) =>
+          d.message.includes(`undefined variable '${name}'`) &&
+          d.message.includes("the destructuring 'let' initializer failed to check"),
+      );
+      assert.ok(follow !== undefined, `attributed follower '${name}' missing: ${JSON.stringify(checked.diagnostics)}`);
+      assert.equal(follow.file, "main.rho", `the follower '${name}' sits in the importing file`);
+      assert.equal(follow.downstream, true, `the follower '${name}' is marked downstream`);
+    }
+  });
+
+  it("a module's signature failure names itself on the importing file's lost assignment target", () => {
+    // The write-side shape across files: the assignment target walk — not
+    // just the read side — answers to the module's error.
+    const checked = checkProject(
+      'import "events.rho";\n\nfn main() -> i32 {\n  match events::load() {\n    events::Loaded(evs) => { evs = 1; 0 },\n    events::Empty => 0,\n  }\n}\n',
+      {
+        path: "main.rho",
+        resolve: files({
+          "events.rho":
+            "pub enum Event {\n  Loaded(i32),\n  Empty,\n}\n\npub fn load() -> Evnt {\n  return Event::Empty;\n}\n",
+        }),
+      },
+    );
+    assert.equal(checked.ok, false);
+    const root = checked.diagnostics.find((d) => d.message.includes("unknown type 'Evnt'"));
+    assert.ok(root !== undefined, `root error missing: ${JSON.stringify(checked.diagnostics)}`);
+    assert.equal(root.downstream, undefined, "the root is not marked downstream");
+    const follow = checked.diagnostics.find(
+      (d) =>
+        d.message.includes("undefined variable 'evs'") &&
+        d.message.includes("the match scrutinee failed to check"),
+    );
+    assert.ok(follow !== undefined, `attributed follower missing: ${JSON.stringify(checked.diagnostics)}`);
+    assert.equal(follow.file, "main.rho", "the follower sits in the importing file");
+    assert.equal(follow.downstream, true, "the follower is marked downstream");
+  });
 });
 
 // The toolchain's std is an ordinary dependency named `std`: the host

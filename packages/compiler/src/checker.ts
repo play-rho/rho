@@ -2616,12 +2616,17 @@ class Checker {
    * construct failed earlier and its patterns therefore resolved to nothing:
    * a match whose scrutinee errored (arms checked loosely), an arm pattern
    * that resolved to a wildcard despite binding names, an `if let` whose
-   * scrutinee errored. The set holds the names those patterns bind and the
-   * reason the bindings died. `checkIdentExpr` consults it: an undefined
-   * variable one of those patterns WOULD have bound is derivative of the
-   * earlier error — its message names the cause and the diagnostic is marked
-   * `downstream` — while any other undefined variable keeps the plain message.
-   * Saved and restored around each body, like a scope frame.
+   * scrutinee errored, and a destructuring `let` whose bindings were never
+   * declared because the initializer failed (or was not a tuple). The set
+   * holds the names those patterns bind and the reason the bindings died.
+   * `checkIdentExpr` consults it for the READ side and the assignment-target
+   * walk (`placeMutabilityError`) for the WRITE side: an undefined variable
+   * one of those patterns WOULD have bound is derivative of the earlier
+   * error — its message names the cause and the diagnostic is marked
+   * `downstream` — while any other undefined variable keeps the plain
+   * message. Saved and restored around each body, like a scope frame; a
+   * block is a frame too, so a failed destructuring `let` speaks only for
+   * the rest of its own block (the scope its bindings would have lived in).
    */
   private loosePatternBindings: { names: Set<string>; reason: string; binding: string } | undefined =
     undefined;
@@ -12505,6 +12510,14 @@ class Checker {
   private checkBlock(block: BlockExpr, expected: RhoType | undefined, context = "block value"): RhoType {
     this.pushScope();
     let resultType: RhoType = this.ctx.unit;
+    // The block is a frame for the dropped-bindings context as well: a failed
+    // destructuring `let` inside it installs the context for the rest of the
+    // block — exactly the scope its bindings would have lived in, tail
+    // expression included — and the frame hands back whatever the enclosing
+    // construct had installed when the block ends. A use after the block is
+    // outside the causal scope (the binding would be out of scope even had
+    // the `let` succeeded), so it keeps the plain message.
+    const savedLoose = this.loosePatternBindings;
 
     let dead = false;
     // The unreachable suffix checks against a COPY of the flow at the point
@@ -12547,6 +12560,7 @@ class Checker {
     }
 
     this.popScope();
+    this.loosePatternBindings = savedLoose;
     return resultType;
   }
 
@@ -13218,6 +13232,22 @@ class Checker {
     }
   }
 
+  /**
+   * Names a destructuring pattern's elements bind — top-level names and,
+   * recursively, nested tuple patterns'. Wildcard elements bind nothing.
+   * Runs on the written pattern, so it answers "what WOULD this `let` have
+   * bound" even when the initializer failed and nothing was declared.
+   */
+  private rawDestructureNames(pat: DestructurePattern, into: Set<string>): void {
+    for (const elem of pat.elems) {
+      if (elem.kind === "name") {
+        if (!elem.wildcard) into.add(elem.name);
+      } else {
+        this.rawDestructureNames(elem.pattern, into);
+      }
+    }
+  }
+
   /** Declare every binding of a (possibly nested) resolved pattern in the current scope. */
   private declarePatternBindings(info: PatternInfo, span: Span): void {
     switch (info.kind) {
@@ -13805,6 +13835,16 @@ class Checker {
    * elements as the pattern binds; every binding is immutable. The `let`
    * statement's recorded local type is the tuple itself, which is what the
    * lowerer reads to load each element out of the initializer value.
+   *
+   * When the tuple never materializes (the initializer failed to check, the
+   * annotation failed to resolve, or the value is not a tuple), NO binding is
+   * declared and later uses would read as bare `undefined variable` walls.
+   * The written pattern names exactly the bindings that were lost, so the
+   * dropped-bindings context is installed for the rest of the enclosing
+   * block: an undefined use of one of those names — read or assignment
+   * target — is attributed to the earlier error, the same honesty rules the
+   * match and `if let` shapes follow. A matched tuple with an arity mismatch
+   * still declares its bindings, so there is nothing to attribute.
    */
   private checkDestructuringLet(stmt: LetStmt, pat: DestructurePattern): RhoType {
     const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
@@ -13834,6 +13874,21 @@ class Checker {
     this.localTypes.set(stmt, tupleT);
     if (def !== undefined) {
       this.declareDestructureElems(pat.elems, def);
+    } else {
+      // Attribution: the written pattern binds names nothing declared. The
+      // reason names the error that ate the tuple — the earliest failure,
+      // so the causal sentence points at the true root.
+      const droppedNames = new Set<string>();
+      this.rawDestructureNames(pat, droppedNames);
+      if (droppedNames.size > 0) {
+        const reason =
+          initType.kind === "error"
+            ? "the destructuring 'let' initializer failed to check"
+            : annotated !== undefined && annotated.kind === "error"
+              ? "the destructuring 'let' annotation failed to resolve"
+              : "the destructuring 'let' value is not a tuple";
+        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern" };
+      }
     }
     return this.ctx.unit;
   }
@@ -13941,10 +13996,39 @@ class Checker {
     return t.kind === "struct" && t.def.value !== true;
   }
 
-  private placeMutabilityError(target: AssignTarget, isPlainAssign = true): string | undefined {
+  /**
+   * The `undefined variable` answer for a name no binding holds, with the
+   * attribution question already answered: when the enclosing construct's
+   * dropped pattern bindings would have bound the name, the message carries
+   * the causal sentence and the diagnostic is downstream of the earlier
+   * error — a write through a name no pattern ever declared is derivative of
+   * the same cause as the read `checkIdentExpr` attributes. Any other name
+   * keeps the plain message.
+   */
+  private undefinedBindingAnswer(name: string): { message: string; downstream: boolean } {
+    const loose = this.loosePatternBindings;
+    if (loose !== undefined && loose.names.has(name)) {
+      return {
+        message: `undefined variable '${name}'; ${loose.reason}, so ${loose.binding} did not bind '${name}' — fix that error first`,
+        downstream: true,
+      };
+    }
+    return { message: `undefined variable '${name}'`, downstream: false };
+  }
+
+  /**
+   * The refusal message for an assignment target, or undefined when the
+   * write is allowed. An `undefined variable` answer carries its
+   * `downstream` attribution alongside (see `undefinedBindingAnswer`); the
+   * caller marks the diagnostic.
+   */
+  private placeMutabilityError(
+    target: AssignTarget,
+    isPlainAssign = true,
+  ): { message: string; downstream: boolean } | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
-      if (local === undefined) return `undefined variable '${target.name}'`;
+      if (local === undefined) return this.undefinedBindingAnswer(target.name);
       // The initializing assignment of a deferred binding is allowed even on
       // a non-`mut` binding — exactly once: after this assignment the
       // ordinary immutable-variable law resumes (a second plain assignment
@@ -13958,7 +14042,7 @@ class Checker {
         return undefined;
       }
       if (local.moved) {
-        return bindingMovedMessage(local, `cannot assign to '${target.name}'`);
+        return { message: bindingMovedMessage(local, `cannot assign to '${target.name}'`), downstream: false };
       }
       // (A mut method's `self` binding is refused one step earlier, in
       // checkAssignStmt, so the borrowed view's never-moveable refusal
@@ -13976,10 +14060,15 @@ class Checker {
           );
           return undefined;
         }
-        return `cannot assign to captured variable '${target.name}'; captures are immutable`;
+        return {
+          message: `cannot assign to captured variable '${target.name}'; captures are immutable`,
+          downstream: false,
+        };
       }
       if (local.boxed) return undefined;
-      if (!local.mutable) return this.immutableAssignHint(target.name, local);
+      if (!local.mutable) {
+        return { message: this.immutableAssignHint(target.name, local), downstream: false };
+      }
       return undefined;
     }
     // Index assignment is sugar over the `set` METHOD, which takes any
@@ -14018,15 +14107,21 @@ class Checker {
     }
     if (object.kind === "IdentExpr") {
       const local = this.lookupLocal((object as IdentExpr).name);
-      if (local === undefined) return `undefined variable '${(object as IdentExpr).name}'`;
+      if (local === undefined) return this.undefinedBindingAnswer((object as IdentExpr).name);
       // A field write through a deferred binding READS the binding to reach
       // the field: before the initializing assignment it is the use error,
       // not the mutability one.
       if (local.deferred && !this.assignedFlow.has(local.id)) {
-        return `cannot use '${(object as IdentExpr).name}': it is not assigned yet — a 'let ${(object as IdentExpr).name}: ...' binding starts unassigned and reads only after its first assignment`;
+        return {
+          message: `cannot use '${(object as IdentExpr).name}': it is not assigned yet — a 'let ${(object as IdentExpr).name}: ...' binding starts unassigned and reads only after its first assignment`,
+          downstream: false,
+        };
       }
       if (local.moved) {
-        return bindingMovedMessage(local, `cannot assign to a field of '${(object as IdentExpr).name}'`);
+        return {
+          message: bindingMovedMessage(local, `cannot assign to a field of '${(object as IdentExpr).name}'`),
+          downstream: false,
+        };
       }
       if (this.capturedByActiveChain(local)) {
         if (local.mutable) {
@@ -14038,15 +14133,21 @@ class Checker {
           );
           return undefined;
         }
-        return `cannot assign to a field through captured variable '${(object as IdentExpr).name}'; captures are immutable`;
+        return {
+          message: `cannot assign to a field through captured variable '${(object as IdentExpr).name}'; captures are immutable`,
+          downstream: false,
+        };
       }
       if (local.boxed) return undefined;
       if (!local.mutable) {
-        return this.immutableAssignHint((object as IdentExpr).name, local, "field of ");
+        return {
+          message: this.immutableAssignHint((object as IdentExpr).name, local, "field of "),
+          downstream: false,
+        };
       }
       return undefined;
     }
-    return this.temporaryFieldTargetMessage(object);
+    return { message: this.temporaryFieldTargetMessage(object), downstream: false };
   }
 
   /**
@@ -14161,7 +14262,8 @@ class Checker {
 
     const err = this.placeMutabilityError(stmt.target, stmt.op === "=");
     if (err !== undefined) {
-      this.error(err, stmt.target.span);
+      const diag = this.error(err.message, stmt.target.span);
+      if (err.downstream && diag !== undefined) diag.downstream = true;
       this.checkExpr(stmt.value, undefined);
       return this.ctx.unit;
     }

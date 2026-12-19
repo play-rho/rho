@@ -736,3 +736,162 @@ describe("corpus: cascade attribution", () => {
     assert.equal(result.diagnostics.length, 0);
   });
 });
+
+describe("corpus: cascade attribution — the write side and the destructuring let", () => {
+  // Two shapes in the same family as the match-arm attribution above used to
+  // lose their bindings WITHOUT the note. An assignment through a name the
+  // failed pattern would have bound took the assignment-target walk, whose
+  // `undefined variable` never consulted the dropped-bindings context; a
+  // destructuring `let` whose initializer failed never declared its bindings,
+  // so every later use stayed a bare wall. Both now prove the same link (the
+  // name is one the written pattern binds) and carry the same causal
+  // sentence; genuine typos keep the plain message, and a use outside the
+  // failed let's block — outside the causal scope — stays a root.
+
+  it("an assignment target in a broken arm names the cause", () => {
+    const source =
+      "enum E { A(i32) }\n" +
+      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => { evs = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["enum 'E' has no variant 'B'"]);
+    assert.equal(root.downstream, undefined, "the root cause is not downstream");
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'evs'",
+      "this arm's pattern failed to resolve",
+      "did not bind 'evs'",
+    ]);
+    assert.equal(follow.code, "E0200");
+    assert.equal(follow.downstream, true, "the follower is marked downstream");
+  });
+
+  it("a field write through a lost binding names the cause", () => {
+    // The field-target walk descends to the root variable whose binding died:
+    // the same attribution, one walk deeper.
+    const source =
+      "enum E { A(i32) }\n" +
+      "struct P { n: i32 }\n" +
+      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(ev) => { ev.n = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'ev'",
+      "this arm's pattern failed to resolve",
+      "did not bind 'ev'",
+    ]);
+    assert.equal(follow.downstream, true);
+  });
+
+  it("a genuine typo as an assignment target keeps the plain message", () => {
+    // The arm's pattern failed, but 'bogus' is bound by no pattern — a real
+    // mistake in its own right, exactly like the read-side control.
+    const source =
+      "enum E { A(i32) }\n" +
+      "fn main() -> i32 {\n  let e = E::A(1);\n  match e {\n    E::B(evs) => { bogus = 1; 0 },\n    E::A(_) => 0,\n  }\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const typo = findDiag(result.diagnostics, ["undefined variable 'bogus'"]);
+    assert.equal(typo.message, "undefined variable 'bogus'");
+    assert.equal(typo.downstream, undefined);
+  });
+
+  it("a destructuring let whose initializer failed names the cause on the uses it lost", () => {
+    const source =
+      "enum E { Loaded(i32), Empty }\n" +
+      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn main() -> i32 {\n  let (a, b) = load();\n  a + b\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["unknown type 'Bogus'"]);
+    assert.equal(root.downstream, undefined, "the root cause is not downstream");
+    for (const name of ["a", "b"]) {
+      const follow = findDiag(result.diagnostics, [
+        `undefined variable '${name}'`,
+        "the destructuring 'let' initializer failed to check",
+        `did not bind '${name}'`,
+      ]);
+      assert.equal(follow.code, "E0200");
+      assert.equal(follow.downstream, true, `'${name}' is marked downstream`);
+    }
+    assert.equal(
+      result.diagnostics.filter((d) => d.downstream === true).length,
+      2,
+      `only the two lost uses are downstream: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a destructuring let whose value is not a tuple names that", () => {
+    // The initializer checks fine; the destructuring itself is the root, one
+    // line above, and the lost uses still answer to it.
+    const source = "fn main() -> i32 {\n  let (a, b) = 5;\n  a + b\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["destructuring requires a tuple value"]);
+    assert.equal(root.downstream, undefined);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'a'",
+      "the destructuring 'let' value is not a tuple",
+    ]);
+    assert.equal(follow.downstream, true);
+  });
+
+  it("a destructuring let whose annotation failed names the annotation", () => {
+    // The written annotation is the failure the tuple never survived; the
+    // reason sentence points there, not at a healthy initializer.
+    const source = "fn main() -> i32 {\n  let (a, b): Bogus = (1, 2);\n  a + b\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const root = findDiag(result.diagnostics, ["unknown type 'Bogus'"]);
+    assert.equal(root.downstream, undefined);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'a'",
+      "the destructuring 'let' annotation failed to resolve",
+    ]);
+    assert.equal(follow.downstream, true);
+  });
+
+  it("a genuine typo beside a failed destructuring keeps the plain message", () => {
+    // 'bogus' is bound by no pattern; the note is only for the names the
+    // written pattern would have bound.
+    const source =
+      "enum E { Loaded(i32), Empty }\n" +
+      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn main() -> i32 {\n  let (a, b) = load();\n  bogus + a\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const typo = findDiag(result.diagnostics, ["undefined variable 'bogus'"]);
+    assert.equal(typo.message, "undefined variable 'bogus'");
+    assert.equal(typo.downstream, undefined);
+    const follow = findDiag(result.diagnostics, [
+      "undefined variable 'a'",
+      "the destructuring 'let' initializer failed to check",
+    ]);
+    assert.equal(follow.downstream, true);
+  });
+
+  it("a use after the failed let's block keeps the plain message", () => {
+    // The causal scope is the block the bindings would have lived in: after
+    // it ends, `a` would be out of scope even had the `let` succeeded, so the
+    // use is a root in its own right and stays unattributed.
+    const source =
+      "enum E { Loaded(i32), Empty }\n" +
+      "fn load() -> Bogus {\n  return E::Empty;\n}\n" +
+      "fn main() -> i32 {\n  {\n    let (a, b) = load();\n  }\n  a\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const follow = findDiag(result.diagnostics, ["undefined variable 'a'"]);
+    assert.equal(follow.message, "undefined variable 'a'");
+    assert.equal(follow.downstream, undefined);
+    assert.ok(
+      !result.diagnostics.some((d) => d.downstream === true),
+      `nothing is downstream: ${JSON.stringify(result.diagnostics)}`,
+    );
+  });
+
+  it("a healthy destructuring let marks nothing downstream", () => {
+    const source = "fn main() -> i32 {\n  let (a, b) = (1, 2);\n  a + b\n}\n";
+    const result = compile(source);
+    assert.equal(result.ok, true);
+    assert.equal(result.diagnostics.length, 0);
+  });
+});
