@@ -461,7 +461,7 @@ describe("rho build options", () => {
       assert.match(trapped.stdout, /^✘ boom\.test\.rho — out of memory \(\d+ bytes\)\n0 passed, 1 failed\n$/);
 
       // The flags are accepted on a passing test too.
-      writeFileSync(join(dir, "fine.test.rho"), "// expect: 3\nfn main() -> i32 {\n  3\n}\n");
+      writeFileSync(join(dir, "fine.test.rho"), "fn main() -> i32 {\n  3 - 3\n}\n");
       const passing = rhoIn(dir, "test", "fine.test.rho", "--initial-pages", "2");
       assert.equal(passing.status, 0, passing.stdout + passing.stderr);
       assert.match(passing.stdout, /1 passed, 0 failed\n$/);

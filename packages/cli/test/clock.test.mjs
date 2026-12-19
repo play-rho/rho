@@ -212,7 +212,6 @@ describe("rho run: the built-in host clock", () => {
       writeFileSync(
         join(dir, "clock.test.rho"),
         [
-          "// expect: 0",
           'import "std/clock";',
           "",
           "fn main() -> i32 {",

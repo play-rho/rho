@@ -49,8 +49,11 @@ the `rho.oom` hook bound when the module's own imports declare it; its
 built is refused with the mismatch message and bytes that carry no section
 are refused as not a rho module — while the build flags and `--profile`,
 which shape compilation, refuse beside a `.wasm`.
-`rho test` runs `*.test.rho` files and
-checks their `// expect:` and `// expect-print:` headers; `rho fmt --check`
+`rho test` runs `*.test.rho` files and judges each by its run's exit
+status — 0 passes, anything nonzero fails — with the run's own output
+shown under a failing line; a test states its expectations in code
+(std/test's `Suite`, whose `exitCode(s)` is `main`'s return), never in
+comment headers. `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a
 comment: a file whose comment it cannot place is left untouched. Every
 command has a manual (`rho build --help` or `rho help build`) spelling its

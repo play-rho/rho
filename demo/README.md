@@ -27,8 +27,9 @@ Each tool directory is a verified stdin→stdout tool: the engineering
 lives in the standard-library units under `std/`, and the tool roots
 give those units a `main`, wire them to stdin/stdout and carry the
 showcase fixtures. `pnpm test` compiles and runs every program here
-through the real toolchain, checks their `// expect:` /
-`// expect-print:` headers, fuzzes std/json's number law bit-for-bit
+through the real toolchain, judges each `*.test.rho` fixture suite by
+its run's exit status (the suite asserts its own expectations in code,
+through std/test), fuzzes std/json's number law bit-for-bit
 against Node over 235 cases, and times the parse microbench. The JSON
 tool's directory (`demo/tools/json/`) also carries its measurement
 companions `bench-json.rho` (a ~55 KB parse + serialize + depth

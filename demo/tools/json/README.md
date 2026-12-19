@@ -25,9 +25,10 @@ rho run demo/tools/json/bench-build.rho  # the build-only baseline
 
 ## How this repository verifies it
 
+`rho test demo/tools/json` runs `json.test.rho`: the suite asserts
+its expectations in code, and its verdict is its run's exit status.
 `tools/demo.test.mjs` compiles `main.rho` and `json.test.rho` as
-multi-file projects over the real std sources, honors their
-`// expect:` / `// expect-print:` headers, checks zero live heap
+multi-file projects over the real std sources, checks zero live heap
 objects after `main()`, and runs both under `rho run --wasmtime`. It
 fuzzes std/json's number law bit-for-bit against Node's
 `JSON.parse`/`Number` over ~235 generated and hand-picked cases, and

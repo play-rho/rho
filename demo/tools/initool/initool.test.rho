@@ -1,36 +1,24 @@
 // title: initool fixtures — sections, values, errors, normalization
-// expect: 0
-// expect-print: A parses: true
-// expect-print: {"":{"name":"rho","port":"8080"},"server":{"host":"example.com","paths":"C:\\Program Files\rho;C:\\bin","multi":"line1\nline2","plain":"no \\n escapes"}}
-// expect-print: no equals: err 1:12: expected '='
-// expect-print: empty key: err 1:1: empty key
-// expect-print: empty section: err 1:2: empty section name
-// expect-print: text after section: err 1:5: unexpected text after section header
-// expect-print: unterminated quote: err 1:5: unterminated quoted value
-// expect-print: text after value: err 1:9: unexpected text after value
-// expect-print: C parses: true
-// expect-print: {"":{"k":"one"},"a":{"x":"3","k":"two"},"b":{"y":"2"}}
-// expect-print: k = one
-// expect-print: [a]
-// expect-print: x = 3
-// expect-print: k = two
-// expect-print: [b]
-// expect-print: y = 2
-// expect-print: format reparses and round-trips: true
 //
 // Fixture suite for the INI tool. `rho test demo/tools` and `pnpm test`
-// (through tools/initool.test.mjs) run it. Cases print either the JSON
-// document or the normalized INI (pinned by // expect-print:), the
-// error shapes with their positions, and the duplicate-key and
-// section-merge laws. The round-trip law itself (parse o write o parse
-// == parse) is checked end to end in tools/initool.test.mjs.
+// (through tools/initool.test.mjs) run it. Each case asserts the exact
+// line it must print with a std/test check — the JSON document or the
+// normalized INI, the error shapes with their positions — the
+// expectation lives in code, never in a comment — and prints it; main
+// returns the suite's exit code, so a wrong document, diagnostic or
+// normalization fails the run. The duplicate-key and section-merge laws
+// are pinned by the C document. The round-trip law itself
+// (parse o write o parse == parse) is checked end to end in
+// tools/initool.test.mjs.
 
 import "../../../std/ini.rho";
 import "../../../std/json.rho";
+import "../../../std/test.rho";
 import "../shared/srcin.rho";
 
-// Parse one INI source and print the JSON document, errors and all.
-fn jsonCase(label: string, src: Bytes) {
+// Parse one INI source, check the exact line it must produce, and print
+// it: the JSON document or the positioned diagnostic.
+fn jsonCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
   let r = ini::parse(src);
   let mut out = "";
   match r {
@@ -41,11 +29,14 @@ fn jsonCase(label: string, src: Bytes) {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
-  println("${label}: ${out}");
+  let line = "${label}: ${out}";
+  let s = test::eqStr(s, label, want, line);
+  println(line);
+  s
 }
 
-// Parse and print the normalized INI form.
-fn iniCase(label: string, src: Bytes) {
+// Parse and render the normalized INI form, checked the same way.
+fn iniCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
   let r = ini::parse(src);
   let mut out = "";
   match r {
@@ -56,10 +47,15 @@ fn iniCase(label: string, src: Bytes) {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
-  println("${label}: ${out}");
+  let line = "${label}: ${out}";
+  let s = test::eqStr(s, label, want, line);
+  println(line);
+  s
 }
 
 fn main() -> i32 {
+  let s = test::suiteNew();
+
   // A. The document, through both outputs: sections, top-level keys,
   // quoting, escapes (known, and literal unknown), single quotes,
   // trimmed spaces, comments.
@@ -86,25 +82,56 @@ fn main() -> i32 {
       println("A err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
-  println("A parses: ${gotA}");
+  let parseLineA = "A parses: ${gotA}";
+  let s = test::eqStr(s, "A parses", "A parses: true", parseLineA);
+  println(parseLineA);
+  let mut docA = "";
   if gotA {
-    // The std writer's bytes are the document; the header pins them.
     if let Option::Some(doc) = string::from_bytes(ini::writeJson(tA.src, planA)) {
-      // The writer's bytes end in their own newline; print adds none.
-      print(doc);
+      docA = doc;
     }
   }
+  // The std writer's bytes are the document, trailing newline included;
+  // the check pins them and print adds none.
+  let s = test::eqStr(s, "A document", "{\"\":{\"name\":\"rho\",\"port\":\"8080\"},\"server\":{\"host\":\"example.com\",\"paths\":\"C:\\\\Program Files\\rho;C:\\\\bin\",\"multi\":\"line1\\nline2\",\"plain\":\"no \\\\n escapes\"}}\n", docA);
+  print(docA);
 
   // B. Errors, each with its position.
-  jsonCase("no equals", "just a line\n".intoBytes());
-  jsonCase("empty key", "= value\n".intoBytes());
-  jsonCase("empty section", "[]\n".intoBytes());
-  jsonCase("text after section", "[a] oops\n".intoBytes());
-  jsonCase("unterminated quote", "k = \"open\n".intoBytes());
-  jsonCase("text after value", "k = \"v\" oops\n".intoBytes());
+  let s = jsonCase(
+    s,
+    "no equals",
+    "no equals: err 1:12: expected '='",
+    "just a line\n".intoBytes(),
+  );
+  let s = jsonCase(s, "empty key", "empty key: err 1:1: empty key", "= value\n".intoBytes());
+  let s = jsonCase(
+    s,
+    "empty section",
+    "empty section: err 1:2: empty section name",
+    "[]\n".intoBytes(),
+  );
+  let s = jsonCase(
+    s,
+    "text after section",
+    "text after section: err 1:5: unexpected text after section header",
+    "[a] oops\n".intoBytes(),
+  );
+  let s = jsonCase(
+    s,
+    "unterminated quote",
+    "unterminated quote: err 1:5: unterminated quoted value",
+    "k = \"open\n".intoBytes(),
+  );
+  let s = jsonCase(
+    s,
+    "text after value",
+    "text after value: err 1:9: unexpected text after value",
+    "k = \"v\" oops\n".intoBytes(),
+  );
 
   // C. Duplicate keys keep the first position and the last value; a
-  // reopened section merges into its first position.
+  // reopened section merges into its first position — pinned by both
+  // output forms below.
   let linesC: Array[string] = ["k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n"];
   let tC = srcin::buildSrc(linesC);
   let rc = ini::parse(tC.src);
@@ -128,17 +155,28 @@ fn main() -> i32 {
       println("C err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
-  println("C parses: ${gotC}");
+  let parseLineC = "C parses: ${gotC}";
+  let s = test::eqStr(s, "C parses", "C parses: true", parseLineC);
+  println(parseLineC);
+  let mut docC = "";
+  let mut iniC = "";
   if gotC {
     if let Option::Some(doc) = string::from_bytes(ini::writeJson(tC.src, planC)) {
-      // The writer's bytes end in their own newline; print adds none.
-      print(doc);
+      docC = doc;
     }
     if let Option::Some(doc) = string::from_bytes(ini::writeIni(tC.src, planC)) {
-      // The writer's bytes end in their own newline; print adds none.
-      print(doc);
+      iniC = doc;
     }
   }
+  let s = test::eqStr(
+    s,
+    "C document",
+    "{\"\":{\"k\":\"one\"},\"a\":{\"x\":\"3\",\"k\":\"two\"},\"b\":{\"y\":\"2\"}}\n",
+    docC,
+  );
+  print(docC);
+  let s = test::eqStr(s, "C ini", "k = one\n[a]\nx = 3\nk = two\n[b]\ny = 2\n", iniC);
+  print(iniC);
 
   // D. The output format, checked against the real JSON library: the
   // document shape reparses and round-trips byte-exactly.
@@ -148,6 +186,19 @@ fn main() -> i32 {
   if let Result::Ok(v) = rt {
     rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
   }
-  println("format reparses and round-trips: ${rtOk}");
-  0
+  let rtLine = "format reparses and round-trips: ${rtOk}";
+  let s = test::eqStr(
+    s,
+    "format reparses and round-trips",
+    "format reparses and round-trips: true",
+    rtLine,
+  );
+  println(rtLine);
+
+  // The failure lines name the broken check and both sides of it; `rho
+  // test` shows them under the failing result line.
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
 }

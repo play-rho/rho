@@ -49,7 +49,7 @@ async function inScratch(body) {
  * A minimal project whose sources import a vendored dependency: the
  * manifest's `[dependencies]` graph is load-bearing, so a test compiled
  * without the project's scopes cannot pass. `main` returns 9 and the test
- * returns 5, both through the dependency's `add`.
+ * checks the dependency's `add` in code and returns its own exit status.
  */
 function writeProject(dir) {
   const name = "apipkg";
@@ -66,11 +66,11 @@ function writeProject(dir) {
   );
   writeFileSync(
     join(dir, name, "src", "main.rho"),
-    ["// title: apipkg main", "// expect: 9", 'import "util/add.rho";', "", "fn main() -> i32 {", "  add::add(4, 5)", "}", ""].join("\n"),
+    ['import "util/add.rho";', "", "fn main() -> i32 {", "  add::add(4, 5)", "}", ""].join("\n"),
   );
   writeFileSync(
     join(dir, name, "src", "main.test.rho"),
-    ["// title: dep-routed add works", "// expect: 5", 'import "util/add.rho";', "", "fn main() -> i32 {", "  add::add(2, 3)", "}", ""].join("\n"),
+    ["// title: dep-routed add works", 'import "util/add.rho";', "", "fn main() -> i32 {", '  assert(add::add(2, 3) == 5, "dep-routed add");', "  0", "}", ""].join("\n"),
   );
   return join(dir, name);
 }

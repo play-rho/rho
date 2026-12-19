@@ -1040,20 +1040,24 @@ version = "0.1.0"
         <div>
           <h2 data-i18n="guide.testing.title">Tests</h2>
           <p data-i18n-html="guide.testing.body">
-            A file named <code>*.test.rho</code> is a test program, and its header lines are
-            machine-checkable: an optional <code>// title:</code>, an optional
-            <code>// expect:</code> stating what <code>main()</code> must return — the process
-            exit status — and repeated <code>// expect-print:</code> lines for the whole stdout.
-            <code>rho test</code> discovers those files — under the current directory, or across
-            the project a directory argument names, compiled with that project's
-            <code>[build]</code> options and <code>[dependencies]</code> (a test file named
-            directly stays single-file); a compile error or a trap is a failed test rather than a
-            crashed runner, and the exit status is 0 only when every test passed.
+            A file named <code>*.test.rho</code> is a test program. <code>rho test</code> discovers
+            those files — under the current directory, or across the project a directory argument
+            names, compiled with that project's <code>[build]</code> options and
+            <code>[dependencies]</code> (a test file named directly stays single-file) — compiles
+            and runs each one, and judges it by its run's exit status: 0 passes, anything nonzero
+            fails, and a compile error or a trap is a failed test rather than a crashed runner;
+            <code>rho test</code>'s own exit status is 0 only when every test passed. A test states
+            its expectations in code, as checks — never in comment headers, which stay prose; the
+            optional <code>// title:</code> comment only names the test, in the results and in
+            <code>--filter</code>. When a test fails, the output it printed — its suite's failure
+            report — is shown under the failing line.
           </p>
           <p data-i18n-html="guide.testing.body2">
             For suites that must continue past a failure and report every one,
             <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks:
-            a check never stops the run, and the exit code answers whether anything failed.
+            a check never stops the run, the report names every failure, and <code>main</code>
+            returns <code>test::exitCode(s)</code> — 0 when every check passed, 1 otherwise —
+            which is the test's verdict.
           </p>
         </div>
         <div class="guide-cards">
@@ -1066,12 +1070,10 @@ version = "0.1.0"
             </figcaption>
             <pre class="code"><code><!-- @rho
 // title: digit parsing
-// expect: 0
-// expect-print: 3 checks, all passed
 //
-// A *.test.rho file is a test program: `rho test` reads these
-// header lines, runs main, and requires the exit status and the
-// printed lines it declares.
+// A *.test.rho file is an ordinary program: `rho test` runs it and
+// judges it by its exit status. The expectations live in code — the
+// std/test checks below — never in comment headers.
 
 import "test.rho";
 
@@ -1085,10 +1087,12 @@ fn main() -> i32 {
   let s = test::eqI32(s, "'0' is 0", digit('0'), 0);
   let s = test::eqI32(s, "'9' is 9", digit('9'), 9);
   let s = test::eqI32(s, "'z' clamps to 0", digit('z'), 0);
+  let line = "${test::checked(s)} checks, all passed";
+  let s = test::eqStr(s, "tally", "3 checks, all passed", line);
+  println(line);
   if test::failed(s) {
     println(test::report(s));
   }
-  println("${test::checked(s)} checks, all passed");
   test::exitCode(s)
 }
 --></code></pre>

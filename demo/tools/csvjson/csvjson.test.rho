@@ -1,32 +1,22 @@
 // title: csvjson fixtures — records, quoted fields, errors, JSON shape
-// expect: 0
-// expect-print: A parses: true
-// expect-print: {"header":["id","note","extra"],"rows":[["1","has, comma",""],["2","has \"quotes\" and\nnewline","x"]]}
-// expect-print: ragged: err 2:1: row 2 has 1 fields, header has 2
-// expect-print: unterminated: err 2:1: unterminated quoted field
-// expect-print: text after quote: err 2:4: unexpected text after closing quote
-// expect-print: quote in unquoted: err 2:2: unexpected '"' in unquoted field
-// expect-print: trailing comma: ok
-// expect-print: blank line record: ok
-// expect-print: no trailing newline: ok
-// expect-print: mangled bom: ok
-// expect-print: raw bom: ok
-// expect-print: format reparses and round-trips: true
 //
 // Fixture suite for the CSV-to-JSON tool. `rho test demo/tools` and `pnpm
 // test` (through tools/csvjson.test.mjs) run it. Each case builds a
 // source (raw bytes, so BOM and quote shapes are exact), parses it, and
-// prints either the JSON document or the diagnostic; the // expect-print:
-// header pins the bytes. The BOM case exercises the mangled run bomSkip
+// asserts the exact line it must print with a std/test check — the
+// expectation lives in code, never in a comment — then prints the line.
+// main returns the suite's exit code, so a wrong diagnostic, document or
+// shape fails the run. The BOM case exercises the mangled run bomSkip
 // treats as a leading mark's other spelling — what the pre-fix decoder
 // produced from a raw BOM over readLine (see csv.rho's bomSkip).
 
 import "../../../std/csv.rho";
 import "../../../std/json.rho";
+import "../../../std/test.rho";
 import "../shared/srcin.rho";
 
-// Run one CSV source and print the result, errors and all.
-fn runCase(label: string, src: Bytes) {
+// Run one CSV source, check the exact line it must produce, and print it.
+fn runCase(s: test::Suite, label: string, want: string, src: Bytes) -> test::Suite {
   let r = csv::parse(src);
   let mut out = "";
   match r {
@@ -37,10 +27,15 @@ fn runCase(label: string, src: Bytes) {
       out = "err ${e.line}:${e.col}: ${e.msg}";
     },
   }
-  println("${label}: ${out}");
+  let line = "${label}: ${out}";
+  let s = test::eqStr(s, label, want, line);
+  println(line);
+  s
 }
 
 fn main() -> i32 {
+  let s = test::suiteNew();
+
   // A. The document: quoted commas, escaped quotes, an embedded
   // newline, and empty fields. Built as lines so the printer's SrcText
   // is the same text the parser saw.
@@ -62,27 +57,52 @@ fn main() -> i32 {
       println("A err: ${e.line}:${e.col}: ${e.msg}");
     },
   }
-  println("A parses: ${gotA}");
+  let parseLine = "A parses: ${gotA}";
+  let s = test::eqStr(s, "A parses", "A parses: true", parseLine);
+  println(parseLine);
+  let mut docA = "";
   if gotA {
-    // The std writer's bytes are the document; the header pins them.
     if let Option::Some(doc) = string::from_bytes(csv::writeJson(tA.src, planA)) {
-      // The writer's bytes end in their own newline; print adds none.
-      print(doc);
+      docA = doc;
     }
   }
+  // The std writer's bytes are the document, trailing newline included;
+  // the check pins them and print adds none.
+  let s = test::eqStr(s, "A document", "{\"header\":[\"id\",\"note\",\"extra\"],\"rows\":[[\"1\",\"has, comma\",\"\"],[\"2\",\"has \\\"quotes\\\" and\\nnewline\",\"x\"]]}\n", docA);
+  print(docA);
 
   // B. Error shapes, each with its position.
-  runCase("ragged", "a,b\n1\n".intoBytes());
-  runCase("unterminated", "a,b\n\"open, 9\n".intoBytes());
-  runCase("text after quote", "a,b\n\"x\"y\n".intoBytes());
-  runCase("quote in unquoted", "a,b\nx\"y\n".intoBytes());
+  let s = runCase(
+    s,
+    "ragged",
+    "ragged: err 2:1: row 2 has 1 fields, header has 2",
+    "a,b\n1\n".intoBytes(),
+  );
+  let s = runCase(
+    s,
+    "unterminated",
+    "unterminated: err 2:1: unterminated quoted field",
+    "a,b\n\"open, 9\n".intoBytes(),
+  );
+  let s = runCase(
+    s,
+    "text after quote",
+    "text after quote: err 2:4: unexpected text after closing quote",
+    "a,b\n\"x\"y\n".intoBytes(),
+  );
+  let s = runCase(
+    s,
+    "quote in unquoted",
+    "quote in unquoted: err 2:2: unexpected '\"' in unquoted field",
+    "a,b\nx\"y\n".intoBytes(),
+  );
 
   // C. Shape laws: trailing comma is an empty field, a blank line is a
   // one-empty-field record, trailing newline adds nothing, empty
   // input is empty.
-  runCase("trailing comma", "a,b\n1,\n".intoBytes());
-  runCase("blank line record", "a\n\n1\n".intoBytes());
-  runCase("no trailing newline", "a,b\n1,2".intoBytes());
+  let s = runCase(s, "trailing comma", "trailing comma: ok", "a,b\n1,\n".intoBytes());
+  let s = runCase(s, "blank line record", "blank line record: ok", "a\n\n1\n".intoBytes());
+  let s = runCase(s, "no trailing newline", "no trailing newline: ok", "a,b\n1,2".intoBytes());
 
   // D. A leading mark's mangled spelling — three U+FFFD characters
   // (EF BF BD x3), what the pre-fix decoder made of a raw BOM — skipped
@@ -94,7 +114,7 @@ fn main() -> i32 {
   for b in "a,b\n1,2\n".intoBytes() {
     d.push(b);
   }
-  runCase("mangled bom", d);
+  let s = runCase(s, "mangled bom", "mangled bom: ok", d);
   let e = Bytes.new();
   for v in [0xEF, 0xBB, 0xBF] {
     e.push(v);
@@ -102,7 +122,7 @@ fn main() -> i32 {
   for b in "a,b\n".intoBytes() {
     e.push(b);
   }
-  runCase("raw bom", e);
+  let s = runCase(s, "raw bom", "raw bom: ok", e);
 
   // E. The output format, checked against the real JSON library: the
   // document the printer writes for a two-field header re-parses and
@@ -113,6 +133,19 @@ fn main() -> i32 {
   if let Result::Ok(v) = rt {
     rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
   }
-  println("format reparses and round-trips: ${rtOk}");
-  0
+  let rtLine = "format reparses and round-trips: ${rtOk}";
+  let s = test::eqStr(
+    s,
+    "format reparses and round-trips",
+    "format reparses and round-trips: true",
+    rtLine,
+  );
+  println(rtLine);
+
+  // The failure lines name the broken check and both sides of it; `rho
+  // test` shows them under the failing result line.
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
 }

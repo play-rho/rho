@@ -44,13 +44,15 @@ async function inScratch(body) {
 function writeFilterCorpus(dir) {
   writeFileSync(
     join(dir, "alpha.test.rho"),
-    "// title: Alpha sums\n// expect: 4\nfn main() -> i32 {\n  2 + 2\n}\n",
+    '// title: Alpha sums\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqI32(s, "alpha", 4, 2 + 2);\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
   );
+  // The failing one: the check records into the suite, main returns the
+  // suite's exit code, and the run exits nonzero.
   writeFileSync(
     join(dir, "beta.test.rho"),
-    "// title: Beta fails\n// expect: 5\nfn main() -> i32 {\n  2 + 2\n}\n",
+    '// title: Beta fails\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test::suiteNew();\n  let s = test::eqI32(s, "beta", 5, 2 + 2);\n  if test::failed(s) {\n    println(test::report(s));\n  }\n  test::exitCode(s)\n}\n',
   );
-  writeFileSync(join(dir, "plain.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
+  writeFileSync(join(dir, "plain.test.rho"), "fn main() -> i32 {\n  0\n}\n");
 }
 
 describe("rho test --filter", () => {
@@ -93,7 +95,7 @@ describe("rho test --filter", () => {
       writeFilterCorpus(dir);
       const result = rhoIn(dir, "test", "--filter", "beta");
       assert.equal(result.status, 1);
-      assert.equal(result.stdout, "✘ Beta fails — main() returned 4, expected 5\n0 passed, 1 failed, 2 filtered out\n");
+      assert.equal(result.stdout, "✘ Beta fails — main() returned 1\n0 passed, 1 failed, 2 filtered out\n");
     }));
 
   it("a filter matching nothing is an error naming every filter and the search size", () =>
@@ -129,7 +131,7 @@ describe("rho test --filter", () => {
       writeFilterCorpus(dir);
       const result = rhoIn(dir, "test", ".", "--filter", "beta");
       assert.equal(result.status, 1);
-      assert.equal(result.stdout, "✘ Beta fails — main() returned 4, expected 5\n0 passed, 1 failed, 2 filtered out\n");
+      assert.equal(result.stdout, "✘ Beta fails — main() returned 1\n0 passed, 1 failed, 2 filtered out\n");
     }));
 });
 
@@ -150,7 +152,7 @@ describe("rho test -q/--quiet", () => {
       assert.equal(result.status, 1);
       assert.equal(
         result.stdout,
-        "✘ Beta fails — main() returned 4, expected 5\n2 passed, 1 failed\n",
+        "✘ Beta fails — main() returned 1\n2 passed, 1 failed\n",
       );
     }));
 
@@ -410,7 +412,25 @@ describe("the scaffold's smoke test and README", () => {
       assert.equal(rhoIn(project, "fmt", "--check", "src").status, 0);
       assert.equal(
         readFileSync(join(project, "src", "main.test.rho"), "utf8"),
-        "// title: smoke — the scaffold compiles and runs\n// expect: 0\n\nfn main() -> i32 {\n  0\n}\n",
+        [
+          "// title: smoke — the scaffold compiles and runs",
+          "",
+          'import "std/test";',
+          "",
+          "// A test's verdict is its run's exit status: the checks below record",
+          "// any failure into the suite, and main returns the suite's exit code —",
+          "// 0 when every check passed, 1 when one failed. Expectations live in",
+          "// code, never in comment headers.",
+          "fn main() -> i32 {",
+          "  let s = test::suiteNew();",
+          '  let s = test::eqI32(s, "smoke", 4, 2 + 2);',
+          "  if test::failed(s) {",
+          "    println(test::report(s));",
+          "  }",
+          "  test::exitCode(s)",
+          "}",
+          "",
+        ].join("\n"),
       );
 
       // The README names the project and the commands.

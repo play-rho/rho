@@ -999,7 +999,7 @@ The rest of the tool serves the same loop: `rho build` writes the module, `rho c
 type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
 writes nothing; the formatter never drops a comment — a comment it cannot place leaves
 the file untouched), `rho test` runs every `*.test.rho` under the project or the paths
-you name, checking each file's `// expect:` and `// expect-print:` headers, and
+you name, judging each by its run's exit status, and
 `rho package` zips a project for distribution. `rho doc` prints a module's or a
 project's public API as markdown — `///` comment lines directly above a declaration
 become its description, `--builtins` documents the builtin types' methods — which is
@@ -1138,33 +1138,41 @@ run ends with a summary. `--check` writes nothing: each file that is not formatt
 comment the formatter cannot place — is named with a one-line reason, and the exit status is 1
 when any file fails the check.
 
-`rho test` is the test runner for the header convention the files in `examples/` already use.
-With no paths it walks the current directory for `*.test.rho` files — skipping `node_modules`,
-`build`, `dist`, `target` and hidden directories — and each path argument is one file to run as given or
+`rho test` is the test runner. With no paths it walks the current directory for
+`*.test.rho` files — skipping `node_modules`, `build`, `dist`, `target` and hidden directories — and each path argument is one file to run as given or
 a directory to search the same way (`--list` only names what was found). Inside a project the
-search is rooted at the `rho.toml` manifest instead of the current directory. Every file must
-compile and run without trapping; a `// expect:` header states what `main()` must return, and
-repeated `// expect-print:` lines state the program's whole stdout:
+search is rooted at the `rho.toml` manifest instead of the current directory. A test states
+its expectations in code, as checks — never in comment headers, which stay prose; the
+leading `// title:` comment only names the test. The verdict is the run's exit status: the
+file must compile, run without trapping, and `main()` must return 0. The conventional shape
+is a `std/test` `Suite` — check, print, and return `test::exitCode(s)`:
 
 ```rho
 // title: Arithmetic holds
-// expect: 5
-// expect-print: 2 + 3 = 5
+
+import "std/test";
 
 fn main() -> i32 {
-  println("2 + 3 = ${2 + 3}");
-  2 + 3
+  let s = test::suiteNew();
+  let line = "2 + 3 = ${2 + 3}";
+  let s = test::eqStr(s, "addition", "2 + 3 = 5", line);
+  println(line);
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  test::exitCode(s)
 }
 ```
-<!-- result: 5 -->
+<!-- result: 0 -->
 <!-- prints: 2 + 3 = 5 -->
 
 Each file reports one line — `✔ name` when it passes, `✘ name — reason` when it does not —
 followed by an `N passed, M failed` summary; the exit status is 0 only when everything
 passed, and 1 when nothing was found at all. `name` is the file's `// title:`, or its path
-relative to the current directory. `--wasmtime` runs the same checks through an external
-wasmtime, where the only relayed value of `main()` is the exit status it handed to
-`proc_exit`, so only values in the low byte can be checked there.
+relative to the current directory. A failing test's own output — its suite's failure
+report — prints indented under the `✘` line, so a broken check names itself. `--wasmtime`
+applies the same law through an external wasmtime, where the only relayed value of `main()`
+is the exit status it handed to `proc_exit`, truncated to the low byte.
 
 `@play-rho/lsp` is a language server (`rho-lsp`) with diagnostics, hover, go to definition,
 completion that answers for the position (after a dot: impl methods, built-in collection

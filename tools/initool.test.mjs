@@ -3,10 +3,12 @@
  * normalized-INI writer written in rho.
  *
  * Covers, in order:
- * 1. Both programs (`main.rho` INI->JSON, `wmain.rho` INI->normalized
- *    INI) and the fixture file compile as multi-file projects, honor
- *    their headers, and leave no heap objects behind; sources are
- *    formatter-clean.
+ * 1. The fixture suite (`initool.test.rho`) passes `rho test` — its
+ *    verdict is the run's exit status; the suite asserts its own
+ *    expectations in code — runs leak-free, and a corrupted copy of it
+ *    fails the run: the negative control proves the verdict can actually
+ *    fail. Both programs (`main.rho` INI->JSON, `wmain.rho` INI->
+ *    normalized INI) stay formatter-clean.
  * 2. THE REFERENCE LAW: a deterministic generator produces INI files
  *    with every hard shape (quoted values with escapes, literal
  *    backslashes, single-quoted raw values, comments, blank lines,
@@ -27,7 +29,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -49,23 +51,6 @@ function diskResolver() {
       return null;
     }
   };
-}
-
-function readHeader(source) {
-  const expectPrint = [];
-  const header = {};
-  let rest = source;
-  for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
-    if (!match) break;
-    if (match[1] === "expect-print") {
-      expectPrint.push(match[2].trim());
-    } else {
-      header[match[1]] = match[2].trim();
-    }
-    rest = rest.slice(match[0].length);
-  }
-  return { ...header, expectPrint };
 }
 
 async function compileMain() {
@@ -353,29 +338,64 @@ function generateCase(random) {
 // ------------------------------------------------------------- programs --
 
 describe("initool programs", () => {
-  for (const file of ["main.rho", "wmain.rho", "initool.test.rho"]) {
-    it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "tools", "initool", file), "utf8");
-      const header = readHeader(source);
-      const project = compileProject(source, {
-        path: join(demoDir, "tools", "initool", file),
-        resolve: diskResolver(),
-      });
-      assert.equal(project.result.ok, true);
-      const run = await runProg(project.result.wasm, Buffer.alloc(0));
-      if (header.expect !== undefined) {
-        assert.equal(String(run.value), header.expect, "main() return value");
-      }
-      if (header.expectPrint.length > 0) {
-        assert.equal(
-          run.stdout,
-          header.expectPrint.join("\n") + "\n",
-          "stdout lines",
-        );
-      }
-      assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
+    const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "initool")], {
+      cwd: rootDir,
+      encoding: "utf8",
     });
-  }
+    assert.equal(
+      run.status,
+      0,
+      `rho test demo/tools/initool must pass:\n${run.stdout}\n${run.stderr}`,
+    );
+    assert.equal(
+      run.stdout,
+      ["✔ initool fixtures — sections, values, errors, normalization", "1 passed, 0 failed", ""].join("\n"),
+    );
+    assert.equal(run.stderr, "", "a green run keeps stderr silent");
+  });
+
+  it("the negative control: a corrupted expectation fails the run by exit status", () => {
+    // Copy the suite beside itself (its imports resolve against its own
+    // directory), corrupt one expected diagnostic, run the copy directly,
+    // and require a nonzero exit whose output names the broken check. The
+    // copy is discarded afterwards.
+    const testPath = join(demoDir, "tools", "initool", "initool.test.rho");
+    const copyPath = join(demoDir, "tools", "initool", "initool-corrupted.test.rho");
+    const source = readFileSync(testPath, "utf8");
+    const corrupted = source.replace(
+      '"no equals: err 1:12: expected \'=\'"',
+      '"no equals: err 1:12: expected \'=!\'"',
+    );
+    assert.notEqual(corrupted, source, "the corruption must change the fixture");
+    writeFileSync(copyPath, corrupted);
+    try {
+      const run = spawnSync(process.execPath, [cliPath, "test", copyPath], {
+        cwd: rootDir,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stdout, /✘ initool fixtures .* — main\(\) returned 1/);
+      assert.match(
+        run.stderr,
+        /no equals: want "no equals: err 1:12: expected '=!'", got "no equals: err 1:12: expected '='"/,
+      );
+    } finally {
+      rmSync(copyPath, { force: true });
+    }
+  });
+
+  it("the fixture suite compiles and runs leak-free", async () => {
+    const source = readFileSync(join(demoDir, "tools", "initool", "initool.test.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(demoDir, "tools", "initool", "initool.test.rho"),
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true);
+    const run = await runProg(project.result.wasm, Buffer.alloc(0));
+    assert.equal(run.value, 0, "the suite's own exit status");
+    assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  });
 
   it("initool sources are formatter-clean", () => {
     // ini.rho moved to std/ini.rho; the std suite formatter-checks it.

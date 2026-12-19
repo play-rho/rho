@@ -3,9 +3,11 @@
  * rho language, written in rho.
  *
  * Covers, in order:
- * 1. `demo/tools/rholex/main.rho` and `demo/tools/rholex/rholex.test.rho` compile as
- *    multi-file projects, honor their `// expect:` / `// expect-print:`
- *    headers and leave no heap objects behind.
+ * 1. `demo/tools/rholex/rholex.test.rho` — the fixture suite — passes
+ *    `rho test` (its verdict is the run's exit status; the suite asserts
+ *    its own expectations in code), runs leak-free, and a corrupted copy
+ *    of it fails the run: the negative control proves the verdict can
+ *    actually fail.
  * 2. Formatter-clean sources (same law as `tools/demo.test.mjs`).
  * 3. THE CORPUS LAW: every `.rho` file in the repo (examples and demo —
  *    tools, std drivers, interop and the desktop demo's own programs,
@@ -35,7 +37,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -58,23 +60,6 @@ function diskResolver() {
       return null;
     }
   };
-}
-
-function readHeader(source) {
-  const expectPrint = [];
-  const header = {};
-  let rest = source;
-  for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
-    if (!match) break;
-    if (match[1] === "expect-print") {
-      expectPrint.push(match[2].trim());
-    } else {
-      header[match[1]] = match[2].trim();
-    }
-    rest = rest.slice(match[0].length);
-  }
-  return { ...header, expectPrint };
 }
 
 /** Run the compiled tool binary over stdin bytes; returns what it printed.
@@ -160,30 +145,61 @@ describe("rholex programs", () => {
     assert.ok(wasm.length > 0);
   });
 
-  for (const file of ["main.rho", "rholex.test.rho"]) {
-    it(`${file}: compiles, honors its headers, leaks nothing`, async () => {
-      const source = readFileSync(join(demoDir, "tools", "rholex", file), "utf8");
-      const header = readHeader(source);
-      const project = compileProject(source, {
-        path: join(demoDir, "tools", "rholex", file),
-        resolve: diskResolver(),
-      });
-      assert.equal(project.result.ok, true);
-      const empty = Buffer.alloc(0);
-      const run = await runLexer(project.result.wasm, empty);
-      if (header.expect !== undefined) {
-        assert.equal(String(run.value), header.expect, "main() return value");
-      }
-      if (header.expectPrint.length > 0) {
-        assert.equal(
-          run.stdout.toString("utf8"),
-          header.expectPrint.join("\n") + "\n",
-          "stdout lines",
-        );
-      }
-      assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  it("rho test runs the fixture suite green — the verdict is the run's exit status", () => {
+    const run = spawnSync(process.execPath, [cliPath, "test", join("demo", "tools", "rholex")], {
+      cwd: rootDir,
+      encoding: "utf8",
     });
-  }
+    assert.equal(
+      run.status,
+      0,
+      `rho test demo/tools/rholex must pass:\n${run.stdout}\n${run.stderr}`,
+    );
+    assert.equal(
+      run.stdout,
+      ["✔ rholex fixtures — kinds, spans, literals, recovery, JSON shape", "1 passed, 0 failed", ""].join("\n"),
+    );
+    assert.equal(run.stderr, "", "a green run keeps stderr silent");
+  });
+
+  it("the negative control: a corrupted expectation fails the run by exit status", () => {
+    // Copy the suite beside itself (its imports resolve against its own
+    // directory), corrupt one expected span, run the copy directly, and
+    // require a nonzero exit whose output names the broken check. The
+    // copy is discarded afterwards.
+    const testPath = join(demoDir, "tools", "rholex", "rholex.test.rho");
+    const copyPath = join(demoDir, "tools", "rholex", "rholex-corrupted.test.rho");
+    const source = readFileSync(testPath, "utf8");
+    const corrupted = source.replace("Mut@1:5[mut]", "Mut@1:6[mut]");
+    assert.notEqual(corrupted, source, "the corruption must change the fixture");
+    writeFileSync(copyPath, corrupted);
+    try {
+      const run = spawnSync(process.execPath, [cliPath, "test", copyPath], {
+        cwd: rootDir,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
+      assert.match(run.stdout, /✘ rholex fixtures .* — main\(\) returned 1/);
+      // The suite's report embeds the whole rendered text of both sides;
+      // the runner indents every payload line with two spaces, so the
+      // continuation lines carry that indent.
+      assert.match(run.stderr, /A keywords and spans: want "Let@1:1\[let\]\n {2}Mut@1:6\[mut\]/);
+    } finally {
+      rmSync(copyPath, { force: true });
+    }
+  });
+
+  it("the fixture suite compiles and runs leak-free", async () => {
+    const source = readFileSync(join(demoDir, "tools", "rholex", "rholex.test.rho"), "utf8");
+    const project = compileProject(source, {
+      path: join(demoDir, "tools", "rholex", "rholex.test.rho"),
+      resolve: diskResolver(),
+    });
+    assert.equal(project.result.ok, true);
+    const run = await runLexer(project.result.wasm, Buffer.alloc(0));
+    assert.equal(run.value, 0, "the suite's own exit status");
+    assert.equal(run.live, 0, "__rho_live_objects() must be 0 after main()");
+  });
 
   it("demo/*.rho and demo/**/*.rho are formatter-clean", () => {
     // json.rho moved to std/json.rho; the std suite formatter-checks it.
