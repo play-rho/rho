@@ -1309,17 +1309,27 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
   const removable = (instr: IrInstr): boolean =>
     instr.k === "const" || instr.k === "loadLocal" || instr.k === "storeLocal";
 
+  // Removals are marked, not spliced: an `indexOf`+`splice` walk per orphan
+  // costs O(list) each, so a cascade over one long body was O(removals x
+  // list). The `removed` set doubles as the already-spliced guard — a local
+  // pushed twice (two of its readers' producers removed before it is popped)
+  // must not feed twice, exactly as the old second `indexOf` returning -1
+  // refused it.
+  const removed = new Set<number>();
+  const doomed = new Set<IrInstr>();
+  const touched = new Set<IrInstr[]>();
   const work: number[] = [...seeds];
   while (work.length > 0) {
     const local = work.pop()!;
+    if (removed.has(local)) continue;
     if (writes[local] !== 1 || (reads[local] ?? 0) !== 0) continue;
     const ty = fn.locals[local];
     if (ty === undefined || ty.heap || ty.wasm === "none") continue;
     const prod = producers.get(local);
     if (prod === undefined || !removable(prod.instr)) continue;
-    const at = prod.list.indexOf(prod.instr);
-    if (at < 0) continue;
-    prod.list.splice(at, 1);
+    removed.add(local);
+    doomed.add(prod.instr);
+    touched.add(prod.list);
     const feed = (l: number | undefined): void => {
       if (l === undefined) return;
       reads[l] = (reads[l] ?? 1) - 1;
@@ -1329,5 +1339,16 @@ function cleanupOrphans(fn: IrFunc, seeds: Set<number>): void {
       feed(prod.instr.src);
     }
     // A removed `const` has no operands; the cascade stops there.
+  }
+  // One compaction pass per touched list, order-preserving: the final body
+  // is the original minus the marked instructions, the same content the
+  // per-removal splices left behind.
+  for (const list of touched) {
+    let w = 0;
+    for (let r = 0; r < list.length; r++) {
+      const ins = list[r]!;
+      if (!doomed.has(ins)) list[w++] = ins;
+    }
+    list.length = w;
   }
 }
