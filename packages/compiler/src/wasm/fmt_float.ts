@@ -1,14 +1,19 @@
 /**
  * `rho_fmt_f64` and `rho_fmt_f32`: the text of a floating-point number.
  *
- * The digits are the shortest decimal that reads back as the same number,
- * which is what Rust's `{}` Display writes: `0.1` is written `0.1`, not
- * `0.10000000000000001`. The layout never uses an exponent: a magnitude is
- * spelled out in full (`1e10` as `10000000000`, `1e-10` as `0.0000000001`),
- * a whole number has no fractional part (`2.0` as `2`, `-0.0` as `-0`), and
- * the specials are `inf`, `-inf` and `nan`. `test/shortest-digits.ts` is the
- * same algorithm written with BigInt; the tests check the two against each
- * other and against a JavaScript oracle.
+ * The digits are the shortest decimal that reads back as the same number
+ * (`0.1` is written `0.1`, not `0.10000000000000001`), and the layout is
+ * Rust's Debug law: a whole number keeps a `.0` so a float never reads as
+ * an integer (`2.0` as `2.0`, `-0.0` as `-0.0`), a magnitude outside one
+ * decimal step of everyday scales goes scientific — the decimal exponent
+ * `exp` (with `10^exp <= |v| < 10^(exp+1)`) below `-4` or at `16` and up
+ * writes `d[.ddd]e[-]exp` with no `+` and no zero padding (`1e-5`,
+ * `0.0001`, `1000000000000000.0`, `1e16`, `1.5e-7`, `5e-324`) — and the
+ * specials are `inf`, `-inf` and `nan`. `rho_fmt_f64_sci` and its f32 twin
+ * force the scientific layout of the same shortest digits at every
+ * magnitude (the `e` format type's spelling). `test/shortest-digits.ts` is
+ * the same algorithm written with BigInt; the tests check the two against
+ * each other and against a JavaScript oracle.
  *
  * Algorithm: Dragon4 in its shortest form (Steele & White; Burger & Dybvig).
  * A number is `f * 2^e` with `f` one above the mantissa width (53 bits for a
@@ -428,8 +433,12 @@ const F32_SPEC: FloatSpec = {
   lowest: 1n << 23n,
 };
 
-/** Build `rho_fmt_f64(v: f64) -> i32` or `rho_fmt_f32(v: f32) -> i32`. */
-function fmtFloat(indexOf: IndexOf, spec: FloatSpec): Uint8Array {
+/**
+ * Build `rho_fmt_f64(v: f64) -> i32` or `rho_fmt_f32(v: f32) -> i32`. With
+ * `forceSci` the scientific layout applies at every magnitude; the default
+ * layout switches to it only outside the fixed window (the Debug law above).
+ */
+function fmtFloat(indexOf: IndexOf, spec: FloatSpec, forceSci: boolean, upper: boolean): Uint8Array {
   const b = body(
     { v: spec === F64_SPEC ? "f64" : "f32" },
     {
@@ -452,6 +461,7 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec): Uint8Array {
       pos: "i32",
       m: "i32",
       rule: "i32",
+      expDec: "i32",
     },
   );
 
@@ -542,8 +552,24 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec): Uint8Array {
     b.ret();
   });
   b.get("bits").i64(spec.absMask).i64And().i64Eqz().if_(() => {
-    // Zero keeps its sign: -0.0 reads "-0".
-    b.get("sign").if_(() => returnLiteral("-0"), () => returnLiteral("0"));
+    // Zero keeps its sign and its layout's shape: -0.0 reads "-0.0", the
+    // forced scientific form reads "-0e0".
+    b.get("sign").if_(
+      () => {
+        if (forceSci) {
+          returnLiteral("-0e0");
+        } else {
+          returnLiteral("-0.0");
+        }
+      },
+      () => {
+        if (forceSci) {
+          returnLiteral("0e0");
+        } else {
+          returnLiteral("0.0");
+        }
+      },
+    );
   });
 
   // ------------------------------------------------------------------
@@ -756,19 +782,55 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec): Uint8Array {
   );
 
   // ------------------------------------------------------------------
-  // Layout, the way Rust's Display writes it: never an exponent. With n
-  // digits and the point after the kappa-th digit:
-  //   1. kappa >= n:   the digits, then zeros up to the point
+  // Layout, the way Rust's Debug writes it. With n digits and the point
+  // after the kappa-th digit, exp = kappa - 1 is the decimal exponent:
+  //   s. exp < -4 or exp >= 16 (always, when forced):
+  //                    d[.ddd]e[-]exp — no '+', no zero padding
+  //   1. kappa >= n:   the digits, zeros up to the point, then ".0"
   //   2. 0 < kappa < n: the point inside the digits
   //   3. kappa <= 0:   "0.", zeros, the digits
   // ------------------------------------------------------------------
 
-  b.i32(1).set("rule");
-  b.get("kappa").i32(0).i32GtS().get("kappa").get("n").i32LtS().i32And().if_(() => b.i32(2).set("rule"));
-  b.get("kappa").i32(0).i32LeS().if_(() => b.i32(3).set("rule"));
+  // rule 0 is the scientific layout; it wins outside the fixed window, or
+  // outright when the caller forces it.
+  b.get("kappa").i32(1).i32Sub().set("expDec");
+  if (forceSci) {
+    b.i32(0).set("rule");
+  } else {
+    b.i32(1).set("rule");
+    b.get("expDec").i32(-4).i32LtS().if_(() => b.i32(0).set("rule"));
+    b.get("expDec").i32(16).i32GeS().if_(() => b.i32(0).set("rule"));
+    b.get("kappa").i32(0).i32GtS().get("kappa").get("n").i32LtS().i32And().if_(() => {
+      b.get("rule").i32(1).i32Eq().if_(() => b.i32(2).set("rule"));
+    });
+    b.get("kappa").i32(0).i32LeS().if_(() => {
+      b.get("rule").i32(1).i32Eq().if_(() => b.i32(3).set("rule"));
+    });
+  }
 
-  // The sign and the point take their room; there is no "e".
-  b.get("rule").i32(1).i32Eq().if_(() => b.get("kappa").set("len"));
+  // The sign and the point take their room; the exponent adds its 'e', an
+  // optional '-' and its digits (|exp| never exceeds 309 for a double).
+  b.get("rule").i32(0).i32Eq().if_(() => {
+    // First digit; more digits bring their point along.
+    b.i32(1).set("len");
+    b.get("n").i32(1).i32GtS().if_(() => b.get("len").get("n").i32Add().set("len"));
+    b.get("len").i32(1).i32Add().set("len"); // the 'e'
+    b.get("expDec").i32(0).i32LtS().if_(() => b.get("len").i32(1).i32Add().set("len"));
+    // |exp|'s digit count: |exp| in `m`, one division per digit.
+    b.get("expDec").i32(0).i32LtS().if_(() => b.get("expDec").i32(-1).i32Mul().set("m"));
+    b.get("expDec").i32(0).i32GeS().if_(() => b.get("expDec").set("m"));
+    b.i32(1).set("i");
+    b.block((done) =>
+      b.loop((again) => {
+        b.get("m").i32(10).i32DivS().i32Eqz().brIf(done);
+        b.get("m").i32(10).i32DivS().set("m");
+        b.get("i").i32(1).i32Add().set("i");
+        b.br(again);
+      }),
+    );
+    b.get("len").get("i").i32Add().set("len");
+  });
+  b.get("rule").i32(1).i32Eq().if_(() => b.get("kappa").i32(2).i32Add().set("len"));
   b.get("rule").i32(2).i32Eq().if_(() => b.get("n").i32(1).i32Add().set("len"));
   b.get("rule").i32(3).i32Eq().if_(() => b.i32(2).get("kappa").i32Sub().get("n").i32Add().set("len"));
   b.get("sign").get("len").i32Add().set("len");
@@ -781,9 +843,51 @@ function fmtFloat(indexOf: IndexOf, spec: FloatSpec): Uint8Array {
   b.i32(STR_DATA).set("pos");
   b.get("sign").if_(fixed(45));
 
+  b.get("rule").i32(0).i32Eq().if_(() => {
+    run(() => b.i32(0).set("i"), () => b.get("i").i32(1).i32GeS(), digit);
+    b.get("n").i32(1).i32GtS().if_(() => {
+      fixed(46)();
+      run(() => b.i32(1).set("i"), () => b.get("i").get("n").i32GeS(), digit);
+    });
+    if (upper) {
+      fixed(69)();
+    } else {
+      fixed(101)();
+    }
+    b.get("expDec").i32(0).i32LtS().if_(() => {
+      fixed(45)();
+      b.get("expDec").i32(-1).i32Mul().set("expDec");
+    });
+    // |exp| in decimal, no leading zeros: a digit-count pass (divisor in
+    // `m`, one decade per digit), then the digits most significant first.
+    b.i32(1).set("i");
+    b.i32(1).set("m");
+    b.block((done) =>
+      b.loop((again) => {
+        b.get("expDec").get("m").i32DivS().i32(10).i32DivS().i32Eqz().brIf(done);
+        b.get("m").i32(10).i32Mul().set("m");
+        b.get("i").i32(1).i32Add().set("i");
+        b.br(again);
+      }),
+    );
+    // `m` is now 10^(digits-1); the digits come most significant first.
+    b.block((done) =>
+      b.loop((again) => {
+        b.get("i").i32Eqz().brIf(done);
+        byte(() => {
+          b.get("expDec").get("m").i32DivS().i32(10).i32RemS().i32(48).i32Add();
+        });
+        b.get("m").i32(10).i32DivS().set("m");
+        b.get("i").i32(1).i32Sub().set("i");
+        b.br(again);
+      }),
+    );
+  });
   b.get("rule").i32(1).i32Eq().if_(() => {
     run(() => b.i32(0).set("i"), () => b.get("i").get("n").i32GeS(), digit);
     run(() => b.get("n").set("i"), () => b.get("i").get("kappa").i32GeS(), fixed(48));
+    fixed(46)();
+    fixed(48)();
   });
   b.get("rule").i32(2).i32Eq().if_(() => {
     run(() => b.i32(0).set("i"), () => b.get("i").get("kappa").i32GeS(), digit);
@@ -839,14 +943,42 @@ export function floatHelpers(): {
       params: [ValType.F64],
       results: [I],
       calls: FMT_CALLS,
-      body: (indexOf) => fmtFloat(indexOf, F64_SPEC),
+      body: (indexOf) => fmtFloat(indexOf, F64_SPEC, false, false),
     },
     {
       name: "rho_fmt_f32",
       params: [ValType.F32],
       results: [I],
       calls: FMT_CALLS,
-      body: (indexOf) => fmtFloat(indexOf, F32_SPEC),
+      body: (indexOf) => fmtFloat(indexOf, F32_SPEC, false, false),
+    },
+    {
+      name: "rho_fmt_f64_sci",
+      params: [ValType.F64],
+      results: [I],
+      calls: FMT_CALLS,
+      body: (indexOf) => fmtFloat(indexOf, F64_SPEC, true, false),
+    },
+    {
+      name: "rho_fmt_f32_sci",
+      params: [ValType.F32],
+      results: [I],
+      calls: FMT_CALLS,
+      body: (indexOf) => fmtFloat(indexOf, F32_SPEC, true, false),
+    },
+    {
+      name: "rho_fmt_f64_sci_upper",
+      params: [ValType.F64],
+      results: [I],
+      calls: FMT_CALLS,
+      body: (indexOf) => fmtFloat(indexOf, F64_SPEC, true, true),
+    },
+    {
+      name: "rho_fmt_f32_sci_upper",
+      params: [ValType.F32],
+      results: [I],
+      calls: FMT_CALLS,
+      body: (indexOf) => fmtFloat(indexOf, F32_SPEC, true, true),
     },
   ];
 }

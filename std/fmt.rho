@@ -1,4 +1,4 @@
-// version: 1.3.0
+// version: 1.4.0
 /// fmt — the formatting facility: width, precision, alignment, sign
 /// control, radix and zero padding, written in rho.
 ///
@@ -107,6 +107,16 @@
 ///   - Width, alignment, `plus` and `zero` apply through the same padding
 ///     law as the fixed form (zeros after the sign).
 ///   - The validated precision domain is the same 0..=27, clamped.
+///
+/// THE DECIMAL ROUNDING LAW (roundHalfAway). The SHORTEST decimal that
+/// reads back as the value (the same digits the interpolation spells) is
+/// rounded at the digit, ties away from zero, and the result is the f64
+/// nearest to that decimal — the decimal calculator's answer where the
+/// template shows the binary one: roundHalfAway(2.675, 2) is 2.68 while
+/// `${2.675:.2}` is "2.67", because the binary 2.675 is really
+/// 2.674999... Negative zero passes through as negative zero; nan and
+/// the infinities return unchanged; `digits` clamps into 0..=27 like
+/// the fixed path's precision.
 ///
 /// STRINGS. fmt::str applies width and alignment; a positive `prec`
 /// TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
@@ -648,6 +658,495 @@ fn ilogbAbs(ax: f64) -> i32 {
     }
   }
   lo
+}
+
+// ------------------------------------------------- decimal rounding --
+
+/// The DECIMAL READING of `v` rounded to `digits` places: the SHORTEST
+/// decimal that reads back as `v` (the same digits `"${v}"` spells) is
+/// rounded at the `digits`-th decimal digit, ties AWAY FROM ZERO, and the
+/// result is the f64 nearest to that decimal, sign restored. The why:
+/// `"${2.675:.2}"` is "2.67" — the template rounds the BINARY value, and
+/// the binary 2.675 is really 2.674999... — while this function answers
+/// the decimal question the eye asks: roundHalfAway(2.675, 2) is 2.68,
+/// the same answer a decimal calculator gives. A tie at the cut rounds
+/// away from zero (-0.5 at 0 is -1); negative zero passes through as
+/// negative zero; nan and the infinities return unchanged; `digits`
+/// clamps into 0..=27 like the fixed path's precision.
+///
+/// # Example
+///
+/// ```rho
+/// import "std/fmt";
+///
+/// fn main() -> i32 {
+///   // The binary 2.675 is 2.67499..., so the template's one rounding at
+///   // the final digit shows 2.67; the decimal reading is 2.68.
+///   println(fmt::fixed(2.675, 2));
+///   println(fmt::roundHalfAway(2.675, 2));
+///   println(fmt::roundHalfAway(-0.5, 0));
+///   println(fmt::roundHalfAway(1.005, 2) * 100.0);
+///   0
+/// }
+/// ```
+///
+/// Prints `2.67`, then `2.68`, then `-1.0` (the tie rounds away from
+/// zero; the integral f64 carries its `.0`), then `101.0` (the decimal
+/// reading of 1.005 at two places is 1.01).
+pub fn roundHalfAway(v: f64, digits: i32) -> f64 {
+  if v != v {
+    return v;
+  }
+  if v == 1.0 / 0.0 {
+    return v;
+  }
+  if v == -1.0 / 0.0 {
+    return v;
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  if ax == 0.0 {
+    return v;
+  }
+  let n = clampPrec(digits);
+  // The shortest decimal that reads back as |v|: the smallest digit count
+  // whose rounding round-trips, searched through the exact scaling core
+  // the fixed and exponent forms share.
+  let de = decompose(ax);
+  let g = decimalExp(de.0, de.1);
+  let mut digs = "";
+  let mut scale = 0;
+  let mut p = 1;
+  while p <= 17 {
+    let d = roundScaledDigits(de.0, de.1, p - 1 - g);
+    if exactDecimalToDouble(d, g - p + 1, false) == ax {
+      digs = d;
+      scale = g - p + 1;
+      break;
+    }
+    p += 1;
+  }
+  if p > 17 {
+    digs = roundScaledDigits(de.0, de.1, 16 - g);
+    scale = g - 16;
+  }
+  // Round that decimal at the n-th decimal digit, half away, on the digit
+  // string: cut the last `c` digits when the decimal carries more than n
+  // fraction digits, up when the cut starts at '5' or beyond.
+  let c = 0 - scale - n;
+  if c <= 0 {
+    return exactDecimalToDouble(digs, scale, neg);
+  }
+  if c >= digs.len() {
+    // The whole number sits behind the cut: it rounds to 0 or 1.
+    let all = digs.chars();
+    let one = if all[0] >= '5' {
+      "1"
+    } else {
+      "0"
+    };
+    return exactDecimalToDouble(one, scale + c, neg);
+  }
+  let cs = digs.chars();
+  let head = digs.substring(0, digs.len() - c);
+  let cut = cs[cs.len() - c];
+  let mut m = head;
+  if cut >= '5' {
+    m = bumpDecimal(head);
+  }
+  exactDecimalToDouble(m, scale + c, neg)
+}
+
+// head + 1 on a digit string ("" reads as 0): '9's carry, a full carry
+// grows the string one digit.
+fn bumpDecimal(head: string) -> string {
+  if head.len() == 0 {
+    return "1";
+  }
+  let cs = head.chars();
+  let mut out: Array[char] = Array.new();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs[i]);
+    i += 1;
+  }
+  let mut j = out.len();
+  let mut carry = true;
+  while j > 0 && carry {
+    j -= 1;
+    if out[j] == '9' {
+      out[j] = '0';
+    } else {
+      out[j] = (out[j] as i32 + 1) as byte as char;
+      carry = false;
+    }
+  }
+  let mut r = "";
+  if carry {
+    r += "1";
+  }
+  i = 0;
+  while i < out.len() {
+    r += out[i] as string;
+    i += 1;
+  }
+  r
+}
+
+// Convert N * 10^e10 (N an exact decimal digit string, sign `neg`) to the
+// nearest f64 — the same two-path law std/json's parser runs. The fast
+// path is Clinger's bound: a mantissa under 2^53 against an exact power
+// of ten is one correctly rounded multiply or divide. The slow path
+// rounds the exact bignum quotient onto the 53-bit grid (round even at
+// the exact halves), through std/bigint.
+fn exactDecimalToDouble(dec: string, e10: i32, neg: bool) -> f64 {
+  let cs = dec.chars();
+  // Strip leading zeros (an all-zero digit string is the signed zero).
+  let mut s = 0;
+  while s < cs.len() && cs[s] == '0' {
+    s += 1;
+  }
+  if s == cs.len() {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  // Strip trailing zeros, folding each into the exponent.
+  let mut e = cs.len();
+  let mut exp = e10;
+  while e > s && cs[e - 1] == '0' {
+    e -= 1;
+    exp += 1;
+  }
+  // Cap at 800 significant digits: more than doubles can distinguish.
+  if e - s > 800 {
+    e = s + 800;
+  }
+  // The digit VALUES 0..9 for the fast path.
+  let mut dd: Array[byte] = Array.new();
+  let mut i = s;
+  while i < e {
+    dd.push((cs[i] as i32 - 48) as byte);
+    i += 1;
+  }
+  // Fast path.
+  if exp >= -22 && exp <= 22 {
+    let m = digitsToI64(dd);
+    if m > 0 {
+      let mf = m as f64;
+      let x = if exp >= 0 {
+        mf * pow10f(exp)
+      } else {
+        mf / pow10f(0 - exp)
+      };
+      return if neg {
+        -x
+      } else {
+        x
+      };
+    }
+  }
+  exactSlow(dec.substring(s, e), exp, neg)
+}
+
+// The digit values as an i64; 0 when it would overflow, so the caller
+// falls back to the exact path. 18 digits never wrap i64, and the 2^53
+// bound keeps the f64 cast exact (no double rounding in the fast path).
+fn digitsToI64(dd: Array[byte]) -> i64 {
+  if dd.len() > 18 {
+    return 0;
+  }
+  let mut n: i64 = 0;
+  let mut i = 0;
+  while i < dd.len() {
+    n = n * 10 + dd[i] as i64;
+    i += 1;
+  }
+  if n >= 9007199254740992i64 {
+    return 0;
+  }
+  n
+}
+
+// Exact power of ten for 0 <= k <= 22 (all exactly representable).
+fn pow10f(k: i32) -> f64 {
+  let mut x = 1.0;
+  let mut i = 0;
+  while i < k {
+    x = x * 10.0;
+    i += 1;
+  }
+  x
+}
+
+fn makeInf(neg: bool) -> f64 {
+  let x = 1e308 * 10.0;
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// Build the f64 for m * 2^e2 with m in [2^52, 2^53]: the mantissa and the
+// power of two are exactly representable, so every step is exact.
+fn assemble(m: i64, e2: i32, neg: bool) -> f64 {
+  let mut x = m as f64;
+  let mut n = e2;
+  while n > 0 {
+    x = x * 2.0;
+    n -= 1;
+  }
+  while n < 0 {
+    x = x / 2.0;
+    n += 1;
+  }
+  if neg {
+    -x
+  } else {
+    x
+  }
+}
+
+// ------------------------------------------------- exact slow path --
+// Value = N * 10^exp with |exp| in (22, ~360]: the bignum road. The exact
+// binary exponent comes from a bit length and one comparison against an
+// exact power of two, and the mantissa is the round-even 53-bit (or
+// subnormal-grid) quotient of the exact division. The shape mirrors the
+// exact decimal parser; std/bigint carries the arithmetic.
+
+fn exactSlow(dec: string, exp: i32, neg: bool) -> f64 {
+  let none = bigint::fromI64(0);
+  let num = match bigint::fromDecimalString(dec) {
+    Some(v) => v,
+    None => none,
+  };
+  if exp >= 0 {
+    if exp >= 310 {
+      return makeInf(neg); // N >= 1, so the value passes 2^1024
+    }
+    let prod = bigint::mul(num, bigPow5(exp));
+    let bl = bigBitLen(prod);
+    let exp2 = bl + exp - 1;
+    if exp2 >= 1024 {
+      return makeInf(neg);
+    }
+    // M = round_even(prod / 2^(bl - 53)); the 10^exp factor cancels.
+    let m = roundRatio(prod, bigPow5(0), bl - 53);
+    let mut mm = bigToI64(m);
+    let mut expF = exp2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    return assemble(mm, expF - 52, neg);
+  }
+  let k = 0 - exp;
+  if k > 1200 {
+    let zero = 0.0; // below 10^800 / 10^1200 < 2^-1075: rounds to zero
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  let bl5 = k * 23219 / 10000 + 1; // an upper bound on bitlen(5^k)
+  let guess = bigBitLen(num) - bl5 - k - 1;
+  if guess + 1 <= -1076 {
+    let zero = 0.0;
+    return if neg {
+      -zero
+    } else {
+      zero
+    };
+  }
+  if guess >= 1024 {
+    return makeInf(neg);
+  }
+  let den = bigPow5(k);
+  // The exact binary exponent: the value lies in [2^e2, 2^(e2+1)), and
+  // the guess settles one way or the other by an exact comparison.
+  let mut e2 = guess;
+  let shift = k + guess + 1;
+  if shift >= 0 {
+    if bigint::compare(num, bigint::shl(den, shift)) >= 0 {
+      e2 = guess + 1;
+    }
+  } else {
+    if bigint::compare(bigint::shl(num, 0 - shift), den) >= 0 {
+      e2 = guess + 1;
+    }
+  }
+  let mut prec = 53;
+  if e2 < -1022 {
+    prec = e2 + 1075; // subnormal target precision
+  }
+  if prec <= 0 {
+    // Below the smallest subnormal: zero or exactly the min subnormal,
+    // decided on the 2^-1074 grid.
+    let m = roundRatio(num, den, k - 1074);
+    let q = bigToI64(m);
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    return if neg {
+      -x
+    } else {
+      x
+    };
+  }
+  // M = round_even(N / (5^k * 2^(k + e2 + 1 - prec))).
+  let t = k + e2 + 1 - prec;
+  let m = roundRatio(num, den, t);
+  if prec == 53 {
+    let mut mm = bigToI64(m);
+    let mut expF = e2;
+    if mm == 9007199254740992i64 {
+      mm = 4503599627370496i64;
+      expF += 1;
+      if expF >= 1024 {
+        return makeInf(neg);
+      }
+    }
+    assemble(mm, expF - 52, neg)
+  } else {
+    // Subnormal: the mantissa sits on the 2^-1074 grid; scaling by two is
+    // exact because every intermediate is a grid multiple.
+    let q = bigToI64(m);
+    let mut x = q as f64;
+    let mut steps = 1074;
+    while steps > 0 {
+      x = x / 2.0;
+      steps -= 1;
+    }
+    if neg {
+      -x
+    } else {
+      x
+    }
+  }
+}
+
+// 5^k as a fresh bignum (k >= 0).
+fn bigPow5(k: i32) -> Array[i64] {
+  let a = bigint::fromI64(1);
+  bigint::mulPow5(a, k);
+  a
+}
+
+// A fresh copy of a bignum (add with zero shares no limbs).
+fn bigCopy(a: Array[i64]) -> Array[i64] {
+  bigint::add(a, bigint::fromI64(0))
+}
+
+// The bit length of a positive bignum (0 for zero), on a copy: the
+// in-place halving must not touch the caller's number.
+fn bigBitLen(a: Array[i64]) -> i32 {
+  let mut x = bigCopy(a);
+  let zero = bigint::fromI64(0);
+  let mut bits = 0;
+  while bigint::compare(x, zero) > 0 {
+    bigint::divmodSmall(x, 2);
+    bits += 1;
+  }
+  bits
+}
+
+// The number as an i64 (the callers only ask when it fits); a miss is 0.
+fn bigToI64(a: Array[i64]) -> i64 {
+  match bigint::toI64(a) {
+    Some(v) => v,
+    None => 0,
+  }
+}
+
+// Whether the bignum's lowest bit is set: the trimmed limbs make limb
+// zero's low bit the whole answer, no arithmetic needed.
+fn bigIsOdd(a: Array[i64]) -> bool {
+  a.len() > 0 && a[0] % 2 == 1
+}
+
+// a / b with the remainder, round EVEN at the exact half: one more on the
+// quotient when the remainder passes the half, or sits exactly on it and
+// the quotient is odd. t shifts the fraction whole first (t > 0 moves the
+// divisor up, t < 0 the number up).
+fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
+  let mut num = a;
+  let mut den = b;
+  if t < 0 {
+    num = bigint::shl(a, 0 - t);
+  } else {
+    if t > 0 {
+      den = bigint::shl(b, t);
+    }
+  }
+  let dm = bigDivmod(num, den);
+  let twice = bigint::add(dm.1, dm.1);
+  let c = bigint::compare(twice, den);
+  if c > 0 {
+    bigint::addOne(dm.0);
+    return dm.0;
+  }
+  if c == 0 && bigIsOdd(dm.0) {
+    bigint::addOne(dm.0);
+    return dm.0;
+  }
+  dm.0
+}
+
+// Long division of bignums (b > 0): peel the number's bits from the top,
+// growing the remainder, taking a quotient bit whenever the remainder
+// passes the divisor. The remainder stays below the divisor, so every
+// step is a shift, a compare and maybe a subtract.
+fn bigDivmod(a: Array[i64], b: Array[i64]) -> (Array[i64], Array[i64]) {
+  let mut bits: Array[i32] = Array.new();
+  let mut cur = a;
+  let zero = bigint::fromI64(0);
+  while bigint::compare(cur, zero) > 0 {
+    let qr = bigint::divmodSmall(cur, 2);
+    bits.push(qr.1 as i32);
+  }
+  let mut n = bits.len();
+  let mut quo: Array[i64] = Array.new();
+  let mut rem = bigint::fromI64(0);
+  while n > 0 {
+    n -= 1;
+    // quo *= 2 in place (the long division's quotient shift), 30-bit limbs.
+    let mut carry = 0i64;
+    let mut i = 0;
+    while i < quo.len() {
+      let v = quo[i] * 2 + carry;
+      quo[i] = v & 0x3FFFFFFF;
+      carry = v >> 30;
+      i += 1;
+    }
+    if carry > 0 {
+      quo.push(carry & 0x3FFFFFFF);
+    }
+    rem = bigint::shl(rem, 1);
+    if bits[n] == 1 {
+      bigint::addOne(rem);
+    }
+    if bigint::compare(rem, b) >= 0 {
+      rem = bigint::sub(rem, b);
+      bigint::addOne(quo);
+    }
+  }
+  let outPair = (quo, rem);
+  outPair
 }
 
 // ----------------------------------------------------------- strings --

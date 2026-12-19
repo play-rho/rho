@@ -245,7 +245,8 @@ fn encodingsEx70() -> i32 {
   astral
 }
 
-// --- 81-format-specs.rho: align, plus, zero fill, width, precision, radix ---
+// --- 81-format-specs.rho: alignment, plus, zero fill, grouping, radix ---
+// --- prefix, exponent types and a dynamic width or precision          ---
 
 // The example's exact printed lines, built the same way its main builds them.
 fn formatSpecLinesEx81() -> string {
@@ -253,10 +254,14 @@ fn formatSpecLinesEx81() -> string {
   let mask = 255;
   let code = 42;
   let word = "héllo";
-  let mut out = "|${pi:5.2}|${mask:x}|${code:+8}|";
+  let mut out = "|${pi:.2}|${pi:08.2}|${pi:+.2}|";
   let dust = -0.001;
-  out += "\n|${dust:.2}|${mask:X}|${code:08}|";
-  out += "\n|${word:5.3}|${mask:o}|${mask:b}|";
+  out += "\n|${dust:.2}|${code:+8}|${word:<7}|${word:>7}|${word:^7}|${word:5.3}|";
+  let total = 1234567;
+  out += "\n|${total:,}|${mask:#x}|${mask:o}|${mask:b}|";
+  let p = 2;
+  let w = 6;
+  out += "\n|${1e21:e}|${1e21:E}|${12345.678:.${p}e}|${code:${w}}|";
   out += "\ntelemetry ok";
   out
 }
@@ -264,6 +269,7 @@ fn formatSpecLinesEx81() -> string {
 fn formatSpecsEx81() -> i32 {
   let pi = 3.14159;
   let code = 42;
+  let total = 1234567;
   if "${pi:.1}" != "3.1" {
     return 1;
   }
@@ -276,6 +282,12 @@ fn formatSpecsEx81() -> i32 {
   }
   if "v=${code:4}" != "v=  42" {
     return 4;
+  }
+  if "${total:,}" != "1,234,567" {
+    return 5;
+  }
+  if "${pi:08.2}" != "00003.14" {
+    return 6;
   }
   println("telemetry ok");
   return 0;
@@ -304,12 +316,7 @@ fn main() -> i32 {
   let s = test::eqStr(s, "70-text-encodings: printed lines", "9 chars, 14 utf-8 bytes, 10 utf-16 units\nsplit feed: 3 + 6 code points, clean finish\na lone 0xC0: invalid lead byte at 0\nunit 6 = D83D, unit 7 = DE00\none code point 1F600 from the pair\nlatin-1: \"Café\" encodes 4 bytes, decodes to \"Café\"\nthe full line rejects at char 5: code point above U+00FF", encodingsLinesEx70());
 
   let s = test::eqI32(s, "81-format-specs: every spec compares equal", 0, formatSpecsEx81());
-  let s = test::eqStr(
-    s,
-    "81-format-specs: printed lines",
-    "| 3.14|ff|     +42|\n|0.00|FF|00000042|\n|hél  |377|11111111|\ntelemetry ok",
-    formatSpecLinesEx81(),
-  );
+  let s = test::eqStr(s, "81-format-specs: printed lines", "|3.14|00003.14|+3.14|\n|0.00|     +42|héllo  |  héllo| héllo |hél  |\n|1,234,567|0xff|377|11111111|\n|1e21|1E21|1.23e4|    42|\ntelemetry ok", formatSpecLinesEx81());
 
   println(test::report(s));
   test::exitCode(s)

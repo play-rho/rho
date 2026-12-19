@@ -1,0 +1,122 @@
+// title: language — string templates end to end through the real pipeline
+//
+// In-code pins for `"${expr:spec}"`: the default float text law (shortest
+// round-trip digits, the fixed/scientific switch at the -4 and 16 decimal
+// exponents, integral values carrying their `.0`), the spec grammar's knobs
+// per type (alignment, zero fill, plus, grouping, radix prefix and radix
+// types, the exponent types, the fixed precision with its binary-value
+// rounding, the string cut), the dynamic width and precision taken from an
+// i32 expression, and the decimal reading `fmt::roundHalfAway` answers
+// where the template shows the binary one.
+
+import "std/fmt";
+import "std/test";
+
+fn specLines() -> string {
+  let mut out = "";
+  // Alignment: numbers right by default, the letters force the rest;
+  // strings and the plain forms sit left until `>` right-aligns them.
+  out += "|${7:4}|${7:>4}|${7:^5}|${7:^4}|";
+  out += "|${"ab":4}|${"ab":>4}|${"ab":^5}|${true:6}|${'x':^5}|";
+  // Zero fill sits after the sign; plus appears exactly when the body
+  // prints no minus (the snap law included).
+  out += "|${42:08}|${-42:08}|${-0.001:+.2}|${-0.001:+6.2}|";
+  // Grouping commas ride after the sign and the radix prefix.
+  out += "|${1234567:,d}|${-1234567:,}|${200byte:,b}|";
+  // The radix types keep the digit law's sign; `#` spells the prefix and
+  // the zero fill lands behind it.
+  out += "|${255:x}|${255:X}|${255:o}|${255:b}|${-255:x}|";
+  out += "|${255:#x}|${255:#X}|${255:0#8x}|";
+  // The exponent types round the exact digits at the precision; without
+  // one they spell the shortest digits in scientific form.
+  out += "|${12345.678:.2e}|${12345.678:.2E}|${9.95:.1e}|${9.95:e}|";
+  // The fixed precision rounds the binary value half away from zero at
+  // the final digit, with the snap: a negative whose magnitude rounds to
+  // zero prints without the minus, and `+` puts it back.
+  out += "|${3.14159:.2}|${0.125:.2}|${2.675:.2}|${9.999:.2}|${-0.001:.2}|";
+  // A string cut keeps whole code points.
+  out += "|${"héllo":.2}|";
+  out
+}
+
+fn dynamicLines() -> string {
+  let w = 6;
+  let step = 2;
+  let p = 1;
+  let mut out = "";
+  // The width and the precision may be any i32 expression; the runtime
+  // formatter takes whatever it yields, unbounded.
+  out += "[${7:${w}}]";
+  out += "[${"ab":${w + step * 2}}]";
+  out += "[${3.14159:.${p + 1}}]";
+  out += "[${12345.678:.${w - 3}e}]";
+  out
+}
+
+fn defaultFloatLines() -> string {
+  let tiny = 0.0001;
+  let tinier = 0.00001;
+  let big = 1000000000000000.0;
+  let bigger = 10000000000000000.0;
+  let negZero = -0.0;
+  let mut out = "";
+  // The switch points: 1e-4 stays fixed, 1e-5 goes scientific; 1e15
+  // stays fixed, 1e16 goes scientific.
+  out += "${tiny}\n${tinier}\n${big}\n${bigger}\n";
+  // Integral values carry their `.0`; fractions keep theirs; zero keeps
+  // its sign.
+  out += "${2.0}\n${3.5}\n${0.0}\n${negZero}\n${1e21}\n${-1.5e-7}\n";
+  out
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+
+  let s = test::eqStr(
+    s,
+    "the default float text switches at the -4 and 16 exponents",
+    "0.0001\n1e-5\n1000000000000000.0\n1e16\n2.0\n3.5\n0.0\n-0.0\n1e21\n-1.5e-7\n",
+    defaultFloatLines(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "the spec knobs pin exactly across the types",
+    "|   7|   7|  7  | 7  ||ab  |  ab| ab  |true  |  x  |" + "|00000042|-0000042|+0.00| +0.00|" +
+      "|1,234,567|-1,234,567|11,001,000|" +
+      "|ff|FF|377|11111111|-ff|" +
+      "|0xff|0XFF|0x0000ff|" +
+      "|1.23e4|1.23E4|9.9e0|9.95e0|" +
+      "|3.14|0.13|2.67|10.00|0.00|" +
+      "|hé|",
+    specLines(),
+  );
+
+  let s = test::eqStr(
+    s,
+    "a dynamic width and precision come from i32 expressions",
+    "[     7][ab        ][3.14][1.235e4]",
+    dynamicLines(),
+  );
+
+  // The decimal reading rounds the shortest decimal at the digit, ties
+  // away from zero — where the template's one rounding at the final digit
+  // shows the binary truth (2.675 is really 2.67499...).
+  let s = test::eqStr(
+    s,
+    "fmt::roundHalfAway answers the decimal reading",
+    "2.67\n2.68\n-1.0\n101.0\n",
+    "${2.675:.2}\n${fmt::roundHalfAway(2.675, 2)}\n" +
+      "${fmt::roundHalfAway(-0.5, 0)}\n${fmt::roundHalfAway(1.005, 2) * 100.0}\n",
+  );
+
+  let s = test::eqStr(
+    s,
+    "a no-op spec stays byte-identical to the plain form",
+    "42\n42\n",
+    "${42}\n${42:d}\n",
+  );
+
+  println(test::report(s));
+  test::exitCode(s)
+}

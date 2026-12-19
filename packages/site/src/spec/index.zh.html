@@ -1313,7 +1313,7 @@ fn main() -> i32 {
               消耗一个字节，与把非法码点变成 U+FFFD 的编码法则呼应。
             </li>
             <li>
-              插值：<code>"${expr}"</code> 把一个值——除 <code>unit</code> 与
+              字符串模板：插值 <code>"${expr}"</code> 把一个值——除 <code>unit</code> 与
               <code>V128</code> 之外的每个基本类型，以及每个携带 <code>Show</code>
               的类型——嵌入字符串。体内的花括号按深度计数，因此块、<code>if</code>、
               <code>match</code> 与结构体字面量体整体插值（<code>${ {5} }</code>、
@@ -1328,7 +1328,7 @@ fn main() -> i32 {
             </li>
           </ul>
           <p>
-            格式说明：<code>"${expr:spec}"</code> 在表达式之后携带一套紧凑的旋钮语法——
+            格式说明：<code>"${expr:spec}"</code>——字符串模板的旋钮一半——在表达式之后携带一套紧凑的语法——
             就是那个在 0.1 之前的每个程序里结束字符串体的冒号，只有当它开启一份合法说明时
             才被读作说明：
           </p>
@@ -1341,7 +1341,7 @@ fn main() -> i32 {
                 <tr>
                   <th scope="row"><code>.N</code></th>
                   <td><code>f64</code>、<code>f32</code></td>
-                  <td>精确定点形式，<code>N</code> 位小数（至多 27），对二进制值做半数远离零舍入——<code>3.14159:.2</code> 是 <code>3.14</code>、<code>0.125:.2</code> 是 <code>0.13</code>、<code>2.675:.2</code> 是 <code>2.67</code>、<code>9.999:.2</code> 是 <code>10.00</code></td>
+                  <td>精确定点形式，<code>N</code> 位小数（至多 27），对二进制值做半数远离零舍入——<code>3.14159:.2</code> 是 <code>3.14</code>、<code>0.125:.2</code> 是 <code>0.13</code>、<code>2.675:.2</code> 是 <code>2.67</code>、<code>9.999:.2</code> 是 <code>10.00</code>（同一数位的十进制读法是 <code>std/fmt::roundHalfAway</code>，它对最短十进制做半数远离零舍入，在那里答案是 <code>2.68</code>）</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>.N</code></th>
@@ -1349,19 +1349,19 @@ fn main() -> i32 {
                   <td>保留前 <code>N</code> 个字符，绝不劈开码点（<code>"héllo":.2</code> 是 <code>hé</code>）</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>N</code></th>
+                  <th scope="row"><code>N</code> / <code>${w}</code></th>
                   <td>任意</td>
-                  <td>以字符计的最小宽度（至多 1024）；数字右对齐（左侧补齐），字符串/<code>bool</code>/<code>char</code> 左对齐（右侧补齐）</td>
+                  <td>以字符计的最小宽度——字面数字串以 1024 为界，动态的 <code>${expr}</code>（任意 <code>i32</code> 表达式，运行期求值）不设界；数字右对齐（左侧补齐），字符串/<code>bool</code>/<code>char</code> 左对齐（右侧补齐）</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>&lt;</code></th>
+                  <th scope="row"><code>&lt;</code> <code>&gt;</code> <code>^</code></th>
                   <td>任意</td>
-                  <td>强制左对齐</td>
+                  <td>强制左、右、居中对齐——居中把补齐量的一半放在左边，其余放在右边</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>0</code></th>
                   <td>数字</td>
-                  <td>在符号之后补零到宽度（<code>42:08</code> 是 <code>00000042</code>，<code>-42:08</code> 是 <code>-0000042</code>）</td>
+                  <td>在符号之后补零到宽度（<code>42:08</code> 是 <code>00000042</code>，<code>-42:08</code> 是 <code>-0000042</code>；在前缀之后，<code>255:0#8x</code> 是 <code>0x0000ff</code>）</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>+</code></th>
@@ -1369,22 +1369,38 @@ fn main() -> i32 {
                   <td>恰好当本体不打印 <code>-</code> 时加 <code>+</code> 前缀（<code>-0.001:+.2</code> 是 <code>+0.00</code>——舍入吸掉了负号）</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>,</code></th>
+                  <td>数字</td>
+                  <td>每三位一组加逗号，位于符号与任何进制前缀之后（<code>1234567:,d</code> 是 <code>1,234,567</code>、<code>-1234567:,</code> 是 <code>-1,234,567</code>、<code>200byte:,b</code> 是 <code>11,001,000</code>）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>#</code></th>
+                  <td>带进制类型的整数</td>
+                  <td>拼出进制前缀——<code>0x</code>/<code>0X</code>/<code>0o</code>/<code>0b</code>（<code>255:#x</code> 是 <code>0xff</code>、<code>255:#X</code> 是 <code>0XFF</code>）</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>x</code> <code>X</code> <code>o</code> <code>b</code> <code>d</code></th>
                   <td>整数、<code>byte</code></td>
                   <td>进制：小/大写十六进制、八进制、二进制、显式十进制——带号方式与数字法则一致（<code>-255:x</code> 是 <code>-ff</code>）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>e</code> <code>E</code></th>
+                  <td><code>f64</code>、<code>f32</code></td>
+                  <td>科学形式——给了精度就恰好是点后那么多位数字，没给就是最短可往返数字：<code>d[.ddd]e[-]exp</code>，无 <code>+</code> 也无补零——<code>12345.678:.2e</code> 是 <code>1.23e4</code>，<code>1e21:e</code> 是 <code>1e21</code>，<code>:E</code> 把字母大写（<code>9.95:.1e</code> 是 <code>9.9e0</code>，二进制的真相）</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p>
-            旋钮从左到右读取——<code>&lt;</code>、<code>+</code>、<code>0</code>、宽度、
-            <code>.prec</code>、进制——顺序同 Rust；放错位置的旗标、未知的字母
-            （<code>:z</code>）、空说明（<code>:</code> 后面什么都没有）或后面没有数字的
-            <code>.</code> 都是点名问题的编译错误（E0100），不适用于表达式类型的说明同样是
-            （E0200：对 <code>f64</code> 用进制，对 <code>bool</code>/<code>char</code> 用
-            <code>+</code> 或 <code>.</code>）。两个数值旋钮有界——宽度数字串超过 1024 或
-            精度数字串超过 27（std/fmt 定点形式的域）就在其数字处被拒绝，同样是 E0100
-            声部，点名上界。任何东西都不会被静默钳制或收窄：说明文本在编译期逐字已知，
+            旋钮从左到右读取——对齐字母、<code>+</code>、<code>0</code>、<code>,</code>、
+            <code>#</code>、宽度、<code>.prec</code>、类型——顺序同 Rust；放错位置的旗标、
+            未知的字母（<code>:z</code>）、空说明（<code>:</code> 后面什么都没有）或后面
+            没有数字的 <code>.</code> 都是点名问题的编译错误（E0100），不适用于表达式类型
+            的说明同样是（E0200：对 <code>f64</code> 用进制，对 <code>bool</code>/
+            <code>char</code> 用 <code>+</code> 或 <code>.</code>，对 <code>bool</code> 用
+            <code>,</code>，<code>#</code> 没有进制类型，动态宽度或精度的表达式不是
+            <code>i32</code>）。字面数值旋钮有界——宽度数字串超过 1024 或精度数字串超过
+            27（std/fmt 定点形式的域）就在其数字处被拒绝，同样是 E0100 声部，点名上界。任何东西都不会被静默钳制或收窄：说明文本在编译期逐字已知，
             因此一个会把结果填满一兆字节、或悄悄吞掉数字的旋钮，就是一份没有说出自己所拼
             内容的说明，而插值本身在运行时保持不失败。浮点路径是 std/fmt::fixed 的孪生，
             含吸附：幅值舍到零的负数打印时不带负号（<code>-0.001:.2</code> 是
@@ -1443,11 +1459,17 @@ fn main() -> i32 {
               字符串经由它们的字符串形式。
             </li>
             <li>
-              浮点打印其最短可往返十进制形式，绝不用指数：<code>1.0</code> 打印为
-              <code>1</code>，<code>3.5</code> 打印为 <code>3.5</code>，<code>1e21</code>
-              展开全部 22 位数字，<code>-0.0</code> 打印为 <code>-0</code>。
-              <code>f32</code> 值保持 <code>f32</code> 精度。布尔打印
-              <code>true</code>/<code>false</code>，char 原样打印，byte 按十进制 0..255 打印。
+              浮点以类 Rust-Debug 的版式打印其最短可往返十进制形式：数字仍是 Dragon4
+              的——能读回的最短形式——而当首位数字的十进制指数落在 -4..15 之内时用定点
+              版式，在其之外用科学版式 <code>d[.ddd]e[-]exp</code>（无 <code>+</code>，无
+              补零）：<code>1e-4</code> 打印为 <code>0.0001</code>、<code>1e-5</code> 打印为
+              <code>1e-5</code>、<code>1e15</code> 打印为 <code>1000000000000000.0</code>、
+              <code>1e16</code> 打印为 <code>1e16</code>、<code>1e21</code> 打印为
+              <code>1e21</code>。定点版式中的整数值带着结尾的 <code>.0</code>
+              （<code>2.0</code>、<code>-0.0</code>，<code>3.5</code> 保留自己的小数），因此
+              浮点的文本绝不会读成整数的；带符号的零保留自己的符号。<code>f32</code> 值保持
+              <code>f32</code> 精度。布尔打印 <code>true</code>/<code>false</code>，char
+              原样打印，byte 按十进制 0..255 打印。
             </li>
             <li>
               其余的一切值——打印与插值——都经由 <strong>Show trait</strong> 走出：这是这门

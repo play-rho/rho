@@ -634,7 +634,7 @@ fn main() -> i32 {
 
   let (vwValue, vwLines) = videoWriteEx63();
   let s = test::eqI32(s, "63-video-write: six frames read back", 6, vwValue);
-  let s = test::eqStr(s, "63-video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55\nmotion score 10\nchecksum 966379983", vwLines);
+  let s = test::eqStr(s, "63-video-write: printed lines", "wrote 6 frames into 3961 bytes\nheader YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2\nread back 24x18 at 12:1 fps, 6 frames, 4:2:0\nframe 3 mean luma 55.0\nmotion score 10.0\nchecksum 966379983", vwLines);
 
   let (hsValue, hsLines) = heartSvgEx64();
   let s = test::eqI32(s, "64-heart-svg: the fill covered 1360 pixels", 1360, hsValue);

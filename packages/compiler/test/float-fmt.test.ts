@@ -4,9 +4,11 @@
  * classic values and a seeded sweep across the whole double space.
  *
  * The oracle follows the definition, not the algorithm: find the shortest
- * `toPrecision` digits that read back as the same number, then expand them to
- * a plain decimal string with BigInt arithmetic (no exponent, the way Rust's
- * Display prints). `shortest-digits.ts` is the Dragon4 reference the runtime
+ * `toPrecision` digits that read back as the same number, then lay them out
+ * the way the runtime's law spells — a whole number keeps `.0`, magnitudes
+ * whose exponent sits below -4 or at 16 and up go scientific
+ * (`d[.ddd]e[-]exp`, no `+`, no zero padding), everything between is the
+ * plain decimal. `shortest-digits.ts` is the Dragon4 reference the runtime
  * implements; the tests check the two against each other and against the
  * oracle, and the compiled module against all three.
  */
@@ -16,32 +18,49 @@ import assert from "node:assert/strict";
 import { check, compile, instantiateRho } from "../src/index.js";
 import { referenceFormat } from "./shortest-digits.js";
 
-/** Expand a `toPrecision` result to a plain decimal string, no exponent. */
-function expandPlain(s: string): string {
-  const m = /^(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
-  if (m === null) return s;
-  const digits = (m[1]! + (m[2] ?? "")).replace(/0+$/, "") || "0";
-  const exp = Number(m[3]) + m[1]!.length - 1;
-  if (exp >= digits.length - 1) {
-    return digits + "0".repeat(exp - (digits.length - 1));
+/** Split a decimal string into its significant digits and decimal exponent. */
+function digitsAndExp(s: string): { digits: string; exp: number } {
+  const e = /^(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+  if (e !== null) {
+    const digits = (e[1]! + (e[2] ?? "")).replace(/0+$/, "") || "0";
+    return { digits, exp: Number(e[3]) };
   }
-  if (exp >= 0) {
-    return digits.slice(0, exp + 1) + "." + digits.slice(exp + 1);
-  }
-  return "0." + "0".repeat(-exp - 1) + digits;
+  const decimal = s.includes(".") ? s.indexOf(".") : s.length;
+  const first = /[1-9]/.exec(s)!.index;
+  const digits = s.slice(first).replace(/[^0-9]/g, "").replace(/0+$/, "") || "0";
+  const exp = decimal - first - (first < decimal ? 1 : 0);
+  return { digits, exp };
 }
 
-/** The oracle: shortest `toPrecision` digits that read back as `x`, plain form. */
+/** Lay the shortest digits out the way the runtime's law spells. */
+function layoutNewLaw(digits: string, exp: number, negative: boolean): string {
+  const n = digits.length;
+  let text: string;
+  if (exp < -4 || exp >= 16) {
+    text = digits[0] + (n > 1 ? "." + digits.slice(1) : "") + "e" + (exp < 0 ? "-" : "") + String(Math.abs(exp));
+  } else if (exp >= n - 1) {
+    text = digits + "0".repeat(exp - (n - 1)) + ".0";
+  } else if (exp >= 0) {
+    text = digits.slice(0, exp + 1) + "." + digits.slice(exp + 1);
+  } else {
+    text = "0." + "0".repeat(-exp - 1) + digits;
+  }
+  return (negative ? "-" : "") + text;
+}
+
+/** The oracle: shortest `toPrecision` digits that read back as `x`. */
 function oracleFormat(x: number): string {
   if (Number.isNaN(x)) return "nan";
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
-  if (x === 0) return 1 / x < 0 ? "-0" : "0";
-  const sign = x < 0 ? "-" : "";
+  if (x === 0) return 1 / x < 0 ? "-0.0" : "0.0";
   const abs = Math.abs(x);
   for (let p = 1; p <= 17; p++) {
     const s = abs.toPrecision(p);
-    if (Number(s) === abs) return sign + expandPlain(s);
+    if (Number(s) === abs) {
+      const shortest = digitsAndExp(s);
+      return layoutNewLaw(shortest.digits, shortest.exp, x < 0);
+    }
   }
   throw new Error(`no precision round-trips ${x}`);
 }
@@ -51,12 +70,14 @@ function oracleFormat32(x: number): string {
   if (Number.isNaN(x)) return "nan";
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
-  if (x === 0) return 1 / x < 0 ? "-0" : "0";
-  const sign = x < 0 ? "-" : "";
+  if (x === 0) return 1 / x < 0 ? "-0.0" : "0.0";
   const abs = Math.abs(x);
   for (let p = 1; p <= 9; p++) {
     const s = abs.toPrecision(p);
-    if (Math.fround(Number(s)) === abs) return sign + expandPlain(s);
+    if (Math.fround(Number(s)) === abs) {
+      const shortest = digitsAndExp(s);
+      return layoutNewLaw(shortest.digits, shortest.exp, x < 0);
+    }
   }
   throw new Error(`no precision round-trips ${x}`);
 }
@@ -181,7 +202,7 @@ describe("float formatting against the oracle", () => {
     values.forEach((x, i) => assert.equal(printed[i], oracleFormat(x), `mismatch for ${x}`));
   });
 
-  it("specials print as nan, inf, -inf, 0 and -0", async () => {
+  it("specials print as nan, inf, -inf, 0.0 and -0.0", async () => {
     const printed = await printAll([
       "(0.0 / 0.0)",
       "(1.0 / 0.0)",
@@ -189,7 +210,7 @@ describe("float formatting against the oracle", () => {
       "0.0",
       "-0.0",
     ]);
-    assert.deepEqual(printed, ["nan", "inf", "-inf", "0", "-0"]);
+    assert.deepEqual(printed, ["nan", "inf", "-inf", "0.0", "-0.0"]);
   });
 
   it("floats keep their own shortest digits, not the f64 expansion", async () => {
@@ -224,8 +245,8 @@ async function runValue(body: string): Promise<number> {
 }
 
 describe("float specials and literal pins", () => {
-  it("prints -0.0 as -0 and 0.0 as 0", async () => {
-    assert.deepEqual(await printAll(["-0.0", "0.0"]), ["-0", "0"]);
+  it("prints -0.0 as -0.0 and 0.0 as 0.0", async () => {
+    assert.deepEqual(await printAll(["-0.0", "0.0"]), ["-0.0", "0.0"]);
   });
 
   it("prints the division specials: 0.0/0.0 as nan, 1.0/0.0 as inf, -1.0/0.0 as -inf", async () => {
@@ -240,23 +261,41 @@ describe("float specials and literal pins", () => {
     assert.deepEqual(await printAll(["1e309"]), ["inf"]);
   });
 
-  it("prints the decimal exponent battery exactly, never in exponent notation", async () => {
-    // The spec law: a magnitude is spelled out in full, so the -5..5 exponent
-    // boundary and the 1e21 switch (17 significant digits) read positionally.
+  it("whole floats keep their .0 against the int/float erosion", async () => {
+    assert.deepEqual(await printAll(["2.0", "-2.0", "1000000.0", "9007199254740992.0"]), [
+      "2.0",
+      "-2.0",
+      "1000000.0",
+      "9007199254740992.0",
+    ]);
+  });
+
+  it("pins the four exponent switch points", async () => {
+    // The law: exponents below -4 and from 16 up go scientific, everything
+    // between stays a plain decimal (a whole one keeping its `.0`).
+    const printed = await printAll(["1e-4", "1e-5", "1e15", "1e16"]);
+    assert.equal(printed[0], "0.0001");
+    assert.equal(printed[1], "1e-5");
+    assert.equal(printed[2], "1000000000000000.0");
+    assert.equal(printed[3], "1e16");
+  });
+
+  it("prints the decimal exponent battery exactly", async () => {
     const values = [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e20, 1e21, 1e22];
     const printed = await printAll(values.map(floatLiteral));
     values.forEach((x, i) => assert.equal(printed[i], oracleFormat(x), `mismatch for ${x}`));
-    assert.equal(printed[values.indexOf(1e21)], "1000000000000000000000");
-    assert.equal(printed[values.indexOf(1e-5)], "0.00001");
-    assert.equal(printed[values.indexOf(1e5)], "100000");
+    assert.equal(printed[values.indexOf(1e21)], "1e21");
+    assert.equal(printed[values.indexOf(1e-5)], "1e-5");
+    assert.equal(printed[values.indexOf(1e5)], "100000.0");
+    assert.equal(printed[values.indexOf(1e20)], "1e20");
   });
 
-  it("spells subnormals out in full, down to 5e-324", async () => {
-    // The smallest double is 4.94e-324, whose shortest digits are `5e-324`;
-    // printed positionally that is `0.` + 323 zeros + `5`.
+  it("spells subnormals in the scientific layout, down to 5e-324", async () => {
+    // The smallest double is 4.94e-324, whose shortest digits are `5` at
+    // exponent -324: below the -4 switch, so the scientific form.
     const printed = await printAll(["5e-324", "1e-323"]);
-    assert.equal(printed[0], "0." + "0".repeat(323) + "5");
-    assert.equal(printed[1], "0." + "0".repeat(322) + "1");
+    assert.equal(printed[0], "5e-324");
+    assert.equal(printed[1], "1e-323");
   });
 
   it("prints exact halves and other ties with no binary noise", async () => {
@@ -296,5 +335,219 @@ describe("float specials and literal pins", () => {
         JSON.stringify(res.diagnostics),
       );
     }
+  });
+});
+
+/**
+ * The format-spec surface: one pin per applicable flag and type, one refusal
+ * per misapplied knob, and the dynamic width and precision lowered through
+ * the runtime formatter.
+ */
+describe("format specs: flags, types, dynamic parts", () => {
+  it("aligns: < pads right, > pads left, ^ centers", async () => {
+    const printed = await printAll([
+      '"${7:<4}|"',
+      '"${7:>4}|"',
+      '"${7:^5}|"',
+      '"${7:^4}|"',
+      '"${\"ab\":<4}|"',
+      '"${\"ab\":>4}|"',
+      '"${\"ab\":^5}|"',
+      '"${\"ab\":^4}|"',
+    ]);
+    assert.deepEqual(printed, ["7   |", "   7|", "  7  |", " 7  |", "ab  |", "  ab|", " ab  |", " ab |"]);
+  });
+
+  it("aligns bool and char through the string law", async () => {
+    const printed = await printAll(['"${true:<6}|"', '"${true:>6}|"', '"${\'x\':^5}|"']);
+    assert.deepEqual(printed, ["true  |", "  true|", "  x  |"]);
+  });
+
+  it("pads every numeric type with 0 after the sign", async () => {
+    const printed = await printAll([
+      '"${42:08}|"',
+      '"${-42:08}|"',
+      '"${255i64:08}|"',
+      '"${9byte:08}|"',
+      '"${3.5:08.2}|"',
+      '"${-3.5:08.2}|"',
+    ]);
+    assert.deepEqual(printed, ["00000042|", "-0000042|", "00000255|", "00000009|", "00003.50|", "-0003.50|"]);
+  });
+
+  it("prefixes + on nonnegative numbers in every radix and the fixed form", async () => {
+    const printed = await printAll([
+      '"${42:+}|"',
+      '"${-42:+}|"',
+      '"${42i64:+}|"',
+      '"${9byte:+}|"',
+      '"${255:+x}|"',
+      '"${3.5:+.1}|"',
+    ]);
+    assert.deepEqual(printed, ["+42|", "-42|", "+42|", "+9|", "+ff|", "+3.5|"]);
+  });
+
+  it("refuses the number knobs on bool, char and string", () => {
+    for (const spec of ["+", "0", ",", "#", "d", "e"]) {
+      for (const value of ['true', "\'x\'", '"ab"']) {
+        const src = `fn main() -> i32 {\n  let s = "\${${value}:${spec}}";\n  return 0;\n}\n`;
+        const res = check(src);
+        assert.equal(res.ok, false, `${value} with ${spec} must be refused`);
+        assert.ok(res.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(res.diagnostics));
+      }
+    }
+    // A precision truncates a string but not a bool or char.
+    for (const value of ['true', "\'x\'"]) {
+      const src = `fn main() -> i32 {\n  let s = "\${${value}:.2}";\n  return 0;\n}\n`;
+      const res = check(src);
+      assert.equal(res.ok, false, `${value} with .2 must be refused`);
+      assert.ok(res.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(res.diagnostics));
+    }
+  });
+
+  it("groups digits in threes on every integer and the float integer part", async () => {
+    const printed = await printAll([
+      '"${1234567:,}|"',
+      '"${-1234567i64:,}|"',
+      '"${200byte:,b}|"',
+      '"${1234567.5:,.2}|"',
+      '"${1234:<,8}|"',
+    ]);
+    assert.deepEqual(printed, ["1,234,567|", "-1,234,567|", "11,001,000|", "1,234,567.50|", "1,234   |"]);
+  });
+
+  it("refuses grouping on bool", () => {
+    const res = check('fn main() -> i32 {\n  let t = true;\n  let s = "${t:,}";\n  return 0;\n}\n');
+    assert.equal(res.ok, false);
+    assert.ok(res.diagnostics.some((d) => d.code === "E0200" && d.message.includes("grouping")));
+  });
+
+  it("prefixes the radix form with # on the integer types", async () => {
+    const printed = await printAll([
+      '"${255:#x}|"',
+      '"${255:#X}|"',
+      '"${255:#o}|"',
+      '"${255:#b}|"',
+      '"${-255:#x}|"',
+      '"${255:0#8x}|"',
+      '"${255byte:#x}|"',
+      '"${255i64:#x}|"',
+    ]);
+    assert.deepEqual(printed, ["0xff|", "0XFF|", "0o377|", "0b11111111|", "-0xff|", "0x0000ff|", "0xff|", "0xff|"]);
+  });
+
+  it("refuses # without a radix type, on d, and on non-integers", () => {
+    for (const spec of ["#", "#d", "#e"]) {
+      const src = `fn main() -> i32 {\n  let x = 255;\n  let s = "\${x:${spec}}";\n  return 0;\n}\n`;
+      const res = check(src);
+      assert.equal(res.ok, false, `${spec} must be refused`);
+      assert.ok(res.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(res.diagnostics));
+    }
+    for (const value of ["255.0", 'true']) {
+      const src = `fn main() -> i32 {\n  let v = ${value};\n  let s = "\${v:#x}";\n  return 0;\n}\n`;
+      const res = check(src);
+      assert.equal(res.ok, false, `#x on ${value} must be refused`);
+      assert.ok(res.diagnostics.some((d) => d.code === "E0200"), JSON.stringify(res.diagnostics));
+    }
+  });
+
+  it("spells the radix types on the integer types, signed like the digit law", async () => {
+    const printed = await printAll([
+      '"${255:x} ${255:X} ${255:o} ${255:b} ${255:d}"',
+      '"${-255:x}"',
+      '"${255byte:x} ${255i64:x}"',
+      '"${255:x}"',
+    ]);
+    assert.deepEqual(printed, ["ff FF 377 11111111 255", "-ff", "ff ff", "ff"]);
+  });
+
+  it("spells the exponent types on the floats, shortest digits in science", async () => {
+    const printed = await printAll([
+      '"${1e21:e}|"',
+      '"${1e21:E}|"',
+      '"${0.0001:e}|"',
+      '"${0.00001:e}|"',
+      '"${5e-324:e}|"',
+      '"${2.0:e}|"',
+      '"${-2.0:E}|"',
+      '"${3.14159:e}|"',
+    ]);
+    assert.deepEqual(printed, [
+      "1e21|",
+      "1E21|",
+      "1e-4|",
+      "1e-5|",
+      "5e-324|",
+      "2e0|",
+      "-2E0|",
+      "3.14159e0|",
+    ]);
+  });
+
+  it("refuses the exponent types on integers and the radix types on floats", () => {
+    const eOnInt = check('fn main() -> i32 {\n  let x = 1;\n  let s = "${x:e}";\n  return 0;\n}\n');
+    assert.equal(eOnInt.ok, false);
+    assert.ok(eOnInt.diagnostics.some((d) => d.code === "E0200"));
+    const radixOnFloat = check('fn main() -> i32 {\n  let v = 1.0;\n  let s = "${v:x}";\n  return 0;\n}\n');
+    assert.equal(radixOnFloat.ok, false);
+    assert.ok(radixOnFloat.diagnostics.some((d) => d.code === "E0200"));
+  });
+
+  it("rounds the exact scientific digits with a precision", async () => {
+    const printed = await printAll(['"${3.14159:.2e}|"', '"${9.95:.1e}|"', '"${1.0625:.3E}|"', '"${1e21:.2e}|"']);
+    assert.deepEqual(printed, ["3.14e0|", "9.9e0|", "1.063E0|", "1.00e21|"]);
+  });
+
+  it("takes a dynamic width from an i32 expression", async () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let w = 10;",
+      "  let step = 2;",
+      '  println("[${7:${w}}]");',
+      '  println("[${"ab":${w - step * 2}}]");',
+      '  println("[${3.5:${w - 4}.1}]");',
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let out = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (text) => {
+      out += text;
+    });
+    (instance.exports["main"] as () => number)();
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    assert.deepEqual(out.split("\n").slice(0, 3), ["[         7]", "[ab    ]", "[   3.5]"]);
+  });
+
+  it("takes a dynamic precision from an i32 expression", async () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let p = 2;",
+      '  println("${3.14159:.${p}}");',
+      "  0",
+      "}",
+    ].join("\n");
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    let out = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (text) => {
+      out += text;
+    });
+    (instance.exports["main"] as () => number)();
+    assert.equal(out.trim(), "3.14");
+  });
+
+  it("refuses a dynamic width or precision that is not i32", () => {
+    const wide = check(
+      'fn main() -> i32 {\n  let w = 1.5;\n  let s = "${7:${w}}";\n  return 0;\n}\n',
+    );
+    assert.equal(wide.ok, false);
+    assert.ok(wide.diagnostics.some((d) => d.code === "E0200" && d.message.includes("width")));
+    const precise = check(
+      'fn main() -> i32 {\n  let p = "x";\n  let s = "${1.0:.${p}}";\n  return 0;\n}\n',
+    );
+    assert.equal(precise.ok, false);
+    assert.ok(precise.diagnostics.some((d) => d.code === "E0200" && d.message.includes("precision")));
   });
 });

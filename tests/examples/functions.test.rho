@@ -435,7 +435,7 @@ fn main() -> i32 {
   let s = test::eqStr(s, "60-test: printed lines (green suite, then the broken one)", "green: checked=3 failed=false report empty=true\na failing suite records instead of stopping:\nfloor of 7/2: want 4, got 3\ngreeting: want \"hello\", got \"hullo\"\nso its exit code would be 1", testDemoLinesEx60());
   let s = test::eqI32(s, "60-test: the green suite exits 0", 0, testDemoExitEx60());
 
-  let s = test::eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40F", showLinesEx80());
+  let s = test::eqStr(s, "80-show-trait: printed lines", "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F", showLinesEx80());
   let s = test::eqI32(s, "80-show-trait: main() (two kids)", 2, showTraitEx80());
 
   let (censusValue, censusLines) = censusEx83();

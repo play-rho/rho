@@ -718,7 +718,9 @@ closures and method values, enums and exhaustive `match` with patterns and guard
 `if let` and `while let`, `Option`/`Result` methods (`unwrapOr`, `map`, `andThen`)
 with `?`, tuples, the collections and their literals, `value struct`, fixed arrays
 `[T; N]`, slices (`Slice[T]`), `mut self` methods, `weak[T]`, `Show` printers, string
-templates with compile-time checked format specs (`"${x:.2}"`), top-level `const`,
+templates with compile-time checked format specs (`"${x:.2}"` — the default float text is
+Rust-Debug-like: `2.0`, `1e21`, `1e-7`; the [guide's strings stop](https://play-rho.github.io/rho/docs/guide/)
+walks every spec knob in one page), top-level `const`,
 multi-file imports and path/npm dependencies — every one described in
 [spec/overview.md](spec/overview.md), exercised by the syntax index, and held to the
 tree by the test suite.

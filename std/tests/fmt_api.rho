@@ -211,5 +211,25 @@ fn main() -> i32 {
   println(fmt::fixed(0.0 / 0.0, 2)); // nan
   println(fmt::fixed(1.0 / 0.0, 2)); // inf
   println(fmt::fixed(-1.0 / 0.0, 2)); // -inf
+
+  // roundHalfAway: the DECIMAL reading (module header, THE DECIMAL
+  // ROUNDING LAW). The shortest round-trip decimal rounds at the digit,
+  // half away from zero, and the answer is the f64 nearest to it — the
+  // decimal calculator's answer where the template shows the binary one.
+  println(fmt::roundHalfAway(2.675, 2)); // 2.68 where the template shows 2.67
+  println(fmt::roundHalfAway(-2.675, 2)); // both signs
+  println(fmt::roundHalfAway(0.125, 2)); // a dyadic tie rounds away: 0.13
+  println(fmt::roundHalfAway(1.005, 2) * 100.0); // 101: the decimal 1.005 at 2 is 1.01
+  println(fmt::roundHalfAway(123456789.987654321, 4)); // 123456789.9877
+  println(fmt::roundHalfAway(0.000123456789, 9)); // 0.000123457
+  println(fmt::roundHalfAway(1e21, 2)); // a whole value passes through
+  println(fmt::roundHalfAway(-0.5, 0)); // the tie rounds away: -1
+  println(fmt::roundHalfAway(-0.4, 0)); // a rounded zero: -0.0 keeps its sign
+  println(fmt::roundHalfAway(-0.0, 2)); // negative zero passes through
+  println(fmt::roundHalfAway(2.5, 0)); // the half rounds away: 3
+  println(fmt::roundHalfAway(0.0 / 0.0, 2)); // nan
+  println(fmt::roundHalfAway(1.0 / 0.0, 2)); // inf
+  println(fmt::roundHalfAway(-1.0 / 0.0, 2)); // -inf
+  println(fmt::roundHalfAway(3.14159, 30)); // the clamped domain's top
   0
 }

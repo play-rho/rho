@@ -955,7 +955,7 @@ registry disagree, so the page cannot drift from the probes.
 ## imgkit
 
 - `imgkit/pipeline-law`
-- `imgkit/golden-png-bytes`
+- `imgkit/pipeline-law`
 - `imgkit/site-art-no-leak`
 
 ## evalorder

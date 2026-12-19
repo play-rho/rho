@@ -209,9 +209,14 @@ fn exTexBadness() -> string {
 fn main() -> i32 {
   let s = test::suiteNew();
   let s = check(s, "color hex/contrast", "#ff0000\n#ff00ff\n#7f0040\n2100\n9\n", exColor());
-  let s = check(s, "font::metrics/advance/kern", "12.8 -3.2 17.6\n600\n-100\n", exFontMetrics());
-  let s = check(s, "geom::matCompose", "11 -4\n0.5 -2\n", exGeomMat());
-  let s = check(s, "geom::flattenQuad", "6\n0 0 0.25 0.75 1 1\n", exGeomFlatten());
+  let s = check(
+    s,
+    "font::metrics/advance/kern",
+    "12.8 -3.2 17.6\n600.0\n-100.0\n",
+    exFontMetrics(),
+  );
+  let s = check(s, "geom::matCompose", "11.0 -4.0\n0.5 -2.0\n", exGeomMat());
+  let s = check(s, "geom::flattenQuad", "6\n0.0 0.0 0.25 0.75 1.0 1.0\n", exGeomFlatten());
   let s = check(s, "pdf::pageContent", "1 page\n0.000 0.000 0.502 rg\n0.000 0.000 612.000 792.000 re\nf\nBT\n/F1 18.000 Tf\n72.000 720.000 Td\n(Hello, PDF!) Tj\nET\n", exPdfContent());
   let s = check(
     s,

@@ -3059,13 +3059,19 @@ class Parser {
    * first top-level `:`. The grammar is a strict left-to-right element order,
    * each element at most once:
    *
-   *   spec := ['<'] ['+'] ['0'] [width] ['.' digits] [radix]
-   *   width := digits        radix := 'x' | 'X' | 'o' | 'b' | 'd'
+   *   spec := flags? width? ('.' prec)? type?
+   *   flags := ('<' | '>' | '^')? ('+')? ('0')? (',')? ('#')?
+   *   width := digits | '${' expr '}'      prec := digits | '${' expr '}'
+   *   type := 'e' | 'E' | 'x' | 'X' | 'o' | 'b' | 'd'
    *
-   * The width digit run must spell 0..1024 and the precision run 0..27; a
-   * longer run is refused at its digits (E0100's voice, like every other
-   * malformed spec) rather than silently clamped or narrowed — see
-   * MAX_SPEC_WIDTH / MAX_SPEC_PREC.
+   * A width or precision spelled `${expr}` is DYNAMIC: the expression is
+   * parsed here and evaluated at run time (the checker pins its type to
+   * i32), so a program can take the field width from a variable. A literal
+   * width digit run must still spell 0..1024 and a literal precision run
+   * 0..27 — a longer run is refused at its digits (E0100's voice, like every
+   * other malformed spec) rather than silently clamped or narrowed — see
+   * MAX_SPEC_WIDTH / MAX_SPEC_PREC. A dynamic part carries no such bound:
+   * the runtime formatter takes whatever the expression yields.
    *
    * Every element is optional; one written out of order, repeated, or not
    * belonging to the grammar at all is a parse error at its own character, so
@@ -3078,13 +3084,17 @@ class Parser {
     const spec: InterpFormatSpec = {
       text,
       span: makeSpan(offset, offset + text.length),
-      left: false,
+      align: undefined,
       zero: false,
       plus: false,
+      group: false,
+      prefix: false,
       width: 0,
+      widthExpr: undefined,
       hasPrec: false,
       prec: 0,
-      radix: undefined,
+      precExpr: undefined,
+      type: undefined,
     };
     if (text.length === 0) {
       // The colon is the only landmark an empty spec has; point at it.
@@ -3094,22 +3104,46 @@ class Parser {
     const isDigit = (ch: string): boolean => ch >= "0" && ch <= "9";
     const misplaced = (ch: string, at: number): void => {
       this.error(
-        `misplaced '${ch}' in format spec; the order is <, +, 0, width, .prec, radix`,
+        `misplaced '${ch}' in format spec; the order is <, >, ^, +, 0, ',', '#', width, .prec, type`,
         makeSpan(offset + at, offset + at + 1),
       );
     };
+    /** Parse the `${expr}` that starts at `at`; records a diagnostic and
+     * returns undefined when the braces never close or the body is empty. */
+    const dynamic = (at: number): Expr | undefined => {
+      let depth = 0;
+      let j = at + 1;
+      while (j < text.length) {
+        if (text[j] === "{") depth++;
+        if (text[j] === "}") {
+          depth--;
+          if (depth === 0) break;
+        }
+        j++;
+      }
+      if (j >= text.length) {
+        this.error("unterminated '${' in format spec", makeSpan(offset + at, offset + text.length));
+        return undefined;
+      }
+      const inner = text.slice(at + 2, j);
+      if (inner.trim().length === 0) {
+        this.error("expected an expression inside '${}' in format spec", makeSpan(offset + at, offset + j + 1));
+        return undefined;
+      }
+      return this.parseInterpolation(inner, offset + at + 2);
+    };
     // The stage each element occupies; a stage already passed cannot reappear.
-    //   0 '<'  1 '+'  2 '0'  3 width  4 '.prec'  5 radix
+    //   0 align  1 '+'  2 '0'  3 ','  4 '#'  5 width  6 '.prec'  7 type
     let stage = 0;
     let i = 0;
     while (i < text.length) {
       const ch = text[i]!;
-      if (ch === "<") {
+      if (ch === "<" || ch === ">" || ch === "^") {
         if (stage > 0) {
           misplaced(ch, i);
           return undefined;
         }
-        spec.left = true;
+        spec.align = ch === "<" ? "left" : ch === "^" ? "center" : "right";
         stage = 1;
       } else if (ch === "+") {
         if (stage > 1) {
@@ -3124,8 +3158,44 @@ class Parser {
         // same no-padding reading a width of 0 would have.
         spec.zero = true;
         stage = 3;
-      } else if (isDigit(ch)) {
+      } else if (ch === ",") {
         if (stage > 3) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        spec.group = true;
+        stage = 4;
+      } else if (ch === "#") {
+        if (stage > 4) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        spec.prefix = true;
+        stage = 5;
+      } else if (ch === "$" && text[i + 1] === "{") {
+        if (stage > 5) {
+          misplaced(ch, i);
+          return undefined;
+        }
+        const expr = dynamic(i);
+        if (expr === undefined) return undefined;
+        spec.widthExpr = expr;
+        stage = 6;
+        // Skip past the closing brace of the `${...}` just parsed.
+        let depth = 0;
+        let j = i + 1;
+        while (j < text.length) {
+          if (text[j] === "{") depth++;
+          if (text[j] === "}") {
+            depth--;
+            if (depth === 0) break;
+          }
+          j++;
+        }
+        i = j + 1;
+        continue;
+      } else if (isDigit(ch)) {
+        if (stage > 5) {
           misplaced(ch, i);
           return undefined;
         }
@@ -3142,17 +3212,36 @@ class Parser {
           return undefined;
         }
         spec.width = width;
-        stage = 4;
+        stage = 6;
         i = end;
         continue;
       } else if (ch === ".") {
-        if (stage > 4) {
+        if (stage > 6) {
           misplaced(ch, i);
           return undefined;
         }
+        if (i + 1 < text.length && text[i + 1] === "$" && text[i + 2] === "{") {
+          const expr = dynamic(i + 1);
+          if (expr === undefined) return undefined;
+          spec.hasPrec = true;
+          spec.precExpr = expr;
+          stage = 7;
+          let depth = 0;
+          let j = i + 2;
+          while (j < text.length) {
+            if (text[j] === "{") depth++;
+            if (text[j] === "}") {
+              depth--;
+              if (depth === 0) break;
+            }
+            j++;
+          }
+          i = j + 1;
+          continue;
+        }
         if (i + 1 >= text.length || !isDigit(text[i + 1]!)) {
           this.error(
-            "expected digits after '.' in format spec",
+            "expected digits or '${' after '.' in format spec",
             makeSpan(offset + i, offset + i + 1),
           );
           return undefined;
@@ -3171,16 +3260,16 @@ class Parser {
         }
         spec.hasPrec = true;
         spec.prec = prec;
-        stage = 5;
+        stage = 7;
         i = end;
         continue;
-      } else if (ch === "x" || ch === "X" || ch === "o" || ch === "b" || ch === "d") {
-        if (stage > 5) {
+      } else if (ch === "e" || ch === "E" || ch === "x" || ch === "X" || ch === "o" || ch === "b" || ch === "d") {
+        if (stage > 7) {
           misplaced(ch, i);
           return undefined;
         }
-        spec.radix = ch;
-        stage = 6;
+        spec.type = ch;
+        stage = 8;
       } else {
         this.error(
           `unknown format spec character '${ch}'`,

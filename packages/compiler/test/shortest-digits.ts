@@ -3,8 +3,10 @@
  *
  * The shortest decimal digits that read back as the same double, written with
  * BigInt so that the algorithm can be read as it is described in
- * `src/wasm/fmt_float.ts`. The layout spells magnitudes out in full the way
- * Rust's Display does: no exponent anywhere. The tests check the digits
+ * `src/wasm/fmt_float.ts`. The layout is the runtime's Debug law: a whole
+ * number keeps a `.0`, a magnitude whose decimal exponent sits below -4 or
+ * at 16 and up goes scientific (`d[.ddd]e[-]exp`, no `+`, no zero padding),
+ * and everything else is the plain decimal. The tests check the digits
  * against JavaScript's `toPrecision` round-trip and the runtime's output
  * against both.
  */
@@ -129,15 +131,24 @@ export function normalizeDigits(digits: number[], k: number): { digits: number[]
 }
 
 /**
- * Lay the digits out the way Rust's Display does: never an exponent, so a
- * magnitude is spelled out in full in either direction.
+ * Lay the digits out the way the runtime's Debug law does: scientific below
+ * -4 and from 16 up (always, when `forceSci`), a whole number keeping its
+ * `.0`, and the plain decimal between.
  */
-export function layoutDigits(digits: number[], k: number, negative: boolean): string {
+export function layoutDigits(digits: number[], k: number, negative: boolean, forceSci = false): string {
   const n = digits.length;
+  const exp = k - 1;
   let text: string;
-  if (k >= n) {
-    // Digits, then zeros up to the decimal point.
-    text = digits.join("") + "0".repeat(k - n);
+  if (forceSci || exp < -4 || exp >= 16) {
+    text =
+      String(digits[0]) +
+      (n > 1 ? "." + digits.slice(1).join("") : "") +
+      "e" +
+      (exp < 0 ? "-" : "") +
+      String(Math.abs(exp));
+  } else if (k >= n) {
+    // Digits, then zeros up to the decimal point, then the float shape.
+    text = digits.join("") + "0".repeat(k - n) + ".0";
   } else if (k > 0) {
     // The point is inside the digits.
     text = digits.slice(0, k).join("") + "." + digits.slice(k).join("");
@@ -153,10 +164,22 @@ export function referenceFormat(x: number): string {
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
   const negative = 1 / x < 0;
-  if (x === 0) return negative ? "-0" : "0";
+  if (x === 0) return negative ? "-0.0" : "0.0";
   const shortest = shortestDigits(x);
   const normalized = normalizeDigits(shortest.digits, shortest.k);
   return layoutDigits(normalized.digits, normalized.k, negative);
+}
+
+/** The scientific layout of the same shortest digits (the `e` type's twin). */
+export function referenceFormatSci(x: number): string {
+  if (Number.isNaN(x)) return "nan";
+  if (x === Infinity) return "inf";
+  if (x === -Infinity) return "-inf";
+  const negative = 1 / x < 0;
+  if (x === 0) return negative ? "-0e0" : "0e0";
+  const shortest = shortestDigits(x);
+  const normalized = normalizeDigits(shortest.digits, shortest.k);
+  return layoutDigits(normalized.digits, normalized.k, negative, true);
 }
 
 /** What JavaScript writes for the same double, in the runtime's words for nan and infinity. */

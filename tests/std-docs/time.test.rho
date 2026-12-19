@@ -84,7 +84,7 @@ fn exTimeRfc3339() -> string {
 
 fn main() -> i32 {
   let s = test::suiteNew();
-  let s = check(s, "clock::betweenMs", "1500\n-1500\n", exClockBetween());
+  let s = check(s, "clock::betweenMs", "1500.0\n-1500.0\n", exClockBetween());
   let s = check(
     s,
     "clock::epochRfc3339",

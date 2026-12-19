@@ -302,18 +302,18 @@ fn exWavRoundTrip() -> string {
 
 fn main() -> i32 {
   let s = test::suiteNew();
-  let s = check(s, "audio::mix", "1\n0.5\n", exAudioMix());
+  let s = check(s, "audio::mix", "1.0\n0.5\n", exAudioMix());
   let s = check(s, "audio::rms", "0.70710677\n", exAudioRms());
   let s = check(s, "design::blendPx", "105,30,35,255\n100,200,0,255\n", exDesignBlend());
   let s = check(s, "design::composite", "0,255,0,255\n", exDesignComposite());
   let s = check(s, "design::drawImage", "true\n", exDesignDrawImage());
-  let s = check(s, "dsp::fft/ifft", "2\n0\n0 1 0 -1\n", exDspFft());
-  let s = check(s, "dsp::convolve", "4\n3 10 13 10\n", exDspConvolve());
+  let s = check(s, "dsp::fft/ifft", "2.0\n0.0\n0.0 1.0 0.0 -1.0\n", exDspFft());
+  let s = check(s, "dsp::convolve", "4\n3.0 10.0 13.0 10.0\n", exDspConvolve());
   let s = check(s, "image::alphaOf", "128\n190\n", exImageAlpha());
   let s = check(s, "image::encodePng", "true\n", exImageRoundTrip());
   let s = check(s, "image::toGray", "42 42 42\n", exImageGray());
   let s = check(s, "svg::fillPath", "3\n255 0 0\n", exSvgFill());
-  let s = check(s, "video::write/read", "2\n255\n255\n", exVideoY4m());
+  let s = check(s, "video::write/read", "2\n255.0\n255.0\n", exVideoY4m());
   let s = check(s, "wav::write/read", "1\n536870912 -536870912\n8192 -8192\n", exWavRoundTrip());
   if test::failed(s) {
     println(test::report(s));

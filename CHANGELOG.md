@@ -7,6 +7,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **string templates: the format-spec grammar's wider surface, and the
+  decimal reading** — `"${expr:spec}"` grows the knobs the digit law
+  always wanted: alignment letters `>` and `^` beside `<` (center splits
+  the pad `need/2` left, the rest right; strings and the `bool`/`char`
+  plain forms sit left until an explicit `>` right-aligns them — the
+  Spec default the examples always pinned), grouping commas `,` every
+  three digits behind the sign and any radix prefix (`1234567:,d` is
+  `1,234,567`, `200byte:,b` is `11,001,000`), the radix prefix flag `#`
+  (`255:#x` is `0xff`, zero-fill lands behind it: `255:0#8x` is
+  `0x0000ff`), the exponent types `e`/`E` rounding the exact digits at
+  the precision (`12345.678:.2e` is `1.23e4`), and a dynamic width or
+  precision — `${expr}` — any `i32` expression evaluated at run time,
+  unbounded where the literal digit runs keep their 1024/27 bounds. The
+  knobs read in Rust's order (`<` `>` `^`, `+`, `0`, `,`, `#`, width,
+  `.prec`, type), every element at most once, misplacement an E0100 at
+  its character, and the checker refuses every spec its type cannot take
+  (E0200): `,` on a `bool`, `#` without a radix type, a dynamic part
+  that is not `i32`. Alongside, **`fmt::roundHalfAway(v, digits)`**
+  answers the decimal question the eye asks: the shortest decimal that
+  reads back as `v` — the digits the template spells — rounded at the
+  digit, ties away from zero, the result the f64 nearest to that decimal
+  (`roundHalfAway(2.675, 2)` is `2.68` where `${2.675:.2}` is `2.67`,
+  because the binary 2.675 is really 2.674999...; `-0.5` at 0 rounds to
+  `-1`, signed zero passes through, nan and the infinities return
+  unchanged). std/fmt moves to 1.4.0; the language tests gain
+  `tests/language/string-templates.test.rho`, the claimcheck registry
+  the default-law, knob and roundHalfAway probes.
+- **the default float text is the Rust-Debug-like layout** — the digits
+  stay Dragon4's shortest round-trip form, but the layout law changes:
+  fixed while the decimal exponent of the leading digit sits in -4..15,
+  scientific `d[.ddd]e[-]exp` (no `+`, no zero padding) outside it, and
+  an integral value in the fixed layout carries a trailing `.0` —
+  `1.0` prints as `1.0` (not `1`), `-0.0` keeps its sign, `3.5` is
+  unchanged, `1e-4` prints as `0.0001`, `1e-5` as `1e-5`, `1e15` as
+  `1000000000000000.0`, `1e16` as `1e16`, and `1e21` stays scientific.
+  A float's text can never read as an integer's again. JSON's own number
+  law is untouched (`2.0` serializes as `2`). The compiler's
+  shortest-digits oracles follow the new layout, the exponent switch
+  points are pinned (`1e-4`/`1e-5`/`1e15`/`1e16`), and every
+  float-printing pin across std, the examples, the showcases and the
+  site moved to the new spellings.
 
 - **`rho test` runs its files in parallel on worker threads, with a
   per-file timeout** — the old runner executed its files one after another,

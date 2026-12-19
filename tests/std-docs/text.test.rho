@@ -80,6 +80,15 @@ fn exFmtF64Exp() -> string {
   out
 }
 
+fn exFmtRoundHalfAway() -> string {
+  let mut out = "";
+  out += "${fmt::fixed(2.675, 2)}\n";
+  out += "${fmt::roundHalfAway(2.675, 2)}\n";
+  out += "${fmt::roundHalfAway(-0.5, 0)}\n";
+  out += "${fmt::roundHalfAway(1.005, 2) * 100.0}\n";
+  out
+}
+
 fn exFmtText() -> string {
   let mut out = "";
   out += "[${fmt::str("glyphs!", fmt::spec())}]\n";
@@ -395,6 +404,7 @@ fn main() -> i32 {
   let s = check(s, "fmt::i32", "-00007\nFF\n-ff\n", exFmtI32());
   let s = check(s, "fmt::f64", "0.13\n-0.00\n", exFmtF64());
   let s = check(s, "fmt::f64Exp", "1.063e+4\n1e+1\n", exFmtF64Exp());
+  let s = check(s, "fmt::roundHalfAway", "2.67\n2.68\n-1.0\n101.0\n", exFmtRoundHalfAway());
   let s = check(s, "fmt::text", "[glyphs]\n[glyphs!  ]\n", exFmtText());
   let s = check(s, "hex::encode", "00ff\n00FF\n72686f\n", exHexEncode());
   let s = check(s, "hex::encodeI32", "DE00\n02\n1f600\nffffffff\n", exHexEncodeI32());

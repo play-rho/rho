@@ -1492,7 +1492,7 @@ fn main() -> i32 {
               mirroring the encoding law that turns an invalid code point into U+FFFD.
             </li>
             <li>
-              Interpolation: <code>"${expr}"</code> embeds a value — every primitive but
+              String templates: interpolation <code>"${expr}"</code> embeds a value — every primitive but
               <code>unit</code> and <code>V128</code>, plus every type carrying
               <code>Show</code> — in the string. Braces inside the body are depth-counted, so
               block, <code>if</code>, <code>match</code> and struct-literal bodies interpolate
@@ -1521,7 +1521,7 @@ fn main() -> i32 {
                 <tr>
                   <th scope="row"><code>.N</code></th>
                   <td><code>f64</code>, <code>f32</code></td>
-                  <td>exact fixed form, <code>N</code> fraction digits (at most 27), ties away from zero on the binary value — <code>3.14159:.2</code> is <code>3.14</code>, <code>0.125:.2</code> is <code>0.13</code>, <code>2.675:.2</code> is <code>2.67</code>, <code>9.999:.2</code> is <code>10.00</code></td>
+                  <td>exact fixed form, <code>N</code> fraction digits (at most 27), ties away from zero on the binary value — <code>3.14159:.2</code> is <code>3.14</code>, <code>0.125:.2</code> is <code>0.13</code>, <code>2.675:.2</code> is <code>2.67</code>, <code>9.999:.2</code> is <code>10.00</code> (the decimal reading of the same digit is <code>std/fmt::roundHalfAway</code>, which rounds half away from zero on the shortest decimal and answers <code>2.68</code> there)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>.N</code></th>
@@ -1529,19 +1529,19 @@ fn main() -> i32 {
                   <td>keep the first <code>N</code> characters, never splitting a code point (<code>"héllo":.2</code> is <code>hé</code>)</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>N</code></th>
+                  <th scope="row"><code>N</code> / <code>${w}</code></th>
                   <td>any</td>
-                  <td>minimum width in characters (at most 1024); numbers right-align (pad left), strings/<code>bool</code>/<code>char</code> left-align (pad right)</td>
+                  <td>minimum width in characters — a literal digit run is bounded at 1024, a dynamic <code>${expr}</code> (any <code>i32</code> expression, evaluated at run time) is not; numbers right-align (pad left), strings/<code>bool</code>/<code>char</code> left-align (pad right)</td>
                 </tr>
                 <tr>
-                  <th scope="row"><code>&lt;</code></th>
+                  <th scope="row"><code>&lt;</code> <code>&gt;</code> <code>^</code></th>
                   <td>any</td>
-                  <td>force left alignment</td>
+                  <td>force left, right, center alignment — center splits the pad <code>need/2</code> left and the rest right</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>0</code></th>
                   <td>numbers</td>
-                  <td>zero-fill to the width after the sign (<code>42:08</code> is <code>00000042</code>, <code>-42:08</code> is <code>-0000042</code>)</td>
+                  <td>zero-fill to the width after the sign (<code>42:08</code> is <code>00000042</code>, <code>-42:08</code> is <code>-0000042</code>; behind a prefix, <code>255:0#8x</code> is <code>0x0000ff</code>)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>+</code></th>
@@ -1549,23 +1549,41 @@ fn main() -> i32 {
                   <td>prefix <code>+</code> exactly when the body prints no <code>-</code> (<code>-0.001:+.2</code> is <code>+0.00</code> — the snap dropped the minus)</td>
                 </tr>
                 <tr>
+                  <th scope="row"><code>,</code></th>
+                  <td>numbers</td>
+                  <td>grouping commas every three digits, after the sign and any radix prefix (<code>1234567:,d</code> is <code>1,234,567</code>, <code>-1234567:,</code> is <code>-1,234,567</code>, <code>200byte:,b</code> is <code>11,001,000</code>)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>#</code></th>
+                  <td>integers with a radix type</td>
+                  <td>spell the radix prefix — <code>0x</code>/<code>0X</code>/<code>0o</code>/<code>0b</code> (<code>255:#x</code> is <code>0xff</code>, <code>255:#X</code> is <code>0XFF</code>)</td>
+                </tr>
+                <tr>
                   <th scope="row"><code>x</code> <code>X</code> <code>o</code> <code>b</code> <code>d</code></th>
                   <td>integers, <code>byte</code></td>
                   <td>radix: lower/upper hex, octal, binary, explicit decimal — signed like the digit law (<code>-255:x</code> is <code>-ff</code>)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>e</code> <code>E</code></th>
+                  <td><code>f64</code>, <code>f32</code></td>
+                  <td>scientific form — with a precision, exactly that many digits after the point; without one, the shortest round-trip digits: <code>d[.ddd]e[-]exp</code>, no <code>+</code> and no zero padding — <code>12345.678:.2e</code> is <code>1.23e4</code>, <code>1e21:e</code> is <code>1e21</code>, <code>:E</code> upper-cases the letter (<code>9.95:.1e</code> is <code>9.9e0</code>, the binary truth)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p>
-            Knobs read left to right — <code>&lt;</code>, <code>+</code>, <code>0</code>, width,
-            <code>.prec</code>, radix — in Rust's order; a misplaced flag, an unknown letter
-            (<code>:z</code>), an empty spec (<code>:</code> with nothing after it) or a
-            <code>.</code> with no digits are compile-time errors (E0100) that name the problem,
-            and a spec that does not apply to the expression's type is too (E0200: a radix on
-            <code>f64</code>, a <code>+</code> or <code>.</code> on
-            <code>bool</code>/<code>char</code>). The two numeric knobs are bounded — a width
-            digit run past 1024 or a precision run past 27 (std/fmt's fixed-form domain) is
-            refused at its digits with the same E0100 voice, naming the bound. Nothing is ever
+            Knobs read left to right — the alignment letter, <code>+</code>, <code>0</code>,
+            <code>,</code>, <code>#</code>, width, <code>.prec</code>, type — in Rust's order; a
+            misplaced flag, an unknown letter (<code>:z</code>), an empty spec (<code>:</code>
+            with nothing after it) or a <code>.</code> with no digits are compile-time errors
+            (E0100) that name the problem, and a spec that does not apply to the expression's
+            type is too (E0200: a radix on <code>f64</code>, a <code>+</code> or
+            <code>.</code> on <code>bool</code>/<code>char</code>, <code>,</code> on a
+            <code>bool</code>, <code>#</code> without a radix type, a dynamic width or
+            precision whose expression is not <code>i32</code>). The literal numeric knobs are
+            bounded — a width digit run past 1024 or a precision run past 27 (std/fmt's
+            fixed-form domain) is refused at its digits with the same E0100 voice, naming the
+            bound. Nothing is ever
             silently clamped or narrowed: the spec text is known verbatim at compile time, so a
             knob that would pad a megabyte or quietly lose its digits is a spec that does not
             say what it spells, and interpolation itself stays infallible at runtime. The float
@@ -1634,9 +1652,16 @@ fn main() -> i32 {
               through their string form.
             </li>
             <li>
-              Floats print their shortest round-trip decimal, never an exponent: <code>1.0</code>
-              prints as <code>1</code>, <code>3.5</code> as <code>3.5</code>, <code>1e21</code>
-              spells out all 22 digits, and <code>-0.0</code> prints as <code>-0</code>.
+              Floats print their shortest round-trip decimal in a Rust-Debug-like layout: the
+              digits are Dragon4's — the shortest that read back — and the layout is fixed
+              while the decimal exponent of the leading digit sits in -4..15, scientific
+              <code>d[.ddd]e[-]exp</code> (no <code>+</code>, no zero padding) outside it:
+              <code>1e-4</code> prints as <code>0.0001</code>, <code>1e-5</code> as
+              <code>1e-5</code>, <code>1e15</code> as <code>1000000000000000.0</code>,
+              <code>1e16</code> as <code>1e16</code>, <code>1e21</code> as <code>1e21</code>.
+              An integral value in the fixed layout carries a trailing <code>.0</code>
+              (<code>2.0</code>, <code>-0.0</code>, <code>3.5</code> keeps its fraction), so a
+              float's text never reads as an integer's, and signed zero keeps its sign.
               <code>f32</code> values keep <code>f32</code> precision. Booleans print
               <code>true</code>/<code>false</code>, chars print as themselves, bytes print as
               decimal 0..255.

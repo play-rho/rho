@@ -1620,7 +1620,7 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   All three decode UTF-8 with one law: a byte that cannot join a well-formed sequence
   yields one U+FFFD and consumes exactly one byte, mirroring the encoding law that turns
   an invalid code point into U+FFFD.
-- Interpolation: `"${expr}"` embeds a value — every primitive but `unit` and
+- String templates: interpolation `"${expr}"` embeds a value — every primitive but `unit` and
   `V128`, plus every type carrying `Show` — in the string. Braces inside the body
   are depth-counted, so block, `if`, `match` and struct-literal bodies interpolate
   whole (`${ {5} }`, `${ P { x: 9 }.x }`), and a `::` path (`${hex::digitVal(10)}`)
@@ -1628,25 +1628,30 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   and `char` pieces are formatted directly into the result buffer — the bytes are
   exactly what the `print` formatters produce — while float and `bool` pieces go
   through their string formatters as before.
-- Format specs: `"${expr:spec}"` carries a compact knob grammar after the expression —
+- Format specs: `"${expr:spec}"` — the string template's knob half — carries a compact grammar after the expression —
   the same one colon that ends the body of every pre-0.1 program, read as a spec only
   when it starts a valid one:
 
   | spec | applies to | meaning (std/fmt::Spec's law) |
   |------|------------|-------------------------------|
-  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits (at most 27), ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` |
+  | `.N` | `f64`, `f32` | exact fixed form, `N` fraction digits (at most 27), ties away from zero on the binary value — `3.14159:.2` is `3.14`, `0.125:.2` is `0.13`, `2.675:.2` is `2.67`, `9.999:.2` is `10.00` (the decimal reading of the same digit is `std/fmt::roundHalfAway`, which rounds half away from zero on the shortest decimal and answers `2.68` there) |
   | `.N` | `string` | keep the first `N` characters, never splitting a code point (`"héllo":.2` is `hé`) |
-  | `N` | any | minimum width in characters (at most 1024); numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
-  | `<`  | any | force left alignment |
-  | `0`  | numbers | zero-fill to the width after the sign (`42:08` is `00000042`, `-42:08` is `-0000042`) |
+  | `N` / `${w}` | any | minimum width in characters — a literal digit run is bounded at 1024, a dynamic `${expr}` (any `i32` expression, evaluated at run time) is not; numbers right-align (pad left), strings/`bool`/`char` left-align (pad right) |
+  | `<` `>` `^` | any | force left, right, center alignment — center splits the pad `need/2` left and the rest right |
+  | `0`  | numbers | zero-fill to the width after the sign (`42:08` is `00000042`, `-42:08` is `-0000042`; behind a prefix, `255:0#8x` is `0x0000ff`) |
   | `+`  | numbers | prefix `+` exactly when the body prints no `-` (`-0.001:+.2` is `+0.00` — the snap dropped the minus) |
+  | `,`  | numbers | grouping commas every three digits, after the sign and any radix prefix (`1234567:,d` is `1,234,567`, `-1234567:,` is `-1,234,567`, `200byte:,b` is `11,001,000`) |
+  | `#`  | integers with a radix type | spell the radix prefix — `0x`/`0X`/`0o`/`0b` (`255:#x` is `0xff`, `255:#X` is `0XFF`) |
   | `x` `X` `o` `b` `d` | integers, `byte` | radix: lower/upper hex, octal, binary, explicit decimal — signed like the digit law (`-255:x` is `-ff`) |
+  | `e` `E` | `f64`, `f32` | scientific form — with a precision, exactly that many digits after the point; without one, the shortest round-trip digits: `d[.ddd]e[-]exp`, no `+` and no zero padding — `12345.678:.2e` is `1.23e4`, `1e21:e` is `1e21`, `:E` upper-cases the letter (`9.95:.1e` is `9.9e0`, the binary truth) |
 
-  Knobs read left to right — `<`, `+`, `0`, width, `.prec`, radix — in Rust's order; a
-  misplaced flag, an unknown letter (`:z`), an empty spec (`:` with nothing after it) or
-  a `.` with no digits are compile-time errors (E0100) that name the problem, and a spec
-  that does not apply to the expression's type is too (E0200: a radix on `f64`, a `+` or
-  `.` on `bool`/`char`). The two numeric knobs are bounded — a width digit run past 1024
+  Knobs read left to right — the alignment letter, `+`, `0`, `,`, `#`, width, `.prec`,
+  type — in Rust's order; a misplaced flag, an unknown letter (`:z`), an empty spec (`:`
+  with nothing after it) or a `.` with no digits are compile-time errors (E0100) that
+  name the problem, and a spec that does not apply to the expression's type is too
+  (E0200: a radix on `f64`, a `+` or `.` on `bool`/`char`, `,` on a `bool`, `#` without
+  a radix type, a dynamic width or precision whose expression is not `i32`). The literal
+  numeric knobs are bounded — a width digit run past 1024
   or a precision run past 27 (std/fmt's fixed-form domain) is refused at its digits with
   the same E0100 voice, naming the bound. Nothing is ever silently clamped or narrowed:
   the spec text is known verbatim at compile time, so a knob that would pad a megabyte
@@ -1692,10 +1697,15 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   through dedicated helpers that stage the digits in a small scratch area and issue
   one `fd_write` per call, newline included — no intermediate heap string; floats,
   booleans and strings go through their string form.
-- Floats print their shortest round-trip decimal, never an exponent: `1.0` prints as
-  `1`, `3.5` as `3.5`, `1e21` spells out all 22 digits, and `-0.0` prints as `-0`.
-  `f32` values keep `f32` precision. Booleans print `true`/`false`, chars print as
-  themselves, bytes print as decimal 0..255.
+- Floats print their shortest round-trip decimal in a Rust-Debug-like layout: the
+  digits are Dragon4's — the shortest that read back — and the layout is fixed while
+  the decimal exponent of the leading digit sits in -4..15, scientific `d[.ddd]e[-]exp`
+  (no `+`, no zero padding) outside it: `1e-4` prints as `0.0001`, `1e-5` as `1e-5`,
+  `1e15` as `1000000000000000.0`, `1e16` as `1e16`, `1e21` as `1e21`. An integral value
+  in the fixed layout carries a trailing `.0` (`2.0`, `-0.0`, `3.5` keeps its fraction),
+  so a float's text never reads as an integer's, and signed zero keeps its sign. `f32`
+  values keep `f32` precision. Booleans print `true`/`false`, chars print as themselves,
+  bytes print as decimal 0..255.
 - Everything else prints — and interpolates — through the **Show trait**, the
   language's one printing contract: `trait Show { fn show(self) -> string; }`,
   provided by the compiler like the operator traits, so an `impl Show for P` needs

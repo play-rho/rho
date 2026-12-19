@@ -154,9 +154,9 @@ describe("interpolation format specs: width and flags", () => {
     await pin("${i:+08}", "+0000042", "let i = 42;");
   });
 
-  it("pads strings and the plain forms on the right (Spec's Left default)", async () => {
+  it("left-aligns strings and the plain forms by default; > pads left", async () => {
     await pin("${s:10}", "hi        ", 'let s = "hi";');
-    await pin("${s:<10}", "hi        ", 'let s = "hi";');
+    await pin("${s:>10}", "        hi", 'let s = "hi";');
     await pin("${b:5}", "true ", "let b = true;");
     await pin("${c:3}", "a  ", "let c = 'a';");
   });
@@ -164,15 +164,15 @@ describe("interpolation format specs: width and flags", () => {
   it("refuses plus and zero on bool and char at compile time", () => {
     assert.equal(
       diagOf('fn main() -> i32 { let b = true; let s = "${b:+5}"; println(s); return 0; }').message,
-      "format spec '+' does not apply to 'bool'; only a width and '<' alignment do",
+      "format spec '+' does not apply to 'bool'; only a width and an alignment do",
     );
     assert.equal(
       diagOf('fn main() -> i32 { let b = true; let s = "${b:05}"; println(s); return 0; }').message,
-      "format spec '0' does not apply to 'bool'; only a width and '<' alignment do",
+      "format spec '0' does not apply to 'bool'; only a width and an alignment do",
     );
     assert.equal(
       diagOf("fn main() -> i32 { let c = 'a'; let s = \"${c:.2}\"; println(s); return 0; }").message,
-      "format spec '.2' does not apply to 'char'; only a width and '<' alignment do",
+      "format spec '.N' does not apply to 'char'; only a width and an alignment do",
     );
   });
 });
@@ -269,14 +269,14 @@ describe("interpolation format specs: refusals", () => {
   it("rejects a dot with no digits", () => {
     assert.equal(
       diagOf('fn main() -> i32 { let s = "${1:.}"; println(s); return 0; }').message,
-      "expected digits after '.' in format spec",
+      "expected digits or '${' after '.' in format spec",
     );
   });
 
   it("rejects a misplaced flag and names the order", () => {
     assert.equal(
       diagOf('fn main() -> i32 { let s = "${1:3<}"; println(s); return 0; }').message,
-      "misplaced '<' in format spec; the order is <, +, 0, width, .prec, radix",
+      "misplaced '<' in format spec; the order is <, >, ^, +, 0, ',', '#', width, .prec, type",
     );
   });
 
@@ -372,13 +372,17 @@ describe("interpolation format specs: formatter and parser round trip", () => {
     walk(parsed.module);
     assert.ok(spec && typeof spec === "object", "expected one spec'd piece");
     const knobs = spec as Record<string, unknown>;
-    assert.equal(knobs.left, false);
+    assert.equal(knobs.align, undefined);
     assert.equal(knobs.zero, true);
     assert.equal(knobs.plus, true);
+    assert.equal(knobs.group, false);
+    assert.equal(knobs.prefix, false);
     assert.equal(knobs.width, 8);
+    assert.equal(knobs.widthExpr, undefined);
     assert.equal(knobs.hasPrec, true);
     assert.equal(knobs.prec, 2);
-    assert.equal(knobs.radix, undefined);
+    assert.equal(knobs.precExpr, undefined);
+    assert.equal(knobs.type, undefined);
   });
 });
 

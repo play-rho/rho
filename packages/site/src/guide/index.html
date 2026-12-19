@@ -887,12 +887,19 @@ fn main() -> i32 {
           </p>
           <p data-i18n-html="guide.strings.body3">
             A colon after the interpolation's expression starts a format spec:
-            <code>${pi:5.2}</code> pins a float to two decimals in a width-five field,
-            <code>${code:08}</code>
-            zero-fills to the width, <code>${mask:x}</code> spells hex — alignment, an explicit
-            plus, zero fill, width, <code>.prec</code> and the radix letter, read left to right;
-            a misplaced knob or a spec the expression's type cannot take is a compile error,
-            never a runtime surprise.
+            <code>${x:.2}</code> pins a float to two decimals, <code>${code:08}</code>
+            zero-fills to the width, <code>${mask:x}</code> spells hex,
+            <code>${total:,d}</code> groups digits in threes, <code>${255:#x}</code> spells
+            the <code>0x</code> prefix, <code>${t:^8}</code> centers a title — alignment
+            (<code>&lt;</code> <code>&gt;</code> <code>^</code>), an explicit plus, zero fill,
+            grouping, the radix prefix, a literal or dynamic <code>${w}</code> width,
+            <code>.prec</code>, and the radix or exponent letter, read left to right; a
+            misplaced knob or a spec the expression's type cannot take is a compile error,
+            never a runtime surprise. Floats spell their shortest round-trip digits — fixed
+            while the decimal exponent sits in -4..15, scientific <code>d[.ddd]e[-]exp</code>
+            outside it, integral values carrying their <code>.0</code> — and
+            <code>fmt::roundHalfAway</code> answers the decimal reading (<code>2.675</code>
+            rounds to <code>2.68</code> where the template's binary truth is <code>2.67</code>).
           </p>
         </div>
         <div class="guide-cards">
