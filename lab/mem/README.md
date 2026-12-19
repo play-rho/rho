@@ -479,7 +479,7 @@ the resolver+scopes on (inert for probes without imports).
 | 28-handloop-fma-100k | the hand loop 27 must match page-for-page | 3652 | 10 | 0.63 | 0 | 1.3 |
 | 29-lazy-take-dropmost-100k | lazy take(50) early exit over 100k, 1-in-1000 filter | 6221 | 10 | 0.63 | 0 | 2.1 |
 | 30-sugar-pipeline-100k | eager filter+map+sum spelled through the dot | 4571 | 30 | 1.88 | 0 | 2.3 |
-| 31-qualified-pipeline-100k | the qualified spelling 30 must compile to | 4575 | 30 | 1.88 | 0 | 2.5 |
+| 31-qualified-pipeline-100k | the qualified twin of 30's sugar spelling | 4575 | 30 | 1.88 | 0 | 2.5 |
 
 ### Verdicts, probe by probe
 
@@ -521,15 +521,19 @@ the resolver+scopes on (inert for probes without imports).
 - **29 (lazy take early exit)**: 10p — the dropped 99.9% never
   materializes and the walk stops at the take bound. The eager collect/take
   twin's pages were never paid.
-- **30 vs 31 (method sugar vs qualified calls)**: the audit's first
-  byte-identity pair. Compiled under a COMMON label the two spellings
-  produce byte-identical modules (4506 B each, verified directly); the 4 B
-  module difference in the records above is exactly the label-length
-  difference riding the embedded program name. Same pages (30p — the eager
+- **30 vs 31 (method sugar vs qualified calls)**: the sugar is a
+  resolution-time rewrite — both spellings resolve to the same calls, so
+  nothing lowers differently — and the pair law is behavioral equality,
+  not byte equality: run.mjs's pair check pins same ret, same stdout,
+  same pages, same live. Module bytes are not compared: they ride
+  per-file source-position data and the embedded program name, so
+  spelling-neutral edits (a comment line) move them with zero code
+  change, and the few-byte difference in the records above is that
+  riding data, not a lowering difference. Same pages (30p — the eager
   filter phase materializes a 50k-slot intermediate: 6 B of slots per
   input element law, 19 B measured with the usual chain+slack
-  amplification), same ret. The sugar rewrite lowers identically; the pair
-  is the tripwire against divergence, and it is quiet.
+  amplification), same ret. The pair is the tripwire against the sugar
+  starting to lower differently, and it is quiet.
 - **Measured fact (exit-time disposal-walk stack), from the 25/26
   decomposition**: dropping a 100k-element collection of refs pushes every
   dying child onto the disposal walk's stack — 4 B per entry, doubling

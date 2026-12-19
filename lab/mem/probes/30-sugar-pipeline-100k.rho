@@ -7,13 +7,16 @@ import "std/iter";
 // RESULT of that sugar call, and `.sum()` likewise — every receiver
 // after the first is a call result, the shape the sugar law names as
 // handled directly. The law under measurement: the sugar spelling and
-// the qualified spelling (31) compile to BYTE-IDENTICAL modules (the
-// sugar is a resolution-time rewrite; nothing lowers differently) and
-// therefore identical pages — 30/31 are the audit's first probe pair
-// whose claim is equality of the module bytes themselves.
+// the qualified spelling (31) measure identically everywhere behavior is
+// defined — same exit code, same stdout, same initial/peak pages, same
+// live count — because the sugar is a resolution-time rewrite: both
+// spellings resolve to the same calls, so nothing lowers differently.
+// run.mjs's 30/31 pair check pins those columns. Module bytes are not an
+// invariant (they ride per-file source-position data and the embedded
+// program name, so even a comment edit moves them with zero code
+// change).
 // The in-code pin: the pipeline sums to 2450000 (the 27/28 constant) —
-// exit 0 says so. The pair's equality claim the audit checks directly,
-// compiling both spellings under one common label.
+// exit 0 says so.
 fn main() -> i32 {
   let mut xs: Array[i32] = Array.new(100000);
   let mut i = 0;

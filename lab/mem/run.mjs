@@ -16,8 +16,13 @@
 // The verdict, probes only: the exit status — main()'s return IS the exit
 // code, 0 means every in-code pin held (comments carry prose; the checks
 // live in the probe code) — plus the leak law live == 0, flagged as CHECK
-// when either fails. The workload examples are measured here, not judged;
-// their behavior is pinned by the example test suites.
+// when either fails. When both halves of the 30/31 method-sugar pair are
+// in the run, their behavior columns (ret, stdout, initial/peak pages,
+// live) must match — the pair law behind the sugar tripwire; a mismatch
+// exits 1. Module bytes are never compared across the pair (position data
+// and the embedded program name ride in them). The workload examples are
+// measured here, not judged; their behavior is pinned by the example test
+// suites.
 //
 //   node lab/mem/run.mjs                 # table to stdout
 //   node lab/mem/run.mjs --save lab/mem/results/run.json
@@ -136,11 +141,11 @@ async function measureProgram(label, src, displayPath, useResolver, judged) {
 
   const stdout = [];
   let mem = null;
-  // The stream capture stays inert today: a future probe that prints its own
-  // verdict lines would be judged against `stdout.join("")` here.
+  // Captured writes ride in the result as `stdoutText` so the 30/31
+  // method-sugar pair check can compare the pair's stdout columns (the
+  // probes print nothing today; a future printing probe is judged here).
   const write = (t) => {
     stdout.push(t);
-    void mem; // the write callback fires mid-run; kept for future phase probes
   };
   const inst = await instantiateRho(result.wasm.slice(), write);
   mem = inst.exports.memory;
@@ -168,6 +173,7 @@ async function measureProgram(label, src, displayPath, useResolver, judged) {
     ret,
     judged,
     exitOk,
+    stdoutText: stdout.join(""),
     wallMs: +wallMs.toFixed(1),
   };
 }
@@ -244,6 +250,43 @@ if (baseline) {
         pop.lawBytes,
       ).padStart(11)}  ${perObj.padStart(15)}`,
     );
+  }
+}
+
+// The 30/31 method-sugar pair law: the sugar is a resolution-time rewrite
+// (both spellings resolve to the same calls), so the pair must measure
+// identically everywhere behavior is defined — ret, stdout, initial/peak
+// pages, live. Module bytes are deliberately NOT compared: they ride
+// per-file source-position data and the embedded program name, so
+// spelling-neutral source edits move them with zero code change. A column
+// mismatch means the sugar rewrite started lowering differently; the
+// script exits 1 so the tripwire cannot fail quietly. Wall ms is excluded
+// by design (load-caveated).
+const PAIR_LABELS = ["30-sugar-pipeline-100k", "31-qualified-pipeline-100k"];
+const pair = PAIR_LABELS.map((l) => results.find((r) => r.label === l));
+if (pair.every(Boolean)) {
+  const [a, b] = pair;
+  const columns = [
+    ["ret", a.ret, b.ret],
+    ["stdout", a.stdoutText, b.stdoutText],
+    ["initial pages", a.initialPages, b.initialPages],
+    ["peak pages", a.peakPages, b.peakPages],
+    ["live", a.live, b.live],
+  ];
+  console.log("\nMethod-sugar pair (30 vs 31) — behavior columns:");
+  let pairOk = true;
+  for (const [name, x, y] of columns) {
+    const ok = x === y;
+    pairOk = pairOk && ok;
+    console.log(
+      `  ${name.padEnd(14)} ${JSON.stringify(x)} vs ${JSON.stringify(y)}${ok ? "" : "  <-- CHECK (pair law)"}`,
+    );
+  }
+  if (!pairOk) {
+    console.error(
+      "method-sugar pair law failed: 30 and 31 diverged in a behavior column",
+    );
+    process.exitCode = 1;
   }
 }
 
