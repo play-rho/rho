@@ -344,6 +344,7 @@ const DESIGN_OUT = [
   "S.err width must be positive and finite",
   "S.err odd-length point run",
   "S.err the rectangle's sides must be positive",
+  "S.err-bridge non-finite coordinate",
   "X.count 204",
   "X.width 45.6",
   "X.kern 31.2",
