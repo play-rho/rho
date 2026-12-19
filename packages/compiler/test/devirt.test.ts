@@ -16,7 +16,7 @@ async function runMain(source: string): Promise<{ value: number | bigint; live: 
   return { value, live: live() };
 }
 
-/** Dispatch-shape counters for one function body, descending into if/while. */
+/** Dispatch-shape counters for one function body, descending into if/while/blockScope. */
 function dispatchShape(body: IrInstr[]): { indirect: number; directHoisted: string[] } {
   const hoisted: string[] = [];
   let indirect = 0;
@@ -31,6 +31,8 @@ function dispatchShape(body: IrInstr[]): { indirect: number; directHoisted: stri
         walk(instr.else);
       } else if (instr.k === "while") {
         walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
         walk(instr.body);
       }
     }
@@ -329,5 +331,130 @@ describe("devirt: fact-killing walk over loop bodies", () => {
     // i=1: acc=2+f(1)=4, guard arm takes acc-1 -> 3, plus wide(2)+tag(3)-3 -> 5,
     // then for adds 1 -> 6. Negated: -6.
     assert.equal(value, -6);
+  });
+});
+
+describe("devirt: post-inline pass", () => {
+  /** The dispatch shape of one compiled program's main, through the full pipeline. */
+  function compiledShape(source: string): { indirect: number; directHoisted: string[] } {
+    const result = compile(source);
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    const main = result.ir!.funcs.find((f) => f.name === "main");
+    assert.ok(main, "expected a main function in the IR");
+    return dispatchShape(main!.body);
+  }
+
+  it("devirtualizes a closure passed through an inlined call's parameter", async () => {
+    // The lowerer kills the fact at the argument use; the inliner re-opens it:
+    // apply()'s parameter becomes a plain local of main holding the closure
+    // object, and the inlined body's call_indirect is statically dispatchable.
+    const source = `
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+      fn main() -> i32 {
+        let f = fn(x: i32) -> i32 { return x + 1; };
+        return apply(f, 41);
+      }
+    `;
+    const shape = compiledShape(source);
+    assert.equal(shape.indirect, 0, "the inlined parameter's dispatch must go direct");
+    assert.equal(shape.directHoisted.length, 1);
+    assert.ok(shape.directHoisted[0]!.startsWith("closure$"), "direct callee is the hoisted closure body");
+    const { value } = await runMain(source);
+    assert.equal(value, 42);
+  });
+
+  it("devirtualizes a fn reference through an inlined caller inside a loop", async () => {
+    const source = `
+      fn twice(x: i32) -> i32 { return x * 2; }
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+      fn main() -> i32 {
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 5 {
+          acc = acc + apply(twice, i);
+          i += 1;
+        }
+        acc
+      }
+    `;
+    const shape = compiledShape(source);
+    assert.equal(shape.indirect, 0, "every in-loop dispatch through the stable parameter goes direct");
+    assert.equal(shape.directHoisted.length, 1, "one loop-body call site, rewritten once");
+    const { value } = await runMain(source);
+    assert.equal(value, 20);
+  });
+
+  it("copies keep the fact: a closure moved local-to-local before an inlined call", async () => {
+    const source = `
+      fn twice(x: i32) -> i32 { return x * 2; }
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+      fn main() -> i32 {
+        let f = twice;
+        let g = f;
+        return apply(g, 21);
+      }
+    `;
+    const shape = compiledShape(source);
+    assert.equal(shape.indirect, 0);
+    const { value } = await runMain(source);
+    assert.equal(value, 42);
+  });
+
+  it("loop-carried reassignment keeps the loop body indirect through the full pipeline", () => {
+    // The stability fixpoint: the callee local's value set grows past one
+    // closure site across the back-edge, so the whole body stays indirect.
+    const shape = compiledShape(`
+      fn main() -> i32 {
+        let mut f = fn(x: i32) -> i32 { return x + 1; };
+        let mut acc = 0;
+        let mut i = 0;
+        while i < 3 {
+          acc = acc + f(i);
+          f = fn(x: i32) -> i32 { return x * 10; };
+          i += 1;
+        }
+        acc
+      }
+    `);
+    assert.equal(shape.indirect, 1, "a loop-reassigned callee must stay indirect");
+    assert.equal(shape.directHoisted.length, 0);
+  });
+
+  it("a callee read out of an array stays indirect through the full pipeline", async () => {
+    const source = `
+      fn main() -> i32 {
+        let a: Array[(i32) -> i32] = array_new();
+        a.push(fn(x: i32) -> i32 { return x * 3; });
+        return a.get(0)(7);
+      }
+    `;
+    const shape = compiledShape(source);
+    assert.equal(shape.indirect, 1, "no fact crosses a heap read");
+    const { value } = await runMain(source);
+    assert.equal(value, 21);
+  });
+
+  it("two inlined callers with different closures dispatch each to its own body", async () => {
+    const source = `
+      fn apply(f: (i32) -> i32, v: i32) -> i32 {
+        return f(v);
+      }
+      fn main() -> i32 {
+        return apply(fn(x: i32) -> i32 { return x + 1; }, 1)
+          + apply(fn(x: i32) -> i32 { return x * 100; }, 2);
+      }
+    `;
+    const shape = compiledShape(source);
+    assert.equal(shape.indirect, 0);
+    assert.equal(shape.directHoisted.length, 2);
+    assert.notEqual(shape.directHoisted[0], shape.directHoisted[1], "each site names its own closure body");
+    const { value } = await runMain(source);
+    assert.equal(value, 202);
   });
 });
