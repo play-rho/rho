@@ -907,6 +907,7 @@ export function isOverflowCheckedBinop(instr: IrInstr): boolean {
     instr.span !== undefined
   );
 }
+/**
  * A `for` loop over a `Map` or a `Set` found its table changed underneath it:
  * a `set` / `add` / `remove` (or a growth-triggering insert) on the SAME table
  * bumped its modification counter past the generation the loop recorded at
