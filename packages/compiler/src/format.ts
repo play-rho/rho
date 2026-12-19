@@ -153,9 +153,21 @@ function escapeString(s: string): string {
   for (let i = 0; i < s.length; i++) {
     const cp = s.charCodeAt(i);
     const esc = STRING_ESCAPES[cp];
-    if (esc !== undefined) out += esc;
-    else if (isRawControl(cp)) out += unicodeEscape(cp);
-    else out += s[i]!;
+    if (esc !== undefined) {
+      out += esc;
+    } else if (cp === 36 && s.charCodeAt(i + 1) === 123) {
+      // A `$` immediately before `{` must spell `\${`: the unescaped pair
+      // re-lexes as an interpolation opener, so the printed literal would
+      // run a different program (its `${...}` executed, not kept as text).
+      // A bare `$` with no brace after it is literal text on re-lex and
+      // needs no escape.
+      out += "\\${";
+      i++;
+    } else if (isRawControl(cp)) {
+      out += unicodeEscape(cp);
+    } else {
+      out += s[i]!;
+    }
   }
   return out + '"';
 }

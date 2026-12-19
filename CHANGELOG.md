@@ -2452,6 +2452,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`rho fmt` mangled every string literal whose value carries `${` — the
+  `\${` escape printed unescaped, so the formatted source re-lexed as an
+  interpolated string, a different program** — the printer re-spells a
+  string literal from its runtime value, with escapes for `\`, `"`, the
+  quote and the control characters, but not for the dollar: a source
+  `"a\${b}"` (the escape that keeps `${b}` as text) came back as
+  `"a${b}"`, which the lexer reads as an interpolation of `b`. When the
+  re-spelled body happened to parse as an expression the output slipped
+  through the safety net silently (parse-clean, comments all kept);
+  when it did not — `${}`, for one — the re-parse failed and
+  `formatResult` answered with the never-lose-a-comment refusal, blaming
+  perfectly placeable comments for the whole file. The fix is one clause
+  at the printer: a `$` immediately before `{` spells `\${` (a bare `$`
+  with no brace after it is literal text on re-lex and stays unescaped),
+  and the escape now round-trips — `rho fmt` on such a source is a
+  no-op. The formatter suite pins the shape end to end (the placeable
+  comments kept, the AST unchanged, the formatted source compiled and
+  run to the original's stdout through `instantiateRho`), and the
+  strings suite pins the compile-level law the escape spells: `"a\${b}"`
+  compiles and its runtime value is the literal five characters
+  `a${b}`.
+
 - **`time::isNegative` read every positive sub-second duration as
   negative — the loaded-machine clock-pin flake, root-caused and fixed** —
   the doc said "strictly before zero", but the body answered true whenever

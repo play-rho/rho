@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, format, formatResult, parse, scanComments } from "../src/index.js";
+import { compile, format, formatResult, instantiateRho, parse, scanComments } from "../src/index.js";
 import { FORMAT_WIDTH } from "../src/format.js";
 
 // A compiled module with a `main` imports `proc_exit` for its generated
@@ -1815,5 +1815,76 @@ describe("formatter: single-line if preservation", () => {
       "fn f(c: bool) -> i32 {\n  let v = pick(if c { 1 } else { 2 }, 3);\n  v\n}\n",
       "fn f(c: bool) -> i32 {\n  let v = pick(if c { 1 } else { 2 }, 3);\n  v\n}\n",
     );
+  });
+});
+
+describe("formatter: the \\${ escape in string literals", () => {
+  // Plain double-quoted strings on purpose: inside a template literal the
+  // `\\${...}` spelling itself interpolates.
+  const canonical =
+    "fn main() -> i32 {\n" +
+    "  // a literal dollar-brace\n" +
+    "  let s = \"a\\${b}\"; // stays text\n" +
+    "  println(s);\n" +
+    "  s.len()\n" +
+    "}\n";
+
+  it("formats a \\${ string with placeable comments without losing the escape or a comment", () => {
+    // Regression: the printer used to spell the literal's `${` unescaped, so
+    // the output re-lexed as an interpolation (a different program); when the
+    // re-spelled body then failed to re-parse, formatResult answered with the
+    // untouched-source refusal and blamed placeable comments.
+    assertWellFormatted(canonical, canonical);
+    const messy =
+      "fn main() -> i32 {\n" +
+      "  // a literal dollar-brace\n" +
+      "  let s=\"a\\${b}\"; // stays text\n" +
+      "  println(s);\n" +
+      "  s.len()\n" +
+      "}\n";
+    assertWellFormatted(messy, canonical);
+  });
+
+  it("does not report placeable comments as unplaced for an empty literal ${}", () => {
+    // The refusal shape the demo audit hit: a perfectly placeable comment
+    // above a string whose value holds `${}`. The unescaped re-spelling
+    // `${}` fails to re-parse (an interpolation body must be an
+    // expression), and the safety net used to answer with the whole
+    // comment count.
+    const src =
+      "fn main() -> i32 {\n" +
+      "  // placeable\n" +
+      "  let s = \"a\\${}\";\n" +
+      "  s.len()\n" +
+      "}\n";
+    const result = formatResult(src);
+    assert.deepEqual(result.diagnostics, [], JSON.stringify(result.diagnostics));
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text, src);
+    assert.equal(result.changed, false);
+  });
+
+  it("compiles the formatted source and runs it to the original's output", async () => {
+    const out = format(canonical);
+    assert.equal(formatResult(canonical).unplacedComments, 0);
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      assert.ok(compiled.rcVerify?.ok, JSON.stringify(compiled.rcVerify?.diagnostics));
+      let stdout = "";
+      const instance = await instantiateRho(compiled.wasm!.slice(), (chunk, fd) => {
+        if (fd === 1) stdout += chunk;
+      });
+      const ret = (instance.exports.main as () => number)();
+      const live = (instance.exports["__rho_live_objects"] as () => number)();
+      return { stdout, ret, live };
+    };
+    const fromSrc = await run(canonical);
+    const fromOut = await run(out);
+    assert.equal(fromOut.stdout, fromSrc.stdout);
+    assert.equal(fromOut.ret, fromSrc.ret);
+    assert.equal(fromOut.stdout, "a${b}\n", "the literal text must keep its dollar-brace");
+    assert.equal(fromOut.ret, 5);
+    assert.equal(fromOut.live, 0);
   });
 });
