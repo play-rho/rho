@@ -644,6 +644,7 @@ describe("abi: the boundary mapping tables", () => {
       f32: "number",
       f64: "number",
       byte: "number",
+      u32: "number",
       char: "number",
       i64: "bigint",
       bool: "boolean",

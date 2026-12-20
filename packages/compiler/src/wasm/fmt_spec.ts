@@ -2232,6 +2232,15 @@ export function specHelpers(): {
       body: (indexOf) => intSpecBody(indexOf, false, true),
     },
     {
+      name: "rho_fmt_u32_spec",
+      params: [I, I, I, I],
+      results: [I],
+      calls: ["rho_alloc"],
+      // The u32 row of the same body: the digits of the UNSIGNED 32-bit
+      // pattern (4294967295 prints itself, never a sign).
+      body: (indexOf) => intSpecBody(indexOf, false, true),
+    },
+    {
       name: "rho_fmt_i64_spec",
       params: [J, I, I, I],
       results: [I],

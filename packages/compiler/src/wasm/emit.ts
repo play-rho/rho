@@ -641,6 +641,10 @@ const SUB_I32_TRUNC_SAT_F32_S = 0x00;
 const SUB_I32_TRUNC_SAT_F64_S = 0x02;
 const SUB_I64_TRUNC_SAT_F32_S = 0x04;
 const SUB_I64_TRUNC_SAT_F64_S = 0x06;
+/** The unsigned saturating twins (0x01/0x03): the float->u32 clamp lands on
+ * 0..4294967295 — `3e9 as u32` is 3000000000, not the signed saturate 2^31-1. */
+const SUB_I32_TRUNC_SAT_F32_U = 0x01;
+const SUB_I32_TRUNC_SAT_F64_U = 0x03;
 const SUB_MEMORY_COPY = 0x0a;
 const SUB_MEMORY_FILL = 0x0b;
 
@@ -3770,6 +3774,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
       case "i32":
         return { wide: false, signed: true };
       case "byte":
+      case "u32":
         return { wide: false, signed: false };
       case "i64":
         return { wide: true, signed: true };
@@ -3819,6 +3824,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         break;
       case "i32":
       case "byte":
+      case "u32":
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
         w.byte(OP_LOCAL_GET).u32(totalL);
@@ -3861,6 +3867,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         break;
       case "i32":
       case "byte":
+      case "u32":
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
         emitConcatDigitWrite(fmt, k, lenL, wide, signed);
@@ -3900,7 +3907,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
  * concat pieces' own — the same normalize/digit/char machinery over a context
  * whose locals are this body's.
  */
-function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint8Array {
+function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "u32" | "i64"): Uint8Array {
   // params: 0 = a, 1 = v (an i32, or an i64 for the "i64" kind)
   // i32 locals: 2 = lenA, 3 = pieceLen, 4 = total, 5 = cap (then the fresh
   //   block's capacity), 6 = ptr, 7 = i (copy loop), 8 = ASCII flag,
@@ -3938,7 +3945,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint
   // The piece written at fmt.ptrL + STR_DATA + cursor (local 11).
   const writePiece = (): void => {
     if (kind === "char") emitConcatCharWrite(fmt, 9);
-    else emitConcatDigitWrite(fmt, 1, 10, wide, kind !== "byte");
+    else emitConcatDigitWrite(fmt, 1, 10, wide, kind !== "byte" && kind !== "u32");
   };
 
   get(0);
@@ -3973,7 +3980,7 @@ function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint
     w.byte(OP_I32_AND);
     set(8);
   } else {
-    emitConcatDigitCount(fmt, 1, 3, wide, kind !== "byte");
+    emitConcatDigitCount(fmt, 1, 3, wide, kind !== "byte" && kind !== "u32");
   }
 
   // total = lenA + pieceLen
@@ -11879,6 +11886,8 @@ class FuncEmitter {
                 w.byte(OP_I32_AND); // mask to the low 8 bits
               }
             }
+            // i32 -> u32 needs no opcode: the cast is the bit-pattern wrap the
+            // word already carries, and the type row says to read it unsigned.
             break;
           case "i64":
             if (to === "i32") {
@@ -11893,6 +11902,9 @@ class FuncEmitter {
               w.byte(OP_I32_WRAP_I64);
               w.byte(OP_I32_CONST).s32(255);
               w.byte(OP_I32_AND);
+            } else if (to === "u32") {
+              // Same wrap: the low 32 bits ARE the u32 value.
+              w.byte(OP_I32_WRAP_I64);
             }
             break;
           case "f32":
@@ -11902,6 +11914,9 @@ class FuncEmitter {
               w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_S);
             } else if (to === "i64") {
               w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F32_S);
+            } else if (to === "u32") {
+              // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F32_U);
             } else if (to === "byte") {
               // Saturate FIRST into 0..255: trunc_sat to i32 (NaN -> 0, values
               // clamped at the i32 bounds), then clamp to 0..255. Masking after
@@ -11919,6 +11934,9 @@ class FuncEmitter {
               w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_S);
             } else if (to === "i64") {
               w.byte(OP_PREFIX_0FC).u32(SUB_I64_TRUNC_SAT_F64_S);
+            } else if (to === "u32") {
+              // The UNSIGNED saturating truncation: 0..4294967295, NaN -> 0.
+              w.byte(OP_PREFIX_0FC).u32(SUB_I32_TRUNC_SAT_F64_U);
             } else if (to === "byte") {
               // Same saturation-first rule as f32 -> byte: wrap-then-mask would
               // turn 300.9 into 44 instead of 255.
@@ -11939,6 +11957,23 @@ class FuncEmitter {
             }
             // byte -> i32 and byte -> char need no opcode: the i32 already
             // holds the zero-extended value / the Latin-1 code point.
+            // byte -> u32 is the same identity: the word already holds the
+            // zero-extended value, now typed unsigned.
+            break;
+          case "u32":
+            if (to === "i64") {
+              // u32 is unsigned 0..2^32-1, so ZERO-extend into i64: the value
+              // 4294967295 widens to 4294967295, never the signed -1. (The
+              // same extend_u instruction byte -> i64 rides.)
+              w.byte(OP_I64_EXTEND_I32_U); // i64.extend_i32_u
+            } else if (to === "f32") {
+              // The UNSIGNED conversion: an all-ones word is 4294967295.0.
+              w.byte(OP_F32_CONVERT_I32_U); // f32.convert_i32_u
+            } else if (to === "f64") {
+              w.byte(OP_F64_CONVERT_I32_U); // f64.convert_i32_u
+            }
+            // u32 -> i32 needs no opcode: the same bits, read signed — the
+            // explicit crossing the widening lattice refuses implicitly.
             break;
           case "char":
             if (to === "byte") {
@@ -13470,9 +13505,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_str_concat_char", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("char") },
     { name: "rho_str_concat_i32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i32") },
     { name: "rho_str_concat_byte", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("byte") },
+    { name: "rho_str_concat_u32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("u32") },
     { name: "rho_str_concat_i64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop", "__rho_class_size", "__rho_class_index"], body: () => emitRhoStrConcatScalarBody("i64") },
     { name: "rho_fmt_i32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, true) },
     { name: "rho_fmt_byte", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
+    { name: "rho_fmt_u32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
     { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },
     { name: "rho_fmt_char", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitRhoFmtCharBody() },
     ...floatHelpers().map((helper) => ({ ...helper, results: helper.results })),
@@ -13486,6 +13523,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // print scratch — no heap string, no allocation, no drop.
     { name: "rho_print_i32", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, true) },
     { name: "rho_print_byte", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, false) },
+    { name: "rho_print_u32", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintIntBody(false, false) },
     { name: "rho_print_i64", params: [I, J, I], results: [], calls: [], body: () => emitRhoPrintIntBody(true, true) },
     { name: "rho_print_char", params: [I, I, I], results: [], calls: [], body: () => emitRhoPrintCharBody() },
     {
@@ -14551,6 +14589,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print") ||
     called.has("rho_print_i32") ||
     called.has("rho_print_byte") ||
+    called.has("rho_print_u32") ||
     called.has("rho_print_i64") ||
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
@@ -15426,6 +15465,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     else if (typeof dflt.value === "bigint") abiPayload.s64(dflt.value);
     else if (dflt.name === "f32") abiPayload.f32(dflt.value);
     else if (dflt.name === "f64") abiPayload.f64(dflt.value);
+    else if (dflt.name === "u32") abiPayload.s32(Number(dflt.value) | 0); // the bit pattern; the reader reads it unsigned
     else abiPayload.s32(dflt.value);
   };
   for (const exp of exports) {

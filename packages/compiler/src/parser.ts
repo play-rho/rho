@@ -165,7 +165,7 @@ function parseIntLiteralToken(tok: Token): IntLitExpr {
   let raw = tok.text;
   let suffix: string | undefined;
 
-  for (const s of ["i32", "i64", "byte"]) {
+  for (const s of ["i32", "i64", "byte", "u32"]) {
     if (raw.endsWith(s)) {
       suffix = s;
       raw = raw.slice(0, raw.length - s.length);

@@ -147,18 +147,23 @@ export interface TryInfo {
 /**
  * The `expr as Target` conversion matrix between non-heap scalar types.
  * Every pair not listed here (and not an identity) is a compile error.
- * `byte` is unsigned 8-bit, `char` a Unicode scalar value. The numeric
- * rows are complete: every i32/i64/f32/f64/byte pair is castable (the
- * matrix is the zero-extend/sign-extend/saturate table the emitter lowers),
- * and `byte -> f32/f64` ride the unsigned conversions (byte 255 is 255.0,
- * never -1.0 — byte is UNSIGNED, the signed conversion would be wrong).
+ * `byte` is unsigned 8-bit, `u32` unsigned 32-bit, `char` a Unicode scalar
+ * value. The numeric rows are complete: every i32/i64/f32/f64/byte/u32 pair
+ * is castable (the matrix is the zero-extend/sign-extend/wrap/saturate table
+ * the emitter lowers), and the unsigned-integer -> float rows
+ * (`byte -> f32/f64`, `u32 -> f32/f64`) ride the unsigned conversions (u32
+ * 0xFFFFFFFF is 4294967295.0, never -1.0 — the signed conversion would be
+ * wrong). `i32 -> u32` is the bit-pattern wrap (the explicit crossing the
+ * widening lattice refuses implicitly), `u32 -> i32` the same bits read
+ * signed.
  */
 const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
-  i32: ["i64", "f32", "f64", "byte"],
-  i64: ["i32", "f32", "f64", "byte"],
-  f32: ["f64", "i32", "i64", "byte"],
-  f64: ["f32", "i32", "i64", "byte"],
-  byte: ["i32", "i64", "f32", "f64", "char"],
+  i32: ["i64", "f32", "f64", "byte", "u32"],
+  i64: ["i32", "f32", "f64", "byte", "u32"],
+  f32: ["f64", "i32", "i64", "byte", "u32"],
+  f64: ["f32", "i32", "i64", "byte", "u32"],
+  byte: ["i32", "i64", "f32", "f64", "char", "u32"],
+  u32: ["i32", "i64", "f32", "f64"],
   char: ["i32", "byte"],
 };
 
@@ -1228,6 +1233,7 @@ const PRIMITIVE_TYPE_SPELLINGS: ReadonlySet<string> = new Set([
   "f32",
   "f64",
   "byte",
+  "u32",
   "bool",
   "char",
   "string",
@@ -3127,7 +3133,7 @@ class Checker {
 
   /** Names a type parameter may not take: primitives and built-in generics. */
   private static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
-    "i32", "i64", "f32", "f64", "bool", "byte", "char", "string", "unit",
+    "i32", "i64", "f32", "f64", "bool", "byte", "u32", "char", "string", "unit",
     "Bytes", "Array", "Map", "Set", "Weak", "Option", "Result", "Self",
   ]);
 
@@ -4884,6 +4890,7 @@ class Checker {
         t.name === "i32" ||
         t.name === "i64" ||
         t.name === "byte" ||
+        t.name === "u32" ||
         t.name === "char" ||
         t.name === "bool"
       ) {
@@ -8184,6 +8191,7 @@ class Checker {
     const i32 = this.ctx.i32;
     const i64 = this.ctx.i64;
     const byte = this.ctx.byte;
+    const u32 = this.ctx.u32;
     const f32 = this.ctx.f32;
     const f64 = this.ctx.f64;
 
@@ -8207,6 +8215,13 @@ class Checker {
         return { kind: "error" };
       }
       return byte;
+    }
+    if (lit.suffix === "u32") {
+      if (!intFits(lit.value, "u32")) {
+        this.error(intRangeMessage(lit.raw, "u32"), lit.span);
+        return { kind: "error" };
+      }
+      return u32;
     }
 
     // `f32`/`f64` suffixes never reach here: the lexer turns a suffixed
@@ -8236,6 +8251,16 @@ class Checker {
           }
           return byte;
         }
+        if (expected.name === "u32") {
+          // Hex range-checks like decimals under a signed type, and the
+          // unsigned domain has no wrap window either: `0x1FFFFFFFFu32` is
+          // an error, `0xFFFFFFFFu32` spells 4294967295 legally.
+          if (!intFits(lit.value, "u32")) {
+            this.error(intRangeMessage(lit.raw, "u32"), lit.span);
+            return { kind: "error" };
+          }
+          return u32;
+        }
         if (expected.name === "f32" || expected.name === "f64") {
           return expected.name === "f32" ? f32 : f64;
         }
@@ -8246,11 +8271,15 @@ class Checker {
     // unannotated literal outside -2147483648..2147483647 is refused (the
     // old wrap window that turned 2147483648 into -2147483648 is gone); a
     // leading '-' folds into the literal, so the minima spell directly.
+    // A positive spelling that fits u32 names the u32 suffix in the hint —
+    // `0xFFFFFFFF` and `4294967295` are exactly the spellings the unsigned
+    // type exists to carry.
     if (!intFits(lit.value, "i32")) {
-      this.error(
-        `integer literal ${lit.raw} does not fit in i32 (${I32_RANGE_TEXT}); add an 'i64' suffix or annotate the type`,
-        lit.span,
-      );
+      const u32Hint =
+        lit.value > I32_MAX && intFits(lit.value, "u32")
+          ? `; '${lit.raw}u32' spells the value as u32`
+          : "; add an 'i64' suffix or annotate the type";
+      this.error(`integer literal ${lit.raw} does not fit in i32 (${I32_RANGE_TEXT})${u32Hint}`, lit.span);
       return { kind: "error" };
     }
     return i32;
@@ -9352,7 +9381,7 @@ class Checker {
    */
   private checkInterpFormatSpec(spec: InterpFormatSpec, type: RhoType): void {
     const name = type.kind === "prim" ? type.name : undefined;
-    const isInteger = name === "i32" || name === "i64" || name === "byte";
+    const isInteger = name === "i32" || name === "i64" || name === "byte" || name === "u32";
     const isFloat = name === "f64" || name === "f32";
     const radixType = spec.type === "x" || spec.type === "X" || spec.type === "o" || spec.type === "b";
     if (spec.widthExpr !== undefined) {
@@ -9375,7 +9404,7 @@ class Checker {
     }
     if (spec.type !== undefined && radixType && !isInteger) {
       this.error(
-        `radix spec '${spec.type}' applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
+        `radix spec '${spec.type}' applies to integers (i32, i64, byte and u32) only, found '${typeName(type)}'`,
         spec.span,
       );
       return;
@@ -10249,8 +10278,10 @@ class Checker {
         }),
       ];
     }
-    if (t.kind === "prim" && (t.name === "i32" || t.name === "byte" || t.name === "char")) {
-      return [this.keyHashFold(t.name === "i32" ? member : jCast(member, "i32"))];
+    if (t.kind === "prim" && (t.name === "i32" || t.name === "byte" || t.name === "u32" || t.name === "char")) {
+      // A u32 key folds its bit pattern exactly like an i32 — the hash reads
+      // the word, the width's signedness is invisible to it.
+      return [this.keyHashFold(t.name === "i32" || t.name === "u32" ? member : jCast(member, "i32"))];
     }
     if (t.kind === "prim" && t.name === "i64") {
       // Two folds: the low half by the truncating cast, the high half shifted
@@ -11032,6 +11063,12 @@ class Checker {
       if (type.name === "i64") return jJsonCtor(jsonName, "Int", [expr]);
       if (type.name === "i32") return jJsonCtor(jsonName, "Int", [jCast(expr, "i64")]);
       if (type.name === "byte") return jJsonCtor(jsonName, "Int", [jCast(expr, "i64")]);
+      if (type.name === "u32") {
+        // The value's unsigned decimal is the JSON number: the u32 widen to
+        // i64 is lossless (0..2^32-1), so the Int carries the exact value
+        // (4294967295 stays 4294967295, never the signed -1 reading).
+        return jJsonCtor(jsonName, "Int", [jCast(expr, "i64")]);
+      }
       if (type.name === "f64") return jJsonCtor(jsonName, "Float", [expr]);
       if (type.name === "f32") return jJsonCtor(jsonName, "Float", [jCast(expr, "f64")]);
       if (type.name === "bool") return jJsonCtor(jsonName, "Bool", [expr]);
@@ -11265,6 +11302,30 @@ class Checker {
                 ),
               ),
             ]);
+          case "u32": {
+            // The Int must carry the value's unsigned reading: 0..4294967295.
+            // The `as u32` from i64 wraps, so the range gate has to hold
+            // BEFORE the cast — the same law the i32 and byte arms spell.
+            // The bound is an i64 literal directly (4294967295 does not fit
+            // the default i32 spelling the unadorned literal carries).
+            const u32High: Expr = {
+              kind: "IntLitExpr",
+              raw: "4294967295i64",
+              value: 4294967295n,
+              suffix: "i64",
+              span: showZeroSpan(),
+            };
+            return asIntMatch([
+              jArm(
+                jVariantPat("Option", "Some", [jIdentPat("n")]),
+                jIf(
+                  jBin("&&", jBin(">=", jIdent("n"), jInt(0)), jBin("<=", jIdent("n"), u32High)),
+                  jBlock([], jCast(jIdent("n"), "u32")),
+                  jBlock([jReturn(this.resultErr(jErrLit(errName, this.pathFail(pathParts, ["value out of range for u32"]), jNeg1())))], undefined),
+                ),
+              ),
+            ]);
+          }
           case "bool":
             return jMatch(jCall(jIdent("json.asBool"), [expr]), [
               jArm(jVariantPat("Option", "Some", [jIdentPat("b")]), jIdent("b")),
@@ -12762,14 +12823,15 @@ class Checker {
         if (arg.op !== "-" || arg.operand.kind !== "IntLitExpr" || arg.operand.suffix !== undefined) {
           return false;
         }
-        // A negated literal never spells a byte: byte's domain holds no
-        // negative value, so the unsigned-only target (`byte` is the only
-        // one) refuses the form outright — the operand's magnitude cannot
-        // change that. The other integer targets take it within their
-        // range; the float targets take any integer spelling.
+        // A negated literal never spells an unsigned type: byte's and u32's
+        // domains hold no negative value, so the unsigned-only targets
+        // refuse the form outright — the operand's magnitude cannot change
+        // that. The other integer targets take it within their range; the
+        // float targets take any integer spelling.
         return (
           param.kind === "prim" &&
           param.name !== "byte" &&
+          param.name !== "u32" &&
           (param.name === "f32" || param.name === "f64" || this.intLiteralFits(arg.operand.value, param.name))
         );
       case "FloatLitExpr":
@@ -14180,14 +14242,13 @@ class Checker {
       }
     }
 
-    // The i32/i64 checked arithmetic methods (see CHECKED_ARITH_OPS for the
-    // laws): one argument of the receiver's own width, an Option[T] answer.
-    // The argument is pinned to the receiver's type — a cross-width call
-    // (`5.checked_add(1i64)`) is a type error, not a silent widening — and
-    // the lowerer builds the Some/None from the branchless overflow tests,
-    // so no runtime helper and no new IR is involved.
-    if (recvType.kind === "prim" && (recvType.name === "i32" || recvType.name === "i64")) {
-      if (CHECKED_ARITH_OPS.has(methodName)) {
+    // The wide-integer method surface: checked arithmetic stays i32/i64 (its
+    // branchless overflow tests read two's-complement signs; u32's overflow
+    // law is the silent wrap, so a u32 receiver carries no checked_* row),
+    // while the bit intrinsics below it answer on u32 too — a u32 receiver
+    // keeps its own type on both the argument and the answer.
+    if (recvType.kind === "prim" && (recvType.name === "i32" || recvType.name === "i64" || recvType.name === "u32")) {
+      if (recvType.name !== "u32" && CHECKED_ARITH_OPS.has(methodName)) {
         if (expr.args.length !== 1) {
           this.error(
             `checked method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
@@ -18652,10 +18713,14 @@ class Checker {
 
     if (
       expected.kind !== "prim" ||
-      (expected.name !== "i32" && expected.name !== "i64" && expected.name !== "byte" && expected.name !== "char")
+      (expected.name !== "i32" &&
+        expected.name !== "i64" &&
+        expected.name !== "byte" &&
+        expected.name !== "u32" &&
+        expected.name !== "char")
     ) {
       return rejected(
-        `range patterns support i32, i64, byte and char scrutinees, found '${typeName(expected)}'`,
+        `range patterns support i32, i64, byte, u32 and char scrutinees, found '${typeName(expected)}'`,
       );
     }
 
@@ -18729,12 +18794,15 @@ class Checker {
 
     switch (lit.kind) {
       case "IntLitExpr": {
-        if (expected.name === "i32" || expected.name === "i64" || expected.name === "byte") {
+        if (expected.name === "i32" || expected.name === "i64" || expected.name === "byte" || expected.name === "u32") {
           if (expected.name === "i32" && !intFits(lit.value, "i32")) {
             this.error(intRangeMessage(lit.raw, "i32"), lit.span, "E0204");
           }
           if (expected.name === "byte" && !intFits(lit.value, "byte")) {
             this.error(intRangeMessage(lit.raw, "byte"), lit.span, "E0204");
+          }
+          if (expected.name === "u32" && !intFits(lit.value, "u32")) {
+            this.error(intRangeMessage(lit.raw, "u32"), lit.span, "E0204");
           }
           return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
         }
@@ -20287,17 +20355,21 @@ function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
  * The integer literal range law: the signed ranges, with no wrap window. A
  * literal — a leading '-' folded in by the parser — must fit its type's
  * signed domain: i32 -2147483648..2147483647, i64's full domain, byte
- * 0..255. The old i32 window that accepted 0..4294967295 and wrapped
- * `2147483648` into `-2147483648` silently is gone; hex bit patterns wait
- * for the unsigned types.
+ * 0..255. The unsigned domain is its own row: a `u32` literal ranges
+ * 0..4294967295 — so `0xFFFFFFFF` spells legally as a u32 (hex and decimal
+ * range-check identically; there is no bit-pattern window under a signed
+ * type). The old i32 window that accepted 0..4294967295 and wrapped
+ * `2147483648` into `-2147483648` silently is gone.
  */
 const I32_MIN = -2147483648n;
 const I32_MAX = 2147483647n;
 const I64_MIN = -9223372036854775808n;
 const I64_MAX = 9223372036854775807n;
 const BYTE_MAX = 255n;
+const U32_MAX = 4294967295n;
 const I32_RANGE_TEXT = "-2147483648..2147483647";
 const I64_RANGE_TEXT = "-9223372036854775808..9223372036854775807";
+const U32_RANGE_TEXT = "0..4294967295";
 
 /** True when `value` (a unary minus folded in, so possibly negative) fits `name`'s range. */
 function intFits(value: bigint, name: string): boolean {
@@ -20308,6 +20380,8 @@ function intFits(value: bigint, name: string): boolean {
       return value >= I64_MIN && value <= I64_MAX;
     case "byte":
       return value >= 0n && value <= BYTE_MAX;
+    case "u32":
+      return value >= 0n && value <= U32_MAX;
     case "f32":
     case "f64":
       return true; // the expectation-driven check accepts any integer spelling
@@ -20318,7 +20392,8 @@ function intFits(value: bigint, name: string): boolean {
 
 /** The out-of-range message for `name`: it names the range the code refuses. */
 function intRangeMessage(raw: string, name: string): string {
-  const range = name === "i32" ? I32_RANGE_TEXT : name === "i64" ? I64_RANGE_TEXT : "0..255";
+  const range =
+    name === "i32" ? I32_RANGE_TEXT : name === "i64" ? I64_RANGE_TEXT : name === "u32" ? U32_RANGE_TEXT : "0..255";
   return `integer literal ${raw} is out of range for ${name} (${range})`;
 }
 

@@ -212,6 +212,19 @@ function truncSatI32(v: number): number {
   return t;
 }
 
+/**
+ * The float->u32 saturating truncation, stored as the word's signed i32
+ * reading (the canonical u32 local value): NaN -> 0, everything below zero
+ * clamps at 0, everything at or above 2^32 clamps at 4294967295 (stored as
+ * the negative half its bit pattern reads). The exact double integers in
+ * 0..2^32 land unchanged — the law wasm's `i32.trunc_sat_*_u` gives.
+ */
+function truncSatU32(v: number): number {
+  const t = Math.trunc(v);
+  const c = t < 0 ? 0 : t > 4294967295 ? 4294967295 : t;
+  return c > I32_MAX ? c - 4294967296 : c;
+}
+
 /** The same into the i64 range, on exact integer-valued doubles via BigInt. */
 function truncSatI64(v: number): bigint {
   const t = Math.trunc(v);
@@ -506,6 +519,8 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return { wasm: "f32", v: Math.fround(x) };
         case "f64": return { wasm: "f64", v: x };
         case "byte": return { wasm: "i32", v: x & 255 };
+        // i32 -> u32 is the bit-pattern wrap: the word is the value.
+        case "u32": return { wasm: "i32", v: x };
         default: return undefined;
       }
     }
@@ -516,6 +531,7 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return { wasm: "f32", v: Math.fround(Number(x)) };
         case "f64": return { wasm: "f64", v: Number(x) };
         case "byte": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) & 255 };
+        case "u32": return { wasm: "i32", v: Number(BigInt.asIntN(32, x)) }; // the low 32 bits
         default: return undefined;
       }
     }
@@ -528,6 +544,7 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "f32": return fromName === "f32" ? undefined : { wasm: "f32", v: Math.fround(x) };
         case "i32": return { wasm: "i32", v: truncSatI32(x) };
         case "i64": return { wasm: "i64", v: truncSatI64(x) };
+        case "u32": return { wasm: "i32", v: truncSatU32(x) };
         case "byte": {
           const t = truncSatI32(x);
           return { wasm: "i32", v: t < 0 ? 0 : t > 255 ? 255 : t };
@@ -541,7 +558,17 @@ function foldConvert(fromName: string, toName: string, a: ConstVal): ConstVal | 
         case "i64": return { wasm: "i64", v: BigInt(x) }; // zero-extend
         case "f32": return { wasm: "f32", v: Math.fround(x) }; // unsigned
         case "f64": return { wasm: "f64", v: x }; // unsigned
+        case "u32": return { wasm: "i32", v: x }; // zero-extend: already the value
         default: return undefined;
+      }
+    }
+    case "u32": {
+      const x = a.v as number; // the word's signed i32 reading
+      switch (toName) {
+        case "i64": return { wasm: "i64", v: BigInt(x >>> 0) }; // ZERO-extend: 4294967295 stays itself
+        case "f32": return { wasm: "f32", v: Math.fround(x >>> 0) }; // unsigned read
+        case "f64": return { wasm: "f64", v: x >>> 0 }; // unsigned read
+        default: return undefined; // u32 -> i32 is the identity
       }
     }
     case "char": {

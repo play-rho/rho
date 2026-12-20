@@ -1666,7 +1666,7 @@ describe("checker: literal spellings rejected at the checker are pinned", () => 
     // is what the user sees.
     expectLiteralError(
       "fn main() -> i32 { let x = 0o17; return 0; }",
-      "unknown numeric literal suffix 'o17'; numeric suffixes are i32, i64, f32, f64 and byte",
+      "unknown numeric literal suffix 'o17'; numeric suffixes are i32, i64, u32, f32, f64 and byte",
       "E0004",
     );
   });

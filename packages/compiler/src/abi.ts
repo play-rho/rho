@@ -317,9 +317,11 @@ export interface RhoAbi {
 /**
  * The boundary scalar row of the value-mapping table: a rho
  * boundary scalar name → the TypeScript type a generated declaration spells
- * it with. `i32`, `f32`, `f64`, `byte` and `char` are numbers — a `char` is
- * its Unicode scalar value by default, with a per-export configuration
- * mapping it to a one-character string where the glue flavor applies it —
+ * it with. `i32`, `f32`, `f64`, `byte`, `u32` and `char` are numbers — a
+ * `char` is its Unicode scalar value by default, with a per-export
+ * configuration mapping it to a one-character string where the glue flavor
+ * applies it, and a `u32` is its UNSIGNED decimal reading (0..4294967295;
+ * the all-ones word comes back 4294967295, never -1) —
  * `i64` is exact as `bigint`, `bool` is `boolean`, and the unit type — which
  * never appears as a recorded result, the section simply omits it — maps to
  * `void` where a declaration needs a return type. The rich kinds (`string`,
@@ -332,6 +334,7 @@ export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
   f32: "number",
   f64: "number",
   byte: "number",
+  u32: "number",
   char: "number",
   i64: "bigint",
   bool: "boolean",
@@ -713,6 +716,9 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       if (name === "i64") return { kind: "scalar", name, value: readS64() };
       if (name === "f32") return { kind: "scalar", name, value: readF32() };
       if (name === "f64") return { kind: "scalar", name, value: readF64() };
+      // A u32 default spells its bit pattern; the JS value is the UNSIGNED
+      // reading (0xFFFFFFFFu32 fills 4294967295, never -1).
+      if (name === "u32") return { kind: "scalar", name, value: readS32() >>> 0 };
       return { kind: "scalar", name, value: readS32() };
     }
     if (row === 1) return { kind: "string", value: readName() };

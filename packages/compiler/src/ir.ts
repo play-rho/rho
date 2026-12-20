@@ -27,7 +27,7 @@ import { Span } from "./span.js";
 export type IrWasmType = WasmVal;
 
 /** A scalar piece of an interpolation: formatted straight into the concat result buffer. */
-export type InterpPieceKind = "str" | "i32" | "byte" | "i64" | "char";
+export type InterpPieceKind = "str" | "i32" | "byte" | "u32" | "i64" | "char";
 
 export interface IrLocal {
   index: number;

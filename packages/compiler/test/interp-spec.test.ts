@@ -117,15 +117,15 @@ describe("interpolation format specs: radix", () => {
   it("refuses a radix on floats, bool and char at compile time", () => {
     assert.equal(
       diagOf('fn main() -> i32 { let f = 1.5; let s = "${f:x}"; println(s); return 0; }').message,
-      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'f64'",
+      "radix spec 'x' applies to integers (i32, i64, byte and u32) only, found 'f64'",
     );
     assert.equal(
       diagOf('fn main() -> i32 { let b = true; let s = "${b:x}"; println(s); return 0; }').message,
-      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'bool'",
+      "radix spec 'x' applies to integers (i32, i64, byte and u32) only, found 'bool'",
     );
     assert.equal(
       diagOf("fn main() -> i32 { let c = 'a'; let s = \"${c:x}\"; println(s); return 0; }").message,
-      "radix spec 'x' applies to integers (i32, i64 and byte) only, found 'char'",
+      "radix spec 'x' applies to integers (i32, i64, byte and u32) only, found 'char'",
     );
   });
 });

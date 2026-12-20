@@ -3,7 +3,7 @@
  * section into the rows a playground panel shows (one per `pub fn`, with its
  * exact scalar signature), and turning an operator's text into the JS values
  * the WebAssembly embedding accepts at that boundary (`number` for i32/f32/
- * f64/byte, `bigint` for i64, `boolean` for bool — the same mapping
+ * f64/byte/u32, `bigint` for i64, `boolean` for bool — the same mapping
  * `RHO_SCALAR_TS_TYPES` spells for declarations). An i64 argument is parsed
  * to its exact `bigint` always: the generated glue also accepts a safe
  * integer `number` on an i64 parameter (converting with `BigInt(v)`), but
@@ -82,7 +82,7 @@ export function exportRows(abi: RhoAbi | undefined): ExportRow[] {
 }
 
 /** How a parameter type asks to be edited, and what the wasm side expects. */
-export type ScalarInputKind = "integer" | "float" | "byte" | "char" | "boolean" | "unsupported";
+export type ScalarInputKind = "integer" | "float" | "byte" | "u32" | "char" | "boolean" | "unsupported";
 
 /** Classify one boundary type name for input rendering and validation. */
 export function scalarInputKind(type: string): ScalarInputKind {
@@ -95,6 +95,8 @@ export function scalarInputKind(type: string): ScalarInputKind {
       return "float";
     case "byte":
       return "byte";
+    case "u32":
+      return "u32";
     case "char":
       return "char";
     case "bool":
@@ -151,6 +153,15 @@ export function parseScalarArgument(type: string, text: string): ParsedArgument 
       const value = Number(input);
       if (value < 0 || value > 255) {
         return { ok: false, message: "out of byte range (0 to 255)" };
+      }
+      return { ok: true, value };
+    }
+    case "u32": {
+      // The UNSIGNED reading: 0..4294967295 (the all-ones word is a value).
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      const value = Number(input);
+      if (!Number.isSafeInteger(value) || value < 0 || value > 4294967295) {
+        return { ok: false, message: "out of u32 range (0 to 4294967295)" };
       }
       return { ok: true, value };
     }

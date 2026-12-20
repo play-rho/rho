@@ -207,12 +207,57 @@ const BINARY_IR_OP: Record<BinaryOp, IrBinOp> = {
 };
 
 /**
- * IR operator for a right shift on `left`'s type: `byte` holds unsigned 8-bit
- * values, so `>>` shifts in zeros (`shr_u`); i32 and i64 are signed, so `>>`
- * propagates the sign bit (`shr_s`).
+ * True for the primitives whose wasm word reads as an UNSIGNED bit pattern
+ * in the operations where signedness is observable: `u32` (an i32 local the
+ * div/rem/compare/shift instructions read unsigned). The narrow unsigned
+ * types are NOT rows here — `byte` (0..255) and `u16` (0..65535) never go
+ * negative in their canonical form, so the signed instructions order and
+ * divide them identically to the unsigned ones and the signed opcodes stay.
+ */
+function isUnsignedWord(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "u32";
+}
+
+/**
+ * IR operator for a right shift on `left`'s type: an unsigned word (`byte`,
+ * `u32`) shifts zeros in (`shr_u`); the signed widths propagate the sign
+ * bit (`shr_s`).
  */
 function irOpForRightShift(left: RhoType): IrBinOp {
-  return left.kind === "prim" && left.name === "byte" ? "shr_u" : "shr_s";
+  return left.kind === "prim" && (left.name === "byte" || left.name === "u32") ? "shr_u" : "shr_s";
+}
+
+/**
+ * IR operator for an ordering comparison on the operand type: `u32` orders
+ * its bit pattern unsigned (`lt_u`/`le_u`/`gt_u`/`ge_u` — 4294967295 is the
+ * largest value, not -1 the smallest); every other scalar keeps the signed
+ * instruction.
+ */
+function irOpForCompare(op: "lt" | "le" | "gt" | "ge", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op;
+  switch (op) {
+    case "lt":
+      return "lt_u";
+    case "le":
+      return "le_u";
+    case "gt":
+      return "gt_u";
+    case "ge":
+      return "ge_u";
+  }
+}
+
+/**
+ * IR operators for `/` and `%` on the operand type: `u32` divides and takes
+ * its remainder unsigned (`udiv`/`urem` — the quotient of an all-ones word
+ * by 2 is 2147483647, not -1073741824). Both keep the div-trap span law:
+ * the zero divisor traps, and the signed `MIN / -1` corner the emitter
+ * checks for on `div` does not exist unsigned (the emitter already keys
+ * that check to the signed `div` op).
+ */
+function irOpForDivRem(op: "/" | "%", type: RhoType): IrBinOp {
+  if (!isUnsignedWord(type)) return op === "/" ? "div" : "rem";
+  return op === "/" ? "udiv" : "urem";
 }
 
 /** The IR operator each compound assignment lowers to (except `=` and string `+=`). */
@@ -225,9 +270,9 @@ function irOpForCompoundAssign(op: AssignOp, targetType: RhoType): IrBinOp | und
     case "*=":
       return "mul";
     case "/=":
-      return "div";
+      return irOpForDivRem("/", targetType);
     case "%=":
-      return "rem";
+      return irOpForDivRem("%", targetType);
     case "&=":
       return "and";
     case "|=":
@@ -515,6 +560,7 @@ const FORMATTER_FOR_KIND: Record<InterpPieceKind, string> = {
   str: "",
   i32: "rho_fmt_i32",
   byte: "rho_fmt_byte",
+  u32: "rho_fmt_u32",
   i64: "rho_fmt_i64",
   char: "rho_fmt_char",
 };
@@ -526,6 +572,10 @@ function textFormatter(type: RhoType): string | undefined {
       return "rho_fmt_i32";
     case "byte":
       return "rho_fmt_byte";
+    case "u32":
+      // The unsigned decimal of the bit pattern: `${u}` on an all-ones word
+      // prints 4294967295, never the signed -1.
+      return "rho_fmt_u32";
     case "i64":
       return "rho_fmt_i64";
     case "char":
@@ -549,6 +599,8 @@ function printDirectHelper(type: RhoType): string | undefined {
       return "rho_print_i32";
     case "byte":
       return "rho_print_byte";
+    case "u32":
+      return "rho_print_u32";
     case "i64":
       return "rho_print_i64";
     case "char":
@@ -5517,7 +5569,17 @@ class Lowerer {
     // Byte masking law: every arithmetic result on byte operands is reduced to
     // its low 8 bits where the result is produced.
     const mask = isByteType(leftType) && masksByteResult(expr.op);
-    const op = expr.op === ">>" ? irOpForRightShift(leftType) : BINARY_IR_OP[expr.op];
+    // The unsigned word picks its own instructions: u32 divides, orders and
+    // shifts its bit pattern unsigned (udiv/urem, lt_u and twins, shr_u);
+    // every other type keeps the signed table entry.
+    const op =
+      expr.op === ">>"
+        ? irOpForRightShift(leftType)
+        : expr.op === "/" || expr.op === "%"
+          ? irOpForDivRem(expr.op, leftType)
+          : expr.op === "<" || expr.op === "<=" || expr.op === ">" || expr.op === ">="
+            ? irOpForCompare(BINARY_IR_OP[expr.op] as "lt" | "le" | "gt" | "ge", leftType)
+            : BINARY_IR_OP[expr.op];
     const operandWasm = wasmOf(leftType);
     this.emit({
       k: "binop",
@@ -6546,6 +6608,7 @@ class Lowerer {
     switch (name) {
       case "i32":
       case "byte":
+      case "u32":
       case "i64": {
         const value = this.evalToTemp(expr, "spec.value");
         if (value === undefined) return undefined;
@@ -6553,7 +6616,14 @@ class Lowerer {
         this.emit({
           k: "call",
           dst: text.index,
-          func: name === "i64" ? "rho_fmt_i64_spec" : name === "byte" ? "rho_fmt_byte_spec" : "rho_fmt_i32_spec",
+          func:
+            name === "i64"
+              ? "rho_fmt_i64_spec"
+              : name === "byte"
+                ? "rho_fmt_byte_spec"
+                : name === "u32"
+                  ? "rho_fmt_u32_spec"
+                  : "rho_fmt_i32_spec",
           args: [
             value.index,
             widthTemp("spec.width").index,
@@ -6796,6 +6866,8 @@ class Lowerer {
         return "i32";
       case "byte":
         return "byte";
+      case "u32":
+        return "u32";
       case "i64":
         return "i64";
       case "char":
@@ -6843,7 +6915,9 @@ class Lowerer {
               ? "rho_str_concat_i32"
               : kind === "byte"
                 ? "rho_str_concat_byte"
-                : "rho_str_concat_i64";
+                : kind === "u32"
+                  ? "rho_str_concat_u32"
+                  : "rho_str_concat_i64";
         scalar = { func, expr: part.expr };
       }
     }
@@ -11232,14 +11306,17 @@ class Lowerer {
         this.emit({
           k: "binop",
           dst: geTemp.index,
-          op: "ge",
+          // The unsigned word orders its range unsigned (a u32 pattern's
+          // high half reads negative signed — the signed `ge` would admit
+          // only bit patterns below 2^31).
+          op: irOpForCompare("ge", info.type),
           wasm,
           lhs: lhs.index,
           rhs: loTemp.index,
         });
         const hiTemp = this.newTemp(info.type, "rngHi");
         this.emit({ k: "const", dst: hiTemp.index, wasm, value: info.hi });
-        const cmpOp: IrBinOp = info.inclusive ? "le" : "lt";
+        const cmpOp: IrBinOp = irOpForCompare(info.inclusive ? "le" : "lt", info.type);
         const leTemp = this.newTemp(BOOL_TYPE, "rngLe");
         this.emit({
           k: "binop",

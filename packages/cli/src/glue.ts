@@ -68,7 +68,7 @@
  *
  *   rho                        JavaScript                        declaration
  *   -------------------------  -------------------------------   ------------------------------
- *   i32, byte                  number (range-checked)            number
+ *   i32, byte, u32             number (range-checked)            number
  *   i64                        bigint, or a safe integer         bigint | number (param);
  *                              number on a parameter             bigint (result)
  *   f32, f64                   number (NaN/±Infinity pass)       number
@@ -242,6 +242,10 @@ const SCALAR_CHECKS: Record<string, (arg: string) => string> = {
   f32: (a) => `typeof ${a} === "number"`,
   f64: (a) => `typeof ${a} === "number"`,
   byte: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 255`,
+  // A u32 takes the value's UNSIGNED reading: 0..4294967295. The wasm call
+  // carries the same 32-bit word either way, but the validation refuses the
+  // signed spelling (-1 is not a u32 value) so the boundary law is exact.
+  u32: (a) => `Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 4294967295`,
   char: (a) =>
     `typeof ${a} === "number" && Number.isSafeInteger(${a}) && ${a} >= 0 && ${a} <= 0x10ffff && !(${a} >= 0xd800 && ${a} <= 0xdfff)`,
   bool: (a) => `typeof ${a} === "boolean"`,
@@ -260,6 +264,8 @@ function expectedOf(value: RhoAbiValueType): string {
         return "a number (NaN and ±Infinity pass through exactly)";
       case "byte":
         return "a byte (integer in [0, 255])";
+      case "u32":
+        return "a u32 (integer in [0, 4294967295])";
       case "char":
         return "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)";
       case "bool":
