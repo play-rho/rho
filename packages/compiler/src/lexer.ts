@@ -108,32 +108,39 @@ export interface CommentToken {
   end: number;
 }
 
-export const KEYWORDS: Readonly<Record<string, TokenKind>> = {
-  fn: "Fn",
-  let: "Let",
-  mut: "Mut",
-  struct: "Struct",
-  enum: "Enum",
-  match: "Match",
-  if: "If",
-  else: "Else",
-  while: "While",
-  loop: "Loop",
-  return: "Return",
-  break: "Break",
-  continue: "Continue",
-  true: "True",
-  false: "False",
-  pub: "Pub",
-  import: "Import",
-  const: "Const",
-  trait: "Trait",
-  impl: "Impl",
-  for: "For",
-  as: "As",
-  dyn: "Dyn",
-  extern: "Extern",
-};
+// The table sits on a null prototype: identifier source text is the lookup
+// key, and on a plain object every Object.prototype member name (`toString`,
+// `constructor`, ...) would answer an inherited value and misclassify a
+// legal identifier as a keyword. Only the literal keys below may answer.
+export const KEYWORDS: Readonly<Record<string, TokenKind>> = Object.assign(
+  Object.create(null) as Record<string, TokenKind>,
+  {
+    fn: "Fn",
+    let: "Let",
+    mut: "Mut",
+    struct: "Struct",
+    enum: "Enum",
+    match: "Match",
+    if: "If",
+    else: "Else",
+    while: "While",
+    loop: "Loop",
+    return: "Return",
+    break: "Break",
+    continue: "Continue",
+    true: "True",
+    false: "False",
+    pub: "Pub",
+    import: "Import",
+    const: "Const",
+    trait: "Trait",
+    impl: "Impl",
+    for: "For",
+    as: "As",
+    dyn: "Dyn",
+    extern: "Extern",
+  },
+);
 
 function isDigit(ch: number): boolean {
   return ch >= 48 && ch <= 57; // '0'..'9'

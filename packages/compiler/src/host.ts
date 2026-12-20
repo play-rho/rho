@@ -221,12 +221,19 @@ export function rhoClockGroupFor(wasm: Uint8Array<ArrayBufferLike>): WebAssembly
   } catch {
     return undefined; // let instantiate report an unreadable module
   }
+  // The table lookup carries a hasOwn guard: the import field name is
+  // module-controlled source text, and a bare member lookup would answer an
+  // inherited Object.prototype function for fields like `toString`, binding
+  // a bogus clock instead of leaving the import unbound for the engine's
+  // missing-import refusal.
+  const clockFn = (name: string): ((...args: unknown[]) => number) | undefined =>
+    Object.hasOwn(RHO_CLOCK_TABLE, name) ? RHO_CLOCK_TABLE[name] : undefined;
   let group: Record<string, (...args: unknown[]) => number> | undefined;
   for (const imp of WebAssembly.Module.imports(mod)) {
     if (imp.kind !== "function" || imp.module !== RHO_CLOCK_NAMESPACE) continue;
     const fn =
-      RHO_CLOCK_TABLE[imp.name] ??
-      (imp.name.includes("::") ? RHO_CLOCK_TABLE[imp.name.slice(imp.name.lastIndexOf("::") + 2)] : undefined);
+      clockFn(imp.name) ??
+      (imp.name.includes("::") ? clockFn(imp.name.slice(imp.name.lastIndexOf("::") + 2)) : undefined);
     if (fn === undefined) continue;
     if (group === undefined) group = {};
     group[imp.name] = fn;

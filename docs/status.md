@@ -312,6 +312,11 @@ registry disagree, so the page cannot drift from the probes.
 - `lex/x-high-byte-refusal`
 - `lex/x-ascii-boundary-ok`
 
+## proto
+
+- `proto/fn-decl-call`
+- `proto/var-name-proto-key`
+
 ## lit
 
 - `lit/i32-wrap-window`

@@ -1476,6 +1476,12 @@ fn main() -> i32 {
   ["lex/char-escape-set", "fn main() -> i64 {\n  let a = '\\0';\n  let b = '\\x41';\n  let c = '\\'';\n  let d = '\\\\';\n  let bi = (b as i32) as i64 * 10;\n  let ci = (c as i32) as i64;\n  let di = (d as i32) as i64;\n  return (a as i32) as i64 * 1000 + bi + ci + di;\n}\n", "", 781n],
   ["lex/separator-law", 'fn main() -> i32 {\n  return 1__2 + 1_ + 0x_FF;\n}\n', "", 268],
   ["lex/nul-string-len", 'fn main() -> i32 {\n  let s = "a\\x00b";\n  return s.len();\n}\n', "", 3],
+  // The Object.prototype class: identifier classification answers only the
+  // keyword table's literal own keys, so a name inherited from
+  // Object.prototype (`toString`, `__proto__`, ...) is a legal identifier
+  // everywhere — a top-level fn, a local, a struct field, a trait method.
+  ["proto/fn-decl-call", 'fn toString() -> i32 { 10 }\nfn valueOf() -> i32 { 20 }\nfn constructor() -> i32 { 30 }\nfn hasOwnProperty() -> i32 { 40 }\nfn __proto__() -> i32 { 50 }\nfn main() -> i32 {\n  let mut sum = toString();\n  sum += valueOf();\n  sum += constructor();\n  sum += hasOwnProperty();\n  sum += __proto__();\n  sum\n}\n', "", 150],
+  ["proto/var-name-proto-key", 'struct ProtoBox {\n  toString: i32,\n  valueOf: i32,\n  constructor: i32,\n  hasOwnProperty: i32,\n  protoField: i32,\n}\ntrait ProtoShape {\n  fn toString(self) -> i32;\n  fn valueOf(self) -> i32;\n}\nimpl ProtoShape for ProtoBox {\n  fn toString(self) -> i32 { self.toString + self.valueOf }\n  fn valueOf(self) -> i32 { self.constructor + self.hasOwnProperty + self.protoField }\n}\nfn main() -> i32 {\n  let mut __proto__ = 1;\n  __proto__ += 4;\n  let b = ProtoBox { toString: 10, valueOf: 20, constructor: 30, hasOwnProperty: 40, protoField: 50 };\n  __proto__ + b.toString() + b.valueOf()\n}\n', "", 155],
   ["lit/i32-wrap-window", 'fn main() -> i32 {\n  let x: i32 = 2147483648;\n  let y: i32 = 4294967295;\n  if x == -2147483648 && y == -1 { return 1; }\n  return 0;\n}\n', "", 1],
   ["byte/edge-wrap", 'fn main() -> i32 {\n  let mut b: byte = 255;\n  b += 1;\n  let up = b as i32;\n  b = 0;\n  b -= 1;\n  let down = b as i32;\n  return up * 1000 + down;\n}\n', "", 255],
 

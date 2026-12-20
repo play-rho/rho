@@ -4030,7 +4030,11 @@ class Checker {
       Option: 1, Result: 2, weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
     };
     if (te.typeArgs.length > 0) {
-      const arity = builtinArity[te.name];
+      // hasOwn guard: `te.name` is user source text, and a bare member
+      // lookup would answer an inherited Object.prototype function for
+      // names like `toString`, turning the "unknown type" path below into
+      // a garbled arity diagnostic.
+      const arity = Object.hasOwn(builtinArity, te.name) ? builtinArity[te.name] : undefined;
       const generic = this.genericStructs.has(te.name) || this.genericEnums.has(te.name);
       if (generic) {
         const decl = this.genericStructs.get(te.name) ?? this.genericEnums.get(te.name)!;

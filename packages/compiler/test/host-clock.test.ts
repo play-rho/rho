@@ -115,6 +115,27 @@ fn main() -> i32 { let t = hiccups(); return 0; }
     assert.match(run1.error ?? "", /rho_clock\.hiccups/);
   });
 
+  it("a rho_clock extern named like an inherited Object.prototype member binds nothing, never a prototype function", async () => {
+    // `toString` is a legal identifier, so this extern declaration
+    // compiles — and the clock table binds by exact name: an uncovered
+    // name binds no group at all. A bare member lookup over the table
+    // would answer Object.prototype.toString here and bind a bogus clock
+    // instead of leaving the shortfall to the engine's named refusal.
+    const PROTO_CLOCK = `extern "rho_clock" fn toString() -> f64;
+fn main() -> i32 { let t = toString(); return 0; }
+`;
+    const result = compile(PROTO_CLOCK);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.equal(
+      rhoClockGroupFor(result.wasm!),
+      undefined,
+      "an inherited-member-named clock binds no group — never a prototype function",
+    );
+    const run1 = await run(PROTO_CLOCK);
+    assert.equal(run1.ok, false, "the uncovered import fails the run");
+    assert.match(run1.error ?? "", /rho_clock\.toString/);
+  });
+
   it("a declared but never-called clock extern contributes no import and no group", async () => {
     // The tree-shaking law every extern keeps, crossing the clock
     // namespace: the declaration alone is not the import — the reachable
