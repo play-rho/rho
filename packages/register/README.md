@@ -41,14 +41,33 @@ tarballs install together in one npm command — npm resolves the inter-package
 ## Projects and std imports
 
 A `rho.toml` above the imported file shapes the compile exactly as it shapes
-`rho build`: the `[build]` emit options, the `[web]` per-export glue
-configuration, and the `[dependencies]` graph (path and npm entries alike —
-an npm dependency must be installed; nothing fetches). Profiles are a CLI
-flag concept and do not apply. Without a manifest the file compiles as a
-single-file program with the builtin `std` dependency every host registers —
-`import "std/json";` works exactly as it does under `rho run`. The builtin's
-root follows the std resolution order: an npm-installed `@play-rho/std`
-above the file wins over the std `@play-rho/cli` bundles.
+`rho run`: the mode-resolved `[build]` emit options, the `[web]` per-export
+glue configuration, and the `[dependencies]` graph (path and npm entries
+alike — an npm dependency must be installed; nothing fetches). The host's
+mode decides debug: `NODE_ENV` keys it — `"production"` → release,
+`"development"` → dev, unset (a run path) → dev — and the mode maps the
+manifest's `[profiles.dev]` / `[profiles.release]` over `[build]`, so a
+project's dev profile applies under `node --import @play-rho/register` the
+way it does under `rho run`. A release build with debug (or alloc-log, or
+coverage) on prints a WARNING naming the cost and the fix;
+`rhoRegister({ strict: true })` or `RHO_STRICT=1` refuses the load instead.
+Every automatic decision logs one INFO line naming its mode, its signal and
+its profile, once, on the first `.rho` load. Without a manifest the file
+compiles as a single-file program with the builtin `std` dependency every
+host registers — `import "std/json";` works exactly as it does under
+`rho run`. The builtin's root follows the std resolution order: an
+npm-installed `@play-rho/std` above the file wins over the std
+`@play-rho/cli` bundles.
+
+Options (`rhoRegister({...})`, all optional; unknown keys are refused by
+name): `externs` (the externs host module specifier), `config` (a pinned
+`rho.toml` path, or `null` for no manifest walk), `mode` (`"dev"` /
+`"release"` / `"auto"`), `debug` (`true` / `"full"` / `false` — an explicit
+debug request beats every manifest layer; `"full"` warns: it is a
+debugger's request, never a mode's), `std` (`false` removes the builtin
+AND refuses `import "std/…"` naming the setting), `features` (the wasm
+feature tiers, over the manifest's `[build] features`) and `strict` (the
+warning law's errors).
 
 ## Refusals
 

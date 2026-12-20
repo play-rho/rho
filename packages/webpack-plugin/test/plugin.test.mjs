@@ -16,7 +16,7 @@
  * 4. The builtin std dependency answers a plain `import "std/hex";` with no
  *    manifest in play.
  * 5. A rho.toml above the source shapes the build ([dependencies]), and the
- *    `manifest` option pins one for sources the walk cannot reach.
+ *    `config` option pins one for sources the walk cannot reach.
  */
 
 import { describe, it } from "node:test";
@@ -238,7 +238,7 @@ describe("@play-rho/webpack-plugin", () => {
     }
   });
 
-  it("the manifest option pins one rho.toml for sources the walk-up cannot reach", async () => {
+  it("the config option pins one rho.toml for sources the walk-up cannot reach", async () => {
     const out = outDir("manifest-pin");
     try {
       // The .rho source sits OUTSIDE the project directory (a shared or
@@ -268,7 +268,7 @@ describe("@play-rho/webpack-plugin", () => {
 
       // With the pin, the manifest's dependency graph answers.
       const outfile = join(out, "app.mjs");
-      const json = await webpackBuild(join(out, "elsewhere", "app.mjs"), out, { manifest: join(dir, "rho.toml") });
+      const json = await webpackBuild(join(out, "elsewhere", "app.mjs"), out, { config: join(dir, "rho.toml") });
       assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
       const run = runBundle(outfile);
       assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
@@ -302,7 +302,7 @@ describe("@play-rho/webpack-plugin", () => {
   it("unknown options are refused by name, in the plugin and in the loader", async () => {
     assert.throws(
       () => rhoWebpackPlugin({ featurz: ["simd"] }),
-      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, stdRoot, manifest, features, simd/,
+      /unknown rhoWebpackPlugin option 'featurz' — known keys: externs, dts, config, mode, debug, std, features, simd, link, strict/,
     );
     const out = outDir("loader-unknown");
     try {

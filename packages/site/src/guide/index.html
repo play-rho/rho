@@ -1372,6 +1372,19 @@ fn main() -> i32 {
             hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every
             call site fails with <code>E0213</code>, pointing at the line.
           </p>
+          <p data-i18n-html="guide.profiles.mode">
+            The host's mode decides debug: <code>rho run</code> and <code>rho test</code> select
+            <code>[profiles.dev]</code> when the manifest defines it, <code>rho build</code> and
+            <code>rho package</code> select <code>[profiles.release]</code> — and every automatic
+            decision logs one line naming its mode, its signal and its profile. A release build
+            with <code>debug</code> (or <code>alloc-log</code>, or <code>coverage</code>) on
+            warns, naming the cost and the fix; <code>RHO_STRICT=1</code> fails the build instead;
+            a dev build with <code>debug = false</code> logs an INFO line; and
+            <code>debug = "full"</code> is a debugger's request (the DAP adapter), never a mode's.
+            The build integrations detect the same way — vite keys on <code>NODE_ENV</code>, then
+            <code>config.command</code>; webpack on <code>compiler.options.mode</code>; esbuild and
+            the Node loader on <code>NODE_ENV</code>.
+          </p>
         </div>
         <div>
           <pre class="code"><code>[build]

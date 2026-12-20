@@ -91,6 +91,7 @@ const FLAGS = [
   "--stack-budget",
   "--fixed-memory",
   "--oom-hook",
+  "--debug",
   "--wasmtime",
   "--extern",
   "--leak-report",

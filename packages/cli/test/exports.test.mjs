@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { generateModuleDeclarations } from "@play-rho/cli/embed";
 import { browserslistFeatureDecision, browserslistSimdDecision } from "@play-rho/cli/browserslist";
 import { generateGlue, generateGlueDeclarations } from "@play-rho/cli/glue";
-import { rhoProjectOptionsForFile } from "@play-rho/cli/embed";
+import { rhoHostContextForFile } from "@play-rho/cli/embed";
 import { entryPath, loadDependencyScopes, loadManifest, ManifestError } from "@play-rho/cli/manifest";
 import { compile, readRhoAbi, walkDeclarableMethods } from "@play-rho/compiler";
 
@@ -74,7 +74,7 @@ function stripCustomSection(wasm, name) {
 }
 
 describe("cli: the exports map", () => {
-  it("declares exactly the browserslist, doc, embed, glue and manifest subpaths, and every target exists", () => {
+  it("declares exactly the browserslist, doc, embed, glue, hostmode, manifest, profiles and std subpaths, and every target exists", () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
     // The CLI itself is a bin, not a library entry: importing the package
     // root would run the command, so `.` stays undeclared on purpose.
@@ -83,12 +83,16 @@ describe("cli: the exports map", () => {
     // at a .rho file, the diagnostics as one refusal message, the glue
     // embedding, and the declarations written beside a source. `./browserslist`
     // is the feature-gate mapping the vite and webpack plugins apply.
+    // `./hostmode` is the mode law itself (item 53): the per-host detection
+    // and the one precedence chain the plugins and the CLI resolve through.
     assert.deepEqual(Object.keys(pkg.exports).sort(), [
       "./browserslist",
       "./doc",
       "./embed",
       "./glue",
+      "./hostmode",
       "./manifest",
+      "./profiles",
       "./std",
     ]);
     for (const [subpath, conditions] of Object.entries(pkg.exports)) {
@@ -254,7 +258,7 @@ describe("cli: generateGlueDeclarations", () => {
     assert.equal(named?.replace("@play-rho/webpack-plugin", "@play-rho/cli"), dts);
   });
 
-  it("rhoProjectOptionsForFile: the features override decides the gate over the manifest's", () => {
+  it("rhoHostContextForFile: the features override decides the gate over the manifest's", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-embed-features-"));
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
@@ -264,24 +268,28 @@ describe("cli: generateGlueDeclarations", () => {
       );
       writeFileSync(join(dir, "src", "main.rho"), "fn main() -> i32 {\n  0\n}\n");
       const file = join(dir, "src", "main.rho");
+      // A quiet release decision (no profiles, nothing to warn about): the
+      // context itself stays silent, the manifest's list stands.
+      const decision = { host: "test", modeDecision: { mode: "release", signal: "test" } };
       // Without an override the manifest's list stands.
-      const plain = rhoProjectOptionsForFile(file);
+      const plain = rhoHostContextForFile(file, decision);
       assert.deepEqual(plain.projectOptions.build?.features, ["simd"]);
+      assert.deepEqual(plain.lines, [], "nothing resolved, nothing logged");
       // The integration's own list rides last, like a CLI flag.
-      const override = rhoProjectOptionsForFile(file, { features: [] });
+      const override = rhoHostContextForFile(file, { ...decision, features: [] });
       assert.deepEqual(override.projectOptions.build?.features, []);
       // The deprecated simd spelling maps onto the same gate.
-      const deprecated = rhoProjectOptionsForFile(file, { simd: false });
+      const deprecated = rhoHostContextForFile(file, { ...decision, simd: false });
       assert.equal(deprecated.projectOptions.build?.simd, false);
       // With no manifest and no opinion, no gate rides at all (a second
       // scratch dir: the walk from `dir` finds the manifest written above).
       const bareDir = mkdtempSync(join(tmpdir(), "rho-embed-bare-"));
       try {
         writeFileSync(join(bareDir, "bare.rho"), "fn main() -> i32 {\n  0\n}\n");
-        const bare = rhoProjectOptionsForFile(join(bareDir, "bare.rho"));
+        const bare = rhoHostContextForFile(join(bareDir, "bare.rho"), decision);
         assert.equal(bare.projectOptions.build, undefined);
         // The same file with an opinion spelled: the gate rides without a manifest.
-        const gatedBare = rhoProjectOptionsForFile(join(bareDir, "bare.rho"), { features: ["simd"] });
+        const gatedBare = rhoHostContextForFile(join(bareDir, "bare.rho"), { ...decision, features: ["simd"] });
         assert.deepEqual(gatedBare.projectOptions.build?.features, ["simd"]);
       } finally {
         rmSync(bareDir, { recursive: true, force: true, maxRetries: 5 });
@@ -291,7 +299,7 @@ describe("cli: generateGlueDeclarations", () => {
     }
   });
 
-  it("rhoProjectOptionsForFile: a pinned manifest shapes the scopes without the walk", () => {
+  it("rhoHostContextForFile: a pinned manifest shapes the scopes without the walk", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-embed-manifest-"));
     try {
       mkdirSync(join(dir, "proj", "src"), { recursive: true });
@@ -304,23 +312,26 @@ describe("cli: generateGlueDeclarations", () => {
       // A file OUTSIDE the project directory: the walk-up law finds no
       // manifest for it, but the pinned manifest answers.
       writeFileSync(join(dir, "app.rho"), 'import "geom/len" as len;\n\nfn main() -> i32 {\n  0\n}\n');
-      const unpinned = rhoProjectOptionsForFile(join(dir, "app.rho"));
-      assert.deepEqual(unpinned.projectOptions.scopes.map((s) => s.dir), [dir], "the walk found no manifest: one root scope over the file's directory");
-      const pinned = rhoProjectOptionsForFile(join(dir, "app.rho"), { manifest: join(dir, "proj", "rho.toml") });
+      const decision = { host: "test", modeDecision: { mode: "release", signal: "test" } };
+      const unpinned = rhoHostContextForFile(join(dir, "app.rho"), decision);
+      assert.equal(unpinned.manifestPath, null, "the walk found no manifest");
+      assert.deepEqual(unpinned.projectOptions.scopes.map((s) => s.dir), [dir], "one root scope over the file's directory");
+      const pinned = rhoHostContextForFile(join(dir, "app.rho"), { ...decision, config: join(dir, "proj", "rho.toml") });
+      assert.equal(pinned.manifestPath, join(dir, "proj", "rho.toml"));
       assert.equal(pinned.projectOptions.scopes.length, 2, "the project root plus the geom dependency");
       assert.deepEqual(pinned.projectOptions.build?.oom, "trap");
       // A relative spelling resolves against the working directory.
       const wasCwd = process.cwd();
       process.chdir(dir);
       try {
-        const relative = rhoProjectOptionsForFile(join(dir, "app.rho"), { manifest: "proj/rho.toml" });
+        const relative = rhoHostContextForFile(join(dir, "app.rho"), { ...decision, config: "proj/rho.toml" });
         assert.equal(relative.projectOptions.scopes.length, 2, "resolved against the working directory");
       } finally {
         process.chdir(wasCwd);
       }
       // A manifest spelled but missing is the manifest loader's own error.
       assert.throws(
-        () => rhoProjectOptionsForFile(join(dir, "app.rho"), { manifest: "proj/nope.toml" }),
+        () => rhoHostContextForFile(join(dir, "app.rho"), { ...decision, config: "proj/nope.toml" }),
         /failed to read/,
       );
     } finally {

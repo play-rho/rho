@@ -252,3 +252,26 @@ export function resolveActiveBuild(
   }
   return { base: layerProfileOver(manifest.build, profile), profileName };
 }
+
+/**
+ * The profile a host's MODE maps to (`[profiles.dev]` / `[profiles.release]`,
+ * or a raw mode name like staging): selected only when the manifest defines
+ * the table — without one the `[build]` section applies as is, and nothing
+ * changed. The same cross-layer checks an explicit `--profile` runs apply
+ * here (a mode-mapped profile that conflicts with `[build]` is an activation
+ * error too, thrown as `ProfileError`).
+ */
+export function resolveModeBuild(
+  manifest: Manifest | undefined,
+  profileName: string,
+): { base: BuildConfig; profileName?: string } {
+  if (manifest === undefined || manifest.profiles[profileName] === undefined) {
+    return { base: manifest?.build ?? { oom: "trap", fixedMemory: false } };
+  }
+  const profile = manifest.profiles[profileName]!;
+  const conflict = crossLayerConflict(manifest.build, profile, profileName);
+  if (conflict !== undefined) {
+    throw new ProfileError(conflict);
+  }
+  return { base: layerProfileOver(manifest.build, profile), profileName };
+}

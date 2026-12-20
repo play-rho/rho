@@ -191,6 +191,24 @@ import {
   TS_IDENTIFIER,
   TS_RESERVED,
   walkDeclarableMethods,
+  ALLOC_LOG_ENTRY_SIZE,
+  ALLOC_LOG_STATE_ADDR,
+  TRACE_ENTRY_BYTES,
+  TRACE_STACK_BASE,
+  TRACE_STACK_COUNT,
+  TRACE_STACK_MAX_FRAMES,
+  TRAP_KIND_ASSERT,
+  TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_INT_OVERFLOW,
+  TRAP_KIND_MAP_MUTATED,
+  TRAP_KIND_NEG_LEN,
+  TRAP_KIND_NONE,
+  TRAP_KIND_OOM,
+  TRAP_KIND_OPTION_NONE,
+  TRAP_KIND_RESULT_ERR,
+  TRAP_KIND_STACK,
+  TRAP_RECORD_ADDR,
   type RhoAbi,
   type RhoAbiArrayKind,
   type RhoAbiExport,
@@ -205,6 +223,30 @@ export interface ModuleImport {
   module: string;
   name: string;
   kind: string;
+}
+
+/**
+ * The debug carry (item 53): the source table a debug build embeds into the
+ * generated glue, so a runtime error renders the trap record's own text and
+ * the shadow call stack the build kept — the same words `rho run` prints,
+ * located `file:line:col` against the compile. The host passes it only for
+ * a build with the debug instruments on (debug = true/"full", or the
+ * allocation log the leak report reads); a release build passes nothing and
+ * the glue stays byte-identical to the plain shape.
+ */
+export interface GlueDebugCarry {
+  /**
+   * Per module, in composite order: the display path the build prints, the
+   * module's base offset inside the composite source, and the offsets each
+   * of the module's own lines starts at (`lineStartsOf`).
+   */
+  modules: { name: string; base: number; lines: number[] }[];
+  /**
+   * A dev build prints the leak report to the console on page unload (the
+   * allocation-log walk the `rho run --leak-report` shape mirrors). Release
+   * builds leave it off even when a warned debug shape rides them.
+   */
+  leakReport?: boolean;
 }
 
 /** What `generateGlue` produced for one module. */
@@ -1227,6 +1269,15 @@ export function generateGlue(
      * its own loader) stays byte-identical to before.
      */
     wasmName?: string;
+    /**
+     * The debug carry (a debug build only): the compile's source table, so
+     * a runtime error under this glue renders the trap record and the
+     * shadow call stack (`integer overflow at src/main.rho:5:9` under the
+     * `at fn (…) ← …` trace), and — dev flavor — the leak report prints to
+     * the console on page unload. Absent (every release build): none of it
+     * is emitted and the text stays byte-identical to the plain shape.
+     */
+    debug?: GlueDebugCarry;
   },
 ): GlueResult | undefined {
   const abi = readRhoAbi(wasm);
@@ -1807,6 +1858,151 @@ export function generateGlue(
   emit("    return { view, bytes };");
   emit("  };");
 
+  // The debug carry (item 53): the trap record and the shadow call stack,
+  // rendered the way `rho run` prints them, located against the compile's
+  // own source table. Emitted only for a build with the debug instruments
+  // on; a release glue carries none of it.
+  const debugCarry = opts?.debug;
+  if (debugCarry !== undefined) {
+    emit("  // The debug build's runtime rendering: the compile's source table, the");
+    emit("  // trap record's own text, and the shadow call stack under a runtime");
+    emit("  // error — the same words 'rho run' prints, located file:line:col.");
+    emit(`  const __MODS = [`);
+    for (const mod of debugCarry.modules) {
+      emit(`    { n: ${JSON.stringify(mod.name)}, b: ${mod.base}, l: [${mod.lines.join(", ")}] },`);
+    }
+    emit(`  ];`);
+    emit(`  const __DEC = new TextDecoder(); // non-fatal: invalid UTF-8 reads as U+FFFD`);
+    emit(`  const __LOC = (offset) => {`);
+    emit(`    let lo = 1, hi = __MODS.length - 1, mod = __MODS[0];`);
+    emit(`    while (lo <= hi) { const mid = (lo + hi) >> 1; if (__MODS[mid].b <= offset) { mod = __MODS[mid]; lo = mid + 1; } else { hi = mid - 1; } }`);
+    emit(`    const local = offset - mod.b;`);
+    emit(`    if (local < 0) return undefined;`);
+    emit(`    let a = 1, z = mod.l.length - 1, line = 0;`);
+    emit(`    while (a <= z) { const mid = (a + z) >> 1; if (mod.l[mid] <= local) { line = mid; a = mid + 1; } else { z = mid - 1; } }`);
+    emit(`    return mod.n + ":" + (line + 1) + ":" + (local - mod.l[line] + 1);`);
+    emit(`  };`);
+    emit(`  const __TRAP = () => {`);
+    emit(`    const { view } = V();`);
+    emit(`    const kind = view.getUint32(${TRAP_RECORD_ADDR}, true);`);
+    emit(`    if (kind === ${TRAP_KIND_NONE}) return null;`);
+    emit(`    const index = view.getInt32(${TRAP_RECORD_ADDR} + 4, true);`);
+    emit(`    const length = view.getUint32(${TRAP_RECORD_ADDR} + 8, true);`);
+    emit(`    const offset = view.getUint32(${TRAP_RECORD_ADDR} + 12, true);`);
+    emit(`    let what;`);
+    emit(`    switch (kind) {`);
+    emit(`      case ${TRAP_KIND_INDEX_OOB}: what = "index " + index + " out of bounds (length " + length + ")"; break;`);
+    emit(`      case ${TRAP_KIND_OOM}: what = "out of memory (" + index + " bytes)"; break;`);
+    emit(`      case ${TRAP_KIND_DIV_FAULT}: what = "integer division fault (divisor " + index + ")"; break;`);
+    emit(`      case ${TRAP_KIND_INT_OVERFLOW}: what = "integer overflow"; break;`);
+    emit(`      case ${TRAP_KIND_STACK}: what = "stack budget exceeded (used " + length + " of " + index + " bytes)"; break;`);
+    emit(`      case ${TRAP_KIND_ASSERT}: {`);
+    emit(`        const p = view.getUint32(${TRAP_RECORD_ADDR} + 16, true);`);
+    emit(`        const l = view.getUint32(${TRAP_RECORD_ADDR} + 20, true);`);
+    emit(`        const msg = p > 0 && l > 0 ? __DEC.decode(V().bytes.subarray(p, p + l)) : undefined;`);
+    emit(`        what = "assertion failed: " + (msg ?? "<unreadable message>");`);
+    emit(`        break;`);
+    emit(`      }`);
+    emit(`      case ${TRAP_KIND_RESULT_ERR}: {`);
+    emit(`        const p = index;`);
+    emit(`        let payload;`);
+    emit(`        if (p > 0) { const { view: rv, bytes: rb } = V(); const len = rv.getUint32(p + 12, true); if (len > 0 && p + 20 + len <= rb.length) payload = __DEC.decode(rb.subarray(p + 20, p + 20 + len)); }`);
+    emit(`        what = payload !== undefined ? "main returned Err('" + payload + "')" : "main returned Err";`);
+    emit(`        break;`);
+    emit(`      }`);
+    emit(`      case ${TRAP_KIND_OPTION_NONE}: what = "unwrap on None"; break;`);
+    emit(`      case ${TRAP_KIND_NEG_LEN}: what = "negative length (count " + index + ")"; break;`);
+    emit(`      case ${TRAP_KIND_MAP_MUTATED}: what = "map changed during iteration"; break;`);
+    emit(`      default: what = "runtime failure (kind " + kind + ")"; break;`);
+    emit(`    }`);
+    emit(`    const at = offset > 0 ? __LOC(offset) : undefined;`);
+    emit(`    return at === undefined ? what : what + " at " + at;`);
+    emit(`  };`);
+    emit(`  const __TRACE = () => {`);
+    emit(`    const { view, bytes } = V();`);
+    emit(`    const base = view.getUint32(${TRACE_STACK_BASE}, true);`);
+    emit(`    const count = view.getUint32(${TRACE_STACK_COUNT}, true);`);
+    emit(`    if (base === 0 || count === 0) return undefined;`);
+    emit(`    const n = Math.min(count, ${TRACE_STACK_MAX_FRAMES});`);
+    emit(`    const parts = [];`);
+    emit(`    for (let i = n - 1; i >= 0; i--) {`);
+    emit(`      const entry = base + i * ${TRACE_ENTRY_BYTES};`);
+    emit(`      if (entry + ${TRACE_ENTRY_BYTES} > bytes.length) break;`);
+    emit(`      const ptr = view.getUint32(entry, true);`);
+    emit(`      const len = view.getUint32(entry + 4, true);`);
+    emit(`      const off = view.getUint32(entry + 8, true);`);
+    emit(`      const name = ptr > 0 && len > 0 ? __DEC.decode(bytes.subarray(ptr, ptr + len)) : "?";`);
+    emit(`      const at = off > 0 ? __LOC(off) : undefined;`);
+    emit(`      const body = at === undefined ? (name || "?") : (name || "?") + " (" + at + ")";`);
+    emit(`      parts.push(i === n - 1 ? "at " + body : body);`);
+    emit(`    }`);
+    emit(`    const rest = count - n;`);
+    emit(`    if (rest > 0) parts.push("... " + rest + " more");`);
+    emit(`    return parts.length > 0 ? parts.join(" ← ") : undefined;`);
+    emit(`  };`);
+    emit(`  // A runtime error from a module call renders as the checked trap text`);
+    emit(`  // under the shadow call stack; an error the compiler did not`);
+    emit(`  // instrument (kind 0, a TypeError, an extern throw) passes through.`);
+    emit(`  const __rhoRethrow = (err) => {`);
+    emit(`    if (!(err instanceof WebAssembly.RuntimeError)) return err;`);
+    emit(`    const what = __TRAP();`);
+    emit(`    if (what === null) return err;`);
+    emit(`    const trace = __TRACE();`);
+    emit(`    const out = new Error(trace === undefined ? what : what + "\\n" + trace);`);
+    emit(`    out.name = "RhoRuntimeError";`);
+    emit(`    throw out;`);
+    emit(`  };`);
+    if (debugCarry.leakReport === true) {
+      emit(`  // The dev build's page-unload leak report: the allocation-log walk`);
+      emit(`  // 'rho run --leak-report' prints, one line per leaked type, the`);
+      emit(`  // sites located against the source table. A clean heap prints`);
+      emit(`  // nothing.`);
+      emit(`  if (typeof window !== "undefined") {`);
+      emit(`    window.addEventListener("pagehide", () => {`);
+      emit(`      const live = M.__rho_live_objects();`);
+      emit(`      if (live === 0) return;`);
+      emit(`      const { view, bytes } = V();`);
+      emit(`      const base = view.getUint32(${ALLOC_LOG_STATE_ADDR}, true);`);
+      emit(`      const cap = view.getUint32(${ALLOC_LOG_STATE_ADDR} + 4, true);`);
+      emit(`      const buckets = new Map();`);
+      emit(`      if (base !== 0 && cap !== 0) {`);
+      emit(`        for (let slot = 0; slot < cap; slot++) {`);
+      emit(`          const entry = base + slot * ${ALLOC_LOG_ENTRY_SIZE};`);
+      emit(`          if (entry + ${ALLOC_LOG_ENTRY_SIZE} > bytes.length) break;`);
+      emit(`          const ptr = view.getUint32(entry, true);`);
+      emit(`          if (ptr === 0 || ptr === 0xffffffff) continue;`);
+      emit(`          const tag = view.getUint32(entry + 4, true);`);
+      emit(`          const site = view.getUint32(entry + 8, true);`);
+      emit(`          const key = tag + "@" + site;`);
+      emit(`          const row = buckets.get(key);`);
+      emit(`          if (row === undefined) buckets.set(key, { tag, site, count: 1 });`);
+      emit(`          else row.count++;`);
+      emit(`        }`);
+      emit(`      }`);
+      emit(`      const byTag = new Map();`);
+      emit(`      for (const row of buckets.values()) {`);
+      emit(`        const t = byTag.get(row.tag) ?? { sites: [], total: 0 };`);
+      emit(`        t.sites.push({ site: row.site, count: row.count });`);
+      emit(`        t.total += row.count;`);
+      emit(`        byTag.set(row.tag, t);`);
+      emit(`      }`);
+      emit(`      const lines = ["rho leak report: " + live + " live objects at page unload"];`);
+      emit(`      const order = [...byTag.entries()].sort((x, y) => y[1].total - x[1].total);`);
+      emit(`      for (const [tag, t] of order) {`);
+      emit(`        const sites = t.sites.sort((x, y) => (y.count !== x.count ? y.count - x.count : x.site - y.site)).map(({ site }) => {`);
+      emit(`          if (site === 0) return "runtime helpers";`);
+      emit(`          const at = __LOC(site);`);
+      emit(`          return at === undefined ? "source offset " + site : at;`);
+      emit(`        });`);
+      emit(`        lines.push("  " + t.total + " × type " + tag + " (allocated at " + sites.join(", ") + ")");`);
+      emit(`      }`);
+      emit(`      console.error(lines.join("\\n"));`);
+      emit(`    }, { once: true });`);
+      emit(`  }`);
+    }
+    emit("");
+  }
+
   const hasRichImports = abi.imports.some(
     (imp) => imp.params.some((p) => p.kind !== "scalar") || (imp.result !== undefined && imp.result.kind !== "scalar"),
   );
@@ -2131,6 +2327,13 @@ export function generateGlue(
       .map((_, i) => (expDefaults[i] !== undefined ? `arg${i} = ${jsDefaultLiteral(expDefaults[i]!)}` : `arg${i}`))
       .join(", ");
     emit(`  const ${exp.name} = (${wrapperParams}) => {`);
+    // The debug carry wraps every method body: a checked trap renders as
+    // the record's text under the shadow call stack (the TypeError law is
+    // untouched — validation failures pass through the rethrower as they
+    // are). A release build wraps nothing.
+    if (debugCarry !== undefined) {
+      emit("    try {");
+    }
     // Validate everything first: no allocation, no crossing on a wrong call.
     // A composite parameter validates recursively (the descriptor's phrases
     // name the parameter plus the field/variant path that failed); a typed
@@ -2382,6 +2585,9 @@ export function generateGlue(
         emit("    FREE(r);");
         emit("    return out;");
       }
+    }
+    if (debugCarry !== undefined) {
+      emit("    } catch (err) { throw __rhoRethrow(err); }");
     }
     emit("  };");
     emit("");

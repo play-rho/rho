@@ -9,7 +9,10 @@
  * `liveObjects` and `setWrite`, with the whole module object as the default
  * export. The wasm rides the served source as base64; the write shim
  * branches on `process.versions.node`, so the same output runs in Node and
- * in a browser bundle.
+ * in a browser bundle. A `.d.ts` is written beside each `.rho` source (the
+ * `dts` option, default on — the same declarations the vite and webpack
+ * integrations write), so the import type-checks with no editor plugin;
+ * gitignore `*.rho.d.ts` in the app.
  *
  *   import esbuild from "esbuild";
  *   import { rhoEsbuildPlugin } from "@play-rho/esbuild-plugin";
@@ -38,10 +41,21 @@
  * snippet.
  *
  * A `rho.toml` above the source shapes the build exactly as it shapes
- * `rho build`: the `[build]` emit options, the `[web]` per-export glue
+ * `rho build`: the mode-resolved `[build]` emit options (the mode-mapped
+ * `[profiles.<mode>]` table layered over it), the `[web]` per-export glue
  * configuration, and the `[dependencies]` graph (`import "std/json";` works
  * with no manifest at all — the builtin `std` dependency every host
- * registers).
+ * registers). The host's mode decides debug (item 53): esbuild keys on
+ * NODE_ENV ("production" → release, "development" → dev, unset — this is a
+ * build tool — release, the signal says so); an explicit
+ * `rhoEsbuildPlugin({ debug })` beats every manifest layer. A release build
+ * with debug (or alloc-log, or coverage) on warns — naming the cost and the
+ * fix — and `strict: true` (or `RHO_STRICT=1`) makes the warning an error; a
+ * dev build with debug = false logs an INFO line. Every automatic decision
+ * logs its mode, its signal and its profile (once per build, on the first
+ * compile). What debug carries: a debug build's glue renders the trap record
+ * and the shadow call stack under a runtime error, and a dev build prints
+ * the leak report to the console on page unload.
  *
  * Host functions for `extern` declarations come from one module configured
  * once: `rhoEsbuildPlugin({ externs: "./rho-env.mjs" })` — its default
@@ -61,15 +75,21 @@ import path from "node:path";
 
 import { compileProject } from "@play-rho/compiler";
 import {
-  RhoEmbedError,
   displayPathOf,
-  embedGlueModule,
+  lineStartsOf,
   rhoDiskResolver,
   rhoDiagnosticsMessage,
+  rhoHostContextForFile,
   rhoModuleSurface,
-  rhoProjectOptionsForFile,
+  refusingStdResolver,
+  RhoEmbedError,
+  writeModuleDeclarations,
+  embedGlueModule,
 } from "@play-rho/cli/embed";
+import type { HostLogLine } from "@play-rho/cli/hostmode";
+import { formatHostLine, nodeEnvMode } from "@play-rho/cli/hostmode";
 import { ManifestError } from "@play-rho/cli/manifest";
+import { ProfileError } from "@play-rho/cli/profiles";
 import type { Plugin } from "esbuild";
 
 /** Options of `rhoEsbuildPlugin` — all optional. */
@@ -83,26 +103,78 @@ export interface RhoEsbuildPluginOptions {
    */
   externs?: string;
   /**
-   * The directory the builtin `std` dependency resolves `import "std/…";`
-   * into, in three spellings: undefined (the default) follows the std
-   * resolution order at the source file — an npm-installed `@play-rho/std`
-   * wins over the std the CLI package bundles (this plugin's dependency —
-   * the glue generator lives there too); a path pins your own std root; and
-   * `null` turns the builtin off, so a std import only resolves when the
-   * project's manifest wires its own dependency.
+   * Write the generated `.d.ts` beside each `.rho` source (default true),
+   * the same declarations the vite and webpack integrations write. The file
+   * only appears when its text changes, so watch-mode rebuilds stay quiet.
    */
-  stdRoot?: string | null;
+  dts?: boolean;
   /**
-   * Compile the `.rho` imports with the compiler's SIMD builtin surface
-   * available (the V128 arithmetic methods, the splats and the window
-   * loads/stores over Array/Bytes). `false` rejects every SIMD call at its
-   * site with a pointed E0213 diagnostic — the build for engines without
-   * wasm SIMD (a module carrying v128 instructions does not even load in
-   * one) wants it off. Unlike the vite plugin there is no browserslist
-   * reading here: absent, the compiler's default (on) applies.
+   * The `rho.toml` every `.rho` compile in this build runs with: a path
+   * (relative to the working directory, absolute passes through) pins one
+   * manifest; `null` removes the manifest walk — every file compiles
+   * standalone. Default: the walk up from each source, exactly as the CLI's
+   * walk runs at the file. A manifest spelled here must exist.
+   */
+  config?: string | null;
+  /**
+   * The mode the build compiles under, overriding the detection: "dev" or
+   * "release" ("auto", the default, detects). The mode maps the manifest's
+   * `[profiles.dev]` / `[profiles.release]` table over `[build]` and turns
+   * the warning law's release/dev lines; see the module doc comment.
+   */
+  mode?: "dev" | "release" | "auto";
+  /**
+   * The debug build for every `.rho` compile (true: the overflow traps and
+   * the shadow call stack; "full": the instrumented debugger build, which a
+   * debugger requests — never a mode — and which warns here; false:
+   * explicit off). When spelled it beats the manifest and every
+   * `[profiles.<mode>]` layer — item 53's precedence, explicit option
+   * first. Undefined: the manifest's resolved shape stands.
+   */
+  debug?: boolean | "full";
+  /**
+   * The std dependency: `true` (the default) registers the builtin — the
+   * npm-installed `@play-rho/std` above the project wins over the std the
+   * CLI package bundles, and an explicit `[dependencies] std = …` manifest
+   * entry wins over both. `false` removes the builtin AND refuses `import
+   * "std/…"` with an error naming the setting — std is a dependency, not a
+   * root (there is no `stdRoot`; the option was removed with item 53's
+   * option shrink).
+   */
+  std?: boolean;
+  /**
+   * The wasm feature tiers the build declares, spelled exactly — the
+   * generalization of the old `simd` option. The list is handed to the
+   * compiler as `build.features`: omitting `"simd"` rejects every SIMD call
+   * at its site with a pointed E0213 diagnostic. Unknown names are a build
+   * error naming the known set (`WASM_FEATURES`). Unlike the vite plugin
+   * there is no browserslist reading here: absent, the manifest's
+   * `[build] features` (or the compiler's default) applies — features never
+   * vary by mode.
+   */
+  features?: string[];
+  /**
+   * DEPRECATED — the SIMD tier's old spelling, kept one release; spell
+   * `features` instead (`simd: false` is `features: []`, `simd: true` is
+   * `features: ["simd"]`). When both options appear, `features` wins.
    */
   simd?: boolean;
+  /**
+   * Overrides the manifest's `[link]` table (item 52's separate-wasm
+   * linking). Validated here, carried for the linking the manifest table
+   * grows; a `[link]` section today has nothing to override.
+   */
+  link?: { separate?: string[] };
+  /**
+   * Escalates the warning law to errors for CI: a release build with debug
+   * (or alloc-log, or coverage) on fails the build instead of warning.
+   * `RHO_STRICT=1` spells the same demand in the environment.
+   */
+  strict?: boolean;
 }
+
+/** The option keys the plugin accepts, spelled once for the refusal below. */
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "std", "features", "simd", "link", "strict"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -122,13 +194,71 @@ export class RhoCompileError extends Error {
  * story.
  */
 export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin {
+  if (typeof options !== "object" || options === null) {
+    throw new Error(`rhoEsbuildPlugin options must be an object, found ${typeof options}`);
+  }
+  // Unknown keys are refused by name; the removed spellings are refused
+  // with their cure named (stdRoot died with item 53's option shrink).
+  for (const key of Object.keys(options)) {
+    if (key === "stdRoot") {
+      throw new Error(
+        "unknown rhoEsbuildPlugin option 'stdRoot' — removed: std is the @play-rho/std dependency (overridden by " +
+          "a path dependency in rho.toml); pass rhoEsbuildPlugin({ std: false }) to compile without std",
+      );
+    }
+    if (!KNOWN_KEYS.includes(key)) {
+      throw new Error(`unknown rhoEsbuildPlugin option '${key}' — known keys: ${KNOWN_KEYS.join(", ")}`);
+    }
+  }
+  if (options.mode !== undefined && options.mode !== "auto" && options.mode !== "dev" && options.mode !== "release") {
+    throw new Error(
+      `rhoEsbuildPlugin option 'mode' must be "dev", "release" or "auto", found ${JSON.stringify(options.mode)}`,
+    );
+  }
+  if (
+    options.debug !== undefined &&
+    options.debug !== true &&
+    options.debug !== false &&
+    options.debug !== "full"
+  ) {
+    throw new Error(
+      `rhoEsbuildPlugin option 'debug' must be true, false or "full", found ${JSON.stringify(options.debug)}`,
+    );
+  }
+  if (options.std !== undefined && typeof options.std !== "boolean") {
+    throw new Error(`rhoEsbuildPlugin option 'std' must be true or false, found ${JSON.stringify(options.std)}`);
+  }
+
   return {
     name: "@play-rho/esbuild-plugin",
     setup(build) {
       const externs = options.externs;
-      const loaderOptions = {
-        ...(options.stdRoot !== undefined ? { stdRoot: options.stdRoot } : {}),
-        ...(options.simd !== undefined ? { simd: options.simd } : {}),
+      // The MODE, decided once per build (item 53's detection law): an
+      // explicit option first, then NODE_ENV — esbuild is a build tool, so
+      // with NODE_ENV saying nothing the release shape is the default and
+      // the signal names that fallback.
+      const detected = nodeEnvMode(process.env.NODE_ENV, {
+        mode: "release",
+        signal: "NODE_ENV unset (build default)",
+      });
+      const modeDecision =
+        options.mode !== undefined && options.mode !== "auto"
+          ? { mode: options.mode, signal: `rhoEsbuildPlugin({ mode: "${options.mode}" })` }
+          : detected;
+      // The decision lines print once per build, on the first compile (the
+      // setup hook has no root to resolve a manifest at); the warning law's
+      // lines ride the same resolution, and strict fails the file that
+      // trips it.
+      let logged = false;
+      const logOnce = (lines: HostLogLine[], fail: (text: string) => void): void => {
+        if (logged) {
+          return;
+        }
+        logged = true;
+        for (const line of lines) {
+          if (line.level === "error") fail(line.text);
+          else console.error(formatHostLine(line));
+        }
       };
 
       // Every .rho specifier resolves to its absolute path under the "file"
@@ -155,11 +285,31 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
         try {
           const source = readFileSync(file, "utf8");
           const moduleName = path.basename(file, ".rho");
-          const { projectOptions, web } = rhoProjectOptionsForFile(file, loaderOptions);
+          const context = rhoHostContextForFile(file, {
+            host: "esbuild",
+            modeDecision,
+            ...(options.config !== undefined ? { config: options.config } : {}),
+            ...(options.debug !== undefined ? { debug: options.debug } : {}),
+            ...(options.std !== undefined ? { std: options.std } : {}),
+            stdSetting: "rhoEsbuildPlugin({ std: false })",
+            alwaysLogDecision: true,
+            ...(options.features !== undefined ? { features: options.features } : {}),
+            ...(options.simd !== undefined ? { simd: options.simd } : {}),
+            ...(options.strict !== undefined ? { strict: options.strict } : {}),
+          });
+          logOnce(context.lines, (text) => {
+            throw new RhoCompileError(text);
+          });
+          const disk = rhoDiskResolver();
           const project = compileProject(source, {
             path: file,
-            resolve: rhoDiskResolver(),
-            ...projectOptions,
+            // std: false refuses a std import naming the setting, before
+            // the compiler can report a bare unresolved import.
+            resolve:
+              options.std === false
+                ? refusingStdResolver("rhoEsbuildPlugin({ std: false })", disk)
+                : disk,
+            ...context.projectOptions,
           });
           if (!project.result.ok || project.result.wasm === undefined) {
             return { errors: [{ text: rhoDiagnosticsMessage(file, project.result.diagnostics, project.modules) }] };
@@ -169,26 +319,48 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
             displayPathOf(file),
             externs !== undefined,
           );
+          // What debug carries (item 53): a debug build's glue renders the
+          // trap record and the shadow call stack under a runtime error; a
+          // dev build prints the leak report to the console on page unload.
+          const debug = context.debugCarry
+            ? {
+                modules: project.modules.map((module) => ({
+                  name: module.path,
+                  base: module.base,
+                  lines: lineStartsOf(module.source),
+                })),
+                ...(modeDecision.mode === "dev" ? { leakReport: true } : {}),
+              }
+            : undefined;
           const js = embedGlueModule(project.result.wasm, declaredImports, {
             moduleName,
             hasMain,
             methods,
-            ...(web.views !== undefined ? { views: web.views } : {}),
-            ...(web.chars !== undefined ? { chars: web.chars } : {}),
+            ...(context.web.views !== undefined ? { views: context.web.views } : {}),
+            ...(context.web.chars !== undefined ? { chars: context.web.chars } : {}),
             ...(externs !== undefined ? { externsSpecifier: externs } : {}),
+            ...(debug !== undefined ? { debug } : {}),
             header:
               `// Generated by @play-rho/esbuild-plugin from ${displayPathOf(file)} — do not edit.\n` +
               `// Importing this module instantiates the compiled module once\n` +
               `// (top-level await) and binds its pub fns${hasMain ? ", main" : ""}, liveObjects and setWrite;\n` +
               `// the default export is the module object.`,
           });
+          if (options.dts !== false) {
+            writeModuleDeclarations(file, project.result.wasm, "@play-rho/esbuild-plugin");
+          }
           return { contents: js, loader: "js" };
         } catch (err) {
           // A manifest problem above the file, a compile refusal, an
           // externs refusal or a rho_abi-less module: a clean build failure
           // carrying the message, esbuild's own error shape — never a thrown
           // exception the CLI reports as a plugin crash.
-          if (err instanceof ManifestError || err instanceof RhoCompileError || err instanceof RhoEmbedError) {
+          if (
+            err instanceof ManifestError ||
+            err instanceof ProfileError ||
+            err instanceof RhoCompileError ||
+            err instanceof RhoEmbedError
+          ) {
             return { errors: [{ text: err.message }] };
           }
           throw err;
