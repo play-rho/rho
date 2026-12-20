@@ -2148,9 +2148,10 @@ fn main() -&gt; i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0220</code> (E0217 the top-level-constant family, E0218 the
+              <code>E0221</code> (E0217 the top-level-constant family, E0218 the
               mutating-methods family, E0219 the From conversion impls family,
-              E0220 the explicit-type-arguments family), and
+              E0220 the explicit-type-arguments family, E0221 the drop hook's
+              impl law), and
               the next checker family takes the next number after the highest
               allocated one (the designed-not-shipped sections reserve their
               refusal codes in their own text — design text, not allocations).
@@ -2360,6 +2361,12 @@ fn main() -&gt; i32 {
                   <td>type checker</td>
                   <td>explicit type arguments</td>
                   <td>a call site's explicit type-argument list (<code>f[T](x)</code>, <code>mod::f[T](x)</code>, <code>Map.new[K, V]()</code>, <code>Result::Err[T, E](e)</code>) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0221</code></th>
+                  <td>type checker</td>
+                  <td>the drop hook (<code>impl Drop</code>)</td>
+                  <td>an <code>impl Drop for S</code> — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled <code>fn drop(mut self)</code> with no other parameters and no return value (the plain-<code>self</code> spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and <code>dyn Drop</code> has no trait-object form (E0206 — the vtable forwards the payload by value)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

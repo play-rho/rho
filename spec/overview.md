@@ -2010,6 +2010,46 @@ count. The stack budget charges the shadow words (12 bytes per frame) with
 the frame, so a depth the budget admits has exactly the memory its shadow
 stack needs. Release builds push nothing — no entries, no reservation, no
 helper — and stay byte-identical to the unchecked shape.
+### The drop hook: `impl Drop`
+
+A struct can hook its own release: `impl Drop for S { fn drop(mut self) { ... } }` —
+the body runs when a value of `S` dies, the moment its strong count reaches zero,
+before the memory returns to the free list. The receiver is the mut-self borrowed
+view (the hook is the one `mut self` method a trait impl may spell), so the body
+reads its own fields while they still hold their values — it can print them, call
+their methods, record them elsewhere. The disposal walk disposes the fields after
+the hook returns and only then pushes the block back to its size-class free list,
+so nothing the hook allocates can ever be handed the dying memory. The hook rides
+the iterative walk, not recursion: a chain of dying `Drop` structs — however deep —
+stays at constant Wasm call depth. At a scope's end the hooks fire in reverse
+declaration order; an early return (`?` crossing the frame, or a plain `return`)
+and a `break` release everything the exiting frames hold on the way out. The
+release point is the value's LAST USE, not a fixed line: a value whose final
+mention is a consuming call dies there (the release-point move keeps build
+loops' reference traffic at nil), so a hook can fire mid-statement — always
+exactly once, always at the death the ownership model spells.
+
+The law refuses the carriers without a death to hook. No `Drop` on a `value struct`
+— an inline group of scalars is never on the heap, so its strong count never
+reaches zero and no hook can run; none on an enum (variants rebuild, they do not
+mutate in place); none on a primitive or a slice; none on a generic type's
+parameter form — the hook is recorded per concrete struct, so each instantiation
+names its own `impl Drop for S[i32]`. `trait Drop` cannot be re-declared (the name
+is the compiler's, like `From`), and a second `impl Drop for S` collides at the
+method registry — one hook per struct. The impl carries exactly one method spelled
+`fn drop(mut self)` with no return value: the plain-`self` spelling is refused
+because an owned receiver would release the object the walk still owns.
+`dyn Drop` has no trait-object form — the vtable forwards the payload by value,
+so there is no borrowed slot for a mutating dispatch; the hook needs no dispatch
+anyway, since it runs when the boxed payload's count reaches zero.
+
+An explicit `t.drop()` call is an ordinary mut method call: it runs the body over
+a borrowed view and releases nothing, and the hook still fires when the object's
+count reaches zero. Cycles never drop: a count that never reaches zero never runs
+its hook, and the leak report (below) marks a stranded row's type `[Drop]` when
+that type carries a hook. A Drop-free program's release build is byte-identical
+to the pre-hook shape — every law above costs nothing where no `impl Drop` exists.
+
 ### The leak report and the cycle lint
 
 Reference counting frees an object exactly when its strong count reaches zero, so
@@ -2327,9 +2367,9 @@ The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0220` (E0217 the top-level-constant family, E0218 the
+  allocated through `E0221` (E0217 the top-level-constant family, E0218 the
   mutating-methods family, E0219 the From conversion impls family, E0220 the
-  explicit-type-arguments family), and the next
+  explicit-type-arguments family, E0221 the drop hook's impl law), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -2383,6 +2423,7 @@ The allocation policy:
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
 | `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
+| `E0221` | type checker | the drop hook (`impl Drop`) | an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — breaking its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); the generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (E0206 — the vtable forwards the payload by value) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

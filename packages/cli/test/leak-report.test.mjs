@@ -62,6 +62,74 @@ fn main() -> i32 {
 `;
 
 describe("rho run --leak-report", () => {
+  it("a stranded drop hook's row is marked [Drop]", async () => {
+    await inScratch(async (dir) => {
+      // A cycle of Drop structs: the hooks never run (a count that never
+      // reaches zero), and the report names the stranded type with its
+      // marker — the one row shape a hook-carrying type can leak into.
+      const file = join(dir, "main.rho");
+      writeFileSync(
+        file,
+        `struct Node { peer: Option[Node], name: string }
+impl Drop for Node {
+  fn drop(mut self) {
+    println("dropped \${self.name}");
+  }
+}
+fn main() -> i32 {
+  let mut a = Node { peer: None, name: "a" };
+  let mut b = Node { peer: None, name: "b" };
+  a.peer = Some(b);
+  b.peer = Some(a);
+  0
+}
+`,
+      );
+      const run = rho("run", file, "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      // The hooks never ran: no "dropped" output ever prints.
+      assert.equal(run.stdout.trim(), "0");
+      assert.ok(!run.stdout.includes("dropped"), run.stdout);
+      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      assert.ok(
+        /2 × Node \[Drop\] \(allocated at .*main\.rho:8, .*main\.rho:9\)/.test(run.stderr),
+        run.stderr,
+      );
+      // The Option payloads carry no hook: their rows stay unmarked.
+      assert.ok(
+        /2 × Option\[Node\] \(allocated at /.test(run.stderr),
+        run.stderr,
+      );
+      assert.ok(!run.stderr.includes("Option[Node] [Drop]"), run.stderr);
+    });
+  });
+
+  it("a clean Drop program prints no report and runs its hooks", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "main.rho");
+      writeFileSync(
+        file,
+        `struct Gate { name: string }
+impl Drop for Gate {
+  fn drop(mut self) {
+    println("drop " + self.name);
+  }
+}
+fn main() -> i32 {
+  let g = Gate { name: "g" };
+  0
+}
+`,
+      );
+      const run = rho("run", file, "--leak-report");
+      assert.equal(run.status, 0, run.stderr);
+      // The hook printed (the program wrote to fd 1, so the return value
+      // stays quiet) and the run ended clean: no report.
+      assert.equal(run.stdout.trim(), "drop g", run.stdout);
+      assert.equal(run.stderr, "", `expected no report, got: ${run.stderr}`);
+    });
+  });
+
   it("a leaking program's report names the type and the allocation lines", async () => {
     await inScratch(async (dir) => {
       const file = join(dir, "main.rho");

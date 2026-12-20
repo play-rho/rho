@@ -29,7 +29,7 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0010` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0220 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0221` |
+| `E02xx` | type checker, project driver | type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0221 and the next checker family takes the table's next code — allocated through the current set; the next family takes `E0222` |
 | `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (the cfg/features design reserves the whole block; nothing allocated yet) — reserved — no codes allocated yet |
 | `E04xx` | reserved | reserved for future families; nothing may allocate here until a design names the block — reserved — no codes allocated yet |
 | `E09xx` | emit | emission: the RC balance tripwire — allocated through the current set; the next family takes `E0901` |
@@ -1062,6 +1062,40 @@ fn main() -> i32 { f[i32](1) }
 
 ```text
 main.rho:2:22: error[E0220]: function 'f' is not generic and takes no explicit type arguments; its parameter types are already concrete
+```
+
+<a id="E0221"></a>
+
+### E0221 — drop-impl-law
+
+`E0221` · type checker · the drop hook (`impl Drop`)
+
+an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — violates its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); a generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (the vtable forwards the payload by value; E0206)
+
+**Cause.** an `impl Drop` breaks its header law — the target is not a concrete heap struct, the block carries a method other than the one `drop` hook, the receiver is not `mut self`, the hook declares a return value, or the impl targets the generic parameter form
+
+**Fix.** target a concrete heap struct and carry exactly one `fn drop(mut self)` with no return value — the body's effect is the point; per-instantiation hooks need one impl each
+
+**Example message.**
+
+```text
+cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+value struct Point { x: i32 }
+impl Drop for Point {
+  fn drop(mut self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:2:15: error[E0221]: cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly
 ```
 
 <a id="E0900"></a>

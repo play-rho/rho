@@ -68,6 +68,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The drop hook: `impl Drop for S { fn drop(mut self) { ... } }`** — a
+  struct can run code at its own release: the hook's body runs the moment a
+  value's strong count reaches zero, BEFORE the heap fields are disposed and
+  the block returns to its free list, so the body reads its own fields while
+  they still hold their values, prints them, calls their methods, records
+  them elsewhere. `Drop` is a compiler-provided trait (a user `trait Drop`
+  is refused, like `From`), and its one requirement spells `mut self` — the
+  receiver is the mut-self borrowed view, the same convention every mutating
+  method rides, which is why `dyn Drop` has no trait-object form (the dyn
+  vtable forwards the payload by value) and a `[T: Drop]` bound names the
+  impl without dispatching it. The hook fires through the EXISTING iterative
+  disposal walk — the walk's struct branch calls the hook before that
+  branch's field disposal — so a 20,000-deep chain of dying `Drop` structs
+  stays at constant Wasm call depth (the probe pins it with a shared ledger
+  every hook bumps), and a hook that itself drops objects re-enters the walk
+  safely: a pending block's strong count reads a dying marker (-1, not 0)
+  until its disposal finishes, so a mid-walk `rho_weak_drop` can never
+  retire a block whose memory the walk — or a hook's own allocation — could
+  still touch. The hooks fire in reverse declaration order at a scope's end,
+  and through `?` early returns and `break` everything the exiting frames
+  hold releases on the way out; the header law (new E0221, registry row
+  included) refuses everything without a death to hook: no `Drop` on a value
+  struct (never on the heap), on an enum, on a primitive or a slice, on a
+  generic type's parameter form (one `impl Drop for S[i32]` per
+  instantiation), exactly one method spelled `fn drop(mut self)` with no
+  return value, one hook per struct. An explicit `t.drop()` call is an
+  ordinary mut call — it runs the body and releases nothing; the hook still
+  fires at the object's death. Cycles never drop, and the leak report now
+  says so: a stranded row whose type carries a hook is marked `[Drop]`
+  (`2 × Node [Drop] (allocated at main.rho:6, main.rho:7)`). The cost law
+  is the alloc-log precedent's: a Drop-free program's release build is
+  byte-identical to the pre-hook shape (sha256 pins over four programs,
+  captured at master f501a32c). Tests: the compiler's `drop.test.ts` (the
+  release law, the refusals, the weak-parked-block retirement, the byte
+  pins), `tests/syntax/drop.rho` in the syntax index, twelve `drop/*`
+  claimcheck probes, and the CLI leak-report suite's `[Drop]` cases; the
+  spec's overview carries the drop-hook section (EN and ZH twins) and the
+  diagnostics census holds E0221's row.
+
 - **`std/iter` 1.5: the lazy view grows the producers — `enumerate`,
   `chunks`, `windows`, `chain`, and the free `lazyZip` / `lazyFlatten`** —
   the exit-shaped terminals beside the fused-loop terminals: the same one

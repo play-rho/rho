@@ -1015,14 +1015,15 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 875ee4cd843cd5c4 is the 47-heading pin: ed62c9fd46ae478b (46)
-      // carried the npm-packaging subsection; the default-parameters
-      // landing adds the "Default parameter values" subsection after
-      // "Function overloads" in §3 (47), and the zh twin mirrors it 1:1
-      // (parity 47=47 over the union). When the English headings change,
-      // this fails with the full list below — update spec/zh/overview.md
-      // to match, then re-pin the hash.
-      "875ee4cd843cd5c4",
+      // 2775297761a5f068 is the 52-heading pin. The drop-hook landing adds
+      // "The drop hook: `impl Drop`" before "The leak report and the cycle
+      // lint" in §4, and the zh twin mirrors it 1:1 (parity 52=52). The pin
+      // also catches up here: the previous 47-heading value (875ee4cd)
+      // had gone stale through the leak-report and defaults landings —
+      // this leg rides the Chrome suite, so the fast loop never saw it.
+      // When the English headings change, this fails with the full list
+      // below — update spec/zh/overview.md to match, then re-pin the hash.
+      "2775297761a5f068",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

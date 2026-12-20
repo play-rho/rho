@@ -257,6 +257,36 @@
   `bytes/new-negative-count-record`、`fixarr/repeat-literal` 与
   `array/new-fill-count-zero-and-clamp` 探针，连同新的
   `tests/language/array-new.test.rho` 套件，一起钉住这个家族。
+- **析构钩子：`impl Drop for S { fn drop(mut self) { ... } }`** ——
+  结构体可以在自己的释放时刻运行代码：钩子体在值的强引用计数到达零的
+  那一刻运行——在堆字段被处置、内存块回到空闲链表之前——因此函数体
+  读到的自身字段仍持有原值，可以打印、调用其方法、记录到别处。`Drop`
+  是编译器提供的 trait（用户重新声明 `trait Drop` 会被拒绝，与 `From`
+  同法），它唯一的需求方法拼作 `mut self`——接收者是 mut-self 借用视
+  图，与一切变更方法同一约定；这也正是 `dyn Drop` 没有 trait 对象形态
+  的原因（dyn vtable 按值转发负载），而 `[T: Drop]` 约束能指名该 impl
+  却无法派发钩子。钩子经由既有的迭代式处置行走触发——行走按类型标签
+  分派，在 struct 分支的字段处置之前调用钩子——所以深达 20,000 层的
+  `Drop` 结构体链仍保持常数 wasm 调用深度（探针以每个钩子都递增的共享
+  账本钉住），钩子自身释放对象而重入行走也安全：待处置块的强计数读作
+  死亡标记（-1 而非 0）直到其处置完成，行走中途的 `rho_weak_drop` 因此
+  绝不能回收行走（或钩子自己的分配）仍可能触碰的内存块。作用域结束时
+  钩子按声明的逆序触发；经由 `?` 早退与 `break`，退出帧持有的一切都在
+  出口路上释放。头部位法则（新 E0221，注册表行同批落位）拒绝一切没有
+  死亡时刻可钩的载体：值结构体不可 `Drop`（从不上堆）、枚举、原始类型
+  与切片不可、泛型类型的参数形态不可（每个实例各自书写
+  `impl Drop for S[i32]`）；块内恰好一个方法、拼作 `fn drop(mut self)`
+  且无返回值，一个结构体一个钩子。显式的 `t.drop()` 调用是普通 mut 调
+  用——只运行函数体、不释放任何东西；对象死亡时钩子照样触发。循环永远
+  不会析构，泄漏报告现在把这一点说出来：类型带钩子的滞留行会标记
+  `[Drop]`（`2 × Node [Drop] (allocated at main.rho:6, main.rho:7)`）。
+  开销法则沿用 alloc-log 的先例：无 Drop 程序的 release 构建与钩子前
+  形态逐字节相同（sha256 对四个程序钉住，取自 master f501a32c）。测试：
+  编译器 `drop.test.ts`（释放法则、各项拒绝、弱暂存块的回收、字节
+  钉）、语法索引中的 `tests/syntax/drop.rho`、十二个 `drop/*`
+  claimcheck 探针、CLI 泄漏报告套件的 `[Drop]` 用例；spec 概览携带
+  drop 钩子一节（英中双生），诊断普查守住 E0221 的行。
+
 - **`std/iter` 1.5：惰性视图长出生产器 —— `enumerate`、`chunks`、
   `windows`、`chain`，以及自由函数 `lazyZip` / `lazyFlatten`** ——
   与融合循环终端并列的出口成形终端：同一趟对视图字段的融合行走，答案在

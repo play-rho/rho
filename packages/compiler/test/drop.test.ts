@@ -1,0 +1,546 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { check, compile, instantiateRho } from "../src/index.js";
+
+/**
+ * The `impl Drop` lane's pins: a struct's drop hook (`fn drop(mut self)`)
+ * runs exactly once when the value's strong count reaches zero, BEFORE the
+ * heap fields are disposed and the block returns to its free list — so the
+ * body can still read its own fields — through `?` early returns and
+ * `break`, in reverse declaration order at a scope's end, and iteratively
+ * through the disposal walk (a 20k-deep chain of hooks stays at constant
+ * Wasm call depth). The refusals pin the E0221 header law (heap structs
+ * only, one `fn drop(mut self)`, no return value, no generic-parameter
+ * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
+ * release build to the pre-hook shape for Drop-free programs: the hashes
+ * were captured from master f501a32c's compiler and must not move.
+ */
+
+function errorsOf(source: string): { code: string; message: string }[] {
+  return check(source)
+    .diagnostics.filter((d) => d.severity === "error")
+    .map((d) => ({ code: d.code ?? "", message: d.message }));
+}
+
+/** Compile, run main, collect stdout, and answer the run's facts. */
+async function run(
+  source: string,
+  opts?: Parameters<typeof compile>[1],
+): Promise<{ ret: unknown; out: string; liveObjects: number }> {
+  const compiled = compile(source, opts);
+  assert.equal(
+    compiled.ok,
+    true,
+    `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.ok(compiled.wasm);
+  assert.equal(
+    compiled.rcVerify?.ok,
+    true,
+    `RC balance failed: ${JSON.stringify(compiled.rcVerify?.diagnostics)}`,
+  );
+  let out = "";
+  const instance = await instantiateRho(compiled.wasm.slice(), (s) => {
+    out += s;
+  });
+  const ret = (instance.exports.main as () => unknown)();
+  const live = instance.exports["__rho_live_objects"] as () => number;
+  return { ret, out, liveObjects: live() };
+}
+
+/** Assert the ONLY error is `code` whose message is exactly `text`. */
+function expectError(source: string, code: string, text: string): void {
+  const errs = errorsOf(source);
+  assert.ok(
+    errs.length === 1 && errs[0]!.code === code && errs[0]!.message === text,
+    `expected exactly one ${code} '${text}', got: ${JSON.stringify(errs)}`,
+  );
+}
+
+describe("drop hooks: the release law", () => {
+  it("prints exactly once at scope end, in reverse declaration order, and reads its own fields", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct Logger { name: string }
+      impl Drop for Logger {
+        fn drop(mut self) {
+          println("drop \${self.name}");
+        }
+      }
+      struct First { n: i32 }
+      impl Drop for First {
+        fn drop(mut self) {
+          println("first \${self.n}");
+        }
+      }
+      fn main() -> i32 {
+        let a = Logger { name: "one" };
+        let f = First { n: 7 };
+        let b = Logger { name: "two" };
+        println("body");
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    // Reverse declaration order (b, f, a), each exactly once, and the hook
+    // bodies read their own fields — the memory is still the object's own.
+    assert.equal(out, "body\ndrop two\nfirst 7\ndrop one\n");
+  });
+
+  it("runs the hooks through a `?` early return, innermost first", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct T { name: string }
+      impl Drop for T {
+        fn drop(mut self) {
+          println("drop \${self.name}");
+        }
+      }
+      fn inner() -> Result[i32, string] {
+        let t = T { name: "inner" };
+        let boom: Result[i32, string] = Err("boom");
+        let _ = boom?;
+        Ok(1)
+      }
+      fn main() -> i32 {
+        let outer = T { name: "outer" };
+        match inner() {
+          Err(e) => { println("caught \${e}"); }
+          Ok(v) => { println("ok \${v}"); }
+        }
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    assert.equal(out, "drop inner\ncaught boom\ndrop outer\n");
+  });
+
+  it("runs the loop body's hooks on `break`, reverse order within the iteration", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct T { name: string }
+      impl Drop for T {
+        fn drop(mut self) {
+          println("drop \${self.name}");
+        }
+      }
+      fn main() -> i32 {
+        let mut i = 0;
+        while i < 5 {
+          let a = T { name: "a\${i}" };
+          let b = T { name: "b\${i}" };
+          if i >= 1 {
+            break;
+          }
+          i += 1;
+        }
+        println("after");
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    // Iteration 0's pair dies at the iteration's end (reverse order);
+    // iteration 1's pair dies at the break — reverse order there too.
+    assert.equal(out, "drop b0\ndrop a0\ndrop b1\ndrop a1\nafter\n");
+  });
+
+  it("a 20k-deep chain of hooks runs iteratively: constant Wasm depth, every hook fires", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct Ledger { total: i32 }
+      impl Ledger {
+        fn bump(mut self, d: i32) {
+          self.total = self.total + d;
+        }
+      }
+      struct Node { next: Option[Node], ledger: Ledger }
+      impl Drop for Node {
+        fn drop(mut self) {
+          self.ledger.bump(1);
+        }
+      }
+      fn main() -> i32 {
+        let ledger = Ledger { total: 0 };
+        let mut node: Option[Node] = None;
+        let mut i = 0;
+        while i < 20000 {
+          node = Some(Node { next: node, ledger: ledger });
+          i += 1;
+        }
+        node = None;
+        if ledger.total != 20000 {
+          return 1;
+        }
+        println("total=\${ledger.total}");
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    assert.equal(out, "total=20000\n");
+  });
+
+  it("an explicit `x.drop()` call runs the body without releasing; the hook still fires at death", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct T { name: string }
+      impl Drop for T {
+        fn drop(mut self) {
+          println("drop \${self.name}");
+        }
+      }
+      fn main() -> i32 {
+        let mut t = T { name: "x" };
+        t.drop();
+        println("still alive");
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    // The explicit call is an ordinary mut call over a borrowed view: the
+    // body runs, nothing is freed, and the object's death runs it again.
+    assert.equal(out, "drop x\nstill alive\ndrop x\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a hook's own calls reach the runtime and other user functions", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct T { n: i32 }
+      fn describe(n: i32) -> string {
+        "value=\${n}"
+      }
+      impl Drop for T {
+        fn drop(mut self) {
+          println(describe(self.n));
+        }
+      }
+      fn main() -> i32 {
+        let t = T { n: 9 };
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    assert.equal(out, "value=9\n");
+  });
+
+  it("a weak-reachable-at-death hook block retires when the last weak goes", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct S { n: i32 }
+      impl Drop for S {
+        fn drop(mut self) {
+          println("s\${self.n}");
+        }
+      }
+      fn main() -> i32 {
+        let mut s = S { n: 1 };
+        let w = weak_new(s);
+        s = S { n: 2 };
+        if weak_upgrade(w).isSome() {
+          println("upgraded a dead object");
+          return 1;
+        }
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    // The first S died while the weak watched: its hook ran at that death,
+    // the upgrade answers None (a parked block is not reachable), and the
+    // last weak's drop retires it. The second S dies at the scope's end like
+    // any Drop struct. Zero leaks through both.
+    assert.equal(out, "s1\ns2\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a cycle of Drop structs never runs the hooks and strands the objects", async () => {
+    const { ret, out, liveObjects } = await run(
+      `
+      struct Node { peer: Option[Node] }
+      impl Drop for Node {
+        fn drop(mut self) {
+          println("never");
+        }
+      }
+      fn main() -> i32 {
+        let mut a = Node { peer: None };
+        let mut b = Node { peer: None };
+        a.peer = Some(b);
+        b.peer = Some(a);
+        0
+      }
+    `,
+      { build: { allocLog: true } },
+    );
+    assert.equal(ret, 0);
+    // A count that never reaches zero: no hook output, four stranded
+    // objects — the leak report's `[Drop]` rows name them.
+    assert.equal(out, "");
+    assert.equal(liveObjects, 4);
+  });
+});
+
+describe("drop impl refusals: the E0221 header law", () => {
+  it("refuses a value struct — no heap identity, no death to hook", () => {
+    expectError(
+      `value struct P { x: i32 }
+impl Drop for P {
+  fn drop(mut self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "cannot impl 'Drop' for value struct 'P': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'P' a plain (heap) struct, or move the cleanup into a method the code calls explicitly",
+    );
+  });
+
+  it("refuses an enum — variants rebuild, they do not mutate in place", () => {
+    expectError(
+      `enum E { A, B }
+impl Drop for E {
+  fn drop(mut self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook",
+    );
+  });
+
+  it("refuses a primitive", () => {
+    const errs = errorsOf(`impl Drop for i32 {
+  fn drop(mut self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0]!.code, "E0221");
+    assert.match(errs[0]!.message, /^cannot impl 'Drop' for 'i32': the drop hook rides a heap struct's release/);
+  });
+
+  it("refuses the plain-self spelling — the walk owns the reference", () => {
+    expectError(
+      `struct S { n: i32 }
+impl Drop for S {
+  fn drop(self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns",
+    );
+  });
+
+  it("refuses extra parameters and a return value", () => {
+    expectError(
+      `struct S { n: i32 }
+impl Drop for S {
+  fn drop(mut self, extra: i32) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "the drop hook takes exactly the receiver: write 'fn drop(mut self)' — no other parameters, and no return value",
+    );
+    expectError(
+      `struct S { n: i32 }
+impl Drop for S {
+  fn drop(mut self) -> i32 {
+    return self.n;
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "the drop hook returns nothing: write 'fn drop(mut self)' without a '-> T' — the walk calls it for its effect, and its value has no reader",
+    );
+  });
+
+  it("refuses an impl block that carries any method but the one hook", () => {
+    expectError(
+      `struct S { n: i32 }
+impl Drop for S {
+  fn tidy(mut self) {
+    self.n = 0;
+  }
+}
+fn main() -> i32 { 0 }
+`,
+      "E0221",
+      "an impl 'Drop' for 'S' carries exactly one method 'fn drop(mut self)' — the runtime's disposal walk calls it when a 'S' value's strong count reaches zero",
+    );
+  });
+
+  it("refuses a second impl — one hook per struct (E0206)", () => {
+    const errs = errorsOf(`struct S { n: i32 }
+impl Drop for S {
+  fn drop(mut self) {
+    println("one");
+  }
+}
+impl Drop for S {
+  fn drop(mut self) {
+    println("two");
+  }
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0]!.code, "E0206");
+    assert.match(errs[0]!.message, /method 'drop' is already defined on 'S'/);
+  });
+
+  it("refuses the generic-parameter form — one impl per concrete instantiation", () => {
+    const errs = errorsOf(`struct P[T] { a: T }
+impl Drop for P[T] {
+  fn drop(mut self) {
+    println("gone");
+  }
+}
+fn main() -> i32 { 0 }
+`);
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0]!.code, "E0221");
+    assert.match(errs[0]!.message, /a Drop impl cannot target a generic type's parameter form/);
+  });
+
+  it("refuses a re-declared `trait Drop` (E0206)", () => {
+    expectError(
+      `trait Drop {
+  fn drop(mut self);
+}
+fn main() -> i32 { 0 }
+`,
+      "E0206",
+      "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared",
+    );
+  });
+
+  it("refuses `dyn Drop` — a mut requirement has no trait-object form", () => {
+    const errs = errorsOf(`struct S { n: i32 }
+impl Drop for S {
+  fn drop(mut self) {
+    println("\${self.n}");
+  }
+}
+fn main() -> i32 {
+  let d: dyn Drop = S { n: 1 } as dyn Drop;
+  0
+}
+`);
+    assert.ok(errs.length >= 1);
+    for (const err of errs) {
+      assert.equal(err.code, "E0206");
+      assert.match(err.message, /'dyn Drop' has no trait-object form: the 'drop' requirement spells 'mut self'/);
+    }
+  });
+
+  it("accepts a concrete impl of a generic struct instance and runs it", async () => {
+    const { ret, out, liveObjects } = await run(`
+      struct P[T] { a: T }
+      impl Drop for P[i32] {
+        fn drop(mut self) {
+          println("p\${self.a}");
+        }
+      }
+      fn main() -> i32 {
+        let p = P { a: 42 };
+        println("mid");
+        0
+      }
+    `);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+    assert.equal(out, "mid\np42\n");
+  });
+});
+
+describe("drop hooks: the byte-identity law", () => {
+  // A Drop-free release build must emit exactly the pre-hook bytes. The
+  // hashes (sha256 over the module) and byte lengths were captured from
+  // master f501a32c's compiler for these exact sources; a red here means
+  // codegen moved for programs that carry no Drop impl — re-record only
+  // after verifying the move is intended and hook-free shapes stay honest.
+  const PINS: { name: string; source: string; bytes: number; sha256: string }[] = [
+    { name: "trivial", source: "fn main() -> i32 { 0 }\n", bytes: 453, sha256: "6c14487648fc639ca12fff692a6d22a38b03c29d883be9a17e39dc315c1a7097" },
+    {
+      name: "structs",
+      source: `struct Node { n: i32, next: Option[Node] }
+struct Box { label: string, items: Array[i32] }
+fn main() -> i32 {
+  let a = Node { n: 1, next: None };
+  let b = Box { label: "b", items: [1, 2, 3] };
+  let mut i = 0;
+  while i < 50 {
+    b.items.push(i);
+    i += 1;
+  }
+  if a.n != 1 {
+    return 1;
+  }
+  println("\${b.label}=\${b.items.len()}");
+  0
+}
+`,
+      bytes: 5054,
+      sha256: "737ac76701b8f732c669b0018e1d90fb69c2b678c82bb6783ddb127ac20bd38d",
+    },
+    {
+      name: "weak",
+      source: `struct S { n: i32 }
+fn main() -> i32 {
+  let s = S { n: 3 };
+  let w = weak_new(s);
+  if weak_upgrade(w).isSome() {
+    return 1;
+  }
+  0
+}
+`,
+      bytes: 3324,
+      sha256: "7825aece2a15c2ba4a54cbc07cc8373cec36b503f40703814f303f645c744506",
+    },
+    {
+      name: "strings",
+      source: `fn main() -> i32 {
+  let mut m: Map[string, i32] = Map.new();
+  let mut i = 0;
+  while i < 30 {
+    m.set("k\${i}", i * 7);
+    i += 1;
+  }
+  let mut t = 0;
+  for k in m.keys() {
+    match m.get(k) {
+      Some(v) => { t += v; }
+      None => { t += 1000; }
+    }
+  }
+  println("\${t}");
+  0
+}
+`,
+      bytes: 6402,
+      sha256: "9ff762982e427e5988fdef157f5030e27496f1f44cee3c4f6b8590a2dd2ce689",
+    },
+  ];
+
+  for (const pin of PINS) {
+    it(`a Drop-free program compiles byte-identical to the pre-hook shape (${pin.name})`, () => {
+      const result = compile(pin.source);
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      assert.ok(result.wasm);
+      assert.equal(result.wasm.length, pin.bytes, `byte length moved for ${pin.name}`);
+      const sha256 = createHash("sha256").update(Buffer.from(result.wasm)).digest("hex");
+      assert.equal(sha256, pin.sha256, `bytes moved for ${pin.name}`);
+    });
+  }
+});
