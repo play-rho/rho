@@ -69,30 +69,25 @@ default — each trades a pillar for speed.
 `lab/` showing the delta on the committed record, results bit-identical
 where the law says so.
 
-## 34. Capabilities — the playground's unit marking
+## 34. Capabilities — the marking's Chrome-leg pin
 
-**Stands.** Everything else of the item: the attribute grammar
-(`#[cfg(name)]`, `#[cfg(not(name))]`, `#[requires(name)]`,
-`#![requires(name)]`) and the E0213 refusal naming the feature and the
-flag; the inferred capability sets recorded in the `rho_abi` section
-(ABI v6) and `rho doc --capabilities` listing one row per unit; the
-generated `docs/capabilities.md` matrix — rows units, the wasm tiers and
-the host groups as columns — crossed with the engine matrix (item 19) so
-it says per host engine what runs; and std's accelerated/baseline pairs
-(nn's kernels, image's PNG defilter) under `#[cfg(simd)]` beside
-bit-identical `#[cfg(not(simd))]` baselines, pinned under both builds
-with the pure units instantiating from the empty import object.
+**Stands.** Everything else of the item, landing whole at 98103584: the
+attribute grammar and the E0213 refusal; the inferred capability sets in
+the `rho_abi` section and `rho doc --capabilities`; the generated
+`docs/capabilities.md` matrix crossed with the engine matrix; std's
+`#[cfg(simd)]`/`#[cfg(not(simd))]` pairs bit-identical; and the
+playground marking — the generated per-unit index (io→[stream],
+log→[console], securerandom→[crypto], every other unit runnable from the
+empty import object) riding the site's prepare step, the badges rendered
+in the std list at mount and on language switch, the bilingual copy, and
+the fast-leg pins (content law, freshness, run behavior, copy parity).
 
-**Change.** The playground imports the same capability index to mark the
-units it can run: a generated per-unit index riding the site's prepare
-step, per-row answers probed against the playground's own host-group
-binding set, the copy layer's bilingual strings for the marking, and the
-site's Chrome-leg pins re-measured.
+**Change.** One pin: the site's Chrome leg asserts the rendered marking —
+the std list's badge DOM (a needs-carrying unit shows its groups; a pure
+unit shows none), not just the data and copy the fast leg holds.
 
-**Acceptance.** The playground's std list marks each unit it can run from
-the generated index the capability page itself uses; a unit whose needs
-the playground's host cannot bind is visibly not runnable there; the
-site's Chrome leg pins the marking.
+**Acceptance.** The Chrome page test pins the badge markup against the
+generated index.
 
 ## 35. Host bindings — what remains
 
@@ -611,7 +606,7 @@ In flight
   53 mode decides debug (mode53)
 
 Next, before more lanes pile in
-  56 the collector's state after a collect      34 the playground's capability marking
+  56 the collector's state after a collect      34 the marking's Chrome-leg pin
 
 Then
   55 the packages (after 51) ──► 52 ABI (phases 1–3 after 51, 4–6 after 55)
