@@ -557,18 +557,20 @@ describe("built website", () => {
     // above checked payloads; here the base and the count). The pin tracks
     // the generated api page's doc-fence count — one figure per documented
     // example fence in the std reference (each fenced by
-    // tools/doc-examples.test.mjs); 157 measured on the current reference.
+    // tools/doc-examples.test.mjs); 168 measured on the current reference.
     // The count first went DOWN from 131 — the lint landing (rho lint as a
     // first-class command) moved 43 units' examples into their header runs,
     // whose module-intro fences render on the unit pages, not the api
     // page's per-item tables (115 at 50 units) — then back UP past the
     // original: the decimal and linalg landings carried 34 per-item doc
-    // fences (149 at 52 units), and canvas plus fill40b's log, lru and xml
-    // joined with eight more (canvas 1, log 5, lru 1, xml 1). Raise or
-    // lower the pin when std doc examples move.
+    // fences (149 at 52 units), canvas plus fill40b's log, lru and xml
+    // joined with eight more (157 at 56 units), and the image-kernels and
+    // webaudio landings carried eleven more (image 10 per-item fences
+    // 3 -> 13, webaudio 1; the two units' module-intro fences render on
+    // the unit pages). Raise or lower the pin when std doc examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 157, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 168, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -747,10 +749,17 @@ describe("built website", () => {
     // ?std= arrivals are the multi-file moves), then canvas and fill40b's
     // log, lru and xml, then webaudio35's audio graph — 57 ?std= arrivals
     // now, each its own multi-file project — and the docs50 landing's
-    // migration/cheatsheet cards joined the unique set (537 -> 567). Every
-    // payload still compiles on arrival.
+    // migration/cheatsheet cards joined the unique set (537 -> 567). The
+    // image-kernels and webaudio landings carried the set past that: 592
+    // unique payloads measured against the built tree (27 added, 2
+    // retired) — the image unit's ten new per-item fences on the api page
+    // plus its ten new unit-page renders (one stale fence's program
+    // rewritten), webaudio's bar and two fences, the cookbook's ninth
+    // recipe card, and the narrow-types landing re-spelling one std/bits
+    // doc example off the retired unsigned method family. Every payload
+    // still compiles on arrival.
     assert.equal(stdPayloads, 57, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 567, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 592, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 59, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
@@ -2056,11 +2065,12 @@ describe("built website", () => {
     // codec/crypto/io/securerandom/unicode joined after the pin's last
     // recording (this leg rides the Chrome suite, so the fast loop never
     // saw them land); decimal and linalg joined on master since; canvas and
-    // fill40b's log, lru and xml make the shipped list 56.
+    // fill40b's log, lru and xml made the shipped list 56; webaudio (the
+    // 57th unit, the AudioWorklet landing) makes it 57.
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
       "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "xml",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2549,8 +2559,11 @@ describe("built website", () => {
     // the affordance, not a byte goal). Raise when a page's copy, cards
     // or sections grow.
     // The guide: its copy dictionary (the landing's tooling section rides
-    // here) and every guide card's body, source and playground link.
-    assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
+    // here) and every guide card's body, source and playground link. The
+    // ceiling doubled to 76 per the tripwire law (36.79 measured then);
+    // 78.24 measured now — the cookbook's ninth recipe joined (the #audio
+    // guide-stop's inline card and its EN+zh copy entries ride the chunk).
+    assert.ok(gzipKb("guide") < 82, "guide grew past its budget");
     // The examples gallery: every example's source, title and playground
     // link — the gallery's examples are the biggest programs on the site,
     // and their percent-encoded hrefs are the chunk's honest payload.
@@ -2731,8 +2744,11 @@ describe("built website", () => {
     // < 380 recording, then decimal and linalg, and the lint landing moved
     // 43 units' examples into their header runs (465.69 at 52 units);
     // canvas plus fill40b's log, lru and xml bring the embedded sources to
-    // 56 units (measures 488.95).
-    assert.ok(gzipKb("std-sources") < 500, "std-sources grew past its budget");
+    // 56 units (measures 488.95); webaudio joins as the 57th unit and the
+    // image-kernels landing (ten new kernels) plus the narrow-types
+    // migration (eleven units re-spelled off the retired unsigned method
+    // family) push the source to 500.75 measured.
+    assert.ok(gzipKb("std-sources") < 520, "std-sources grew past its budget");
 
     // -- The workers and the compiler. --
     // The run worker: one compiled module per message (main and export
@@ -2740,10 +2756,11 @@ describe("built website", () => {
     // rides the host shim it imports (the validate probe, the named
     // RhoSimdUnsupported error, the validate-before-instantiate gate), the
     // clock landing added the rho_clock extern group the site's run paths
-    // merge (measured 5.35), and the canvas landing added the rho_canvas
-    // group beside it (the canvas create/fill/stroke/pixels hosts the run
-    // paths merge — measures 7.18).
-    assert.ok(gzipKb("run-worker") < 8, "run-worker grew past its budget");
+    // merge (measured 5.35), the canvas landing added the rho_canvas group
+    // beside it (measures 7.18), and the webaudio landing added the
+    // rho_webaudio group — the three host groups the run paths now merge
+    // (measures 9.00).
+    assert.ok(gzipKb("run-worker") < 10, "run-worker grew past its budget");
     // The interop worker: one boundary call per message.
     assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
     // The live-bench worker (the /bench page's in-browser comparison): the
