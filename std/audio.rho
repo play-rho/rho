@@ -494,7 +494,7 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   // The true output length, computed in i64: a call whose answer
   // would leave the i32 frame domain is a `BadParams` (doc law) —
   // the plain cast would wrap it into a small or negative length.
-  let nOut64 = n as i64 * toRate as i64 / c.rate as i64;
+  let nOut64 = n as i64 * toRate as i64 / c.rate;
   if nOut64 > 2147483647i64 {
     return Result.Err(AudioErr.BadParams);
   }

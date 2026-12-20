@@ -400,7 +400,7 @@ pub fn faceNew(data: Bytes) -> Result[Face, FontErr] {
     let tag = tagStr(data, at);
     let off = bytesio.loadBE(data, at + 8, 4) as i32;
     let len = bytesio.loadBE(data, at + 12, 4) as i32;
-    if off < 0 || len < 0 || off as i64 + len as i64 > data.len() as i64 {
+    if off < 0 || len < 0 || off as i64 + len as i64 > data.len() {
       return Result.Err(
         FontErr.Truncated(
           "the '${tag}' table at ${off}+${len} runs past the ${data.len()} byte file",

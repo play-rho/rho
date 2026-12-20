@@ -577,14 +577,10 @@ pub fn plus(src: Rgba, mut dst: Rgba) -> Result[Rgba, ImageErr] {
     // The blend math runs in i32: the bytes widen explicitly, because a
     // byte * byte product would mask to its low 8 bits mid-formula.
     let sa = src.pixels[i * 4 + 3] as i32;
-    out.pixels.push(sat255(dst.pixels[i * 4] as i32 + (src.pixels[i * 4] as i32 * sa + 127) / 255));
-    out.pixels.push(
-      sat255(dst.pixels[i * 4 + 1] as i32 + (src.pixels[i * 4 + 1] as i32 * sa + 127) / 255),
-    );
-    out.pixels.push(
-      sat255(dst.pixels[i * 4 + 2] as i32 + (src.pixels[i * 4 + 2] as i32 * sa + 127) / 255),
-    );
-    out.pixels.push(sat255(dst.pixels[i * 4 + 3] as i32 + sa));
+    out.pixels.push(sat255(dst.pixels[i * 4] + (src.pixels[i * 4] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 1] + (src.pixels[i * 4 + 1] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 2] + (src.pixels[i * 4 + 2] * sa + 127) / 255));
+    out.pixels.push(sat255(dst.pixels[i * 4 + 3] + sa));
     i += 1;
   }
   Result.Ok(out)
@@ -2226,8 +2222,8 @@ pub fn histogramRgb(img: Image) -> Array[i32] {
   let mut p = 0;
   while p < n {
     out[img.pixels[p * 3] as i32] += 1;
-    out[256 + img.pixels[p * 3 + 1] as i32] += 1;
-    out[512 + img.pixels[p * 3 + 2] as i32] += 1;
+    out[256 + img.pixels[p * 3 + 1]] += 1;
+    out[512 + img.pixels[p * 3 + 2]] += 1;
     p += 1;
   }
   out

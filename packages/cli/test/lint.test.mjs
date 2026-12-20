@@ -115,6 +115,149 @@ describe("rho lint --fix rewrites the manual index loop", () => {
   });
 });
 
+describe("rho lint --fix keeps a fixed file really compiling (todo 43)", () => {
+  // The std sweep of 2026-12-20 left five std/tests files broken on disk
+  // while `--fix` reported them fixed: the recheck compiled the PRE-fix
+  // in-memory source for the program shapes (a fn main file is its own
+  // root), so a rewrite's errors never surfaced. The pins here run the
+  // exact shape end-to-end — a program-shaped file of parenthesized-cast
+  // findings, the shape whose fixes used to eat the closing paren and whose
+  // recheck used to bless the break.
+  const PROGRAM_CASTS = [
+    "// fixture: parenthesized widening casts in a fn main file.",
+    "fn take(v: i64) -> i64 {",
+    "  v",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let x = 7;",
+    "  let a = take((x) as i64);",
+    "  let b = take(((x)) as i64);",
+    "  // the grouped operand's comment stays kept text",
+    "  let c = take((x /* the seed */) as i64);",
+    "  (a + b + c) as i32",
+    "}",
+    "",
+  ].join("\n");
+
+  it("a fn main file's paren casts fix in place, parens kept, and the file compiles", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "casts.rho");
+      writeFileSync(file, PROGRAM_CASTS, "utf8");
+      const before = rhoIn(dir, "lint", "casts.rho");
+      assert.equal(before.status, 1, `lint must report findings:\n${before.stderr}`);
+      assert.match(before.stderr, /W0212/);
+
+      const fixed = rhoIn(dir, "lint", "--fix", "casts.rho");
+      assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
+      assert.match(fixed.stdout, /fixed casts\.rho/);
+
+      const text = readFileSync(file, "utf8");
+      assert.ok(text.includes("take((x))"), text);
+      assert.ok(text.includes("take(((x)))"), text);
+      assert.ok(text.includes("take((x /* the seed */))"), text);
+      assert.ok(text.includes("// the grouped operand's comment stays kept text"), text);
+
+      // The reported fix is TRUE: the bytes on disk compile, and the program
+      // answers what it answered before — main returns 7 + 7 + 7 = 21, and
+      // the run's exit status is that return.
+      const check = rhoIn(dir, "check", "casts.rho");
+      assert.equal(check.status, 0, `the fixed file must compile:\n${check.stderr}`);
+      const run = rhoIn(dir, "run", "casts.rho");
+      assert.equal(run.status, 21, `the fixed program must run:\n${run.stderr}`);
+      assert.equal(run.stdout, "21\n");
+    });
+  });
+
+  it("a module file's paren casts fix in place the same way", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "unit.rho");
+      writeFileSync(
+        file,
+        [
+          "// fixture: the module shape — a synthetic root imports this file,",
+          "// so the recheck reads the rewritten bytes back through the import.",
+          "/// Adds nothing.",
+          "pub fn take(v: i64) -> i64 {",
+          "  v",
+          "}",
+          "",
+          "/// Probes the take path.",
+          "pub fn probe() -> i64 {",
+          "  let x = 7;",
+          "  take((x) as i64)",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const fixed = rhoIn(dir, "lint", "--fix", "unit.rho");
+      assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
+      assert.match(fixed.stdout, /fixed unit\.rho/);
+      const text = readFileSync(file, "utf8");
+      // The fix kept the operand's paren; the formatter's canonical form
+      // spells the redundant grouping away in tail position (`(x)` is `x`).
+      assert.ok(text.includes("take(x)"), text);
+      assert.ok(!text.includes("as i64)"), text);
+      const check = rhoIn(dir, "check", "unit.rho");
+      assert.equal(check.status, 0, `the fixed file must compile:\n${check.stderr}`);
+    });
+  });
+
+  it("a relint of the paren-fixed file is clean, and a re-fix writes nothing", async () => {
+    await inScratch((dir) => {
+      const file = join(dir, "casts.rho");
+      writeFileSync(file, PROGRAM_CASTS, "utf8");
+      assert.equal(rhoIn(dir, "lint", "--fix", "casts.rho").status, 0);
+      const after = readFileSync(file, "utf8");
+      const again = rhoIn(dir, "lint", "--fix", "casts.rho");
+      assert.equal(again.status, 0);
+      assert.equal(readFileSync(file, "utf8"), after, "a clean file is never rewritten");
+      assert.equal(again.stdout.trim(), "");
+    });
+  });
+
+  it("a fixed file comes out in the formatter's canonical form", async () => {
+    // A mechanical deletion can shorten a line into a join the canonical
+    // layout spells differently; the fixer writes the formatted file, so the
+    // trees the repo pins formatter-clean do not come out of --fix needing
+    // `rho fmt` to re-flow them.
+    await inScratch((dir) => {
+      const file = join(dir, "long.rho");
+      writeFileSync(
+        file,
+        [
+          "// fixture: the fix shortens a wrapped call into one canonical line.",
+          "fn sat(v: i32) -> i32 {",
+          "  if v > 255 { 255 } else { v }",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  let src: Array[i32] = [10, 20, 30];",
+          "  let dst: Array[i32] = [1, 2, 3];",
+          "  let sa = src[2];",
+          "  let out = sat(",
+          "    dst[0] as i32 + (src[0] as i32 * sa + 127) / 255 + (src[1] as i32 * sa + 127) / 255,",
+          "  );",
+          "  out",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const fixed = rhoIn(dir, "lint", "--fix", "long.rho");
+      assert.equal(fixed.status, 0, `--fix must clear the file:\n${fixed.stderr}`);
+      const text = readFileSync(file, "utf8");
+      assert.ok(
+        text.includes("let out = sat(dst[0] + (src[0] * sa + 127) / 255 + (src[1] * sa + 127) / 255);"),
+        text,
+      );
+      const fmt = rhoIn(dir, "fmt", "--check", "long.rho");
+      assert.equal(fmt.status, 0, `the fixed file must be formatter-clean:\n${fmt.stdout}\n${fmt.stderr}`);
+    });
+  });
+});
+
 describe("rho lint leaves the unfixable untouched", () => {
   it("a std-tree file missing its module example stays byte-identical and exits 1", async () => {
     await inScratch((dir) => {

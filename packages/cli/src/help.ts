@@ -256,7 +256,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--fix",
-        text: "apply every mechanical fix in place; a rewrite that does not compile reverts the file byte-for-byte",
+        text: "apply every mechanical fix in place and write the file in the formatter's canonical form (an unplaceable comment keeps the raw fixed text — a comment is never lost); the rewrite is re-checked as written and a rewrite that does not compile reverts the file byte-for-byte",
       },
       { flag: "--list", text: "print the lint registry — every code, its rule and its fix — and exit 0" },
     ],
