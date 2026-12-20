@@ -1,0 +1,235 @@
+// The type checker, field expressions, method values and their receiver consumption — Checker members moved verbatim from checker.ts.
+
+import { Expr, FieldExpr, IdentExpr, RECOVERY_NAME } from "../ast.js";
+import { FnSignature, RhoType, isHeap, isSlice, typeName } from "../types.js";
+import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { BUILTIN_METHOD_NAMES, SLICE_METHOD_NAMES } from "./surfaces.js";
+
+export function WithMethodValues<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  checkFieldExpr(expr: FieldExpr): RhoType {
+    // Navigation into a frozen field chain runs under the guard: reading
+    // `img.w` while a view over `img.data` lives is an observing read of the
+    // same object, and the walk toward `img.data.len()` passes through
+    // completions the parent context will judge.
+    const objBlocked = this.frozenBlocks(expr.object);
+    if (objBlocked !== undefined) this.frozenNavDepth++;
+    const objectType = this.checkExpr(expr.object, undefined);
+    if (objBlocked !== undefined) this.frozenNavDepth--;
+    if (objectType.kind === "error") return objectType;
+    // The parser's recovery placeholder for a missing field name: the
+    // expectation's diagnostic already named the spot, so the resolution
+    // stays silent — one report per root cause, and no user-facing message
+    // ever quotes '<error>'.
+    if (expr.field === RECOVERY_NAME) return { kind: "error" };
+    // The whole-value law for a frozen path: outside navigation, completing
+    // a path that is (or leads above) a live view's chain hands the region's
+    // owning reference out of the field — `let xs = img.data;`, `f(img.data)`,
+    // a comparison operand — and each could later rewrite or reallocate the
+    // region under the view. The observing reads wrap themselves in the
+    // guard (method receiver, index object, slice source), so this fires
+    // exactly at the consumption shapes.
+    if (this.frozenNavDepth === 0) {
+      const blocked = this.frozenBlocks(expr);
+      if (blocked !== undefined) {
+        this.error(
+          `cannot use '${this.fieldPathSpelling(expr)}': a slice view is live over this region — the owning reference cannot leave the field while the view lives; read it in place ('.len()', 'p[i]') or slice it ('p[a..b]')`,
+          expr.span,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
+    }
+    // A slice exposes no fields: its three words are the view's own
+    // representation, not surface. The method spellings the view does carry
+    // (`len`, `getUnchecked`, `setUnchecked`) report through the builtin
+    // method-value error, exactly like `arr.push` alone does; everything
+    // else names the actual surface.
+    if (isSlice(objectType)) {
+      if (SLICE_METHOD_NAMES.has(expr.field)) {
+        this.error(
+          `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
+          expr.fieldSpan,
+          "E0206",
+        );
+      } else {
+        this.error(
+          `a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'`,
+          expr.fieldSpan,
+          "E0200",
+        );
+      }
+      return { kind: "error" };
+    }
+    // Tuple element access: `t.0`, `t.1`. The parser only produces digit
+    // field names here when the source wrote an integer literal, so a
+    // non-numeric name on a tuple is always a user error.
+    if (objectType.kind === "struct" && objectType.def.isTuple) {
+      const def = objectType.def;
+      const field = def.fields.find((f) => f.name === expr.field);
+      if (field === undefined) {
+        if (/^\d+$/.test(expr.field)) {
+          this.error(
+            `tuple '${typeName(objectType)}' has ${def.fields.length} field(s); index ${expr.field} is out of bounds`,
+            expr.fieldSpan,
+          );
+        } else {
+          this.error(
+            `tuple '${typeName(objectType)}' has no field '${expr.field}' (fields are 't.0', 't.1', ...)`,
+            expr.fieldSpan,
+          );
+        }
+        return { kind: "error" };
+      }
+      return field.type;
+    }
+    if (objectType.kind !== "struct") {
+      // A user impl method (inherent or trait) on a primitive, enum, array,
+      // ... receiver becomes a method value over a by-value receiver copy.
+      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      if (sig !== undefined) {
+        return this.makeMethodValue(expr, objectType, sig);
+      }
+      // Builtin collection methods are not first-class: `arr.push` alone is an
+      // error (they mutate their receiver in place, which a by-value capture
+      // cannot express).
+      if (BUILTIN_METHOD_NAMES.has(expr.field)) {
+        this.error(
+          `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
+          expr.fieldSpan,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      this.error(
+        `cannot access field '${expr.field}' on non-struct type '${typeName(objectType)}'`,
+        expr.fieldSpan,
+      );
+      return { kind: "error" };
+    }
+    const field = objectType.def.fields.find((f) => f.name === expr.field);
+    if (field === undefined) {
+      const sig = this.methods.get(typeName(objectType))?.get(expr.field);
+      if (sig !== undefined) {
+        return this.makeMethodValue(expr, objectType, sig);
+      }
+      this.error(
+        `struct '${objectType.def.name}' has no field '${expr.field}'${this.didYouMean(expr.field, objectType.def.fields.map((f) => f.name))}`,
+        expr.fieldSpan,
+      );
+      return { kind: "error" };
+    }
+    return field.type;
+  }
+
+  /**
+   * A method accessed as a value (`h.op` without calling it): a closure object
+   * whose only capture is a BY-VALUE copy of the receiver, taken at the moment
+   * the method value is created. A method value is a closure over a copy of
+   * the receiver — rho has no references, so a method that mutates `self`
+   * mutates only the copy inside the method value's environment.
+   *
+   * Heap receivers (string, struct, enum, array, ...) transfer ownership into
+   * the environment: the original binding is moved and any later use of it is
+   * the usual "moved into a closure" error. Value receivers are copied and the
+   * original stays usable.
+   */
+  makeMethodValue(expr: FieldExpr, recvType: RhoType, sig: FnSignature): RhoType {
+    // A mut method has no method-value form: a method value is a closure over
+    // a COPY of the receiver (the `mval$` thunk loads that copy from the env),
+    // so the mutation would land in the copy and be silently lost. Call the
+    // method directly on a `let mut` binding instead.
+    if (sig.mutSelf === true) {
+      this.error(
+        `method values of a mut method are not supported: '${expr.field}' mutates 'mut self', and a method value is a closure over a COPY of the receiver — the mutation would be lost — call '${expr.field}' directly on a 'let mut' binding instead`,
+        expr.fieldSpan,
+        "E0218",
+      );
+      return { kind: "error" };
+    }
+    this.consumeMethodValueReceiver(expr.object, recvType);
+    // The method value's function type is the method's signature without the
+    // receiver; calling it dispatches to a hoisted body that reads the receiver
+    // from the env and forwards to the mangled impl method.
+    const fnType = this.ctx.internFn(
+      sig.params.slice(1).map((p) => p.type),
+      sig.returnType,
+    );
+    // Taking a method as a value is a use of it (the stated #[requires]
+    // contract, E0213 — the same law a call lives by).
+    this.requireCapabilities(sig.name, sig.name, expr.span, sig, "use of method");
+    this.methodValues.set(expr, { fnName: sig.name, fnType, recvType });
+    return fnType;
+  }
+
+  /**
+   * Apply the by-value receiver law to the object expression of a method
+   * value: heap-typed local receivers are moved (with the same diagnostics as
+   * closure captures), value receivers are copied, and a receiver that an
+   * enclosing closure already captured sources from that environment.
+   */
+  consumeMethodValueReceiver(object: Expr, recvType: RhoType): void {
+    if (object.kind !== "IdentExpr") return; // evaluated at creation; nothing to invalidate
+    const name = object.name;
+    const binding = this.lookupLocal(name);
+    if (binding === undefined) return; // a function/type name or an error already reported
+    // A method value is a closure whose env stores the receiver (E0214):
+    // an inline group of locals has no slot inside the heap environment.
+    if (!this.refuseValueStructPlacement(recvType, object.span, "closure capture")) {
+      return;
+    }
+
+    // checkExpr(expr.object) already ran noteLocalUse: captures are recorded,
+    // aggregates captured by an enclosing closure are already marked moved,
+    // and `let mut` bindings are boxed. What remains is the same-frame law.
+    const capturedByChain = this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+    if (capturedByChain) {
+      // An enclosing closure already holds the value; the method value's env
+      // takes a fresh reference from that environment, so nothing moves.
+      if (binding.boxed && isHeap(recvType)) {
+        this.error(
+          `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
+          object.span,
+          "E0208",
+        );
+      }
+      return;
+    }
+
+    if (binding.moved) {
+      this.error(
+        `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+        object.span,
+        "E0208",
+      );
+      return;
+    }
+
+    if (binding.boxed) {
+      if (isHeap(recvType)) {
+        this.error(
+          `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
+          object.span,
+          "E0208",
+        );
+        return;
+      }
+      // A value-typed receiver reads a copy out of the cell; nothing moves.
+      return;
+    }
+
+    if (isHeap(recvType)) {
+      binding.moved = true;
+      if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+        this.error(
+          `cannot move '${name}' into a method value inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
+          object.span,
+          "E0208",
+        );
+      }
+    }
+  }
+
+};
+}

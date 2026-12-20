@@ -1,0 +1,1615 @@
+// The type checker, statement checking: lets, assignments, loops, returns and function bodies — Checker members moved verbatim from checker.ts.
+
+import {
+  ArrayLitExpr,
+  AssignStmt,
+  AssignTarget,
+  BlockExpr,
+  BoolLitExpr,
+  BreakStmt,
+  CallExpr,
+  CharLitExpr,
+  ContinueStmt,
+  DestructureElem,
+  DestructurePattern,
+  Expr,
+  FieldExpr,
+  FloatLitExpr,
+  FnDecl,
+  ForStmt,
+  IdentExpr,
+  IfExpr,
+  IndexExpr,
+  IntLitExpr,
+  LetStmt,
+  LoopExpr,
+  MapLitExpr,
+  MatchExpr,
+  PathExpr,
+  RECOVERY_NAME,
+  ReturnStmt,
+  SetLitExpr,
+  Stmt,
+  StringLitExpr,
+  StructLitExpr,
+  TupleExpr,
+  WhileStmt,
+} from "../ast.js";
+import {
+  FnSignature,
+  RhoType,
+  StructDef,
+  isFixArray,
+  isIntLike,
+  isSlice,
+  typeName,
+  typesEqual,
+} from "../types.js";
+import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { isMatchableScrutinee, patternIsIrrefutable } from "./coverage.js";
+import { blockDiverges, containsReturn } from "./diverges.js";
+import { bindingMovedMessage } from "./overload-types.js";
+import { LoopBreakRecord, moduleOfName } from "./records.js";
+
+export function WithStatements<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  // ------------------------------------------------------------------
+  // Statement checking
+  // ------------------------------------------------------------------
+
+  checkStmt(stmt: Stmt): RhoType {
+    switch (stmt.kind) {
+      case "LetStmt":
+        return this.checkLetStmt(stmt);
+      case "AssignStmt":
+        return this.checkAssignStmt(stmt);
+      case "WhileStmt":
+        return this.checkWhileStmt(stmt);
+      case "ForStmt":
+        return this.checkForStmt(stmt);
+      case "ReturnStmt":
+        return this.checkReturnStmt(stmt);
+      case "BreakStmt":
+        return this.checkBreakStmt(stmt);
+      case "ContinueStmt":
+        return this.checkContinueStmt(stmt);
+      case "ExprStmt": {
+        const type = this.checkExpr(stmt.expr, undefined);
+        return type;
+      }
+    }
+  }
+
+  checkLetStmt(stmt: LetStmt): RhoType {
+    if (stmt.destructure !== undefined) {
+      return this.checkDestructuringLet(stmt, stmt.destructure);
+    }
+    const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
+
+    // Deferred initialization (`let x: T;`): the binding starts unassigned.
+    // The parser guarantees an annotation (it reports one when missing), and
+    // the `init` field's unit placeholder never reaches this path.
+    if (stmt.deferred === true) {
+      const bindingType = annotated ?? { kind: "error" as const };
+      this.localTypes.set(stmt, bindingType);
+      this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt, true);
+      return this.ctx.unit;
+    }
+
+    const initType = this.checkExpr(stmt.init, annotated);
+    const bindingType = annotated ?? initType;
+    if (annotated !== undefined) {
+      this.unify(initType, annotated, stmt.init.span, `initializing '${stmt.name}'`, stmt.init);
+    }
+    this.localTypes.set(stmt, bindingType);
+    this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    // A slice binding inherits the view's owner scope, so every later
+    // re-slice or copy through it compares against the ROOT owner's scope
+    // (the outlives law holds through the whole view chain, not just one
+    // hop). A fresh `let` never refuses here: the declaring scope contains
+    // the statement, and the source's owner scope contains the declaring
+    // scope by name visibility.
+    if (isSlice(bindingType)) {
+      const declared = this.lookupLocalInCurrentScope(stmt.name);
+      const info = this.sliceViewInfo(stmt.init);
+      if (declared !== undefined && info !== undefined) {
+        declared.sliceOwnerScope = info.scope;
+        const root = info.roots.length === 1 ? info.roots[0] : undefined;
+        if (root !== undefined) declared.sliceRootOwner = root;
+      }
+    }
+    return this.ctx.unit;
+  }
+
+  /** The current scope's own binding for `name`, ignoring outer scopes. */
+  lookupLocalInCurrentScope(name: string): LocalVar | undefined {
+    return this.scope[this.scope.length - 1]!.get(name);
+  }
+
+  /**
+   * `let (a, b) = t;`: the initializer must be a tuple with exactly as many
+   * elements as the pattern binds; every binding is immutable. The `let`
+   * statement's recorded local type is the tuple itself, which is what the
+   * lowerer reads to load each element out of the initializer value.
+   *
+   * When the tuple never materializes (the initializer failed to check, the
+   * annotation failed to resolve, or the value is not a tuple), NO binding is
+   * declared and later uses would read as bare `undefined variable` walls.
+   * The written pattern names exactly the bindings that were lost, so the
+   * dropped-bindings context is installed for the rest of the enclosing
+   * block: an undefined use of one of those names — read or assignment
+   * target — is attributed to the earlier error, the same honesty rules the
+   * match and `if let` shapes follow. A matched tuple with an arity mismatch
+   * still declares its bindings, so there is nothing to attribute.
+   */
+  checkDestructuringLet(stmt: LetStmt, pat: DestructurePattern): RhoType {
+    const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
+    const initType = this.checkExpr(stmt.init, annotated);
+    let tupleT = annotated ?? initType;
+    if (annotated !== undefined) {
+      this.unify(initType, annotated, stmt.init.span, `initializing destructuring pattern`);
+    }
+    if (!(tupleT.kind === "struct" && tupleT.def.isTuple)) {
+      if (tupleT.kind !== "error") {
+        this.error(
+          `destructuring requires a tuple value, found '${typeName(tupleT)}'`,
+          stmt.init.span,
+          "E0204",
+        );
+      }
+      tupleT = { kind: "error" };
+    }
+    const def = tupleT.kind === "struct" && tupleT.def.isTuple ? tupleT.def : undefined;
+    if (def !== undefined && pat.elems.length !== def.fields.length) {
+      this.error(
+        `pattern binds ${pat.elems.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
+        pat.span,
+        "E0204",
+      );
+    }
+    this.localTypes.set(stmt, tupleT);
+    if (def !== undefined) {
+      this.declareDestructureElems(pat.elems, def);
+    } else {
+      // Attribution: the written pattern binds names nothing declared. The
+      // reason names the error that ate the tuple — the earliest failure,
+      // so the causal sentence points at the true root.
+      const droppedNames = new Set<string>();
+      this.rawDestructureNames(pat, droppedNames);
+      if (droppedNames.size > 0) {
+        const reason =
+          initType.kind === "error"
+            ? "the destructuring 'let' initializer failed to check"
+            : annotated !== undefined && annotated.kind === "error"
+              ? "the destructuring 'let' annotation failed to resolve"
+              : "the destructuring 'let' value is not a tuple";
+        this.loosePatternBindings = { names: droppedNames, reason, binding: "the pattern" };
+      }
+    }
+    return this.ctx.unit;
+  }
+
+  /**
+   * Declare the (possibly nested) bindings of a destructuring pattern against
+   * the tuple def it matches. Destructured bindings are never mutable, so
+   * they are never boxed; the letStmt link that drives boxing stays unset.
+   */
+  declareDestructureElems(elems: DestructureElem[], def: StructDef, mutable = false): void {
+    elems.forEach((elem, i) => {
+      const slotType =
+        i < def.fields.length ? def.fields[i]!.type : { kind: "error" as const };
+      if (elem.kind === "name") {
+        if (elem.wildcard) return;
+        this.declareLocal(elem.name, slotType, mutable, elem.nameSpan);
+        return;
+      }
+      if (slotType.kind === "struct" && slotType.def.isTuple) {
+        const sub = slotType.def;
+        if (elem.pattern.elems.length !== sub.fields.length) {
+          this.error(
+            `pattern binds ${elem.pattern.elems.length} name(s), but '${typeName(slotType)}' has ${sub.fields.length} field(s)`,
+            elem.span,
+            "E0204",
+          );
+        }
+        this.declareDestructureElems(elem.pattern.elems, sub, mutable);
+        return;
+      }
+      if (slotType.kind !== "error") {
+        this.error(
+          `cannot destructure '${typeName(slotType)}'; only tuples nest in a destructuring pattern`,
+          elem.span,
+          "E0204",
+        );
+      }
+    });
+  }
+
+  /**
+   * The diagnostic for a write to an immutable binding, with the mechanical
+   * next step. A `let` binding is made assignable by changing its own
+   * declaration; a parameter or a `for` variable is immutable by law, so the
+   * fix is a fresh `let mut` binding.
+   */
+  immutableAssignHint(name: string, local: LocalVar, what = ""): string {
+    const base = `cannot assign to ${what}immutable variable '${name}'`;
+    if (local.letStmt !== undefined) {
+      return `${base}; change its declaration to 'let mut ${name}'`;
+    }
+    return `${base}; parameters and 'for' variables are immutable — introduce a 'let mut' binding`;
+  }
+
+  /**
+   * The type of a place chain's expression, for the mutability law's walk:
+   * the typeOf table when the statement already checked the subexpression,
+   * else the static answer — a binding's declared type at the root, the
+   * field's declared type at a field step, the element type at a constant
+   * fixed-array index step (a heap `Array` index step answers the element
+   * type at any index — the runtime bounds check is the get site's own law,
+   * not the walk's). The mutability check runs BEFORE the statement checks
+   * any subexpression, so the table alone answers "undefined" for exactly
+   * the chains this walk exists to descend.
+   */
+  chainTypeOf(expr: Expr): RhoType | undefined {
+    const recorded = this.typeOf.get(expr);
+    if (recorded !== undefined) return recorded;
+    if (expr.kind === "IdentExpr") {
+      return this.lookupLocal(expr.name)?.type;
+    }
+    if (expr.kind === "FieldExpr") {
+      const objType = this.chainTypeOf(expr.object);
+      if (objType?.kind === "struct") {
+        return objType.def.fields.find((f) => f.name === expr.field)?.type;
+      }
+      return undefined;
+    }
+    if (expr.kind === "IndexExpr") {
+      const objType = this.chainTypeOf(expr.object);
+      if (objType !== undefined && isFixArray(objType)) {
+        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+        if (lit !== undefined && lit >= 0 && lit < objType.def.fixArray!.n) {
+          return objType.def.fixArray!.elem;
+        }
+      }
+      if (objType !== undefined && objType.kind === "array") {
+        return objType.elem;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether an `Array`'s element read through an index step names a PLACE the
+   * field-assignment law can write through: the slot holds a pointer to a
+   * shared heap object — a plain struct (tuples included; their own
+   * immutability law answers the write) or another `Array`, which the next
+   * index step descends into. A value struct cannot sit in an `Array` slot
+   * (the E0214 element law refuses it), and scalar, string and enum element
+   * reads come back by value — temporaries with no place to write through.
+   */
+  isIndexedPlaceElem(t: RhoType): boolean {
+    if (t.kind === "array") return true;
+    return t.kind === "struct" && t.def.value !== true;
+  }
+
+  /**
+   * The `undefined variable` answer for a name no binding holds, with the
+   * attribution question already answered: when the enclosing construct's
+   * dropped pattern bindings would have bound the name, the message carries
+   * the causal sentence and the diagnostic is downstream of the earlier
+   * error — a write through a name no pattern ever declared is derivative of
+   * the same cause as the read `checkIdentExpr` attributes. Any other name
+   * keeps the plain message.
+   */
+  undefinedBindingAnswer(name: string): { message: string; downstream: boolean } {
+    const loose = this.loosePatternBindings;
+    if (loose !== undefined && loose.names.has(name)) {
+      return {
+        message: `undefined variable '${name}'; ${loose.reason}, so ${loose.binding} did not bind '${name}' — fix that error first`,
+        downstream: true,
+      };
+    }
+    // The read side's did-you-mean law answers the write side too: the same
+    // typo through an assignment target earns the same clause.
+    return { message: `undefined variable '${name}'${this.suggestClause(name)}`, downstream: false };
+  }
+
+  /**
+   * The refusal message for an assignment target, or undefined when the
+   * write is allowed. An `undefined variable` answer carries its
+   * `downstream` attribution alongside (see `undefinedBindingAnswer`); the
+   * caller marks the diagnostic.
+   */
+  placeMutabilityError(
+    target: AssignTarget,
+    isPlainAssign = true,
+  ): { message: string; downstream: boolean; code?: string } | undefined {
+    if (target.kind === "VarTarget") {
+      const local = this.lookupLocal(target.name);
+      if (local === undefined) return this.undefinedBindingAnswer(target.name);
+      // The initializing assignment of a deferred binding is allowed even on
+      // a non-`mut` binding — exactly once: after this assignment the
+      // ordinary immutable-variable law resumes (a second plain assignment
+      // reaches the immutable error below). A compound assignment reads
+      // first, so it is not an initialization and never lands here.
+      if (
+        isPlainAssign &&
+        local.deferred &&
+        !this.assignedFlow.has(local.id)
+      ) {
+        return undefined;
+      }
+      if (local.moved) {
+        return { message: bindingMovedMessage(local, `cannot assign to '${target.name}'`), downstream: false };
+      }
+      // (A mut method's `self` binding is refused one step earlier, in
+      // checkAssignStmt, so the borrowed view's never-moveable refusal
+      // carries its own E0217 code.)
+      if (this.capturedByActiveChain(local)) {
+        // A write from inside a closure body is allowed only for `let mut`
+        // variables, which box into a shared cell: both sides see the write.
+        // The write is also the capture point, so record it into the env.
+        if (local.mutable) {
+          this.boxBinding(local);
+          this.recordInto(
+            this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
+            local,
+            this.captureOf(local, target.name),
+          );
+          return undefined;
+        }
+        return {
+          message: `cannot assign to captured variable '${target.name}'; captures are immutable`,
+          downstream: false,
+        };
+      }
+      if (local.boxed) return undefined;
+      if (!local.mutable) {
+        return { message: this.immutableAssignHint(target.name, local), downstream: false };
+      }
+      return undefined;
+    }
+    // Index assignment is the element write — the same write through the
+    // binding a builtin mutator is (it lowers to `set`, but the law reads
+    // the source: `a[0] = v` writes what `a` references). The root binding
+    // must be `let mut` under the one mutability law: a `let` root refuses
+    // with the E0218 voice, a non-binding root refuses as the lost-write
+    // temporary, and a binding whose read already refused (`moved`, unassigned
+    // deferred) stays silent here so the site keeps its one diagnostic.
+    // Unlike the whole-binding and field laws there is no cell write to box:
+    // the write lands in the shared object the binding references, so a
+    // mutable captured binding needs no boxing.
+    if (target.kind === "IndexTarget") {
+      let object: Expr = target.object;
+      while (object.kind === "FieldExpr" || object.kind === "IndexExpr") {
+        object =
+          object.kind === "FieldExpr"
+            ? (object as FieldExpr).object
+            : (object as IndexExpr).object;
+      }
+      if (object.kind !== "IdentExpr") {
+        return {
+          message: `receiver of an index write must be a mutable place: the indexed value is a fresh value whose only reference dies at the end of the statement, so the write would be silently lost — bind it first ('let mut a = <value>; a[i] = v;')`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      const name = (object as IdentExpr).name;
+      const local = this.lookupLocal(name);
+      if (local === undefined) return undefined; // the object read fires undefined-variable
+      if (local.moved) return undefined; // E0208 fires at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fires at the read
+      if (this.capturedByActiveChain(local) && !local.mutable) {
+        return {
+          message: `cannot write through captured variable '${name}' by index; captures are immutable`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      if (!local.mutable) {
+        return {
+          message: `receiver of an index write must be a mutable place: '${name}' is immutable, and an index write ('${name}[i] = v') writes through the caller's object — ${this.mutableBindingHint(name, local)}`,
+          downstream: false,
+          code: "E0218",
+        };
+      }
+      return undefined;
+    }
+
+    // Field assignment: walk down to the root variable whose mutability
+    // decides whether the write is allowed at all; a root that is not a plain
+    // variable is a temporary and can never be assigned through. An index
+    // step is NOT a temporary when the element names a place: a fixed-array
+    // step writes the array binding's own inline members (the E0215 literal
+    // law proved the index a constant place), and a heap `Array` step whose
+    // element is place-addressable (a plain struct or another Array) writes
+    // through the shared element object the slot points at — the indexed
+    // place, lowered as a borrowed element read. Every other index step (a
+    // slice view's element, a scalar/string element read, a Map lookup) comes
+    // back by value and stays a rejected temporary.
+    let object: Expr = target.object;
+    while (true) {
+      if (object.kind === "FieldExpr") {
+        object = (object as FieldExpr).object;
+        continue;
+      }
+      if (object.kind === "IndexExpr") {
+        const objType = this.chainTypeOf((object as IndexExpr).object);
+        if (objType !== undefined && (isFixArray(objType) || (objType.kind === "array" && this.isIndexedPlaceElem(objType.elem)))) {
+          object = (object as IndexExpr).object;
+          continue;
+        }
+      }
+      break;
+    }
+    if (object.kind === "IdentExpr") {
+      const local = this.lookupLocal((object as IdentExpr).name);
+      if (local === undefined) return this.undefinedBindingAnswer((object as IdentExpr).name);
+      // A field write through a deferred binding READS the binding to reach
+      // the field: before the initializing assignment it is the use error,
+      // not the mutability one.
+      if (local.deferred && !this.assignedFlow.has(local.id)) {
+        return {
+          message: `cannot use '${(object as IdentExpr).name}': it is not assigned yet — a 'let ${(object as IdentExpr).name}: ...' binding starts unassigned and reads only after its first assignment`,
+          downstream: false,
+        };
+      }
+      if (local.moved) {
+        return {
+          message: bindingMovedMessage(local, `cannot assign to a field of '${(object as IdentExpr).name}'`),
+          downstream: false,
+        };
+      }
+      if (this.capturedByActiveChain(local)) {
+        if (local.mutable) {
+          this.boxBinding(local);
+          this.recordInto(
+            this.captureRecorders.filter((r) => r.baseDepth > local.scopeIndex),
+            local,
+            this.captureOf(local, (object as IdentExpr).name),
+          );
+          return undefined;
+        }
+        return {
+          message: `cannot assign to a field through captured variable '${(object as IdentExpr).name}'; captures are immutable`,
+          downstream: false,
+        };
+      }
+      if (local.boxed) return undefined;
+      if (!local.mutable) {
+        return {
+          message: this.immutableAssignHint((object as IdentExpr).name, local, "field of "),
+          downstream: false,
+        };
+      }
+      return undefined;
+    }
+    return { message: this.temporaryFieldTargetMessage(object), downstream: false };
+  }
+
+  /**
+   * The walk stopped at a head that is no variable: whatever the chain reads,
+   * it comes back by value, and a write through it would land in a temporary
+   * that dies at the statement's end. The voice names WHAT the head is — a
+   * call result, a literal, or an element read that is not a place (a slice
+   * view's element, a scalar/string/enum element, a Map lookup) — so the fix
+   * is mechanical. E0200, the assignment law's own family.
+   */
+  temporaryFieldTargetMessage(head: Expr): string {
+    // The chain's true head: every field and index step peels off, so the
+    // voice describes what the whole chain hangs from.
+    let root = head;
+    while (root.kind === "FieldExpr" || root.kind === "IndexExpr") {
+      root = root.kind === "FieldExpr" ? (root as FieldExpr).object : (root as IndexExpr).object;
+    }
+    if (root.kind === "CallExpr") {
+      const callee = (root as CallExpr).callee;
+      const args = (root as CallExpr).args.length;
+      const spelled =
+        callee.kind === "IdentExpr"
+          ? `${callee.name}(${args === 0 ? "" : "..."})`
+          : `${this.spellExprHead(callee)}(${args === 0 ? "" : "..."})`;
+      return `cannot assign to a field of a temporary value: '${spelled}' is a call result — the value dies at the end of this statement, so the write would be lost; bind the result to a 'let mut' binding first`;
+    }
+    if (
+      root.kind === "IntLitExpr" ||
+      root.kind === "FloatLitExpr" ||
+      root.kind === "BoolLitExpr" ||
+      root.kind === "CharLitExpr" ||
+      root.kind === "StringLitExpr" ||
+      root.kind === "StructLitExpr" ||
+      root.kind === "ArrayLitExpr" ||
+      root.kind === "MapLitExpr" ||
+      root.kind === "SetLitExpr" ||
+      root.kind === "TupleExpr"
+    ) {
+      return "cannot assign to a field of a temporary value: a literal names no binding — the write would land in a temporary that dies at the end of this statement; bind the value to a 'let mut' first";
+    }
+    if (head.kind === "IndexExpr") {
+      const baseType = this.chainTypeOf((head as IndexExpr).object);
+      if (baseType !== undefined && isSlice(baseType)) {
+        return "cannot assign to a field of a temporary value: a slice view's element read comes back by value — the view borrows its owner and hands out no place to write through; bind the element to a 'let mut' first ('let mut e = s[i]; e.f = v;')";
+      }
+      return "cannot assign to a field of a temporary value: the element read comes back by value, not as a place — an index step writes through only over a 'let mut' Array binding whose elements are structs or Arrays (or a field chain over one); bind the element to a 'let mut' first";
+    }
+    return "cannot assign to a field of a temporary value";
+  }
+
+  /** A short spelling of a chain head for diagnostics that name one. */
+  spellExprHead(expr: Expr): string {
+    if (expr.kind === "IdentExpr") return expr.name;
+    if (expr.kind === "FieldExpr") return `${this.spellExprHead(expr.object)}.${expr.field}`;
+    if (expr.kind === "IndexExpr") return `${this.spellExprHead(expr.object)}[...]`;
+    if (expr.kind === "CallExpr") {
+      const args = expr.args.length;
+      return `${this.spellExprHead(expr.callee)}(${args === 0 ? "" : "..."})`;
+    }
+    if (expr.kind === "PathExpr") {
+      const segs = expr.segments.join(".");
+      return segs.length > 0 ? segs : "the path";
+    }
+    return "the expression";
+  }
+
+  checkAssignStmt(stmt: AssignStmt): RhoType {
+    // A compound assignment READS the current value: on an unassigned
+    // deferred binding that is a use before the first assignment — checked
+    // before the mutability law, whose immutable message would point at the
+    // wrong rule.
+    if (stmt.target.kind === "VarTarget") {
+      const local = this.lookupLocal(stmt.target.name);
+      if (
+        local !== undefined &&
+        stmt.op !== "=" &&
+        local.deferred &&
+        !this.assignedFlow.has(local.id)
+      ) {
+        // The compound form reads the binding; the unassigned read records
+        // false like any other (hover states the error here too).
+        this.flow.record(stmt.target.span.start, false);
+        this.error(
+          `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
+          stmt.target.span,
+          "E0203",
+        );
+        const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
+        this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
+        return this.ctx.unit;
+      }
+    }
+
+    // A mut method's `self` is a mutable but NEVER moveable binding: the
+    // borrowed slot is the caller's, so a whole-binding write (which would
+    // overwrite the caller's reference cell) is refused with its own family
+    // code. Field writes (`self.n = ...`) are the supported mutation surface;
+    // `self` is never deferred and never moved (its capture is refused), so
+    // this pre-check is the whole law.
+    if (stmt.target.kind === "VarTarget") {
+      const recv = this.lookupLocal(stmt.target.name);
+      if (recv !== undefined && recv.isMutSelfRecv === true) {
+        this.error(
+          `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
+          stmt.target.span,
+          "E0218",
+        );
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+    }
+
+    const err = this.placeMutabilityError(stmt.target, stmt.op === "=");
+    if (err !== undefined) {
+      const diag = this.error(err.message, stmt.target.span, err.code);
+      if (err.downstream && diag !== undefined) diag.downstream = true;
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+
+    if (stmt.target.kind === "VarTarget") {
+      const local = this.lookupLocal(stmt.target.name)!;
+      if (stmt.op === "=") {
+        // The field-path freeze's whole-binding law: a live view borrows a
+        // field of this struct through the binding's own object, and the
+        // assignment would move (or release) that object under the view.
+        if (local.sliceFrozenPaths !== undefined && local.sliceFrozenPaths.size > 0) {
+          this.error(
+            `cannot assign to '${stmt.target.name}': a field-path slice view is live over its fields — the binding cannot move while a view borrows a field; wait for the view's scope to end`,
+            stmt.target.span,
+            "E0216",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        const valueType = this.checkExpr(stmt.value, local.type);
+        this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`, stmt.value);
+        // The outlives law, at the one binding shape that can break it: a
+        // slice value bound into a binding whose scope is SHALLOWER than the
+        // value's owner scope. The view would outlive the owner's scope and
+        // dangle after the owner's slot drops — `let t: Slice[i32];` then
+        // `t = xs[a..b];` inside a deeper block is the refused shape (E0216).
+        // A `let` never reaches this (its binding lives in the statement's
+        // own scope); call arguments never reach it (the callee's frame dies
+        // inside the statement). The scope reads through `sliceViewInfo`, so
+        // a call result's owner (the caller-scope law's recorded scope)
+        // governs the comparison exactly as a slice expr's root does.
+        if (isSlice(local.type)) {
+          const info = this.sliceViewInfo(stmt.value);
+          const ownerScope = info?.scope;
+          if (ownerScope !== undefined && local.scopeIndex < ownerScope) {
+            this.error(
+              `this slice would outlive the region it views: '${stmt.target.name}' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while '${stmt.target.name}' lives on. Declare the binding where the owner is in scope, or take the view inside that scope`,
+              stmt.value.span,
+              "E0216",
+            );
+          }
+          // The binding now views the new value's owner chain; later
+          // re-slices and copies compare against this scope, and the
+          // phase-2 return law reads the same chain's root.
+          if (ownerScope !== undefined) {
+            local.sliceOwnerScope = ownerScope;
+          }
+          if (info !== undefined) {
+            const root = info.roots.length === 1 ? info.roots[0] : undefined;
+            if (root !== undefined) local.sliceRootOwner = root;
+          }
+        }
+        // The initializing assignment of a deferred binding: from here on the
+        // binding reads on this path. (placeMutabilityError allowed exactly
+        // this first write on a non-`mut` binding.) The target records
+        // assigned: this very statement is the initialization the later
+        // reads lean on.
+        if (local.deferred) this.flow.record(stmt.target.span.start, true);
+        this.assignedFlow.add(local.id);
+        return this.ctx.unit;
+      }
+      // Compound assignment: the value type follows the binary operator's rule,
+      // so a shift count may legitimately differ from the place type. The
+      // target is a read of the binding, so a deferred one records its state.
+      if (local.deferred) {
+        this.flow.record(stmt.target.span.start, this.assignedFlow.has(local.id));
+      }
+      const shift = stmt.op === "<<=" || stmt.op === ">>=";
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : local.type);
+      this.checkCompoundAssign(stmt, stmt.op, local.type, valueType, stmt.value.span);
+      return this.ctx.unit;
+    }
+
+    // Index assignment `a[i] = v` / `a[i] op= v`: the element-write sugar over
+    // `a.set(i, v)` on an Array and over `b.set(i, v)` on Bytes (the Bytes
+    // element is the i32 the read yields; the write takes i32 or `byte`, with
+    // the store keeping the value's low eight bits, push's own law). Map,
+    // Set, string and every other type is rejected (a Map write is `set`).
+    if (stmt.target.kind === "IndexTarget") {
+      // The field-path freeze keeps even element writes through the viewed
+      // chain refused: the view is the write window (`v[i] = w`), the owner
+      // stays frozen — the same law the moved binding obeys (reads observe,
+      // writes go through the view).
+      if (this.frozenBlocks(stmt.target.object) !== undefined) {
+        this.error(
+          `cannot write through '${this.fieldPathSpelling(stmt.target.object)}': a slice view is live over this region — element writes under a live view are refused; write through the view itself ('v[i] = w')`,
+          stmt.target.object.span,
+          "E0216",
+        );
+        this.checkExpr(stmt.target.index, undefined);
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      const objectType = this.checkExpr(stmt.target.object, undefined);
+      if (objectType.kind === "error") {
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      if (objectType.kind === "bytes") {
+        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, stmt.target.index.span, "Bytes index");
+        if (stmt.op === "=") {
+          const vt = this.checkExpr(stmt.value, this.ctx.i32);
+          if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+            this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes element", stmt.value);
+          }
+          return this.ctx.unit;
+        }
+        // Compound assignment: the element reads as i32 and writes back as
+        // i32, so the operator rule is the plain i32 one.
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : this.ctx.i32);
+        this.checkCompoundAssign(stmt, stmt.op, this.ctx.i32, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
+      // Fixed-array element write: the same E0215 literal law as the read —
+      // a compile-time integer literal in 0..N, out of range refused (there
+      // is no runtime bounds check behind the store). No `mut` needed: like
+      // every index write, the place is written in place, and for a fixed
+      // array that place is the binding's own members (or the containing
+      // object's inline words) — no reference moves.
+      if (isFixArray(objectType)) {
+        const fa = objectType.def.fixArray!;
+        const literal = this.literalIndexValue(stmt.target.index);
+        if (literal === undefined) {
+          this.error(
+            `a fixed-array index must be a compile-time integer literal in 0..${fa.n - 1}: '[${typeName(fa.elem)}; ${fa.n}]' has no runtime indexing — iterate the elements with 'for v in arr', or copy to a heap array with 'arr.toArray()' when the index is computed`,
+            stmt.target.index.span,
+            "E0215",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        if (literal < 0 || literal >= fa.n) {
+          this.error(
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — there is no runtime trap to recover from`,
+            stmt.target.index.span,
+            "E0215",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        const elemType = fa.elem;
+        if (stmt.op === "=") {
+          const vt = this.checkExpr(stmt.value, elemType);
+          this.unify(vt, elemType, stmt.value.span, "assigning to a fixed-array element");
+          return this.ctx.unit;
+        }
+        // Compound assignment: scalar elements only — a whole-group element
+        // (`[[i32; 2]; 2]`'s element) has no operator of its own to dispatch
+        // (no impl can be written on the '[T; N]' spelling), so the operator
+        // rule is the element type's plain one. A nested-array element is
+        // refused with the same wording the heap Array's element would take.
+        if (isFixArray(elemType)) {
+          this.error(
+            `cannot apply '${stmt.op}' to a fixed-array element of type '${typeName(elemType)}': a fixed array has no arithmetic of its own — write the element copies out, or store them in an 'Array' with 'toArray()' first`,
+            stmt.value.span,
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : elemType);
+        this.checkCompoundAssign(stmt, stmt.op, elemType, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
+      if (isSlice(objectType)) {
+        // `s[i] = v`: the view's own check (`0 <= i < s.len`, the kind-1
+        // record) then the write through (owner, start + i). Writes need no
+        // `mut` — the slice is the mutable window the same way `a[i] = v`
+        // writes through the array object. A `Slice[byte]` write takes i32
+        // (low eight bits stored) or `byte`, Bytes.set's own law; a slice
+        // over Array[T] takes the element type with the ordinary move law
+        // (the array owns the stored reference afterwards).
+        const elem = objectType.def.slice.elem;
+        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, stmt.target.index.span, "Slice index");
+        if (stmt.op === "=") {
+          if (elem.kind === "prim" && elem.name === "byte") {
+            const vt = this.checkExpr(stmt.value, this.ctx.i32);
+            if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+              this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes-view element", stmt.value);
+            }
+          } else {
+            const vt = this.checkExpr(stmt.value, elem);
+            this.unify(vt, elem, stmt.value.span, "assigning to a slice element");
+          }
+          return this.ctx.unit;
+        }
+        // Compound: the element reads as its own type (a `Slice[byte]`
+        // element reads as `byte`, the same element law Array[byte]'s
+        // compound form follows; the write-back keeps the low eight bits).
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : elem);
+        this.checkCompoundAssign(stmt, stmt.op, elem, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
+      if (objectType.kind !== "array") {
+        const hint =
+          objectType.kind === "map"
+            ? "use m.set(k, v) to write a map entry"
+            : "only Array[T] and Bytes values support index assignment";
+        this.error(
+          `cannot assign into a value of type '${typeName(objectType)}' by index; ${hint}`,
+          stmt.target.object.span,
+        );
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, stmt.target.index.span, "Array index");
+      if (stmt.op === "=") {
+        const valueType = this.checkExpr(stmt.value, objectType.elem);
+        this.unify(valueType, objectType.elem, stmt.value.span, "assigning to an array element");
+        return this.ctx.unit;
+      }
+      // Compound assignment: same operand rule as the binary operator.
+      const shift = stmt.op === "<<=" || stmt.op === ">>=";
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : objectType.elem);
+      this.checkCompoundAssign(stmt, stmt.op, objectType.elem, valueType, stmt.value.span);
+      return this.ctx.unit;
+    }
+
+    // Field assignment
+    const fieldTarget = stmt.target;
+    // The field-path freeze: a write through a chain that is (or leads
+    // into) a live view's path would rewrite a slot the view's lifetime
+    // leans on — `img.data = other` releases the viewed array, and a write
+    // to an intermediate hop (`img.inner = other` under a view over
+    // `img.inner.data`) drops the object holding it. Sibling slots
+    // (`img.w = ...`) stay writable.
+    if (this.frozenBlocksForTarget(fieldTarget.object, fieldTarget.field) !== undefined) {
+      this.error(
+        `cannot assign to '${this.fieldPathSpelling(fieldTarget.object)}.${fieldTarget.field}': a slice view is live over this field chain — rewriting it would release or replace the region the view borrows; wait for the view's scope to end`,
+        fieldTarget.fieldSpan,
+        "E0216",
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    const objFrozen = this.frozenBlocks(fieldTarget.object);
+    if (objFrozen !== undefined) this.frozenNavDepth++;
+    const objectType = this.checkExpr(fieldTarget.object, undefined);
+    if (objFrozen !== undefined) this.frozenNavDepth--;
+    if (objectType.kind === "error") {
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    // The parser's recovery placeholder for a missing field name: the
+    // expectation's diagnostic already named the spot, so the resolution
+    // stays silent — no user-facing message ever quotes '<error>'.
+    if (fieldTarget.field === RECOVERY_NAME) {
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    // Tuples are immutable: no field-by-field assignment, even on a `let mut`
+    // tuple. A new tuple replaces the old one whole.
+    if (objectType.kind === "struct" && objectType.def.isTuple) {
+      this.error(
+        "tuple fields are immutable; bind a new tuple instead",
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    if (objectType.kind !== "struct") {
+      this.error(
+        `cannot access field '${fieldTarget.field}' on non-struct type '${typeName(objectType)}'`,
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    const field = objectType.def.fields.find((f) => f.name === fieldTarget.field);
+    if (field === undefined) {
+      this.error(
+        `struct '${objectType.def.name}' has no field '${fieldTarget.field}'${this.didYouMean(fieldTarget.field, objectType.def.fields.map((f) => f.name))}`,
+        fieldTarget.fieldSpan,
+      );
+      this.checkExpr(stmt.value, undefined);
+      return this.ctx.unit;
+    }
+    if (stmt.op === "=") {
+      const valueType = this.checkExpr(stmt.value, field.type);
+      this.unify(valueType, field.type, stmt.value.span, `assigning to field '${fieldTarget.field}'`, stmt.value);
+      return this.ctx.unit;
+    }
+    // Compound assignment: same operand rule as the binary operator.
+    const shift = stmt.op === "<<=" || stmt.op === ">>=";
+    const valueType = this.checkExpr(stmt.value, shift ? undefined : field.type);
+    this.checkCompoundAssign(stmt, stmt.op, field.type, valueType, stmt.value.span);
+    return this.ctx.unit;
+  }
+
+  /**
+   * `loop { BODY }` as an EXPRESSION — the divergence loop's value law. The
+   * body checks like a loop body (unit, re-entered every iteration), labels
+   * resolve like `while`'s and `for`'s, and the loop's VALUE is the join of
+   * its break exits: every `break EXPR;` targeting this loop contributes
+   * EXPR's type and every bare `break;` (plain or labeled) contributes unit,
+   * all exits unified against the first contribution (two different types
+   * refuse, naming the law). When no break targets this loop its value is
+   * never observed — a body with no `break` anywhere (closures excluded, the
+   * conservative `containsBreak` scan `exprDiverges` reads) is PROVEN
+   * divergence and the loop answers the expected type exactly like the other
+   * diverging forms, with no `never` type materialized. The resolved
+   * contributions land in `loopValueTypes` for the lowerer: it decides there
+   * whether the loop-result local exists and what type it rides.
+   */
+  checkLoopExpr(expr: LoopExpr, expected: RhoType | undefined): RhoType {
+    // The scope pushed next and the body block are re-entered every iteration,
+    // so bindings declared at this depth or deeper are re-initialized before
+    // any closure site in the body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(expr);
+    // The break-value join record: the break sites contributing to this
+    // loop's value register here while the body checks (the target
+    // resolution is the loop stack's, so only breaks that exit THIS loop
+    // land in the record — a break inside a nested loop contributes to that
+    // loop's record, never this one).
+    const record: LoopBreakRecord = { valued: false, expected };
+    this.loopValueTypes.set(expr, record);
+    // Definite assignment: the body runs one or more times, but the loop has
+    // no exit but break/return — when it CAN exit, it exits on an arbitrary
+    // iteration, so the pre-loop flow state is what survives at the exits
+    // (conservative by design, the same law the other loops check).
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(expr);
+      this.checkBlock(expr.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(expr.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(expr);
+    this.loopScopes.pop();
+    this.popScope();
+    if (record.joinType !== undefined) {
+      // The break sites already unified every contribution against the first
+      // one; the answer the enclosing position sees is the record's join (a
+      // loop whose only exits are bare breaks hands out unit).
+      return record.joinType;
+    }
+    // No break targeted this loop: the value is never observed. The
+    // never-observed law answers the expected type (unit when there is none).
+    return expected ?? this.ctx.unit;
+  }
+
+  checkWhileStmt(stmt: WhileStmt): RhoType {
+    if (stmt.letPattern !== undefined) {
+      return this.checkWhileLetStmt(stmt);
+    }
+    const condType = this.checkExpr(stmt.cond, this.ctx.bool);
+    this.unify(condType, this.ctx.bool, stmt.cond.span, "while condition");
+    // The scope pushed next and the body block are re-entered every iteration,
+    // so bindings declared at this depth or deeper are re-initialized before
+    // any closure site in the body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(stmt);
+    // Definite assignment: the body runs zero or more times, so an
+    // initialization inside it is never definite at the loop's exit — the
+    // pre-loop flow state is what survives (conservative by design).
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(stmt);
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  /**
+   * `while let PATTERN = EXPR { ... }` — the loop that runs its body only
+   * while the pattern matches, re-evaluating the expression at the top of
+   * every iteration. The pattern must be REFUTABLE (an irrefutable one could
+   * never end the loop, and `while true` is the honest spelling), its
+   * bindings are fresh per iteration and live in the body only, and the
+   * label/break/continue and definite-assignment laws are the plain `while`
+   * ones. The lowerer replays the dispatch through the ordinary match
+   * machinery, so the resolved pattern goes into `patternInfo` like a match
+   * arm's.
+   */
+  checkWhileLetStmt(stmt: WhileStmt): RhoType {
+    const pattern = stmt.letPattern!;
+    const scrutineeType = this.checkExpr(stmt.cond, undefined);
+    if (scrutineeType.kind === "error") {
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+    } else if (!isMatchableScrutinee(scrutineeType)) {
+      this.error(
+        `'while let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
+        stmt.cond.span,
+        "E0204",
+      );
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+    } else {
+      const before = this.diagnostics.length;
+      const resolved = this.resolvePattern(pattern, scrutineeType, false);
+      this.patternInfo.set(pattern, resolved);
+      // A pattern error already reported leaves the irrefutability check
+      // unrun — one refusal per pattern, the same law the match arms keep.
+      if (this.diagnostics.length === before && patternIsIrrefutable(resolved, scrutineeType)) {
+        this.error(
+          `'while let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the loop can only exit through 'break'; write 'while true' instead`,
+          pattern.span,
+          "E0204",
+        );
+      }
+    }
+    // The scope pushed next and the body block are re-entered every iteration
+    // (the pattern's bindings re-bind per iteration), so bindings declared at
+    // this depth or deeper are re-initialized before any closure site in the
+    // body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(stmt);
+    this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
+    // Definite assignment: the body runs zero or more times, so an
+    // initialization inside it is never definite at the loop's exit — the
+    // pre-loop flow state is what survives (conservative by design).
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(stmt);
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  /**
+   * Register a loop's label in the enclosing function's label stack, so
+   * `break`/`continue` inside the body (however deeply nested in inner loops)
+   * can resolve it. A label must be unique among the loops currently
+   * enclosing: reusing an enclosing loop's name would make `break name`
+   * ambiguous to readers, so it is rejected instead of silently shadowed.
+   */
+  pushLoopLabel(stmt: WhileStmt | LoopExpr | ForStmt): void {
+    if (this.fnCtx === undefined || stmt.label === undefined) return;
+    if (this.fnCtx.labels.some((l) => l.name === stmt.label)) {
+      this.error(
+        `label '${stmt.label}' is already used by an enclosing loop; label names must be unique down the nesting`,
+        stmt.labelSpan ?? stmt.span,
+      );
+    }
+    this.fnCtx.labels.push({ name: stmt.label, node: stmt });
+  }
+
+  popLoopLabel(stmt: WhileStmt | LoopExpr | ForStmt): void {
+    if (this.fnCtx === undefined || stmt.label === undefined) return;
+    this.fnCtx.labels.pop();
+  }
+
+  /** Nearest enclosing loop with the given label, or undefined. */
+  resolveLoopLabel(
+    name: string,
+  ): { name: string; node: WhileStmt | LoopExpr | ForStmt } | undefined {
+    if (this.fnCtx === undefined) return undefined;
+    for (let i = this.fnCtx.labels.length - 1; i >= 0; i--) {
+      if (this.fnCtx.labels[i]!.name === name) return this.fnCtx.labels[i];
+    }
+    return undefined;
+  }
+
+  /**
+   * `for v in range_or_collection { body }`: the loop variable is immutable,
+   * its type is the range bound type (both bounds must be the same integer-like
+   * type), the array element type, the `Set[T]` element type, the `(K, V)`
+   * pair type for `Map[K, V]`, or `byte` for `Bytes`. The iterable is checked
+   * but the bounds and the collection expression are evaluated once, at loop
+   * entry (a property of the lowering, not of this check).
+   */
+  /**
+   * The element type one collection iterable yields — the classification the
+   * plain `for` and both zip sides share (so the two shapes the zip refuses
+   * name the zip law where they differ, and everything else states its law
+   * once). `zipSide` is 0 for the plain form, 1/2 for the zip side.
+   */
+  collectionElemType(expr: Expr, zipSide: 0 | 1 | 2): RhoType {
+    const iterType = this.checkExpr(expr, undefined);
+    if (iterType.kind === "error") {
+      return { kind: "error" };
+    }
+    if (isFixArray(iterType)) {
+      if (zipSide !== 0) {
+        // The zip rides the index loop with two bounds checked; a fixed
+        // array's own for-loop unrolls element-wise, a different shape.
+        this.error(
+          "the zip form rides the index loop: a fixed array's 'for' unrolls element-wise — iterate it alone ('for v in arr') or through a slice",
+          expr.span,
+          "E0200",
+        );
+        return { kind: "error" };
+      }
+      // `for v in arr` over a fixed array: the loop lowers as an unrolled
+      // element sequence (N straight-line bindings, one per element, in
+      // element order), so the loop variable's type is the element type.
+      return iterType.def.fixArray!.elem;
+    }
+    if (iterType.kind === "array") {
+      return iterType.elem;
+    }
+    if (iterType.kind === "set") {
+      // The loop walks the live table's slots (the fail-fast modification
+      // rule); the element type is the set's.
+      return iterType.elem;
+    }
+    if (iterType.kind === "map") {
+      // `for (k, v) in m` / `for kv in m`: the loop variable is a (K, V)
+      // pair. Lowering walks the live table, binding the entry's fields
+      // directly (the flat form allocates nothing).
+      return this.ctx.tupleType([iterType.key, iterType.val]);
+    }
+    if (isSlice(iterType)) {
+      // `for v in s` rides the ordinary index-loop lowering: the cursor
+      // walks 0..s.len (the view's own window), each element reads through
+      // (owner, start + cursor) with the view's own bounds check. The
+      // element type is the view's — `Slice[byte]` yields bytes. A view
+      // handed in from a call (`for v in grid.rows(i)`) rides the
+      // caller-scope law: the owner argument was a binding, frozen against
+      // mutation at the call, and its scope contains the loop.
+      return iterType.def.slice.elem;
+    }
+    if (iterType.kind === "bytes") {
+      return this.ctx.byte;
+    }
+    if (iterType.kind === "prim" && iterType.name === "string") {
+      // The loop decodes in place: one cursor rides the byte offsets, each
+      // iteration decodes one scalar under the chars() law.
+      return this.ctx.char;
+    }
+    this.error(
+      `cannot iterate a value of type '${typeName(iterType)}'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
+  checkForStmt(stmt: ForStmt): RhoType {
+    const zipping = stmt.second !== undefined;
+    let varType: RhoType;
+    if (stmt.iterable.kind === "range") {
+      if (zipping) {
+        this.error(
+          "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
+          stmt.iterable.start.span,
+          "E0200",
+        );
+        varType = { kind: "error" };
+      } else {
+        // The end bound adapts an unsuffixed integer literal to the start's type.
+        const startType = this.checkExpr(stmt.iterable.start, undefined);
+        const endType = this.checkExpr(stmt.iterable.end, startType);
+        if (startType.kind === "error" || endType.kind === "error") {
+          varType = { kind: "error" };
+        } else if (!isIntLike(startType) || !isIntLike(endType)) {
+          const badIsStart = !isIntLike(startType);
+          const badType = badIsStart ? startType : endType;
+          const badSpan = badIsStart ? stmt.iterable.start.span : stmt.iterable.end.span;
+          this.error(
+            `for range bounds must be integer types (i32, i64 or byte), found '${typeName(badType)}'`,
+            badSpan,
+          );
+          varType = { kind: "error" };
+        } else if (!typesEqual(startType, endType)) {
+          this.error(
+            `for range bounds must have the same type: '${typeName(startType)}' and '${typeName(endType)}'`,
+            stmt.iterable.end.span,
+          );
+          varType = { kind: "error" };
+        } else {
+          varType = startType;
+        }
+      }
+    } else {
+      varType = this.collectionElemType(stmt.iterable.expr, zipping ? 1 : 0);
+    }
+
+    let secondType: RhoType | undefined;
+    if (stmt.second !== undefined) {
+      if (stmt.second.iterable.kind === "range") {
+        this.error(
+          "the zip form iterates collections: a range's counter is its own loop variable — write 'for a, b in xs, ys' over two collections, or a plain range for-loop beside one",
+          stmt.second.iterable.start.span,
+          "E0200",
+        );
+        secondType = { kind: "error" };
+      } else {
+        secondType = this.collectionElemType(stmt.second.iterable.expr, 2);
+      }
+    }
+
+    this.forVarTypes.set(stmt, varType);
+    if (stmt.second !== undefined && secondType !== undefined) {
+      this.forZipTypes.set(stmt, [varType, secondType]);
+    }
+    // The loop variable is re-bound every iteration, so it (and anything
+    // declared deeper) is freshly initialized before each closure site; a
+    // move-capture of a binding declared outside this depth is rejected.
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(stmt);
+    this.declareForBindings(stmt, varType);
+    // Definite assignment: same law as the while loop — assignments inside
+    // the body never count as definite at the loop's exit.
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.fnCtx.loopStack.push(stmt);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopStack.pop();
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(stmt);
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  /**
+   * Declare the loop variable(s) of a `for`: a single name, a destructured
+   * (k, v) pair, and optionally the element's index binding (`for i, v in
+   * items`), which is an immutable i32 over collection iterables only.
+   */
+  declareForBindings(stmt: ForStmt, varType: RhoType): void {
+    if (stmt.second !== undefined) {
+      // The zip form binds exactly two plain element names, one per sequence
+      // (the parser refuses every other header shape). Both ride `for mut`
+      // the same way the single binding does.
+      const secondType = this.forZipTypes.get(stmt)?.[1] ?? { kind: "error" as const };
+      this.declareLocal(stmt.name, varType, stmt.mutVars === true, stmt.nameSpan);
+      this.declareLocal(stmt.second.name, secondType, stmt.mutVars === true, stmt.second.nameSpan);
+      return;
+    }
+    if (stmt.indexName !== undefined) {
+      if (stmt.iterable.kind === "range") {
+        this.error(
+          "a range 'for' already binds its counter as the loop variable; drop the ', i' index binding",
+          stmt.indexNameSpan ?? stmt.span,
+        );
+      } else {
+        // The index stays an immutable counter even under `for mut` — the
+        // modifier relaxes the ELEMENT bindings only.
+        this.declareLocal(stmt.indexName, this.ctx.i32, false, stmt.indexNameSpan ?? stmt.span);
+        this.forIndexNames.set(stmt, stmt.indexName);
+      }
+    }
+    if (stmt.destructure === undefined) {
+      this.declareLocal(stmt.name, varType, stmt.mutVars === true, stmt.nameSpan);
+      return;
+    }
+    const pat = stmt.destructure;
+    if (isFixArray(varType)) {
+      this.error(
+        `cannot destructure the loop variable of type '${typeName(varType)}': a pattern binds a tuple's fields, and a fixed array is a sequence of same-typed elements — bind the element whole ('for v in arr') and read its members/indexes from 'v'`,
+        pat.span,
+        "E0204",
+      );
+      // Declare nothing for the pattern; error recovery continues.
+      return;
+    }
+    const def = varType.kind === "struct" && varType.def.isTuple ? varType.def : undefined;
+    if (def !== undefined && pat.elems.length !== def.fields.length) {
+      this.error(
+        `pattern binds ${pat.elems.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
+        pat.span,
+        "E0204",
+      );
+    }
+    if (def !== undefined) {
+      this.declareDestructureElems(pat.elems, def, stmt.mutVars === true);
+    }
+  }
+
+  checkReturnStmt(stmt: ReturnStmt): RhoType {
+    const retType = this.fnCtx !== undefined ? this.fnCtx.sig.returnType : this.ctx.unit;
+    if (stmt.value === undefined) {
+      if (!typesEqual(retType, this.ctx.unit)) {
+        this.error(
+          `return in function '${this.fnCtx?.sig.name ?? "?"}' must return a value of type '${typeName(retType)}'`,
+          stmt.span,
+        );
+      }
+      return this.ctx.unit;
+    }
+    const valueType = this.checkExpr(stmt.value, retType);
+    this.unify(valueType, retType, stmt.value.span, "return value", stmt.value);
+    // The phase-2 slice-return law: the returned view must root at one of
+    // this function's parameters (a local-rooted view dangles at return).
+    if (valueType.kind !== "error" && isSlice(retType)) {
+      this.enforceSliceReturnLaw(stmt.value, stmt.value.span);
+    }
+    return this.ctx.unit;
+  }
+
+  checkBreakStmt(stmt: BreakStmt): RhoType {
+    if (stmt.label !== undefined) {
+      // A labeled break never carries a value (the parser never builds one);
+      // it exits contributing unit, so it joins the target loop's record as
+      // the unit contribution.
+      const target = this.resolveLoopLabel(stmt.label);
+      if (target === undefined) {
+        this.error(
+          `'break' label '${stmt.label}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it`,
+          stmt.labelSpan ?? stmt.span,
+        );
+      } else {
+        this.labelTargets.set(stmt, target.node);
+        if (stmt.value !== undefined) {
+          // Unreachable through the parser; a defensive shape keeps the join
+          // law total should a recovery path synthesize one.
+          this.recordBreakContribution(target.node, stmt, true);
+        } else {
+          this.recordBreakContribution(target.node, stmt, false);
+        }
+      }
+      return this.ctx.unit;
+    }
+    // A bare break targets the innermost enclosing loop.
+    const innermost = this.fnCtx !== undefined
+      ? this.fnCtx.loopStack[this.fnCtx.loopStack.length - 1]
+      : undefined;
+    if (innermost === undefined) {
+      // A bare identifier that resolves to nothing speaks in the label voice
+      // (the parse resolved it as the value because no enclosing loop carries
+      // the name — a typo'd label, or a label across a closure boundary).
+      if (
+        stmt.value !== undefined &&
+        stmt.value.kind === "IdentExpr" &&
+        this.lookupLocal(stmt.value.name) === undefined
+      ) {
+        this.error(
+          `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
+          stmt.value.span,
+          "E0200",
+        );
+        return this.ctx.unit;
+      }
+      this.error("'break' outside of a loop", stmt.span);
+      return this.ctx.unit;
+    }
+    if (stmt.value !== undefined) {
+      if (innermost.kind !== "LoopExpr") {
+        // A bare identifier that resolves to nothing speaks in the label
+        // voice (the parse resolved it as the value because no enclosing
+        // loop carries the name — a typo'd label, not a value). Anything
+        // else is the value law: while/for exit with no value.
+        if (stmt.value.kind === "IdentExpr" && this.lookupLocal(stmt.value.name) === undefined) {
+          this.error(
+            `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`,
+            stmt.value.span,
+            "E0200",
+          );
+          return this.ctx.unit;
+        }
+        this.error(
+          `a 'break' with a value needs a 'loop': 'while' and 'for' exit with no value — hand the result out of 'loop { ... break EXPR; ... }'`,
+          stmt.value.span,
+          "E0200",
+        );
+        // Still check the value (error recovery keeps one refusal per site).
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      this.recordBreakContribution(innermost, stmt, true);
+      return this.ctx.unit;
+    }
+    this.recordBreakContribution(innermost, stmt, false);
+    return this.ctx.unit;
+  }
+
+  /**
+   * Land one break's contribution in its target loop's join record. A valued
+   * break checks its value against the loop's expected type (the same
+   * guidance an annotated initializer gives a literal) and joins it against
+   * the first contribution's type; a bare break (plain or labeled)
+   * contributes unit. Two different exit types refuse at the offending
+   * break's span, naming the law.
+   */
+  recordBreakContribution(target: WhileStmt | LoopExpr | ForStmt, stmt: BreakStmt, hasValue: boolean): void {
+    if (target.kind !== "LoopExpr") return; // while/for exits carry no value
+    const record = this.loopValueTypes.get(target);
+    if (record === undefined) return; // error recovery: the loop check never ran
+    if (!hasValue || stmt.value === undefined) {
+      const unit = this.ctx.unit;
+      if (record.joinType === undefined) {
+        record.joinType = unit;
+      } else if (record.joinType.kind !== "error" && !typesEqual(unit, record.joinType)) {
+        this.error(
+          `this 'break' exits with no value (unit), but an earlier 'break' handed out '${typeName(record.joinType)}' — every exit of a 'loop' must agree on the value it hands out`,
+          stmt.span,
+          "E0200",
+        );
+      }
+      return;
+    }
+    const valueDiagsBefore = this.diagnostics.length;
+    const valueType = this.checkExpr(stmt.value, record.expected);
+    // A lone identifier that resolves to nothing speaks in the label voice:
+    // the parse resolved it as the value (no enclosing loop carries the
+    // name), so a typo'd label surfaces as an undefined variable — re-voice
+    // that one diagnostic, naming both the label rule and the value law.
+    if (
+      stmt.value.kind === "IdentExpr" &&
+      this.diagnostics.length > valueDiagsBefore &&
+      this.diagnostics[this.diagnostics.length - 1]!.message ===
+        `undefined variable '${stmt.value.name}'`
+    ) {
+      this.diagnostics[this.diagnostics.length - 1]!.message =
+        `'break' label '${stmt.value.name}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it — a lone identifier that names no label is the value the break hands out`;
+    }
+    const valueErrored = this.diagnostics.length > valueDiagsBefore;
+    if (record.joinType === undefined) {
+      // A break value that already reported its own refusal poisons the
+      // join: the loop answers `error`, so the enclosing position's own
+      // unification stays silent (one refusal per mistake).
+      record.joinType = valueErrored ? { kind: "error" } : valueType;
+      record.valued = !valueErrored;
+    } else if (!valueErrored && valueType.kind !== "error" && record.joinType.kind !== "error") {
+      this.unify(valueType, record.joinType, stmt.value.span, "'break' value");
+    }
+  }
+
+  checkContinueStmt(stmt: ContinueStmt): RhoType {
+    if (stmt.label !== undefined) {
+      const target = this.resolveLoopLabel(stmt.label);
+      if (target === undefined) {
+        this.error(
+          `'continue' label '${stmt.label}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it`,
+          stmt.labelSpan ?? stmt.span,
+        );
+      } else {
+        this.labelTargets.set(stmt, target.node);
+      }
+      return this.ctx.unit;
+    }
+    if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
+      this.error("'continue' outside of a loop", stmt.span);
+    }
+    return this.ctx.unit;
+  }
+
+  /**
+   * The exact divergence walk behind the must-return law: like
+   * `blockDiverges`, but a statement-position `loop` counts as diverging when
+   * its resolved join record carries NO contribution — no `break` targeted
+   * the loop, so control can never fall out of it (every `break` in its body
+   * belongs to an inner loop). The conservative scan misses that shape (it
+   * counts any `break`); this one reads the records the body check filled.
+   * Closures are skipped: their bodies are separate functions with their own
+   * label scopes.
+   */
+  blockProvenDivergingExact(block: BlockExpr): boolean {
+    for (const stmt of block.stmts) {
+      if (
+        stmt.kind === "ReturnStmt" ||
+        stmt.kind === "BreakStmt" ||
+        stmt.kind === "ContinueStmt"
+      ) {
+        return true;
+      }
+      if (stmt.kind === "ExprStmt") {
+        if (this.exprProvenDivergingExact(stmt.expr)) return true;
+      }
+    }
+    return block.tail !== undefined && this.exprProvenDivergingExact(block.tail);
+  }
+
+  exprProvenDivergingExact(expr: Expr): boolean {
+    switch (expr.kind) {
+      case "BlockExpr":
+        return this.blockProvenDivergingExact(expr);
+      case "LoopExpr":
+        return this.loopValueTypes.get(expr)?.joinType === undefined;
+      case "IfExpr":
+        if (expr.elseBranch === undefined) return false;
+        if (!this.blockProvenDivergingExact(expr.thenBranch)) return false;
+        return expr.elseBranch.kind === "IfExpr"
+          ? this.exprProvenDivergingExact(expr.elseBranch)
+          : this.blockProvenDivergingExact(expr.elseBranch);
+      case "MatchExpr":
+        return expr.arms.every(
+          (arm) =>
+            arm.guard === undefined &&
+            (arm.body.kind === "BlockExpr" || arm.body.kind === "IfExpr" || arm.body.kind === "MatchExpr" || arm.body.kind === "LoopExpr"
+              ? this.exprProvenDivergingExact(arm.body)
+              : false),
+        );
+      default:
+        return false;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Function bodies
+  // ------------------------------------------------------------------
+
+  checkFnBody(decl: FnDecl, sig: FnSignature): void {
+    const prevModule = this.currentModule;
+    this.currentModule = moduleOfName(sig.name);
+    this.fnCtx = { sig, loopDepth: 0, labels: [], loopStack: [] };
+    // The phase-2 slice-return law's seat: a slice-returning signature
+    // opens the body law — every `return` of a slice value and the body's
+    // tail must root their view chains at one of THESE parameters, and the
+    // recorded owners land on the signature for the call sites when the
+    // body check ends. Closures never set this (their slice-typed
+    // signatures refuse before the body runs).
+    const paramIndexById = new Map<number, number>();
+    if (isSlice(sig.returnType) && !sig.isExport && sig.extern === undefined) {
+      this.fnCtx.sliceReturn = { paramIndexById, ownerParams: new Set<number>() };
+    }
+    this.bareParamBoundsById = new Map();
+    // Parameters count as assigned; a function body starts from an empty
+    // flow set (deferred bindings are per-function).
+    const outerFlow = this.assignedFlow;
+    this.assignedFlow = new Set();
+    this.pushScope();
+    let paramIndex = 0;
+    for (const param of sig.params) {
+      // The mutable parameter bindings: a `mut self` receiver (the borrowed
+      // view the mut-self design reserves — mutable but never moveable) and,
+      // under the one mutability law, an ordinary parameter declared
+      // `mut name: T` whose body writes through it (field writes, builtin
+      // mutators, index writes). Everything else — plain parameters, `for`
+      // variables — stays immutable.
+      const isMutSelfRecv = sig.mutSelf === true && param.name === "self";
+      const astParam = decl.params[paramIndex];
+      const isMutBinding = astParam !== undefined && astParam.mutBinding === true;
+      this.declareLocal(param.name, param.type, isMutSelfRecv || isMutBinding, param.nameSpan, undefined, false, true);
+      if (this.fnCtx.sliceReturn !== undefined) {
+        const declaredParam = this.scope[this.scope.length - 1]!.get(param.name);
+        if (declaredParam !== undefined) {
+          this.fnCtx.sliceReturn.paramIndexById.set(declaredParam.id, paramIndex);
+        }
+      }
+      paramIndex++;
+      if (isMutSelfRecv) {
+        const declared = this.scope[this.scope.length - 1]!.get(param.name);
+        if (declared !== undefined) declared.isMutSelfRecv = true;
+      }
+      // Record which parameters stand for a bounded type parameter of the
+      // instance being checked, keyed by binding id so a shadowing `let` in
+      // the body does not inherit the bound rules.
+      const bounds = this.instanceParamBounds?.get(param.name);
+      if (bounds !== undefined) {
+        const local = this.scope[this.scope.length - 1]!.get(param.name);
+        if (local !== undefined) this.bareParamBoundsById.set(local.id, bounds);
+      }
+    }
+    const bodyType = this.checkBlock(decl.body, sig.returnType, "function body");
+
+    // A non-unit function must produce its result either via a tail expression,
+    // via at least one return statement, or via PROVEN divergence: a body that
+    // can never fall off its end (a `loop` without a `break`, or a body ending
+    // in a diverging expression) needs no tail return — the fall-through value
+    // is unreachable, which is what this rule guards against. The proof
+    // refines the conservative `blockDiverges` scan with the resolved break
+    // targets: a `loop` NO break targeted (its record carries no
+    // contribution) never falls out — every `break` in its body belongs to an
+    // inner loop — so it diverges exactly, the same answer its own type gave.
+    if (
+      decl.body.tail === undefined &&
+      bodyType.kind !== "error" &&
+      !typesEqual(this.ctx.unit, sig.returnType) &&
+      !containsReturn(decl.body) &&
+      !blockDiverges(decl.body) &&
+      !this.blockProvenDivergingExact(decl.body)
+    ) {
+      this.error(
+        `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
+        decl.body.span,
+      );
+    }
+
+    this.popScope();
+    this.assignedFlow = outerFlow;
+    // The body's answer to the phase-2 law lands on the signature: the
+    // parameter indices every returned view rooted at. A legal body has at
+    // least one (every slice return registered its owners); an empty set
+    // only ever follows already-reported errors.
+    const activeSliceReturn = this.fnCtx?.sliceReturn;
+    if (activeSliceReturn !== undefined) {
+      sig.sliceReturnOwnerParams = activeSliceReturn.ownerParams;
+    }
+    this.fnCtx = undefined;
+    this.currentModule = prevModule;
+  }
+};
+}

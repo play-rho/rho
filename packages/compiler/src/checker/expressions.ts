@@ -1,0 +1,1162 @@
+// The type checker, the expression dispatcher: identifiers, paths, try, casts, interpolated strings and enum ctors — Checker members moved verbatim from checker.ts.
+
+import {
+  ArrayLitExpr,
+  BinaryExpr,
+  BlockExpr,
+  BoolLitExpr,
+  CallExpr,
+  CastExpr,
+  CharLitExpr,
+  ClosureExpr,
+  Expr,
+  FieldExpr,
+  FloatLitExpr,
+  IdentExpr,
+  IfExpr,
+  IndexExpr,
+  IntLitExpr,
+  InterpFormatSpec,
+  InterpStringExpr,
+  LoopExpr,
+  MapLitExpr,
+  MatchExpr,
+  PathExpr,
+  SetLitExpr,
+  SliceExpr,
+  StringLitExpr,
+  StructLitExpr,
+  TraitMethodSig,
+  TryExpr,
+  TupleExpr,
+  UnaryExpr,
+} from "../ast.js";
+import { Span } from "../span.js";
+import {
+  DynType,
+  EnumType,
+  FnSignature,
+  PrimType,
+  RhoType,
+  isFloatLike,
+  isFormattable,
+  isHeap,
+  isV128,
+  isValueStruct,
+  typeName,
+  typesEqual,
+} from "../types.js";
+import { CaptureRecorder, FnContext, LocalVar, PendingFnInstance } from "./core.js";
+import type { CheckerCtor } from "./core.js";
+import { headSegmentSpan } from "./names.js";
+import { overloadSigSpelling } from "./overload-types.js";
+import { CAST_TARGETS, DynVtableEntry, EnumCtorInfo } from "./records.js";
+
+export function WithExpressions<TBase extends CheckerCtor>(Base: TBase) {
+return class extends Base {
+  checkExpr(expr: Expr, expected: RhoType | undefined): RhoType {
+    const type = this.checkExprInner(expr, expected);
+    const result = this.maybeRecordDynUpcast(expr, type, expected);
+    this.typeOf.set(expr, result);
+    return result;
+  }
+
+  /**
+   * Implicit upcast into a `dyn Trait` position. Every place a value flows
+   * into a context of type `dyn Trait` passes that expectation into
+   * `checkExpr` (let annotations, assignments, call arguments, returns,
+   * struct fields, enum payloads, branch tails), so this single hook covers
+   * them all: a heap-typed value whose type implements the trait is accepted
+   * and the site is recorded for the lowerer to box. A value that does not
+   * implement the trait is reported here and poisons the expression so the
+   * caller's unify does not add a second diagnostic.
+   */
+  maybeRecordDynUpcast(expr: Expr, type: RhoType, expected: RhoType | undefined): RhoType {
+    if (expected === undefined || expected.kind !== "dyn") return type;
+    if (type.kind === "error") return type;
+    if (type.kind === "dyn") return type; // identity only; sub-trait upcasts are unsupported
+    if (typesEqual(type, expected)) return type;
+    // A value struct never boxes (E0214): the dyn box stores one reference,
+    // and an inline group of locals has no reference to store.
+    if (isValueStruct(type)) {
+      this.refuseValueStructPlacement(type, expr.span, "dyn box");
+      return { kind: "error" };
+    }
+    if (!this.dynUpcastable(type)) {
+      // Leave non-heap sources (and fn/weak) to the caller's unify, whose
+      // message fits ("expected 'dyn Shape', found 'i32'").
+      return type;
+    }
+    // A Show upcast materializes the compiler-provided printer for a
+    // printable source on demand — the cast is a reachability site. The
+    // ToJson trait carries the same law for the tree: a `dyn ToJson` cast
+    // materializes the compiler-provided impl for the source type.
+    if (expected.traitName === "Show") {
+      this.ensureShowDefault(type, expr.span);
+    } else {
+      const toJson = this.toJsonTraitInfo();
+      if (toJson !== undefined && expected.traitName === toJson.name) {
+        this.ensureToJsonDefault(type, expr.span);
+      }
+    }
+    if (!this.hasTraitImpl(expected.traitName, type)) {
+      this.error(
+        `cannot use '${typeName(type)}' as '${typeName(expected)}': '${typeName(type)}' does not implement '${expected.traitName}'`,
+        expr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    const entries = this.materializeDynVtable(expected.traitName, type, expr.span);
+    if (entries === undefined) return { kind: "error" };
+    this.dynUpcasts.set(expr, { dynType: expected, srcType: type, entries });
+    return expected;
+  }
+
+  /**
+   * Whether a value of this type can live as a `dyn Trait` payload: any heap
+   * type except function values (which have their own object convention) and
+   * weak references (not an impl receiver). Primitives qualify only when they
+   * are heap-allocated (string); numbers and bool stay out — their impl
+   * methods expect a pointer receiver the box does not have.
+   */
+  dynUpcastable(type: RhoType): boolean {
+    if (!isHeap(type)) return false;
+    return type.kind === "struct" || type.kind === "enum" || type.kind === "prim";
+  }
+
+  /**
+   * Materialize the vtable entries of `traitName` for `concreteType`: one
+   * entry per trait method in declaration order, each pointing at the
+   * concrete impl method (instantiating generic impl methods on demand).
+   * Also verifies the impl's signatures match the trait's requirements —
+   * a mismatch is harmless for devirtualized calls (the impl method is
+   * called directly) but would corrupt a vtable-thunk forwarding.
+   */
+  materializeDynVtable(traitName: string, concreteType: RhoType, span: Span): DynVtableEntry[] | undefined {
+    const traitDecl = this.traits.get(traitName);
+    if (traitDecl === undefined) return undefined;
+    const entries: DynVtableEntry[] = [];
+    for (const req of traitDecl.methods) {
+      const sig = this.materializeDynImplMethod(concreteType, traitName, req, span);
+      if (sig === undefined) return undefined;
+      const paramTypes: RhoType[] = [];
+      let mismatch = false;
+      for (let i = 1; i < req.params.length; i++) {
+        const reqType = this.resolveTypeExpr(req.params[i]!.type);
+        const implType = sig.params[i]?.type;
+        if (implType === undefined || !typesEqual(reqType, implType)) mismatch = true;
+        paramTypes.push(reqType);
+      }
+      if (mismatch) {
+        this.error(
+          `method '${req.name}' of the impl '${traitName} for ${typeName(concreteType)}' does not match the trait's parameter types; the trait object's vtable would forward the wrong types`,
+          span,
+          "E0206",
+        );
+        return undefined;
+      }
+      entries.push({
+        methodName: req.name,
+        mangled: sig.name,
+        paramTypes,
+        returnType: sig.returnType,
+      });
+    }
+    return entries;
+  }
+
+  /**
+   * The concrete impl method behind one vtable entry. Concrete impls have
+   * registered their methods up front; generic impls materialize the method
+   * for this instance on demand, exactly like a devirtualized call site.
+   */
+  materializeDynImplMethod(
+    concreteType: RhoType,
+    traitName: string,
+    req: TraitMethodSig,
+    span: Span,
+  ): FnSignature | undefined {
+    if (concreteType.kind === "struct" || concreteType.kind === "enum") {
+      const base = concreteType.def.genericBase;
+      if (base !== undefined && this.genericTraitImpls.get(base)?.has(traitName)) {
+        const sig = this.instantiateGenericTraitMethod(concreteType, req.name, span, traitName);
+        return sig ?? undefined;
+      }
+    }
+    const sig = this.methods.get(typeName(concreteType))?.get(req.name);
+    if (sig === undefined) {
+      this.error(
+        `'${typeName(concreteType)}' has no method '${req.name}' for the '${traitName}' vtable`,
+        span,
+        "E0206",
+      );
+      return undefined;
+    }
+    if (sig.traitName !== undefined && sig.traitName !== traitName) {
+      this.error(
+        `method '${req.name}' on '${typeName(concreteType)}' belongs to trait '${sig.traitName}', not '${traitName}'`,
+        span,
+        "E0206",
+      );
+      return undefined;
+    }
+    return sig;
+  }
+
+  checkExprInner(expr: Expr, expected: RhoType | undefined): RhoType {
+    switch (expr.kind) {
+      case "IntLitExpr":
+        return this.checkIntLiteral(expr, expected);
+
+      case "FloatLitExpr": {
+        if (expr.suffix === "f32") return this.ctx.f32;
+        if (expr.suffix === "f64") return this.ctx.f64;
+        if (expected !== undefined && isFloatLike(expected)) return expected;
+        return this.ctx.f64;
+      }
+
+      case "BoolLitExpr":
+        return this.ctx.bool;
+
+      case "CharLitExpr":
+        return this.ctx.char;
+
+      case "StringLitExpr":
+        return this.ctx.string;
+
+      case "BytesLitExpr":
+        // A bytes literal IS a Bytes: its content bytes are the object's
+        // buffer, and every Bytes surface (len, get, ==, iteration) answers
+        // it like any other Bytes value.
+        return this.ctx.bytes;
+
+      case "InterpStringExpr":
+        return this.checkInterpStringExpr(expr);
+
+      case "UnitLitExpr":
+        return this.ctx.unit;
+
+      case "IdentExpr":
+        return this.checkIdentExpr(expr, expected);
+
+      case "PathExpr":
+        return this.checkPathExpr(expr, expected);
+
+      case "UnaryExpr":
+        return this.checkUnaryExpr(expr, expected);
+
+      case "BinaryExpr":
+        return this.checkBinaryExpr(expr, expected);
+
+      case "CallExpr":
+        return this.checkCallExpr(expr, expected);
+
+      case "FieldExpr":
+        return this.checkFieldExpr(expr);
+
+      case "IndexExpr":
+        return this.checkIndexExpr(expr);
+
+      case "SliceExpr":
+        return this.checkSliceExpr(expr);
+
+      case "TryExpr":
+        return this.checkTryExpr(expr);
+
+      case "CastExpr":
+        return this.checkCastExpr(expr);
+
+      case "StructLitExpr":
+        return this.checkStructLitExpr(expr, expected);
+
+      case "TupleExpr":
+        return this.checkTupleExpr(expr, expected);
+
+      case "ArrayLitExpr":
+        return this.checkArrayLitExpr(expr, expected);
+
+      case "MapLitExpr":
+        return this.checkMapLitExpr(expr, expected);
+
+      case "SetLitExpr":
+        return this.checkSetLitExpr(expr, expected);
+
+      case "BlockExpr":
+        return this.checkBlock(expr, expected);
+
+      case "IfExpr":
+        return this.checkIfExpr(expr, expected);
+
+      case "MatchExpr":
+        return this.checkMatchExpr(expr, expected);
+
+      case "LoopExpr":
+        return this.checkLoopExpr(expr, expected);
+
+      case "ClosureExpr":
+        return this.checkClosureExpr(expr, expected);
+
+      case "ErrorExpr":
+        return { kind: "error" };
+    }
+  }
+
+  checkIdentExpr(expr: IdentExpr, expected: RhoType | undefined): RhoType {
+    const local = this.lookupLocal(expr.name);
+    if (local !== undefined) {
+      this.noteLocalUse(local, expr.name, expr.span);
+      // A field-path view's whole-object law: outside navigation (the guard
+      // is down), the root binding's VALUE cannot be consumed while any
+      // field-path view over it lives — a move into a call, a copy, a
+      // capture would hand the object (and with it the viewed field's
+      // lifetime) to someone the view's scope does not protect. Navigation
+      // (`img.w`, the walk toward `img.data.len()`) runs under the guard and
+      // passes; the guards' parents decide read-vs-refusal for their own
+      // shapes.
+      if (this.frozenNavDepth === 0 && local.sliceFrozenPaths !== undefined && local.sliceFrozenPaths.size > 0) {
+        this.error(
+          `cannot use '${expr.name}': a field-path slice view is live over its fields — the object cannot move while a view borrows a field; read the fields in place or wait for the view's scope to end`,
+          expr.span,
+          "E0216",
+        );
+        return { kind: "error" };
+      }
+      return local.type;
+    }
+    // Unqualified built-in Option.None. A struct field or enum payload whose
+    // type mentions Option[..]/Result[..] registers the built-in's variants in
+    // the unqualified index; that must not hide the built-in fallback, so only
+    // a user enum with its own `None` variant does.
+    if (expr.name === "None" && !this.functions.has("None") && !this.hasUserVariantNamed("None")) {
+      const optType =
+        expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
+          ? expected
+          : this.ctx.getOrCreateOption(this.ctx.i32);
+      this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
+      return optType;
+    }
+    // A top-level constant: every use site inlines its literal initializer,
+    // so the site records the constant and answers the declared type. The
+    // lowerer reads `constUses` and lowers the initializer expression at this
+    // exact node — the value the literal would have produced.
+    const cnst = this.consts.get(expr.name);
+    if (cnst !== undefined) {
+      // The stated #[requires] contract on a constant: the use inlines the
+      // value, and a build whose features lack the capability refuses (E0213).
+      if (cnst.requires !== undefined) {
+        this.requireStatedTiers(cnst.requires, expr.name, expr.span, "use of constant");
+      }
+      this.constUses.set(expr, cnst);
+      return cnst.type;
+    }
+    const fnSig = this.functions.get(expr.name);
+    if (fnSig !== undefined) {
+      // A bare name that names an overload set cannot become a value: there is
+      // no single function to wrap, and explicit type arguments cannot pick a
+      // member either (E0220). Calling with arguments resolves one.
+      if (this.overloadSets.has(expr.name)) {
+        const set = this.overloadSets.get(expr.name)!;
+        this.error(
+          `function '${expr.name}' is overloaded (${set.members
+            .map((m) => overloadSigSpelling(set.name, m.sig))
+            .join(", ")}); a bare function name cannot pick one — call '${expr.name}' with arguments so a member resolves`,
+          expr.span,
+          "E0205",
+        );
+        return { kind: "error" };
+      }
+      // The stated #[requires] contract rides a first-class use too: taking
+      // the function as a value is a use (E0213).
+      this.requireCapabilities(fnSig.name, expr.name, expr.span, fnSig, "use of");
+      // First-class function value: `let f = twice;` produces a zero-capture
+      // closure object wrapping the function.
+      const fnType = this.ctx.internFn(
+        fnSig.params.map((p) => p.type),
+        fnSig.returnType,
+      );
+      this.fnValues.set(expr, { fnName: fnSig.name, fnType });
+      return fnType;
+    }
+    if (this.genericFns.has(expr.name)) {
+      this.error(
+        `function '${expr.name}' must be called; its type arguments are inferred at the call site`,
+        expr.span,
+        "E0207",
+      );
+      return { kind: "error" };
+    }
+    if (expr.name === "self") {
+      this.error(
+        "undefined variable 'self'; 'self' names the receiver inside an impl method",
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    // Attribution: when the enclosing construct's pattern bindings were
+    // dropped (a failed match scrutinee, a pattern that resolved to nothing),
+    // a name that pattern WOULD have bound is not an independent mistake —
+    // the message names the cause and the diagnostic is marked downstream,
+    // so one root cause stops reading as a second bug in this file.
+    const loose = this.loosePatternBindings;
+    if (loose !== undefined && loose.names.has(expr.name)) {
+      const diag = this.error(
+        `undefined variable '${expr.name}'; ${loose.reason}, so ${loose.binding} did not bind '${expr.name}' — fix that error first`,
+        expr.span,
+      );
+      if (diag !== undefined) diag.downstream = true;
+      return { kind: "error" };
+    }
+    // A typo one edit from a name this scope holds earns the did-you-mean
+    // clause; a name nothing sits close to keeps the plain message.
+    // A typo one edit from a name this scope holds earns the did-you-mean
+    // clause; a name nothing sits close to keeps the plain message. A name
+    // the build cfg'd out names its variant instead — the ordinary
+    // undefined-variable shape with the selection named.
+    this.error(`undefined variable '${expr.name}'${this.cfgClause(expr.name)}${this.suggestClause(expr.name)}`, expr.span);
+    return { kind: "error" };
+  }
+
+  /**
+   * The builtin static-call heads: the constructor sugar's type names
+   * (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`, `Weak.new(v)`)
+   * and the primitive types that carry static functions (`f64.fromBits(b)`,
+   * `f32.fromBits(b)`, the string namespace's conversions). With `.` the
+   * one separator these spell like any other dot chain, so the fixed
+   * resolution order routes them to the same FieldExpr shape the postfix
+   * parser always built for the sugar — after locals, before/after the enum
+   * heads as each surface needs. User declarations cannot take these names
+   * (typeNameTaken rejects them), so a plain name check is sound.
+   */
+  isStaticSugarHead(head: string): boolean {
+    return (
+      head === "Array" || head === "Map" || head === "Set" || head === "Bytes" ||
+      head === "Weak" || head === "f64" || head === "f32" || head === "string"
+    );
+  }
+
+  /**
+   * Whether `Head.Variant` names a real enum constructor, without emitting
+   * anything — the silent probe the greedy dot chains need: `Option.None
+   * .unwrap()` parses as ONE three-segment chain, and the resolution has to
+   * discover that the first two segments are the constructor while the rest
+   * is an ordinary method walk.
+   */
+  enumCtorProbe(enumName: string, variantName: string): boolean {
+    const type = this.ctx.lookup(enumName);
+    if (type?.kind === "enum") return type.def.variants.some((v) => v.name === variantName);
+    if (enumName === "Option") return variantName === "Some" || variantName === "None";
+    if (enumName === "Result") return variantName === "Ok" || variantName === "Err";
+    const genericDecl = this.genericEnums.get(enumName);
+    return genericDecl !== undefined && genericDecl.variants.some((v) => v.name === variantName);
+  }
+
+  /**
+   * Split a greedy dot chain at an enum-constructor prefix: the first two
+   * segments become the constructor path (the node the enum side tables
+   * key on), the remaining segments an ordinary field walk over its value.
+   * In place, the way every desugar here works — the node's parents hold it
+   * by identity. Only for chains of three or more segments whose head names
+   * no local: a local head is always a field walk from the first dot.
+   */
+  splitCtorHeadChain(expr: PathExpr): boolean {
+    // Exactly three: a constructor, then one step over its value. Longer
+    // chains keep the too-many-segments voice — the constructor shape is
+    // bounded, and a fourth segment is the shape error, not a walk.
+    if (expr.segments.length !== 3) return false;
+    if (!this.enumCtorProbe(expr.segments[0]!, expr.segments[1]!)) return false;
+    const spans = expr.segmentSpans;
+    const inner: PathExpr = {
+      kind: "PathExpr",
+      segments: [expr.segments[0]!, expr.segments[1]!],
+      ...(spans !== undefined ? { segmentSpans: [spans[0]!, spans[1]!] } : {}),
+      span: spans?.[1] ?? expr.span,
+    };
+    let object: Expr = inner;
+    for (let i = 2; i < expr.segments.length - 1; i++) {
+      const field = expr.segments[i]!;
+      const fieldSpan = spans?.[i] ?? expr.span;
+      object = {
+        kind: "FieldExpr",
+        object,
+        field,
+        fieldSpan,
+        span: { start: i === 2 ? inner.span.start : object.span.start, end: fieldSpan.end },
+      };
+    }
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "FieldExpr";
+    record.object = object;
+    record.field = expr.segments[expr.segments.length - 1]!;
+    record.fieldSpan = spans?.[spans.length - 1] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
+    return true;
+  }
+
+  /**
+   * Rewrite a PathExpr into the FieldExpr chain it means under the fixed
+   * resolution order's first answer (a local binding of the head), in place
+   * — the node's parents hold it by identity, and the checker's side tables
+   * key on that identity. `x.y.z` over a local `x` becomes
+   * FieldExpr(FieldExpr(IdentExpr x, y), z); the parsed segment spans ride
+   * along as the chain's fieldSpans, so hover, go-to-definition and rename
+   * stay pointed at the segment that was written.
+   */
+  desugarPathToFieldChain(expr: PathExpr): void {
+    const segments = expr.segments;
+    const spans = expr.segmentSpans;
+    const record = expr as unknown as Record<string, unknown>;
+    let object: Expr = {
+      kind: "IdentExpr",
+      name: segments[0]!,
+      span: spans?.[0] ?? expr.span,
+    };
+    for (let i = 1; i < segments.length - 1; i++) {
+      const field = segments[i]!;
+      const fieldSpan = spans?.[i] ?? expr.span;
+      object = {
+        kind: "FieldExpr",
+        object,
+        field,
+        fieldSpan,
+        span: { start: object.span.start, end: fieldSpan.end },
+      };
+    }
+    const last = segments.length - 1;
+    record.kind = "FieldExpr";
+    record.object = object;
+    record.field = segments[last]!;
+    record.fieldSpan = spans?.[last] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
+  }
+
+  /**
+   * The too-many-segments voice for a path that survived the driver's
+   * rewrite with a module-shaped head (`module.Enum.Variant` with the module
+   * forgotten): the forgotten-import hint when the head names a unit the
+   * host enumerated, the grammar voice otherwise.
+   */
+  tooManySegmentsError(segments: string[], span: Span): void {
+    const head = segments[0]!;
+    const hint = this.moduleHints?.get(head);
+    if (hint !== undefined && hint !== "") {
+      // The message names the head (`sort`), so the span underlines the head
+      // segment alone — the whole `sort.byCmp` would underline a callee the
+      // diagnostic never blamed.
+      this.error(
+        `unknown name '${head}' — ${hint} exists but is not imported; add 'import "${hint}";'`,
+        headSegmentSpan(span, head),
+      );
+      return;
+    }
+    this.error(
+      `path '${segments.join(".")}' has too many segments; at most module.Type.Variant is supported`,
+      span,
+      "E0209",
+    );
+  }
+
+  checkPathExpr(expr: PathExpr, expected: RhoType | undefined): RhoType {
+    // The fixed resolution order, first answer: a local binding of the head.
+    // `x.y` under a local `x` is field/method access on it — desugared in
+    // place into the ordinary field chain, so every downstream surface (the
+    // side tables the lowerer reads, the LSP's span-true hovers) sees the
+    // exact shape the postfix parser builds for an `expr.field` read. A
+    // top-level constant answers the same way: `LABEL.len()` reads the
+    // constant's inlined value.
+    if (this.lookupLocal(expr.segments[0]!) !== undefined || this.consts.has(expr.segments[0]!)) {
+      this.desugarPathToFieldChain(expr);
+      return this.checkFieldExpr(expr as unknown as FieldExpr);
+    }
+    if (expr.segments.length === 2) {
+      const enumName = expr.segments[0]!;
+      const variantName = expr.segments[1]!;
+      if (enumName === "Option" && variantName === "None") {
+        const optType =
+          expected !== undefined && expected.kind === "enum" && expected.def.genericBase === "Option"
+            ? expected
+            : this.ctx.getOrCreateOption(this.ctx.i32);
+        this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
+        return optType;
+      }
+      // The builtin constructor sugar heads (`Array.new` read as a value —
+      // an error shape, but the same one the FieldExpr spelling reports, so
+      // the unified syntax keeps one voice per mistake).
+      if (this.isStaticSugarHead(enumName)) {
+        this.desugarStaticHead(expr);
+        return this.checkFieldExpr(expr as unknown as FieldExpr);
+      }
+      // Under a fn-type expectation the variant resolves against the fn's
+      // RETURN enum (the constructor's result type), not the fn type itself.
+      const ctorExpected = expected !== undefined && expected.kind === "fn" ? expected.ret : expected;
+      const info = this.resolveEnumCtor(enumName, variantName, expr.span, ctorExpected);
+      if (info !== undefined) {
+        // Variants as functions: a single-payload variant spelled where the
+        // expected type is the fn type `(P) -> Enum` IS the constructor (the
+        // method-value shape — a zero-capture closure whose hoisted body
+        // allocates the variant). Zero-payload variants keep their ordinary
+        // value spelling below; any other payload count refuses.
+        if (
+          info.payloadTypes.length === 1 &&
+          expected !== undefined &&
+          expected.kind === "fn" &&
+          expected.ret.kind === "enum" &&
+          typesEqual(expected.ret, { kind: "enum", def: info.def }) &&
+          expected.params.length === 1 &&
+          typesEqual(info.payloadTypes[0]!, expected.params[0]!)
+        ) {
+          this.variantCtorValues.set(expr, {
+            def: info.def,
+            variantIndex: info.variantIndex,
+            payloadTypes: info.payloadTypes,
+            fnType: expected,
+          });
+          return expected;
+        }
+        this.enumCtors.set(expr, info);
+        if (info.payloadTypes.length > 0) {
+          const count = info.payloadTypes.length;
+          // A built-in instantiation's def name carries the default type
+          // arguments (`Option[i32]`) the user never wrote; the generic base
+          // is the spelling that matches the site.
+          const defDisplay = info.def.genericBase ?? info.def.name;
+          this.error(
+            count === 1
+              ? `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
+              : `variant '${defDisplay}.${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
+            expr.span,
+            "E0205",
+          );
+        }
+        return { kind: "enum", def: info.def };
+      }
+      return { kind: "error" };
+    }
+    // A constructor prefix under further dots (`Option.None.unwrap()`) is a
+    // ctor value with an ordinary method walk over it — split and read as
+    // the field chain it is.
+    if (this.splitCtorHeadChain(expr)) {
+      return this.checkFieldExpr(expr as unknown as FieldExpr);
+    }
+    // `module.Enum.Variant` only parses into a value when the head is an
+    // imported module (the driver collapses the module segment); with the
+    // module forgotten, the too-many-segments shape is really the
+    // forgotten-import one — say that instead when the head names a unit the
+    // host enumerated, and keep the grammar voice for everything else.
+    this.tooManySegmentsError(expr.segments, expr.span);
+    return { kind: "error" };
+  }
+
+  /**
+   * Rewrite a static-sugar-headed PathExpr into the FieldExpr shape the
+   * constructor-sugar machinery resolves (`Array.new` → FieldExpr over the
+   * bare `Array` head), in place. The head names no local (the fixed order's
+   * first answer already passed) and no user declaration can take these
+   * names.
+   */
+  desugarStaticHead(expr: PathExpr): void {
+    const spans = expr.segmentSpans;
+    const record = expr as unknown as Record<string, unknown>;
+    record.kind = "FieldExpr";
+    record.object = { kind: "IdentExpr", name: expr.segments[0]!, span: spans?.[0] ?? expr.span };
+    record.field = expr.segments[expr.segments.length - 1]!;
+    record.fieldSpan = spans?.[spans.length - 1] ?? expr.span;
+    record.span = expr.span;
+    delete record.segments;
+    delete record.segmentSpans;
+  }
+
+  checkTryExpr(expr: TryExpr): RhoType {
+    const innerType = this.checkExpr(expr.expr, undefined);
+    if (innerType.kind === "error") return innerType;
+    // The operand kind picks the law. A Result rides with the From
+    // conversion (the original path below); an Option rides same-kind only —
+    // Some(v) unwraps to v, None returns None — with no From involvement and
+    // no cross-kind bridge: an Option in a Result-returning function (and
+    // the reverse) stays refused, the message naming both kinds.
+    const isOptionOperand =
+      innerType.kind === "enum" &&
+      innerType.def.genericBase === "Option" &&
+      !!innerType.def.typeArgs &&
+      innerType.def.typeArgs.length === 1;
+    const isResultOperand =
+      innerType.kind === "enum" &&
+      innerType.def.genericBase === "Result" &&
+      !!innerType.def.typeArgs &&
+      innerType.def.typeArgs.length === 2;
+    if (!isOptionOperand && !isResultOperand) {
+      this.error(
+        `operator '?' requires a Result[T, E] or Option[T] value, found '${typeName(innerType)}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    const fnRet = this.fnCtx?.sig.returnType;
+    const retIsOption =
+      fnRet !== undefined &&
+      fnRet.kind === "enum" &&
+      fnRet.def.genericBase === "Option" &&
+      !!fnRet.def.typeArgs &&
+      fnRet.def.typeArgs.length === 1;
+    const retIsResult =
+      fnRet !== undefined &&
+      fnRet.kind === "enum" &&
+      fnRet.def.genericBase === "Result" &&
+      !!fnRet.def.typeArgs &&
+      fnRet.def.typeArgs.length === 2;
+
+    if (isOptionOperand) {
+      if (!retIsOption) {
+        // The pointed cross-kind refusal: both kinds named, the law stated.
+        const tail =
+          fnRet === undefined
+            ? ""
+            : retIsResult
+              ? ` — this function returns '${typeName(fnRet)}'; '?' does not convert between Option and Result`
+              : ` — this function returns '${typeName(fnRet)}'`;
+        this.error(
+          `operator '?' on '${typeName(innerType)}' needs a function returning Option[R]${tail}`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      const optType = innerType as EnumType;
+      const okType = optType.def.typeArgs![0]!;
+      this.tryInfos.set(expr, {
+        resultType: optType,
+        okType,
+        // None has no payload: the absent arm allocates the function's None
+        // and nothing is extracted (errType is unit so no extraction runs).
+        errType: this.ctx.unit,
+        fnRetType: fnRet as EnumType,
+      });
+      return okType;
+    }
+
+    if (!retIsResult) {
+      const inner = innerType as EnumType;
+      this.error(
+        retIsOption
+          ? `operator '?' on '${typeName(inner)}' needs a function returning Result[_, E] — this function returns '${typeName(fnRet)}'; '?' does not convert between Option and Result`
+          : `operator '?' can only be used in a function returning Result[_, E]`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const resType = innerType as EnumType;
+    const retEnum = fnRet as EnumType;
+    const okType = resType.def.typeArgs![0]!;
+    const errType = resType.def.typeArgs![1]!;
+    const fnErrType = retEnum.def.typeArgs![1]!;
+    if (!typesEqual(errType, fnErrType)) {
+      // Cross-error-type `?`: a From impl in scope lifts the operand's error
+      // into the function's. Without one the wall is pointed — the diagnostic
+      // names both sides and the impl header that would bridge them.
+      const fromFn = this.lookupFromImpl(errType, fnErrType);
+      if (fromFn === undefined) {
+        this.error(
+          `incompatible error type in '?': expected '${typeName(fnErrType)}', found '${typeName(errType)}' — no From[${typeName(errType)}] for ${typeName(fnErrType)}; write 'impl From[${typeName(errType)}] for ${typeName(fnErrType)}' with a 'from' method, or convert before the '?'`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      this.tryInfos.set(expr, {
+        resultType: resType,
+        okType,
+        errType,
+        fnRetType: retEnum,
+        fromFn,
+        convertedErrType: fnErrType,
+      });
+      return okType;
+    }
+
+    this.tryInfos.set(expr, {
+      resultType: resType,
+      okType,
+      errType,
+      fnRetType: retEnum,
+    });
+    return okType;
+  }
+
+  /**
+   * `expr as Target`: a numeric/char conversion checked against CAST_TARGETS.
+   * Casts never involve heap types, so lowering needs no RC handling.
+   */
+  checkCastExpr(expr: CastExpr): RhoType {
+    const targetType = this.resolveTypeExpr(expr.targetType);
+    const fromType = this.checkExpr(expr.expr, undefined);
+    if (targetType.kind === "error") return targetType;
+    if (fromType.kind === "error") return fromType;
+
+    // `expr as dyn Trait`: the upcast that boxes a concrete impl value. The
+    // same rules as the implicit coercion apply, plus the dyn-source cases:
+    // identity re-wraps (the box is rebuilt; cheap and obvious) and a
+    // different trait is the unsupported sub-trait upcast.
+    if (targetType.kind === "dyn") {
+      return this.checkDynCastExpr(expr, targetType, fromType);
+    }
+    if (fromType.kind === "dyn") {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': downcasting a trait object is not supported`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    // V128 takes no `as` casts in either position: lanes move through
+    // extract/replace and splat, never through the scalar cast table.
+    if (isV128(targetType) || isV128(fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': V128 has no casts — use ${isV128(targetType) ? "f32x4Splat/i32x4Splat" : "extractLane methods"} to move values across the scalar/vector line`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    // Function values are heap identities with no numeric meaning; `as` is
+    // defined only between numeric types and char/byte.
+    if (targetType.kind === "fn" || fromType.kind === "fn") {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': function types cannot be cast with 'as'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    // `c as string`: the one cast whose answer is a heap value. The char's
+    // UTF-8 encoding becomes a fresh one-character string — the same helper
+    // (`rho_fmt_char`) the formatter's scalar path calls — so no new runtime
+    // exists for it. It is the string-ification the interpolation `"\${c}"`
+    // spelled, without the wrapper.
+    if (
+      fromType.kind === "prim" &&
+      fromType.name === "char" &&
+      targetType.kind === "prim" &&
+      targetType.name === "string"
+    ) {
+      return targetType;
+    }
+
+    // A castable scalar: i32, i64, f32, f64, byte, char. bool/string/unit and
+    // every heap type are excluded, in either position of the cast.
+    const castable = (t: RhoType): t is PrimType =>
+      t.kind === "prim" && CAST_TARGETS[t.name] !== undefined;
+
+    if (castable(fromType) && castable(targetType)) {
+      const from = fromType.name;
+      const to = targetType.name;
+
+      if (from === to) {
+        // Identity cast on a scalar type (`x as i32` when x is already i32).
+        return targetType;
+      }
+
+      const targets = CAST_TARGETS[from];
+      if (targets !== undefined && targets.includes(to)) {
+        return targetType;
+      }
+
+      // Specific, actionable reasons for the pairs people are most likely to try.
+      if (to === "char" && (from === "i32" || from === "i64")) {
+        this.error(
+          `cannot cast '${from}' to 'char': a char must stay a valid Unicode scalar value; cast to byte first for the Latin-1 range`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      if (to === "char" && (from === "f32" || from === "f64")) {
+        this.error(
+          `cannot cast '${from}' to 'char': only byte can be cast to char (Latin-1)`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      if (from === "char" && (to === "f32" || to === "f64")) {
+        this.error(
+          `cannot cast 'char' to '${to}': cast to i32 first`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}'`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
+    this.error(
+      `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': casts are only defined between numeric types and char/byte`,
+      expr.span,
+    );
+    return { kind: "error" };
+  }
+
+  /**
+   * `expr as dyn Trait`. A concrete heap value whose type implements the
+   * trait is recorded as an upcast site (the lowerer boxes it); a value that
+   * already is a `dyn` of the same trait re-wraps into a fresh box; any
+   * other source — a different trait's object (sub-trait upcasts are
+   * unsupported), a scalar, a function value — is a compile error.
+   */
+  checkDynCastExpr(expr: CastExpr, targetType: DynType, fromType: RhoType): RhoType {
+    if (fromType.kind === "dyn") {
+      if (typesEqual(fromType, targetType)) {
+        return targetType;
+      }
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': upcasting between trait objects (dyn Sub to dyn Super) is not supported`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    if (isValueStruct(fromType)) {
+      this.refuseValueStructPlacement(fromType, expr.span, "dyn box");
+      return { kind: "error" };
+    }
+    if (!this.dynUpcastable(fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': only a value whose type implements '${targetType.traitName}' can become a trait object`,
+        expr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    // Same reachability law as the implicit coercion above (the ToJson tree
+    // impl materializes for its trait's cast like Show's printer does).
+    if (targetType.traitName === "Show") {
+      this.ensureShowDefault(fromType, expr.span);
+    } else {
+      const toJson = this.toJsonTraitInfo();
+      if (toJson !== undefined && targetType.traitName === toJson.name) {
+        this.ensureToJsonDefault(fromType, expr.span);
+      }
+    }
+    if (!this.hasTraitImpl(targetType.traitName, fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${typeName(fromType)}' does not implement '${targetType.traitName}'`,
+        expr.span,
+        "E0206",
+      );
+      return { kind: "error" };
+    }
+    const entries = this.materializeDynVtable(targetType.traitName, fromType, expr.span);
+    if (entries === undefined) return { kind: "error" };
+    this.dynUpcasts.set(expr, { dynType: targetType, srcType: fromType, entries });
+    return targetType;
+  }
+
+  resolveEnumCtor(
+    enumName: string,
+    variantName: string,
+    span: Span,
+    expected?: RhoType,
+  ): EnumCtorInfo | undefined {
+    const type = this.ctx.lookup(enumName);
+    if (type === undefined || type.kind !== "enum") {
+      // A user-generic enum referenced by its bare name resolves against the
+      // expected type, the only place the type arguments can come from.
+      const genericDecl = this.genericEnums.get(enumName);
+      if (genericDecl !== undefined) {
+        if (
+          expected !== undefined &&
+          expected.kind === "enum" &&
+          expected.def.genericBase === enumName
+        ) {
+          const def = expected.def;
+          const index = def.variants.findIndex((v) => v.name === variantName);
+          if (index === -1) {
+            this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
+            return undefined;
+          }
+          return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+        }
+        this.error(
+          `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}.${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
+          span,
+          "E0207",
+        );
+        return undefined;
+      }
+      // The built-in generic enums (`Option`, `Result`) carry no declaration:
+      // their bare name resolves against the expected instantiation the same
+      // way a user-generic enum does, so `Result.Err` can name the
+      // constructor where the expected type pins the type arguments.
+      if (
+        expected !== undefined &&
+        expected.kind === "enum" &&
+        expected.def.genericBase === enumName
+      ) {
+        const def = expected.def;
+        const index = def.variants.findIndex((v) => v.name === variantName);
+        if (index === -1) {
+          this.error(this.noVariantMessage(def.name, variantName, def.variants), span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+      }
+      // The built-in generic enums (`Option`, `Result`) carry no declaration
+      // and no expected instantiation here (the value spelling `Option.Some`
+      // as a bare name, say): resolve against the default instantiation so a
+      // payload variant keeps the ordinary "call it like a function" voice
+      // below instead of claiming the enum unknown, and a miss keeps the
+      // no-such-variant voice.
+      if (enumName === "Option" || enumName === "Result") {
+        const def =
+          enumName === "Option"
+            ? this.ctx.getOrCreateOption(this.ctx.i32).def
+            : this.ctx.getOrCreateResult(this.ctx.i32, this.ctx.i32).def;
+        const index = def.variants.findIndex((v) => v.name === variantName);
+        if (index === -1) {
+          this.error(this.noVariantMessage(enumName, variantName, def.variants), span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
+      }
+      // The message names the enum (`unknown name 'sort'`, `'sort' is a
+      // function, ...`), so the span underlines the enum's segments of the
+      // path — the variant the diagnostic never blamed stays out of it. The
+      // variant rides along for the module row: a path that skipped the type
+      // level (`vec.Red`) names the enum carrying it when exactly one does.
+      this.error(this.notAnEnumName(enumName, variantName), headSegmentSpan(span, enumName));
+      return undefined;
+    }
+    const index = type.def.variants.findIndex((v) => v.name === variantName);
+    if (index === -1) {
+      this.error(this.noVariantMessage(enumName, variantName, type.def.variants), span);
+      return undefined;
+    }
+    const payloadTypes = type.def.variants[index]!.payloads;
+    return { def: type.def, variantIndex: index, payloadTypes };
+  }
+
+  /** `"${a + 1}"`: every embedded expression must be of a type that can be written as text. */
+  checkInterpStringExpr(expr: InterpStringExpr): RhoType {
+    for (const part of expr.parts) {
+      if (part.kind !== "expr") continue;
+      const type = this.checkExpr(part.expr, undefined);
+      if (type.kind === "error") continue;
+      if (!isFormattable(type)) {
+        // Not a scalar: the piece renders through the Show trait when the
+        // type carries it (a user impl, or a default printer a site
+        // materializes); the refusal names Show for every type that could
+        // implement it, and keeps the plain wording where implementing it is
+        // not a thing (`unit`, `V128`, `weak`, function values, a foreign
+        // trait object) so the pins stay put.
+        const show = this.resolveShow(type, part.expr.span);
+        if (show !== undefined) {
+          this.showCalls.set(part.expr, show);
+        } else if (this.showableTypeName(type) !== undefined) {
+          this.error(
+            `cannot put a value of type '${typeName(type)}' in a string; implement 'Show' (fn show(self) -> string) to print it`,
+            part.expr.span,
+          );
+          continue;
+        } else {
+          this.error(
+            `cannot put a value of type '${typeName(type)}' in a string; only numbers, bool, char and string can be embedded`,
+            part.expr.span,
+          );
+          continue;
+        }
+      }
+      if (part.spec !== undefined) this.checkInterpFormatSpec(part.spec, type);
+    }
+    return this.ctx.string;
+  }
+
+  /**
+   * Whether a parsed `${expr:spec}` applies to the embedded expression's type.
+   * The knobs carry std/fmt `Spec`'s own semantics: a precision truncates a
+   * string and pins a float's digits and is ignored by integers; the radix
+   * types (`x` `X` `o` `b`) redefine the number system and are refused
+   * everywhere but on the integer types, the exponent types (`e` `E`)
+   * everywhere but on the floats; `#` prefixes the radix form and dies
+   * without one; `,` groups a number's digits. `bool` and `char` have no
+   * number law at all: anything beyond a width and an alignment is refused
+   * with a pointed message rather than silently ignored. A dynamic width or
+   * precision (`${expr}`) is checked like any expression and pinned to i32 —
+   * the runtime formatter reads it as a word.
+   */
+  checkInterpFormatSpec(spec: InterpFormatSpec, type: RhoType): void {
+    const name = type.kind === "prim" ? type.name : undefined;
+    const isInteger =
+      name === "i32" || name === "i64" || name === "byte" || name === "u32" ||
+      name === "u64" || name === "u16" || name === "i8" || name === "i16";
+    const isFloat = name === "f64" || name === "f32";
+    const radixType = spec.type === "x" || spec.type === "X" || spec.type === "o" || spec.type === "b";
+    if (spec.widthExpr !== undefined) {
+      const widthType = this.checkExpr(spec.widthExpr, this.ctx.i32);
+      if (widthType.kind !== "error" && !typesEqual(widthType, this.ctx.i32)) {
+        this.error(
+          `a dynamic format-spec width must be i32, found '${typeName(widthType)}'`,
+          spec.widthExpr.span,
+        );
+      }
+    }
+    if (spec.precExpr !== undefined) {
+      const precType = this.checkExpr(spec.precExpr, this.ctx.i32);
+      if (precType.kind !== "error" && !typesEqual(precType, this.ctx.i32)) {
+        this.error(
+          `a dynamic format-spec precision must be i32, found '${typeName(precType)}'`,
+          spec.precExpr.span,
+        );
+      }
+    }
+    if (spec.type !== undefined && radixType && !isInteger) {
+      this.error(
+        `radix spec '${spec.type}' applies to integers (i32, i64, byte, u32, u64, u16, i8 and i16) only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if ((spec.type === "e" || spec.type === "E") && !isFloat) {
+      this.error(
+        `exponent spec '${spec.type}' applies to f64 and f32 only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (spec.prefix && !(isInteger && radixType)) {
+      this.error(
+        isInteger
+          ? `the '#' prefix needs a radix type (x, X, o or b), found '${spec.type ?? "none"}'`
+          : `the '#' prefix applies to integers (i32, i64 and byte) only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (spec.group && !isInteger && !isFloat) {
+      this.error(
+        `the ',' grouping applies to numbers only, found '${typeName(type)}'`,
+        spec.span,
+      );
+      return;
+    }
+    if (name === "bool" || name === "char" || name === "string") {
+      let offender: string | undefined;
+      if (spec.plus) offender = "'+'";
+      else if (spec.zero) offender = "'0'";
+      else if (spec.group) offender = "','";
+      else if (spec.prefix) offender = "'#'";
+      else if (spec.type !== undefined) offender = `'${spec.type}'`;
+      else if (spec.hasPrec && name !== "string") offender = "'.N'";
+      if (offender !== undefined) {
+        this.error(
+          `format spec ${offender} does not apply to '${name}'; only a width and an alignment do`,
+          spec.span,
+        );
+      }
+    }
+  }
+
+};
+}
