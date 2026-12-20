@@ -378,6 +378,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the counter, so re-entry after a trap stays clean.
 
 ### Added
+- **std/image 1.2.0: the media fill-ins** — five pure-rho kernel groups
+  over the existing RGB8 surface, every one additive (the RGB8/RGBA API
+  and every existing pin byte-identical). `blurBox` is the separable
+  two-pass box blur whose row and column sums stay exact integers and
+  divide ONCE at the end — the deferred-division law that makes the
+  two-pass answer bit-identical to the direct 2D box sum (pinned twice:
+  in-driver against the driver's own naive `boxDirect` walk, and in
+  tools/std.test.mjs against the JS direct oracle; radius 0 is the
+  fresh-copy identity, the sliding windows make the work O(1) per pixel
+  per pass). `erode3x3`/`dilate3x3` are the per-channel min/max over the
+  edge-clamped 3x3 window `convolve3x3` reads, with `open3x3`/`close3x3`
+  as their composites — the boundary laws pinned by hand (erosion keeps a
+  solid square's center pixel alone, dilation floods the field, opening
+  restores the square exactly, closing keeps the flood; constants ride
+  all four unchanged; opening kills an isolated speck, closing fills an
+  isolated hole). `histogramGray`/`histogramRgb` are the fixed 256-bin
+  counts (the luma bins ride toGray's weights; the RGB bins are three
+  consecutive channel runs), each histogram's total the pixel count by
+  construction. `yuvFromRgb`/`rgbFromYuv` are BT.601 FULL-RANGE in 16-bit
+  fixed point — gray exact at both ends, and the round trip lands within
+  ONE per channel across every 2^24 color (measured exhaustively; the
+  step-17 sweep pins it). `resizeBicubic` is the Catmull-Rom twin of
+  `resizeBilinear` — the same sample mapping and precomputed-per-column
+  shape, the 4x4 clamped neighborhood in a fixed f64 op order the JS
+  oracle mirrors term for term, the grid points passing through exactly
+  (the identity resize reproduces the input bit for bit; constants ride
+  upscales unchanged). The unit moves to 1.2.0 (additive minor); the
+  image/ probe family gains the five law probes (blur separability,
+  morphology boundary, histogram totals, YUV round trip, bicubic grid
+  points), all leak-free, and the std.test.mjs image leg pins the new
+  driver lines against the recomputed oracles.
 - **the diagnostic-code registry and the generated errors index — every
   code explained, reachable from everywhere** — the compiler's diagnostics
   table is now the machine-readable registry

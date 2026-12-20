@@ -653,6 +653,11 @@ registry disagree, so the page cannot drift from the probes.
 - `image/ops-law`
 - `image/errors-no-leak`
 - `image/rgba-over-law`
+- `image/blur-separable-law`
+- `image/morphology-boundary-law`
+- `image/histogram-total-law`
+- `image/yuv-roundtrip-law`
+- `image/bicubic-grid-points-law`
 - `image/scale-512-leakfree`
 
 ## design
