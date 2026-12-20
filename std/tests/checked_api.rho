@@ -4,7 +4,7 @@
 // MIN % -1 as Some(0), plus ordinary in-range values answering Some of the
 // mathematical result. One line per width: ten digit columns, 1 = the call
 // answered exactly the documented Option, 0 = it did not.
-import "../checked.rho";
+import "../checked";
 
 fn i32Col(matched: bool, noneOk: bool) -> i32 {
   if matched || noneOk {

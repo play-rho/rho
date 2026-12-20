@@ -45,8 +45,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   seam, the record, the compare) and `packages/cli/test/mode.test.mjs`
   (bench's release default); no test asserts a wall-clock value — the gate
   readings in tests come from the mock, never the machine.
+- **std/serial — the host's serial ports, the recorded-transcript host binding
+  (todo 35)** — the smallest of the remaining host bindings, chosen to establish
+  the recorded-data pattern: eight externs under the new `rho_serial` group
+  (open with line settings, close, write/read, the DTR/RTS/break signal lines,
+  the positioned error's exchange counter, liveness) wrapped by a pure-rho unit
+  whose error surface names the OS condition — `no such device`, `device or
+  resource busy`, `port not open` (closing twice included), `invalid argument`,
+  `input/output error`, `would block` — each positioned at the port's exchange
+  counter (bytes written plus read; tombstoned at close, so a read after an
+  explicit close is still positioned). The `Port` value carries the lifetime
+  law: copies share the one port, the drop hook releases the host port and its
+  buffers mid-exchange, an explicit close answers once and every later call
+  refuses named. The built-in group is the deterministic replay engine over
+  recorded transcripts — JSON fixtures (path, line settings, hex
+  request/response exchanges, per-exchange signal-line requirements; the
+  format spelled in the group's header and the unit's doc), parsed by the
+  compiler's `parseSerialTranscript`, replayed timing-independently by prefix
+  matching (a completed request queues its recorded response; a write matching
+  no exchange is `input/output error` and commits nothing; a line-gated
+  exchange answers only under its recorded DTR/RTS/break). `rho run` and
+  `rho test` bind the group on every run — the empty recorded farm by default
+  (every open refuses with `no such device`, the module still instantiates),
+  `--serial-transcripts <dir>` names the fixture directory (the repository's
+  live under `std/tests/fixtures/serial`, recorded through the real codec),
+  `--extern rho_serial=<shim>` replaces wholesale, `--wasmtime` refuses a
+  serial module by name, and the capability page lists the unit under the new
+  `serial` column (the playground's badge picks it up as unbound there). The
+  round trip composes std/codec's CRC framing and std/io's reader; the tests:
+  the std/tests driver's law table plus the host-side lifetime count
+  (`tools/std-tests-serial.test.mjs`), the CLI legs (`packages/cli/test/
+  serial.test.mjs`), the doc fences compiled and pinned in
+  `tests/std-docs/codec.test.rho`, and two claimcheck probes
+  (`serial/round-trip-law`, `serial/lifetime-law`).
 
 ### Changed
+
+- **std/json's member sort keeps its worst case linearithmic** — a closed
+  object's member list was sorted by a stable insertion sort, O(m²) shifts
+  and key comparisons per object on the parse hot path, with the
+  reverse-ordered member list a real document can carry as the worst case.
+  `sortMembersInPlace` now rides the insertion sort for the first 24
+  members (the typical object's path, unchanged) and a natural bottom-up
+  merge sort past that: maximal non-descending runs, adjacent-run
+  ping-pong merges, one scratch copy — both branches stable under the same
+  strict-`<` tie law, so every input answers the same sorted, deduped
+  array bit for bit. Measured (the committed A/B,
+  `lab/results/stdalg.json`; method in `lab/notes/stdalg-census.md`): the
+  16-object x M-member reverse-ordered kernel moves from the quadratic
+  band (3.7x wall per member doubling at m=2048) to the m·log m band
+  (2.06x) — 297 ms → 18 ms at m=2048, no regression at m=64. The census
+  beside it walks all 57 std units: the per-call table/blob rebuilds
+  (unicode, case, hyphen), ini's O(S²) section scan and the smaller
+  bounded keeps are examined and kept with their reasons and growth
+  curves; the member-sort pins (30-member reverse, duplicate-laden and
+  already-sorted lists answering byte-identical canonical output) joined
+  std/json's driver.
+- **An import names a module, never a file — the module law lands (todo 51,
+  phase a)** — the project grammar's three nouns are the law now: a
+  **unit** is a `.rho` file or a directory of them; a **module** is what
+  an import names and what compiles as one — the file `x.rho`, or a
+  directory `x/` holding the entry `mod.rho` beside its sibling units,
+  `pub` its boundary; a **package** is an npm-distributed directory
+  holding a `rho.toml`, a `package.json` and its modules. An import is
+  extension-less (`import "json";`, `import "std/json";`) and the `.rho`
+  spelling is refused outright with the pointed fix — "an import names a
+  module, not a file: write 'json'" (E0224; nothing is published, so
+  there is no compatibility window). The candidates for `x` are, in law
+  order, the file module `x.rho` and the directory module `x/mod.rho`,
+  searched at the importing file's directory, then the enclosing package's
+  root, then the named dependency's root; several answering is E0212
+  naming both shapes (`util.rho` and `util/mod.rho`), and a path inside a
+  module is refused with E0211 — "the files of 'json' are not modules;
+  import 'json'" — while the cannot-resolve message lists the module
+  shapes it tried; the self segment never spells (`import "./json";` is
+  refused with the fix `import "json";` — the file's own directory is
+  where unqualified names resolve). A directory without `mod.rho` stays a plain folder of
+  file modules (`src/geom/vec.rho` stays `import "geom/vec"`); a
+  directory module's files share ONE namespace — a split is cut and
+  paste, no import edits, call sites unchanged — and a duplicate
+  top-level name across two of its files is E0200 naming both files,
+  diagnostics keeping per-file positions. The repository's own trees move
+  with it: the kept codemod (`tools/codemod-import-ext.mjs`) stripped the
+  extension from every import literal (std's sibling imports spell
+  `import "text";` now, resolving beside the importing unit), the legacy
+  `../std/<stem>.rho` keys left the site's `std-units.ts`, the
+  playground's `project.ts` and the electron demo's `app.ts` together
+  with the tests pinning them — every host registers one canonical key
+  per unit (`std/<stem>.rho`) and its resolver joins a candidate spelled
+  without a directory against the importing file's directory, the vendored
+  demo std copies are refreshed verbatim from the repo's `std/` (image's
+  sibling `math` joins the closure), and the LSP offers only module paths
+  — the auto-import completions, the missing-import quick fixes, organize
+  imports, the import-path completions and the document links all spell
+  `vec` and `geom/vec`, never a file name.
 
 - **The collector survives `rho_abi_reset` (the repeat-after-reset law,
   item 56's named follow-up)** — a `rho_gc_collect()` run after a
@@ -103,6 +195,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   counter never negative and exactly one hook per node; and the
   tree-beside-the-cycle shape answering one cycle per ring in any drain
   order. All three builds cap at 256 pages, the audit probe's bound.
+
 - **The host's mode decides debug — and the plugin's options shrink
   (todo 53)** — one precedence in every host: an explicit option
   (`rhoPlugin({ debug })`, `--debug`, `--profile`) beats the profile the

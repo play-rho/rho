@@ -9,7 +9,7 @@
 // host-side trap (the driver returns before trapping: the bounds columns
 // come from in-range probes only; the out-of-range trap is pinned by the
 // compiler suite's SIMD test, which can catch).
-import "../simd.rho";
+import "../simd";
 
 fn f32Eq(a: f32, b: f32) -> bool {
   // Exact bit compare via the values this driver uses: every expected value

@@ -31,12 +31,12 @@
 // Deterministic behavior: a pure function of the line array; no input
 // traps; the same input always yields the same Result.
 
-import "../../../std/csv.rho";
-import "../../../std/parse.rho";
-import "../../../std/sort.rho";
-import "../../../std/text.rho";
-import "model.rho";
-import "readin.rho";
+import "model";
+import "readin";
+import "std/csv";
+import "std/parse";
+import "std/sort";
+import "std/text";
 
 // One CSV-log refusal: either std/csv's own shape error (msg, 1-based
 // line, byte column) or a cell error (the row's 1-based start line, the

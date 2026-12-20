@@ -1,7 +1,7 @@
 // geometry — the middle module: imports util, exports two helpers.
 // One module per file, relative import, qualified uses — the same
 // project shape the CLI and the vite plugin both resolve.
-import "util.rho";
+import "util";
 
 // Area of a triangle, clamped into a sane range.
 pub fn triangle(base: i32, height: i32) -> i32 {

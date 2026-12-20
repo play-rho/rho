@@ -133,7 +133,7 @@ describe("rho run --extern", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "prog.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
+        'import "lib";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
       );
       writeFileSync(join(dir, "lib.rho"), 'extern "env" fn scale(n: i32) -> i32;\n\npub fn scaled(n: i32) -> i32 {\n  scale(n)\n}\n');
       writeFileSync(join(dir, "shim.mjs"), "export const scale = (n) => n * 2;\n");
@@ -148,7 +148,7 @@ describe("rho run --extern", () => {
       // shim provides both spellings, and the exact one must win.
       writeFileSync(
         join(dir, "prog.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
+        'import "lib";\n\nfn main() -> i32 {\n  println(lib.scaled(21));\n  0\n}\n',
       );
       writeFileSync(join(dir, "lib.rho"), 'extern "env" fn scale(n: i32) -> i32;\n\npub fn scaled(n: i32) -> i32 {\n  scale(n)\n}\n');
       writeFileSync(
@@ -194,7 +194,7 @@ describe("rho run --extern", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
+        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern/,
       );
     }));
 

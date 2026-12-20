@@ -14,6 +14,7 @@ import {
   instantiateRho,
   run,
 } from "../packages/compiler/dist/src/index.js";
+import { resolverTarget } from "./import-resolver.mjs";
 import { root, testsDir, runDriver, driverLines, toNum, ulpDiff, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------------- hash --
@@ -455,7 +456,7 @@ describe("std/hash", () => {
       round();
       return (v[0] ^ v[1] ^ v[2] ^ v[3]) & M;
     }
-    let src = 'import "../hash.rho";\n\nfn main() -> i32 {\n';
+    let src = 'import "../hash";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const buf of buffers) {
       src += "  let mut b = Bytes.new();\n";
@@ -490,9 +491,15 @@ describe("std/hash", () => {
     // Resolve relative to the importing file, the loader's own law: hash
     // imports std/hex for the digit helpers, so the resolver has to land
     // sibling imports on their real files.
-    const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
+    const readStd = (p, from) => {
+      try {
+        return readFileSync(resolverTarget(p, from), "utf8");
+      } catch {
+        return null;
+      }
+    };
     const unused = compileProject(
-      'import "std/hash.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "std/hash";\n\nfn main() -> i32 {\n  0\n}\n',
       {
         path: join(root, "main.rho"),
         resolve: readStd,
@@ -509,7 +516,7 @@ describe("std/hash", () => {
     // literals ride along, which is what the bound measures.
     assert.ok(withImport - base < 600, `unused import grew wasm by ${withImport - base}`);
     const used = compileProject(
-      'import "std/hash.rho";\n\nfn main() -> i32 {\n  hash.crc32("123456789")\n}\n',
+      'import "std/hash";\n\nfn main() -> i32 {\n  hash.crc32("123456789")\n}\n',
       {
         path: join(root, "main.rho"),
         resolve: readStd,
@@ -669,7 +676,7 @@ describe("std/securerandom", () => {
       path: join(testsDir, "securerandom_api.rho"),
       resolve: (p, importingFile) => {
         try {
-          return readFileSync(join(dirname(importingFile), p), "utf8");
+          return readFileSync(resolverTarget(p, importingFile), "utf8");
         } catch {
           return null;
         }
@@ -708,9 +715,15 @@ describe("std/securerandom", () => {
   });
 
   it("importing the unit without drawing names no import; drawing names exactly one", async () => {
-    const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
+    const readStd = (p, from) => {
+      try {
+        return readFileSync(resolverTarget(p, from), "utf8");
+      } catch {
+        return null;
+      }
+    };
     const silent = compileProject(
-      'import "std/securerandom.rho";\n\nfn draw(n: i32) -> i32 {\n  securerandom.secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "std/securerandom";\n\nfn draw(n: i32) -> i32 {\n  securerandom.secureBytes(n).len()\n}\n\nfn main() -> i32 {\n  0\n}\n',
       { path: join(root, "main.rho"), resolve: readStd },
     );
     assert.equal(silent.result.ok, true);
@@ -728,7 +741,7 @@ describe("std/securerandom", () => {
     assert.equal(instance.exports.__rho_live_objects(), 0);
     // Drawing names exactly the one pair.
     const drawing = compileProject(
-      'import "std/securerandom.rho";\n\nfn main() -> i32 {\n  securerandom.secureBytes(4).len()\n}\n',
+      'import "std/securerandom";\n\nfn main() -> i32 {\n  securerandom.secureBytes(4).len()\n}\n',
       { path: join(root, "main.rho"), resolve: readStd },
     );
     assert.equal(drawing.result.ok, true);
@@ -929,7 +942,7 @@ describe("std/random", () => {
       const v = BigInt(Math.floor(rnd() * 4000) - 2000);
       ranges.push([v, v]);
     }
-    let src = 'import "../random.rho";\n\nfn main() -> i32 {\n  let mut cur = random.xoshiro256new(20261222);\n';
+    let src = 'import "../random";\n\nfn main() -> i32 {\n  let mut cur = random.xoshiro256new(20261222);\n';
     const expected = [];
     let cur = xoWordsRef(20261222n);
     let n = 0;

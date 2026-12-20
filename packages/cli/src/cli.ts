@@ -45,11 +45,16 @@ import {
   RHO_CANVAS_NAMESPACE,
   RHO_CLOCK_NAMESPACE,
   RHO_DEBUG_NAMESPACE,
+  RHO_SERIAL_NAMESPACE,
   RHO_WEBAUDIO_NAMESPACE,
+  parseSerialTranscript,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
   rhoClockImports,
+  rhoSerialGroupFor,
   rhoWebAudioGroupFor,
+  replayDeviceMaker,
+  type SerialTranscript,
   readRhoAbiVersion,
   rhoTsNames,
   TRAP_KIND_ASSERT,
@@ -137,6 +142,7 @@ import {
   type BenchSample,
 } from "./benchcmd.js";
 import { calibrationReading } from "@play-rho/compiler/calibration";
+import { rhoDiskResolver } from "./embed.js";
 import { commandManual, commandNames, renderCommandList, renderCommandManual, HELP_EXPLAIN } from "./help.js";
 
 /** The edit distance between two short tokens (command and flag names). */
@@ -318,19 +324,14 @@ function diagnosticsMode(cmd: string, values: Map<string, string>): "json" | und
 }
 
 /**
- * The disk resolver the CLI compiles with: an import path as written,
- * resolved against the importing file's directory; returns the file's source
- * or null when it cannot be read.
+ * The disk resolver the CLI compiles with: an import candidate — always a
+ * file path — resolved against the importing file's directory; the file's
+ * source, a directory module's files (ResolvedModule) for an entry probe,
+ * or null when nothing answers. The loaders' shared resolver spells the
+ * whole law (see embed.ts).
  */
 function diskResolver(): NonNullable<ProjectOptions["resolve"]> {
-  return (path, importingFile) => {
-    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
-    try {
-      return readFileSync(resolve(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
-  };
+  return rhoDiskResolver();
 }
 
 function readSource(input: string): string {
@@ -588,9 +589,16 @@ function isTestSource(path: string): boolean {
  * cannot): undefined says the file is not importable, and the root-law shape
  * is the only one it can ever be checked under.
  */
+/**
+ * The import spelling that names this file as a module: the base name
+ * without the `.rho` extension — an import names a module, never a file,
+ * so the extension spelling is refused (E0224). `undefined` when the stem
+ * cannot spell an import path segment.
+ */
 function importableImport(path: string): string | undefined {
   const base = basename(path);
-  return base.includes('"') || base.includes("\\") ? undefined : base;
+  const stem = base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+  return stem.includes('"') || stem.includes("\\") ? undefined : stem;
 }
 
 /**
@@ -1355,7 +1363,8 @@ function refuseWasmtimeOomHook(): never {
  * functions (the pair std/clock wraps, or a sibling extern a program
  * declared in the same namespace), `rho_canvas` functions (the surface
  * std/canvas wraps), `rho_webaudio` functions (the graph std/webaudio
- * wraps), or the `rho_debug.step` hook (the instrumented
+ * wraps), `rho_serial` functions (the replay ports std/serial wraps), or
+ * the `rho_debug.step` hook (the instrumented
  * `debug = "full"` build's debugger leg), and wasmtime is a plain WASI
  * engine that links no host functions. The refused pairs are named, and so
  * is the way out — the in-process engine carries the built-in groups by
@@ -1375,6 +1384,7 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
         (imp.module === RHO_CLOCK_NAMESPACE ||
           imp.module === RHO_CANVAS_NAMESPACE ||
           imp.module === RHO_WEBAUDIO_NAMESPACE ||
+          imp.module === RHO_SERIAL_NAMESPACE ||
           imp.module === RHO_DEBUG_NAMESPACE),
     )
     .map((imp) => `${imp.module}.${imp.name}`);
@@ -1382,7 +1392,16 @@ function refuseWasmtimeHostGroup(label: string, wasm: Uint8Array<ArrayBuffer>): 
   const clockWanted = wanted.some((name) => name.startsWith(`${RHO_CLOCK_NAMESPACE}.`));
   const audioWanted = wanted.some((name) => name.startsWith(`${RHO_WEBAUDIO_NAMESPACE}.`));
   const stepWanted = wanted.some((name) => name.startsWith(`${RHO_DEBUG_NAMESPACE}.`));
-  const group = clockWanted ? "clock" : audioWanted ? "audio graph" : stepWanted ? "step hook" : "canvas";
+  const serialWanted = wanted.some((name) => name.startsWith(`${RHO_SERIAL_NAMESPACE}.`));
+  const group = clockWanted
+    ? "clock"
+    : audioWanted
+      ? "audio graph"
+      : stepWanted
+        ? "step hook"
+        : serialWanted
+          ? "serial ports"
+          : "canvas";
   console.error(
     `error: module '${label}' imports the host ${group} (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in ${group === "step hook" ? "engine (the hook binds as a no-op unless a debugger drives it)" : group}`,
   );
@@ -2023,43 +2042,53 @@ function importsStepHook(wasm: Uint8Array<ArrayBuffer>): boolean {
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
  * which is what showing a failed test's own output under its result line
  * wants. Its `readLine()` input comes from `read`. `oomHook` binds the
- * `rho.oom` import for a module built with `oom: "hook"`.
+ * `rho.oom` import for a module built with `oom: "hook"`. `serial`
+ * carries the recorded serial transcripts `rho test --serial-transcripts`
+ * loaded — the replay devices the rho_serial group answers opens with
+ * (an absent set is the empty recorded farm: every open refuses with the
+ * no-such-device condition).
  */
 async function runMainText(
   wasm: Uint8Array<ArrayBuffer>,
   write: (text: string, fd: number) => void,
   read: WasiRead,
   oomHook: boolean,
+  serial?: SerialTranscript[],
 ): Promise<MainRun> {
   let printed = false;
   let instance: WebAssembly.Instance;
   // The built-in host groups bind under a test run exactly as they do
   // under `rho run`: the rho_clock pair std/clock wraps is the host's own
   // performance and epoch clocks, the rho_canvas group is the software
-  // canvas std/canvas wraps, and the rho_webaudio group is the offline
-  // audio engine std/webaudio wraps — each bound under every spelling the
-  // wasm declares (a std extern arrives qualified — `clock.monotonicMs`,
-  // `canvas.canvasCreateHost`, `webaudio.audioContextCreateHost` — and the
-  // plain spelling is a program's own declaration), so a clock-, canvas-
-  // or audio-reading suite runs with no flag. Anything past the covered
-  // names still refuses with the missing-import line.
+  // canvas std/canvas wraps, the rho_webaudio group is the offline audio
+  // engine std/webaudio wraps, and the rho_serial group is the replay
+  // engine std/serial wraps over `serial`'s recorded devices — each bound
+  // under every spelling the wasm declares (a std extern arrives
+  // qualified — `clock.monotonicMs`, `canvas.canvasCreateHost`,
+  // `webaudio.audioContextCreateHost`, `serial.serialOpenHost` — and the
+  // plain spelling is a program's own declaration), so a clock-, canvas-,
+  // audio- or serial-reading suite runs with no flag. Anything past the
+  // covered names still refuses with the missing-import line.
   const clock = rhoClockGroupFor(wasm);
   const canvas = rhoCanvasGroupFor(wasm);
   // The step hook binds as a no-op here too: a suite compiled with
   // `debug = "full"` runs like any other, the debugger absent.
   const stepImports = importsStepHook(wasm) ? { rho_debug: { step: () => {} } } : undefined;
   const audio = rhoWebAudioGroupFor(wasm);
+  const serialGroup = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
   const host = {
     ...(oomHook ? { oomHook: true as const } : {}),
     ...(clock !== undefined ||
     canvas !== undefined ||
     audio !== undefined ||
+    serialGroup !== undefined ||
     stepImports !== undefined
       ? {
           imports: {
             ...(clock ?? {}),
             ...(canvas?.imports ?? {}),
             ...(audio?.imports ?? {}),
+            ...(serialGroup?.imports ?? {}),
             ...(stepImports ?? {}),
           },
         }
@@ -2075,12 +2104,14 @@ async function runMainText(
       read,
       host,
     );
-    // The canvas and audio groups' attach hands their functions the
-    // instance's memory views (the clock needs no instance; the canvas
+    // The canvas, audio and serial groups' attach hands their functions
+    // the instance's memory views (the clock needs no instance; the canvas
     // reads and writes module memory during each pixel call, the audio
-    // engine writes each capture's f32 frames there).
+    // engine writes each capture's f32 frames there, the serial ports
+    // read and write it during each exchange call).
     canvas?.attach(instance);
     audio?.attach(instance);
+    serialGroup?.attach(instance);
   } catch (err) {
     const needs = missingExternImports(err, wasm);
     if (needs !== undefined) return { ok: false, kind: "imports", reason: needs };
@@ -2099,12 +2130,14 @@ async function runMainText(
  * `externs` carries the extern shim functions, one group per wasm import
  * namespace, merged beside the host's own namespaces — the built-in
  * `rho_clock` clock under every plain run (merged by the caller), the
- * built-in `rho_canvas` canvas and `rho_webaudio` audio graph bound HERE
- * for exactly the modules that declare them (their surfaces and engines
- * are per-run state the binding attaches to the instance), plus one group
- * per `--extern` spec (see `externShims`); a caller-provided namespace
- * replaces the built-in group wholesale, the same law the clock keeps.
- * `externed` says whether the user named any
+ * built-in `rho_canvas` canvas, `rho_webaudio` audio graph and `rho_serial`
+ * replay ports bound HERE for exactly the modules that declare them (their
+ * surfaces and engines are per-run state the binding attaches to the
+ * instance; `serial` carries the recorded transcripts
+ * `--serial-transcripts` loaded, the empty recorded farm without it), plus
+ * one group per `--extern` spec (see `externShims`); a caller-provided
+ * namespace replaces the built-in group wholesale, the same law the clock
+ * keeps. `externed` says whether the user named any
  * `--extern` module, so the shortfall message can blame the right absence.
  */
 async function runMainBytes(
@@ -2115,11 +2148,13 @@ async function runMainBytes(
   externs?: WebAssembly.Imports,
   externed = false,
   afterMain?: (instance: WebAssembly.Instance) => void,
+  serial?: SerialTranscript[],
 ): Promise<MainRun> {
-  // The built-in canvas and audio groups bind for exactly the modules that
-  // declare them; a caller's own rho_canvas or rho_webaudio table
-  // (--extern, or an import object an embedder path assembled) replaces it
-  // wholesale, the namespace-level replace law the clock keeps.
+  // The built-in canvas, audio and serial groups bind for exactly the
+  // modules that declare them; a caller's own rho_canvas, rho_webaudio or
+  // rho_serial table (--extern, or an import object an embedder path
+  // assembled) replaces it wholesale, the namespace-level replace law the
+  // clock keeps.
   const canvasBinding = rhoCanvasGroupFor(wasm);
   const userProvidesCanvas = externs?.[RHO_CANVAS_NAMESPACE] !== undefined;
   const canvasAttach =
@@ -2137,13 +2172,18 @@ async function runMainBytes(
   const userProvidesAudio = externs?.[RHO_WEBAUDIO_NAMESPACE] !== undefined;
   const audioAttach =
     audioBinding !== undefined && !userProvidesAudio ? audioBinding.attach : undefined;
+  const serialBinding = rhoSerialGroupFor(wasm, replayDeviceMaker(serial ?? []));
+  const userProvidesSerial = externs?.[RHO_SERIAL_NAMESPACE] !== undefined;
+  const serialAttach =
+    serialBinding !== undefined && !userProvidesSerial ? serialBinding.attach : undefined;
   const builtInHost =
-    canvasAttach === undefined && audioAttach === undefined
+    canvasAttach === undefined && audioAttach === undefined && serialAttach === undefined
       ? undefined
       : {
           imports: {
             ...(canvasAttach !== undefined ? canvasBinding!.imports : {}),
             ...(audioAttach !== undefined ? audioBinding!.imports : {}),
+            ...(serialAttach !== undefined ? serialBinding!.imports : {}),
           },
         };
   const effectiveExterns =
@@ -2183,12 +2223,13 @@ async function runMainBytes(
     throw err;
   }
   host.attach(instance);
-  // The canvas and audio groups' functions read and write module memory
-  // during each pixel/capture call, so they need the instance's memory
-  // views — handed over here, after instantiate succeeded and before any
-  // module code runs.
+  // The canvas, audio and serial groups' functions read and write module
+  // memory during each pixel/capture/exchange call, so they need the
+  // instance's memory views — handed over here, after instantiate
+  // succeeded and before any module code runs.
   canvasAttach?.(instance);
   audioAttach?.(instance);
+  serialAttach?.(instance);
   return callModuleMain(instance, () => printed, afterMain);
 }
 
@@ -2383,9 +2424,40 @@ function externGroupsFor(
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims, the built-in rho_clock clock, the built-in rho_canvas canvas, the built-in rho_webaudio audio graph, the built-in rho_serial replay ports and the instrumented build's no-op rho_debug step hook; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
+}
+
+/**
+ * Load the recorded serial transcripts `--serial-transcripts <dir>` names:
+ * every `.json` file directly in the directory, parsed through the
+ * compiler's `parseSerialTranscript` (the format the rho_serial group's
+ * header spells). Any unreadable file or parse failure is a clean exit-1
+ * error naming the file and the reason; an empty directory loads nothing
+ * (the group answers every open with the no-such-device condition), and a
+ * path that is not a directory is the same clean error.
+ */
+function loadSerialTranscripts(dir: string): SerialTranscript[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    console.error(`error: --serial-transcripts cannot read '${displayPath(dir)}': ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const transcripts: SerialTranscript[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+    const file = join(dir, entry.name);
+    const parsed = parseSerialTranscript(readFileSync(file, "utf8"));
+    if (!parsed.ok) {
+      console.error(`error: ${displayPath(file)}: ${parsed.error}`);
+      process.exit(1);
+    }
+    transcripts.push(parsed.transcript);
+  }
+  return transcripts;
 }
 
 /**
@@ -2666,9 +2738,11 @@ export async function runOneTest(
     scopes?: ProjectScope[];
     timeoutSec?: number;
     hooks?: TestRunHooks;
+    /** The recorded serial transcripts `--serial-transcripts` loaded. */
+    serialTranscripts?: SerialTranscript[];
   },
 ): Promise<TestOutcome> {
-  const { scopes, timeoutSec, hooks } = options ?? {};
+  const { scopes, timeoutSec, hooks, serialTranscripts } = options ?? {};
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -2782,6 +2856,7 @@ export async function runOneTest(
       },
       () => null,
       build.oom === "hook",
+      serialTranscripts,
     );
   } catch (err) {
     // A trapped run is a failed test carrying the trap's message.
@@ -2926,6 +3001,8 @@ interface TestTask {
   scopes?: ProjectScope[];
   /** The file's `--timeout` budget in seconds; 0 disables the limit. */
   timeoutSec: number;
+  /** The recorded serial transcripts `--serial-transcripts` loaded, shared by every task. */
+  serialTranscripts?: SerialTranscript[];
 }
 
 /** The per-file `--timeout` default, in seconds: one minute, then it fails. */
@@ -3013,7 +3090,14 @@ async function runTestInWorker(worker: Worker, task: TestTask): Promise<{ outcom
     });
     worker.postMessage({
       kind: "run",
-      task: { file: task.file, wasmtime: task.wasmtime, build: task.build, scopes: task.scopes, timeoutSec: task.timeoutSec },
+      task: {
+        file: task.file,
+        wasmtime: task.wasmtime,
+        build: task.build,
+        scopes: task.scopes,
+        timeoutSec: task.timeoutSec,
+        serialTranscripts: task.serialTranscripts,
+      },
     });
   });
 }
@@ -3675,9 +3759,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", "--profile", "--debug", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --report, --profile <name>, --debug, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", "--serial-transcripts", "--profile", "--debug", "--report", "--leak-report", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --serial-transcripts <dir>, --report, --profile <name>, --debug, --leak-report, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -3704,6 +3788,19 @@ async function runCommand(): Promise<void> {
       );
       process.exit(1);
     }
+    // The recorded serial ports the rho_serial group replays: a directory
+    // of JSON transcripts (the format the group's header spells), loaded
+    // up front so a bad fixture is a clean error before any build. Without
+    // the flag the group replays the empty recorded farm — every open
+    // answers the no-such-device condition, and a serial module still runs.
+    const serialFlag = values.get("--serial-transcripts");
+    if (useWasmtime && serialFlag !== undefined) {
+      console.error(
+        "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named source file, or runs a compiled
     // module's bytes as they stand; project mode builds the manifest's entry
@@ -3923,6 +4020,7 @@ async function runCommand(): Promise<void> {
       externs,
       externSpecs.length > 0,
       afterMain,
+      serialTranscripts,
     );
     if (!run.ok) {
       if (run.kind === "result-err") {
@@ -4036,9 +4134,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
-      ["--filter", "--timeout", "--lcov", "--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "--timeout", "--coverage", "--lcov", "-q", "--quiet", "--serial-transcripts", "--profile", "--debug", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, --timeout <seconds>, --coverage, --lcov <file>, -q/--quiet, --serial-transcripts <dir>, --profile <name>, --debug, --initial-pages <N>, --max-pages <N>, --stack-budget <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--timeout", "--lcov", "--serial-transcripts", "--profile", ...BUILD_VALUE_FLAGS],
       true,
       false,
       ["--filter"],
@@ -4076,6 +4174,19 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
     }
+    // The recorded serial ports the rho_serial group replays — the same law
+    // `rho run --serial-transcripts` keeps, loaded once for the whole run
+    // and shared by every task (a bad fixture is a clean error before any
+    // file compiles). Without the flag the group replays the empty recorded
+    // farm: every open answers the no-such-device condition.
+    if (useWasmtime && values.get("--serial-transcripts") !== undefined) {
+      console.error(
+        "error: --serial-transcripts applies to the in-process engine only — --wasmtime runs the files as plain WASI commands and cannot link host functions",
+      );
+      process.exit(1);
+    }
+    const serialFlag = values.get("--serial-transcripts");
+    const serialTranscripts = serialFlag !== undefined ? loadSerialTranscripts(serialFlag) : undefined;
     const overrides = buildFlagOverrides(flags, values);
 
     // 'rho test' stays a source command: a compiled module named as a path is
@@ -4242,6 +4353,7 @@ async function runCommand(): Promise<void> {
           build: wantCoverage ? { ...group.buildOpts, coverage: true } : group.buildOpts,
           ...(scopes !== undefined ? { scopes } : {}),
           timeoutSec,
+          ...(serialTranscripts !== undefined ? { serialTranscripts } : {}),
         });
       }
     }
@@ -5155,11 +5267,19 @@ async function runCommand(): Promise<void> {
         continue;
       }
 
-      // Only the linted file's own diagnostics count: the synthetic root
-      // and the sibling modules the import closure pulled in have their
-      // own files and their own passes.
+      // Only the linted file's own diagnostics count: the sibling modules
+      // the import closure pulled in have their own files and their own
+      // passes. The synthetic root joins the target for errors only — it
+      // has no file of its own, and an error there (the import spelling
+      // refused, nothing answering) means the target never loaded as a
+      // module, which is this file's failure to report, never a pass; the
+      // root's warnings are the artifact's own (it sits under the std root,
+      // so the doc voice sees it too) and name no shipped unit.
       const own = project.diagnostics.map((d) => ({ d, ...locateDiagnostic(d, project.modules) }))
-        .filter(({ module }) => module.path === absDisplay);
+        .filter(
+          ({ d, module }) =>
+            module.path === absDisplay || (module.path === root.path && d.severity === "error"),
+        );
       const errors = own.filter(({ d }) => d.severity === "error");
       const lintFindings = own.filter(
         ({ d }) => d.severity === "warning" && d.code !== undefined && d.code.startsWith("W02"),
@@ -5264,7 +5384,7 @@ async function runCommand(): Promise<void> {
           });
           const recheckOwn = recheck.diagnostics
             .map((d) => ({ d, ...locateDiagnostic(d, recheck.modules) }))
-            .filter(({ module }) => module.path === absDisplay);
+            .filter(({ module }) => module.path === absDisplay || module.path === root.path);
           const recheckErrors = recheckOwn.filter(({ d }) => d.severity === "error");
           if (recheckErrors.length > 0) {
             writeFileSync(file, source, "utf8");

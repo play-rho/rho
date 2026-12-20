@@ -1,0 +1,14 @@
+{
+  "path": "/dev/tty.replay-gps",
+  "baud": 115200,
+  "dataBits": 8,
+  "stopBits": 1,
+  "parity": "none",
+  "flowControl": "hardware",
+  "exchanges": [
+    {
+      "request": "07080161a807fe00",
+      "response": "02080811cb04fb711f01010a1a036669786f04d90f00"
+    }
+  ]
+}

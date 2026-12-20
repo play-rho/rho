@@ -1,6 +1,6 @@
 /**
  * A small multi-file project for the playground: several `.rho` files, one of
- * them the program's root, with `import "name.rho";` declarations resolved
+ * them the program's root, with `import "name";` declarations resolved
  * across the files exactly the way the CLI resolves a project — through the
  * compiler package's project API, with a resolver callback over the file map.
  * A `std` layer under the file map lets `import "std/<name>";` resolve into
@@ -36,37 +36,69 @@ export interface PlaygroundProject {
    * The toolchain's own units, as a background layer under `files`: an
    * `import "std/<name>";` resolves here without the unit being an open
    * tab — the playground's visitor never sees a std file in the project.
-   * The keys are the resolved paths the compiler probes (`std/<stem>.rho`,
-   * the legacy `../std/<stem>.rho`, and a unit's bare sibling
-   * `<stem>.rho`); a project file of the same name keeps precedence,
-   * because `files` is consulted first.
+   * The keys are the candidate paths the compiler probes as written —
+   * `std/<stem>.rho` for a root file's import, and a unit's bare sibling
+   * `<stem>.rho` for a unit's own import (the resolver joins those against
+   * the importing unit's directory); a project file of the same name keeps
+   * precedence, because `files` is consulted first.
    */
   std?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
  * The compiler's import resolver over a project's file map. The law is the
- * CLI's: an import path as written (`"vec.rho"`) resolves to the file of
- * that name, and the module's name is the file's stem (`vec`), which is why
- * a tab must be a flat `<stem>.rho` with a usable identifier stem. `std`,
- * when given, answers the paths the project's own files do not — the std
- * units resolve without being tabs (see `PlaygroundProject.std`).
+ * CLI's: an import names a module, and the resolver answers the candidate
+ * FILE path the candidate law built — a candidate under the importing
+ * file's directory arrives AS WRITTEN and the host joins it against that
+ * directory, a rooted candidate (a package or dependency root's display
+ * path) arrives pre-joined. The join is what lands a std unit's sibling
+ * probe (`import "text";` from `std/json.rho` probes `text.rho`) on the
+ * layer's canonical `std/text.rho` key. The module's name is the path's
+ * last segment (`vec`), which is why a tab must be a flat `<stem>.rho`
+ * with a usable identifier stem. `std`, when given, answers the paths the
+ * project's own files do not — the std units resolve without being tabs
+ * (see `PlaygroundProject.std`).
  */
 export function projectResolver(
   files: ReadonlyMap<string, string>,
   std?: ReadonlyMap<string, string>,
 ): NonNullable<ProjectOptions["resolve"]> {
-  return (path: string) => files.get(path) ?? std?.get(path) ?? null;
+  return (path: string, importingFile: string) => {
+    const joined = path.includes("/") ? path : joinDirOf(importingFile, path);
+    const local = files.get(joined) ?? std?.get(joined);
+    if (local !== undefined) return local;
+    // A dir-less root's bare unit name (`import "json";` in `main.rho`)
+    // joins to `json.rho` at the root — and when neither the tabs nor the
+    // joined answer carry it, the unit answers under the std layer's
+    // canonical key, exactly the single-file scope the CLI registers. The
+    // std-spelled copies a host fetched into the project itself (the docs
+    // cards' `data-needs` prepare holds every unit under `std/<stem>.rho`
+    // with no std layer at all) answer first; the builtin layer is the
+    // fallback. A unit's own bare sibling never reaches this — its
+    // importing file carries a directory, so the join above answers.
+    if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
+      const bare = files.get(`std/${path}`) ?? std?.get(`std/${path}`);
+      if (bare !== undefined) return bare;
+    }
+    return null;
+  };
+}
+
+/** A display path's directory joined with a relative candidate: posix, in
+ * the browser — `dirname("std/json.rho") + "text.rho"` is `std/text.rho`,
+ * and a dir-less importing file (`main.rho`) keeps the candidate as is. */
+function joinDirOf(importingFile: string, path: string): string {
+  const cut = importingFile.lastIndexOf("/");
+  return cut === -1 ? path : `${importingFile.slice(0, cut)}/${path}`;
 }
 
 /**
  * The std layer as the compiler's `dependencyUnits` table: the unit stems the
- * map's keys spell (every key resolves to a unit file — `std/<stem>.rho`, the
- * legacy `../std/<stem>.rho`, or a bare sibling `<stem>.rho`), routed under
- * the `std` dependency name. The compiler's forgotten-import diagnostic
- * reads it to answer a missing qualifier with "std/text exists but is not
- * imported; add 'import \"std/text\";'" — the browser playground's units
- * live here, not on a disk it could walk.
+ * map's keys spell (every key resolves to a unit file — `std/<stem>.rho`),
+ * routed under the `std` dependency name. The compiler's forgotten-import
+ * diagnostic reads it to answer a missing qualifier with "std/text exists
+ * but is not imported; add 'import \"std/text\";'" — the browser
+ * playground's units live here, not on a disk it could walk.
  */
 export function stdDependencyUnits(
   std?: ReadonlyMap<string, string>,

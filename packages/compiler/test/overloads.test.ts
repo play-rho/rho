@@ -214,7 +214,7 @@ describe("overload resolution", () => {
 
   it("an overload set works across a module boundary, called qualified", async () => {
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("zz"); }',
+      'import "lib";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("zz"); }',
       {
         resolve: files({
           "lib.rho":

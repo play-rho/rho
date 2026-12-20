@@ -212,7 +212,7 @@ function run() {
     const importFix = initialActions.find((a) => a.title.includes('Import "helper.rho"'));
     assert.ok(importFix, "the unknown helper fn gets the missing-import fix");
     assert.ok(await vscode.workspace.applyEdit(importFix.edit), "the import fix applies");
-    await until("the import fix to settle", () => fixableDoc.getText().includes('import "helper.rho";'));
+    await until("the import fix to settle", () => fixableDoc.getText().includes('import "helper";'));
 
     const turbofish = (await requestActions()).find((a) => a.title.includes("Remove explicit type arguments"));
     assert.ok(turbofish, "the turbofish hint gets a quick fix");
@@ -225,7 +225,7 @@ function run() {
     const fixedText = fixableDoc.getText();
     assert.ok(fixedText.includes("id(5)"), "the turbofish group is gone, the call stays");
     assert.ok(!fixedText.includes("id[i32]"), "no explicit type arguments remain");
-    assert.match(fixedText, /^import "helper\.rho";/, "the import line was inserted at the top");
+    assert.match(fixedText, /^import "helper\";/, "the import line was inserted at the top");
 
     // ---------------------------------------------------------------------
     // The constructor sugar: type `Map.` into an initializer hole (an

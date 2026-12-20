@@ -8,14 +8,14 @@
 // reconstructs one doc example's stdout byte for byte; a drift in any unit's
 // behavior or in its documented output fails the run by exit status.
 
-import "../../std/arrays.rho";
-import "../../std/bitset.rho";
-import "../../std/deque.rho";
-import "../../std/iter.rho";
-import "../../std/omap.rho";
-import "../../std/pqueue.rho";
-import "../../std/sort.rho";
-import "../../std/test.rho";
+import "std/arrays";
+import "std/bitset";
+import "std/deque";
+import "std/iter";
+import "std/omap";
+import "std/pqueue";
+import "std/sort";
+import "std/test";
 
 // The doc examples' space-joined display for Array[i32], as their own
 // fenced helpers spell it.

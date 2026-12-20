@@ -13,16 +13,16 @@
 // The determinism claim is pinned here too: the dunes render twice and
 // encode twice, and both replays must be byte-identical — the whole
 // pipeline reads no clocks and walks no maps.
-import "color.rho";
-import "paint.rho";
-import "scene.rho";
-import "scenes.rho";
-import "shapes.rho";
+import "color";
+import "paint";
+import "scene";
+import "scenes";
+import "shapes";
 import "std/geom";
 import "std/hash";
 import "std/image";
 import "std/svg";
-import "svgout.rho";
+import "svgout";
 
 fn main() -> i32 {
   let names = scenes.galleryNames();

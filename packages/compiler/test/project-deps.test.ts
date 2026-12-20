@@ -9,7 +9,7 @@
  *   of the path under that dependency's root; the importing file's directory
  *   answers first, and an import BOTH could answer is an ambiguity error
  *   naming both candidates;
- * - a bare `import "vec.rho";` never reaches into a dependency;
+ * - a bare `import "vec";` never reaches into a dependency;
  * - a dependency's own files route imports against THAT dependency's own
  *   table (transitive path dependencies), never the root's;
  * - module names are per file: two dependencies can ship the same stem
@@ -66,7 +66,7 @@ function files(map: Record<string, string>): NonNullable<ProjectOptions["resolve
 }
 
 const MAIN_GEOM = [
-  'import "geom/vec.rho";',
+  'import "geom/vec";',
   "fn main() -> i32 {",
   "  let p = vec.Point { x: 20, y: 22 };",
   "  return vec.sum(p);",
@@ -186,7 +186,7 @@ describe("project dependencies: resolution", () => {
   });
 
   it("keeps the importing file's directory first when only it answers", () => {
-    const main = `import "geom/util.rho";\nfn main() -> i32 { return util.pick(); }`;
+    const main = `import "geom/util";\nfn main() -> i32 { return util.pick(); }`;
     const map = {
       "/proj/src/main.rho": main,
       // Only the local candidate exists: the dependency has no util.rho.
@@ -203,17 +203,17 @@ describe("project dependencies: resolution", () => {
   });
 
   it("never routes a bare name into a dependency", () => {
-    const main = `import "vec.rho";\nfn main() -> i32 { return vec.sum(1); }`;
+    const main = `import "vec";\nfn main() -> i32 { return vec.sum(1); }`;
     expectProjectError(
       main,
       { "/proj/src/main.rho": main, "/proj/vendor/geom/vec.rho": VEC_SOURCE },
       GEOM_SCOPES,
-      "cannot resolve import 'vec.rho'",
+      "cannot resolve import 'vec'; tried 'vec.rho', 'vec/mod.rho'",
     );
   });
 
   it("reports an import two candidates could answer as ambiguous, naming both", () => {
-    const main = `import "geom/vec.rho";\nfn main() -> i32 { return vec.sum(1); }`;
+    const main = `import "geom/vec";\nfn main() -> i32 { return vec.sum(1); }`;
     expectProjectError(
       main,
       {
@@ -222,13 +222,13 @@ describe("project dependencies: resolution", () => {
         "/proj/vendor/geom/vec.rho": VEC_SOURCE,
       },
       GEOM_SCOPES,
-      "import 'geom/vec.rho' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'; an import must resolve to exactly one file",
+      "import 'geom/vec' is ambiguous: it resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'; an import must resolve to exactly one module",
     );
   });
 
   it("routes a dependency's own imports against the dependency's own table", async () => {
-    const xSource = 'import "b/util.rho";\npub fn pick() -> i32 { return util.answer(); }';
-    const main = 'import "a/x.rho";\nfn main() -> i32 { return x.pick(); }';
+    const xSource = 'import "b/util";\npub fn pick() -> i32 { return util.answer(); }';
+    const main = 'import "a/x";\nfn main() -> i32 { return x.pick(); }';
     const scopes: ProjectScope[] = [
       { dir: "/proj", dependencies: [{ name: "a", root: "/proj/vendor/a" }] },
       { dir: "/proj/vendor/a", dependencies: [{ name: "b", root: "/proj/vendor/a/vendor/b" }] },
@@ -248,7 +248,7 @@ describe("project dependencies: resolution", () => {
   });
 
   it("does not route the root's imports through a dependency of a dependency", () => {
-    const main = 'import "b/util.rho";\nfn main() -> i32 { return util.answer(); }';
+    const main = 'import "b/util";\nfn main() -> i32 { return util.answer(); }';
     const scopes: ProjectScope[] = [
       { dir: "/proj", dependencies: [{ name: "a", root: "/proj/vendor/a" }] },
       { dir: "/proj/vendor/a", dependencies: [{ name: "b", root: "/proj/vendor/a/vendor/b" }] },
@@ -258,18 +258,18 @@ describe("project dependencies: resolution", () => {
       main,
       {
         "/proj/src/main.rho": main,
-        "/proj/vendor/a/x.rho": 'import "b/util.rho";\npub fn pick() -> i32 { return 1; }',
+        "/proj/vendor/a/x.rho": 'import "b/util";\npub fn pick() -> i32 { return 1; }',
         "/proj/vendor/a/vendor/b/util.rho": "pub fn answer() -> i32 { return 99; }",
       },
       scopes,
-      "cannot resolve import 'b/util.rho'",
+      "cannot resolve import 'b/util';",
     );
   });
 
   it("diagnoses an import cycle that crosses into dependencies, without looping", () => {
     // The cycle: main -> a/x -> a's dependency b -> y, and y imports itself
     // — the chain the loader's stack already names, across project bounds.
-    const main = 'import "a/x.rho";\nfn main() -> i32 { return x.pick(); }';
+    const main = 'import "a/x";\nfn main() -> i32 { return x.pick(); }';
     const scopes: ProjectScope[] = [
       { dir: "/proj", dependencies: [{ name: "a", root: "/proj/vendor/a" }] },
       { dir: "/proj/vendor/a", dependencies: [{ name: "b", root: "/proj/vendor/a/vendor/b" }] },
@@ -279,8 +279,8 @@ describe("project dependencies: resolution", () => {
       main,
       {
         "/proj/src/main.rho": main,
-        "/proj/vendor/a/x.rho": 'import "b/y.rho";\npub fn pick() -> i32 { return y.f(); }',
-        "/proj/vendor/a/vendor/b/y.rho": 'import "y.rho";\npub fn f() -> i32 { return 1; }',
+        "/proj/vendor/a/x.rho": 'import "b/y";\npub fn pick() -> i32 { return y.f(); }',
+        "/proj/vendor/a/vendor/b/y.rho": 'import "y";\npub fn f() -> i32 { return 1; }',
       },
       scopes,
       "circular import: y -> y",
@@ -291,7 +291,7 @@ describe("project dependencies: resolution", () => {
 
   it("lets two dependencies ship the same stem under two aliases, and collides the bare form", async () => {
     const aliased =
-      'import "a/util.rho" as au;\nimport "c/util.rho" as cu;\nfn main() -> i32 { return au.one() * 10 + cu.two(); }';
+      'import "a/util" as au;\nimport "c/util" as cu;\nfn main() -> i32 { return au.one() * 10 + cu.two(); }';
     const map = {
       "/proj/src/main.rho": aliased,
       "/proj/vendor/a/util.rho": "pub fn one() -> i32 { return 1; }",
@@ -322,7 +322,7 @@ describe("project dependencies: resolution", () => {
 
     // The bare form binds the same name twice in one file — one error naming
     // both lines and the `as` fix.
-    const bare = 'import "a/util.rho";\nimport "c/util.rho";\nfn main() -> i32 { return 0; }';
+    const bare = 'import "a/util";\nimport "c/util";\nfn main() -> i32 { return 0; }';
     expectProjectError(
       bare,
       { ...map, "/proj/src/main.rho": bare },
@@ -332,7 +332,7 @@ describe("project dependencies: resolution", () => {
   });
 
   it("keeps main the root file's alone across the boundary", () => {
-    const main = 'import "a/entry.rho";\nfn main() -> i32 { return 0; }';
+    const main = 'import "a/entry";\nfn main() -> i32 { return 0; }';
     expectProjectError(
       main,
       {
@@ -348,7 +348,7 @@ describe("project dependencies: resolution", () => {
   });
 
   it("diagnostics of a dependency file name their own file", () => {
-    const main = 'import "a/broken.rho";\nfn main() -> i32 { return 0; }';
+    const main = 'import "a/broken";\nfn main() -> i32 { return 0; }';
     const project = compileProject(main, {
       resolve: files({
         "/proj/src/main.rho": main,
@@ -367,7 +367,7 @@ describe("project dependencies: resolution", () => {
   });
 
   it("routes by whole first segment, never a prefix: geo and geom stay apart", async () => {
-    const main = 'import "geom/vec.rho";\nimport "geo/one.rho";\nfn main() -> i32 { return vec.sum() + one.n(); }';
+    const main = 'import "geom/vec";\nimport "geo/one";\nfn main() -> i32 { return vec.sum() + one.n(); }';
     const { value, live } = await runProject(
       main,
       {
@@ -392,12 +392,12 @@ describe("project dependencies: resolution", () => {
   });
 
   it("a first segment that merely extends a dependency's name resolves nothing", () => {
-    const main = 'import "geom2/vec.rho";\nfn main() -> i32 { return 0; }';
+    const main = 'import "geom2/vec";\nfn main() -> i32 { return 0; }';
     expectProjectError(
       main,
       { "/proj/src/main.rho": main, "/proj/vendor/geom/vec.rho": VEC_SOURCE },
       GEOM_SCOPES,
-      "cannot resolve import 'geom2/vec.rho'",
+      "cannot resolve import 'geom2/vec';",
     );
   });
 
@@ -405,7 +405,7 @@ describe("project dependencies: resolution", () => {
     // The dependency root IS the directory the local join lands in: both
     // candidate paths name the same file, so the exactly-one law is satisfied
     // by that one file and the ambiguity error must not fire.
-    const main = 'import "geom/util.rho";\nfn main() -> i32 { return util.pick(); }';
+    const main = 'import "geom/util";\nfn main() -> i32 { return util.pick(); }';
     const map = {
       "/proj/src/main.rho": main,
       "/proj/src/geom/util.rho": "pub fn pick() -> i32 { return 7; }",
@@ -425,12 +425,12 @@ describe("project dependencies: resolution", () => {
   it("a dependency's file cannot import through the ROOT's dependency table", () => {
     // Mirror of the root-side law: a's own table is the only table a's files
     // route against, so the root's `geom` dependency is invisible from a/.
-    const main = 'import "a/lib.rho";\nfn main() -> i32 { return lib.f(); }';
+    const main = 'import "a/lib";\nfn main() -> i32 { return lib.f(); }';
     expectProjectError(
       main,
       {
         "/proj/src/main.rho": main,
-        "/proj/vendor/a/lib.rho": 'import "geom/vec.rho";\npub fn f() -> i32 { return vec.sum(); }',
+        "/proj/vendor/a/lib.rho": 'import "geom/vec";\npub fn f() -> i32 { return vec.sum(); }',
         "/proj/vendor/geom/vec.rho": VEC_SOURCE,
       },
       [
@@ -444,7 +444,7 @@ describe("project dependencies: resolution", () => {
         { dir: "/proj/vendor/a", dependencies: [] },
         { dir: "/proj/vendor/geom", dependencies: [] },
       ],
-      "cannot resolve import 'geom/vec.rho'",
+      "cannot resolve import 'geom/vec';",
     );
   });
 });
@@ -452,8 +452,8 @@ describe("project dependencies: resolution", () => {
 describe("project dependencies: tree-shaking across the boundary", () => {
   it("a dependency's unreachable code contributes no module bytes", () => {
     const dep = "pub fn used() -> i32 { return 1; }\npub fn unused() -> i32 { return 2; }";
-    const withUse = 'import "a/lib.rho";\nfn main() -> i32 { return lib.used(); }';
-    const withoutUse = 'import "a/lib.rho";\nfn main() -> i32 { return 0; }';
+    const withUse = 'import "a/lib";\nfn main() -> i32 { return lib.used(); }';
+    const withoutUse = 'import "a/lib";\nfn main() -> i32 { return 0; }';
     const scopes: ProjectScope[] = [
       { dir: "/proj", dependencies: [{ name: "a", root: "/proj/vendor/a" }] },
       { dir: "/proj/vendor/a", dependencies: [] },

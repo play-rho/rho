@@ -59,11 +59,16 @@ line count or a documented cap.
 
 ### Imports and multi-file programs
 
-`import "vector.rho";` at the top level of a file pulls in another file. The path is
-resolved relative to the importing file's directory, and the file's stem — which must be
-a usable identifier — becomes the module's name. An import without the `.rho` extension
-names the `.rho` file: `import "vector";` and `import "vector.rho";` are the same
-module, spelled two ways. `import "std/json" as j;` names the module in this file: the
+`import "vector";` at the top level of a file pulls in a MODULE, never a file — the
+`.rho` spelling is refused outright (E0224: "an import names a module, not a file:
+write 'vector'"). The candidates for `vector` are, at each searched location, the file
+module `vector.rho` and the directory module `vector/mod.rho`, and the file's stem —
+which must be a usable identifier — becomes the module's name. A directory without a
+`mod.rho` entry is no module: it is a plain folder of file modules
+(`src/geom/vec.rho` stays `import "geom/vec"`). The self segment never spells:
+`import "./json";` is refused with the fix `import "json";` — the file's own directory
+is where unqualified names resolve, so `.` carries no information. `import "std/json"
+as j;` names the module in this file: the
 alias is an ordinary identifier (a keyword cannot spell one, it must not collide with a
 top-level item of the importing file, and the built-in `Option`/`Result` stay
 reserved), and it replaces the stem entirely — so a file whose stem is no usable
@@ -160,15 +165,14 @@ down the directory tree and makes the dependency graph acyclic by construction.
 The law:
 
 - An import names the dependency explicitly as its **first path segment**:
-  `import "geom/vec.rho";` resolves `vec.rho` under the dependency's root, and the
-  file's stem (`vec`) is the module name as always. A bare `import "vec.rho";` never
+  `import "geom/vec";` resolves `vec.rho` under the dependency's root, and the
+  file's stem (`vec`) is the module name as always. A bare `import "vec";` never
   reaches into a dependency.
-- The candidates are, in law order: the importing file's directory first, then the
-  named dependency's root; at each location the exact path first, then the path with
-  `.rho` appended for an import that does not already end in it — so
-  `import "geom/vec";` and `import "geom/vec.rho";` name the same file. An import
-  **more than one** candidate could answer is a compile error naming them all — an
-  import must resolve to exactly one file.
+- The candidates are, in law order: the importing file's directory first (then the
+  enclosing package's root, when one is in play), then the named dependency's root; at
+  each location the file module `x.rho` answers before the directory module
+  `x/mod.rho`. An import **more than one** candidate could answer is a compile error
+  naming them all — an import must resolve to exactly one module.
 - Each project's table routes only **its own files**: a file's owner is the deepest
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own

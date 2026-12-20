@@ -4,7 +4,7 @@
 // table (abs/min/max/clamp over i32 and i64, the f64 clamp's NaN and
 // signed-zero corners, the method-sugar seam). JS asserts the exact
 // printed strings.
-import "../math.rho";
+import "../math";
 
 fn main() -> i32 {
   // Domain errors -> NaN.

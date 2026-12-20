@@ -8,9 +8,9 @@
 // approached; a lone FATAL is unhealthy at any rate). Exact text
 // through the real analyzer; main returns the suite's exit code.
 
-import "../../../std/test.rho";
-import "analyze.rho";
-import "model.rho";
+import "analyze";
+import "model";
+import "std/test";
 
 // The event builder the whole suite rides on: seconds, level spelling,
 // service, message, duration (negative = none).

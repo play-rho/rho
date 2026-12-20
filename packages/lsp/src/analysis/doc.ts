@@ -85,7 +85,7 @@ export interface AnalysisDocOptions {
    * while the name-keyed tables (`typeOf`, `localTypes`, `functions`) hit
    * for both.
    */
-  resolve?: (path: string, importingFile: string) => string | null;
+  resolve?: Compiler.ProjectOptions["resolve"];
   /**
    * The root file's display path: the `importingFile` the resolver is called
    * with for the document's own imports (the disk resolver answers null for
@@ -264,7 +264,7 @@ export interface CompletionItem {
   filterText?: string;
   /**
    * Edits applied alongside the completion itself: the auto-import items
-   * carry the `import "x.rho";` line insertion here, so picking one leaves
+   * carry the `import "x";` line insertion here, so picking one leaves
    * the program with the import it now needs.
    */
   additionalTextEdits?: LspTextEdit[];
@@ -281,9 +281,10 @@ export interface CompletionItem {
 /**
  * One project-file item an auto-import completion can offer: a pub
  * declaration of a sibling or dependency-root file that is not in scope.
- * `importPath` is the import line's path exactly as the build resolves it
- * (`vec.rho` beside the document, `geom/vec.rho` through a dependency
- * root); `module` is the stem the import binds the file to.
+ * `importPath` is the import line's path exactly as the build resolves it —
+ * the module path, spelled extension-less (`vec` beside the document,
+ * `geom/vec` through a dependency root); `module` is the stem the import
+ * binds the module to.
  */
 export interface AutoImportCandidate {
   name: string;

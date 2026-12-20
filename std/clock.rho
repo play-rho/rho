@@ -59,7 +59,7 @@
 /// }
 /// ```
 
-import "time.rho";
+import "time";
 
 // The host's monotonic reading, in milliseconds.
 extern "rho_clock" fn monotonicMs() -> f64;

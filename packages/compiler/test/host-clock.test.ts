@@ -28,7 +28,7 @@ const PLAIN_CLOCK = `extern "rho_clock" fn monotonicMs() -> f64;
 fn main() -> i32 { let t = monotonicMs(); return 0; }
 `;
 
-const IMPORTED_CLOCK_MAIN = `import "tick.rho";
+const IMPORTED_CLOCK_MAIN = `import "tick";
 fn main() -> i32 { let t = tick.elapsed(1.0); return t as i32; }
 `;
 

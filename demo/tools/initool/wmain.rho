@@ -15,8 +15,8 @@
 // status is 1 — the tool itself writes nothing to fd 1 there
 // (`rho run` echoes the quiet main's status in that case).
 
-import "../../../std/ini.rho";
-import "../shared/srcin.rho";
+import "../shared/srcin";
+import "std/ini";
 
 fn main() -> i32 {
   let lines = srcin.readAllLines();

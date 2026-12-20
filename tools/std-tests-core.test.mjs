@@ -15,6 +15,7 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+import { resolverTarget } from "./import-resolver.mjs";
 import { root, stdDir, testsDir, runDriver, driverLines, toBits, makeRandom } from "./std-test-shared.mjs";
 
 // ----------------------------------------------------------- std sources --
@@ -161,7 +162,7 @@ describe("std/sort", () => {
   it("sortBy is exact on a seeded random grid vs Array.prototype.sort", async () => {
     const rnd = makeRandom(4711);
     const cases = [];
-    let src = 'import "../sort.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "../sort";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n';
     for (let c = 0; c < 8; c++) {
       const n = 1 + Math.floor(rnd() * 40);
       const vals = [];
@@ -466,7 +467,7 @@ describe("std/deque", () => {
     const rnd = makeRandom(20261214);
     const mirror = [];
     const expected = [];
-    let src = 'import "../deque.rho";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option.Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option.None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
+    let src = 'import "../deque";\n\nfn showOpt(v: Option[i32]) -> string {\n  match v {\n    Option.Some(n) => {\n      let out = "Some(${n})";\n      out\n    },\n    Option.None => {\n      let out = "None";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut d = deque.new(0);\n';
     for (let op = 0; op < 340; op++) {
       const roll = rnd();
       if (roll < 0.3) {
@@ -532,7 +533,7 @@ describe("std/pqueue", () => {
     const rnd = makeRandom(20261215);
     const pushed = [];
     const lens = [];
-    let src = 'import "../pqueue.rho";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue.new(less);\n';
+    let src = 'import "../pqueue";\n\nfn less(a: i32, b: i32) -> bool {\n  a < b\n}\n\nfn main() -> i32 {\n  let mut h = pqueue.new(less);\n';
     for (let i = 0; i < 220; i++) {
       const v = Math.floor(rnd() * 30) - 10; // heavy duplication on purpose
       src += `  h.push(${v});\n`;
@@ -599,7 +600,7 @@ describe("std/bitset", () => {
     const rnd = makeRandom(20261216);
     const mirror = new Set();
     const expected = [];
-    let src = 'import "../bitset.rho";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
+    let src = 'import "../bitset";\n\nfn main() -> i32 {\n  let s = bitset.new();\n';
     const pick = () => {
       const roll = rnd();
       if (roll < 0.75) return Math.floor(rnd() * 512);
@@ -788,7 +789,7 @@ describe("std/test", () => {
       const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
       pairs.push([a, b, maxUlps, absTol]);
     }
-    let src = 'import "../test.rho";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    let src = 'import "../test";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test.ulpDiff64(a, b) {\n    Option.Some(d) => "d=${d}",\n    Option.None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
     const expected = [];
     // A rho float literal for any double the grid can hold, spelling the
     // IEEE specials the way rho spells them.
@@ -861,7 +862,7 @@ describe("std/omap", () => {
     const mirror = new Map();
     const expected = [];
     let src =
-      'import "../omap.rho";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
+      'import "../omap";\n\nfn less(a: i64, b: i64) -> bool {\n  a < b\n}\n\nfn showOpt(v: Option[i64]) -> string {\n  match v {\n    Option.Some(x) => {\n      let out = "\${x}";\n      out\n    },\n    Option.None => {\n      let out = "-";\n      out\n    },\n  }\n}\n\nfn showKeys(m: omap.Omap[i64, i64]) -> string {\n  let ks = omap.omapKeys(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ks.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ks.get(i)}";\n    i += 1;\n  }\n  acc\n}\n\nfn showPairs(m: omap.Omap[i64, i64]) -> string {\n  let ps = omap.omapPairs(m);\n  let mut acc = "";\n  let mut i = 0;\n  while i < ps.len() {\n    if i > 0 {\n      acc += ",";\n    }\n    acc += "\${ps.get(i).0}=\${ps.get(i).1}";\n    i += 1;\n  }\n  acc\n}\n\nfn main() -> i32 {\n  let m = omap.omapNew(0i64, less);\n';
     const sortedKeys = () => [...mirror.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     let vcounter = 0;
     for (let op = 0; op < 2000; op++) {
@@ -1013,14 +1014,21 @@ describe("std second batch: unused imports stay out of the binary", () => {
   });
   assert.equal(helloOnly.result.ok, true);
   const base = helloOnly.result.wasm.length;
-  // Resolve every import relative to the importing file (the loader's own
-  // law): the root's "std/<name>.rho" and a unit's sibling imports both
-  // land on the real files.
-  const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
+  // Resolve every import candidate relative to the importing file (the
+  // loader's own law): the root's "std/<name>" probes and a unit's sibling
+  // imports both land on the real files, and a shape that answers nothing
+  // is a null, not an error.
+  const readStd = (p, from) => {
+    try {
+      return readFileSync(resolverTarget(p, from), "utf8");
+    } catch {
+      return null;
+    }
+  };
 
   for (const [name, call, maxUnused, minUsed] of CASES) {
     it(`${name}: import-without-call adds nothing, calling pulls it in`, () => {
-      const unused = compileProject(`import "std/${name}.rho";\n\nfn main() -> i32 {\n  0\n}\n`, {
+      const unused = compileProject(`import "std/${name}";\n\nfn main() -> i32 {\n  0\n}\n`, {
         path: join(root, "main.rho"),
         resolve: readStd,
       });
@@ -1030,7 +1038,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
         unusedDelta < maxUnused,
         `${name}: unused import grew wasm by ${unusedDelta} (documented bound ${maxUnused})`,
       );
-      const used = compileProject(`import "std/${name}.rho";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
+      const used = compileProject(`import "std/${name}";\n\nfn main() -> i32 {\n  ${call}\n}\n`, {
         path: join(root, "main.rho"),
         resolve: readStd,
       });
@@ -1156,6 +1164,17 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "ao3=-1",
       "ao4=21.5",
       "ao5=-1",
+      // The member-sort laws (lane-stdalg): a 30-member object rides the
+      // sort's large-list branch, and reverse-ordered, duplicate-laden and
+      // already-sorted inputs must all answer the same canonical array —
+      // keys ascending, equal keys collapsed to the first position with
+      // the last value.
+      "ms1={\"k0\":319,\"k1\":308,\"k10\":209,\"k11\":198,\"k12\":187,\"k13\":176,\"k14\":165,\"k15\":154,\"k16\":143,\"k17\":132,\"k18\":121,\"k19\":110,\"k2\":297,\"k20\":99,\"k21\":88,\"k22\":77,\"k23\":66,\"k24\":55,\"k25\":44,\"k26\":33,\"k27\":22,\"k28\":11,\"k29\":0,\"k3\":286,\"k4\":275,\"k5\":264,\"k6\":253,\"k7\":242,\"k8\":231,\"k9\":220}",
+      "ms2={\"k0\":29,\"k1\":28,\"k10\":19,\"k11\":18,\"k12\":17,\"k13\":16,\"k14\":15,\"k15\":14,\"k16\":13,\"k17\":12,\"k18\":11,\"k19\":10,\"k2\":27,\"k20\":9,\"k21\":8,\"k22\":7,\"k23\":6,\"k24\":5,\"k25\":4,\"k26\":3,\"k27\":2,\"k28\":1,\"k29\":0,\"k3\":26,\"k4\":25,\"k5\":24,\"k6\":23,\"k7\":22,\"k8\":21,\"k9\":20}",
+      "ms3={\"k0\":0,\"k1\":11,\"k10\":110,\"k11\":121,\"k12\":132,\"k13\":143,\"k14\":154,\"k15\":165,\"k16\":176,\"k17\":187,\"k18\":198,\"k19\":209,\"k2\":22,\"k20\":220,\"k21\":231,\"k22\":242,\"k23\":253,\"k24\":264,\"k25\":275,\"k26\":286,\"k27\":297,\"k28\":308,\"k29\":319,\"k3\":33,\"k4\":44,\"k5\":55,\"k6\":66,\"k7\":77,\"k8\":88,\"k9\":99}",
+      "ms4={\"solo\":7}",
+      "ms5={\"a\":3}",
+      "ms6=319 154 0 30",
       "",
     ]);
   });
@@ -1281,7 +1300,7 @@ describe("std/log", () => {
 
   it("serves the host sink through the rho_log extern: lines arrive at the host, gated writes never do", async () => {
     const lines = [];
-    const src = `import "../log.rho";
+    const src = `import "../log";
 
 fn main() -> i32 {
   let mut lg = log.newHostLogger();
@@ -1298,7 +1317,7 @@ fn main() -> i32 {
       path: join(testsDir, "log_host_gen.rho"),
       resolve: (p, importingFile) => {
         try {
-          return readFileSync(join(dirname(importingFile), p), "utf8");
+          return readFileSync(resolverTarget(p, importingFile), "utf8");
         } catch {
           return null;
         }
@@ -1349,7 +1368,7 @@ fn main() -> i32 {
       path: join(testsDir, "log_api.rho"),
       resolve: (p, importingFile) => {
         try {
-          return readFileSync(join(dirname(importingFile), p), "utf8");
+          return readFileSync(resolverTarget(p, importingFile), "utf8");
         } catch {
           return null;
         }

@@ -8,6 +8,7 @@
 // carries over from the tier design), and the generated page's freshness
 // (the engine cross included: the committed engine grid is the probes' own
 // answers).
+import { resolverTarget } from "./import-resolver.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -45,7 +46,7 @@ const stdDir = join(root, "std");
 /** The std-resolving compile the CLI and the std tests both spell. */
 const resolveStd = (path, importingFile) => {
   try {
-    return readFileSync(join(dirname(importingFile), path), "utf8");
+    return readFileSync(resolverTarget(path, importingFile), "utf8");
   } catch {
     return null;
   }
@@ -529,15 +530,16 @@ describe("capabilities: the playground marking's content law", () => {
     }
   });
 
-  it("the three units the playground cannot bind name their host group; the simd units run", () => {
+  it("the units the playground cannot bind name their host group; the simd units run", () => {
     // The binding set carries the clock, canvas and audio groups, so the
-    // stream, console and crypto units are exactly the ones the browser
-    // playground refuses at instantiate — and the badge names the group the
-    // refusal names. The simd rows run: the committed browser row answers
-    // yes to the tier, so no unit is refused by tier today.
+    // stream, console, crypto and serial units are exactly the ones the
+    // browser playground refuses at instantiate — and the badge names the
+    // group the refusal names. The simd rows run: the committed browser
+    // row answers yes to the tier, so no unit is refused by tier today.
     assert.deepEqual(MARKING.io, ["stream"]);
     assert.deepEqual(MARKING.log, ["console"]);
     assert.deepEqual(MARKING.securerandom, ["crypto"]);
+    assert.deepEqual(MARKING.serial, ["serial"]);
     for (const unit of ["image", "nn", "simd", "canvas", "clock", "webaudio", "arrays", "json"]) {
       assert.deepEqual(MARKING[unit], [], `${unit} must read runnable-here`);
     }

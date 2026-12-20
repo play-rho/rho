@@ -131,7 +131,7 @@ rides `rhoClockGroupFor`). It takes the same `imports` and `typedImports`
 options `run` does. No `@play-rho/cli` needed and no wasm file named
 anywhere: source in, callable exports out.
 
-Multi-file programs: `compileProject` follows `import "file.rho";` through the
+Multi-file programs: `compileProject` follows `import "file";` through the
 `resolve` option (give it a function that reads a path relative to the
 importing file). Imports are used qualified (`vector.Item`), cycles are
 errors, and only the root module may define `main`. An `import "std/json";`

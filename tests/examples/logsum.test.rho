@@ -8,19 +8,19 @@
 // JSON line; the CSV reader rides the same events through a different
 // shape; the verdict boundary holds.
 
-import "../../showcase/logsum/src/analyze.rho";
-import "../../showcase/logsum/src/csvlog.rho";
-import "../../showcase/logsum/src/jsonl.rho";
-import "../../showcase/logsum/src/model.rho";
-import "../../showcase/logsum/src/report.rho";
-import "../../showcase/logsum/src/summary.rho";
-// The std units ride the same relative walk the showcase units spell (they
-// reach std as `../../../std/<unit>.rho`), so the whole program loads one
-// copy of each unit: module identity is the resolved path, and mixing the
-// walk with the `std/` dependency spelling would load std/json twice.
-import "../../std/json.rho";
-import "../../std/test.rho";
-import "../../std/text.rho";
+import "../../showcase/logsum/src/analyze";
+import "../../showcase/logsum/src/csvlog";
+import "../../showcase/logsum/src/jsonl";
+import "../../showcase/logsum/src/model";
+import "../../showcase/logsum/src/report";
+import "../../showcase/logsum/src/summary";
+// The showcase units' own std imports take the `std/` dependency spelling,
+// and so does this file: one copy of each unit loads, because module
+// identity is the resolved module's entry path — mixing a relative climb
+// into the walk with the dependency spelling would load std/json twice.
+import "std/json";
+import "std/test";
+import "std/text";
 
 // The golden JSONL run: three events, one repeated pattern with a code,
 // unhealthy at 66.7%.

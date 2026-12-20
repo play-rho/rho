@@ -823,7 +823,7 @@ describe("inlay hints (inferred let types)", () => {
       writeFileSync(vecPath, "pub struct Cell { value: i32 }\n");
       const mainPath = join(dir, "main.rho");
       const source = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  let cell = vec.Cell { value: 7 };",

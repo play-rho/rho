@@ -13,10 +13,10 @@
 //             drives tests/golden_svg.rho)
 // tools/showcase.test.mjs asserts this whole stdout and the zero-live
 // heap law; the claimcheck probe re-runs the same driver leak-free.
-import "../glyphs.rho";
-import "../layout.rho";
-import "../parse.rho";
-import "../render.rho";
+import "../glyphs";
+import "../layout";
+import "../parse";
+import "../render";
 import "std/hash";
 import "std/text";
 

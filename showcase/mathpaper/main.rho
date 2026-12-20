@@ -3,10 +3,10 @@
 // SVG emission) and reports what came out. Every formula below is also
 // a golden case of tests/pipeline_api.rho; this main is the human
 // round of the same pipeline (`rho run showcase/mathpaper/main.rho`).
-import "glyphs.rho";
-import "layout.rho";
-import "parse.rho";
-import "render.rho";
+import "glyphs";
+import "layout";
+import "parse";
+import "render";
 
 fn main() -> i32 {
   let f = glyphs.fontNew();

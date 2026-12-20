@@ -3,7 +3,7 @@
 // boundaries, subnormals, overflow to inf, long mantissas, and the
 // error cases with their positions. JS compares each parsed value
 // bit-for-bit against parseFloat.
-import "../parse.rho";
+import "../parse";
 
 fn showF(r: Result[f64, parse.ParseErr]) -> string {
   match r {

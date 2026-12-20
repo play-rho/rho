@@ -1750,7 +1750,7 @@ describe("LSP multi-file projects", () => {
         uri,
         languageId: "rho",
         version: 1,
-        text: 'import "ghost.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+        text: 'import "ghost";\n\nfn main() -> i32 {\n  0\n}\n',
       },
     });
 
@@ -1759,7 +1759,7 @@ describe("LSP multi-file projects", () => {
     assert.equal(published.diagnostics.length, 1);
     const diag = published.diagnostics[0]!;
     assert.equal(diag.severity, DiagnosticSeverity.Error);
-    assert.match(diag.message, /cannot resolve import 'ghost\.rho'/);
+    assert.match(diag.message, /cannot resolve import 'ghost'/);
     // The import is the first line; the diagnostic sits on it.
     assert.equal(diag.range.start.line, 0);
     assert.equal(diag.range.start.character, 0);
@@ -1770,7 +1770,7 @@ describe("LSP multi-file projects", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
     try {
       writeFileSync(join(dir, "bad.rho"), "fn f() -> i32 { return x; }\n");
-      const main = 'import "bad.rho";\n\nfn main() -> i32 {\n  bad.f()\n}\n';
+      const main = 'import "bad";\n\nfn main() -> i32 {\n  bad.f()\n}\n';
       writeFileSync(join(dir, "main.rho"), main);
       const uri = pathToFileURL(join(dir, "main.rho")).href;
 
@@ -1793,7 +1793,7 @@ describe("LSP multi-file projects", () => {
   it("a valid two-module pair over disk produces no false diagnostics", () => {
     const h = createHarness();
     const { dir, uri, main } = withProject([
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let n = vec.make(20, 22);",
@@ -1816,7 +1816,7 @@ describe("LSP multi-file projects", () => {
   it("hover resolves module-qualified modules, functions, types, and variants", () => {
     const h = createHarness();
     const { dir, uri, main } = withProject([
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let p = vec.make(1, 2);",
@@ -1876,7 +1876,7 @@ describe("LSP multi-file projects", () => {
   it("definition on a qualified function, type, enum, and variant lands in the imported file", () => {
     const h = createHarness();
     const { dir, uri, vecUri, main } = withProject([
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let n = vec.make(20, 22);",
@@ -1979,7 +1979,7 @@ describe("LSP multi-file projects", () => {
   it("definition on the module segment and on the import line opens the imported file", () => {
     const h = createHarness();
     const { dir, uri, vecUri, main } = withProject([
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let n = vec.make(20, 22);",
@@ -2031,7 +2031,7 @@ describe("LSP multi-file projects", () => {
   it("definition on a generic function instantiated across modules lands on the generic", () => {
     const h = createHarness();
     const { dir, uri, vecUri, main } = withProject([
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let n = vec.pick(true, 1, 2);",
@@ -2072,7 +2072,7 @@ describe("LSP multi-file projects", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-"));
     try {
       const main = [
-        'import "ghost.rho";',
+        'import "ghost";',
         "",
         "fn main() -> i32 {",
         "  let x = ghost.probe(1);",
@@ -2120,10 +2120,10 @@ describe("LSP multi-file projects", () => {
       writeFileSync(join(dir, "util.rho"), "fn answer() -> i32 {\n  return 42;\n}\n");
       writeFileSync(
         join(dir, "vec.rho"),
-        'import "util.rho";\n\nfn make(x: i32, y: i32) -> i32 {\n  return x + y;\n}\n',
+        'import "util";\n\nfn make(x: i32, y: i32) -> i32 {\n  return x + y;\n}\n',
       );
       const main = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  let n = vec.make(1, 2);",
@@ -2512,7 +2512,7 @@ describe("LSP rename", () => {
         "fn make(x: i32, y: i32) -> i32 {\n  return x + y;\n}\n",
       );
       const main = [
-        'import "vec.rho";',
+        'import "vec";',
         "",
         "fn main() -> i32 {",
         "  let n = vec.make(20, 22);",
@@ -2656,7 +2656,7 @@ const CROSS_VEC = [
 ].join("\n");
 
 const CROSS_MAIN_LINES = [
-  'import "vec.rho";',                                              //  0
+  'import "vec";',                                              //  0
   "",                                                               //  1
   "fn main() -> i32 {",                                             //  2
   "  let n = vec.make(20, 22);",                                   //  3
@@ -3016,7 +3016,7 @@ describe("LSP cross-file rename and references", () => {
     // This vec.rho imports util and uses both `make`s side by side: its own
     // unqualified and util's qualified.
     const VEC_WITH_UTIL = [
-      'import "util.rho";',
+      'import "util";',
       "",
       "fn make(x: i32, y: i32) -> i32 {",
       "  return x + y;",
@@ -3028,7 +3028,7 @@ describe("LSP cross-file rename and references", () => {
     ].join("\n");
     // A main that only exercises `make`, so the slim vec.rho serves it.
     const SMALL_MAIN = [
-      'import "vec.rho";',
+      'import "vec";',
       "",
       "fn main() -> i32 {",
       "  let n = vec.make(20, 22);",

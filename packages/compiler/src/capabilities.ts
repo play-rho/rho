@@ -17,7 +17,8 @@
  * - *The host groups*: the built-in `rho_*` import namespaces a host binds —
  *   `rho_clock` (clock), `rho_canvas` (canvas), `rho_webaudio` (audio),
  *   `rho_securerandom` (crypto), `rho_log` (console), `rho_stream` (stream
- *   input) and `rho_debug` (the instrumented build's step hook). A module
+ *   input), `rho_serial` (serial ports) and `rho_debug` (the instrumented
+ *   build's step hook). A module
  *   never states one (the attribute grammar names wasm tiers only); the
  *   compiler infers the group from the module's reachable `extern`
  *   declarations — a module whose kept externs name `rho_clock` needs the
@@ -50,6 +51,7 @@ export const HOST_GROUP_NAMES = [
   "rho_clock",
   "rho_canvas",
   "rho_webaudio",
+  "rho_serial",
   "rho_securerandom",
   "rho_log",
   "rho_stream",
@@ -78,6 +80,8 @@ export function hostGroupLabel(name: string): string {
       return "canvas";
     case "rho_webaudio":
       return "audio";
+    case "rho_serial":
+      return "serial";
     case "rho_securerandom":
       return "crypto";
     case "rho_log":

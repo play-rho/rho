@@ -230,7 +230,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     // nobody. (The root file's own pub overload is still E0201 — pinned
     // right below.)
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("ab") * 10; }',
+      'import "lib";\nfn main() -> i32 { return lib.mix(1i32) + lib.mix("ab") * 10; }',
       {
         resolve: files({
           "lib.rho": "pub fn mix(a: i32) -> i32 { a + 1 }\npub fn mix(a: string) -> i32 { a.len() }\n",
@@ -272,7 +272,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     // The set itself is fine inside lib.rho; the import boundary sees only
     // the pub member.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 { return lib.mix(1i32); }',
+      'import "lib";\nfn main() -> i32 { return lib.mix(1i32); }',
       {
         resolve: files({
           "lib.rho":
@@ -294,7 +294,7 @@ describe("overloads: boundaries on imported and project surfaces", () => {
     // the importing file does not extend lib's set, and lib's member is not
     // callable bare-named.
     const project = compileProject(
-      'import "lib.rho";\nfn mix(a: i32) -> i32 { a * 100 }\nfn main() -> i32 { return mix(2) + lib.mix(3); }',
+      'import "lib";\nfn mix(a: i32) -> i32 { a * 100 }\nfn main() -> i32 { return mix(2) + lib.mix(3); }',
       {
         resolve: files({
           "lib.rho": "pub fn mix(a: i32) -> i32 { a + 1 }\n",

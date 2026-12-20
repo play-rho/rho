@@ -128,7 +128,7 @@ describe("LSP path dependencies", () => {
     const project = depProject();
     try {
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  let p = vec.Point { x: 20, y: 22 };",
@@ -155,7 +155,7 @@ describe("LSP path dependencies", () => {
     const project = depProject();
     try {
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  let p = vec.Point { x: 20, y: 22 };",
@@ -177,7 +177,7 @@ describe("LSP path dependencies", () => {
         }).result;
 
       // On the import line: the dependency file itself.
-      const onImport = definitionAt(positionOf(main, 'import "geom/vec.rho";'));
+      const onImport = definitionAt(positionOf(main, 'import "geom/vec";'));
       assert.ok(onImport !== null && typeof onImport === "object");
       assert.equal(
         (onImport as { uri: string }).uri,
@@ -207,7 +207,7 @@ describe("LSP path dependencies", () => {
     const project = depProject();
     try {
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  let p = vec.Point { x: 20, y: 22 };",
@@ -239,7 +239,7 @@ describe("LSP path dependencies", () => {
     try {
       put(project.dir, "vendor/geom/vec.rho", "fn broken() -> i32 { return ghost; }\n");
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -276,7 +276,7 @@ describe("LSP path dependencies", () => {
         ['[package]', 'name = "app"', "", "[dependencies]", "geom = { path = \"vendor/geom\" }"].join("\n"),
       );
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -292,7 +292,7 @@ describe("LSP path dependencies", () => {
       const published = h.lastDiagnostics(mainUri);
       assert.ok(published !== undefined);
       assert.ok(
-        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec'/.test(d.message)),
       );
     } finally {
       project.close();
@@ -314,9 +314,9 @@ describe("LSP path dependencies", () => {
       put(
         project.dir,
         join("vendor", "geom", "x.rho"),
-        ['import "b/util.rho";', "", "pub fn pick() -> i32 { return util.answer(); }", ""].join("\n"),
+        ['import "b/util";', "", "pub fn pick() -> i32 { return util.answer(); }", ""].join("\n"),
       );
-      const main = ['import "geom/x.rho";', "", "fn main() -> i32 {", "  x.pick()", "}"].join("\n");
+      const main = ['import "geom/x";', "", "fn main() -> i32 {", "  x.pick()", "}"].join("\n");
       put(project.dir, "src/main.rho", `${main}\n`);
       const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
 
@@ -366,7 +366,7 @@ describe("LSP path dependencies", () => {
         ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = { npm = "^1.0.0" }'].join("\n"),
       );
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -382,7 +382,7 @@ describe("LSP path dependencies", () => {
       const published = h.lastDiagnostics(mainUri);
       assert.ok(published !== undefined);
       assert.ok(
-        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec'/.test(d.message)),
         "the import is unresolved with the package never installed",
       );
       // The server still answers the other features on the same document.
@@ -404,7 +404,7 @@ describe("LSP path dependencies", () => {
     const project = depProject();
     try {
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -429,7 +429,7 @@ describe("LSP path dependencies", () => {
       const second = h.lastDiagnostics(mainUri);
       assert.ok(second !== undefined, "diagnostics still publish after the deletion");
       assert.ok(
-        second.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        second.diagnostics.some((d) => /cannot resolve import 'geom\/vec'/.test(d.message)),
         "the deleted dependency file now leaves the import unresolved",
       );
     } finally {
@@ -448,7 +448,7 @@ describe("LSP path dependencies", () => {
         ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/ghost"'].join("\n"),
       );
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  0",
@@ -464,7 +464,7 @@ describe("LSP path dependencies", () => {
       const published = h.lastDiagnostics(mainUri);
       assert.ok(published !== undefined);
       assert.ok(
-        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec'/.test(d.message)),
         "the import is unresolved with its dependency missing",
       );
     } finally {
@@ -557,7 +557,7 @@ describe("missing-import suggestions through dependency roots", () => {
       const uri = openMain(h, project.dir, MAIN_USES_DOT);
 
       const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
-      const fix = actions.find((action) => action.title === 'Import "geom/vec.rho"');
+      const fix = actions.find((action) => action.title === 'Import "geom/vec"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       assert.equal(fix.kind, "quickfix");
       const edits = fix.edit!.changes[uri]!;
@@ -568,7 +568,7 @@ describe("missing-import suggestions through dependency roots", () => {
       const fixed = applyEdits(MAIN_USES_DOT, edits);
       assert.equal(
         fixed,
-        'import "geom/vec.rho";\nfn main() -> i32 {\n  vec.dot(3, 4, 5, 6)\n}\n',
+        'import "geom/vec";\nfn main() -> i32 {\n  vec.dot(3, 4, 5, 6)\n}\n',
         "the routed import is inserted at the top and the use is qualified",
       );
 
@@ -591,7 +591,7 @@ describe("missing-import suggestions through dependency roots", () => {
     try {
       put(project.dir, "vendor/geom/ops/norm.rho", "pub fn normalize(x: i32) -> i32 {\n  return x;\n}\n");
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  normalize(8)",
@@ -602,12 +602,12 @@ describe("missing-import suggestions through dependency roots", () => {
       const uri = openMain(h, project.dir, main);
 
       const actions = importActionsOver(h, uri, main, "normalize");
-      const fix = actions.find((action) => action.title === 'Import "geom/ops/norm.rho"');
+      const fix = actions.find((action) => action.title === 'Import "geom/ops/norm"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       const spliced = applyEdits(main, fix.edit!.changes[uri]!);
       assert.match(
         spliced,
-        /^import "geom\/vec\.rho";\nimport "geom\/ops\/norm\.rho";\n\nfn main/,
+        /^import "geom\/vec\";\nimport "geom\/ops\/norm\";\n\nfn main/,
         "inserted after the last existing import, like the sibling form",
       );
     } finally {
@@ -652,7 +652,7 @@ describe("missing-import suggestions through dependency roots", () => {
     // project dependency exporting the same name would always refuse as
     // ambiguous (the routed-import test above pins that offer). Here the
     // name exists ONLY in std: the walk skips the builtin, so the offer is
-    // the empty set rather than a `import "std/audio.rho"` guess the
+    // the empty set rather than a `import "std/audio"` guess the
     // project's build never asked for. A project declaring its own `std`
     // replaces the builtin and participates in full.
     const project = depSuggestionProject();
@@ -716,10 +716,10 @@ describe("missing-import suggestions through dependency roots", () => {
       const uri = openMain(h, project.dir, MAIN_USES_DOT);
 
       const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
-      const fix = actions.find((action) => action.title === 'Import "util.rho"');
+      const fix = actions.find((action) => action.title === 'Import "util"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       assert.deepEqual(
-        actions.filter((action) => action.title === 'Import "geom/vec.rho"'),
+        actions.filter((action) => action.title === 'Import "geom/vec"'),
         [],
         "the sibling answer stands; the dependency is not offered beside it",
       );
@@ -732,7 +732,7 @@ describe("missing-import suggestions through dependency roots", () => {
     const project = depSuggestionProject();
     try {
       const main = [
-        'import "geom/vec.rho";',
+        'import "geom/vec";',
         "",
         "fn main() -> i32 {",
         "  dot(3, 4, 5, 6)",
@@ -810,7 +810,7 @@ describe("LSP per-file diagnostics for imported files", () => {
       ['pub fn greet(name: string) -> string {', '  let x: i32 = name;', '  "hi"', "}", ""].join("\n"),
     );
     const main = [
-      'import "lib.rho";',
+      'import "lib";',
       "",
       "fn main() -> i32 {",
       '  let v = greet("x");',
@@ -887,7 +887,7 @@ describe("LSP per-file diagnostics for imported files", () => {
       h.notify("textDocument/didChange", {
         textDocument: { uri: project.mainUri, version: 2 },
         contentChanges: [
-          { text: readFileSync(project.mainUri.replace("file://", ""), "utf8").replace('import "lib.rho";\n', "") },
+          { text: readFileSync(project.mainUri.replace("file://", ""), "utf8").replace('import "lib";\n', "") },
         ],
       });
       const published = h.lastDiagnostics(project.libUri);

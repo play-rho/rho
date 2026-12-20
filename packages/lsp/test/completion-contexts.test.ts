@@ -216,7 +216,7 @@ describe("import path completions", () => {
     const items = completionItems(h, uri, positionOf(text, '"";', 1));
     const labels = items.map((i) => i.label);
     assert.ok(labels.includes("std/"), `the std namespace offered: ${JSON.stringify(labels)}`);
-    assert.ok(labels.includes("helper.rho"), `the sibling offered: ${JSON.stringify(labels)}`);
+    assert.ok(labels.includes("helper"), `the sibling offered: ${JSON.stringify(labels)}`);
     const stdItem = items.find((i) => i.label === "std/")!;
     assert.equal(stdItem.insertText, "std/", "the whole label inserts — no slash has been typed");
   });
@@ -247,8 +247,8 @@ describe("import path completions", () => {
     const text = 'import "hel";\n\nfn main() -> i32 { 0 }\n';
     open(text);
     const items = completionItems(h, uri, positionOf(text, "hel", 3));
-    assert.deepEqual(items.map((i) => i.label), ["helper.rho"]);
-    assert.equal(items[0]!.insertText, "helper.rho");
+    assert.deepEqual(items.map((i) => i.label), ["helper"]);
+    assert.equal(items[0]!.insertText, "helper");
   });
 
   it("a plain string is still prose: no completions", () => {
@@ -259,7 +259,7 @@ describe("import path completions", () => {
   });
 
   it("the completed import compiles: the sibling's fn is reachable", () => {
-    const text = 'import "helper.rho";\n\nfn main() -> i32 { return helper.double(2); }\n';
+    const text = 'import "helper";\n\nfn main() -> i32 { return helper.double(2); }\n';
     open(text);
     const published = h.request("textDocument/hover", {
       textDocument: { uri },

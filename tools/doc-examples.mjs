@@ -9,7 +9,7 @@
  * reader would use it — as a small driver program that imports the
  * documented module:
  *
- * - a block in `std/<unit>.rho` gets `import "std/<unit>.rho";` prepended
+ * - a block in `std/<unit>.rho` gets `import "std/<unit>";` prepended
  *   and compiles with the builtin `std` dependency pointed at the repo's
  *   `std/` — the same route `examples/*.rho` take (`tools/examples.test.mjs`);
  * - a block in an example's doc run compiles standalone (the example is a

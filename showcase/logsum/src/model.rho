@@ -26,9 +26,9 @@
 // Deterministic behavior: every function is a pure function of its
 // input; no input traps; the same input always yields the same Result.
 
-import "../../../std/parse.rho";
-import "../../../std/text.rho";
-import "../../../std/time.rho";
+import "std/parse";
+import "std/text";
+import "std/time";
 
 // The severity ladder: the report's column order and the analyzer's
 // bucket indexes both come from this enum's declaration order.

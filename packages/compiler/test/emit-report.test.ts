@@ -260,7 +260,7 @@ describe("build report: pool, imports and multi-file units", () => {
   });
 
   it("a two-file project resolves every function's declaration offset into its own unit", () => {
-    const mainSource = `import "vec.rho" as v;\nfn main() -> i32 {\n  let a = v.make(3);\n  let mut i = 0;\n  let mut acc = 0;\n  while i < a.len() {\n    acc += a.get(i);\n    i += 1;\n  }\n  acc\n}\n`;
+    const mainSource = `import "vec" as v;\nfn main() -> i32 {\n  let a = v.make(3);\n  let mut i = 0;\n  let mut acc = 0;\n  while i < a.len() {\n    acc += a.get(i);\n    i += 1;\n  }\n  acc\n}\n`;
     const vecSource = `pub fn make(n: i32) -> Array[i32] {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  let mut acc = 0;\n  while i < n {\n    a.push(i * 2);\n    acc += i;\n    i += 1;\n  }\n  let mut j = 0;\n  while j < n {\n    a.set(j, a.get(j) + acc);\n    j += 1;\n  }\n  a\n}\n`;
     const sink: { report?: EmitReport } = {};
     const result = compileProject(mainSource, {

@@ -6,7 +6,7 @@
 // compiles and runs this file and pins the printed lines in code; the
 // verdict is the exit status (0).
 
-import "../../../std/inflate.rho";
+import "std/inflate";
 
 fn inflateOk(r: Result[Bytes, inflate.InflateErr], want: Bytes) -> bool {
   match r {

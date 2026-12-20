@@ -4,10 +4,10 @@
 // change in ANY pixel (the compositor, the alpha model, the flattener,
 // the PNG encoder) moves these numbers, and tools/imgkit.test.mjs pins
 // them line for line. The numbers are the diff-able artifact.
-import "../paint.rho";
-import "../scene.rho";
-import "../scenes.rho";
-import "../svgout.rho";
+import "../paint";
+import "../scene";
+import "../scenes";
+import "../svgout";
 import "std/hash";
 import "std/image";
 

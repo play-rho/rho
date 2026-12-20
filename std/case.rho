@@ -48,7 +48,7 @@
 /// }
 /// ```
 
-import "text.rho";
+import "text";
 
 // The mapped code points, ascending, with the targets in the same order
 // inside the parallel string literal. Regenerated from UnicodeData.txt's

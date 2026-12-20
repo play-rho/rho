@@ -445,7 +445,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     fix: "use a relative import path whose stem is an identifier, spell an alias when two imports of one file would bind one name, and keep `main` and imports in the roles the project law gives them",
     example: "main is only valid in the program's root file",
     repro: {
-      source: 'import "/abs/vec.rho";\nfn main() -> i32 { 0 }',
+      source: 'import "/abs/vec";\nfn main() -> i32 { 0 }',
       files: {},
     },
   },
@@ -455,14 +455,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "project driver",
     family: "unresolved imports",
     summary:
-      "an import cannot be resolved to a file: the candidate law (exact path, then path + .rho, against the importing file's directory, then the named dependency's root) answered nothing",
+      "an import cannot be resolved to a module — the candidate law (the file module x.rho, then the directory module x/mod.rho, against the importing file's directory, then the enclosing package's root, then the named dependency's root) answered nothing — or it names a file inside a module, which no import can reach",
     cause:
-      "no location the candidate law searches holds the imported file — not beside the importing file under either spelling, and not under the named dependency's root",
-    fix: "create the file at one of the tried paths the message lists, or correct the import's spelling",
+      "no location the candidate law searches holds the imported module — not beside the importing file under either shape, and not under the named dependency's root — or the path spells a file inside a directory module (`json/parser` under a `json/` that holds mod.rho): a module's files are not modules, the module is",
+    fix:
+      "create the module at one of the tried paths the message lists, or correct the import's spelling; a path inside a module imports the module instead — write 'json', not 'json/parser'",
     example:
-      "cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'",
+      "cannot resolve import 'std/jso'; tried 'std/jso.rho', 'std/jso/mod.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'",
     repro: {
-      source: 'import "nope.rho";\nfn main() -> i32 { 0 }',
+      source: 'import "nope";\nfn main() -> i32 { 0 }',
       files: {},
     },
   },
@@ -472,25 +473,19 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "project driver",
     family: "ambiguous imports",
     summary:
-      "an import resolves to more than one candidate file: several of the candidate law's locations or spellings answered",
+      "an import resolves to more than one candidate module: several of the candidate law's locations or shapes answered",
     cause:
-      "the import resolves to more than one file — one candidate beside the importing file and another under a dependency root (or several spellings in one place) — and an import must resolve to exactly one file",
-    fix: "disambiguate the import path so exactly one candidate answers — rename one of the files, or import with the path that picks the intended one",
+      "the import resolves to more than one module — the file module `x.rho` and the directory module `x/mod.rho` both answer at one location, or candidates at two locations answer (beside the importing file and under a dependency root) — and an import must resolve to exactly one module",
+    fix: "disambiguate the import path so exactly one candidate answers — rename the file module or the directory, or import with the path that picks the intended one",
     example:
-      "import 'util' is ambiguous: it resolves to 'util.rho', 'deps/math/util.rho'; an import must resolve to exactly one file",
+      "import 'util' is ambiguous: it resolves to both 'util.rho' and 'util/mod.rho'; an import must resolve to exactly one module",
     repro: {
-      source: 'import "geom/vec.rho";\nfn main() -> i32 { 0 }',
+      source: 'import "geom/vec";\nfn main() -> i32 { 0 }',
       path: "/proj/src/main.rho",
       files: {
         "geom/vec.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
-        "/proj/vendor/geom/vec.rho": "pub fn sum(xs: Array[i32]) -> i32 { 0 }",
+        "geom/vec/mod.rho": "pub fn total(xs: Array[i32]) -> i32 { 0 }",
       },
-      scopes: [
-        {
-          dir: "/proj",
-          dependencies: [{ name: "geom", root: "/proj/vendor/geom" }],
-        },
-      ],
     },
   },
   {
@@ -679,6 +674,23 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     repro: {
       source:
         "fn main() -> i32 {\n  let xs: Array[Option[i32]] = Array.new();\n  return 0;\n}",
+    },
+  },
+  {
+    code: "E0224",
+    name: "import-file-spelling",
+    phase: "project driver",
+    family: "import file spellings",
+    summary:
+      "an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window)",
+    cause:
+      "the import spells `x.rho` where only module names are written: an import names a module — the file module `x.rho` or the directory module `x/` — and the `.rho` extension is the file spelling the module law retired",
+    fix: "strip the extension and write the module's name: `import 'json';`, not `import 'json.rho';`",
+    example: "an import names a module, not a file: write 'json'",
+    repro: {
+      source: 'import "lib.rho";\nfn main() -> i32 { 0 }',
+      path: "main.rho",
+      files: {},
     },
   },
   {
@@ -878,12 +890,12 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding",
     cause:
       "a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import \"json.rho\"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use",
-    fix: "import the module under an alias and spell its uses through the alias ('import \"json.rho\" as jsonMod'), or rename the binding",
+    fix: "import the module under an alias and spell its uses through the alias ('import \"json\" as jsonMod'), or rename the binding",
     example:
-      "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json.rho\" as jsonMod') and spell its uses through the alias",
+      "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json\" as jsonMod') and spell its uses through the alias",
     repro: {
       source:
-        'import "lib.rho";\nfn main() -> i32 {\n  let lib = lib.make();\n  let _ = lib.used();\n  0\n}',
+        'import "lib";\nfn main() -> i32 {\n  let lib = lib.make();\n  let _ = lib.used();\n  0\n}',
       files: {
         "lib.rho":
           "pub struct Box { n: i32 }\npub fn make() -> Box { Box { n: 0 } }\npub fn used(self: Box) -> i32 { self.n }",
@@ -977,8 +989,8 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     prefix: "E02",
     phase: "type checker, project driver",
     purpose:
-      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0223 and the next checker family takes the table's next code",
-    next: "E0224",
+      "type checking and the project driver; E0200 is the checker's fallback voice, the checker block runs through E0224 and the next checker family takes the table's next code",
+    next: "E0225",
   },
   {
     prefix: "E03",

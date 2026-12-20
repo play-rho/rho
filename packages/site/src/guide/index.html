@@ -933,8 +933,8 @@ fn main() -> i32 {
 // surface cannot resolve falls to an imported unit's free fn whose
 // first parameter takes the receiver — s.contains(n) here calls
 // text.contains(s, n). The receiver's own surface always wins.
-import "std/text.rho";
-import "std/iter.rho";
+import "std/text";
+import "std/iter";
 
 fn main() -> i32 {
   let s = "cargo, crate, crew";
@@ -1132,7 +1132,7 @@ fn main() -> i32 {
         <div>
           <h2 data-i18n="guide.modules.title">Several files, one program</h2>
           <p data-i18n-html="guide.modules.body">
-            <code>import "geometry.rho";</code> pulls in another file; the path resolves relative
+            <code>import "geometry";</code> pulls in another file; the path resolves relative
             to the importing file, and the file's stem becomes the module's name. Every imported
             item is used qualified — <code>geometry.triangle(6, 4)</code>,
             <code>geometry.Point</code> — and nothing is re-exported: each file imports exactly
@@ -1187,7 +1187,7 @@ fn main() -> i32 {
 // A dot-call the receiver's own surface cannot answer falls to
 // the imported unit too: the call below resolves to
 // geometry.scaled, whose first parameter takes the receiver.
-import "geometry.rho";
+import "geometry";
 
 fn main() -> i32 {
   geometry.triangle(6, 4).scaled(3)

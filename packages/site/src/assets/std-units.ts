@@ -7,9 +7,8 @@
  *
  * The MODULES convention: a program's std imports are first-class
  * `import "std/<name>";` — the pages' `data-needs` are authored in that
- * spelling — while the repo's example sources may still carry the
- * historical `import "../std/<name>.rho";` and the std units' own sibling
- * imports (`import "text.rho";`). The mapping
+ * spelling — while the std units' own sibling imports are the bare
+ * extension-less form (`import "text";`). The mapping
  * is one law on both sides: `std/<name>` names the repo's `std/<name>.rho`
  * and ships as `assets/std/<name>.rho` (the build copies every unit, so a
  * visitor's own typed import can name any of them), and every fetched unit
@@ -32,7 +31,7 @@ const STD_BASE = new URL("./std/", import.meta.url);
 export const STD_UNITS: ReadonlyArray<string> = [
   "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "codec", "case", "color", "csv", "crypto",
   "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
+  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */
@@ -63,7 +62,7 @@ function editDistance(a: string, b: string): number {
  * three, each spelled the way an import writes it (`std/<name>`).
  */
 export function closeStdUnits(name: string): string[] {
-  const stem = /^(?:\.\.\/)?std\/([\w-]+?)(?:\.rho)?$/.exec(name)?.[1] ?? name.toLowerCase();
+  const stem = /^std\/([\w-]+?)(?:\.rho)?$/.exec(name)?.[1] ?? name.toLowerCase();
   return STD_UNITS.map((unit) => ({ unit, distance: editDistance(stem, unit) }))
     .filter(
       ({ unit, distance }) =>
@@ -79,22 +78,22 @@ export function closeStdUnits(name: string): string[] {
 /**
  * The file name under `assets/std/` that carries the unit `unit` names, or
  * undefined when the path is a project file rather than a std unit: the
- * first-class `std/<name>` and `std/<name>.rho`, the repo's historical
- * `../std/<name>.rho`, and a bare sibling `<name>.rho` all resolve; a bare
+ * first-class `std/<name>` and `std/<name>.rho`, and a bare sibling
+ * `<name>.rho` (a fetched unit's own display form) all resolve; a bare
  * name without an extension is ambiguous (a project may import its own
  * sibling that way) and answers undefined here.
  */
 export function stdUnitFileName(unit: string): string | undefined {
-  const std = /^(?:\.\.\/)?std\/([\w-]+?)(?:\.rho)?$/.exec(unit);
+  const std = /^std\/([\w-]+?)(?:\.rho)?$/.exec(unit);
   if (std !== null) return `${std[1]}.rho`;
   if (/^[\w-]+\.rho$/.test(unit)) return unit;
   return undefined;
 }
 
 /**
- * The lenient sibling spelling, used only while walking a fetched unit's
- * OWN imports: inside std/, a bare extension-less name is a sibling unit
- * (`import "text";` and `import "text.rho";` both name std/text.rho).
+ * The sibling spelling, used only while walking a fetched unit's OWN
+ * imports: a bare extension-less name is a sibling unit — the one spelling
+ * the std units' sources write (`import "text";` names std/text.rho).
  */
 function stdSiblingFileName(unit: string): string | undefined {
   const bare = /^([\w-]+)$/.exec(unit);
@@ -107,8 +106,8 @@ function importsOf(source: string): string[] {
 }
 
 /**
- * The import paths a rho source declares, as written — std-spelled, legacy,
- * and the project-relative sibling forms alike. The embedded-sources planner
+ * The import paths a rho source declares, as written — the std-spelled and
+ * project-relative sibling forms alike. The embedded-sources planner
  * (planStdImports) walks a unit's own imports through this to close over the
  * units a program reaches; the card pages keep the std-spelled filter
  * (stdImportsOf) for their fetch step.
@@ -118,26 +117,20 @@ export function declaredImports(source: string): string[] {
 }
 
 /**
- * Register one fetched unit's source under the spellings that resolve
- * without ambiguity. The compiler's candidate law probes an import's exact
- * path and then the path with `.rho` appended, and an import two candidates
- * answer is a compile error — so the map holds every key in the `.rho`
- * form and NEVER an extension-less spelling: `import "std/json";` probes
- * `std/json` (a miss) and then `std/json.rho` (the hit), `import
- * "std/json.rho";` hits exactly, `import "../std/json.rho";` — the repo's
- * historical spelling — hits the legacy key, and a unit's internal sibling
- * import (`import "text.rho";`) hits the sibling key. One candidate per
- * import answers, whatever spelling the shown source carries.
+ * Register one fetched unit's source under its one canonical key. The
+ * compiler's candidate law probes, at one location, the file module `x.rho`
+ * and then the directory module `x/mod.rho`, and the `.rho` spelling in an
+ * import is refused outright — so the map holds the key in the `.rho` form
+ * and never an extension-less spelling: `import "std/json";` probes
+ * `std/json.rho` (the hit) and then `std/json/mod.rho` (a miss; no unit is
+ * a directory). A unit's own sibling import (`import "text";` from
+ * `std/json.rho`) probes `text.rho` as written, and the resolver joins
+ * that against the importing file's directory — the same canonical key
+ * answers. One candidate per import answers.
  */
 function registerUnit(files: Map<string, string>, fileName: string, source: string): void {
   const canonical = `std/${fileName}`;
-  const legacy = `../std/${fileName}`;
   if (!files.has(canonical)) files.set(canonical, source);
-  if (!files.has(legacy)) files.set(legacy, source);
-  // A unit fetched through its bare-sibling spelling (a std unit's own
-  // `import "text.rho";`) also answers that spelling directly — it ends in
-  // `.rho`, so it cannot collide with a candidate pair either.
-  if (!/^(?:\.\.\/)?std\//.test(fileName) && !files.has(fileName)) files.set(fileName, source);
 }
 
 /**
@@ -177,7 +170,7 @@ export async function fetchStdUnit(unit: string, into: Map<string, string>): Pro
       `the project imports '${unit}', which is neither a std unit nor a project file`,
     );
   }
-  if (into.has(`std/${fileName}`) || into.has(`../std/${fileName}`) || into.has(fileName)) return;
+  if (into.has(`std/${fileName}`) || into.has(fileName)) return;
   const response = await fetch(new URL(fileName, STD_BASE));
   if (!response.ok) {
     // A misspelled unit names the close spellings a visitor probably meant,
@@ -202,13 +195,13 @@ function suggestionsSuffix(close: string[]): string {
 }
 
 /**
- * The std-spelled imports (`std/<name>`, the legacy `../std/<name>...`) a
- * rho source declares, in order. A bare sibling (`import "text.rho";`) is a
- * project file, not a fetch: it never appears here — inside std/ the units'
- * own siblings join through fetchStdUnit's recursive walk instead.
+ * The std-spelled imports (`std/<name>`) a rho source declares, in order. A
+ * bare sibling (`import "text";`) is a project file, not a fetch: it never
+ * appears here — inside std/ the units' own siblings join through
+ * fetchStdUnit's recursive walk instead.
  */
 export function stdImportsOf(source: string): string[] {
-  return importsOf(source).filter((unit) => /^(?:\.\.\/)?std\//.test(unit));
+  return importsOf(source).filter((unit) => /^std\//.test(unit));
 }
 
 /** One std import a prepare step could not fetch, with the reason to show. */
@@ -266,7 +259,7 @@ export async function ensureStdImports(
 export interface StdPlanRequest {
   /** The tab whose source declares the import. */
   file: string;
-  /** The import path as written (`std/json`, `../std/hex.rho`). */
+  /** The import path as written (`std/json`). */
   unit: string;
 }
 

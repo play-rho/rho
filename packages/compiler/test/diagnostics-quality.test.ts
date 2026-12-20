@@ -440,9 +440,9 @@ describe("corpus: did-you-mean", () => {
 
 describe("corpus: multi-file imports", () => {
   it("an unresolvable import states the lookup law", () => {
-    const project = compileProject('import "vec.rho";\nfn main() -> i32 { 0 }', { resolve: () => null });
+    const project = compileProject('import "vec";\nfn main() -> i32 { 0 }', { resolve: () => null });
     const hit = findDiag(project.result.diagnostics, [
-      "cannot resolve import 'vec.rho'",
+      "cannot resolve import 'vec'",
       "imports resolve against the importing file's directory",
     ]);
     assert.equal(hit.code, "E0211");
@@ -453,7 +453,7 @@ describe("corpus: multi-file imports", () => {
     // The E0211 named the import; every qualified use through its module
     // name is derivative of that one failure, so 'vec.sum' reports once —
     // not again as `unknown enum 'vec'` at the call site.
-    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec.sum([1, 2]) }', {
+    const project = compileProject('import "vec";\nfn main() -> i32 { vec.sum([1, 2]) }', {
       resolve: () => null,
     });
     assert.equal(project.result.ok, false);
@@ -463,21 +463,21 @@ describe("corpus: multi-file imports", () => {
   });
 
   it("an unresolvable dependency import names the dependency and its root", () => {
-    const main = 'import "geom/vec.rho";\nfn main() -> i32 { 0 }';
+    const main = 'import "geom/vec";\nfn main() -> i32 { 0 }';
     const project = compileProject(main, {
       path: "/proj/src/main.rho",
       resolve: () => null,
       scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
     });
     const hit = findDiag(project.result.diagnostics, [
-      "cannot resolve import 'geom/vec.rho'",
+      "cannot resolve import 'geom/vec'",
       "then under dependency 'geom' at '/proj/vendor/geom'",
     ]);
     assert.equal(hit.code, "E0211");
   });
 
   it("an import two candidates answer is ambiguous, naming both", () => {
-    const main = 'import "geom/vec.rho";\nfn main() -> i32 { 0 }';
+    const main = 'import "geom/vec";\nfn main() -> i32 { 0 }';
     const project = compileProject(main, {
       path: "/proj/src/main.rho",
       resolve: (p) =>
@@ -487,15 +487,15 @@ describe("corpus: multi-file imports", () => {
       scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
     });
     const hit = findDiag(project.result.diagnostics, [
-      "import 'geom/vec.rho' is ambiguous",
+      "import 'geom/vec' is ambiguous",
       "resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'",
-      "an import must resolve to exactly one file",
+      "an import must resolve to exactly one module",
     ]);
     assert.equal(hit.code, "E0212");
   });
 
   it("an unknown item of a resolved module names the qualified path", () => {
-    const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec.nope() }', {
+    const project = compileProject('import "vec";\nfn main() -> i32 { vec.nope() }', {
       resolve: (p) => (p === "vec.rho" ? "pub fn sum(xs: Array[i32]) -> i32 { 0 }" : null),
     });
     findDiag(project.result.diagnostics, ["undefined function 'vec.nope'"]);
@@ -1142,7 +1142,7 @@ describe("corpus: a wrong tail on a real module", () => {
   ].join("\n");
 
   function project(mainBody: string) {
-    return compileProject(`import "geom/vec.rho";\n${mainBody}`, {
+    return compileProject(`import "geom/vec";\n${mainBody}`, {
       path: "/proj/src/main.rho",
       // Only the rooted dependency candidate answers: a resolver that also
       // took the as-written spelling reads as an ambiguous import (E0212).
@@ -1209,7 +1209,7 @@ describe("corpus: a wrong tail on a real module", () => {
     // never claim the import is missing — the old wording did.
     assert.ok(!hit.message.includes("not imported"), hit.message);
     // The message names the head, so the span underlines `vec` alone.
-    const source = 'import "geom/vec.rho";\nfn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Red => 1,\n  };\n  0\n}';
+    const source = 'import "geom/vec";\nfn main() -> i32 {\n  let c = vec.Color.Red;\n  let n = match c {\n    vec.Red => 1,\n  };\n  0\n}';
     const headAt = source.indexOf("vec.Red");
     assert.deepEqual([hit.start, hit.end], [headAt, headAt + "vec".length]);
   });

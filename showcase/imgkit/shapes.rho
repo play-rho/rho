@@ -52,7 +52,7 @@
 // propagate; every run is leak-free.
 // version: 1.0.0
 
-import "color.rho";
+import "color";
 import "std/geom";
 import "std/math";
 

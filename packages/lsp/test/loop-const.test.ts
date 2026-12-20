@@ -218,7 +218,7 @@ describe("const: hover, completion and outline in the root file", () => {
 describe("const: qualified hover and completion through a project", () => {
   const dir = mkdtempSync(join(tmpdir(), "rho-lsp-const-mod-"));
   const lib = "/// The scaling factor.\npub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
-  const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
+  const main = 'import "lib";\n\nfn main() -> i32 {\n  lib.SCALE\n}\n';
   // The server resolves imports from disk, like the editor does.
   writeFileSync(join(dir, "main.rho"), main);
   writeFileSync(join(dir, "lib.rho"), lib);

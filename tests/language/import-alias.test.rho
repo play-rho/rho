@@ -7,9 +7,9 @@
 // spells; one path binds under two names in one file; and an aliased std
 // unit calls exactly like a plain one.
 
-import "alias/a/vec.rho" as va;
-import "alias/a/vec.rho";
-import "alias/b/vec.rho" as vb;
+import "alias/a/vec" as va;
+import "alias/a/vec";
+import "alias/b/vec" as vb;
 import "std/hex" as hx;
 import "std/test";
 

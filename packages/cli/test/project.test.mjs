@@ -573,7 +573,7 @@ describe("rho projects", () => {
       );
       writeFileSync(
         join(project, "src", "main.rho"),
-        'import "vector.rho";\n\nfn main() -> i32 {\n  let p = vector.Point { x: 20, y: 22 };\n  println("${vector.sum(p)}");\n  return vector.sum(p);\n}\n',
+        'import "vector";\n\nfn main() -> i32 {\n  let p = vector.Point { x: 20, y: 22 };\n  println("${vector.sum(p)}");\n  return vector.sum(p);\n}\n',
       );
       assert.equal(rhoIn(project, "run").status, 42);
 
@@ -651,7 +651,7 @@ describe("rho check's file-argument shapes", () => {
     );
     writeFileSync(
       join(project, "src", "main.rho"),
-      'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib.mk(3);\n  i.n\n}\n',
+      'import "lib";\n\nfn main() -> i32 {\n  let i = lib.mk(3);\n  i.n\n}\n',
     );
     return project;
   }
@@ -675,7 +675,7 @@ describe("rho check's file-argument shapes", () => {
       const project = scaffoldProject(dir);
       writeFileSync(
         join(project, "src", "probe.test.rho"),
-        'import "lib.rho";\n\nfn main() -> i32 {\n  let i = lib.mk(2);\n  i.n\n}\n',
+        'import "lib";\n\nfn main() -> i32 {\n  let i = lib.mk(2);\n  i.n\n}\n',
       );
       const entry = rhoIn(project, "check", join("src", "main.rho"));
       assert.equal(entry.status, 0, entry.stderr);

@@ -5,8 +5,8 @@
 // cannot be imported, it owns `main`) and holds it to the exact value the
 // program answers and the exact lines it prints.
 
-import "net.rho";
-import "parse.rho";
+import "net";
+import "parse";
 import "std/test";
 
 // The entry's score(): Ok counts as itself, transport failures count by

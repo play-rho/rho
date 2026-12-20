@@ -111,7 +111,7 @@ describe("rhoCompletionSource", () => {
     const make = result.options.find((option) => option.label === "make");
     assert.ok(make !== undefined, `the sibling export is offered: ${result.labels}`);
     assert.equal(typeof make.apply, "function", "the pick dispatches through a function");
-    assert.match(make.detail ?? "", /vec\.rho — pub fn make/, "the detail names the sibling and the signature");
+    assert.match(make.detail ?? "", /vec — pub fn make/, "the detail names the sibling and the signature");
   });
 
   it("no siblings, no auto-imports: a sibling-only name is not offered", async () => {
@@ -145,7 +145,7 @@ describe("toCmCompletion: the apply-carrying shapes", () => {
       label: "push",
       apply: "push",
       snippet: "push(${1:value})$0",
-      additionalEdits: [{ start: 0, end: 0, text: 'import "vec.rho";\n' }],
+      additionalEdits: [{ start: 0, end: 0, text: 'import "vec";\n' }],
     });
     assert.equal(typeof completion.apply, "function", "the snippet expansion is the apply");
     // The snippet path's apply is the expansion closure, not the plain string.
@@ -156,7 +156,7 @@ describe("toCmCompletion: the apply-carrying shapes", () => {
     const completion = toCmCompletion({
       label: "make",
       apply: "vec.make",
-      additionalEdits: [{ start: 0, end: 0, text: 'import "vec.rho";\n' }],
+      additionalEdits: [{ start: 0, end: 0, text: 'import "vec";\n' }],
     });
     assert.equal(typeof completion.apply, "function", "the import-riding pick is a function");
   });

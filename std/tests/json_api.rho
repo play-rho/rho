@@ -4,7 +4,7 @@
 // surrogate pairs; the number law (exact doubles, Int edges, overflow
 // to Float, infinities); the positioned errors; structural equality;
 // depth; and the whole access API. JS asserts the exact lines.
-import "../json.rho";
+import "../json";
 
 // Render Bytes on one line: printable ASCII as-is, the two usual
 // whitespace bytes as their escapes, everything else as \xXX (so no
@@ -432,6 +432,71 @@ fn main() -> i32 {
     },
     Result.Err(e) => {
       println("ao=ERR ${json.errMsg(e)}@${json.errPos(e)}");
+    },
+  }
+
+  // --- member-sort laws: the canonical order a closed object answers ---
+  // The 30-member object rides the member sort's large-list branch (the
+  // reverse order is its worst case) and must answer exactly the same
+  // sorted, deduped array the small objects answer: keys ascending, equal
+  // keys collapsed to the first position with the LAST value.
+  let mut rev = "{";
+  let mut i = 0;
+  while i < 30 {
+    if i > 0 {
+      rev += ",";
+    }
+    rev += "\"k${29 - i}\":${i * 11}";
+    i += 1;
+  }
+  rev += "}";
+  println("ms1=${canon(rev)}");
+  // Duplicates inside the large list: k12 twice, k4 three times, each
+  // surviving at its sorted position with the last value.
+  let mut dups = "{";
+  let mut j = 0;
+  while j < 30 {
+    if j > 0 {
+      dups += ",";
+    }
+    dups += "\"k${29 - j}\":${j}";
+    if j == 5 {
+      dups += ",\"k12\":999";
+    }
+    if j == 17 {
+      dups += ",\"k4\":777,\"k4\":888";
+    }
+    j += 1;
+  }
+  dups += "}";
+  println("ms2=${canon(dups)}");
+  // The already-sorted large list (one sorted run — zero merges needed)
+  // answers the same order byte for byte.
+  let mut sorted = "{";
+  let mut k = 0;
+  while k < 30 {
+    if k > 0 {
+      sorted += ",";
+    }
+    sorted += "\"k${k}\":${k * 11}";
+    k += 1;
+  }
+  sorted += "}";
+  println("ms3=${canon(sorted)}");
+  // The small-list edges: one member, and a list whose members are ALL
+  // the same key (first position, last value).
+  println("ms4=${canon("{\"solo\":7}")}");
+  println("ms5=${canon("{\"a\":1,\"a\":2,\"a\":3}")}");
+  // get() over the closed 30-member object answers the values the
+  // serializer printed, and the member count is 30.
+  match json.parse(rev.intoBytes()) {
+    Result.Ok(v) => {
+      println(
+        "ms6=${json.asInt(json.get(v, "k0").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.asInt(json.get(v, "k15").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.asInt(json.get(v, "k29").unwrapOr(json.Json.Null)).unwrapOr(0 - 1)} ${json.memberCount(v)}",
+      );
+    },
+    Result.Err(e) => {
+      println("ms6=ERR ${json.errMsg(e)}@${json.errPos(e)}");
     },
   }
   0

@@ -95,7 +95,7 @@ const STD = join(REPO, "std");
 const STD_UNITS = [
   "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "codec", "case", "color", "csv", "crypto",
   "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
+  "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
 ];
 
 /**
@@ -103,8 +103,8 @@ const STD_UNITS = [
  * repo may carry. The MODULES lane is moving the repo's std imports to the
  * first-class `import "std/<name>";` spelling; these pages are authored in
  * that spelling (`data-needs="std/json"`, `import "std/json";`), while the
- * repo's example sources still carry `import "../std/json.rho";` and the
- * std units' own sibling imports (`import "text.rho";`, extension-less at
+ * repo's example sources still carry `import "std/json";` and the
+ * std units' own sibling imports (`import "text";`, extension-less at
  * the merge). The mapping is the same at build time (the closure walk) and
  * at runtime (the pages' std-unit fetcher, src/assets/std-units.ts):
  * `std/<name>` names repo `std/<name>.rho` and ships as

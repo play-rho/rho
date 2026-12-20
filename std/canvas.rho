@@ -103,7 +103,7 @@
 /// exists, and a host without the group refuses the module at
 /// instantiation, naming the import.
 
-import "math.rho";
+import "math";
 
 // The host surface's create and close: the size law rides the host's own
 // refusal (a request past it answers the dead canvas, handle 0), and close

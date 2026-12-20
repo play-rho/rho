@@ -74,12 +74,13 @@ const escapedForRegex = (text) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")
 // The embedded std sources (app/data/generated/std-sources.ts): the bytes
 // std-embed.ts serves and the Node-side sweeps (the deep-link compile sweep,
 // the reference runs the landing and playground tests compare the browser
-// against) resolve std imports through.
+// against) resolve std imports through. One canonical key per unit — the
+// candidate the law probes for `import "std/<stem>";`; a unit's own sibling
+// probes join against the importing unit's directory onto the same key.
 const STD_LAYER = new Map();
 for (const [stem, source] of Object.entries(STD_SOURCES)) {
-  for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
-    if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
-  }
+  const key = `std/${stem}.rho`;
+  if (!STD_LAYER.has(key)) STD_LAYER.set(key, source);
 }
 const DEPENDENCY_UNITS = new Map([
   ["std", Object.keys(STD_SOURCES).filter((stem) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(stem))],
@@ -558,10 +559,12 @@ describe("built website", () => {
     // joined with eight more (157 at 56 units), and the image-kernels and
     // webaudio landings carried eleven more (image 10 per-item fences
     // 3 -> 13, webaudio 1; the two units' module-intro fences render on
-    // the unit pages). Raise or lower the pin when std doc examples move.
+    // the unit pages); serial's two per-item fences (settings, open — the
+    // round trip and the refusal render on the unit page) bring 170.
+    // Raise or lower the pin when std doc examples move.
     const api = readFileSync(join(DIST, "api/index.html"), "utf8");
     const apiFigures = [...api.matchAll(/<figure class="api-doc-code"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
-    assert.equal(apiFigures.length, 168, "the api page's doc-fence count drifted");
+    assert.equal(apiFigures.length, 170, "the api page's doc-fence count drifted");
     for (const figure of apiFigures) {
       const href = /btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
       assert.ok(href?.startsWith("../playground/?code="), `api: '${href?.slice(0, 50)}…' does not open the playground`);
@@ -688,7 +691,7 @@ describe("built website", () => {
       const unit = query.get("std");
       if (unit !== null) {
         assert.ok(STD_SOURCES[unit] !== undefined, `a ?std= link names no shipped unit: '${unit}'`);
-        files.set("main.rho", `import "std/${unit}.rho";\n\nfn main() -> i32 {\n  0\n}\n`);
+        files.set("main.rho", `import "std/${unit}";\n\nfn main() -> i32 {\n  0\n}\n`);
         files.set(`std/${unit}.rho`, STD_SOURCES[unit]);
         return { files, std: true };
       }
@@ -716,9 +719,40 @@ describe("built website", () => {
       const { files, std } = filesOf(href);
       if (std) stdPayloads += 1;
       if (files.size > 1) multiFilePayloads += 1;
+      // The resolver's contract (the module law): the candidate arrives
+      // AS WRITTEN for a probe under the importing file's directory — the
+      // host joins it against that directory and answers located ({source,
+      // display}), exactly what src/assets/playground.ts's engine does, so
+      // a std unit's bare sibling import (`import "dsp";` inside
+      // std/audio.rho) lands on the std/<stem>.rho key the layer carries.
+      const joined = (path, importingFile) => {
+        const dir = importingFile.includes("/") ? importingFile.slice(0, importingFile.lastIndexOf("/")) : "";
+        return dir === "" ? path : `${dir}/${path}`;
+      };
+      // The builtin std scope rides every payload the way the playground's
+      // engine carries it: a bare unit import (`import "json";`, the std
+      // landing's own voice) routes through the dependency's root the same
+      // embedded layer answers.
       const compiled = compiler.compileProject(files.get("main.rho"), {
         path: "main.rho",
-        resolve: (path) => files.get(path) ?? stdLayer.get(path) ?? null,
+        resolve: (path, importingFile) => {
+          const source =
+            files.get(path) ?? stdLayer.get(path) ?? files.get(joined(path, importingFile)) ?? stdLayer.get(joined(path, importingFile)) ?? null;
+          if (source !== null) {
+            const display = files.has(path) || stdLayer.has(path) ? path : joined(path, importingFile);
+            return { source, display };
+          }
+          // A dir-less root's bare unit name rides the std layer's
+          // canonical key (the single-file scope the CLI registers): the
+          // std-spelled copies a host fetched into the project itself
+          // answer first, the builtin layer is the fallback, and the
+          // project's own file keeps precedence.
+          if (!importingFile.includes("/") && !path.includes("/") && path.endsWith(".rho")) {
+            const bare = files.get(`std/${path}`) ?? stdLayer.get(`std/${path}`);
+            return bare === undefined ? null : { source: bare, display: `std/${path}` };
+          }
+          return null;
+        },
         dependencyUnits,
       });
       assert.equal(
@@ -749,9 +783,9 @@ describe("built website", () => {
     // recipe card, and the narrow-types landing re-spelling one std/bits
     // doc example off the retired unsigned method family. Every payload
     // still compiles on arrival.
-    assert.equal(stdPayloads, 57, "one ?std= arrival per shipped std unit");
-    assert.equal(whereOf.size, 592, "the unique-payload sweep saw the whole link set");
-    assert.equal(multiFilePayloads, 59, "the multi-file arrivals (the project cards + the ?std= projects)");
+    assert.equal(stdPayloads, 58, "one ?std= arrival per shipped std unit");
+    assert.equal(whereOf.size, 599, "the unique-payload sweep saw the whole link set");
+    assert.equal(multiFilePayloads, 60, "the multi-file arrivals (the project cards + the ?std= projects)");
 
     // The spec page's formatter demo is a real program on both halves now:
     // the "after" its link opens is the formatter's exact reprint of the
@@ -1332,7 +1366,7 @@ describe("built website", () => {
     // show what the tool actually produced.
     const interop = readFileSync(join(DIST, "docs/interop/index.html"), "utf8");
     const interopPlain = plainCode(interop);
-    for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry.rho";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
+    for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
       assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
     }
     // The generated declarations file, verbatim from the plugin.
@@ -1880,11 +1914,12 @@ describe("built website", () => {
     // recording (this leg rides the Chrome suite, so the fast loop never
     // saw them land); decimal and linalg joined on master since; canvas and
     // fill40b's log, lru and xml made the shipped list 56; webaudio (the
-    // 57th unit, the AudioWorklet landing) makes it 57.
+    // 57th unit, the AudioWorklet landing) made it 57; serial (the
+    // recorded-transcript host binding, todo 35) makes it 58.
     const units = [
       "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "canvas", "checked", "clock", "case", "codec", "color", "csv", "crypto",
       "decimal", "deque", "design", "dsp", "fmt", "font", "geom", "hash", "hex", "hyphen", "image", "inflate", "ini", "io", "iter", "json", "linalg", "log", "lru", "math", "nn", "omap",
-      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
+      "parse", "pdf", "pqueue", "props", "random", "regex", "securerandom", "serial", "simd", "sort", "svg", "tex", "test", "text", "time", "unicode", "video", "wav", "webaudio", "xml",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -2496,7 +2531,9 @@ describe("built website", () => {
     // .fromBits and string.fromBytes twins' doc runs) and canvas plus
     // fill40b's log/lru/xml fences joined (measures 160.09). Raise when the
     // documented surface grows.
-    assert.ok(gzipKb("api") < 168, "api grew past its budget");
+    // serial's api section (two per-item fences and their tables) grew
+    // the generated data past the 168 recording (measures 168.24).
+    assert.ok(gzipKb("api") < 172, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text) and
@@ -2574,7 +2611,9 @@ describe("built website", () => {
     // site still ships it whole and separate — exports narrowed to the
     // names the pages actually read (the language services' `check`
     // included), so nothing dead loads by URL.
-    assert.ok(gzipKb("compiler") < 266, "compiler.js grew past its budget");
+    // The module law's resolver and refusals (E0212/E0224 and the located
+    // answers) grew the bundle past the 266 recording (measures 266.16).
+    assert.ok(gzipKb("compiler") < 270, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section, one entry
     // per documented std item (title, root-relative URL with anchor, page
     // label, a prose snippet — code blocks excluded), read back from the
@@ -3018,7 +3057,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 57, "one card per std unit");
+      assert.equal(cards.length, 58, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3032,7 +3071,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 57, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 58, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -3176,11 +3215,11 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // The generated body: one section per unit plus builtins (the static
       // suite pins the exact set); the translatable prose sits around the
-      // tables. 57 units ship now (webaudio35's audio graph joined the
-      // canvas-plus-fill40b set the 56-recording pinned).
+      // tables. 58 units ship now (serial, todo 35's recorded-transcript
+      // host binding, joined the webaudio set the 57-recording pinned).
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        58,
+        59,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -3227,10 +3266,10 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      // 57 unit sections, each with its own unit-page link (canvas plus
-      // fill40b's log, lru and xml, then webaudio35's audio graph, joined
-      // after the 52-recording); builtins ships none.
-      assert.equal(sourceLinks.length, 57, "one unit-page link per unit section (builtins ships none)");
+      // 58 unit sections, each with its own unit-page link (canvas plus
+      // fill40b's log, lru and xml, then webaudio35's audio graph, then
+      // serial, joined after the 52-recording); builtins ships none.
+      assert.equal(sourceLinks.length, 58, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -3392,6 +3431,7 @@ describe("website in a real browser", () => {
         "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
       );
       assert.deepEqual(kinds, [
+        "Added",
         "Changed",
         "Added",
         "Changed",
@@ -5592,7 +5632,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.querySelector('#output .value') !== null");
       await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
       const vecSource = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
-      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
+      const mainSource = 'import "vec";\n\nfn main() -> i32 {\n  vec.triple(14)\n}\n';
       const state = await page.evaluate(
         `(() => {
           const project = window.rhoPlayground.project;
@@ -5868,7 +5908,7 @@ describe("website in a real browser", () => {
       // failure line under it.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb.rho";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
+          'import "comb";\nimport "std/test";\n\nfn main() -> i32 {\n  let s = test.suiteNew();\n  let s = test.eqStr(s, "the odds", "wrong", comb.text(49, 6));\n  println(test.report(s));\n  test.exitCode(s)\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
@@ -5886,7 +5926,7 @@ describe("website in a real browser", () => {
       // compiler's line.
       await page.evaluate(
         `window.rhoPlayground.project.write('main.test.rho', ${JSON.stringify(
-          'import "comb.rho";\n\nfn main() -> i32 {\n  let bad: string = 3;\n  0\n}\n',
+          'import "comb";\n\nfn main() -> i32 {\n  let bad: string = 3;\n  0\n}\n',
         )})`,
       );
       await page.evaluate("window.rhoPlayground.tests.run('main.test.rho')");
@@ -6284,7 +6324,7 @@ describe("website in a real browser", () => {
       await page.click("#diagnostics .rho-fix-apply");
       assert.match(
         await page.evaluate("window.rhoPlayground.editor.getText()"),
-        /import "vec\.rho";\n[\s\S]*vec.triple\(3\)/,
+        /import "vec\";\n[\s\S]*vec.triple\(3\)/,
         "the import line and the use spelled through its module",
       );
       await page.click("#run");

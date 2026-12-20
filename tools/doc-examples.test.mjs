@@ -32,17 +32,34 @@ import {
   compileProject,
   format,
   instantiateRho,
+  parseSerialTranscript,
+  replayDeviceMaker,
   rhoCanvasGroupFor,
   rhoClockGroupFor,
+  rhoSerialGroupFor,
   rhoWebAudioGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import { docBlocksOf, docCompilePlan } from "./doc-examples.mjs";
+import { stdScopes } from "./import-resolver.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const STD_DIR = join(ROOT, "std");
 const EXAMPLES_DIR = join(ROOT, "examples");
 const STD_DOCS_DIR = join(ROOT, "tests", "std-docs");
 const CLI_PATH = join(ROOT, "packages", "cli", "dist", "cli.js");
+/** The recorded serial ports the doc examples (and the std-docs pins) run against. */
+const SERIAL_FIXTURES = join(ROOT, "std", "tests", "fixtures", "serial");
+
+/** The fixture directory's transcripts, parsed — the replay farm the serial groups bind. */
+function loadSerialTranscripts() {
+  return readdirSync(SERIAL_FIXTURES)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const parsed = parseSerialTranscript(readFileSync(join(SERIAL_FIXTURES, name), "utf8"));
+      if (!parsed.ok) throw new Error(`fixture ${name}: ${parsed.error}`);
+      return parsed.transcript;
+    });
+}
 
 /** The disk resolver the CLI compiles with: an import path as written, resolved against the importing file's directory. */
 function resolveImport(path, importingFile) {
@@ -80,16 +97,19 @@ async function runDocBlock(file, block) {
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed for a doc block");
   // The built-in host groups a doc block may reach (the clock, the
-  // canvas, the audio graph), merged under one imports object; the canvas
-  // and audio bindings keep their attach hooks — the group functions
-  // read or write module memory during each pixel or capture call, so
-  // they need the instance before main runs.
+  // canvas, the audio graph, the recorded serial ports), merged under one
+  // imports object; the canvas, audio and serial bindings keep their
+  // attach hooks — the group functions read or write module memory during
+  // each pixel, capture or exchange call, so they need the instance
+  // before main runs.
   const canvasBinding = rhoCanvasGroupFor(compiled.wasm);
   const audioBinding = rhoWebAudioGroupFor(compiled.wasm);
+  const serialBinding = rhoSerialGroupFor(compiled.wasm, replayDeviceMaker(loadSerialTranscripts()));
   const groups = {
     ...(rhoClockGroupFor(compiled.wasm) ?? {}),
     ...(canvasBinding?.imports ?? {}),
     ...(audioBinding?.imports ?? {}),
+    ...(serialBinding?.imports ?? {}),
   };
   const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
@@ -100,6 +120,7 @@ async function runDocBlock(file, block) {
   );
   canvasBinding?.attach(instance);
   audioBinding?.attach(instance);
+  serialBinding?.attach(instance);
   let trapped = null;
   try {
     instance.exports.main();
@@ -192,10 +213,14 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
   const SUITE_FILES = readdirSync(STD_DOCS_DIR).filter((f) => f.endsWith(".test.rho")).sort();
 
   it("rho test runs the whole std-docs tree green — the verdict is the run's exit status, the tally is pinned", () => {
-    const run = spawnSync(process.execPath, [CLI_PATH, "test", "tests/std-docs"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    });
+    const run = spawnSync(
+      process.execPath,
+      [CLI_PATH, "test", "--serial-transcripts", SERIAL_FIXTURES, "tests/std-docs"],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+      },
+    );
     assert.equal(
       run.status,
       0,
@@ -206,7 +231,7 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
     assert.equal(
       run.stdout,
       [
-        "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json",
+        "✔ std docs: codecs — base64, bytesio, codec, csv, hash, ini, inflate, io, json, serial",
         "✔ std docs: collections — arrays, bitset, deque, iter, omap, pqueue, sort",
         "✔ std docs: crypto — crypto, securerandom",
         "✔ std docs: graphics — color, font, geom, pdf, tex",
@@ -230,13 +255,23 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
       const path = join(STD_DOCS_DIR, name);
       const source = readFileSync(path, "utf8");
       assert.equal(format(source), source, `${name} is not formatter-clean`);
-      const project = compileProject(source, { path, resolve: resolveImport });
+      const project = compileProject(source, { path, resolve: resolveImport, scopes: stdScopes() });
       assert.equal(
         project.result.ok,
         true,
         `${name} failed to compile:\n${project.result.diagnostics.map((d) => d.message).join("\n")}`,
       );
-      const instance = await instantiateRho(project.result.wasm.slice(), () => {});
+      // The serial group binds the recorded fixtures, the farm the
+      // std-docs pins' serial examples run against.
+      const serialBinding = rhoSerialGroupFor(project.result.wasm, replayDeviceMaker(loadSerialTranscripts()));
+      const groups = serialBinding?.imports ?? {};
+      const instance = await instantiateRho(
+        project.result.wasm.slice(),
+        () => {},
+        undefined,
+        Object.keys(groups).length > 0 ? { imports: groups } : undefined,
+      );
+      serialBinding?.attach(instance);
       const value = instance.exports.main();
       assert.equal(value, 0, `${name}'s main() must return the green exit status`);
       assert.equal(instance.exports.__rho_live_objects(), 0, `${name} must end leak-free`);
@@ -257,10 +292,14 @@ describe("the std-docs suites: the doc examples' character-exact pins", () => {
     const copyPath = join(STD_DOCS_DIR, "docfence-corrupted.test.rho");
     writeFileSync(copyPath, corrupted);
     try {
-      const run = spawnSync(process.execPath, [CLI_PATH, "test", copyPath], {
-        cwd: ROOT,
-        encoding: "utf8",
-      });
+      const run = spawnSync(
+        process.execPath,
+        [CLI_PATH, "test", "--serial-transcripts", SERIAL_FIXTURES, copyPath],
+        {
+          cwd: ROOT,
+          encoding: "utf8",
+        },
+      );
       assert.equal(run.status, 1, `the corrupted copy must fail:\n${run.stdout}\n${run.stderr}`);
       assert.match(run.stdout, /✘ std docs: codecs .* — main\(\) returned 1/);
       assert.match(run.stderr, /hash.xxh64: want "ef46db3751d8e9998/);

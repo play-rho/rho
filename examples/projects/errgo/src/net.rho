@@ -5,7 +5,7 @@
 // it implicitly — no match ladder at any call site. A failure converts
 // once, at the boundary, and keeps its payload.
 
-import "parse.rho";
+import "parse";
 
 /// The app's error surface: a transport failure keeps its host string,
 /// and a parse failure is wrapped with the stage where it surfaced.

@@ -6,7 +6,7 @@
 // runs this file and pins the printed lines in code; the verdict is the
 // exit status (0).
 
-import "../../../std/time.rho";
+import "std/time";
 
 fn civilStr(c: time.Civil) -> string {
   "(${c.year},${c.month},${c.day} ${c.hour}:${c.minute}:${c.second})"

@@ -30,15 +30,15 @@
 // the report says so and the run exits 0 — nothing failed, there is
 // nothing to fail.
 
-import "../../../std/json.rho";
-import "../../../std/text.rho";
-import "analyze.rho";
-import "csvlog.rho";
-import "jsonl.rho";
-import "model.rho";
-import "readin.rho";
-import "report.rho";
-import "summary.rho";
+import "analyze";
+import "csvlog";
+import "jsonl";
+import "model";
+import "readin";
+import "report";
+import "std/json";
+import "std/text";
+import "summary";
 
 fn main() -> i32 {
   let lines = readin.readAllLines();

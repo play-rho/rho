@@ -27,6 +27,7 @@
  */
 
 import { describe, it } from "node:test";
+import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -43,21 +44,12 @@ const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const demoDir = join(rootDir, "demo");
 const cliPath = join(rootDir, "packages", "cli", "dist", "cli.js");
 
-function diskResolver() {
-  return (path, importingFile) => {
-    try {
-      return readFileSync(join(dirname(importingFile), path), "utf8");
-    } catch {
-      return null;
-    }
-  };
-}
 
 async function compileMain() {
   const mainPath = join(demoDir, "tools", "initool", "main.rho");
   const project = compileProject(readFileSync(mainPath, "utf8"), {
     path: mainPath,
-    resolve: diskResolver(),
+    resolve: diskResolver(), scopes: stdScopes(),
   });
   const result = project.result;
   assert.equal(
@@ -73,7 +65,7 @@ async function compileWriter() {
   const wPath = join(demoDir, "tools", "initool", "wmain.rho");
   const project = compileProject(readFileSync(wPath, "utf8"), {
     path: wPath,
-    resolve: diskResolver(),
+    resolve: diskResolver(), scopes: stdScopes(),
   });
   const result = project.result;
   assert.equal(result.ok, true);
@@ -389,7 +381,7 @@ describe("initool programs", () => {
     const source = readFileSync(join(demoDir, "tools", "initool", "initool.test.rho"), "utf8");
     const project = compileProject(source, {
       path: join(demoDir, "tools", "initool", "initool.test.rho"),
-      resolve: diskResolver(),
+      resolve: diskResolver(), scopes: stdScopes(),
     });
     assert.equal(project.result.ok, true);
     const run = await runProg(project.result.wasm, Buffer.alloc(0));

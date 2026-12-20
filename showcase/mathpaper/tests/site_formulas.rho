@@ -4,10 +4,10 @@
 // through the real pipeline at build time, splits the stdout on the
 // markers and inlines the SVGs into the generated page data — the site
 // can only ever show formulas that compiled here.
-import "../glyphs.rho";
-import "../layout.rho";
-import "../parse.rho";
-import "../render.rho";
+import "../glyphs";
+import "../layout";
+import "../parse";
+import "../render";
 
 fn emit(f: glyphs.Font, src: string) -> i32 {
   match parse.parse(src) {

@@ -14,7 +14,7 @@ when this file and a unit disagree, the unit's pins decide.
   block), followed by the module's `///` doc run: the laws a reader needs
   — the value laws, the error paths, the deterministic-and-leak-free
   guarantee — stated in prose, never machine-parsed.
-- Units import siblings by relative path (`import "math.rho";`) at the
+- Units import siblings by relative path (`import "math";`) at the
   top, after the doc run. An unused import is a real cost: the compiler
   retains the imported unit's message literals even when nothing calls
   it, and the `tools/std-tests-*.test.mjs` suites pin the per-unit wasm bounds that

@@ -9,8 +9,8 @@
 // against the host's own crypto module), and ctEqual's laws ride fixed
 // digests: equal contents true, a differing byte anywhere false, a length
 // mismatch false, and the empty pair true.
-import "../crypto.rho";
-import "../hex.rho";
+import "../crypto";
+import "../hex";
 
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).

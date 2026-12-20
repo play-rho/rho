@@ -338,7 +338,7 @@ describe("type checker", () => {
 
 describe("checker: modules", () => {
   it("rejects an import in single-file mode instead of ignoring it, and reports each one", () => {
-    const result = check('import "std.rho";\nimport "other.rho";\n\nfn main() -> i32 {\n  0\n}\n');
+    const result = check('import "std";\nimport "other";\n\nfn main() -> i32 {\n  0\n}\n');
     assert.equal(result.ok, false);
     const messages = result.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
     assert.deepEqual(messages, [
@@ -722,7 +722,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     // lib.rho declares array_new under `lib.array_new`; the root's bare
     // call consults only the root's own names, so the builtin answers.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
+      'import "lib";\nfn main() -> i32 {\n  let mut a = Array.new();\n  a.push(9);\n  return a.len() * 10 + lib.array_new(1);\n}',
       { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
     );
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));

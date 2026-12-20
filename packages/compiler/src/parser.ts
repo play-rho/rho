@@ -727,7 +727,7 @@ class Parser {
   }
 
   /**
-   * `import "vector.rho";` — a module path written as a string literal. The
+   * `import "vector";` — a module path written as a string literal. The
    * path resolves relative to the importing file's directory; without an
    * alias the module's name is the file's stem and becomes the qualifier for
    * its items (`vector.Item`). `import "std/json" as j;` names the module
@@ -748,7 +748,7 @@ class Parser {
       path = unescapeStringLiteral(tok.text);
     } else {
       this.error(
-        `expected a module path string after 'import' (for example import "vector.rho"), found ${this.tokenDesc(tok)}`,
+        `expected a module path string after 'import' (for example import "vector"), found ${this.tokenDesc(tok)}`,
         tok.span,
       );
     }

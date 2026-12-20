@@ -748,6 +748,49 @@
         ]
       },
       "note": "one run of lab/funcref-ab.mjs serves both sides \u2014 this row and funcref-node.json's share it (the compspeed-after precedent); the harness writes both records per invocation"
+    },
+    {
+      "record": "unswitch.json",
+      "kind": "absolute",
+      "harness": "lab/unswitch-ab.mjs",
+      "engines": "rho on V8 (min-of-25 interleaved, churn-guarded) and wasmtime 40.0.0 (min-of-25 spawns, stdout/exit/stderr equality per round)",
+      "retake": {
+        "command": [
+          "node",
+          "lab/unswitch-ab.mjs",
+          "--out-dir",
+          "{out}"
+        ],
+        "out": "results/walls-retake/",
+        "headlines": [
+          "v8",
+          "wasmtime"
+        ]
+      },
+      "note": "the loop-unswitching lever's record (the lever landed with it, so both sides re-run on the current tree via the harness's own compiled variants \u2014 era-free); the v8 and wasmtime blocks carry the per-kernel guard-wide/guard-wide ratios against the byte-identical control band 0.94-1.06"
+    },
+    {
+      "record": "stdalg.json",
+      "kind": "absolute",
+      "harness": "lab/stdalg/run.mjs",
+      "engines": "rho on V8 (8 interleaved passes, best-of per program); the A/B side compiles the same kernels against the pre-fix std/json snapshot (lab/stdalg/before-json.rho) and the current tree",
+      "retake": {
+        "command": [
+          "node",
+          "lab/stdalg/run.mjs",
+          "--out",
+          "{out}"
+        ],
+        "out": "results/walls-retake/stdalg.json",
+        "headlines": [
+          "jsort.sizes.5.beforeMs",
+          "jsort.sizes.5.afterMs",
+          "wide.sizes.3.perCharMs",
+          "wide.sizes.3.onceMs",
+          "inisec.sizes.4.parseMs"
+        ]
+      },
+      "note": "the std-algorithms census record (lane-stdalg): the json member-sort A/B (16 objects x M reverse-ordered members, before = the insertion-sort snapshot, after = the hybrid natural merge \u2014 checksums gated equal per size) plus the two kept sites' growth curves (unicode.isWideChar per char vs one columnWidth; ini findSection's O(S^2)); the harness writes the whole record per invocation, both A/B sides re-run on the current tree, no era worktree"
     }
   ]
 }

@@ -8,7 +8,7 @@
 // The checks spell the mut self method form (`let mut s = test.suite();
 // s.eqI32(...)`, the unit's preferred shape); eq[T] pins the generic ==
 // check over the builtin structural equality and a user Eq impl.
-import "../test.rho";
+import "../test";
 
 // The composite checks compare: two distinct instances render identically
 // through Show when their fields do, and the user Eq impl compares by fields.

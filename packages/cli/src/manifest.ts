@@ -1099,7 +1099,7 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       '# ord = "string"',
       "",
       "# Dependencies (optional): a name maps either to a directory inside the",
-      '# project — `import "name/file.rho";` resolves file.rho under it — or,',
+      '# project — `import "name/file";` resolves file.rho under it — or,',
       '# with the { npm = "..." } spelling, to an npm package you installed',
       "# with `npm install <name>`; `import \"name/module\";` then resolves",
       "# module.rho under the installed package. The compiler never fetches:",

@@ -5,9 +5,9 @@
 // raster from the recurrence and predicts the encoded bytes from its own
 // PNG-twin encoder, so the pins here are independent of this driver's
 // arithmetic. One line per case.
-import "../bytesio.rho";
-import "../hash.rho";
-import "../image.rho";
+import "../bytesio";
+import "../hash";
+import "../image";
 
 // Unwraps a decode result; every decode here is valid by construction.
 fn imgOf(r: Result[image.Image, image.ImageErr]) -> image.Image {

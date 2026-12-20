@@ -179,7 +179,7 @@ describe("deprecation lint W0202: warning-only", () => {
     // The root file is itself a std unit (the lint's audience), so the bare
     // spelling resolves and warns; the warning rides the project result.
     const project = compileProject(
-      'import "lib.rho";\nfn main() -> i32 {\n  let a = array_new();\n  return a.len();\n}',
+      'import "lib";\nfn main() -> i32 {\n  let a = array_new();\n  return a.len();\n}',
       {
         resolve: (path) => (path === "lib.rho" ? "pub fn helper() -> i32 { return 1; }\n" : null),
         path: "/toolchain/std/unit.rho",

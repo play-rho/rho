@@ -5,7 +5,7 @@
 // refusal of words. tools/demo.test.mjs compiles and runs this file and
 // pins the printed lines in code; the verdict is the exit status (0).
 
-import "../../../std/parse.rho";
+import "std/parse";
 
 fn show32(r: Result[i32, parse.ParseErr]) -> string {
   match r {

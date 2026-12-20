@@ -31,7 +31,7 @@ The packs and the whole six-tarball recipe live in the root README's
 ## What it serves
 
 Diagnostics, hover with types and signatures, go to definition (across
-`import "file.rho";` boundaries), completion that answers for the position —
+`import "file";` boundaries), completion that answers for the position —
 after a dot the receiver's impl methods and built-in collection methods with
 concrete type arguments; where a type is written only types, a trait among
 them as the `dyn Trait` item; after `dyn`, in a bound and after `impl` the
@@ -45,10 +45,10 @@ files) and whole-document formatting that follows the same contract as
 On top of that: semantic tokens (a small, honest legend driven by the real
 token stream and the analysis tables), quick fixes whose every edit is exact —
 the `f[T](x)` turbofish removal, a rename to a single close candidate, and an
-`import "file.rho";` insertion when exactly one sibling file exports the name
+`import "file";` insertion when exactly one sibling file exports the name
 (or, when the directory offers no exporter, one file under the document's
 project dependency roots, spelled the way the build routes it:
-`import "geom/vec.rho";`) —
+`import "geom/vec";`) —
 selection ranges along the AST spine, range formatting of the enclosing
 declaration (spliced only when proven byte-identical to a whole-document
 format), workspace symbols over the open projects,

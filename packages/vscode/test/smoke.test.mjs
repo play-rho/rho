@@ -132,7 +132,7 @@ const SUGAR_SOURCE = [
  * sibling's own coordinates under the sibling's own URI. Healing the sibling
  * on disk (the real file watcher) clears both.
  */
-const IMPORTER_SOURCE = 'import "sibling.rho";\n\nfn main() -> i32 {\n  sibling.broken()\n}\n';
+const IMPORTER_SOURCE = 'import "sibling";\n\nfn main() -> i32 {\n  sibling.broken()\n}\n';
 const SIBLING_BROKEN = "pub fn broken() -> i32 {\n  return ghost;\n}\n";
 const SIBLING_HEALTHY = "pub fn broken() -> i32 {\n  return 1;\n}\n";
 

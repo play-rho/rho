@@ -5,7 +5,7 @@
 // extreme scales — every line `tag=msg@pos` (or `tag=ok ...`), the JS
 // side pinning each exactly (tools/std-malformed.test.mjs). Zero live
 // objects on exit.
-import "../color.rho";
+import "../color";
 
 // One refusal line for a fromHex/fromHexRgba result: msg@pos or ok-hex.
 fn hexLine(r: Result[color.Rgba, color.ColorErr]) -> string {

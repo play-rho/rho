@@ -1881,7 +1881,7 @@ function genCharStringProgram(r) {
 
 /** math.pi()/e() through a std import: comparisons, truncation folds, exact sqrt/pow, and pi inside a loop. Compiled through compileProject with the std resolver. */
 function genMathProgram(r) {
-  let main = `import "../math.rho";\n\nfn main() -> i32 {\n  let mut acc = 0;\n`;
+  let main = `import "../math";\n\nfn main() -> i32 {\n  let mut acc = 0;\n`;
   let x0 = 0;
   main += `  let p = math.pi();\n  let e = math.e();\n`;
   main += `  if p > 3.14 && p < 3.15 {\n    acc += 1;\n  }\n  if e > 2.71 && e < 2.72 {\n    acc += 2;\n  }\n`;
@@ -2004,7 +2004,7 @@ function genCrossUnitProject(r) {
       "",
     ].join("\n");
   }
-  let main = ['import "box.rho";', 'import "store.rho";', "", "enum Own {", "  V(Option[i32]),", "  W,", "}", "", "fn main() -> i32 {", "  let mut x0 = 0;"].join("\n") + "\n";
+  let main = ['import "box";', 'import "store";', "", "enum Own {", "  V(Option[i32]),", "  W,", "}", "", "fn main() -> i32 {", "  let mut x0 = 0;"].join("\n") + "\n";
   // Foreign struct literal: bare builtin ctors against the unit's field types.
   main += `  let b = box.Box { label: Some("${lbl}"), n: Some(${boxN}) };\n`;
   main += `  x0 += b.label.unwrapOr("").len() * 50 + b.n.unwrapOr(0);\n`;
@@ -2838,7 +2838,7 @@ function lowerBoundMirror(a, v, less) {
 function genStdProgram(r) {
   const units = r.shuffle(["sort", "arrays", "iter", "text"]).slice(0, r.int(2, 4));
   let src = "";
-  for (const u of units) src += `import "../${u}.rho";\n`;
+  for (const u of units) src += `import "../${u}";\n`;
   src += "\n";
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
@@ -3200,7 +3200,7 @@ function genSugarProgram(r) {
   const units = r.shuffle(["text", "iter", "arrays"]).slice(0, r.int(1, 3));
   const ambig = units.includes("text") && units.includes("arrays") && r.chance(0.1);
   let src = "";
-  for (const u of units) src += `import "../${u}.rho";\n`;
+  for (const u of units) src += `import "../${u}";\n`;
   src += "\n";
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   let x0 = 0;
@@ -3218,7 +3218,7 @@ function genSugarProgram(r) {
   if (sites.some((t) => ["map", "filter", "sum", "count", "position", "takeDrop", "fold", "maxBy"].includes(t)) && !units.includes("iter")) units.push("iter");
   if (sites.some((t) => ["concat", "copyOf", "slice"].includes(t)) && !units.includes("arrays")) units.push("arrays");
   src = "";
-  for (const u of units) src += `import "../${u}.rho";\n`;
+  for (const u of units) src += `import "../${u}";\n`;
   src += "\n";
   const xs = Array.from({ length: r.int(3, 6) }, () => r.int(0, 40));
   if (sites.some((t) => ["trim", "split", "contains", "indexOf", "padStart", "compare"].includes(t))) {
@@ -3433,7 +3433,7 @@ function genDepProject(r) {
   // dependency its manifest routes.
   files.push(["/proj/vendor/geomlib/inner/core.rho", `pub fn depth() -> i32 {\n  ${depth}\n}\n`]);
   files.push(["/proj/vendor/geomlib/shape.rho", [
-    'import "inner/core.rho";',
+    'import "inner/core";',
     "pub struct Point {",
     "  x: i32,",
     "  y: i32,",
@@ -3443,11 +3443,11 @@ function genDepProject(r) {
     "}",
   ].join("\n")]);
   const scaleK = r.int(2, 4);
-  files.push(["/proj/vendor/geomlib/scale.rho", `import "inner2/one.rho";\n\npub fn scale(v: i32) -> i32 {\n  v * ${scaleK} + one.one()\n}\n`]);
+  files.push(["/proj/vendor/geomlib/scale.rho", `import "inner2/one";\n\npub fn scale(v: i32) -> i32 {\n  v * ${scaleK} + one.one()\n}\n`]);
   files.push(["/proj/vendor/geomlib/inner2/one.rho", `pub fn one() -> i32 {\n  1\n}\n`]);
   // The root project's sibling module — it routes dep imports too.
   files.push(["/proj/src/util.rho", [
-    'import "geomlib/inner/core.rho";',
+    'import "geomlib/inner/core";',
     "pub fn twice() -> i32 {",
     "  core.depth() * 2",
     "}",
@@ -3456,9 +3456,9 @@ function genDepProject(r) {
   // route through the SAME dep prefix, the sibling, and the dep's second
   // unit — four different resolutions in one file.
   const main = [
-    'import "geomlib/shape.rho";',
-    'import "geomlib/scale.rho";',
-    'import "util.rho";',
+    'import "geomlib/shape";',
+    'import "geomlib/scale";',
+    'import "util";',
     "",
     "fn main() -> i32 {",
     `  let p = shape.Point { x: ${px}, y: ${py} };`,
@@ -3486,8 +3486,8 @@ function genDepProject(r) {
     files.push(["/proj/vendor/geomlib/shakeA.rho", `pub fn shake(s: string) -> i32 {\n  s.len()\n}\n`]);
     files.push(["/proj/vendor/geomlib/shakeB.rho", `pub fn shake(s: string) -> i32 {\n  s.len() * 2\n}\n`]);
     const ambigMain = [
-      'import "geomlib/shakeA.rho";',
-      'import "geomlib/shakeB.rho";',
+      'import "geomlib/shakeA";',
+      'import "geomlib/shakeB";',
       "",
       "fn main() -> i32 {",
       '  "ab".shake()',
@@ -3507,7 +3507,7 @@ function genDepProject(r) {
   if (withModuleMain) {
     const shapeIdx = files.findIndex(([name]) => name === "/proj/vendor/geomlib/shape.rho");
     files[shapeIdx] = ["/proj/vendor/geomlib/shape.rho", [
-      'import "inner/core.rho";',
+      'import "inner/core";',
       "pub struct Point {",
       "  x: i32,",
       "  y: i32,",
@@ -3785,9 +3785,9 @@ function genInflateCase(r) {
   for (let i = 0; i < rounds; i++) buf = mutateInflateStream(r, buf);
   // The generated driver is already in canonical format: one import run,
   // the dec64/show shape the std inflate drivers use, one call, one line.
-  const src = `import "../base64.rho";
-import "../hash.rho";
-import "../inflate.rho";
+  const src = `import "../base64";
+import "../hash";
+import "../inflate";
 
 fn dec64(s: string) -> Bytes {
   match base64.decode(s) {
@@ -4214,7 +4214,7 @@ function genStdProject(r) {
   const vals = Array.from({ length: r.int(3, 6) }, () => r.int(0, 40));
   const word = r.pick([" hi ", "yo", "  go  ", "Wide"]);
   const padW = r.int(4, 8);
-  let lib = units.map((u) => `import "${u}.rho";`).join("\n") + "\n\n";
+  let lib = units.map((u) => `import "${u}";`).join("\n") + "\n\n";
   const helpers = [];
   let expect = 0;
   if (units.includes("sort")) {
@@ -4259,7 +4259,7 @@ function genStdProject(r) {
     ].join("\n"));
     expect += Math.max(padW, word.length) + word.trim().length;
   }
-  let main = 'import "lib.rho";\n\nfn main() -> i32 {\n';
+  let main = 'import "lib";\n\nfn main() -> i32 {\n';
   main += `  let xs: Array[i32] = [${vals.join(", ")}];\n`;
   main += `  let word = ${JSON.stringify(word)};\n  let mut x0 = 0;\n`;
   if (units.includes("sort")) main += `  x0 += lib.orderer(xs);\n`;
@@ -4299,7 +4299,7 @@ function genMulti(r) {
   const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
   for (let i = 0; i < nFiles; i++) {
     let f = "";
-    if (i > 0) f += `import "${names[i - 1]}.rho";\n`;
+    if (i > 0) f += `import "${names[i - 1]}";\n`;
     f += `fn v${i}() -> i32 {\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}.v${i - 1}()` : ""};\n}\n`;
     // An occasional comment gives the formatter oracle real material here:
     // the never-lose-a-comment law applies to every file of a project.
@@ -4311,7 +4311,7 @@ function genMulti(r) {
   let mainImports = "";
   let mainCalls = "";
   for (let i = 0; i < nFiles; i++) {
-    mainImports += `import "${names[i]}.rho";\n`;
+    mainImports += `import "${names[i]}";\n`;
     mainCalls += `  let _ = ${names[i]}.v${i}();\n`;
   }
   files.push(["main.rho", sprinkleComment(r, `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`)]);
@@ -4363,7 +4363,7 @@ function genQualifiedProject(r) {
     "",
   ].join("\n");
   const main = [
-    'import "vec.rho";',
+    'import "vec";',
     "",
     "fn main() -> i32 {",
     `  let p = vec.Point { x: ${x}, y: ${y} };`,
@@ -4946,7 +4946,7 @@ const SURFACE_CHECKS = [
   ["format spec", (s) => /\$\{[^}\n]*:[^}\n]+\}/.test(s)],
   ["loop", (s) => /\bloop \{/.test(s)],
   ["sort.byCmp", (s) => /sort.byCmp\(/.test(s)],
-  ["std arrays/iter/text/sort import", (s) => /import "\.\.\/(?:arrays|iter|text|sort)\.rho"/.test(s)],
+  ["std arrays/iter/text/sort import", (s) => /import "\.\.\/(?:arrays|iter|text|sort)"/.test(s)],
   // The cov9 surfaces: each names the generator family that emits it.
   ["value struct", (s) => /\bvalue struct\b/.test(s)],
   ["fixed array", (s) => /\[\s*[a-zA-Z0-9]+(?:\[[a-zA-Z0-9]+\])?\s*;\s*\d+\s*\]/.test(s)],

@@ -7,17 +7,17 @@
 // decimal's fmtParts example assembles its currency line through
 // fmt.text's spec.
 
-import "../../std/bigint.rho";
-import "../../std/bits.rho";
-import "../../std/checked.rho";
-import "../../std/decimal.rho";
-import "../../std/fmt.rho";
-import "../../std/linalg.rho";
-import "../../std/math.rho";
-import "../../std/nn.rho";
-import "../../std/random.rho";
-import "../../std/simd.rho";
-import "../../std/test.rho";
+import "std/bigint";
+import "std/bits";
+import "std/checked";
+import "std/decimal";
+import "std/fmt";
+import "std/linalg";
+import "std/math";
+import "std/nn";
+import "std/random";
+import "std/simd";
+import "std/test";
 
 // Run one doc example: check the exact output it must print, then print it.
 fn check(s: test.Suite, label: string, want: string, got: string) -> test.Suite {

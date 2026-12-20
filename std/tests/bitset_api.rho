@@ -3,7 +3,7 @@
 // indices, sparse large indices, range clamping, the complement universe
 // law, structural equality via impl Eq, and ascending iteration. JS
 // asserts the exact lines and mirrors the seeded grid.
-import "../bitset.rho";
+import "../bitset";
 
 fn main() -> i32 {
   // Empty laws.

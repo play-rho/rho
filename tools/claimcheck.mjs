@@ -1,9 +1,11 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, readRhoAbi, readTraceStack, rhoClockGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { ALLOC_LOG_ENTRY_SIZE, ALLOC_LOG_STATE_ADDR, RHO_ABI_VERSION, TRAP_RECORD_ADDR, compile, compileProject, formatResult, generateDeclarations, instantiateRho, offsetToLineCol, parseSerialTranscript, readRhoAbi, readTraceStack, replayDeviceMaker, rhoClockGroupFor, rhoSerialGroupFor, run } from "../packages/compiler/dist/src/index.js";import { existsSync, readFileSync } from "node:fs";
+import { serialProbeTranscripts } from "./claims/std-serial.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolverTarget } from "./import-resolver.mjs";
 import { P, stdImportSrc } from "./claim-registry.mjs";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
@@ -353,8 +355,9 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
+      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
       resolve: (p, importingFile) => {
-        try { return readFileSync(join(dirname(importingFile), p), "utf8"); } catch { return null; }
+        try { return readFileSync(resolverTarget(p, importingFile), "utf8"); } catch { return null; }
       },
     });
     if (!pc.result.ok) {
@@ -561,13 +564,34 @@ for (const [name, src, wantOut, wantRet] of P) {
           };
         }
       }
+      // A module whose externs name the rho_serial namespace (only
+      // std/serial's) gets the probe host's replay ports over the claims
+      // file's recorded transcript — the same device farm std/tests'
+      // fixtures carry, parsed through the compiler's transcript parser.
+      // A module that never opens a port declares no such import and gets
+      // no group — the same dead-extern law every host applies.
+      const probeDevices = serialProbeTranscripts
+        .map((text) => parseSerialTranscript(text))
+        .map((parsed) => {
+          if (!parsed.ok) throw new Error("the serial probe transcript is broken: " + parsed.error);
+          return parsed.transcript;
+        });
+      const serialGroup = rhoSerialGroupFor(pc.result.wasm.slice(), replayDeviceMaker(probeDevices));
+      const builtinImports = {
+        ...(clockGroup ?? {}),
+        ...(serialGroup === undefined ? {} : serialGroup.imports),
+      };
       const opts = {
-        ...(clockGroup === undefined ? {} : { imports: clockGroup }),
+        ...(Object.keys(builtinImports).length > 0 ? { imports: builtinImports } : {}),
         ...(secureImports === undefined ? {} : secureImports),
         ...(logImports === undefined ? {} : logImports),
       };
       const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; }, () => null,
         Object.keys(opts).length > 0 ? opts : undefined);
+      // The serial group's functions read and write module memory during
+      // each exchange call — handed the instance here, after instantiate
+      // succeeded and before main runs (the clock needs no attach).
+      serialGroup?.attach(pinst);
       const pret = pinst.exports.main();
       const plive = pinst.exports.__rho_live_objects();
       if (!typeEq(pret, wantRet)) {
@@ -599,7 +623,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     const lib = "pub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
     const pc = compileProject(main, {
       path: join(claimDir, "modconst-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -660,7 +684,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     ].join("\n");
     const pc = compileProject(main, {
       path: join(claimDir, "modsurf-main.rho"),
-      resolve: (p) => (p === "lib" ? lib : null),
+      resolve: (p) => (p === "lib.rho" ? lib : null),
     });
     if (!pc.result.ok) {
       red++; reds.push(name);
@@ -2477,7 +2501,7 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "math/pi-e-constants";
   const src = [
-    'import "../std/math.rho";',
+    'import "std/math";',
     "",
     "fn main() -> i32 {",
     "  let samePi = if math.pi() == math.acos(-1.0) { 1 } else { 0 };",
@@ -2488,9 +2512,9 @@ for (const [name, src, wantOut, wantRet] of P) {
   ].join("\n");
   const pc = compileProject(src, {
     path: join(claimDir, "probe-math.rho"),
-    resolve: (imp) => {
-      const target = imp.startsWith("/") ? imp : join(dirname(join(claimDir, "probe-math.rho")), imp);
-      try { return readFileSync(target, "utf8"); } catch { return null; }
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
+    resolve: (imp, importingFile) => {
+      try { return readFileSync(resolverTarget(imp, importingFile), "utf8"); } catch { return null; }
     },
   });
   const why = [];
@@ -3328,8 +3352,8 @@ for (const [name, src, wantOut, wantRet] of P) {
 {
   const name = "mutself/std-wrapper-push-pop";
   const src = [
-    'import "../std/pqueue.rho";',
-    'import "../std/deque.rho";',
+    'import "std/pqueue";',
+    'import "std/deque";',
     "",
     "fn lessInt(a: i32, b: i32) -> bool {",
     "  a < b",
@@ -3376,10 +3400,10 @@ for (const [name, src, wantOut, wantRet] of P) {
   ];
   const pc = compileProject(src.join("\n"), {
     path: join(claimDir, "stdmut-probe.rho"),
+    scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: join(claimDir, "..", "std") }] }],
     resolve: (p, importingFile) => {
-      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
       try {
-        return readFileSync(target, "utf8");
+        return readFileSync(resolverTarget(p, importingFile), "utf8");
       } catch {
         return null;
       }

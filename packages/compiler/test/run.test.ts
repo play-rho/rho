@@ -159,7 +159,7 @@ describe("run: the host law", () => {
   it("runs a multi-file project through resolve", async () => {
     const ran = await run(
       `
-      import "vector.rho";
+      import "vector";
       fn main() -> i32 { vector.sum(3, 4) }
     `,
       {
@@ -267,7 +267,7 @@ describe("run: the failure law", () => {
   it("a multi-file trap's location resolves to the importing file", async () => {
     const ran = await run(
       `
-      import "lib.rho";
+      import "lib";
       fn main() -> i32 { lib.boom() }
     `,
       {
